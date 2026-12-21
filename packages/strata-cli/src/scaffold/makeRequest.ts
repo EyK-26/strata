@@ -1,6 +1,27 @@
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toPascalCase } from './utils';
 
+function requestScaffold(groups: string[], className: string) {
+	const content = `import { FormRequest } from "@getstrata/core/http/formRequest";
+import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
+
+class ${className} extends FormRequest.rules({
+  name: [required(), stringRule(), minLength(1), maxLength(120)],
+}) {}
+
+type ${className}Data = ReturnType<${className}["validatePayload"]>;
+
+export default ${className};
+export type { ${className}Data };
+`;
+
+	return {
+		segments: ['src', 'http', 'requests', ...groups, `${className}.ts`],
+		content,
+		label: 'Request',
+	};
+}
+
 async function makeRequestCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:request', args);
 
@@ -20,27 +41,12 @@ async function makeRequestCommand(...args: string[]): Promise<void> {
 		throw new Error('make:request requires a specific request name, such as StoreNoteRequest.');
 	}
 
-	const content = `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
+	const file = requestScaffold(parts.slice(0, -1), className);
 
-class ${className} extends FormRequest.rules({
-  name: [required(), stringRule(), minLength(1), maxLength(120)],
-}) {}
-
-type ${className}Data = ReturnType<${className}["validatePayload"]>;
-
-export default ${className};
-export type { ${className}Data };
-`;
-
-	const path = await writeScaffoldFile(
-		['src', 'http', 'requests', ...parts.slice(0, -1), `${className}.ts`],
-		content,
-		'Request',
-	);
+	const path = await writeScaffoldFile(file.segments, file.content, file.label);
 
 	console.log(`Created request: ${appRelativePath(path)}`);
 	console.log(`Validate in a controller with await new ${className}().validate(request).`);
 }
 
-export { makeRequestCommand };
+export { makeRequestCommand, requestScaffold };

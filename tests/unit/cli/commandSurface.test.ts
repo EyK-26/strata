@@ -161,7 +161,10 @@ async function surface() {
 
 				const outcomes: string[] = [];
 
-				for (const args of ARGUMENTS) {
+				const cases =
+					name === 'make:resource' ? [...ARGUMENTS, ['Shop/Product', '--crud']] : ARGUMENTS;
+
+				for (const args of cases) {
 					const outcome = await invoke(root, [name, ...args], recorders, commandContracts, calls);
 
 					outcomes.push(

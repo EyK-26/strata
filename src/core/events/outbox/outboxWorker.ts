@@ -9,6 +9,7 @@ import {
 	runWithTenant,
 	snapshotTenantContext,
 	type TenantContext,
+	tenantContext,
 } from '../../tenant/tenantContext';
 import { runWithTraceparent } from '../../tracing/traceContext';
 
@@ -448,7 +449,7 @@ class OutboxWorker {
 				...(tenant ? { tenant: { id: tenant.id } } : {}),
 				signal,
 			},
-			(ports) => {
+			(ports, execution) => {
 				assertOwnedSession(listenerOwner, ports.database);
 				const handle = async (database: SelectedSession) => {
 					const scope = assertOwnedSession(listenerOwner, database);
@@ -456,14 +457,18 @@ class OutboxWorker {
 					scope.signal.throwIfAborted();
 					const invoke = () =>
 						runWithTraceparent(claim.traceparent, () =>
-							listener.handle(event, {
-								signal: scope.signal,
-								database,
-								services: this.context.services,
-							}),
+							listener.handle(
+								event,
+								{
+									signal: scope.signal,
+									database,
+									services: this.context.services,
+								},
+								execution,
+							),
 						);
 
-					await (tenant ? runWithTenant(tenant, invoke) : invoke());
+					await (tenant ? runWithTenant(tenant, invoke) : tenantContext.exit(invoke));
 					scope.signal.throwIfAborted();
 				};
 

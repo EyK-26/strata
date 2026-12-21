@@ -155,13 +155,17 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 		content = `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
 import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
 
-export default defineEventListener(${linked.type}, async (payload) => {
-  if (!is${linked.type}Payload(payload)) {
-    throw new Error("Invalid ${optionValue} payload.");
-  }
+export default defineEventListener(${linked.type}, {
+  dependencies: {},
+  async handle(payload, { signal }) {
+    signal.throwIfAborted();
+    if (!is${linked.type}Payload(payload)) {
+      throw new Error("Invalid ${optionValue} payload.");
+    }
 
-  // The payload is typed after validation.
-  void payload;
+    // The payload is typed after validation.
+    void payload;
+  },
 });
 `;
 	} else if (table && action && extra.length === 0 && LIFECYCLE_EVENTS.has(action)) {
@@ -190,17 +194,25 @@ export default defineEventListener(${linked.type}, async (payload) => {
 		content = `import { defineModelListener } from "@getstrata/bootstrap/discoverListeners";
 import { ${modelName} } from "${relativeImport(directory, modelPath)}";
 
-export default defineModelListener(${modelName}, ${JSON.stringify(action)}, async (record) => {
-  // Runs after the model change commits.
-  void record;
+export default defineModelListener(${modelName}, ${JSON.stringify(action)}, {
+  dependencies: {},
+  async handle(record, { execution }) {
+    execution.signal.throwIfAborted();
+    // Runs after the model change commits.
+    void record;
+  },
 });
 `;
 	} else {
 		content = `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
 
-export default defineEventListener(${JSON.stringify(optionValue)}, async (payload) => {
-  // Validate this event's payload before processing it.
-  void payload;
+export default defineEventListener(${JSON.stringify(optionValue)}, {
+  dependencies: {},
+  async handle(payload, { signal }) {
+    signal.throwIfAborted();
+    // Validate this event's payload before processing it.
+    void payload;
+  },
 });
 `;
 	}

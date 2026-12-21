@@ -4,6 +4,7 @@ import type { ServiceToken } from '@getstrata/core/contracts/token';
 
 import type { SessionOwnerIdentity } from '#strata-orm-internal';
 
+import type { ExecutionContext } from '../../contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 import type { TenantContext } from '../../tenant/tenantContext';
@@ -36,7 +37,11 @@ interface DurableListenerContext {
 interface DurableListener {
 	readonly name: string;
 	readonly event: string;
-	handle(event: DurableEvent, context: DurableListenerContext): Promise<void>;
+	handle(
+		event: DurableEvent,
+		context: DurableListenerContext,
+		execution?: ExecutionContext,
+	): Promise<void>;
 }
 
 type OutboxDeliveryStatus = 'pending' | 'processing' | 'failed' | 'completed';

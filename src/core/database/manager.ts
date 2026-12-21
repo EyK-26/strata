@@ -1,3 +1,4 @@
+import { markFrameworkAuthority } from '@getstrata/core/contracts/services';
 import { PersistenceError } from '@getstrata/core/database/errors';
 
 import type { DatabaseOwnership } from '#strata-orm-internal';
@@ -24,6 +25,11 @@ class DatabaseManager {
 		}
 
 		this.pools = pools;
+		markFrameworkAuthority(this);
+		for (const pool of pools.values()) {
+			markFrameworkAuthority(pool);
+		}
+
 		Object.freeze(this);
 	}
 

@@ -1,0 +1,337 @@
+// Runs in the generated shop. Keep the privileged observation connection out of app configuration.
+import assert from 'node:assert/strict';
+
+import { hashPassword } from '@getstrata/core/auth/password';
+import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
+import { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import { Job } from '@getstrata/core/queue';
+
+import { accounts } from './src/bootstrap/authDirectory.ts';
+import { bootstrapApp, type BootstrappedApp } from './src/bootstrap/createApp.ts';
+import { fills } from './src/modules/benchmark/index.ts';
+
+const { SHOP_FIXTURE_SEED_URL: seed, SAMPLES, ...environment } = process.env;
+assert(seed && environment.APP_URL && environment.PORT);
+const origin = environment.APP_URL;
+const db = createBunSqlPool({ url: seed });
+const samples = Number(SAMPLES);
+const results: Record<string, unknown>[] = [];
+const apps: BootstrappedApp[] = [];
+const credentials = { email: 'buyer@example.test', password: crypto.randomUUID() };
+const api = '/api/v1';
+const headers = (tenant: number) => ({ 'x-tenant-id': String(tenant) });
+async function request(path: string, status: number, init: RequestInit = {}) {
+	const response = await fetch(origin + path, { ...init, redirect: 'manual' });
+	if (response.status !== status)
+		throw new Error(`${path} expected ${status}, received ${response.status}`);
+	return response;
+}
+async function account(tenant: number, browser = false) {
+	const csrf = await request(api + '/auth/csrf', 200, { headers: headers(tenant) });
+	const cookie = csrf.headers
+		.getSetCookie()
+		.map((s) => s.split(';')[0])
+		.join('; ');
+	const { token } = await csrf.json();
+	const res = await request(api + '/auth/' + (browser ? 'login' : 'tokens'), 200, {
+		method: 'POST',
+		headers: {
+			...headers(tenant),
+			'Content-Type': 'application/json',
+			origin,
+			cookie,
+			'X-CSRF-Token': token,
+		},
+		body: JSON.stringify({
+			email: tenant === 1 ? credentials.email : 'other@example.test',
+			password: credentials.password,
+			...(browser ? {} : { token_name: 'benchmark', abilities: ['shop:catalog', 'shop:checkout'] }),
+		}),
+	});
+	if (browser) {
+		await res.arrayBuffer();
+		return {
+			...headers(tenant),
+			cookie: res.headers
+				.getSetCookie()
+				.map((s) => s.split(';')[0])
+				.join('; '),
+		};
+	}
+	return { ...headers(tenant), authorization: 'Bearer ' + (await res.json()).token };
+}
+// Keep normalized SQL text inside PostgreSQL. Only export counts and cumulative execution time.
+async function sqlCount() {
+	const [row] = await db`SELECT
+        coalesce(sum(calls),0)::bigint AS n,
+        coalesce(sum(total_exec_time),0) AS ms,
+        coalesce(sum(calls) FILTER (WHERE query ~* '^(begin|commit|rollback|savepoint|release|start transaction)'),0)::bigint AS transactions,
+        coalesce(sum(calls) FILTER (WHERE query ~* '^(set |reset |select (pg_catalog[.])?set_config)'),0)::bigint AS settings
+ FROM observer.pg_stat_statements
+ WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+ AND userid<>(SELECT usesysid FROM pg_user WHERE usename=current_user)`;
+	return {
+		calls: Number(row.n),
+		ms: Number(row.ms),
+		transactions: Number(row.transactions),
+		settings: Number(row.settings),
+	};
+}
+async function connections() {
+	const [row] =
+		await db`SELECT count(*)::int AS connections, count(*) FILTER(WHERE state='active')::int AS active FROM pg_stat_activity WHERE datname=current_database() AND usename<>current_user`;
+	return row;
+}
+async function measure(
+	name: string,
+	work: (i: number) => Promise<void>,
+	concurrency = 4,
+	n = samples,
+) {
+	let next = 0;
+	const latencies: number[] = [];
+	const before = await sqlCount();
+	const start = await connections();
+	let maxActive = start.active;
+	let maxConnections = start.connections;
+	let maxLag = 0;
+	let peakRss = process.memoryUsage().rss;
+	let tick = performance.now();
+	const timer = setInterval(() => {
+		const now = performance.now();
+		maxLag = Math.max(maxLag, now - tick - 5);
+		tick = now;
+		peakRss = Math.max(peakRss, process.memoryUsage().rss);
+	}, 5);
+	let running = true;
+	const observer = (async () => {
+		while (running) {
+			const state = await connections();
+			maxActive = Math.max(maxActive, state.active);
+			maxConnections = Math.max(maxConnections, state.connections);
+			await Bun.sleep(20);
+		}
+	})();
+	let duration = 0;
+	const initial = process.cpuUsage();
+	let cpu;
+	const begin = performance.now();
+	try {
+		await Promise.all(
+			Array.from({ length: concurrency }, async () => {
+				while (next < n) {
+					const at = performance.now();
+					await work(next++);
+					latencies.push(performance.now() - at);
+				}
+			}),
+		);
+	} finally {
+		duration = performance.now() - begin;
+		cpu = process.cpuUsage(initial);
+		running = false;
+		clearInterval(timer);
+		await observer;
+	}
+	const after = await sqlCount();
+	const elapsed = Math.max(...latencies);
+	assert.equal(latencies.length, n);
+	latencies.sort((a, b) => a - b);
+	const quantile = (q: number) => latencies[Math.ceil(n * q) - 1];
+
+	assert(after.calls >= before.calls, 'Database counters reset during measurement');
+	const stats = {
+		name,
+		n,
+		concurrency,
+		ms: duration,
+		perSecond: (n * 1000) / duration,
+		p50: quantile(0.5),
+		p95: quantile(0.95),
+		p99: quantile(0.99),
+		maxMs: elapsed,
+		sqlPerOp: (after.calls - before.calls) / n,
+		sqlExecMsPerOp: (after.ms - before.ms) / n,
+		transactionStatementsPerOp: (after.transactions - before.transactions) / n,
+		settingStatementsPerOp: (after.settings - before.settings) / n,
+		cpuUsPerOp: (cpu.user + cpu.system) / n,
+		rssBytes: Math.max(peakRss, process.memoryUsage().rss),
+		maxActive,
+		maxConnections,
+		maxLagMs: maxLag,
+	};
+	results.push(stats);
+	return stats;
+}
+
+try {
+	await db`CREATE SCHEMA observer`;
+	await db`CREATE EXTENSION pg_stat_statements WITH SCHEMA observer`;
+	const app = await bootstrapApp({
+		mode: 'http',
+		environment,
+		server: { port: Number(environment.PORT), native: { hostname: '127.0.0.1' } },
+	});
+	apps.push(app);
+	const hash = await hashPassword(credentials.password);
+	const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+	await db`INSERT INTO tenant(slug) VALUES ('other')`;
+	for (const id of [1, 2]) {
+		const { email, email_lookup } = emailColumns(
+			id === 1 ? credentials.email : 'other@example.test',
+		);
+		await db`INSERT INTO users(id,name,email,email_lookup,password,tenant_id,email_verified_at)
+   VALUES(${id},'Buyer',${email},${email_lookup},${hash},${id},now())`;
+		await db`INSERT INTO workspace_memberships(tenant_id,user_id,role,status)
+   VALUES(${id},${id},'member','active')`;
+		await db`INSERT INTO categories VALUES(${id},1,${id === 1 ? 'Apparel' : 'Kitchen'}),(${id},2,'Other')`;
+		await db`INSERT INTO products(tenant_id,id,category_id,stock)
+   SELECT ${id},i,CASE WHEN i<=800 THEN 1 ELSE 2 END,10000 FROM generate_series(1,1000) AS i`;
+	}
+	const first = await account(1);
+	const second = await account(2);
+	const session = await account(1, true);
+	const get = async (path: string, headers: HeadersInit) =>
+		(await request(api + path, 200, { headers })).json();
+	const post = async (path: string, body: object, status = 201) =>
+		request(api + path, status, {
+			method: 'POST',
+			headers: { ...first, 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+	const list = async (i: number) => {
+		const { data, meta } = await get(
+			'/products?category=1&per_page=20&page=' + (1 + (i % 20)),
+			first,
+		);
+		assert.equal(meta.total, 800);
+		assert.equal(data.length, 20);
+		assert.equal(data[0].id, 1 + (i % 20) * 20);
+		assert(data.every((p: { name: string }) => p.name === 'Apparel'));
+	};
+	await request(api + '/products', 401, { headers: headers(1) });
+	await request(api + '/products', 403, { headers: { ...first, ...headers(2) } });
+	await list(0);
+	await measure('public-login-ssr', async () =>
+		assert.match(
+			await (await request('/login', 200, { headers: headers(1) })).text(),
+			/name="_token"/,
+		),
+	);
+	await measure('session-catalog-ssr', async () =>
+		assert.match(await (await request('/catalog', 200, { headers: session })).text(), /Apparel/),
+	);
+	await measure('products', list);
+	await measure('detail', async (i) =>
+		assert.equal((await get('/item?id=' + (i + 1), first)).id, i + 1),
+	);
+	await measure('workspace-alternation', async (i) => {
+		const product = await get('/item?id=1', i % 2 ? second : first);
+		assert.equal(product.name, i % 2 ? 'Kitchen' : 'Apparel');
+	});
+	const fill = async (i: number) =>
+		assert.equal((await get('/fill?batch=' + i, first)).name, 'Apparel');
+	await fill(0);
+	await measure('cache-hit', () => fill(0));
+	assert.equal(fills.get('item.0'), 1);
+	await measure('cache-miss', (i) => fill(i + 1));
+	assert.equal(fills.size, samples + 1);
+	await measure(
+		'cache-contention',
+		async (i) => {
+			await Promise.all(Array.from({ length: 4 }, () => fill(samples + i + 1)));
+		},
+		1,
+	);
+	assert.equal(fills.size, samples * 2 + 1);
+	assert([...fills.values()].every((count) => count === 1));
+	const file = new Uint8Array(64 * 1024).fill(38);
+	const digest = Bun.hash.crc32(file);
+	await measure('multipart-64k', async () => {
+		const body = new FormData();
+		body.append('attachment', new File([file], 'example.bin'));
+		const r = await request(api + '/attachment', 200, { method: 'POST', headers: first, body });
+		assert.deepEqual(await r.json(), { size: file.length, digest });
+	});
+	await measure('form-invalid', async (i) => {
+		await (await post('/orders', { product: -1, reference: String(i) }, 422)).arrayBuffer();
+	});
+	await measure('checkout', async (i) => {
+		const order = await (await post('/orders', { product: 1, reference: 'ref-' + i })).json();
+		assert.ok(order.id);
+	});
+	await (await post('/orders', { product: 1, reference: 'ref-0' }, 409)).arrayBuffer();
+	const stock = await db`SELECT stock FROM products WHERE id=1 ORDER BY tenant_id`;
+	assert.deepEqual(
+		stock.map((row) => row.stock),
+		[10000 - samples, 10000],
+	);
+	const outbox = await bootstrapApp({ mode: 'outbox-worker', environment });
+	apps.push(outbox);
+	const completed = async () =>
+		Number((await db`SELECT count(*) AS n FROM orders WHERE placed_at IS NOT NULL`)[0].n);
+	assert.equal(await completed(), 0);
+	const drain = await measure(
+		'outbox-drain',
+		async () => {
+			const polling = outbox.outboxWorker.start();
+			try {
+				const deadline = performance.now() + 30000;
+				while (
+					Number(
+						(await db`SELECT count(*) AS n FROM strata_outbox_delivery WHERE status='completed'`)[0]
+							.n,
+					) < samples
+				) {
+					assert(performance.now() < deadline, 'outbox incomplete');
+					await Promise.race([Bun.sleep(5), polling]);
+				}
+			} finally {
+				await outbox.outboxWorker.stop();
+				await polling;
+			}
+		},
+		1,
+		1,
+	);
+	assert.equal(await completed(), samples);
+	// The drain is one batch. Report per-delivery enqueue-to-ack latency separately, including queue wait.
+	const events =
+		await db`SELECT completed_at-created_at AS ms FROM strata_outbox_event e JOIN strata_outbox_delivery d ON d.event_id=e.id WHERE d.status='completed' ORDER BY ms`;
+	assert.equal(events.length, samples);
+	const delay = (q: number) => Number(events[Math.ceil(samples * q) - 1].ms);
+	Object.assign(drain, {
+		deliveries: samples,
+		deliveriesPerSecond: (samples * 1000) / drain.ms,
+		dispatchP50: delay(0.5),
+		dispatchP95: delay(0.95),
+		dispatchP99: delay(0.99),
+	});
+	const worker = await bootstrapApp({ mode: 'worker', environment });
+	apps.push(worker);
+	const delivered = new Set<number>();
+	class Receipt extends Job<{ id: number }> {
+		static override readonly jobName = 'bench.receipt';
+		async handle({ id }: { id: number }) {
+			assert(!delivered.has(id));
+			delivered.add(id);
+		}
+	}
+	for (const target of [worker, app])
+		target.registry.register(Receipt.jobName, () => new Receipt());
+	assert(worker.queueCapabilities.controller);
+	await measure(
+		'redis-job',
+		async (id) => {
+			await app.queue.dispatch(new Receipt(), { id }, { immediate: true });
+			for (let n = 0; !delivered.has(id); n++)
+				assert(n < 32 && (await worker.worker.processNext()));
+		},
+		1,
+	);
+	assert.equal(delivered.size, samples);
+	await Bun.write('measurements.json', JSON.stringify(results));
+} finally {
+	for (const app of apps.reverse()) assert.ok((await app.application.stop()).successful);
+	await db.close();
+}

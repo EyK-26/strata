@@ -116,6 +116,31 @@ describe('validateObject', () => {
 		expect(result.password).toBe('secret');
 	});
 
+	test('counts trimmed Unicode code points for JSON Schema string lengths', () => {
+		const one = { name: [required(), stringRule(), minLength(1), maxLength(1)] } as const;
+
+		const two = { name: [required(), stringRule(), minLength(2), maxLength(2)] } as const;
+
+		expect(validateObject({ name: ' 📦 ' }, one)).toEqual({ name: '📦' });
+		expect(() => validateObject({ name: ' 📦 ' }, two)).toThrow(ValidationError);
+		expect(validateObject({ name: ' e\u0301 ' }, two)).toEqual({ name: 'e\u0301' });
+		expect(() => validateObject({ name: ' e\u0301 ' }, one)).toThrow(ValidationError);
+		expect(validationObjectSchema(one)).toMatchObject({
+			properties: { name: { allOf: [{ type: 'string' }, { minLength: 1 }, { maxLength: 1 }] } },
+		});
+	});
+
+	test('length shortcuts agree with Unicode iteration at both bounds', () => {
+		for (const input of ['', 'a', ' ab ', '📦', '📦x', '📦📦', 'e\u0301', '界'.repeat(2048)]) {
+			const length = Array.from(input.trim()).length;
+
+			for (const limit of [0, 1, 2, 3, 5, 120, 2048]) {
+				expect(minLength(limit)('field', input, {}) === undefined).toBe(length >= limit);
+				expect(maxLength(limit)('field', input, {}) === undefined).toBe(length <= limit);
+			}
+		}
+	});
+
 	test('validates optional, string, length, integer range, and positive integer rules', () => {
 		expect(optional()('name', 'value', {})).toBeUndefined();
 

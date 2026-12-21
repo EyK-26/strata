@@ -295,21 +295,28 @@ export function AuthForm({
 }
 
 export function Field({
-  data, name, label, type = "text", autoComplete, minLength,
+  data, name, label, type = "text", autoComplete, hint,
 }: PageProps & {
   name: string;
   label: string;
   type?: "text" | "email" | "password";
   autoComplete?: string;
-  minLength?: number;
+  hint?: string;
 }) {
   const error = pageText(pageRecord(data.errors)[name]);
 
   const errorId = name + "-error";
 
+  const hintId = name + "-hint";
+
+  const showHint = hint && hint !== error;
+
+  const describedBy = [error ? errorId : "", showHint ? hintId : ""].filter(Boolean).join(" ");
+
   return (
     <div className="auth-field">
       <label htmlFor={name}>{label}</label>
+      {showHint && <span id={hintId} className="muted">{hint}</span>}
       {error && <span id={errorId} className="error" role="alert">{error}</span>}
       <input
         id={name}
@@ -317,9 +324,8 @@ export function Field({
         type={type}
         required
         autoComplete={autoComplete}
-        minLength={minLength}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={describedBy || undefined}
         {...(type === "password" ? {} : { defaultValue: pageText(data[name]) })}
       />
     </div>
@@ -402,7 +408,7 @@ ${plan.decisions.github ? '        {Boolean(data.githubLogin) && <a href="/auth/
 		addPage(
 			'auth/register',
 			'Register',
-			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+			`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function Register({ data }: PageProps) {
   return (
@@ -410,7 +416,7 @@ export default function Register({ data }: PageProps) {
       links={<a href="/login">Already have an account</a>}>
       <Field data={data} name="name" label="Name" autoComplete="name" />
       <Field data={data} name="email" label="Email" type="email" autoComplete="email" />
-      <Field data={data} name="password" label="Password" type="password" minLength={8} autoComplete="new-password" />
+      <Field data={data} name="password" label="Password" type="password" hint={pageText(data.passwordHelp)} autoComplete="new-password" />
     </AuthForm>
   );
 }
@@ -440,7 +446,7 @@ export default function ResetPassword({ data }: PageProps) {
   return (
     <AuthForm data={data} title="Set a new password" action={pageText(data.action)} submit="Update password"
       links={<a href="/login">Back to sign in</a>}>
-      <Field data={data} name="password" label="New password" type="password" minLength={8} autoComplete="new-password" />
+      <Field data={data} name="password" label="New password" type="password" hint={pageText(data.passwordHelp)} autoComplete="new-password" />
       <input type="hidden" name="email" value={pageText(data.email)} />
     </AuthForm>
   );

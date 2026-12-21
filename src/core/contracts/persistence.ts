@@ -1,6 +1,6 @@
 import type { DatabaseSession, TransactionSession } from '../database/session';
 
-import type { ExecutionEnvelope, ExecutionOptions } from './application';
+import type { ExecutionContext, ExecutionEnvelope, ExecutionOptions } from './application';
 
 export type SelectedSession = DatabaseSession | TransactionSession;
 
@@ -11,7 +11,7 @@ export interface ExecutionPersistence {
 
 export type PersistenceInvocation = <T>(
 	envelope: ExecutionEnvelope,
-	work: (ports: ExecutionPersistence) => T | Promise<T>,
+	work: (ports: ExecutionPersistence, execution?: ExecutionContext) => T | Promise<T>,
 	options?: ExecutionOptions,
 ) => Promise<T>;
 

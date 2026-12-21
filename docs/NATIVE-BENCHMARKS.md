@@ -187,3 +187,55 @@ Keep the following operation counts visible in ordinary regression tests.
 Check connection acquisition and release totals after the server drains.
 Use a dedicated performance run for latency and memory comparisons. Keep
 the per-change checks focused on counts, ownership and response semantics.
+
+## Generated commerce application
+
+Use a fresh disposable PostgreSQL 19 and Redis pair, with the local ports free.
+The overlay enables `pg_stat_statements` at server startup. This procedure
+creates and drops roles and databases. Use the repository root, an empty output
+path and the pinned Bun version.
+
+```sh
+bun install --frozen-lockfile
+bun run build:packages
+export COMPOSE_FILE=docker-compose.yml:scripts/bench-commerce.yml
+docker compose up -d postgres redis --wait
+scripts/with-host-env.sh bun scripts/bench-commerce.ts shop.jsonl
+python3 scripts/bench-commerce.py shop.jsonl
+docker compose down --volumes
+```
+
+Append `--quick` to the Bun benchmark command to exercise the assertions once
+with four samples. The summary script requires a complete comparison.
+The **Commerce benchmarks** workflow runs manually or on eligible branch pushes
+whose last commit includes `[bench-commerce]`. It retains the runner details,
+candidate SHA and JSONL for 14 days.
+
+The runner installs exact published 12.0.1 and 13.0.0 dependencies with their
+respective generators. The candidate uses the workspace generator and packed
+runtime packages. All three execute the same fixture in separate processes,
+each with a new database, restricted runtime role and Redis namespace. Each
+round rotates which release runs first. Installation, seeding and initial sign-in
+are outside the timed workloads.
+
+Each round includes 120 observations per workload. Four concurrent clients
+exercise the login page, an authenticated React catalog, filtered pagination,
+relationship hydration, alternating authorized workspace identities, cache
+hits and misses, a 64 KiB multipart upload with a checksum, invalid form
+submissions and transactional checkout. The fixture checks denial across
+workspaces, stock isolation and rollback on duplicate orders. Contention
+measures one group of four simultaneous readers per cold key and verifies
+a single fill. Jobs measure sequential Redis dispatch through handler return.
+The outbox starts after checkout. The summary divides delivery count by batch
+drain time and reports enqueue-to-completion latency including backlog wait.
+Do not interpret it as steady-state polling latency.
+
+Times use nearest-rank percentiles within each round. The report takes the
+median of the three results for each metric. CPU includes the loopback client,
+server and measurement work in one Bun process. RSS is a sampled process peak
+within each workload and includes retained memory. Event-loop lag uses a 5 ms
+timer. Active and open connection peaks are sampled around every 20 ms and
+can miss short transactions. SQL counts and execution time exclude the
+observer role. Transaction and settings counts classify common statement
+prefixes. Total SQL time can overlap across connections. Compare changes on
+multiple runners before attributing a small latency delta to the framework.

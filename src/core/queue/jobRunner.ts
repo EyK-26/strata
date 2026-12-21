@@ -5,6 +5,7 @@ import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
+import type { ExecutionContext } from '../contracts/application';
 import { appLogger } from '../logging/logger';
 import { describeThrownValue, failureDiagnostics } from '../logging/transportErrorCodes';
 import { validTraceparent } from '../tracing/traceContext';
@@ -270,9 +271,14 @@ function admitQueueMessage(
  * Run one attempt. A job with `tenantScope = 'database'` runs inside its verified tenant's
  * database scope and sees only `tenantDatabase`, never the unscoped `database`.
  */
-function handleAttempt(job: Job, envelope: QueueJobEnvelope, context: JobContext): Promise<void> {
+function handleAttempt(
+	job: Job,
+	envelope: QueueJobEnvelope,
+	context: JobContext,
+	execution: ExecutionContext | undefined,
+): Promise<void> {
 	if (job.tenantScope !== 'database') {
-		return job.handle(envelope.payload, context);
+		return job.handle(envelope.payload, context, execution);
 	}
 
 	const { withTenantDatabase, tenant, ...rest } = context;
@@ -290,7 +296,7 @@ function handleAttempt(job: Job, envelope: QueueJobEnvelope, context: JobContext
 	}
 
 	return withTenantDatabase((tenantDatabase) =>
-		job.handle(envelope.payload, { ...rest, tenant, tenantDatabase }),
+		job.handle(envelope.payload, { ...rest, tenant, tenantDatabase }, execution),
 	);
 }
 
@@ -340,24 +346,28 @@ async function runQueueJob(
 	try {
 		// An unknown job still goes through admission first: its identity is verified (an
 		// invalid handoff is quarantined, never recorded) and its tenant resolved.
-		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, async (scoped) => {
-			scoped.signal.throwIfAborted();
-			attemptStarted = true;
-			job = registry.create(envelope.name);
+		await failedJobs.runAttempt(
+			envelope,
+			{ ...context, attempt: attempts + 1 },
+			async (scoped, execution) => {
+				scoped.signal.throwIfAborted();
+				attemptStarted = true;
+				job = registry.create(envelope.name);
 
-			if (!job) {
-				unknownJob = true;
-				throw new Error(`Unknown job "${envelope.name}".`);
-			}
+				if (!job) {
+					unknownJob = true;
+					throw new Error(`Unknown job "${envelope.name}".`);
+				}
 
-			try {
-				await handleAttempt(job, envelope, { ...scoped, services: registry.services });
-			} catch (error) {
-				handlerFailed = true;
-				handlerError = error;
-				throw error;
-			}
-		});
+				try {
+					await handleAttempt(job, envelope, { ...scoped, services: registry.services }, execution);
+				} catch (error) {
+					handlerFailed = true;
+					handlerError = error;
+					throw error;
+				}
+			},
+		);
 		appLogger.debug('Queue job completed', {
 			jobName: envelope.name,
 			jobId: context.jobId,

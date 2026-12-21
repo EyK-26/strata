@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { generateOpenApiSpec, renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
-import type { OpenApiOperation, RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+import type {
+	OpenApiOperation,
+	OpenApiParameter,
+	RegisteredRoute,
+} from '@getstrata/core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
 
 function route(path: string, operationId?: string): RegisteredRoute {
@@ -31,6 +35,26 @@ const recordBody: OpenApiOperation['requestBody'] = {
 				},
 				required: ['mode', 'entries'],
 			},
+		},
+	},
+};
+
+const tags: OpenApiParameter = {
+	name: 'tags',
+	in: 'query',
+	schema: { type: 'array', items: { type: 'string' } },
+};
+
+const filters: OpenApiParameter = {
+	name: 'filters',
+	in: 'query',
+	schema: {
+		type: 'object',
+		properties: {
+			color: { type: 'string' },
+			minimum: { type: 'integer' },
+			active: { type: 'boolean' },
+			absent: { type: 'string' },
 		},
 	},
 };
@@ -100,7 +124,62 @@ const spec = generateOpenApiSpec([
 			},
 		},
 	},
+	{
+		path: '/api/v1/search',
+		method: 'GET',
+		middleware: ['signed'],
+		openApi: {
+			parameters: [
+				{ ...tags, required: true },
+				filters,
+				{
+					name: 'columns',
+					in: 'query',
+					explode: false,
+					schema: { type: 'array', items: { type: ['integer', 'string'] } },
+				},
+				{
+					name: 'sort',
+					in: 'query',
+					style: 'form',
+					explode: false,
+					schema: {
+						additionalProperties: { oneOf: [{ type: 'boolean' }, { type: 'string' }] },
+					},
+				},
+				{
+					name: 'selection',
+					in: 'query',
+					style: 'deepObject',
+					explode: true,
+					schema: { $ref: '#/components/schemas/Selection~1~0' },
+				},
+				{
+					name: 'extras',
+					in: 'query',
+					schema: { type: 'object', additionalProperties: { type: 'string' } },
+				},
+				{ name: 'term', in: 'query', schema: { type: 'string' }, explode: false },
+				{ name: 'flag', in: 'query', schema: { type: 'boolean' } },
+			],
+		},
+	},
+	{
+		path: '/api/v1/optional-search',
+		method: 'GET',
+		middleware: [],
+		openApi: { parameters: [tags, filters] },
+	},
 ]);
+
+spec.components.schemas = {
+	'Selection/~': {
+		type: 'object',
+		properties: { mode: { enum: ['all', 'any'] }, count: { type: 'integer', nullable: true } },
+		required: ['mode'],
+		additionalProperties: false,
+	},
+};
 
 const consumer = `import { Response } from './client.ts';
 export async function inputs(client: Response) {
@@ -119,6 +198,18 @@ export async function inputs(client: Response) {
   await client.postProtocol({ body: { field: 'hello world' } });
   await client.postProtocol({ contentType: 'multipart/form-data', body: new FormData() });
   await client.postProvider({ body: '{ "unmodified": true }' });
+  const search = { tags: ['red', 'blue'], expires: 20, signature: 'valid' };
+  await client.getSearch({ operationQuery: { ...search, filters: { color: 'red' }, columns: ['title', 0], sort: { reversed: false }, selection: { mode: 'all', count: null } } });
+  // @ts-expect-error repeated query parameters require an array
+  await client.getSearch({ operationQuery: { ...search, tags: 'red' } });
+  // @ts-expect-error flat object properties retain their declared types
+  await client.getSearch({ operationQuery: { ...search, filters: { minimum: true } } });
+  // @ts-expect-error dictionary values retain their declared types
+  await client.getSearch({ operationQuery: { ...search, sort: { nested: {} } } });
+  // @ts-expect-error deep object references retain their literal types
+  await client.getSearch({ operationQuery: { ...search, selection: { mode: 'none' } } });
+  // @ts-expect-error query authentication is still required
+  await client.getSearch({ operationQuery: { tags: [], expires: 20 } });
 }
 `;
 
@@ -146,6 +237,35 @@ try {
   form.set('field', 'test');
   assert.match((await (await client.postProtocol({ contentType: 'multipart/form-data', body: form })).json()).media, /^multipart\\/form-data; boundary=/);
   assert.equal((await (await client.postProvider({ body: '{ "unmodified": true }' })).json()).body, '{ "unmodified": true }');
+  const auth = { expires: 20, signature: 'test+signature' };
+  const search = {
+    ...auth,
+    tags: ['red,blue', '', 'x+y &=/☃', 'red,blue'],
+    filters: Object.assign(Object.create({ inherited: 'ignore' }), { color: 'red', minimum: 0, active: false, absent: undefined }),
+    columns: ['a,b', 'c+d', 0],
+    sort: { 'with,key': 'a,b', reversed: false },
+    selection: { mode: 'all', count: null },
+    term: '',
+    flag: false,
+  };
+  const result = await (await client.getSearch({ operationQuery: search })).json();
+  assert.equal(result.query, '?tags=red%2Cblue&tags=&tags=x%2By+%26%3D%2F%E2%98%83&tags=red%2Cblue&color=red&minimum=0&active=false&columns=a%2Cb,c%2Bd,0&sort=with%2Ckey,a%2Cb,reversed,false&selection%5Bmode%5D=all&selection%5Bcount%5D=null&term=&flag=false&expires=20&signature=test%2Bsignature');
+  const parsed = new URLSearchParams(result.query);
+  assert.deepEqual(parsed.getAll('tags'), search.tags);
+  assert.equal(parsed.get('color'), 'red');
+  assert.equal(parsed.get('selection[mode]'), 'all');
+  assert.equal(parsed.get('signature'), auth.signature);
+  assert.equal((await (await client.getSearch({ operationQuery: { ...auth, tags: [], columns: [], sort: {} } })).json()).query, '?columns=&sort=&expires=20&signature=test%2Bsignature');
+  assert.equal((await (await client.getOptionalSearch({ operationQuery: { tags: [], filters: {} } })).json()).query, '');
+  assert.equal((await (await client.getOptionalSearch()).json()).query, '');
+  await assert.rejects(() => client.getSearch({ operationQuery: auth }), /Required operation query parameter: tags/);
+  await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { signature: 'conflict' } } }), /Query key signature is shared by parameters signature and extras/);
+  await assert.rejects(() => client.getSearch({ operationQuery: { ...auth, tags: [], extras: { term: 'conflict' } } }), /Query key term is shared by parameters term and extras/);
+  await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { color: 'conflict' } } }), /Query key color is shared by parameters filters and extras/);
+  await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { 'selection[mode]': 'conflict' } } }), { message: 'Query key selection[mode] is shared by parameters selection and extras' });
+  await assert.rejects(() => client.getOptionalSearch({ operationQuery: { tags: 'red' } }), /Expected an array in query parameter tags/);
+  await assert.rejects(() => client.getOptionalSearch({ operationQuery: { filters: ['red'] } }), /Expected an object in query parameter filters/);
+  await assert.rejects(() => client.getOptionalSearch({ operationQuery: { filters: { color: ['red'] } } }), /Expected a scalar value in query parameter filters/);
 } finally { await server.stop(true); }
 `;
 
@@ -251,4 +371,77 @@ test('JSON body types retain composed fields and resolve local schema references
 	expect(sdk).toContain('"reference"?: number | string');
 	expect(sdk).toContain('"impossible"?: never');
 	expect(sdk).toContain('"untouched"?: unknown');
+});
+
+test.each<OpenApiParameter['schema']>([
+	true,
+	{ type: 'array' },
+	{ type: 'array', items: { type: 'array', items: { type: 'string' } } },
+	{ type: 'array', items: { type: 'string' }, prefixItems: [{ type: 'object' }] },
+	{ type: 'object', properties: { nested: { type: 'object' } } },
+	{ type: 'object', additionalProperties: { type: 'array', items: { type: 'number' } } },
+	{ type: 'object', properties: { color: { type: 'string' } }, patternProperties: {} },
+	{ type: 'object', nullable: true, properties: { color: { type: 'string' } } },
+	{ type: ['object', 'string'], properties: { color: { type: 'string' } } },
+	{ $ref: '#/components/schemas/missing' },
+	{ $ref: '#/components/schemas/recursive' },
+	{ $ref: 'external.json#/schema' },
+])('rejects unsupported query schema %j during SDK generation', (schema) => {
+	const document = generateOpenApiSpec([
+		{
+			path: '/search',
+			method: 'GET',
+			middleware: [],
+			openApi: { parameters: [{ name: 'filter', in: 'query', schema }] },
+		},
+	]);
+
+	document.components.schemas = {
+		recursive: { $ref: '#/components/schemas/recursive' },
+	};
+
+	expect(() => renderTypeScriptSdk(document)).toThrow(
+		'GET /search query parameter "filter": expected a scalar schema, an array of scalars, or a flat object with scalar properties.',
+	);
+});
+
+test.each<[OpenApiParameter, string]>([
+	[
+		{ ...tags, style: 'spaceDelimited', explode: false },
+		'style "spaceDelimited" and explode false',
+	],
+	[{ ...tags, style: 'pipeDelimited', explode: false }, 'style "pipeDelimited" and explode false'],
+	[{ ...tags, style: 'deepObject', explode: true }, 'style "deepObject" and explode true'],
+	[{ ...filters, style: 'deepObject' }, 'style "deepObject" and explode false'],
+	[{ ...filters, style: 'deepObject', explode: false }, 'style "deepObject" and explode false'],
+	[{ ...tags, allowReserved: true }, 'allowReserved omitted or false'],
+])('rejects unsupported query serialization %j during SDK generation', (parameter, reason) => {
+	const document = generateOpenApiSpec([
+		{
+			path: '/search',
+			method: 'GET',
+			middleware: [],
+			openApi: { parameters: [parameter] },
+		},
+	]);
+
+	expect(() => renderTypeScriptSdk(document)).toThrow(
+		`GET /search query parameter "${parameter.name}"`,
+	);
+	expect(() => renderTypeScriptSdk(document)).toThrow(reason);
+});
+
+test('rejects a structured declaration using the query authentication parameter name', () => {
+	const document = generateOpenApiSpec([
+		{
+			path: '/search',
+			method: 'GET',
+			middleware: ['signed'],
+			openApi: { parameters: [{ ...tags, name: 'signature' }] },
+		},
+	]);
+
+	expect(() => renderTypeScriptSdk(document)).toThrow(
+		'GET /search query parameter "signature": query authentication requires a scalar parameter.',
+	);
 });

@@ -1,8 +1,8 @@
-type EventListener = (payload: unknown) => void | Promise<void>;
+type EventListener = (payload: unknown, signal?: AbortSignal) => void | Promise<void>;
 
 /** Capability for publishing application events; listener ownership stays with composition. */
 interface EventDispatcher {
-	dispatch(event: string, payload: unknown): Promise<void>;
+	dispatch(event: string, payload: unknown, signal?: AbortSignal): Promise<void>;
 }
 
 class EventBus implements EventDispatcher {
@@ -30,7 +30,7 @@ class EventBus implements EventDispatcher {
 	}
 
 	/** Deliver one emission to its initial subscribers, even when a listener fails. */
-	async dispatch(event: string, payload: unknown): Promise<void> {
+	async dispatch(event: string, payload: unknown, signal?: AbortSignal): Promise<void> {
 		const handlers = this.listeners.get(event);
 
 		if (!handlers) {
@@ -41,7 +41,7 @@ class EventBus implements EventDispatcher {
 
 		for (const handler of [...handlers]) {
 			try {
-				await handler(payload);
+				await handler(payload, signal);
 			} catch (error) {
 				failures.push(error);
 			}

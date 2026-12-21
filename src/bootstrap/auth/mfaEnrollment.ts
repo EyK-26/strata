@@ -23,6 +23,7 @@ import type {
 	AccountSettings,
 	Refused,
 } from './accountFlows';
+import { isPasswordProof } from './accountPassword';
 import type { createBrowserSessions } from './browserSessions';
 
 export function createMfaEnrollment(
@@ -134,7 +135,8 @@ export function createMfaEnrollment(
 								config.passwordConfirmation,
 							)
 						: user.tokenId === undefined ||
-							!(await verifyAccountPassword(input.password ?? '', record.password))
+							!isPasswordProof(input.password) ||
+							!(await verifyAccountPassword(input.password, record.password))
 				) {
 					return { status: 'unconfirmed' };
 				}
@@ -248,7 +250,8 @@ export function createMfaEnrollment(
 							config.passwordConfirmation,
 						)
 					: user.tokenId !== undefined &&
-						(await verifyAccountPassword(input.password ?? '', record.password));
+						isPasswordProof(input.password) &&
+						(await verifyAccountPassword(input.password, record.password));
 
 				if (!confirmed || !record.mfa_enabled) {
 					return { status: 'unconfirmed' } as const;

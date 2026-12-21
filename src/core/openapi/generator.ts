@@ -8,6 +8,7 @@ import type {
 	OpenApiResponse,
 	RegisteredRoute,
 } from './registeredRoute';
+import { sdkQueryComponent, sdkQuerySerialization, sdkStructuredQuery } from './sdkQuery';
 import { sdkProperty, sdkSchemaType } from './sdkSchema';
 
 interface OpenApiConfig {
@@ -44,7 +45,10 @@ interface OperationMetadata {
 		readonly name: string;
 		readonly in: string;
 		readonly required?: boolean;
-		readonly schema?: { readonly type?: string };
+		readonly schema?: unknown;
+		readonly style?: unknown;
+		readonly explode?: unknown;
+		readonly allowReserved?: unknown;
 	}>;
 	readonly requestBody?: OpenApiOperation['requestBody'];
 	readonly operationId?: unknown;
@@ -534,10 +538,12 @@ function toMethodName(method: string, path: string, apiPrefix: string): string {
 	return `${method.toLowerCase()}${segments.join('')}`;
 }
 
-function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
+function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec, operation: string) {
 	const parameters = metadata.parameters?.filter((parameter) => parameter.in === 'query') ?? [];
 
 	const requirements = metadata.security ?? [];
+
+	const authNames = new Set<string>();
 
 	for (const [key, scheme] of Object.entries(spec.components.securitySchemes)) {
 		if (
@@ -547,9 +553,14 @@ function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
 			!('in' in scheme) ||
 			scheme.in !== 'query' ||
 			!('name' in scheme) ||
-			typeof scheme.name !== 'string' ||
-			parameters.some((parameter) => parameter.name === scheme.name)
+			typeof scheme.name !== 'string'
 		) {
+			continue;
+		}
+
+		authNames.add(scheme.name);
+
+		if (parameters.some((parameter) => parameter.name === scheme.name)) {
 			continue;
 		}
 
@@ -561,7 +572,17 @@ function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
 		});
 	}
 
-	return parameters;
+	return parameters.map((parameter) => {
+		const serialization = sdkQuerySerialization(parameter, spec.components.schemas, operation);
+
+		if (serialization !== 'scalar' && authNames.has(parameter.name)) {
+			throw new Error(
+				`Cannot generate TypeScript SDK for ${operation} query parameter ${JSON.stringify(parameter.name)}: query authentication requires a scalar parameter.`,
+			);
+		}
+
+		return { ...parameter, serialization };
+	});
 }
 
 const sdkMembers = {
@@ -737,6 +758,8 @@ function renderTypeScriptSdk(
 		);
 	}
 
+	let hasStructuredQuery = false;
+
 	for (const operation of operations) {
 		const { path, method, metadata } = operation;
 
@@ -749,7 +772,11 @@ function renderTypeScriptSdk(
 		const pathParameters =
 			metadata.parameters?.filter((parameter) => parameter.in === 'path') ?? [];
 
-		const queryParameters = sdkQueryParameters(metadata, spec);
+		const queryParameters = sdkQueryParameters(metadata, spec, `${method.toUpperCase()} ${path}`);
+
+		const structuredQuery = queryParameters.some(({ serialization }) => serialization !== 'scalar');
+
+		hasStructuredQuery ||= structuredQuery;
 
 		const body = sdkBody(metadata, spec);
 
@@ -803,6 +830,31 @@ function renderTypeScriptSdk(
 		const hasParameter = (field: string, name: string) =>
 			`init.${field} && globalThis.Object.prototype.hasOwnProperty.call(init.${field}, ${JSON.stringify(name)}) && ${parameter(field, name)} !== undefined`;
 
+		const queryOwners = queryParameters
+			.filter(
+				({ serialization }) => serialization !== 'properties' && serialization !== 'deepObject',
+			)
+			.map(({ name }) => [sdkQueryComponent(name), name]);
+
+		const renderQuery = structuredQuery
+			? [
+					'    const query: string[] = [];',
+					`    const queryOwners = new globalThis.Map<string, string>(${JSON.stringify(queryOwners)});`,
+					...queryParameters.map(
+						({ name, serialization }) =>
+							`    if (${hasParameter('operationQuery', name)}) this.#appendQuery(query, queryOwners, ${JSON.stringify(name)}, ${parameter('operationQuery', name)}, ${JSON.stringify(serialization)});`,
+					),
+					"    if (query.length) path += '?' + query.join('&');",
+				]
+			: [
+					'    const query = new globalThis.URLSearchParams();',
+					...queryParameters.map(
+						({ name }) =>
+							`    if (${hasParameter('operationQuery', name)}) query.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationQuery', name)}));`,
+					),
+					"    if (query.size) path += '?' + query.toString();",
+				];
+
 		lines.push(
 			`  async ${functionName}(init: ${initType}${required ? '' : ' = {}'}): globalThis.Promise<globalThis.Response> {`,
 			'    const headers = new globalThis.Headers(init.headers);',
@@ -823,22 +875,17 @@ function renderTypeScriptSdk(
 				({ name }) =>
 					`    if (${hasParameter('operationPath', name)}) path = path.replaceAll(${JSON.stringify(`{${name}}`)}, globalThis.encodeURIComponent(globalThis.String(${parameter('operationPath', name)})));`,
 			),
-			...(queryParameters.length
-				? [
-						'    const query = new globalThis.URLSearchParams();',
-						...queryParameters.map(
-							({ name }) =>
-								`    if (${hasParameter('operationQuery', name)}) query.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationQuery', name)}));`,
-						),
-						"    if (query.size) path += '?' + query.toString();",
-					]
-				: []),
+			...(queryParameters.length ? renderQuery : []),
 			`    const { ${destructured.join(', ')}, ...requestInit } = init;`,
 			...(body ? [`    const method = ${httpMethod};`, ...body.render] : []),
 			`    return await this.${sdkMembers.request}(path, { ...requestInit, headers, method: ${body ? 'method' : httpMethod} });`,
 			'  }',
 			'',
 		);
+	}
+
+	if (hasStructuredQuery) {
+		lines.push(...sdkStructuredQuery);
 	}
 
 	lines.push('}', '');

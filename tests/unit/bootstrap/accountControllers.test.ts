@@ -447,10 +447,15 @@ test('JSON account contracts use the request declarations selected by the contro
 		],
 	});
 	expect(bearer.changePassword.schema).toMatchObject({
-		allOf: [
-			{ required: ['current_password', 'password'] },
-			{ properties: { password: { maxLength: 256 } } },
-		],
+		required: ['current_password', 'password'],
+		properties: {
+			current_password: { minLength: 1, maxLength: 1024 },
+			password: {
+				minLength: 8,
+				maxLength: 256,
+				description: expect.stringContaining('256 UTF-8 bytes'),
+			},
+		},
 	});
 	expect(cookie.credentials.schema).not.toHaveProperty('required');
 	expect(bearer.credentials.schema).toMatchObject({ required: ['password'] });
@@ -467,6 +472,67 @@ test('JSON account contracts use the request declarations selected by the contro
 	expect(bearer.manageMfa.schema).toMatchObject({
 		allOf: [{ required: ['action', 'code', 'password'] }, expect.any(Object)],
 	});
+});
+
+test('JSON account actions preserve exact password proofs and normalize other form fields', async () => {
+	const password = ' 📦 ';
+
+	const nextPassword = ' e\u0301📦📦📦📦 ';
+
+	const { api, web } = fixture({
+		confirmPassword: async (_ports, _request, _user, proof) => {
+			expect(proof).toBe(password);
+
+			return { status: 'confirmed', setCookie: 'confirm=valid' };
+		},
+		changePassword: async (_ports, _request, _user, input) => {
+			expect(input).toEqual({ currentPassword: password, newPassword: nextPassword });
+
+			return { status: 'changed' };
+		},
+		changeEmail: async (_ports, _request, _user, input) => {
+			expect(input).toMatchObject({ currentPassword: password, newEmail: credentials.email });
+
+			return { status: 'changed' };
+		},
+		enrollMfa: async (_ports, _request, _user, input) => {
+			expect(input).toEqual({ password, secret: 'secret', proof: 'proof', code: '123456' });
+
+			return { status: 'invalid-code', otpauth: '' };
+		},
+		manageMfa: async (_ports, _request, _user, input) => {
+			expect(input).toEqual({ password, action: 'regenerate', code: '123456' });
+
+			return { status: 'invalid-code' };
+		},
+	});
+
+	expect((await invoke(api.confirmPassword, json({ password }))).status).toBe(200);
+	expect((await invoke(web.confirmPassword, form({ password }))).status).toBe(302);
+	expect(
+		(await invoke(api.changePassword, json({ current_password: password, password: nextPassword })))
+			.status,
+	).toBe(200);
+	expect(
+		(
+			await invoke(
+				api.changeEmail,
+				json({ current_password: password, email: ` ${credentials.email} ` }),
+			)
+		).status,
+	).toBe(200);
+	expect(
+		(
+			await invoke(
+				api.enrollMfa,
+				json({ password, secret: ' secret ', proof: ' proof ', code: ' 123456 ' }),
+			)
+		).status,
+	).toBe(422);
+	expect(
+		(await invoke(api.manageMfa, json({ password, action: ' regenerate ', code: ' 123456 ' })))
+			.status,
+	).toBe(422);
 });
 
 test('API MFA actions preserve proofs, denial statuses, recovery codes and credential rotation', async () => {
@@ -721,6 +787,7 @@ test('browser enrollment registration and password reset use neutral flash messa
 
 	expect(await (await invoke(web.showRegistration, page('/register'))).json()).toMatchObject({
 		name: 'register',
+		data: { passwordHelp: expect.stringContaining('256 UTF-8 bytes') },
 	});
 	expect((await invoke(web.register, form({ ...credentials, password: 'too' }))).status).toBe(422);
 	const registered = await invoke(web.register, form());
@@ -747,7 +814,11 @@ test('browser enrollment registration and password reset use neutral flash messa
 
 	expect(await (await invoke(web.showResetPassword, page(action))).json()).toMatchObject({
 		name: 'reset-password',
-		data: { action, email: credentials.email },
+		data: {
+			action,
+			email: credentials.email,
+			passwordHelp: expect.stringContaining('256 UTF-8 bytes'),
+		},
 	});
 	for (const [result, status] of [
 		[refused, 429],

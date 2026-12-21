@@ -182,13 +182,35 @@ function stringRule(): ValueValidationRule<string, 'string'> {
 	});
 }
 
+/** Compare by Unicode code point. Each point occupies one or two UTF-16 units. */
+function compareTrimmedLength(value: string, limit: number): number {
+	const text = value.trim();
+
+	// Most inputs are unambiguous without walking the string.
+	if (text.length < limit || text.length > 2 * limit) {
+		return text.length - limit;
+	}
+
+	let count = 0;
+
+	for (const _ of text) {
+		count += 1;
+
+		if (count > limit) {
+			break;
+		}
+	}
+
+	return count - limit;
+}
+
 function minLength(minimum: number): ValidationRule {
 	const rule: ValidationRule = (field, value) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
 
-		if (value.trim().length < minimum) {
+		if (compareTrimmedLength(value, minimum) < 0) {
 			return `"${field}" must be at least ${minimum} character${minimum === 1 ? '' : 's'}.`;
 		}
 
@@ -204,7 +226,7 @@ function maxLength(maximum: number): ValidationRule {
 			return undefined;
 		}
 
-		if (value.trim().length > maximum) {
+		if (compareTrimmedLength(value, maximum) > 0) {
 			return `"${field}" must be at most ${maximum} character${maximum === 1 ? '' : 's'}.`;
 		}
 

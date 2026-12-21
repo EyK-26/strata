@@ -246,9 +246,12 @@ const layerDependencies: Readonly<
 		],
 		types: ['applicationTypes', 'persistenceTypesPort'],
 	},
-	poolManager: { values: ['persistenceErrors'], types: ['persistenceTypesPort', 'ormIdentity'] },
+	poolManager: {
+		values: ['persistenceErrors', 'services'],
+		types: ['persistenceTypesPort', 'ormIdentity'],
+	},
 	sessionFactory: {
-		values: ['persistenceErrors', 'transactionSession', 'modelRegistry'],
+		values: ['persistenceErrors', 'services', 'transactionSession', 'modelRegistry'],
 		types: [
 			'applicationTypes',
 			'executionOperationsToken',

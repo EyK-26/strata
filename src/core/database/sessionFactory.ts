@@ -1,3 +1,4 @@
+import { markFrameworkAuthority } from '@getstrata/core/contracts/services';
 import { mapDatabaseError } from '@getstrata/core/database/errors';
 
 import type { ExecutionContext } from '../contracts/application';
@@ -152,7 +153,7 @@ function createDatabaseSession(
 			},
 		);
 
-		return Object.freeze(session);
+		return markFrameworkAuthority(Object.freeze(session));
 	}
 
 	// Factories initialize before body admission; selection itself is resource-free.

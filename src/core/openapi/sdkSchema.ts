@@ -31,13 +31,8 @@ export function sdkSchemaType(
 
 	const parts: string[] = [];
 
-	if (typeof schema.$ref === 'string' && schema.$ref.startsWith('#/components/schemas/')) {
-		const key = schema.$ref
-			.slice('#/components/schemas/'.length)
-			.replace(/~1/g, '/')
-			.replace(/~0/g, '~');
-
-		parts.push(render(components[key]));
+	if (isLocalSchemaReference(schema.$ref)) {
+		parts.push(render(resolveLocalSchemaReference(schema.$ref, components)));
 	}
 
 	if (isScalar(schema.const)) {
@@ -120,11 +115,27 @@ function intersection(parts: readonly string[]): string {
 	return parts.length > 1 ? parts.map((part) => `(${part})`).join(' & ') : (parts[0] ?? 'unknown');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isLocalSchemaReference(value: unknown): value is string {
+	return typeof value === 'string' && value.startsWith('#/components/schemas/');
+}
+
+export function resolveLocalSchemaReference(
+	reference: string,
+	components: Readonly<Record<string, unknown>>,
+): unknown {
+	const key = reference
+		.slice('#/components/schemas/'.length)
+		.replace(/~1/g, '/')
+		.replace(/~0/g, '~');
+
+	return Object.hasOwn(components, key) ? components[key] : undefined;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isScalar(value: unknown): value is string | number | boolean | null {
+export function isScalar(value: unknown): value is string | number | boolean | null {
 	return (
 		value === null ||
 		typeof value === 'string' ||

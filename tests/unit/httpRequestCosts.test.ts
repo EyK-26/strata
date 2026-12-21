@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { strictApiContentSecurityPolicy } from '@getstrata/core/http/contentSecurityPolicy';
 import {
+	currentCspNonce,
 	currentRequestMeta,
 	type RequestMeta,
 	runWithRequestMeta,
@@ -63,7 +64,9 @@ test('each HTML request shares one lazy nonce across metadata copies, layout and
 		const reply = await secure(req, async () => {
 			const original = currentRequestMeta();
 
-			const nonce = original.resolveCspNonce?.();
+			const nonce = currentCspNonce();
+
+			expect(original.resolveCspNonce?.()).toBe(nonce);
 
 			expect(nonce).toBeTruthy();
 			const layout = await runWithRequestMeta({ ...original }, () =>
@@ -226,4 +229,49 @@ test('native throttle digests preserve the exact namespaced key across the upgra
 			expect(key).toBe(`store:api:` + digest);
 		}
 	}
+});
+
+test('custom rendering only falls back to a supplied nonce outside the request policy', () => {
+	expect(currentCspNonce()).toBeUndefined();
+	expect(
+		runWithRequestMeta({ ...currentRequestMeta(), cspNonce: 'explicit' }, currentCspNonce),
+	).toBe('explicit');
+	expect(
+		runWithRequestMeta(
+			{ ...currentRequestMeta(), cspNonce: 'stale', resolveCspNonce: () => 'fresh' },
+			currentCspNonce,
+		),
+	).toBe('fresh');
+	expect(currentCspNonce()).toBeUndefined();
+});
+
+test('plain and custom JSON responses agree on status, policy headers and content', async () => {
+	const secure = createSecurityHeadersMiddleware({ production: true, frontendMode: 'api' });
+
+	const send = (custom: boolean) =>
+		secure(new Request('https://example.test/items'), async () =>
+			Response.json(
+				{ name: '🎒' },
+				{ status: 201, headers: custom ? { 'x-item': 'bag' } : undefined },
+			),
+		);
+
+	const [plain, custom] = await Promise.all([send(false), send(true)]);
+
+	expect(custom.headers.get('x-item')).toBe('bag');
+	expect(plain.headers.has('x-item')).toBe(false);
+	for (const key of [
+		'content-security-policy',
+		'strict-transport-security',
+		'x-frame-options',
+		'x-content-type-options',
+		'content-type',
+	]) {
+		expect(plain.headers.get(key)).toBeTruthy();
+		expect(plain.headers.get(key)).toEqual(custom.headers.get(key));
+	}
+
+	expect(plain.status).toBe(201);
+	expect(custom.status).toBe(plain.status);
+	expect(await plain.text()).toEqual(await custom.text());
 });

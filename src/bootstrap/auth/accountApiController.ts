@@ -20,9 +20,8 @@ import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceCon
 
 import type { AccountPersistence } from './accountDirectory';
 import type { AccountFlows, PasswordLoginDenial } from './accountFlows';
+import { newPasswordHelp, newPasswordRule, passwordProofRule } from './accountPassword';
 import {
-	ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
-	ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH,
 	accountRequestContracts,
 	parseCredentialManagement,
 	parseForgotPasswordEmail,
@@ -85,13 +84,15 @@ export const accountOkResponse = defineJsonResource<true>()({
 	ok: { schema: { const: true }, read: (ok) => ok },
 });
 
-const passwordProof = [required(), stringRule()] as const;
+const passwordProof = [passwordProofRule] as const;
+
+const requiredText = [required(), stringRule()] as const;
 
 const ConfirmPasswordRequest = FormRequest.rules({ password: passwordProof });
 
 const ChangeEmailBody = FormRequest.rules({
 	current_password: passwordProof,
-	email: passwordProof,
+	email: requiredText,
 });
 
 class ChangeEmailRequest extends ChangeEmailBody {
@@ -100,34 +101,16 @@ class ChangeEmailRequest extends ChangeEmailBody {
 	}
 }
 
-const ChangePasswordBody = FormRequest.rules({
+const ChangePasswordRequest = FormRequest.rules({
 	current_password: passwordProof,
-	password: passwordProof,
+	password: [newPasswordRule],
 });
 
-class ChangePasswordRequest extends ChangePasswordBody {
-	static override get schema() {
-		return {
-			allOf: [
-				ChangePasswordBody.schema ?? {},
-				{
-					properties: {
-						password: {
-							maxLength: ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
-							description: `Use at least ${ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH} UTF-16 code units and at most ${ACCOUNT_PASSWORD_CHANGE_MAX_BYTES} UTF-8 bytes.`,
-						},
-					},
-				},
-			],
-		};
-	}
-}
-
-const enrollFields = { secret: passwordProof, proof: passwordProof, code: passwordProof };
+const enrollFields = { secret: requiredText, proof: requiredText, code: requiredText };
 
 const mfaActions = ['regenerate', 'disable'] as const;
 
-const manageFields = { action: passwordProof, code: passwordProof };
+const manageFields = { action: requiredText, code: requiredText };
 
 const CookieMfaEnrollmentRequest = FormRequest.rules(enrollFields);
 
@@ -381,10 +364,7 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'invalid-password') {
-			return privateJsonResponse(
-				{ error: 'Use a password between 8 and 1024 characters.' },
-				{ status: 422 },
-			);
+			return privateJsonResponse({ error: newPasswordHelp }, { status: 422 });
 		}
 
 		return privateJsonResponse(accountOkResponse(true));

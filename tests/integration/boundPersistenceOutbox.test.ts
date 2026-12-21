@@ -1,6 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
@@ -15,6 +16,7 @@ import {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
+	defineDurableListener,
 	type SqlOutbox,
 } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -67,15 +69,20 @@ test(
 
 			const listenerAborted = deferred();
 
+			const ownerKind = createServiceToken<string>('qa.outbox.owner-kind');
+
 			const bindings = createSqlOutboxBindings({
 				connection: 'main',
 				tenancy: 'none',
 				invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
 				listeners: [
-					{
+					defineDurableListener({
 						name: 'audit',
 						event: 'notes.created',
-						async handle(event, { database, signal }) {
+						dependencies: { ownerKind },
+						async handle(event, { database, signal }, services) {
+							assert.equal(services.ownerKind, 'job');
+
 							if (event.id === 'qa-event-2') {
 								signal.addEventListener('abort', () => listenerAborted.resolve(), { once: true });
 								listenerEntered.resolve();
@@ -96,7 +103,7 @@ test(
 							});
 							deliveries++;
 						},
-					},
+					}),
 				],
 			});
 
@@ -111,6 +118,11 @@ test(
 				providers: [],
 				services: [
 					...bindings.services,
+					service(ownerKind, {
+						lifetime: 'execution',
+						dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
+						create: (context) => context.kind,
+					}),
 					service(listenerToken, {
 						lifetime: 'application',
 						dependencies: [bindings.token] as const,

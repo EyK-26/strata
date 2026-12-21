@@ -71,7 +71,10 @@ prevent an initial administrator from completing setup.
 
 ## Add capabilities to a generated app
 
-Run the command you need from the project directory. Start with a clean working tree.
+Run the command you need from the project directory. Start with a clean working
+tree and use the generator for your recorded installer baseline. If you have
+already upgraded the framework dependencies to a new major, follow
+[the adoption procedure below](#maintaining-a-generated-application) first.
 
 ```sh
 bunx create-strata install:api
@@ -215,17 +218,38 @@ Keep authentication, resource permissions and tenant filters explicit. See [auth
 
 ## Maintaining a generated application
 
-Update the CLI, bootstrap and core together within the application's major
-version. Check the resolved versions in `bun.lock` and commit it with
-`package.json`. Installers accept stable same-major exact, caret and tilde
-framework requirements. Keep the original template inventory in
-`.strata/generator.json`. Review migrations, scripts and environment keys
-before enabling a new capability.
+Update the CLI, bootstrap and core together. Check the resolved versions in
+`bun.lock` and commit it with `package.json`. Installers accept stable exact,
+caret and tilde requirements in the major of the app's installer baseline.
 
-Run `bunx create-strata@<target-release> upgrade:plan` in the app root to print
-a command that generates a matching reference starter in a separate directory.
-See the [upgrade guide](UPGRADING.md) for comparing the starter and moving
-applications generated before 10.0.0 to the maintained baseline.
+A maintained app that has upgraded its dependencies can adopt the target
+starter for future capability installs. Pin `target_release` to the exact
+generator release and run these commands from the app root.
+
+```sh
+bunx create-strata@"$target_release" upgrade:plan
+bunx create-strata@"$target_release" upgrade:diff
+```
+
+Run the reference generation command from the plan. Review the differences and
+merge needed changes by hand. Adoption checks the generated files that currently
+available capability installers would change. Those files must match the target
+reference and belong to the recorded inventory. The `package.json` check only
+requires compatible dependencies. Paths the installers would create must be free.
+For a 12.0.1 React starter moving to 14.0.0, update the
+generated `README.md` to the target version before applying adoption. Save any
+custom edits to these files and reapply them after installing the capability.
+Review dependency additions and keep historical migrations as recorded.
+
+```sh
+bunx create-strata@"$target_release" upgrade:adopt --apply
+bunx create-strata@"$target_release" install:api
+```
+
+Adoption records `adoptedStarter` alongside the original `starter` in
+`.strata/generator.json`. It writes only the inventory and retains its file list.
+Review and commit the inventory. See the [upgrade guide](UPGRADING.md) for
+qualifying migrations and moving prototypes generated before 10.0.0.
 
 Check `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` and, with RLS,
 `TEST_OPERATIONS_DATABASE_URL` in your environment and CI. The generated test

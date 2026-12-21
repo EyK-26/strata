@@ -9,6 +9,10 @@ interface OpenApiParameter {
 	in: 'header' | 'query' | 'path' | 'cookie';
 	required?: boolean;
 	description?: string;
+	style?:
+		'matrix' | 'label' | 'form' | 'simple' | 'spaceDelimited' | 'pipeDelimited' | 'deepObject';
+	explode?: boolean;
+	allowReserved?: boolean;
 	schema: OpenApiSchema;
 }
 

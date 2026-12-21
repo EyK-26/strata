@@ -438,10 +438,10 @@ class RedisStreamsWorker {
 
 		const attempts = {
 			runAttempt: (...[job, context, work]: Parameters<QueueServices['runAttempt']>) =>
-				this.failedJobs.runAttempt(job, context, (scoped) => {
+				this.failedJobs.runAttempt(job, context, (scoped, execution) => {
 					attemptStarted = true;
 
-					return work(scoped);
+					return work(scoped, execution);
 				}),
 			recordFailure: async (input: Parameters<QueueServices['recordFailure']>[0]) => {
 				await fenceFailure();

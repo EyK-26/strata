@@ -24,6 +24,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		['make:provider', 'Catalog'],
 		['make:command', 'RefreshCatalog'],
 		['make:resource', 'Order'],
+		['make:resource', 'Billing/Invoice', '--crud'],
 		['make:test', 'Orders'],
 		['make:test', 'Pricing', '--unit'],
 		['make:rule', 'Reference'],

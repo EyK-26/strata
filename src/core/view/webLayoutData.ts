@@ -1,6 +1,6 @@
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { resolveAuthUserDirectory } from '@getstrata/core/contracts/serviceTokens';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { currentCspNonce, currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 import type { ServiceContainerLike } from '../contracts/serviceContainer';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '../http/csrfToken';
@@ -147,7 +147,7 @@ async function loadWebLayoutData(
 		workspace: established ? (meta.presentation?.workspace ?? null) : null,
 		csrfToken,
 		flash,
-		cspNonce: established ? (meta.resolveCspNonce?.() ?? meta.cspNonce ?? '') : '',
+		cspNonce: established ? (currentCspNonce() ?? '') : '',
 		...extra,
 	};
 }

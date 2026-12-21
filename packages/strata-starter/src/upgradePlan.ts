@@ -24,9 +24,10 @@ function readUpgradePlan(root: string) {
 		required(root, 'strata.layers.json'),
 	);
 
-	const inventory: { starter?: string; version?: number } = JSON.parse(
-		required(root, '.strata/generator.json'),
-	);
+	const source = required(root, '.strata/generator.json');
+
+	const inventory: { starter?: string; version?: number; adoptedStarter?: string } =
+		JSON.parse(source);
 
 	if (
 		manifest?.generatedBy !== 'create-strata' ||
@@ -45,6 +46,9 @@ function readUpgradePlan(root: string) {
 	}
 
 	const prototype = majorOf(sourceVersion) < MAINTAINED_BASELINE;
+
+	const adoptedStarter =
+		inventory.adoptedStarter === undefined ? undefined : parseInventory(source).adoptedStarter;
 
 	const recorded = manifest.layers;
 
@@ -90,7 +94,7 @@ function readUpgradePlan(root: string) {
 		throw new Error('The recorded layer combination cannot be reproduced with this starter.');
 	}
 
-	return { projectName: manifest.name, sourceVersion, flags, prototype, layers };
+	return { projectName: manifest.name, sourceVersion, adoptedStarter, flags, prototype, layers };
 }
 
 /** Compare a fresh target tree. Only paths from our own render may be opened. */

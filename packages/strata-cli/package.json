@@ -1,6 +1,6 @@
 {
 	"name": "@getstrata/cli",
-	"version": "13.0.0",
+	"version": "14.0.0",
 	"description": "Strata development tools: application servers, scaffolding, migrations, workers, and scheduling.",
 	"license": "MIT",
 	"author": "EyK-26",
@@ -77,8 +77,8 @@
 		"prepublishOnly": "bun run build"
 	},
 	"peerDependencies": {
-		"@getstrata/bootstrap": "^13.0.0",
-		"@getstrata/core": "^13.0.0"
+		"@getstrata/bootstrap": "^14.0.0",
+		"@getstrata/core": "^14.0.0"
 	},
 	"engines": {
 		"bun": ">=1.5.0"

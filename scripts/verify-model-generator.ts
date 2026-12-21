@@ -306,16 +306,48 @@ console.log('installed inflection contract passed');
 			registerBefore,
 			'Generation must leave application registration unchanged.',
 		);
+		const policyRegistry = join(fixture.app, 'src/policies/register.ts');
+
+		const apiRegistry = join(fixture.app, 'src/routes/api.ts');
+
+		const policyBefore = await readFile(policyRegistry, 'utf8');
+
+		const apiBefore = await readFile(apiRegistry, 'utf8');
+
+		assert.match(await run([cli, 'make:resource', '--help']), /--crud/);
+		assert.match(
+			await run([cli, 'make:resource', 'Shop/Widget', '--crud']),
+			/Created routes: src\/routes\/Shop\/shop-widgets\.ts/,
+		);
+		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
+		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
+		assert.equal(await readFile(apiRegistry, 'utf8'), apiBefore);
+		assert.equal(policyBefore.split('definePolicies({})').length, 2);
+		await writeFile(
+			policyRegistry,
+			`import WidgetPolicy from './Shop/WidgetPolicy.ts';\n${policyBefore.replace(
+				'definePolicies({})',
+				'definePolicies({ "shop-widgets": new WidgetPolicy() })',
+			)}`,
+		);
+		assert.equal(apiBefore.split('return composeRouteMaps(').length, 2);
+		await writeFile(
+			apiRegistry,
+			`import { createShopWidgetRoutes } from './Shop/shop-widgets.ts';\n${apiBefore.replace(
+				'return composeRouteMaps(',
+				'return composeRouteMaps({ name: "shop-widgets", routes: createShopWidgetRoutes(context) }, ',
+			)}`,
+		);
 		// The application registers classes; their repositories are derived by the bindings.
 		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
 
 		assert.equal(registerBefore.split(modelDeclaration).length, 2);
 		await writeFile(
 			registerPath,
-			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\n` +
+			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\nimport { ShopWidget } from './Shop/Widget.ts';\n` +
 				registerBefore.replace(
 					modelDeclaration,
-					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, `,
+					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, ShopWidget, `,
 				),
 		);
 		await run([cli, 'make:view', 'contacts/show']);
@@ -659,6 +691,114 @@ console.log('seeder workflow passed');
 		);
 		assert.match(await run(['seed-contract.ts']), /seeder workflow passed/);
 		await writeFile(
+			join(fixture.app, 'resource-contract.ts'),
+			`import assert from 'node:assert/strict';
+import { routeHandler } from '@getstrata/bootstrap/testing';
+import { bootstrapApp } from './src/bootstrap/createApp.ts';
+import { ShopWidget } from './src/models/Shop/Widget.ts';
+
+const app = await bootstrapApp({ migrate: false, mode: 'command' });
+try {
+  const origin = 'http://localhost:3000';
+  const root = '/api/v1/shop-widgets';
+  const auth = '/api/v1/auth';
+  const cookies = new Map<string, string>();
+  let token = '';
+
+  function rememberCookies(response: Response) {
+    for (const header of response.headers.getSetCookie()) {
+      const cookie = header.split(';')[0];
+      cookies.set(cookie.split('=')[0], cookie);
+    }
+  }
+
+  function send(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', body?: object, id?: string, tag?: string) {
+    const request = new Request(origin + path + (id ? '/' + id : ''), {
+      method,
+      headers: {
+        origin, cookie: [...cookies.values()].join('; '), 'x-csrf-token': token,
+        ...(body && { 'content-type': 'application/json' }),
+        ...(tag && { 'if-match': tag }),
+      },
+      body: body && JSON.stringify(body),
+    });
+    const route = id ? path + '/:id' : path.split('?')[0];
+    return routeHandler(app.routes, route, method)(Object.assign(request, { params: { id } }));
+  }
+
+  assert.equal((await send(root)).status, 401);
+  const csrf = await send(auth + '/csrf');
+  assert.equal(csrf.status, 200);
+  rememberCookies(csrf);
+  token = (await csrf.json()).token;
+  const login = await send(auth + '/login', 'POST', { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' });
+  assert.equal(login.status, 200, await login.clone().text());
+  rememberCookies(login);
+  const sessionCsrf = await send(auth + '/csrf');
+  assert.equal(sessionCsrf.status, 200);
+  rememberCookies(sessionCsrf);
+  token = (await sessionCsrf.json()).token;
+
+  if (process.argv[2] === 'denied') {
+    await app.invoke({ kind: 'command', actor: { kind: 'system', policy: 'fixture.resource' } }, async ({ database }) => {
+      const seed = await database.model(ShopWidget).create({ name: 'Guarded widget' });
+      const id = String(seed.id);
+      assert.equal((await send(root)).status, 403);
+      assert.equal((await send(root, 'POST', { name: 'Forbidden' })).status, 403);
+      assert.equal((await send(root, 'GET', undefined, id)).status, 404);
+      assert.equal((await send(root, 'PATCH', { name: 'Forbidden' }, id)).status, 404);
+      assert.equal((await send(root, 'DELETE', undefined, id)).status, 404);
+      await seed.delete();
+    });
+  } else {
+    assert.equal((await send(root, 'POST', { name: '' })).status, 422);
+    const created = await send(root, 'POST', { name: 'Original', id: 1200, tenant_id: 999 });
+    assert.equal(created.status, 201);
+    const widget = await created.json();
+    assert.equal(typeof widget.id, 'number');
+    assert.notEqual(widget.id, 1200);
+    assert.deepEqual(widget, { id: widget.id, name: 'Original' });
+    const page = await send(root + '?page=1&per_page=1');
+    assert.equal(page.status, 200);
+    assert.deepEqual(await page.json(), {
+      data: [widget], meta: { page: 1, per_page: 1, total: 1, last_page: 1 },
+    });
+    const id = String(widget.id);
+    const record = await send(root, 'GET', undefined, id);
+    assert.equal(record.status, 200);
+    assert.deepEqual(await record.json(), widget);
+    const tag = record.headers.get('etag');
+    assert.ok(tag);
+    assert.equal((await send(root, 'PATCH', { name: 'Missing precondition' }, id)).status, 412);
+    const updated = await send(root, 'PATCH', { name: 'Updated' }, id, tag);
+    assert.equal(updated.status, 200);
+    assert.deepEqual(await updated.json(), { id: widget.id, name: 'Updated' });
+    assert.equal((await send(root, 'DELETE', undefined, id, tag)).status, 412);
+    const refreshed = await send(root, 'GET', undefined, id);
+    const currentTag = refreshed.headers.get('etag');
+    assert.ok(currentTag && currentTag !== tag);
+    assert.equal((await send(root, 'DELETE', undefined, id, currentTag)).status, 204);
+    assert.equal((await send(root, 'GET', undefined, id)).status, 404);
+  }
+} finally {
+  await app.application.stop();
+}
+console.log('generated resource policy and CRUD passed');
+`,
+		);
+		assert.match(
+			await run(['resource-contract.ts', 'denied']),
+			/generated resource policy and CRUD passed/,
+		);
+		const widgetPolicy = join(fixture.app, 'src/policies/Shop/WidgetPolicy.ts');
+
+		const denyPolicy = await readFile(widgetPolicy, 'utf8');
+
+		assert.equal(denyPolicy.split('return false;').length, 6);
+		// These test-only grants belong to the authored app, after default denial is verified.
+		await writeFile(widgetPolicy, denyPolicy.replaceAll('return false;', 'return _user !== null;'));
+		assert.match(await run(['resource-contract.ts']), /generated resource policy and CRUD passed/);
+		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),
 			`import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
 import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
@@ -689,7 +829,7 @@ export { sku, show };
 	throwFailures(failures, 'Installed model verification and cleanup failed.');
 	passed.push(database);
 	console.log(
-		`PASS installed CLI/model/factory/module/UUID migration/explicit registration ${database}`,
+		`PASS installed CLI/model/factory/module/resource/UUID migration/explicit registration ${database}`,
 	);
 }
 
@@ -697,6 +837,7 @@ assert.deepEqual(passed, [...databases]);
 console.log(
 	JSON.stringify({
 		installedModelGenerator: true,
+		installedResourceGenerator: true,
 		dialects: passed,
 		derivedRepositories: true,
 		noImplicitMigration: true,

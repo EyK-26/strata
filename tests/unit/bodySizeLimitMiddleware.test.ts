@@ -610,3 +610,53 @@ describe('bodySizeLimitMiddleware', () => {
 		}
 	});
 });
+
+test('direct and streamed reads agree on split Unicode, repeated consumption and overflow', async () => {
+	const payload = new TextEncoder().encode('{"name":"🎒"}');
+
+	for (const limit of [payload.length, payload.length - 1]) {
+		for (const stream of [false, true]) {
+			for (const method of ['json', 'arrayBuffer'] as const) {
+				const request = new Request('https://example.test/cart', {
+					method: 'POST',
+					headers: { 'content-length': '1' },
+					body: new ReadableStream({
+						start(controller) {
+							controller.enqueue(payload.slice(0, 11));
+							controller.enqueue(payload.slice(11));
+							controller.close();
+						},
+					}),
+				});
+
+				const response = await composeMiddleware(createBodySizeLimitMiddleware(limit))(
+					async (req) => {
+						if (stream) {
+							expect(req.body).toBeInstanceOf(ReadableStream);
+						}
+
+						const result =
+							method === 'json'
+								? await req.json()
+								: JSON.parse(new TextDecoder().decode(await req.arrayBuffer()));
+
+						expect(req.bodyUsed).toBe(true);
+						await expect(req.text()).rejects.toBeInstanceOf(TypeError);
+
+						return Response.json(result);
+					},
+				)(request);
+
+				if (limit === payload.length) {
+					expect(response.status).toBe(200);
+					expect(await response.json()).toEqual({ name: '🎒' });
+				} else {
+					expect(response.status).toBe(413);
+					expect(await response.json()).toEqual({
+						error: `Request body exceeds the ${limit} byte limit.`,
+					});
+				}
+			}
+		}
+	}
+});

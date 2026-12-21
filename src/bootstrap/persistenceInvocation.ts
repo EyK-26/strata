@@ -31,7 +31,7 @@ export function createPersistenceInvocation(
 					database,
 				);
 
-				return work(Object.freeze({ database, policy }));
+				return work(Object.freeze({ database, policy }), scope.context);
 			},
 			options,
 		);

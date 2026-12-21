@@ -37,7 +37,7 @@ class Category extends defineModel({
 	static $timestamps = false;
 }
 
-class Product extends defineModel({
+export class Product extends defineModel({
 	table: 'products',
 	fields: {
 		id: field.number(),
@@ -63,7 +63,7 @@ const RenameCategoryRequest = FormRequest.rules({
 
 export type CatalogProduct = ReturnType<typeof toCatalogProduct>;
 
-const toCatalogProduct = defineJsonResource<Product>()({
+export const toCatalogProduct = defineJsonResource<Product>()({
 	id: { schema: { type: 'integer', minimum: 1 }, read: (product) => product.get('id') },
 	name: {
 		schema: { type: ['string', 'null'] },
@@ -81,8 +81,13 @@ const toOrder = defineJsonResource<{ id: number }>()({
 });
 
 async function catalogPage(request: Request, database: BusinessRequestPorts['database']) {
-	const { data, meta } = await database
-		.model(Product)
+	const category = new URL(request.url).searchParams.get('category');
+	const query = database.model(Product);
+	const products =
+		category === null
+			? query
+			: query.where({ category_id: parsePositiveIntParam(category, 'category') });
+	const { data, meta } = await products
 		.with('category')
 		.orderBy({ id: 'asc' })
 		.paginate(parsePaginationQuery(request));

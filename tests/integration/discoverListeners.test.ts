@@ -99,6 +99,92 @@ test('event helper subscribes only during application lifetime and releases on s
 	expect(seen).toEqual([2]);
 });
 
+test('named event listener dependencies and cancellation belong to the application subscription', async () => {
+	const { defineEventListener } = await import('../../src/bootstrap/discoverListeners');
+
+	const { APPLICATION_EVENT_BUS_TOKEN } = await import('../../src/bootstrap/events');
+
+	const { valueService } = await import('@getstrata/core/contracts/services');
+
+	const { createServiceToken } = await import('@getstrata/core/contracts/token');
+
+	const { EventBus } = await import('@getstrata/core/events');
+
+	const { createApplication } = await import('@getstrata/core/runtime/application');
+
+	const bus = new EventBus();
+
+	const label = createServiceToken<string>('fixture.event.label');
+
+	const fixture = { label };
+
+	const seen: Array<{ label: string; payload: unknown; signal: AbortSignal }> = [];
+
+	const entered = Promise.withResolvers<void>();
+
+	const release = Promise.withResolvers<void>();
+
+	const cancelled = Promise.withResolvers<void>();
+
+	const listener = defineEventListener('order.paid', {
+		dependencies: fixture,
+		async handle(payload, { signal }, { label }) {
+			seen.push({ label, payload, signal });
+
+			if (payload === 'drain') {
+				signal.addEventListener('abort', () => cancelled.resolve(), { once: true });
+				entered.resolve();
+				await release.promise;
+			}
+		},
+	});
+
+	fixture.label = createServiceToken('mutated');
+	const owner = createApplication({
+		providers: [],
+		services: [
+			valueService(APPLICATION_EVENT_BUS_TOKEN, bus),
+			valueService(label, 'owned'),
+			...listener.services,
+		],
+	});
+
+	await owner.start();
+	try {
+		await bus.dispatch('order.paid', 1);
+		const publisher = new AbortController();
+
+		await bus.dispatch('order.paid', 2, publisher.signal);
+		publisher.abort(new Error('Publisher cancelled'));
+		await expect(bus.dispatch('order.paid', 3, publisher.signal)).rejects.toMatchObject({
+			errors: [publisher.signal.reason],
+		});
+		expect(seen.map(({ label, payload }) => [label, payload])).toEqual([
+			['owned', 1],
+			['owned', 2],
+		]);
+		expect(seen[0]?.signal.aborted).toBe(false);
+		expect(seen[1]?.signal.reason).toBe(publisher.signal.reason);
+
+		const delivery = bus.dispatch('order.paid', 'drain');
+
+		await entered.promise;
+		const stop = owner.stop();
+
+		await cancelled.promise;
+		expect(owner.state.phase).toBe('stopping');
+		release.resolve();
+		await delivery;
+		await stop;
+	} finally {
+		release.resolve();
+		await owner.stop();
+	}
+	await bus.dispatch('order.paid', 3);
+	expect(seen).toHaveLength(3);
+	expect(seen[0]?.signal.aborted).toBe(true);
+});
+
 test('model listeners attach to class and explicit repository writes after commit', async () => {
 	const { defineModelListener } = await import('../../src/bootstrap/discoverListeners');
 
@@ -111,6 +197,15 @@ test('model listeners attach to class and explicit repository writes after commi
 	const { BaseRepository } = await import('@getstrata/core/database/baseRepository');
 
 	const { withBoundDatabase } = await import('../helpers/boundRepositoryHarness');
+
+	const { service } = await import('@getstrata/core/contracts/services');
+
+	const { createServiceToken } = await import('@getstrata/core/contracts/token');
+
+	const { CORE_EXECUTION_CONTEXT_TOKEN } =
+		await import('@getstrata/core/contracts/executionContext');
+
+	const executionId = createServiceToken<string>('fixture.model-listener.execution');
 
 	class Contact extends defineModel({
 		table: 'contacts',
@@ -137,12 +232,19 @@ test('model listeners attach to class and explicit repository writes after commi
 
 	const deletedKeys: { id: number }[] = [];
 
+	const observerSignals: AbortSignal[] = [];
+
 	const listeners = [
 		defineModelListener(Contact, 'created', (row) => {
 			classRows.push(row.name);
 		}),
-		defineModelListener(legacy, 'created', (row) => {
-			repositoryRows.push(row.name);
+		defineModelListener(legacy, 'created', {
+			dependencies: { executionId },
+			handle(row, context, services) {
+				expect(services.executionId).toBe(context.execution.executionId);
+				observerSignals.push(context.execution.signal);
+				repositoryRows.push(row.name);
+			},
 		}),
 		// Force-deleted listeners receive only the deleted key, typed as such.
 		defineModelListener(Contact, 'force-deleted', (row) => {
@@ -167,9 +269,16 @@ test('model listeners attach to class and explicit repository writes after commi
 					repositories: [legacy],
 					repositoryEffects: listeners.flatMap((listener) => listener.repositoryEffects),
 				},
-				services: listeners.flatMap((listener) => listener.services),
+				services: [
+					service(executionId, {
+						lifetime: 'execution',
+						dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
+						create: (context) => context.executionId,
+					}),
+					...listeners.flatMap((listener) => listener.services),
+				],
 			},
-			async (database) => {
+			async (database, invoke) => {
 				await database.execute({
 					text: 'CREATE TABLE contacts (id SERIAL PRIMARY KEY, name TEXT NOT NULL)',
 					params: [],
@@ -178,6 +287,19 @@ test('model listeners attach to class and explicit repository writes after commi
 				await database.repository(legacy).create({ name: 'repository' });
 				expect(classRows).toEqual(['class']);
 				expect(repositoryRows).toEqual(['repository']);
+				const request = new AbortController();
+
+				await invoke(
+					(selected) =>
+						selected.transaction(async (tx) => {
+							await tx.repository(legacy).create({ name: 'committed' });
+							expect(repositoryRows).toEqual(['repository']);
+						}),
+					{ kind: 'command', signal: request.signal },
+				);
+				expect(repositoryRows).toEqual(['repository', 'committed']);
+				expect(observerSignals).toHaveLength(2);
+				expect(observerSignals[1]).not.toBe(request.signal);
 
 				const created = await database.model(Contact).findOrFail(1);
 

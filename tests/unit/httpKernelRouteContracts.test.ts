@@ -4,6 +4,8 @@ import { CORE_CONFIG_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bo
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel, type HttpRouteOptions } from '@getstrata/bootstrap/httpKernel';
 import { invalidAuth } from '@getstrata/core/auth/authOutcome';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
+import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import {
 	currentRequestMeta,
 	type RequestMeta,
@@ -15,6 +17,28 @@ import { dispatchOwnedRoute } from '../../src/bootstrap/ownedHttpRoute';
 import { createMockDependencies } from './testHelpers';
 
 const endpoint = 'https://app.example.test/integrations';
+
+test('named route services use the business invocation and keep database authority in its ports', async () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	const route = kernel.routeWithServices(
+		{ execution: CORE_EXECUTION_CONTEXT_TOKEN },
+		(_request, ports, services) => {
+			expect(ports.execution).toBe(services.execution);
+			expect(services.execution.kind).toBe('request');
+
+			return Response.json({ id: ports.established.tenant.id });
+		},
+	);
+
+	const refused = mock(() => new Response('Unexpected handler.'));
+
+	const unsafe = kernel.routeWithServices({ database: DATABASE_SESSION_TOKEN }, refused);
+
+	expect(await (await route(new Request(endpoint))).json()).toEqual({ id: 1 });
+	expect((await unsafe(new Request(endpoint))).status).toBe(500);
+	expect(refused).not.toHaveBeenCalled();
+});
 
 test('anonymous single-tenant routes enter business once and still refuse presented credentials', async () => {
 	const visits: unknown[] = [];

@@ -123,7 +123,8 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 				handle: (
 					event: DurableEvent,
 					context: Parameters<DurableListener['handle']>[1],
-				): Promise<void> => callback.call(listener, event, context),
+					execution: Parameters<DurableListener['handle']>[2],
+				): Promise<void> => callback.call(listener, event, context, execution),
 			});
 		}),
 	);

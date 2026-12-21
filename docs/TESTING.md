@@ -158,7 +158,7 @@ stop it when done. A fresh Redis server keeps queue tests independent.
 
 Use `withCsrf()` for cookie JSON writes. It fetches `/api/v1/auth/csrf`, stores
 the cookie and sends the token in `X-CSRF-Token` with the originating URL.
-Use `request`, `postJson` or `postForm` for other methods and inputs. Redirects
+Use `postJson`, `putJson`, `patchJson` and `deleteJson` for resource writes. The body on `deleteJson` is optional. Use `postForm` for URL-encoded fields and `request` for other inputs. Redirects
 are returned as responses. The client handles one origin and honors cookie
 paths, expiry and the Secure attribute.
 

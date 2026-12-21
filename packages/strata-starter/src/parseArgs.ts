@@ -50,6 +50,7 @@ The target must be new or an empty directory (\`.\` scaffolds into the current o
 Inside a generated project:
   bunx create-strata upgrade:plan   Print a command for a matching reference starter
   bunx create-strata upgrade:diff   Compare starter files without modifying the app
+  bunx create-strata upgrade:adopt --apply   Record a reviewed installer baseline
   bunx create-strata install:passkeys    Add optional passkeys
   bunx create-strata install:api     Add external API tokens
   bunx create-strata install:oidc    Add OpenID Connect to React

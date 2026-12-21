@@ -18,7 +18,7 @@ Distinct discovered classes/factories sharing a job name fail before any registr
 
 For ordinary declarations, use `defineModelListener` or `defineEventListener` from
 `@getstrata/bootstrap/discoverListeners`. These helpers retain explicit ownership
-and dependency typing without requiring a handwritten service/effect pair.
+and accept [named service dependencies](application-providers.md#injecting-services-into-handlers).
 
 Listener files default-export a `ListenerDeclarations` object with own array-valued `services` and `repositoryEffects` fields. Default re-exports and legacy CommonJS wrappers are supported; use an explicit manifest for declarations without a default export. Aliases of the same object are returned once. Discovery freezes copies of the declaration arrays and result array. Registrar callbacks and malformed exports are rejected. Assemble the returned services and repository effects into the application's database bindings before opening runtime resources; discovery itself does not register listeners or own their cleanup.
 

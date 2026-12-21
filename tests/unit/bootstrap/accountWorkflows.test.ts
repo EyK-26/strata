@@ -141,6 +141,61 @@ test('credential parsing normalizes email and enforces registration password pol
 	).toThrow();
 });
 
+test('new passwords count exact Unicode code points and enforce the UTF-8 byte limit', () => {
+	const profile = { name: ' Member ', email: 'Member@EXAMPLE.com' };
+
+	for (const password of [' e\u0301📦📦📦📦 ', '📦'.repeat(8), '📦'.repeat(64), 'a'.repeat(256)]) {
+		expect(parseRegisterCredentials({ ...profile, password })).toEqual({
+			name: 'Member',
+			email: 'member@example.com',
+			password,
+		});
+	}
+
+	for (const password of [
+		'📦'.repeat(4),
+		`${'📦'.repeat(64)}a`,
+		'a'.repeat(257),
+		' \t '.repeat(3),
+		'abcdefgh\0',
+		'abcdefgh\ud800',
+		12345678,
+	]) {
+		expect(() => parseRegisterCredentials({ ...profile, password })).toThrow();
+	}
+
+	const properties = {
+		password: {
+			minLength: 8,
+			maxLength: 256,
+			description: expect.stringContaining('256 UTF-8 bytes'),
+		},
+	};
+
+	expect(accountRequestContracts.register.schema).toMatchObject({
+		required: ['name', 'email', 'password'],
+		properties,
+	});
+	expect(accountRequestContracts.resetPassword.schema).toMatchObject({
+		required: ['password'],
+		properties,
+	});
+});
+
+test('login and token proofs preserve short and legacy-size passwords exactly', () => {
+	const email = 'Member@EXAMPLE.com';
+
+	for (const password of [' \t ', ' 📦 ', ' e\u0301 ', 'a'.repeat(1024), '📦'.repeat(1024)]) {
+		expect(parseLoginCredentials({ email, password }).password).toBe(password);
+		expect(parseTokenCredentials({ email, password }).password).toBe(password);
+	}
+
+	for (const password of ['', 'a'.repeat(1025), '📦'.repeat(1025), 'abcdefgh\0', '\ud800']) {
+		expect(() => parseLoginCredentials({ email, password })).toThrow();
+		expect(() => parseTokenCredentials({ email, password })).toThrow();
+	}
+});
+
 test('credential management requires a password and an unambiguous revocation handle', () => {
 	const password = 'secret';
 
@@ -164,7 +219,6 @@ test('credential management validates malformed passwords and keeps confirmation
 		[{}, '"password" is required.'],
 		[{ password: null }, '"password" is required.'],
 		[{ password: '' }, '"password" is required.'],
-		[{ password: ' \t ' }, '"password" is required.'],
 		[{ password: 123 }, '"password" must be a string.'],
 		[{ password: 'malformed\0password' }, '"password" must not contain a NUL character.'],
 		[{ password: '\ud800' }, '"password" must be well-formed Unicode.'],
@@ -178,7 +232,7 @@ test('credential management validates malformed passwords and keeps confirmation
 		});
 	}
 
-	const command = { password: 'current password', tokenId: 7, device: undefined };
+	const command = { password: ' current password ', tokenId: 7, device: undefined };
 
 	expect(parseCredentialManagement({ password: ' current password ', revoke: 'token:7' })).toEqual(
 		command,

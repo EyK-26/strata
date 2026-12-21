@@ -3,27 +3,7 @@ import { pluralize } from '@getstrata/core/database/inflection';
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
-async function makePolicyCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:policy', args);
-
-	if (!parsed) {
-		return;
-	}
-
-	const [input] = parsed;
-
-	const parts = input.split('/').map(toPascalCase);
-
-	const name = parts.at(-1) ?? '';
-
-	const className = name.endsWith('Policy') ? name : `${name}Policy`;
-
-	if (className === 'Policy') {
-		throw new Error('make:policy requires a resource policy name, such as NotePolicy.');
-	}
-
-	const resource = pluralize(toKebabCase(name.replace(/Policy$/, '')));
-
+function policyScaffold(groups: string[], className: string) {
 	const content = `import type { AuthUser } from "@getstrata/core/auth/authContext";
 import { Policy } from "@getstrata/core/auth/policy";
 
@@ -54,11 +34,37 @@ class ${className} extends Policy {
 export default ${className};
 `;
 
-	const path = await writeScaffoldFile(
-		['src', 'policies', ...parts.slice(0, -1), `${className}.ts`],
+	return {
+		segments: ['src', 'policies', ...groups, `${className}.ts`],
 		content,
-		'Policy',
-	);
+		label: 'Policy',
+	};
+}
+
+async function makePolicyCommand(...args: string[]): Promise<void> {
+	const parsed = scaffoldArguments('make:policy', args);
+
+	if (!parsed) {
+		return;
+	}
+
+	const [input] = parsed;
+
+	const parts = input.split('/').map(toPascalCase);
+
+	const name = parts.at(-1) ?? '';
+
+	const className = name.endsWith('Policy') ? name : `${name}Policy`;
+
+	if (className === 'Policy') {
+		throw new Error('make:policy requires a resource policy name, such as NotePolicy.');
+	}
+
+	const resource = pluralize(toKebabCase(name.replace(/Policy$/, '')));
+
+	const file = policyScaffold(parts.slice(0, -1), className);
+
+	const path = await writeScaffoldFile(file.segments, file.content, file.label);
 
 	console.log(`Created policy: ${appRelativePath(path)}`);
 	console.log(
@@ -69,4 +75,4 @@ export default ${className};
 	);
 }
 
-export { makePolicyCommand };
+export { makePolicyCommand, policyScaffold };
