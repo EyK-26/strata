@@ -32,16 +32,16 @@
     },
     "packages/create-strata": {
       "name": "create-strata",
-      "version": "14.0.0",
+      "version": "14.1.0",
       "bin": {
         "create-strata": "dist/cli.js",
       },
     },
     "packages/strata-bootstrap": {
       "name": "@getstrata/bootstrap",
-      "version": "14.0.0",
+      "version": "14.1.0",
       "peerDependencies": {
-        "@getstrata/core": "^14.0.0",
+        "@getstrata/core": "^14.1.0",
         "@simplewebauthn/server": "^14.2.1",
       },
       "optionalPeers": [
@@ -50,18 +50,18 @@
     },
     "packages/strata-cli": {
       "name": "@getstrata/cli",
-      "version": "14.0.0",
+      "version": "14.1.0",
       "bin": {
         "strata": "./cli.ts",
       },
       "peerDependencies": {
-        "@getstrata/bootstrap": "^14.0.0",
-        "@getstrata/core": "^14.0.0",
+        "@getstrata/bootstrap": "^14.1.0",
+        "@getstrata/core": "^14.1.0",
       },
     },
     "packages/strata-core": {
       "name": "@getstrata/core",
-      "version": "14.0.0",
+      "version": "14.1.0",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/context-async-hooks": "^3.2.0",
@@ -80,7 +80,7 @@
     },
     "packages/strata-starter": {
       "name": "@getstrata/starter",
-      "version": "14.0.0",
+      "version": "14.1.0",
       "bin": {
         "create-strata": "dist/cli.js",
       },

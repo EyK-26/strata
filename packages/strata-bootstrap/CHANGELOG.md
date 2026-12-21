@@ -1,5 +1,11 @@
 # @getstrata/bootstrap changelog
 
+## 14.1.0
+
+- Use a single operations read for the built-in workspace lookup while retaining transactions for custom resolvers. An unavailable connection before that read now returns a generic HTTP 503.
+- Avoid duplicate account transforms, unnecessary observer work during model hydration, and temporary allocations in HTML responses and multipart parsing.
+- Check the outbox lease clock in the locking query and avoid constructing cancellation errors for successful Redis jobs.
+
 ## 14.0.0
 
 Unify Unicode and password validation, correct SDK query encoding, support reviewed scaffold upgrades, and simplify typed services and resource generation. See the 13.x to 14.x upgrade guide before deploying.
