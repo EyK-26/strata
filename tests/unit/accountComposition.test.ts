@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 
 import {
 	type AccountServicesOptions,
@@ -208,7 +208,7 @@ function fixture(rls = true, emailLookup = false) {
 	const child = {
 		dialect: {
 			timestampValue: (d: Date) => d,
-			placeholder: (n: number) => '$' + n,
+			placeholder: (n: number) => `$${n}`,
 			returningClause: () => ' RETURNING id',
 			quoteIdentifier: (name: string) => name,
 		},
@@ -331,7 +331,9 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 
 	const { ports, accounts, account, scopes } = fixture(true, true);
 
-	const emails = accounts.bindAccounts(codec, secret);
+	const emailLookupForQuery = mock(codec.emailLookupForQuery);
+
+	const emails = accounts.bindAccounts({ ...codec, emailLookupForQuery }, secret);
 
 	const stored = emails.emailColumns(' P@Example.test ');
 
@@ -344,9 +346,11 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 	expect(emails.revealEmail(stored.email)).toBe('p@example.test');
 	Object.assign(account, stored);
 
+	emailLookupForQuery.mockClear();
 	const found = await emails.directory(ports).findByEmail(' P@EXAMPLE.test');
 
 	expect(found?.email).toBe('p@example.test');
+	expect(emailLookupForQuery.mock.calls).toEqual([[' P@EXAMPLE.test']]);
 	expect(scopes).toContainEqual({ kind: 'identifier', identifier: lookup });
 	await emails.runWithLockedAuthUser(ports, 7, async (user) => {
 		expect(user?.email).toBe('p@example.test');
@@ -381,16 +385,22 @@ test('plaintext account emails are stored normalized, with or without a lookup c
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
 	const { ports, accounts, account, token, writes, scopes } = fixture();
 
-	const directory = accounts.bindAccounts(createFieldEncryptionCodec({}), secret).directory(ports);
+	const codec = createFieldEncryptionCodec({});
+
+	const revealEmail = mock(codec.revealEmail);
+
+	const directory = accounts.bindAccounts({ ...codec, revealEmail }, secret).directory(ports);
 
 	expect(await directory.resolveUserFromToken('a.b.c')).toBeNull();
 	expect(scopes).toEqual([]);
+	expect(revealEmail).not.toHaveBeenCalled();
 	expect(await directory.resolveUserFromToken('opaque')).toMatchObject({
 		id: 7,
 		role: 'member',
 		abilities: ['read'],
 		tokenId: 3,
 	});
+	expect(revealEmail.mock.calls).toEqual([['p@example.test']]);
 	expect(scopes).toEqual(
 		[token.token_hash, 7].map((identifier) => ({ kind: 'identifier', identifier })),
 	);
@@ -415,7 +425,7 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 
 	const request = new Request('http://localhost', {
 		headers: {
-			authorization: 'Basic ' + btoa('p@example.test:password'),
+			authorization: `Basic ${btoa('p@example.test:password')}`,
 			'x-mfa-code': 'recover-me',
 		},
 	});
