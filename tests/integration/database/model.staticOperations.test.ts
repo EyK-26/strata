@@ -162,6 +162,15 @@ test('static model operations hydrate subclasses and use the selected table and 
 	);
 });
 
+async function seedItem(execute: (text: string) => Promise<unknown>) {
+	await execute(
+		'CREATE TABLE static_items (sku TEXT PRIMARY KEY, title TEXT NOT NULL, category_id INTEGER, metadata JSONB, deleted_at TIMESTAMPTZ)',
+	);
+	await execute(
+		"INSERT INTO static_items (sku, title) VALUES ('album', 'Vinyl'), ('book', 'Atlas')",
+	);
+}
+
 test.each(['all', 'firstWhere'] as const)(
 	'%s rejects extra arguments before executing SQL',
 	async (method) => {
@@ -174,6 +183,8 @@ test.each(['all', 'firstWhere'] as const)(
 				observe: ({ text }) => statements.push(text),
 			},
 			async (database) => {
+				await seedItem((text) => database.execute({ text, params: [] }));
+				statements.length = 0;
 				const bound = database.model(StaticItem);
 
 				await DB.run(database, async () => {
@@ -208,6 +219,8 @@ test.each(['firstOrNew', 'firstOrCreate', 'updateOrCreate'] as const)(
 				observe: ({ text }) => statements.push(text),
 			},
 			async (database) => {
+				await seedItem((text) => database.execute({ text, params: [] }));
+				statements.length = 0;
 				const bound = database.model(StaticItem);
 
 				await DB.run(database, async () => {
@@ -247,3 +260,67 @@ test.each(['firstOrNew', 'firstOrCreate', 'updateOrCreate'] as const)(
 		);
 	},
 );
+
+class Document extends defineModel({
+	table: 'model_documents',
+	fields: { id: field.number(), data: field.json<unknown>() },
+}) {
+	static $timestamps = false;
+	static $fillable = ['id', 'data'] as const;
+}
+
+test('creation helpers require identity and never turn operator objects into stored JSON', async () => {
+	const statements: string[] = [];
+
+	await withIsolatedBoundDatabase(
+		'model_match_writes',
+		{
+			definition: { default: 'main', models: [Document] },
+			observe: ({ text }) => statements.push(text),
+		},
+		async (db) =>
+			DB.run(db, async () => {
+				await db.execute({
+					text: 'CREATE TABLE model_documents (id INTEGER PRIMARY KEY, data JSONB)',
+					params: [],
+				});
+				const literal = { gt: 1 };
+
+				const data = [literal, { nested: literal }];
+
+				await Document.firstOrCreate({ id: 1 }, { data });
+				const saved = await Document.findOrFail(1);
+
+				const bound = db.model(Document);
+
+				const comparison = op({ gt: 1 });
+
+				statements.length = 0;
+				for (const source of [Document, bound]) {
+					for (const name of ['firstOrNew', 'firstOrCreate', 'updateOrCreate'] as const) {
+						await expect(
+							Reflect.apply(source[name], source, [{}, { data: 'changed' }]),
+						).rejects.toThrow('at least one');
+						for (const value of [comparison, { nested: [comparison] }]) {
+							for (const id of [1, 2]) {
+								await expect(
+									Reflect.apply(source[name], source, [{ id }, { data: value }]),
+								).rejects.toThrow('Query expressions');
+							}
+						}
+					}
+				}
+
+				await expect(saved.set('data', comparison).save()).rejects.toThrow('Query expressions');
+				expect(() => Document.create({ id: 3, data: comparison })).toThrow('Query expressions');
+				await expect(Document.insertMany([{ id: 4, data: [comparison] }])).rejects.toThrow(
+					'Query expressions',
+				);
+				await expect(Document.where({ id: 1 }).update({ data: comparison })).rejects.toThrow(
+					'Query expressions',
+				);
+				expect(statements).toEqual([]);
+				expect((await Document.all()).map((row) => row.toObject())).toEqual([{ id: 1, data }]);
+			}),
+	);
+});

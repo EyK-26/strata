@@ -163,6 +163,8 @@ export async function modelInputContracts(
 	products.query().whereNull('missing');
 	// @ts-expect-error Order helpers reject unknown columns.
 	products.query().orderBy({ missing: 'asc' });
+	// @ts-expect-error An empty match cannot identify a model.
+	await products.updateOrCreate({}, { title: 'arbitrary' });
 	// @ts-expect-error Find-or-create does not bypass write typing.
 	products.firstOrCreate({ title: 'book' }, { price: '10' });
 	// @ts-expect-error Match attributes require direct equality values even for eq().

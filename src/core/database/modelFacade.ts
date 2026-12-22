@@ -48,7 +48,7 @@ import type {
 	ModelRelationName,
 	RelatedRef,
 } from './modelRelationTypes';
-import { isDatabaseScalar } from './queryExpression.ts';
+import { assertWriteData, isDatabaseScalar } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { assertWhereObject } from './queryWhere.ts';
 import type { RelatedModelClass } from './relationQuery.ts';
@@ -111,13 +111,20 @@ function modelFacade<R extends object, K extends keyof R & string>(
 	return new BoundModelFacade(getModelBinding(entity));
 }
 
-function assertMatchingAttributes(
-	match: ModelMatch<Record<string, unknown>>,
+function assertCreationInput(
+	{ match, values }: { match: ModelMatch<Record<string, unknown>>; values: object },
 	columns: readonly string[],
 ): void {
 	assertWhereObject(match);
+	assertWriteData(values);
 
-	for (const column of Reflect.ownKeys(match)) {
+	const keys = Reflect.ownKeys(match);
+
+	if (!keys.length) {
+		throw new QueryInputError('Matching requires at least one model column.');
+	}
+
+	for (const column of keys) {
 		if (typeof column !== 'string' || !columns.includes(column)) {
 			throw new QueryInputError(`Match key must be a model column: ${String(column)}.`);
 		}
@@ -210,6 +217,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 		try {
 			getBindingPorts(this.binding).assertActive();
+			assertWriteData(values);
 			captured = snapshotAttributes(values);
 		} catch (error) {
 			return this.binding.run(() => {
@@ -246,6 +254,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}
 	newRecord(values: Partial<R>): M {
 		getBindingPorts(this.binding).assertActive();
+		assertWriteData(values);
 		const attributes = filterMassAssignable(this.$fillable, this.$guarded, values);
 
 		return this.hydrate(attributes, false);
@@ -610,7 +619,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				assertMatchingAttributes(input.match, facade.binding.table.columns);
+				assertCreationInput(input, facade.binding.table.columns);
 				const existing = await snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 
 				if (existing) {
@@ -635,7 +644,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				assertMatchingAttributes(input.match, facade.binding.table.columns);
+				assertCreationInput(input, facade.binding.table.columns);
 				const findExisting = () =>
 					snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 
@@ -677,7 +686,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				assertMatchingAttributes(input.match, facade.binding.table.columns);
+				assertCreationInput(input, facade.binding.table.columns);
 				const findExisting = () =>
 					snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 

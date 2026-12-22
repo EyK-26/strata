@@ -71,7 +71,7 @@ import type {
 	RelatedRef,
 } from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
-import { escapeLike, op } from './queryExpression.ts';
+import { assertWriteData, escapeLike, op } from './queryExpression.ts';
 import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type {
@@ -507,6 +507,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		let captured: A;
 
 		try {
+			assertWriteData(this.#attributes);
 			attributes = snapshotAttributes(this.#attributes);
 			captured = snapshotQueryPlan(input);
 		} catch (error) {

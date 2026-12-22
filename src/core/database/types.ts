@@ -72,9 +72,15 @@ type ModelWhere<TEntity> = string extends keyof TEntity
 type ModelWriteValues<TEntity> = Partial<TEntity>;
 
 /** Direct scalar equality values that can also be assigned to a missing model. */
-type ModelMatch<TEntity> = {
+type MatchAttributes<TEntity> = {
 	[K in keyof TEntity & string]?: ModelFilterScalar<TEntity[K]>;
 };
+
+/** Never let a creation helper silently match the first row of an unfiltered query. */
+type ModelMatch<TEntity> = MatchAttributes<TEntity> &
+	{
+		[K in keyof TEntity & string]: Required<Pick<MatchAttributes<TEntity>, K>>;
+	}[keyof TEntity & string];
 
 type QueryOrder<TEntity> = {
 	column: keyof TEntity & string;

@@ -21,6 +21,7 @@ import {
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
+import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { keyWhere } from './tablePorts.ts';
 import {
@@ -321,6 +322,8 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 
 	ports.assertActive();
 	ports.assertMutation('created');
+	assertWriteData(values);
+	assertWriteData(forced);
 	const attributes = snapshotAttributes(values);
 
 	const forcedValues = snapshotAttributes(forced);
