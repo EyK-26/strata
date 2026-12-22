@@ -509,13 +509,14 @@ try {
 		browserRequest = browser,
 		explicitCookie = cookie,
 		bearer?: string,
+		method = body ? 'POST' : 'GET',
 	) {
 		const proof = requestProof(explicitCookie);
 
 		const currentClient = explicitCookie === cookie;
 
 		const response = await journeyFetch(`${origin}${path}`, {
-			method: body ? 'POST' : 'GET',
+			method,
 			redirect: 'manual',
 			signal: AbortSignal.timeout(10000),
 			headers: {
@@ -1509,12 +1510,65 @@ try {
 	);
 	assert.equal(await deliveredTo(faultEmail), 1);
 
+	async function verifyAccountMailOutage() {
+		// The account created by the rollback retry is unverified and can authenticate.
+		const loginBody = await status(
+			await request('/api/v1/auth/login', { email: faultEmail, password }, false),
+			200,
+			'sign in during SMTP outage',
+		);
+
+		const bearer = cookieAuth ? undefined : (JSON.parse(loginBody) as { token: string }).token;
+
+		const resend = await request(
+			browser ? '/email/verification-notification' : '/api/v1/auth/verification-notification',
+			{},
+			browser,
+			cookie,
+			bearer,
+		);
+
+		const refusal = await status(resend, 503, 'explicit resend reports the mail outage');
+
+		assert.ok(refusal.includes('Mail delivery is unavailable.'));
+		assert.doesNotMatch(refusal, /DATABASE_POST_COMMIT_FAILED|SMTP_CONNECTION_FAILED|ECONNREFUSED/);
+		const changed = `changed-${crypto.randomUUID()}@example.test`;
+
+		const change = await request(
+			'/api/v1/auth/email',
+			{ email: changed, current_password: password },
+			false,
+			cookie,
+			bearer,
+			'PATCH',
+		);
+
+		assert.deepEqual(
+			JSON.parse(await status(change, 200, 'committed address change during SMTP outage')),
+			{ ok: true },
+		);
+		await status(
+			await request('/api/v1/auth/me', undefined, false, cookie, bearer),
+			401,
+			'address change revokes old credentials despite mail outage',
+		);
+		await withModels(async (User) => {
+			const saved = await User.where(userPredicate(changed)).first();
+
+			assert.ok(saved);
+			assert.equal(saved.get('email_verified_at'), null);
+			assert.equal(await User.where(userPredicate(faultEmail)).count(), 0);
+		});
+		cookie = csrf.cookie;
+	}
+
 	async function verifyRegistrationMailRecovery() {
 		const outageEmail = `smtp-outage-${crypto.randomUUID()}@example.test`;
 
 		cookie = csrf.cookie;
 		docker(['stop', '--time', '1', container]);
 		try {
+			await verifyAccountMailOutage();
 			const outage = await request(register, {
 				name: 'SMTP Recovery',
 				email: outageEmail,

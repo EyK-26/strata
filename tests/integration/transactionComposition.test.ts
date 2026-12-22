@@ -10,7 +10,9 @@ import type { AfterCommitModelListener } from '@getstrata/core/database/definiti
 import { defineModel } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
+import { MailDeliveryUnavailableError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
+import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
 
@@ -369,4 +371,67 @@ test('post-commit SMTP failures retain safe HTTP diagnostics without exposing ob
 			expect(lines[0]).toContain('"failedCount":3');
 			expect(reads).toBe(0);
 		}
+	}));
+
+test('only an isolated explicit mail failure is rendered as service unavailable', async () =>
+	fixture(async (db) => {
+		const failed = async (mixed: boolean) =>
+			db
+				.transaction((tx) => {
+					tx.afterCommit(() => {
+						throw new MailDeliveryUnavailableError(['ECONNREFUSED']);
+					});
+
+					if (mixed) {
+						tx.afterCommit(() => {
+							throw new Error('other private observer failure');
+						});
+					}
+
+					return 'private data';
+				})
+				.catch((failure: unknown) => failure);
+
+		const error = await failed(false);
+
+		const lines: string[] = [];
+
+		const logger = new Logger('delivery', {
+			errorDetails: false,
+			sink: {
+				write(line) {
+					lines.push(line);
+				},
+			},
+		});
+
+		const response = runWithLogger(logger, () => errorResponse(error));
+
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({
+			error: 'Mail delivery is unavailable. Try again later.',
+		});
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+			message: 'Mail delivery unavailable',
+			codes: ['ECONNREFUSED'],
+			status: 503,
+		});
+		expect(lines[0]).not.toContain('private');
+		const html = await webErrorResponse(
+			error,
+			new Request('https://app.test/email/verification-notification', {
+				headers: { accept: 'text/html' },
+			}),
+			{ enabled: true, production: true, logServerError: false },
+		);
+
+		expect(html?.status).toBe(503);
+		expect(await html?.text()).toContain('Mail delivery is unavailable.');
+		const mixed = errorResponse(await failed(true), undefined, false);
+
+		expect(mixed.status).toBe(500);
+		expect(await mixed.json()).toMatchObject({
+			details: { code: 'DATABASE_POST_COMMIT_FAILED', data: 'committed', retryable: false },
+		});
 	}));

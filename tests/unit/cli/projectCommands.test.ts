@@ -117,7 +117,9 @@ test('built-ins are reserved even when disabled', () =>
 				'export default { capabilities: { views: false } };',
 			);
 			await writeFile(join(root, 'src/cli/commands/A.ts'), source('make:view'));
-			expect(await invoke(root, 'help')).toBe(1);
+			expect(await invoke(root, 'help')).toBe(0);
+			expect(output.logs.at(-1)).toContain('migrate');
+			expect(output.errors.at(-2)).toContain('Showing built-ins only');
 			expect(output.errors.at(-1)).toContain('make:view');
 			expect(output.errors.at(-1)).toContain('A.ts');
 			expect(output.errors.at(-1)).toContain('Rename');
@@ -136,10 +138,17 @@ test('duplicate discovered commands identify both files in lexical order', () =>
 		try {
 			await writeFile(join(root, 'src/cli/commands/C.ts'), source('project:report'));
 			await writeFile(join(root, 'src/cli/commands/B.ts'), source('project:report'));
-			expect(await invoke(root, 'help')).toBe(1);
+			expect(await invoke(root, 'help')).toBe(0);
+			expect(output.logs.at(-1)).toContain('migrate');
+			expect(output.errors.at(-2)).toContain('Showing built-ins only');
 			expect(output.errors.at(-1)).toBe(
 				'Duplicate application command "project:report" in B.ts and C.ts. Choose a unique command name.',
 			);
+			expect(await invoke(root, 'project:report')).toBe(1);
+			expect(output.errors.at(-1)).toContain('Duplicate application command');
+			for (const builtin of ['migrate', 'start', 'make:command']) {
+				expect(await invoke(root, builtin, '--help')).toBe(0);
+			}
 		} finally {
 			output.restore();
 		}
@@ -163,7 +172,9 @@ export function createApp() { throw new Error("Unexpected application boot"); }
 		const output = captureConsole();
 
 		try {
-			expect(await invoke(root, 'help')).toBe(1);
+			expect(await invoke(root, 'help')).toBe(0);
+			expect(output.logs.at(-1)).toContain('migrate');
+			expect(output.errors.at(-2)).toContain('Showing built-ins only');
 			expect(output.errors.at(-1)).toContain('in module "reports" and module "inventory"');
 		} finally {
 			output.restore();
@@ -259,9 +270,11 @@ test.each([
 			const output = captureConsole();
 
 			try {
-				expect(await invoke(root, 'help')).toBe(1);
+				expect(await invoke(root, 'help')).toBe(0);
+				expect(output.logs.at(-1)).toContain('migrate');
+				expect(output.errors.at(-2)).toContain('Showing built-ins only');
 				expect(output.errors.at(-1)).toContain(message);
-				expect(output.logs).toEqual([]);
+				expect(output.logs.at(-1)).not.toContain('project:health');
 			} finally {
 				output.restore();
 			}
@@ -331,9 +344,11 @@ test.each(invalidModuleDeclarations)(
 			const output = captureConsole();
 
 			try {
-				expect(await invoke(root, 'help')).toBe(1);
+				expect(await invoke(root, 'help')).toBe(0);
+				expect(output.logs.at(-1)).toContain('migrate');
+				expect(output.errors.at(-2)).toContain('Showing built-ins only');
 				expect(output.errors.at(-1)).toContain(message);
-				expect(output.logs).toEqual([]);
+				expect(output.logs.at(-1)).not.toContain('report:daily');
 			} finally {
 				output.restore();
 			}
@@ -344,7 +359,7 @@ test.each([
 	[
 		'retains registered commands when there is no module loader',
 		'export function createApp() { throw new Error("help must not boot the application"); }',
-		0,
+		false,
 	],
 	[
 		'attributes a duplicate to the configured registry and module',
@@ -352,9 +367,9 @@ test.each([
 			{ name: "billing" },
 			{ name: "reports", commands: { "report:daily": { description: "Report status", run() {} } } },
 		];`,
-		1,
+		true,
 	],
-] as const)('module discovery %s', (_label, source, status) =>
+] as const)('module discovery %s', (_label, source, duplicate) =>
 	withinApp(async (root) => {
 		await mkdir(join(root, 'src/modules'));
 		await writeFile(
@@ -366,9 +381,9 @@ test.each([
 		const output = captureConsole();
 
 		try {
-			expect(await invoke(root, 'help')).toBe(status);
+			expect(await invoke(root, 'help')).toBe(0);
 
-			if (status === 0) {
+			if (!duplicate) {
 				expect(output.logs.at(-1)).toContain('report:daily — Report status');
 			} else {
 				expect(output.errors.at(-1)).toBe(
@@ -400,4 +415,72 @@ export async function registerCommands() {
 		} finally {
 			output.restore();
 		}
+	}));
+
+function invokeCli(root: string, ...args: string[]) {
+	return Bun.spawnSync([process.execPath, join(repoRoot, 'packages/strata-cli/cli.ts'), ...args], {
+		cwd: root,
+	});
+}
+
+test.each([
+	['QueueWork', 'queue/work', 'Queue/WorkCommand.ts'],
+	['secrets/check', 'SecretsCheck', 'SecretsCheckCommand.ts'],
+])('make:command protects the normalized name of %s before writing %s', (first, second, path) =>
+	withinApp(async (root) => {
+		expect(invokeCli(root, 'make:command', first).exitCode).toBe(0);
+		const duplicate = invokeCli(root, 'make:command', second);
+
+		expect(duplicate.exitCode).toBe(1);
+		expect(duplicate.stderr.toString()).toContain('already exists');
+		expect(await Bun.file(join(root, 'src/cli/commands', path)).exists()).toBe(false);
+		expect(invokeCli(root, 'help').exitCode).toBe(0);
+	}),
+);
+
+test('a module command reserves its normalized scaffold name', () =>
+	withinApp(async (root) => {
+		await mkdir(join(root, 'src/modules'));
+		await writeFile(
+			join(root, 'app.ts'),
+			`export const loadAppModules = () => [{name:'reports',commands:{'print-report':{description:'Report',run(){}}}}];`,
+		);
+		const duplicate = invokeCli(root, 'make:command', 'PrintReport');
+
+		expect(duplicate.exitCode).toBe(1);
+		expect(duplicate.stderr.toString()).toContain('already exists');
+		expect(await Bun.file(join(root, 'src/cli/commands/PrintReportCommand.ts')).exists()).toBe(
+			false,
+		);
+	}));
+
+test('an unloadable command registry cannot take down built-ins or authorize a new name', () =>
+	withinApp(async (root) => {
+		await writeFile(
+			join(root, 'strata.config.ts'),
+			'export default {application:"./app.ts",server:"./server.ts"};',
+		);
+		await writeFile(join(root, 'src/cli/register.ts'), "throw new Error('registry unavailable');");
+		await writeFile(
+			join(root, 'app.ts'),
+			`export const migrations={migrate(){console.log('ran migration');return 0;},status(){},rollback(){},fresh(){}};`,
+		);
+		await writeFile(join(root, 'server.ts'), "console.log('started server');");
+		const help = invokeCli(root, 'help');
+
+		expect(help.exitCode).toBe(0);
+		expect(help.stderr.toString()).toContain('registry unavailable');
+		const migrate = invokeCli(root, 'migrate');
+
+		expect(migrate.exitCode).toBe(0);
+		expect(migrate.stdout.toString()).toContain('ran migration');
+		const start = invokeCli(root, 'start');
+
+		expect(start.exitCode).toBe(0);
+		expect(start.stdout.toString()).toContain('started server');
+		const make = invokeCli(root, 'make:command', 'Example');
+
+		expect(make.exitCode).toBe(1);
+		expect(make.stderr.toString()).toContain('registry unavailable');
+		expect(await Bun.file(join(root, 'src/cli/commands/ExampleCommand.ts')).exists()).toBe(false);
 	}));

@@ -85,7 +85,7 @@ test('pre-10 migration history is diagnosed before any schema change or migratio
 			await db.unsafe("INSERT INTO framework_migrations(name,batch) VALUES ('001_existing',1)");
 			const before = Array.from(await db.unsafe('SELECT * FROM framework_migrations'));
 
-			const diagnostic = /framework_migrations\.checksum.*10\.0\.0.*fresh.*UPGRADING/;
+			const diagnostic = /^Missing framework_migrations\.checksum.*10\.0\.0.*fresh.*UPGRADING/;
 
 			await db.unsafe('SET default_transaction_read_only = on');
 			await expect(getMigrationStatus(db, [pending])).rejects.toThrow(diagnostic);

@@ -28,8 +28,8 @@ import {
 	stringRule,
 } from '@getstrata/core/validation/rules';
 
+import { deliverAccountMail } from './accountDelivery';
 import { newPasswordRule, optionalPasswordProofRule, passwordProofRule } from './accountPassword';
-import { deliverNeutralMail } from './neutralMail';
 
 export {
 	MAX_NEW_PASSWORD_BYTES as ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
@@ -403,7 +403,7 @@ export async function deliverPasswordResetMail(
 	sender: MailSender,
 	message: MailMessage,
 ): Promise<void> {
-	await deliverNeutralMail(sender, message, 'Password reset');
+	await deliverAccountMail(sender, message, 'Password reset');
 }
 
 export type PasswordResetDispatcher = (

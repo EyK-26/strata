@@ -17,7 +17,9 @@ import { secretsCheckCommand } from './commands/secretsCheck.ts';
 import { startCommand } from './commands/start.ts';
 import { envInitCommand } from './environmentFile.ts';
 import { SCAFFOLD_DEFINITIONS } from './scaffold/definitions.ts';
+import { templateMaker } from './scaffold/makeApplication.ts';
 import type {
+	ApplicationCommandMap,
 	CommandContract,
 	CommandContracts,
 	StrataAppConfig,
@@ -437,11 +439,17 @@ function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime):
 	return commands;
 }
 
-function scaffoldHandlers(app: StrataAppConfig): StrataCommandMap {
+function scaffoldHandlers(
+	app: StrataAppConfig,
+	registered: ApplicationCommandMap = {},
+): StrataCommandMap {
 	return Object.fromEntries(
 		SCAFFOLD_DEFINITIONS.filter(
 			({ capability }) => !capability || app.capabilities?.[capability] !== false,
-		).map(({ name, handler }) => [name, handler]),
+		).map(({ name, handler }) => [
+			name,
+			name === 'make:command' ? templateMaker(name, registered) : handler,
+		]),
 	);
 }
 

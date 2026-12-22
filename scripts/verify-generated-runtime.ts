@@ -787,6 +787,10 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			assert.equal(spec.paths[path].post.requestBody, undefined, `${path} accepts no JSON`);
 		}
 
+		assert.equal(
+			spec.paths['/api/v1/auth/verification-notification'].post.responses['503'].description,
+			'Mail delivery unavailable',
+		);
 		assert.ok(spec.paths['/live'].get.responses['200'].content['text/plain']);
 		assert.ok(spec.paths['/health'].get.responses['503'].content['text/plain']);
 		assert.ok(spec.paths['/ready'].get.responses['503'].content['application/json']);

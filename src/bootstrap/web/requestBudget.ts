@@ -186,6 +186,8 @@ function runWithRequestBudget<Result extends Response | undefined>(
 
 		const interruptedResponse = () => {
 			// Bun has already sent its own 413 when it aborts an oversized chunked upload.
+			// Bun exposes no distinct code. nativeHttpControls.integration.test.ts exercises
+			// this exact reason on a live server so a runtime wording change is visible.
 			// Other AbortErrors, including a closed connection, are still disconnects.
 			const reason: unknown = clientSignal.reason;
 

@@ -65,8 +65,11 @@ unauthenticated. Requests that already completed admission may finish.
 Use `PATCH /api/v1/auth/password` with `{ current_password, password }` or
 `PATCH /api/v1/auth/email` with `{ current_password, email }`. These changes
 advance the credential epoch and revoke all sessions and opaque tokens. A
-different email address clears verification and sends a new link when
-verification is enabled. Sign in again after either change. Only the name is
+different email address clears verification and triggers a new link when
+verification is enabled. If delivery fails after commit, the change still
+returns 200, old credentials stay revoked and the new address stays unverified.
+Sign in with the new address and request a replacement link. Sign in again
+after a password change too. Only the name is
 mass assignable on the starter User model. Use
 `workflows.register` with a validated `profile` object to commit extra app
 attributes alongside the new account. Set `outcome: "detailed"` explicitly
@@ -286,6 +289,8 @@ Browser and API verification resends share the credential limiter. Both
 `POST /email/verification-notification` and `POST /api/v1/auth/verification-notification`
 require a current authenticated account. A verified account receives the normal
 success response without another email. An exhausted budget returns HTTP 429.
+If an explicit resend cannot deliver mail, both endpoints return HTTP 503.
+Try the resend again after mail service recovers. Only the newest link works.
 Password reset requests and signed-link submissions have separate limits. The
 reset request response is the same for known, unknown and inactive accounts,
 including when account lookup, token preparation or delivery fails. Each running

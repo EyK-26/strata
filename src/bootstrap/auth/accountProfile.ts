@@ -13,6 +13,7 @@ import {
 	runAuthTransaction,
 } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
+import { deliverAccountMail } from './accountDelivery';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -25,7 +26,6 @@ import type {
 import type { createAccountMail } from './accountMail';
 import { assertNewPassword, isPasswordProof } from './accountPassword';
 import { registerAccount } from './accountWorkflows';
-import { deliverNeutralMail } from './neutralMail';
 
 const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 	'id',
@@ -232,7 +232,7 @@ export function createAccountProfile(
 
 			if (message) {
 				await deferAuthEffect(ports, () =>
-					deliverNeutralMail(context.mail, message, 'Registration verification'),
+					deliverAccountMail(context.mail, message, 'Registration verification'),
 				);
 			}
 
@@ -327,7 +327,9 @@ export function createAccountProfile(
 								{ id: String(record.id) },
 							);
 
-							await deferAuthEffect(child, () => context.mail.send(message));
+							await deferAuthEffect(child, () =>
+								deliverAccountMail(context.mail, message, 'Email change verification'),
+							);
 						}
 
 						identity.recordSuccess(child, 'account-email-change', 'password');

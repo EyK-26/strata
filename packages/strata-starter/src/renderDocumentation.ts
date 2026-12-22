@@ -107,7 +107,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		(plan.decisions.token && plan.decisions.emailVerification)
 	) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. |',
+			'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. A 503 means delivery is unavailable. Try again later. |',
 		);
 	}
 

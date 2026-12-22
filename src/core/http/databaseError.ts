@@ -9,6 +9,7 @@ import {
 	ConflictError,
 	HttpError,
 	InternalServerError,
+	MailDeliveryUnavailableError,
 	toHttpError,
 	UnprocessableEntityError,
 } from '@getstrata/core/errors/http';
@@ -72,6 +73,13 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	switch (failure.code) {
 		case 'DATABASE_POST_COMMIT_FAILED':
 			if (failure.data === 'committed') {
+				// A mixed failure must retain the full committed-work diagnostic.
+				const failed = failure.failedObservers;
+
+				if (failed?.length === 1 && failed[0]?.cause instanceof MailDeliveryUnavailableError) {
+					return failed[0].cause;
+				}
+
 				return preserveCause(
 					new InternalServerError(failure.message, {
 						code: failure.code,

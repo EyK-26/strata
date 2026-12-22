@@ -9,6 +9,9 @@ import type { Migration, MigrationDatabase } from './types';
 
 class MigrationChecksumError extends Error {}
 
+/** History admission failed before any individual migration ran. */
+export class MigrationHistoryError extends Error {}
+
 /** Native begin pins every statement, including the lock and history, to the same connection. */
 async function withMigrationTransaction<T>(
 	db: MigrationDatabase,
@@ -116,6 +119,10 @@ function migrationFailure(
 	cause: unknown,
 	note = '',
 ): Error {
+	if (cause instanceof MigrationHistoryError) {
+		return cause;
+	}
+
 	// SQL text, parameters and row details stay in the original cause, outside the message.
 	const advice =
 		cause instanceof MigrationRollbackError || cause instanceof MigrationChecksumError

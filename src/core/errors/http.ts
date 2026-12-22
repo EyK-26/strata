@@ -34,6 +34,13 @@ class HttpError extends Error {
 	}
 }
 
+// A known, client-actionable delivery failure. Keep the upstream exception private.
+class MailDeliveryUnavailableError extends HttpError {
+	constructor(readonly codes: readonly string[]) {
+		super(503, 'Mail delivery is unavailable. Try again later.');
+	}
+}
+
 class BadRequestError extends HttpError {
 	constructor(message: string = defaultHttpMessage(400), details?: unknown) {
 		super(400, message, details);
@@ -154,6 +161,7 @@ export {
 	InternalServerError,
 	InvalidCredentialsError,
 	isHttpErrorLike,
+	MailDeliveryUnavailableError,
 	NotFoundError,
 	PayloadTooLargeError,
 	PreconditionFailedError,

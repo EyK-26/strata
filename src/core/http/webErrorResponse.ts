@@ -2,6 +2,7 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	type HttpError,
 	InvalidCredentialsError,
+	MailDeliveryUnavailableError,
 	toHttpError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
@@ -77,6 +78,15 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		return;
 	}
 
+	if (mappedError instanceof MailDeliveryUnavailableError) {
+		appLogger.error('Mail delivery unavailable', {
+			status: mappedError.status,
+			codes: mappedError.codes,
+		});
+
+		return;
+	}
+
 	const failures =
 		error instanceof PersistenceError && error.code === 'DATABASE_POST_COMMIT_FAILED'
 			? error.failedObservers
@@ -133,15 +143,17 @@ async function webErrorResponse(
 			status: mappedError.status,
 			title: errorPageTitle(mappedError.status, mappedError.message),
 			message:
-				error instanceof PersistenceError &&
-				error.code === 'DATABASE_POST_COMMIT_FAILED' &&
-				error.data === 'committed'
-					? 'Your changes were saved. A follow-up action failed. Do not submit again.'
-					: publicErrorMessage(
-							mappedError.status,
-							mappedError.message,
-							options.production ?? currentRequestMeta().webErrorsProduction ?? true,
-						),
+				mappedError instanceof MailDeliveryUnavailableError
+					? mappedError.message
+					: error instanceof PersistenceError &&
+						  error.code === 'DATABASE_POST_COMMIT_FAILED' &&
+						  error.data === 'committed'
+						? 'Your changes were saved. A follow-up action failed. Do not submit again.'
+						: publicErrorMessage(
+								mappedError.status,
+								mappedError.message,
+								options.production ?? currentRequestMeta().webErrorsProduction ?? true,
+							),
 			errors,
 			request,
 		},
