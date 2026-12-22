@@ -304,3 +304,44 @@ test('cursor pages cap the remaining query and ID chunks traverse the full windo
 			});
 		expect(batches).toEqual([[2, 3], [4]]);
 	}));
+
+test('empty offset pages validate locks before issuing a count and skip the row query', () =>
+	populated(async (db, selects) => {
+		const page = { page: 1, perPage: 1 };
+
+		for (const offset of [0, 1, 2, 3]) {
+			await expect(
+				db.table(workspaces).offset(offset).lockForUpdate().paginate(page),
+			).rejects.toThrow('explicit transaction');
+		}
+
+		expect(selects).toEqual([]);
+		const empty = await db.table(workspaces).offset(2).paginate(page);
+
+		expect(empty.data).toEqual([]);
+		expect(empty.meta.total).toBe(0);
+		expect(selects).toHaveLength(1);
+		await expect(
+			db
+				.table(workspaces)
+				.offset(3)
+				.orderBy({ id: 'bad' as never })
+				.paginate(page),
+		).rejects.toThrow('direction');
+		await db.transaction(async (tx) => {
+			const locked = tx.table(workspaces).orderBy({ id: 'asc' }).lockForUpdate();
+
+			expect((await locked.clone().offset(1).paginate(page)).data.map((row) => row.id)).toEqual([
+				2,
+			]);
+			expect((await locked.offset(2).paginate(page)).data).toEqual([]);
+		});
+		await db.execute({ text: 'TRUNCATE zero_workspaces', params: [] });
+		selects.length = 0;
+		await expect(db.table(workspaces).sharedLock().paginate(page)).rejects.toThrow(
+			'explicit transaction',
+		);
+		expect(selects).toEqual([]);
+		expect((await db.table(workspaces).paginate(page)).data).toEqual([]);
+		expect(selects).toHaveLength(1);
+	}));

@@ -5,7 +5,7 @@ import type { WhereNode } from './whereBuilder.ts';
 const NESTED = Symbol('nestedRelation');
 
 type RelationPlan<R extends object> = QueryOptions<R> & {
-	[NESTED]?: (rows: R[]) => Promise<R[]>;
+	[NESTED]?: { aliases: readonly string[]; attach: (rows: R[]) => Promise<R[]> };
 };
 
 /** Keep every OR inside its source predicate, then intersect with the owner's key restriction. */
@@ -69,5 +69,11 @@ export function relationPlan<R extends object>(
 }
 
 export function attachNested<R extends object>(plan: RelationPlan<R>, rows: R[]) {
-	return plan[NESTED]?.(rows) ?? rows;
+	return plan[NESTED]?.attach(rows) ?? rows;
+}
+
+export function assertRelationOwnerAlias<R extends object>(plan: RelationPlan<R>, alias: string) {
+	if (plan[NESTED]?.aliases.includes(alias)) {
+		throw new TypeError(`Reserved eager relation alias: ${alias}`);
+	}
 }

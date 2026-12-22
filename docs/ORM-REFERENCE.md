@@ -53,7 +53,7 @@ with a scalar equality value in their first argument. An empty match is rejected
 before it can select or update an arbitrary row. These attributes also seed a new
 record. Pass structured write values in the second argument. Plain JSON such
 as `{ gt: 1 }` is data. Query expressions such as `op({ gt: 1 })` are rejected
-even inside nested model write values. Use `where()` for
+even inside nested model or table write values. Use `where()` for
 comparisons, JSON predicates and other `op(...)` expressions, including explicit
 `op({ eq: ... })`.
 
@@ -347,12 +347,13 @@ Relationship reads support filters/order and remain in the selected execution.
 For raw table relationships, pass a related table query from the same live
 session. Registration captures the relationship keys, explicit options and
 related query, including its filters, soft-delete settings, ordering and
-nested eager loads. An eager alias cannot replace a declared column. Relationship filters further restrict
+nested eager loads. An eager alias cannot replace a declared column.
+Keep the grouping key for a through relation (`throughParentKey`, default
+`__through_parent_id`) distinct from both target columns and nested aliases. Relationship filters further restrict
 the query. Bounds apply per parent and the smaller limit wins. In many-to-many
 loads, several joined rows for one target consume only one position per actual
 pivot membership. Distinct pivot rows for that same target remain distinct.
-Specify ordering,
-offset and lock in one place. Conflicting settings, grouping, projections and
+Specify ordering, offset and lock in one place. Conflicting settings, grouping, projections and
 unsupported through-table locks fail explicitly. When supplying owner rows
 directly to a reverse or pivot loader, start with a fresh owner query.
 

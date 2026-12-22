@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 
+import { defineModel } from '@getstrata/core/database/definitions';
 import { belongsToMany, hasManyThrough } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
+import { getModelBinding, Model } from '../../../src/core/database/model';
 import { buildLimitedHasManyQuery } from '../../../src/core/database/querySelect';
 import { postgresDialect } from '../../../src/core/database/sqlDialects';
-import { withTables } from '../../helpers/boundTableHarness';
+import { TableQuery } from '../../../src/core/database/tableQuery';
+import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Parent = { id: number };
 
@@ -75,6 +79,102 @@ class RecordingConnection implements DatabaseConnection {
 		return (this.responses.shift() ?? []) as T[];
 	}
 }
+
+test('unbounded through reads preserve real row-number columns and bounded through reads reserve them', async () => {
+	const rank = '__strata_eager_row_number';
+
+	const rankedTable = defineTable<{ id: number; bridge_id: number; [rank]: number }, 'id'>({
+		name: 'far_rows',
+		primaryKey: 'id',
+		columns: ['id', 'bridge_id', rank],
+	});
+
+	const connection = new RecordingConnection();
+
+	await withTables(connection, [rankedTable, table] as const, async ([ranked, farQuery]) => {
+		const row = { id: 20, bridge_id: 30, [rank]: 42 };
+
+		connection.responses.push([{ ...row, source_parent: 2 }]);
+		expect((await ranked.loadHasManyThroughForParents([{ id: 2 }], through)).get(2)).toEqual([row]);
+		await expect(
+			ranked.loadHasManyThroughForParents([{ id: 2 }], through, { limit: 1 }),
+		).rejects.toThrow(`Reserved eager relation column: ${rank}`);
+		await expect(
+			farQuery.loadHasManyThroughForParents(
+				[{ id: 2 }],
+				{ ...through, throughParentKey: rank },
+				{ limit: 1 },
+			),
+		).rejects.toThrow(`Reserved eager relation column: ${rank}`);
+		expect(connection.calls).toHaveLength(1);
+	});
+});
+
+test('through and bounded pivot group by SQL membership when the model hydrator returns declared fields only', async () => {
+	class FarModel extends Model<Far, 'id'> {}
+
+	const names: string[][] = [];
+
+	const definition = defineModel({
+		name: 'FarModel',
+		table,
+		dependencies: [],
+		attributes: { timestamps: false },
+		hooks: {
+			hydrateRow: (row) => {
+				names.push(Object.keys(row).sort());
+
+				return {
+					id: row.id,
+					bridge_id: row.bridge_id,
+					tenant_id: row.tenant_id,
+					name: row.name.toUpperCase(),
+					deleted_at: row.deleted_at,
+				};
+			},
+		},
+		construct: (state, binding) => new FarModel(state, binding),
+	});
+
+	const connection = new RecordingConnection();
+
+	const row = { id: 20, bridge_id: 30, tenant_id: 7, name: 'visible', deleted_at: null };
+
+	const hydrated = { ...row, name: 'VISIBLE' };
+
+	await withBoundDatabase(
+		{
+			definition: {
+				default: 'main',
+				connections: { main: UNOPENED_POSTGRES },
+				models: [definition],
+			},
+			connection,
+		},
+		async (database) => {
+			const query = new TableQuery(getModelBinding(database.model(definition).hydrate(row)));
+
+			names.length = 0;
+			connection.responses.push([{ ...row, source_parent: 2 }]);
+			expect((await query.loadHasManyThroughForParents([{ id: 2 }], through)).get(2)).toEqual([
+				hydrated,
+			]);
+
+			connection.responses.push(
+				[{ parent_id: 2, far_id: 20 }],
+				[{ ...row, __strata_pivot_parent_id: 2, __strata_eager_row_number: 1 }],
+			);
+			expect(
+				(
+					await database
+						.table(table)
+						.loadBelongsToManyForParents([{ id: 2 }], pivot, query.limit(1))
+				).get(2),
+			).toEqual([hydrated]);
+			expect(names).toEqual(Array.from({ length: 2 }, () => [...table.columns].sort()));
+		},
+	);
+});
 
 for (const driver of ['pgsql'] as const) {
 	describe(`relation SQL compilation with ${driver}`, () => {

@@ -125,6 +125,7 @@ type TableWhere<R> = ModelWhere<R> & Partial<Record<`${string}.${string}`, Query
  * are never erased into shared storage.
  */
 type EagerLoad<TEntity extends object, PrimaryKey extends keyof TEntity & string> = {
+	readonly alias: string;
 	/** A detached copy: relation metadata and options are snapshotted; bindings keep identity. */
 	snapshot(): EagerLoad<TEntity, PrimaryKey>;
 	hydrate(
@@ -168,6 +169,7 @@ function keyedEagerLoad<
 	const state = snapshotQueryPlan(input);
 
 	return {
+		alias: as,
 		snapshot: () => keyedEagerLoad(as, key, many, state, load),
 		hydrate: async (plan, rows, result) => {
 			const grouped = await load(plan, rows, state);
@@ -590,6 +592,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			state: typeof relation,
 			byType: typeof plans,
 		): EagerLoad<TEntity, PrimaryKey> => ({
+			alias: as,
 			snapshot: () => eagerLoad(snapshotQueryPlan(state), snapshotQueryPlan(byType)),
 			hydrate: (plan, rows, result) =>
 				plan.hydrateMorphTo(rows, result, as, bindings, state, byType),
@@ -1359,7 +1362,12 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return relationPlan(
 			this.buildOptions(),
 			options,
-			this.eagerLoads.length ? (rows) => this.attach(rows) : undefined,
+			this.eagerLoads.length
+				? {
+						aliases: this.eagerLoads.map((load) => load.alias),
+						attach: (rows) => this.attach(rows),
+					}
+				: undefined,
 		);
 	}
 

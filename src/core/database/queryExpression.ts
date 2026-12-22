@@ -55,6 +55,7 @@ export function assertWriteData(values: object): void {
 				item === null ||
 				typeof item !== 'object' ||
 				item instanceof Date ||
+				item instanceof ArrayBuffer ||
 				ArrayBuffer.isView(item)
 			) {
 				continue;

@@ -150,14 +150,21 @@ export async function countRows<TEntity extends object, PrimaryKey extends keyof
 	return await countRowsWhere(binding, where ?? {}, rest, whereNodes ?? []);
 }
 
+function assertLockSession<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+	options: QueryOptions<R>,
+): void {
+	if (options.lock && !('requestRollback' in binding.session)) {
+		throw new Error('Row locks require an explicit transaction session.');
+	}
+}
+
 export async function findAllRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(binding: TableBinding<TEntity, PrimaryKey>, options: QueryOptions<TEntity>): Promise<TEntity[]> {
 	return await withDatabaseErrorHandling(async () => {
-		if (options.lock && !('requestRollback' in binding.session)) {
-			throw new Error('Row locks require an explicit transaction session.');
-		}
+		assertLockSession(binding, options);
 
 		// Relation loaders carry the per-owner window as optional symbol metadata.
 		const windowed: RelationWindowOptions<TEntity> = options;
@@ -199,7 +206,7 @@ export async function findAllRows<
 					projected[as] = safeAggregateCount(projected[as]);
 				}
 
-				return hydrateRow(binding, row);
+				return hydrateRow(binding, row, relationWindow?.ownerAlias);
 			}),
 		);
 	});
@@ -236,6 +243,9 @@ export async function paginateRows<
 	const { whereNodes, where = {}, page, perPage, offset: base = 0, ...queryOptions } = options;
 
 	const pageOffset = paginationOffset(page, perPage);
+
+	// Admission must not depend on the result of the preliminary count.
+	assertLockSession(binding, options);
 
 	if (!Number.isSafeInteger(base) || base < 0) {
 		throw new QueryInputError('Query offset must be a non-negative safe integer.');
@@ -278,11 +288,8 @@ export async function paginateRows<
 
 	const meta = buildPaginationMeta({ page, perPage, total });
 
-	if (total === 0) {
-		return { data: [], meta };
-	}
-
-	const data = await findAllRows(binding, pageOptions);
+	// Even an exhausted window must compile and validate the requested row selection.
+	const data = await findAllRows(binding, total ? pageOptions : { ...pageOptions, limit: 0 });
 
 	return {
 		data,

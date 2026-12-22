@@ -1,6 +1,7 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
 import type { TableBinding, WriteOperation } from './definitions.ts';
+import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { RelationWindow } from './querySelect.ts';
 import type { QueryOptions, QueryWhere } from './types.ts';
@@ -41,6 +42,7 @@ export async function transformWrite<R extends object, K extends keyof R & strin
 	operation: WriteOperation,
 	values: Partial<R>,
 ): Promise<Partial<R>> {
+	assertWriteData(values);
 	const hook = getBindingPorts(binding).hooks?.transformWrite;
 
 	if (!hook) {
@@ -52,16 +54,37 @@ export async function transformWrite<R extends object, K extends keyof R & strin
 			? 'created'
 			: 'updated';
 
-	return snapshotQueryPlan(await hook(action, snapshotQueryPlan(values), binding, operation));
+	const transformed = snapshotQueryPlan(
+		await hook(action, snapshotQueryPlan(values), binding, operation),
+	);
+
+	assertWriteData(transformed);
+
+	return transformed;
 }
 
 export function hydrateRow<R extends object, K extends keyof R & string>(
 	binding: TableBinding<R, K>,
 	row: R,
+	ownerAlias?: string,
 ): R {
 	const hook = getBindingPorts(binding).hooks?.hydrateRow;
 
-	return hook ? snapshotQueryPlan(hook(snapshotQueryPlan(row), binding)) : row;
+	if (!hook) {
+		return row;
+	}
+
+	if (ownerAlias === undefined) {
+		return snapshotQueryPlan(hook(snapshotQueryPlan(row), binding));
+	}
+
+	const visible = openRow(row);
+
+	const owner = visible[ownerAlias];
+
+	delete visible[ownerAlias];
+
+	return { ...snapshotQueryPlan(hook(snapshotQueryPlan(visible), binding)), [ownerAlias]: owner };
 }
 
 export function assertRelatedTable<

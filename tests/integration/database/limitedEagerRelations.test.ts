@@ -272,6 +272,109 @@ const items = { type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'own
 
 const owner = { type: 'belongsTo', name: 'owner', foreignKey: 'owner_id', ownerKey: 'id' } as const;
 
+const throughItems = {
+	type: 'hasManyThrough',
+	name: 'items',
+	localKey: 'id',
+	throughTable: 'limited_pivot',
+	firstKey: 'owner_id',
+	secondLocalKey: 'child_id',
+	secondKey: 'id',
+} as const;
+
+for (const limit of [undefined, 2]) {
+	test(`through owner aliases cannot overwrite declared far columns (limit: ${limit})`, async () => {
+		await fixture(async ({ children, queries }) => {
+			for (const throughParentKey of ['id', 'kind']) {
+				await expect(
+					children.loadHasManyThroughForParents(
+						parents,
+						{ ...throughItems, throughParentKey },
+						{ limit },
+					),
+				).rejects.toThrow(`Reserved eager relation column: ${throughParentKey}`);
+				expect(queries).toHaveLength(0);
+			}
+		});
+	});
+
+	test(`through owner aliases cannot overwrite nested eager aliases (limit: ${limit})`, async () => {
+		await fixture(async ({ children, queries }) => {
+			for (const throughParentKey of [undefined, 'source_parent']) {
+				const alias = throughParentKey ?? '__through_parent_id';
+
+				const target = children.clone().withHasMany(alias, items, children);
+
+				await expect(
+					target.loadHasManyThroughForParents(
+						parents,
+						{ ...throughItems, throughParentKey },
+						{ limit },
+					),
+				).rejects.toThrow(`Reserved eager relation alias: ${alias}`);
+				expect(queries).toHaveLength(0);
+			}
+
+			const target = children.clone().withHasMany('nested', items, children);
+
+			const result = await target.loadHasManyThroughForParents(
+				parents,
+				{ ...throughItems, throughParentKey: 'source_parent' },
+				{ limit, orderBy: { id: 'asc' } },
+			);
+
+			const first = result.get(1)?.[0];
+
+			expect(first).toMatchObject({ id: 1, nested: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+			expect(first).not.toHaveProperty('source_parent');
+		});
+	});
+}
+
+test('bounded pivot owner alias cannot overwrite a nested eager alias', async () => {
+	await fixture(async ({ children, queries }) => {
+		const alias = '__strata_pivot_parent_id';
+
+		const target = children.clone().withHasMany(alias, items, children);
+
+		const relation = {
+			type: 'belongsToMany',
+			name: 'items',
+			pivotTable: 'limited_pivot',
+			parentKey: 'id',
+			relatedKey: 'id',
+			foreignPivotKey: 'owner_id',
+			relatedPivotKey: 'child_id',
+		} as const;
+
+		const load = (plan: TableQuery<Child, 'id'>) =>
+			children.loadBelongsToManyForParents<
+				{ id: number },
+				Child,
+				Pivot,
+				'id',
+				'id',
+				'owner_id',
+				'child_id'
+			>(parents, relation, plan);
+
+		await expect(load(target.clone().limit(2))).rejects.toThrow(
+			`Reserved eager relation alias: ${alias}`,
+		);
+		await expect(
+			load(target.clone().join('limited_children.id', 'limited_pivot.child_id').limit(2)),
+		).rejects.toThrow(`Reserved eager relation alias: ${alias}`);
+		expect(queries).toHaveLength(0);
+
+		const unbounded = await load(target.orderBy({ id: 'asc' }));
+
+		expect(unbounded.get(1)?.[0]).toMatchObject({
+			id: 1,
+			[alias]: [{ id: 1 }, { id: 2 }, { id: 3 }],
+		});
+	});
+});
+
 test('a configured child plan keeps predicates, soft deletes, nested loads and per-owner ordering', async () => {
 	await fixture(async ({ children, queries }) => {
 		const target = children

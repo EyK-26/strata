@@ -1,8 +1,12 @@
 import type { TableBinding } from './definitions.ts';
 import { EAGER_ROW_NUMBER } from './query.ts';
 import { membership } from './queryExpression.ts';
-import { attachNested } from './relationPlan.ts';
-import { buildHasManyThroughQuery, buildPivotLookupQuery } from './relationQueries.ts';
+import { assertRelationOwnerAlias, attachNested } from './relationPlan.ts';
+import {
+	buildHasManyThroughQuery,
+	buildPivotLookupQuery,
+	THROUGH_PARENT_ALIAS,
+} from './relationQueries.ts';
 import {
 	type BelongsToManyRelation,
 	type BelongsToRelation,
@@ -146,6 +150,10 @@ export async function loadHasManyThrough<
 
 	const dialect = binding.dialect;
 
+	const ownerAlias = relation.throughParentKey ?? THROUGH_PARENT_ALIAS;
+
+	assertRelationOwnerAlias(options, ownerAlias);
+
 	const statement = buildHasManyThroughQuery(dialect, binding.table, relation, parentIds, options);
 
 	if (options.limit === 0) {
@@ -154,8 +162,10 @@ export async function loadHasManyThrough<
 
 	const children = await binding.session.execute<TEntity & Record<string, unknown>>(statement);
 
-	for (const child of children) {
-		delete child[EAGER_ROW_NUMBER];
+	if (options.limit !== undefined || options.offset !== undefined) {
+		for (const child of children) {
+			delete child[EAGER_ROW_NUMBER];
+		}
 	}
 
 	return indexHasManyThroughRelation(
@@ -163,7 +173,7 @@ export async function loadHasManyThrough<
 		(
 			await attachNested(
 				options,
-				children.map((row) => hydrateRow(binding, row)),
+				children.map((row) => hydrateRow(binding, row, ownerAlias)),
 			)
 		).map(openRow),
 		relation,
@@ -387,6 +397,14 @@ export async function loadBelongsToMany<
 		return indexBelongsToManyRelation(parents, [], [], relation);
 	}
 
+	const limited = options.limit !== undefined || options.offset !== undefined;
+
+	const ownerAlias = '__strata_pivot_parent_id';
+
+	if (limited) {
+		assertRelationOwnerAlias(options, ownerAlias);
+	}
+
 	const dialect = binding.dialect;
 
 	const statement = buildPivotLookupQuery(dialect, relation, parentIds);
@@ -408,10 +426,6 @@ export async function loadBelongsToMany<
 	if (relatedIds.length === 0) {
 		return indexBelongsToManyRelation(parents, [], [], relation);
 	}
-
-	const limited = options.limit !== undefined || options.offset !== undefined;
-
-	const ownerAlias = '__strata_pivot_parent_id';
 
 	const partition = {
 		table: relation.pivotTable,

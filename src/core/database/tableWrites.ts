@@ -17,6 +17,7 @@ import {
 	resolveSoftDeleteColumn,
 } from './query.ts';
 import { assertDeclaredColumns } from './queryClauses.ts';
+import { assertWriteData } from './queryExpression.ts';
 import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
 import { type ErrorFactory, hydrateRow, transformWrite } from './tablePorts.ts';
 import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
@@ -122,6 +123,7 @@ export async function incrementRowById<
 	const dialect = binding.dialect;
 
 	assertDeclaredColumns(binding.table, extra, 'Increment values');
+	assertWriteData(extra);
 
 	return await withDatabaseErrorHandling(async () => {
 		const statement = buildIncrementQuery(dialect, binding.table, id, column, amount, extra, scope);
@@ -172,11 +174,17 @@ export async function insertRows<R extends object, K extends keyof R & string>(
 
 	const { dialect, table, session } = binding;
 
+	const hasTransform = Boolean(getBindingPorts(binding).hooks?.transformWrite);
+
 	for (const row of rows) {
 		assertDeclaredColumns(table, row, 'insertMany values');
+
+		if (!hasTransform) {
+			assertWriteData(row);
+		}
 	}
 
-	if (getBindingPorts(binding).hooks?.transformWrite) {
+	if (hasTransform) {
 		const transformed: MutationValues<R>[] = [];
 
 		for (const row of rows) {

@@ -494,6 +494,7 @@ function buildGroupedCountQuery<TEntity extends object, K extends keyof TEntity 
 
 export {
 	EAGER_ROW_NUMBER,
+	assertEagerColumns,
 	assertSafeProjectionExpression,
 	buildCountQuery,
 	buildGroupedCountQuery,

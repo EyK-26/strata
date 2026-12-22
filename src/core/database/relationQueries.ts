@@ -7,9 +7,12 @@ import {
 	quoteIdentifier,
 } from './query.ts';
 import { buildInClause } from './queryMembership.ts';
+import { assertEagerColumns, EAGER_ROW_NUMBER } from './querySelect.ts';
 import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryOptions } from './types.ts';
+
+const THROUGH_PARENT_ALIAS = '__through_parent_id';
 
 function buildThroughWhere<TEntity extends object>(
 	dialect: SqlDialect,
@@ -45,7 +48,7 @@ function buildHasManyThroughQuery<TEntity extends object>(
 		throw new TypeError('Through relations do not support row locks.');
 	}
 
-	const throughParentKey = relation.throughParentKey ?? '__through_parent_id';
+	const throughParentKey = relation.throughParentKey ?? THROUGH_PARENT_ALIAS;
 
 	const farTable = table.name;
 
@@ -54,11 +57,15 @@ function buildHasManyThroughQuery<TEntity extends object>(
 		: '';
 
 	if (options.limit !== undefined || options.offset !== undefined) {
+		if (throughParentKey === EAGER_ROW_NUMBER) {
+			throw new Error(`Reserved eager relation column: ${throughParentKey}`);
+		}
+
 		return buildLimitedRelationQuery(
 			dialect,
 			table,
 			options,
-			{ table: relation.throughTable, column: relation.firstKey },
+			{ table: relation.throughTable, column: relation.firstKey, ownerAlias: throughParentKey },
 			(columns, rank, params) => {
 				const membership = buildInClause(
 					dialect,
@@ -81,6 +88,8 @@ function buildHasManyThroughQuery<TEntity extends object>(
 			},
 		);
 	}
+
+	assertEagerColumns(table, options.select, [throughParentKey]);
 
 	const columns = table.columns
 		.map((column) => `${qualifyColumn(dialect, farTable, column)}`)
@@ -127,4 +136,4 @@ function buildPivotLookupQuery(
 	};
 }
 
-export { buildHasManyThroughQuery, buildPivotLookupQuery };
+export { THROUGH_PARENT_ALIAS, buildHasManyThroughQuery, buildPivotLookupQuery };
