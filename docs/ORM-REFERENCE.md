@@ -349,7 +349,8 @@ session. Registration captures the relationship keys, explicit options and
 related query, including its filters, soft-delete settings, ordering and
 nested eager loads. An eager alias cannot replace a declared column.
 Keep the grouping key for a through relation (`throughParentKey`, default
-`__through_parent_id`) distinct from both target columns and nested aliases. Relationship filters further restrict
+`__through_parent_id`) distinct from both target columns and nested aliases.
+PostgreSQL limits this key to 63 bytes. Relationship filters further restrict
 the query. Bounds apply per parent and the smaller limit wins. In many-to-many
 loads, several joined rows for one target consume only one position per actual
 pivot membership. Distinct pivot rows for that same target remain distinct.

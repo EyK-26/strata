@@ -283,6 +283,27 @@ const throughItems = {
 } as const;
 
 for (const limit of [undefined, 2]) {
+	test(`through owner aliases must survive PostgreSQL identifier truncation (limit: ${limit})`, async () => {
+		await fixture(async ({ children, queries }) => {
+			const load = (throughParentKey: string) =>
+				children.loadHasManyThroughForParents(
+					parents,
+					{ ...throughItems, throughParentKey },
+					{ limit, orderBy: { id: 'asc' } },
+				);
+
+			await expect(load('x'.repeat(64))).rejects.toThrow('63 bytes');
+			expect(queries).toHaveLength(0);
+			const key = 'x'.repeat(63);
+
+			const result = await load(key);
+
+			expect(result).toEqual(await load('parent_id'));
+			expect(result.get(1)?.[0]?.id).toBe(1);
+			expect(result.get(1)?.[0]).not.toHaveProperty(key);
+		});
+	});
+
 	test(`through owner aliases cannot overwrite declared far columns (limit: ${limit})`, async () => {
 		await fixture(async ({ children, queries }) => {
 			for (const throughParentKey of ['id', 'kind']) {

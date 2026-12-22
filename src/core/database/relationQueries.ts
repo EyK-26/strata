@@ -50,6 +50,11 @@ function buildHasManyThroughQuery<TEntity extends object>(
 
 	const throughParentKey = relation.throughParentKey ?? THROUGH_PARENT_ALIAS;
 
+	// PostgreSQL would truncate the returned column name and silently break grouping.
+	if (Buffer.byteLength(throughParentKey) > 63) {
+		throw new TypeError('Through relation parent keys must be at most 63 bytes.');
+	}
+
 	const farTable = table.name;
 
 	const liveThrough = relation.throughDeletedAt
