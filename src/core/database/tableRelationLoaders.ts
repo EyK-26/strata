@@ -413,44 +413,59 @@ export async function loadBelongsToMany<
 
 	const ownerAlias = '__strata_pivot_parent_id';
 
-	const bounded: RelationWindowOptions<TRelated> = limited
-		? {
-				...options,
-				joins: [
-					...(options.joins ?? []),
-					{
-						type: 'inner',
-						table: relation.pivotTable,
-						on: [
-							{
-								left: {
-									table: relatedBinding.table.name,
-									column: relation.relatedKey,
-								},
-								right: {
-									table: relation.pivotTable,
-									column: relation.relatedPivotKey,
-								},
-							},
-						],
-					},
-				],
-				whereNodes: [
-					...(options.whereNodes ?? []),
-					{
-						kind: 'and',
-						where: keyWhere<TRelated>({
-							[`${relation.pivotTable}.${relation.foreignPivotKey}`]: membership(parentIds),
-						}),
-					},
-				],
-				[RELATION_WINDOW]: {
-					table: relation.pivotTable,
-					column: relation.foreignPivotKey,
-					ownerAlias,
+	const partition = {
+		table: relation.pivotTable,
+		column: relation.foreignPivotKey,
+		ownerAlias,
+	};
+
+	let bounded: RelationWindowOptions<TRelated> = options;
+
+	if (limited && options.joins?.length) {
+		bounded = {
+			...options,
+			[RELATION_WINDOW]: {
+				...partition,
+				pivot: {
+					relatedKey: relation.relatedKey,
+					relatedPivotKey: relation.relatedPivotKey,
+					parentIds,
 				},
-			}
-		: options;
+			},
+		};
+	} else if (limited) {
+		bounded = {
+			...options,
+			joins: [
+				{
+					type: 'inner',
+					table: relation.pivotTable,
+					on: [
+						{
+							left: {
+								table: relatedBinding.table.name,
+								column: relation.relatedKey,
+							},
+							right: {
+								table: relation.pivotTable,
+								column: relation.relatedPivotKey,
+							},
+						},
+					],
+				},
+			],
+			whereNodes: [
+				...(options.whereNodes ?? []),
+				{
+					kind: 'and',
+					where: keyWhere<TRelated>({
+						[`${relation.pivotTable}.${relation.foreignPivotKey}`]: membership(parentIds),
+					}),
+				},
+			],
+			[RELATION_WINDOW]: partition,
+		};
+	}
 
 	const relatedRows = await findRowsWhere(
 		relatedBinding,

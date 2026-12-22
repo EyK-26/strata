@@ -32,6 +32,7 @@ const pivotTable = defineTable<Pivot, 'id'>({
 async function fixture(
 	check: (f: {
 		children: TableQuery<Child, 'id'>;
+		execute: (text: string) => Promise<unknown>;
 		queries: string[];
 		visible: (options: QueryOptions<Child>) => QueryOptions<Child>;
 	}) => Promise<void>,
@@ -76,6 +77,7 @@ async function fixture(
 
 			await check({
 				children,
+				execute,
 				queries,
 				visible: ({ select, ...options }) => ({
 					select,
@@ -541,3 +543,78 @@ test('unbounded pivot loads keep SQL order and consume each membership once when
 		]);
 	});
 });
+
+for (const joinPivot of [false, true]) {
+	test(`bounded pivot loads apply offsets and limits to memberships after joined targets are deduplicated (pivot join: ${joinPivot})`, async () => {
+		await fixture(async ({ children, execute, queries }) => {
+			await execute(
+				'INSERT INTO limited_pivot (id, owner_id, child_id) VALUES (8, 2, 1), (9, 2, 5)',
+			);
+			await execute('CREATE TABLE limited_votes(child_id INTEGER, priority INTEGER)');
+			await execute(
+				'INSERT INTO limited_votes VALUES (1, 50), (1, 10), (2, 30), (2, 20), (3, 100), (4, 20), (4, 10), (5, 40), (5, 10), (7, 100)',
+			);
+
+			const relation = {
+				type: 'belongsToMany',
+				name: 'items',
+				pivotTable: 'limited_pivot',
+				parentKey: 'id',
+				relatedKey: 'id',
+				foreignPivotKey: 'owner_id',
+				relatedPivotKey: 'child_id',
+			} as const;
+
+			const target = children
+				.clone()
+				.where({ kind: 'keep' })
+				.join('limited_children.id', 'limited_votes.child_id')
+				.orderBy({ column: 'limited_votes.priority' as keyof Child, direction: 'desc' });
+
+			if (joinPivot) {
+				target.join('limited_children.id', 'limited_pivot.child_id');
+			}
+
+			const load = async (plan: TableQuery<Child, 'id'>) => {
+				queries.length = 0;
+				const result = await children.loadBelongsToManyForParents<
+					{ id: number },
+					Child,
+					Pivot,
+					'id',
+					'id',
+					'owner_id',
+					'child_id'
+				>(parents, relation, plan);
+
+				expect(queries).toHaveLength(2);
+				for (const rows of result.values()) {
+					for (const row of rows) {
+						expect(Object.keys(row).sort()).toEqual([
+							'deleted_at',
+							'id',
+							'kind',
+							'owner_id',
+							'score',
+						]);
+					}
+				}
+
+				return [...result.values()].map((rows) => rows.map((row) => row.id));
+			};
+
+			const unbounded = await load(target);
+
+			expect(unbounded).toEqual([[1, 2], [1, 5, 5, 4], []]);
+			expect(await load(target.clone().limit(10))).toEqual(unbounded);
+			expect(queries[1]).toContain('ROW_NUMBER()');
+			expect(await load(target.clone().limit(2))).toEqual(
+				unbounded.map((rows) => rows.slice(0, 2)),
+			);
+			expect(await load(target.clone().offset(1).limit(2))).toEqual(
+				unbounded.map((rows) => rows.slice(1, 3)),
+			);
+			expect(await load(target.clone().offset(2))).toEqual(unbounded.map((rows) => rows.slice(2)));
+		});
+	});
+}

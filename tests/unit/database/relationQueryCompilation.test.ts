@@ -4,6 +4,8 @@ import { belongsToMany, hasManyThrough } from '@getstrata/core/database/relation
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
+import { buildLimitedHasManyQuery } from '../../../src/core/database/querySelect';
+import { postgresDialect } from '../../../src/core/database/sqlDialects';
 import { withTables } from '../../helpers/boundTableHarness';
 
 type Parent = { id: number };
@@ -42,6 +44,25 @@ const pivot = belongsToMany<Parent, Far, Pivot, 'id', 'id', 'parent_id', 'far_id
 	relatedKey: 'id',
 	foreignPivotKey: 'parent_id',
 	relatedPivotKey: 'far_id',
+});
+
+test('pivot window rejects a declared column that would collide with its owner alias', () => {
+	const ownerAlias = '__strata_pivot_parent_id';
+
+	const conflictingTable = defineTable<{ id: number; [ownerAlias]: number }, 'id'>({
+		name: 'far_rows',
+		primaryKey: 'id',
+		columns: ['id', ownerAlias],
+	});
+
+	expect(() =>
+		buildLimitedHasManyQuery(
+			postgresDialect,
+			conflictingTable,
+			{ limit: 1 },
+			{ table: 'parent_far', column: 'parent_id', ownerAlias },
+		),
+	).toThrow(`Reserved eager relation column: ${ownerAlias}`);
 });
 
 class RecordingConnection implements DatabaseConnection {

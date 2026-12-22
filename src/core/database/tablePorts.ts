@@ -2,6 +2,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 
 import type { TableBinding, WriteOperation } from './definitions.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
+import type { RelationWindow } from './querySelect.ts';
 import type { QueryOptions, QueryWhere } from './types.ts';
 
 export type ErrorFactory<TValue> = (value: TValue) => Error;
@@ -32,7 +33,7 @@ export function openRow<TRow extends object>(row: TRow): TRow & Record<string, u
 export const RELATION_WINDOW = Symbol('relationWindow');
 
 export type RelationWindowOptions<TEntity extends object> = QueryOptions<TEntity> & {
-	[RELATION_WINDOW]?: { table: string; column: string; ownerAlias?: string };
+	[RELATION_WINDOW]?: RelationWindow;
 };
 
 export async function transformWrite<R extends object, K extends keyof R & string>(
