@@ -15,10 +15,12 @@ const {
 	SHOP_FIXTURE_SEED_URL: seed,
 	SAMPLES,
 	SHOP_GROUP,
+	SHOP_MODEL_API,
 	WIRE_DELAY,
 	...environment
 } = process.env;
 assert(seed && environment.APP_URL && environment.PORT);
+assert(SHOP_MODEL_API === 'static' || SHOP_MODEL_API === 'explicit');
 const origin = environment.APP_URL;
 const db = createBunSqlPool({ url: seed });
 const shop = SHOP_GROUP !== 'none';
@@ -189,7 +191,7 @@ async function measure(
 		perSecond: (n * 1000) / duration,
 		p50: quantile(0.5),
 		p95: quantile(0.95),
-		...(n >= 1000 ? { p99: quantile(0.99) } : {}),
+		p99: quantile(0.99),
 		peakHeap,
 		peakExternal,
 		maxBlocked,
@@ -451,7 +453,17 @@ try {
 			assert.equal(counts.events, total);
 			assert.equal(pool().inflight, 0);
 			assert.equal(pool().pending, 0);
+			if (primary) {
+				await (await import('./benchPersistence.ts')).measurePersistence(ctx, SHOP_MODEL_API);
+			}
 			if (primary && !wire) {
+				await measure('sustained-catalog', async (i) => {
+					if (i % 2 === 0) await list(i);
+					else {
+						const id = 1 + (i % 1000);
+						assert.equal((await get('/item?id=' + id, first)).id, id);
+					}
+				}, 4, samples === 4 ? 4 : 1000);
 				await (await import('./benchWorkers.ts')).measureWorkers(ctx);
 				await (await import('./benchSoak.ts')).measureSoak(ctx);
 			}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { RedisClient } from 'bun';
 
@@ -10,149 +10,111 @@ import { availablePort } from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-import { candidatePackage } from './candidate-packages';
+import { comparisonSides, parseOptions } from './bench-commerce-options';
+import {
+	generatorNames,
+	type PackageArtifact,
+	packageFolders,
+	packageNames,
+	packageSpec,
+	packedArtifact,
+	packGenerator,
+	publishedArtifact,
+	runtimeNames,
+	validatePackageVersion,
+	verifyInstall,
+	verifyRuntimePeers,
+} from './bench-commerce-packages';
+import {
+	candidatePackage,
+	CandidatePackageOwnershipError,
+	prepareCandidatePackages,
+} from './candidate-packages';
+import { installerEnvironment } from './installer-environment';
 
-const versions = ['14.0.0', 'candidate'] as const;
-
-const smoke = process.argv.includes('--quick');
-
-const redisControl = process.argv
-	.slice(3)
-	.find((arg) => arg.startsWith('--redis-control='))
-	?.slice('--redis-control='.length);
-
-const fixed = Boolean(redisControl) || process.argv.includes('--fixed-source');
-
-const wire = process.argv
-	.slice(3)
-	.find((arg) => arg.startsWith('--wire='))
-	?.slice(7);
-
-const rounds = smoke ? 1 : 4;
-
-const results = process.argv[2];
-
-assert(
-	process.argv
-		.slice(3)
-		.every(
-			(arg) =>
-				['--quick', '--fixed-source'].includes(arg) ||
-				/^--wire=[0-9]+$/.test(arg) ||
-				/^--redis-control=.+\.tgz$/.test(arg),
-		),
-	'Invalid benchmark option',
+const { output, baseline, comparison, quick, shopOnly, fixed, wire, redisControl } = parseOptions(
+	process.argv.slice(2),
 );
 
-assert(
-	results && !results.startsWith('-'),
-	'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl [--quick] [--fixed-source] [--wire=MS | --redis-control=CORE.tgz]',
-);
-assert(!(await Bun.file(results).exists()), 'Use a fresh output path');
-assert(!redisControl || wire === undefined, 'Redis and protocol comparisons are separate');
+assert(!(await Bun.file(output).exists()), 'Use a fresh output path');
 const redisUrl = process.env.REDIS_URL;
 
 assert(redisUrl, 'A disposable Redis instance is required');
-const dir = join(import.meta.dir, '../tests/fixtures/commercial');
+const root = join(import.meta.dir, '..');
 
-const current = (
-	await Bun.file(join(import.meta.dir, '../packages/strata-core/package.json')).json()
-).version;
+const dir = join(root, 'tests/fixtures/commercial');
+
+const current = validatePackageVersion(
+	await Promise.all(
+		packageNames.map((name) =>
+			Bun.file(join(root, 'packages', packageFolders[name], 'package.json')).json(),
+		),
+	),
+);
+
+const archiveRoot = await realpath(await mkdtemp(join(tmpdir(), 'strata-commerce-')));
+
+const stream = Bun.file(output).writer();
+
+const groups =
+	wire !== null
+		? (['shop'] as const)
+		: shopOnly
+			? (['shop', 'contention'] as const)
+			: (['shop', 'contention', 'components', 'none'] as const);
+
+const rounds = quick ? 1 : 4;
+
+type Side = ReturnType<typeof comparisonSides>[number];
+
+type Group = (typeof groups)[number] | 'redis';
+
+type Generators = { entry: string; artifacts: PackageArtifact[] };
+
+function install(cwd: string) {
+	const child = Bun.spawnSync([process.execPath, 'install'], {
+		cwd,
+		env: installerEnvironment(),
+		timeout: 60000,
+	});
+
+	assert.equal(child.exitCode, 0, child.stderr.toString());
+}
 
 // Both public generator packages bundle the same CLI. Install them away from
 // the workspace so app generation also exercises the packaged templates.
-const generatorRoot = await mkdtemp(join(tmpdir(), 'strata-commerce-'));
-
-async function generators(version: (typeof versions)[number]) {
-	const cwd = join(generatorRoot, version);
+async function generators(artifacts: PackageArtifact[], source: string): Promise<Generators> {
+	const cwd = join(archiveRoot, source);
 
 	await mkdir(cwd);
-	const installed = version === 'candidate' ? current : version;
-
-	const dependencies: Record<string, string> = {};
-
-	for (const [name, folder] of [
-		['create-strata', 'create-strata'],
-		['@getstrata/starter', 'strata-starter'],
-	] as const) {
-		if (version === 'candidate') {
-			const pack = Bun.spawnSync(['npm', 'pack', '--silent', '--pack-destination', cwd], {
-				cwd: join(import.meta.dir, '../packages', folder),
-			});
-
-			assert.equal(pack.exitCode, 0, pack.stderr.toString());
-			dependencies[name] = `file:./${pack.stdout.toString().trim()}`;
-		} else {
-			dependencies[name] = version;
-		}
-	}
+	const dependencies = Object.fromEntries(
+		artifacts.map((artifact) => [artifact.name, packageSpec(artifact)]),
+	);
 
 	await Bun.write(join(cwd, 'package.json'), JSON.stringify({ private: true, dependencies }));
-	const install = Bun.spawnSync([process.execPath, 'install'], { cwd });
-
-	assert.equal(install.exitCode, 0, install.stderr.toString());
-	const lock = await readLock(cwd);
-
+	install(cwd);
+	await verifyInstall(cwd, artifacts);
 	const entry = join(cwd, 'node_modules/create-strata/dist/cli.js');
 
-	for (const [name, spec] of Object.entries(dependencies)) {
-		const dir = join(cwd, 'node_modules', name);
+	const creator = await Bun.file(entry).text();
 
-		const pkg = await Bun.file(join(dir, 'package.json')).json();
+	const starter = await Bun.file(join(cwd, 'node_modules/@getstrata/starter/dist/cli.js')).text();
 
-		assert.equal(pkg.name, name);
-		assert.equal(pkg.version, installed);
-		assertSource(lock, name, spec, version);
-		// Bun annotates the bundles with source paths relative to their package.
-		const code = await Bun.file(join(dir, 'dist/cli.js')).text();
+	// Bun annotates the bundles with source paths relative to their package.
+	assert(
+		creator === starter || creator.replaceAll(/^\/\/ \.\.\/strata-starter\//gm, '// ') === starter,
+		'Public generators differ',
+	);
 
-		const source = await Bun.file(entry).text();
-
-		assert(
-			code === source.replaceAll(/^\/\/ \.\.\/strata-starter\//gm, '// ') || code === source,
-			'Public generators differ',
-		);
-	}
-
-	return entry;
+	return { entry, artifacts };
 }
-
-async function readLock(root: string) {
-	return Bun.JSONC.parse(await Bun.file(join(root, 'bun.lock')).text()) as {
-		packages: Record<string, [string]>;
-	};
-}
-
-function assertSource(
-	lock: Awaited<ReturnType<typeof readLock>>,
-	name: string,
-	spec: string,
-	version: (typeof versions)[number],
-) {
-	const entry = lock.packages[name]?.[0];
-
-	assert(entry, `No lock entry for ${name}`);
-
-	if (version === 'candidate') {
-		assert(spec.startsWith('file:') && spec.endsWith('.tgz'));
-		assert(
-			entry.endsWith(spec.slice(spec.lastIndexOf('/') + 1)),
-			`Wrong archive for ${name}: ${entry}`,
-		);
-	} else {
-		assert.equal(spec, version);
-		assert.equal(entry, `${name}@${version}`);
-	}
-}
-
-const stream = Bun.file(results).writer();
 
 async function measure(
-	version: (typeof versions)[number],
+	side: Side | (Omit<Side, 'side'> & { side: 'control' }),
 	round: number,
-	group: 'shop' | 'components' | 'contention' | 'none' | 'redis',
-	installedGenerator: string,
-	controlCore?: string,
+	group: Group,
+	generator: Generators,
+	artifacts: PackageArtifact[],
 ) {
 	const tenancy = group === 'none' ? 'none' : 'rls';
 
@@ -162,9 +124,9 @@ async function measure(
 		tenancy,
 		['--cache=redis', '--queue=redis', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
 		{
-			publishedVersion: version === 'candidate' ? (fixed ? '14.0.0' : undefined) : version,
+			publishedVersion: side.candidateGenerator ? undefined : baseline,
 			publicProfile: true,
-			installedGenerator,
+			installedGenerator: generator.entry,
 			runtimeRole: 'dedicated',
 		},
 	);
@@ -174,50 +136,19 @@ async function measure(
 	const redis = new RedisClient(redisUrl);
 
 	try {
-		const installed = version === 'candidate' ? current : version;
+		if (fixed && side.packaged) {
+			const manifest = await Bun.file(join(app, 'package.json')).json();
 
-		const parts = ['core', 'bootstrap', 'cli'] as const;
-
-		const manifest = await Bun.file(join(app, 'package.json')).json();
-
-		if (fixed && version === 'candidate') {
-			for (const part of parts) {
-				const archive =
-					part === 'core' && controlCore
-						? resolve(controlCore)
-						: await candidatePackage(part, dirname(app));
-
-				manifest.dependencies[`@getstrata/${part}`] = `file:${archive}`;
+			for (const artifact of artifacts) {
+				manifest.dependencies[artifact.name] = packageSpec(artifact);
 			}
 
 			await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
-			const install = Bun.spawnSync([process.execPath, 'install'], {
-				cwd: app,
-				stdout: 'pipe',
-				stderr: 'pipe',
-			});
-
-			assert.equal(install.exitCode, 0, install.stderr.toString());
+			install(app);
 		}
 
-		const lock = await readLock(app);
-
-		const installedRoot = await realpath(join(app, 'node_modules'));
-
-		for (const part of parts) {
-			const name = `@getstrata/${part}`;
-
-			const location = await realpath(join(installedRoot, name));
-
-			assert(location.startsWith(installedRoot + sep));
-			const pkg = await Bun.file(join(location, 'package.json')).json();
-
-			assert.equal(pkg.name, name);
-			assert.equal(pkg.version, installed);
-			const spec = manifest.dependencies[name];
-
-			assertSource(lock, name, spec, version);
-		}
+		await verifyInstall(app, artifacts);
+		await verifyRuntimePeers(app);
 
 		const port = await availablePort();
 
@@ -241,6 +172,7 @@ async function measure(
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			DATABASE_URL: fixture.runtimeUrl,
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl,
+			SHOP_MODEL_API: side.modelApi,
 		};
 
 		function run(args: string[], extra: Record<string, string> = {}) {
@@ -254,7 +186,7 @@ async function measure(
 
 			if (child.exitCode !== 0) {
 				throw new Error(
-					`${args[0]} failed for ${version}: ${child.stderr.toString().slice(-1800)}`,
+					`${args[0]} failed for ${side.side}/${group}: ${child.stderr.toString().slice(-4000)}`,
 				);
 			}
 		}
@@ -277,7 +209,7 @@ async function measure(
 				'CatalogPage.tsx.txt': 'resources/js/Pages/Shop/Catalog.tsx',
 				'benchOrmRoutes.ts.txt': 'src/modules/bench-orm/index.ts',
 			});
-			for (const helper of ['Auth', 'Orm', 'Files', 'Workers', 'Soak']) {
+			for (const helper of ['Auth', 'Orm', 'Files', 'Persistence', 'Workers', 'Soak']) {
 				files[`bench${helper}.ts.txt`] = `bench${helper}.ts`;
 			}
 		}
@@ -292,9 +224,9 @@ async function measure(
 		run(['run', 'db:migrate'], { MIGRATION_DATABASE_URL: fixture.migrationUrl });
 		run(['workloads.ts'], {
 			SHOP_FIXTURE_SEED_URL: fixture.migrationUrl,
-			SAMPLES: smoke ? '4' : wire !== undefined ? '20' : '120',
+			SAMPLES: quick ? '4' : wire !== null ? '20' : '120',
 			SHOP_GROUP: group,
-			...(wire !== undefined ? { WIRE_DELAY: wire } : {}),
+			...(wire !== null ? { WIRE_DELAY: String(wire) } : {}),
 		});
 		const rows = await Bun.file(join(app, 'measurements.json')).json();
 
@@ -304,7 +236,7 @@ async function measure(
 			const batches = rows.filter((row) => row.name === 'redis-tenant-sustained');
 
 			assert.equal(batches.length, 1);
-			assert.equal(batches[0].n, smoke ? 4 : 1000);
+			assert.equal(batches[0].n, quick ? 4 : 1000);
 			assert.equal(batches[0].concurrency, 4);
 			assert.equal(batches[0].retries, 0);
 			assert.equal(batches[0].redisXackPerOp, 1);
@@ -320,26 +252,45 @@ async function measure(
 			}
 		}
 
-		const label = controlCore ? 'control' : version;
+		const installed = side.packaged ? current : baseline;
+
+		const source = side.packaged ? 'packed' : 'registry';
+
+		const generatorSource = side.candidateGenerator ? 'packed' : 'registry';
+
+		const generatorVersion = side.candidateGenerator ? current : baseline;
+
+		const packages = Object.fromEntries(
+			[...artifacts, ...generator.artifacts].map(({ name, integrity }) => [name, integrity]),
+		);
 
 		for (const row of rows) {
 			stream.write(
 				`${JSON.stringify({
 					...row,
-					version: label,
+					side: side.side,
+					modelApi: side.modelApi,
+					comparison,
+					baselineRelease: baseline,
+					candidateRelease: current,
 					installed,
+					source,
+					generatorSource,
+					generatorVersion,
+					packages,
 					round,
 					group,
 					tenancy,
-					quick: smoke,
+					quick,
+					shopOnly,
 					fixed,
-					wire: wire === undefined ? null : Number(wire),
+					wire,
 				})}\n`,
 			);
 		}
 
 		await stream.flush();
-		console.log(`Round ${round} · ${label}/${group} · ${rows.length} workloads`);
+		console.log(`Round ${round} · ${side.side}/${group} · ${rows.length} workloads`);
 	} finally {
 		try {
 			let cursor = '0';
@@ -360,65 +311,111 @@ async function measure(
 	}
 }
 
-async function compareRedis(generator: string, control: string) {
-	// Each package set runs twice in each position and precedes each peer equally often.
-	const builds = ['14.0.0', 'candidate', 'control'] as const;
+async function compare() {
+	const [a, b] = comparisonSides(comparison, fixed);
 
-	const orders = [
-		[0, 1, 2],
-		[2, 1, 0],
-		[1, 2, 0],
-		[0, 2, 1],
-		[2, 0, 1],
-		[1, 0, 2],
-	] as const;
+	assert(a && b);
+	const publishedRuntime = await Promise.all(
+		runtimeNames.map((name) => publishedArtifact(name, baseline)),
+	);
 
-	for (const [round, order] of orders.entries()) {
-		for (const position of order) {
-			const build = builds[position];
+	const published = await generators(
+		await Promise.all(generatorNames.map((name) => publishedArtifact(name, baseline))),
+		'registry',
+	);
 
-			await measure(
-				build === 'control' ? 'candidate' : build,
-				round + 1,
-				'redis',
-				generator,
-				build === 'control' ? control : undefined,
+	const packedRuntime: PackageArtifact[] = [];
+
+	if (a.packaged || b.packaged) {
+		await prepareCandidatePackages(archiveRoot);
+		process.env.STRATA_TEST_PACKAGE_DIR = archiveRoot;
+		for (const part of ['core', 'bootstrap', 'cli'] as const) {
+			packedRuntime.push(
+				await packedArtifact(
+					`@getstrata/${part}`,
+					current,
+					await candidatePackage(part, archiveRoot),
+				),
 			);
 		}
-
-		if (smoke) {
-			break;
-		}
 	}
-}
 
-async function compare() {
-	const baseline = await generators('14.0.0');
+	const packed =
+		a.candidateGenerator || b.candidateGenerator
+			? await generators(
+					await Promise.all(
+						generatorNames.map((name) =>
+							packedArtifact(name, current, packGenerator(name, root, archiveRoot)),
+						),
+					),
+					'packed',
+				)
+			: published;
 
 	if (redisControl) {
-		return compareRedis(baseline, redisControl);
+		const path = join(archiveRoot, 'redis-control.tgz');
+
+		await copyFile(resolve(redisControl), path);
+		const controlCore = await packedArtifact('@getstrata/core', current, path);
+
+		const control = { ...b, side: 'control' } as const;
+
+		// Each package set runs twice in each position and precedes each peer equally often.
+		const orders = [
+			[a, b, control],
+			[control, b, a],
+			[b, control, a],
+			[a, control, b],
+			[control, a, b],
+			[b, a, control],
+		];
+
+		for (const [round, order] of orders.entries()) {
+			for (const side of order) {
+				const archives =
+					side.side === 'control'
+						? [controlCore, ...packedRuntime.slice(1)]
+						: side.packaged
+							? packedRuntime
+							: publishedRuntime;
+
+				await measure(side, round + 1, 'redis', published, archives);
+			}
+
+			if (quick) {
+				break;
+			}
+		}
+
+		return;
 	}
 
-	const candidate = fixed ? baseline : await generators('candidate');
-
 	for (let round = 0; round < rounds; round++) {
-		for (const version of round % 2 === 0 ? versions : [...versions].reverse()) {
-			const generator = version === 'candidate' ? candidate : baseline;
+		for (const side of round % 2 === 0 ? [a, b] : [b, a]) {
+			const generator = side.candidateGenerator ? packed : published;
 
-			await measure(version, round + 1, 'shop', generator);
+			const artifacts = side.packaged ? packedRuntime : publishedRuntime;
 
-			if (wire === undefined) {
-				await measure(version, round + 1, 'contention', generator);
-				await measure(version, round + 1, 'components', generator);
-				await measure(version, round + 1, 'none', generator);
+			for (const group of groups) {
+				await measure(side, round + 1, group, generator, artifacts);
 			}
 		}
 	}
 }
 
+let packerOwnsArchives = false;
+
 try {
 	await compare();
+} catch (error) {
+	packerOwnsArchives = error instanceof CandidatePackageOwnershipError;
+	throw error;
 } finally {
-	await stream.end();
-	await rm(generatorRoot, { recursive: true, force: true });
+	try {
+		await stream.end();
+	} finally {
+		if (!packerOwnsArchives) {
+			await rm(archiveRoot, { recursive: true, force: true });
+		}
+	}
 }

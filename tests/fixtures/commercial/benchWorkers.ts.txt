@@ -101,7 +101,7 @@ function percentiles(values: number[]) {
 	assert(values.length > 0);
 	const sorted = [...values].sort((a, b) => a - b);
 	const at = (q: number) => sorted[Math.ceil(sorted.length * q) - 1];
-	return { p50: at(0.5), p95: at(0.95) };
+	return { p50: at(0.5), p95: at(0.95), p99: at(0.99) };
 }
 
 // Track native statement phases without exporting statement text or counting the observer role.
@@ -172,6 +172,7 @@ async function measureOutbox({ measure, db, environment, apps, app, backlog, sam
 		deliveriesPerSecond: (backlog * 1000) / drain.ms,
 		dispatchP50: backlogDelay.p50,
 		dispatchP95: backlogDelay.p95,
+		dispatchP99: backlogDelay.p99,
 
 		outboxSql: statementDelta(before, await outboxStatements(db)),
 	});

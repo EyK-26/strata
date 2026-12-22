@@ -11,6 +11,14 @@ on:
       - '.github/workflows/bench-commerce.yml'
   workflow_dispatch:
     inputs:
+      baseline:
+        description: Exact published baseline version
+        type: string
+        default: '14.1.0'
+      controls:
+        description: Run explicit, static selection and identical published controls on the same host
+        type: boolean
+        default: false
       redis:
         description: Compare Redis tenant jobs with the released worker as a third control
         type: boolean
@@ -27,9 +35,10 @@ jobs:
   compare:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench-commerce]')
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       SKIP_FIXTURE_TEST_BOOTSTRAP: '1'
+      COMMERCE_BASELINE: ${{ inputs.baseline || '14.1.0' }}
       COMPOSE_FILE: docker-compose.yml:scripts/bench-commerce.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +46,10 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ inputs.redis && '0' || '1' }}
       - uses: ./.github/actions/setup
+      - name: Validate benchmark tooling
+        run: |
+          bun test --isolate tests/unit/benchCommerce.test.ts
+          python3 scripts/bench-commerce.test.py
       - name: Start disposable services with SQL counters
         run: docker compose up -d postgres redis --wait
       - name: Record benchmark environment
@@ -57,7 +70,8 @@ jobs:
           control=$(mktemp -d)
           git archive HEAD | tar -x -C "$control"
           worker=src/core/queue/redisStreamsWorker.ts
-          git show "v14.0.0:$worker" > "$control/$worker"
+          [[ "$COMMERCE_BASELINE" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git show "v$COMMERCE_BASELINE:$worker" > "$control/$worker"
           (
             cd "$control"
             bun install --frozen-lockfile --ignore-scripts
@@ -66,14 +80,24 @@ jobs:
             archive=$(npm pack --silent)
             mv "$archive" "$control/redis-control.tgz"
           )
-          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/redis.jsonl --redis-control="$control/redis-control.tgz"
+          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/redis.jsonl --baseline="$COMMERCE_BASELINE" --redis-control="$control/redis-control.tgz"
       - name: Compare generated shops in four balanced rounds
         if: ${{ !inputs.redis }}
         shell: bash
         run: |
           set -euo pipefail
-          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/shop.jsonl
+          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/shop.jsonl --baseline="$COMMERCE_BASELINE"
           python3 scripts/bench-commerce.py results/shop.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare explicit and static API paths and measure same-version variance
+        if: ${{ inputs.controls && !inputs.redis }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for comparison in explicit selection same-version; do
+            file="results/$comparison.jsonl"
+            scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --baseline="$COMMERCE_BASELINE" --comparison="$comparison" --shop-only
+            python3 scripts/bench-commerce.py "$file" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Count protocol cycles on identical generated source with and without added delay
         if: ${{ !inputs.redis }}
         shell: bash
@@ -81,7 +105,7 @@ jobs:
           set -euo pipefail
           for delay in 0 2; do
             file="results/wire-$delay.jsonl"
-            scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --fixed-source --wire="$delay"
+            scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --baseline="$COMMERCE_BASELINE" --fixed-source --wire="$delay"
             python3 scripts/bench-commerce.py "$file" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - name: Save raw samples and runner information

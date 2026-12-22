@@ -1,11 +1,17 @@
 """Validate complete balanced runs. Compare paired rounds, never pooled percentiles."""
 import json
 import math
+import re
 from statistics import median
 import sys
 
 
-def plan(quick, wire):
+RUNTIME_PACKAGES = {"@getstrata/core", "@getstrata/bootstrap", "@getstrata/cli"}
+GENERATOR_PACKAGES = {"@getstrata/starter", "create-strata"}
+PERSISTENCE_CALLS = {"root-transaction": 2, "nested-savepoint": 2, "primary-key": 1, "model-selection": 0}
+
+
+def plan(quick, wire, shop_only):
     """Independent sample and concurrency contract for every reported case."""
     n = 4 if quick else 20 if wire is not None else 120
     cases = {}
@@ -19,6 +25,7 @@ def plan(quick, wire):
         checkout checkout-duplicate""")
     add("shop", "cache-hit-serial cache-contention cache-refill", 1)
     add("shop", "cache-hit-parallel", min(n, 12))
+    add("shop", " ".join(PERSISTENCE_CALLS), 1)
     extra = "shop" if wire is not None else "contention"
     add(extra, "checkout-serial", 1)
     add(extra, "checkout-distributed")
@@ -26,13 +33,17 @@ def plan(quick, wire):
     if wire is not None:
         return cases
 
-    add("none", "anonymous-hit token-hit session-hit")
+    cases["shop", "sustained-catalog"] = (4 if quick else 1000, 4)
     add("shop", "outbox-drain outbox-injected-drain outbox-idle redis-shutdown", 1, 1)
     add("shop", "outbox-publish outbox-steady", 4, 12)
     add("shop", "redis-job redis-completion", 1)
     add("shop", "redis-retry redis-lease", 4, 4)
     add("shop", """redis-dispatch redis-bounded redis-tenant-db soak-warmup
         soak-interval-1 soak-interval-2 soak-interval-3""")
+    if shop_only:
+        return cases
+
+    add("none", "anonymous-hit token-hit session-hit")
     add("components", """multipart-64k multipart-4k ssr-public-home ssr-dashboard
         ssr-product-detail ssr-catalog-20 established-browser-authentication
         established-api-authentication authenticated-request-admission auth-account-lookup
@@ -69,32 +80,64 @@ def require(condition, label):
         raise ValueError(f"Invalid or incomplete comparison at {label}")
 
 
+def stable_version(value):
+    return isinstance(value, str) and re.fullmatch(r"(?:0|[1-9][0-9]{0,15})(?:\.(?:0|[1-9][0-9]{0,15})){2}", value) and all(
+        int(part) <= 2**53 - 1 for part in value.split("."))
+
+
 def validate(rows):
     require(rows, "empty input")
     first = rows[0]
-    quick, wire, fixed = first["quick"], first["wire"], first["fixed"]
-    require(type(quick) is bool and type(fixed) is bool, "mode")
-    require(wire is None or (type(wire) is int and wire >= 0), "wire delay")
-    expected = plan(quick, wire)
-    groups = ["shop"] if wire is not None else ["shop", "contention", "components", "none"]
-    order = ("14.0.0", "candidate")
+    mode_fields = ("quick", "wire", "fixed", "shopOnly", "comparison", "baselineRelease", "candidateRelease")
+    mode = tuple(first[key] for key in mode_fields)
+    quick, wire, fixed, shop_only, comparison, baseline, candidate = mode
+    require(all(type(flag) is bool for flag in (quick, fixed, shop_only)), "mode")
+    require(wire is None or (type(wire) is int and 0 <= wire <= 2**53 - 1), "wire delay")
+    require(comparison in ("application", "explicit", "selection", "same-version"), "comparison")
+    require(not fixed or comparison == "explicit", "fixed source requires explicit comparison")
+    require(stable_version(baseline) and stable_version(candidate), "package versions")
+    expected = plan(quick, wire, shop_only)
+    groups = ["shop"] if wire is not None else ["shop", "contention"]
+    if wire is None and not shop_only:
+        groups += ["components", "none"]
+    order = ("A", "B")
     rounds = 1 if quick else 4
-    labels = [(i, version, group) for i in range(1, rounds + 1)
-              for version in (order if i % 2 else order[::-1]) for group in groups]
+    labels = [(i, side, group) for i in range(1, rounds + 1)
+              for side in (order if i % 2 else order[::-1]) for group in groups]
     blocks = []
     paired = {key: {} for key in expected}
-    candidate = next((r["installed"] for r in rows if r["version"] == "candidate"), None)
-    require(candidate == "14.1.0" or (quick and candidate == "14.0.0"), "candidate version")
+    evidence = {}
     for row in rows:
         key = row["group"], row["name"]
-        label = row["round"], row["version"], row["group"]
+        side = row["side"]
+        require(side in order, "comparison side")
+        require(type(row["round"]) is int, "round number")
+        label = row["round"], side, row["group"]
         if not blocks or label != blocks[-1]:
             blocks.append(label)
-        require(key in expected and expected[key] == (row["n"], row["concurrency"]), key)
+        require(type(row["n"]) is int and type(row["concurrency"]) is int
+                and key in expected and expected[key] == (row["n"], row["concurrency"]), key)
         require(row["tenancy"] == ("none" if key[0] == "none" else "rls"), key)
-        require((row["quick"], row["wire"], row["fixed"]) == (quick, wire, fixed), label)
-        require(row["installed"] == (candidate if row["version"] == "candidate" else "14.0.0"), key)
-        fields = """ms perSecond p50 p95 maxMs sqlPerOp sqlExecMsPerOp transactionStatementsPerOp
+        require(all(type(row[field]) is type(value) and row[field] == value
+                    for field, value in zip(mode_fields, mode)), label)
+        packed = comparison == "selection" or (side == "B" and comparison != "same-version")
+        packed_generator = packed and not fixed
+        require(row["installed"] == (candidate if packed else baseline), (label, "installed version"))
+        require(row["source"] == ("packed" if packed else "registry"), (label, "package source"))
+        require(row["generatorVersion"] == (candidate if packed_generator else baseline), (label, "generator version"))
+        require(row["generatorSource"] == ("packed" if packed_generator else "registry"), (label, "generator source"))
+        api = "static" if side == "B" and comparison in ("application", "selection") else "explicit"
+        require(row["modelApi"] == api, (label, "model API"))
+        artifacts = row["packages"]
+        require(isinstance(artifacts, dict) and artifacts.keys() == RUNTIME_PACKAGES | GENERATOR_PACKAGES
+                and all(isinstance(value, str) and re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", value)
+                        for value in artifacts.values()), (label, "package integrity"))
+        require(evidence.setdefault(side, artifacts) == artifacts, (label, "package set changed"))
+        if key[1] in PERSISTENCE_CALLS:
+            require(row["sqlPerOp"] == PERSISTENCE_CALLS[key[1]], (key, "SQL statements"))
+        if key[1] == "model-selection":
+            require(row["operationsPerSample"] == 250, (key, "batch size"))
+        fields = """ms perSecond p50 p95 p99 maxMs sqlPerOp sqlExecMsPerOp transactionStatementsPerOp
             settingStatementsPerOp cpuUsPerOp rssBytes peakHeap peakExternal maxActive maxIdle
             maxBlocked maxConnections maxLagMs httpAcquiredPerOp httpReleasedPerOp
             httpWaitMsPerOp httpPending httpInflight stockMsPerOp orderMsPerOp eventMsPerOp"""
@@ -106,6 +149,9 @@ def validate(rows):
             fields += " deliveriesPerSecond"
             count = (4 if quick else 120) if key[1] == "outbox-drain" else (8 if quick else 24)
             require(row["deliveries"] == count and row["outboxSql"]["acknowledgements"] == count, key)
+        if key[1] == "outbox-drain" and not quick:
+            fields += " dispatchP50 dispatchP95 dispatchP99"
+            require(row["dispatchP50"] <= row["dispatchP95"] <= row["dispatchP99"], key)
         if key[1] == "soak-interval-3":
             end = row["afterDrain"]
             require(end["postgres"]["total"] == 0 and all(
@@ -113,11 +159,16 @@ def validate(rows):
         for field in fields.split():
             x = row[field]
             require(type(x) in (float, int) and math.isfinite(x) and x >= 0, (key, field))
-        require(0 <= row["p50"] <= row["p95"] <= row["maxMs"] and row["ms"] > 0, key)
+        require(0 <= row["p50"] <= row["p95"] <= row["p99"] <= row["maxMs"] and row["ms"] > 0, key)
         require(math.isclose(row["perSecond"] * row["ms"], 1000 * row["n"]), key)
         require(label[:2] not in paired[key], ("duplicate", key))
         paired[key][label[:2]] = row
     require(blocks == labels and len(rows) == rounds * 2 * len(expected), "round order or cases")
+    if comparison in ("selection", "same-version"):
+        require(evidence["A"] == evidence["B"], "identical control archives")
+    if fixed:
+        require(all(evidence["A"][name] == evidence["B"][name] for name in GENERATOR_PACKAGES),
+                "fixed generator archives")
     return paired
 
 
@@ -127,31 +178,38 @@ def summarize(rows):
     prefix = "Smoke only" if first["quick"] else "Medians of four balanced rounds"
     print(f"### {prefix} · PostgreSQL relay delay {first['wire']} ms" if first["wire"] is not None
           else f"### {prefix} · direct PostgreSQL")
-    print("Each cell shows published → packed. Rate change is the median and range of paired changes.")
-    print("Times in ms. CPU includes the client. RSS is process peak MiB. Drains use deliveries/s,")
+    for side in ("A", "B"):
+        row = next(r for r in rows if r["side"] == side)
+        print(f"{side} uses {row['source']} {row['installed']} and the {row['modelApi']} model API "
+              f"with the {row['generatorSource']} {row['generatorVersion']} generator.")
+    print("Each cell shows A → B. Rate change is the median and range of paired changes.")
+    print("Times in ms. CPU includes the client. RSS is sampled peak MiB. Drains use deliveries/s,")
     print("cost per delivery and batch time. Contention uses groups of four requests. A refill includes invalidation.")
     print("A dash suppresses tails below 100 samples and missing wire measurements.\n")
-    print("| Case | n × rounds | Ops/s | Paired % [range] | p50 | p95 | SQL | Tx | Settings | Cycles | CPU | RSS |")
-    print("|---|" + "---:|" * 11)
+    print("| Case | n × rounds | Ops/s | Paired % [range] | p50 | p95 | p99 | SQL | Tx | Settings | SQL ms | Pool wait ms | Cycles | CPU | RSS | Loop delay ms |")
+    print("|---|" + "---:|" * 15)
     for (group, name), pairs in paired.items():
         count = len(pairs) // 2
-        batches = [[pairs[i, v] for i in range(1, count + 1)] for v in ("14.0.0", "candidate")]
+        batches = [[pairs[i, v] for i in range(1, count + 1)] for v in ("A", "B")]
         drain = name in ("outbox-drain", "outbox-injected-drain")
         n = batches[0][0]["deliveries" if drain else "n"]
         rate = "deliveriesPerSecond" if drain else "perSecond"
+        iterations = batches[0][0]["operationsPerSample"] if name == "model-selection" else 1
         changes = [100 * (b[rate] / a[rate] - 1) for a, b in zip(*batches)]
 
         def both(field, divisor=1, digits=2):
             return " → ".join(f"{median(r[field] for r in batch) / divisor:.{digits}f}" for batch in batches)
 
-        units = n if drain else 1
-        tail = both("p95") if n >= 100 and not drain else "–"
+        units = n if drain else iterations
+        tail = both("p95", iterations, 4) if n >= 100 and not drain else "–"
+        p99 = both("p99", iterations, 4) if n >= 100 and not drain else "–"
         cycles = both("exchangesPerOp") if first["wire"] is not None else "–"
         delta = f"{median(changes):+.1f} [{min(changes):+.1f}, {max(changes):+.1f}]"
-        print(f"| {group}/{name} | {n} × {count} | {both(rate, 1, 1)} | {delta} | "
-              f"{both('p50')} | {tail} | {both('sqlPerOp', units)} | "
+        print(f"| {group}/{name} | {n} × {count} | {both(rate, 1 / iterations, 1)} | {delta} | "
+              f"{both('p50', iterations, 4)} | {tail} | {p99} | {both('sqlPerOp', units)} | "
               f"{both('transactionStatementsPerOp', units)} | {both('settingStatementsPerOp', units)} | "
-              f"{cycles} | {both('cpuUsPerOp', units * 1000, 3)} | {both('rssBytes', 1048576, 1)} |")
+              f"{both('sqlExecMsPerOp', units, 4)} | {both('httpWaitMsPerOp', units, 4)} | "
+              f"{cycles} | {both('cpuUsPerOp', units * 1000, 4)} | {both('rssBytes', 1048576, 1)} | {both('maxLagMs')} |")
 
 
     print("\n### Scope and worker observations")
@@ -161,7 +219,7 @@ def summarize(rows):
                 "redis-job", "redis-lease", "soak-interval-3"):
             continue
         selected = paired[group, name]
-        for version in ("14.0.0", "candidate"):
+        for version in ("A", "B"):
             batch = [row for (_, v), row in selected.items() if v == version]
             def mid(*keys):
                 def metric(row):
@@ -178,6 +236,8 @@ def summarize(rows):
                                 listenerMs=mid("listenerBodyMs", "p50"))
                 else:
                     info.update(backlogWaitMs=mid("dispatchP50"))
+                    if not first["quick"]:
+                        info.update(backlogWaitP95Ms=mid("dispatchP95"), backlogWaitP99Ms=mid("dispatchP99"))
             elif name.startswith("redis"):
                 info = {key: mid(key) for key in ("redisXaddPerOp", "redisXackPerOp", "redisEvalPerOp",
                         "redisXclaimPerOp", "redisXautoclaimPerOp", "redisServerCpuUsPerOp")}

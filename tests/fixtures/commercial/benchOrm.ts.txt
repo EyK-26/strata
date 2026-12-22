@@ -50,6 +50,8 @@ const sizes = [1, 20, 100, 1000];
 const orderBy = { id: 'asc' } as const;
 const table = modelTable(Product);
 
+const staticModelApi = process.env.SHOP_MODEL_API === 'static';
+
 function verifySlice(rows: readonly Pick<Row, 'id'>[], size: number) {
 	assert.equal(rows.length, size);
 	assert.equal(rows[0]?.id, 1);
@@ -227,9 +229,9 @@ export async function measureOrm(ctx: Context) {
 					native.begin(async (sql) => {
 						await sql`SELECT set_config('app.tenant_id', '1', true), set_config('app.bypass_identifier', '', true)`;
 						const model = tx.model(Product);
-						// The published comparison predates static model selection.
-						const query = () =>
-							typeof Product.query === 'function' ? Product.query() : model.query();
+						const query = () => staticModelApi
+							? Product.query()
+							: tx.model(Product).query();
 						const casts = {
 							shown: 'boolean',
 							quantity: 'integer',
