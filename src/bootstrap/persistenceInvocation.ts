@@ -4,6 +4,7 @@ import type { ServiceToken } from '@getstrata/core/contracts/token';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
+import { tenantContext } from '@getstrata/core/tenant/tenantContext';
 
 import type { PersistenceInvocation } from './persistenceContracts';
 
@@ -17,22 +18,24 @@ export function createPersistenceInvocation(
 	}
 
 	return (envelope, work, options) =>
-		application.run(
-			envelope,
-			(scope) => {
-				const database =
-					typeof connection === 'string'
-						? scope.resolve(DATABASE_SESSION_TOKEN).connection(connection)
-						: scope.resolve(connection);
+		tenantContext.exit(() =>
+			application.run(
+				envelope,
+				(scope) => {
+					const database =
+						typeof connection === 'string'
+							? scope.resolve(DATABASE_SESSION_TOKEN).connection(connection)
+							: scope.resolve(connection);
 
-				const policy = createScopedPolicy(
-					scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
-					scope.context,
-					database,
-				);
+					const policy = createScopedPolicy(
+						scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
+						scope.context,
+						database,
+					);
 
-				return work(Object.freeze({ database, policy }), scope.context);
-			},
-			options,
+					return work(Object.freeze({ database, policy }), scope.context);
+				},
+				options,
+			),
 		);
 }

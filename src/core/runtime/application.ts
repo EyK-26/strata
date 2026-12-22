@@ -51,6 +51,7 @@ import {
 	type Settlement,
 	type TaskResources,
 } from './executionTasks';
+import { bindModelScope, modelScopeSuppressed, withoutModelScope } from './modelScope';
 import { EMPTY_RESOURCE_RESULT, type ResourceGroup, ResourceJournal } from './resourceJournal';
 
 /** A provider or transport together with the resource group that owns its acquisitions. */
@@ -64,13 +65,25 @@ type TaskLifetime = {
 	readonly committed: ReturnType<typeof ownExecutionContext> | undefined;
 };
 
+type CallingApplication = {
+	readonly lease: { readonly active: boolean };
+	readonly application: object;
+	readonly resume: ReturnType<typeof AsyncLocalStorage.snapshot>;
+	readonly caller: CallingApplication | undefined;
+};
+
 type TaskFrame = TaskLifetime & {
+	readonly caller: CallingApplication | undefined;
 	readonly application: object;
 	readonly lease: { active: boolean };
 	readonly operation: ExecutionOperations['operation'];
 	readonly joined: OwnedExecution['joined'];
 	readonly path: readonly symbol[];
 };
+
+// One currently executing frame across applications. A nested application suspends
+// the caller's authority until control returns, even while its caller's lease is live.
+const taskStorage = new AsyncLocalStorage<TaskFrame | TaskLifetime | undefined>();
 
 class ApplicationStateError extends Error {
 	constructor(
@@ -82,7 +95,6 @@ class ApplicationStateError extends Error {
 }
 
 class OwnedApplication implements Application {
-	private readonly taskStorage = new AsyncLocalStorage<TaskFrame | TaskLifetime | undefined>();
 	readonly id = crypto.randomUUID();
 	readonly completion: Promise<CompletionResult>;
 	private readonly completed = deferred<CompletionResult>();
@@ -188,13 +200,17 @@ class OwnedApplication implements Application {
 		this.startupRunning = true;
 		this.publish();
 		// The promise and state already exist when synchronous or reentrant user work runs.
-		void Promise.resolve().then(() => this.taskStorage.run(undefined, () => this.startProviders()));
+		void Promise.resolve().then(() => this.withoutTask(() => this.startProviders()));
 
 		return this.startup.promise;
 	}
 
+	private withoutTask<T>(work: () => T): T {
+		return withoutModelScope(() => taskStorage.run(undefined, work));
+	}
+
 	stop(options: { readonly reason?: string } = {}): Promise<StopResult> {
-		return this.taskStorage.run(undefined, () =>
+		return this.withoutTask(() =>
 			this.beginStop(options.reason ?? 'shutdown', this.definition.shutdownTimeoutMs),
 		);
 	}
@@ -210,7 +226,21 @@ class OwnedApplication implements Application {
 		callback?: (scope: CommandScope) => T | Promise<T>,
 		options?: ExecutionOptions,
 	): Promise<T> {
-		return this.taskStorage.run(undefined, () => {
+		const current = taskStorage.getStore();
+
+		// Keep a return path for explicitly bound operations only. Never expose the
+		// caller's frame to the nested application or to its session checks.
+		const caller =
+			current && 'lease' in current && current.application !== this
+				? {
+						application: current.application,
+						lease: current.lease,
+						resume: AsyncLocalStorage.snapshot(),
+						caller: current.caller,
+					}
+				: undefined;
+
+		return this.withoutTask(() => {
 			if (this.phase !== 'ready') {
 				return observed(
 					Promise.reject(new ApplicationStateError('APPLICATION_NOT_READY', this.id)),
@@ -261,7 +291,7 @@ class OwnedApplication implements Application {
 			// Reserve by identity before execute can reenter stop(). Observe the real
 			// execution promise directly, including rejected and unawaited commands.
 			this.commands.add(reservation);
-			const result = this.execute(envelope, work, drainOnStop);
+			const result = this.execute(envelope, work, drainOnStop, caller);
 
 			const settled = () => {
 				this.commands.delete(reservation);
@@ -278,6 +308,7 @@ class OwnedApplication implements Application {
 		envelope: NormalizedEnvelope,
 		work: (scope: CommandScope) => T | Promise<T>,
 		drainOnStop: boolean,
+		caller: CallingApplication | undefined,
 	): Promise<T> {
 		const owner = ownExecutionContext(envelope, this.id, this.cancellation.signal);
 
@@ -285,7 +316,7 @@ class OwnedApplication implements Application {
 			// Only the observer subtree switches lifetimes. Concurrent work and native
 			// continuations bound to a different frame retain their own cancellation.
 			const committed = () => {
-				const frame = this.taskStorage.getStore();
+				const frame = taskStorage.getStore();
 
 				return frame?.context === context ? frame.committed : undefined;
 			};
@@ -313,7 +344,7 @@ class OwnedApplication implements Application {
 
 			services.set(CORE_EXECUTION_CONTEXT_TOKEN, context);
 			const identityFrame = (): TaskFrame => {
-				const frame = this.taskStorage.getStore();
+				const frame = taskStorage.getStore();
 
 				if (
 					!frame ||
@@ -348,6 +379,26 @@ class OwnedApplication implements Application {
 				},
 				operation: <T>(work: () => T | Promise<T>): Promise<T> => {
 					try {
+						const current = taskStorage.getStore();
+
+						if (
+							current &&
+							'lease' in current &&
+							current.lease.active &&
+							current.application !== this
+						) {
+							for (let parent = current.caller; parent?.lease.active; parent = parent.caller) {
+								if (parent.application === this) {
+									return parent.resume(() => {
+										const enter = () => activeFrame().operation(work);
+
+										// Discard implicit selection without lifting an identifier policy.
+										return modelScopeSuppressed() ? enter() : withoutModelScope(enter);
+									});
+								}
+							}
+						}
+
 						return activeFrame().operation(work);
 					} catch (error) {
 						return observed(Promise.reject(error));
@@ -361,7 +412,7 @@ class OwnedApplication implements Application {
 					const frame = identityFrame();
 
 					if (frame.committed) {
-						return work();
+						return withoutModelScope(work);
 					}
 
 					const lifetime = ownExecutionContext(
@@ -381,7 +432,7 @@ class OwnedApplication implements Application {
 					);
 
 					try {
-						await this.taskStorage.run({ ...frame, committed: lifetime }, work);
+						await taskStorage.run({ ...frame, committed: lifetime }, () => withoutModelScope(work));
 					} finally {
 						lifetime.refreshDeadline();
 						lifetime.dispose();
@@ -444,7 +495,7 @@ class OwnedApplication implements Application {
 						const acquired = current;
 
 						return acquired
-							? this.taskStorage.run(undefined, () =>
+							? this.withoutTask(() =>
 									this.journal.finalizeGroup(
 										acquired,
 										Object.freeze({
@@ -472,6 +523,7 @@ class OwnedApplication implements Application {
 							const lease = { active: true };
 
 							const frame: TaskFrame = Object.freeze({
+								caller,
 								application: this,
 								context,
 								committed: committed(),
@@ -486,7 +538,7 @@ class OwnedApplication implements Application {
 							const withinScope = <T>(work: () => T) =>
 								frame.committed === committed()
 									? work()
-									: this.taskStorage.run({ context, committed: frame.committed }, work);
+									: taskStorage.run({ context, committed: frame.committed }, work);
 
 							const scope: CommandScope = Object.freeze({
 								applicationId: this.id,
@@ -581,7 +633,7 @@ class OwnedApplication implements Application {
 											throw new TypeError('Native continuation must be a function.');
 										}
 
-										return (...args: A): Promise<R> => {
+										return bindModelScope((...args: A): Promise<R> => {
 											try {
 												// Explicit native delivery restores this exact live owner, even from
 												// an unrelated delivery frame. It never chooses an ambient owner.
@@ -589,7 +641,7 @@ class OwnedApplication implements Application {
 													throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 												}
 
-												return this.taskStorage.run(frame, () => {
+												return taskStorage.run(frame, () => {
 													check();
 
 													return observed(work(...args));
@@ -597,7 +649,7 @@ class OwnedApplication implements Application {
 											} catch (error) {
 												return observed(Promise.reject(error));
 											}
-										};
+										});
 									},
 								});
 
@@ -613,7 +665,7 @@ class OwnedApplication implements Application {
 								promise: bodyOperation.promise,
 								// Include reflection and native thenable assimilation, not only body(scope).
 								invoke: () =>
-									this.taskStorage.run(dispatch.bookkeeping ? undefined : frame, () => {
+									taskStorage.run(dispatch.bookkeeping ? undefined : frame, () => {
 										if (!dispatch.enter) {
 											return bodyOperation.invoke();
 										}
@@ -662,7 +714,7 @@ class OwnedApplication implements Application {
 						},
 						taskResources(),
 						// Retain the lifetime while clearing the parent body authority.
-						(work) => this.taskStorage.run({ context, committed: committed() }, work),
+						(work) => taskStorage.run({ context, committed: committed() }, work),
 					)
 				: {
 						invoked: false,
@@ -675,8 +727,7 @@ class OwnedApplication implements Application {
 				return completeExecution(callbacks);
 			}
 
-			const bindings = await this.taskStorage.run(
-				undefined,
+			const bindings = await this.withoutTask(
 				() =>
 					executionResources?.finalize(
 						Object.freeze({
@@ -835,9 +886,7 @@ class OwnedApplication implements Application {
 			this.rejectStartup();
 		}, timeoutMs);
 		// Cache stop and schedule its owner before abort listeners can reenter the handle.
-		void Promise.resolve().then(() =>
-			this.taskStorage.run(undefined, () => this.finishCleanup(context)),
-		);
+		void Promise.resolve().then(() => this.withoutTask(() => this.finishCleanup(context)));
 		this.cancellation.abort(this.cancelled);
 
 		return this.stopping.promise;

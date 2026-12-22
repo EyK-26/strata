@@ -41,6 +41,38 @@ function queryOperands(value: unknown): QueryOperator | undefined {
 	return typeof value === 'object' && value !== null ? operandsByExpression.get(value) : undefined;
 }
 
+/** An expression loses its identity in structuredClone and would be stored as empty JSON. */
+export function assertWriteData(values: object): void {
+	let visited: Set<object> | undefined;
+
+	function visit(value: object) {
+		if (operandsByExpression.has(value)) {
+			throw new QueryInputError('Query expressions cannot be used as write values.');
+		}
+
+		for (const item of Object.values(value)) {
+			if (
+				item === null ||
+				typeof item !== 'object' ||
+				item instanceof Date ||
+				item instanceof ArrayBuffer ||
+				ArrayBuffer.isView(item)
+			) {
+				continue;
+			}
+
+			visited ??= new Set();
+
+			if (!visited.has(item)) {
+				visited.add(item);
+				visit(item);
+			}
+		}
+	}
+
+	visit(values);
+}
+
 function isDatabaseScalar(value: unknown): value is DatabaseScalar {
 	return (
 		value === null ||

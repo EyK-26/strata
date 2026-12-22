@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -24,16 +22,15 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 		}
 	}
 
-	const repository = defineRepository({
-		name: 'pivot.repository',
-		table: defineTable<{ id: number }, 'id'>({ name: table, primaryKey: 'id', columns: ['id'] }),
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
+	const records = defineTable<{ id: number }, 'id'>({
+		name: table,
+		primaryKey: 'id',
+		columns: ['id'],
 	});
 
 	const tagDefinition = defineModel({
 		name: 'Tag',
-		repository,
+		table: records,
 		dependencies: [] as const,
 		attributes: {},
 		construct: (state, binding) => new Tag(state, binding),
@@ -41,7 +38,7 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 
 	const ownerDefinition = defineModel({
 		name: 'Owner',
-		repository,
+		table: records,
 		dependencies: [] as const,
 		attributes: {},
 		construct: (state, binding) => new Owner(state, binding),
@@ -60,7 +57,7 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: { test: { url } },
-			repositories: [repository],
+
 			models: [tagDefinition, ownerDefinition],
 		});
 		await native.run((database) =>

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -20,16 +19,11 @@ const table = defineTable<Row, 'id'>({
 
 class ExactRow extends Model<Row, 'id'> {}
 
-const rows = defineRepository({
-	name: 'exactRows',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const rows = table;
 
 const ExactRowDefinition = defineModel({
 	name: 'ExactRow',
-	repository: rows,
+	table: rows,
 	dependencies: [],
 	attributes: { timestamps: false, fillable: ['big', 'amount', 'title'] },
 	construct: (state, binding) => new ExactRow(state, binding),
@@ -46,7 +40,7 @@ async function fixture(work: (db: DatabaseSession) => Promise<void>): Promise<vo
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [rows],
+
 				models: [ExactRowDefinition],
 			},
 		},

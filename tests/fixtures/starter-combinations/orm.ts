@@ -1,17 +1,16 @@
-/** Migrated native consumer. All business writes/reads use framework repositories and models. */
+/** Migrated native consumer. All business writes/reads use framework table and model queries. */
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository, type ModelObserver } from '@getstrata/core/database/definitions';
+import type { ModelObserver } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
+import type { FailedJobRecord } from '@getstrata/core/queue/types';
 
 const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 type OrderRow = { id: number; reference: string; status: string };
@@ -34,27 +33,15 @@ const lineTable = defineTable<LineRow, 'id'>({
 	columns: ['id', 'order_id', 'kind', 'score', 'deleted_at'],
 	softDeletes: true,
 });
-const ordersDefinition = defineRepository({
-	name: 'combination.orders',
-	table: orderTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const pivotTable = defineTable<Pivot, 'id'>({
+	name: 'combination_pivot',
+	primaryKey: 'id',
+	columns: ['id', 'owner_id', 'child_id'],
 });
-const linesDefinition = defineRepository({
-	name: 'combination.lines',
-	table: lineTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
-const pivotDefinition = defineRepository({
-	name: 'combination.pivot',
-	table: defineTable<Pivot, 'id'>({
-		name: 'combination_pivot',
-		primaryKey: 'id',
-		columns: ['id', 'owner_id', 'child_id'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const failedJobTable = defineTable<FailedJobRecord, 'id'>({
+	name: 'failed_job',
+	primaryKey: 'id',
+	columns: ['id', 'payload', 'failed_at'],
 });
 class LineEntity extends Model<LineRow, 'id'> {}
 type Line = LineEntity;
@@ -68,14 +55,14 @@ class OrderEntity extends Model<OrderRow, 'id'> {
 }
 const lineDefinition = defineModel({
 	name: 'Line',
-	repository: linesDefinition,
+	table: lineTable,
 	dependencies: [] as const,
 	attributes: { guarded: [], timestamps: false },
 	construct: (state, binding) => new LineEntity(state, binding),
 });
 const orderDefinition = defineModel({
 	name: 'Order',
-	repository: ordersDefinition,
+	table: orderTable,
 	dependencies: [] as const,
 	attributes: { guarded: [], timestamps: false },
 	construct: (state, binding) => new OrderEntity(state, binding),
@@ -86,21 +73,9 @@ class FrozenOrderEntity extends OrderEntity {}
 const observedObserver =
 	createServiceToken<ModelObserver<ObservedOrderEntity>>('combination.observed');
 const frozenObserver = createServiceToken<ModelObserver<FrozenOrderEntity>>('combination.frozen');
-const observedRepository = defineRepository({
-	name: 'combination.observed.repository',
-	table: orderTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
-const frozenRepository = defineRepository({
-	name: 'combination.frozen.repository',
-	table: orderTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
 const observedDefinition = defineModel({
 	name: 'ObservedOrder',
-	repository: observedRepository,
+	table: orderTable,
 	dependencies: [] as const,
 	attributes: {
 		guarded: [],
@@ -117,7 +92,7 @@ const observedDefinition = defineModel({
 });
 const frozenDefinition = defineModel({
 	name: 'FrozenOrder',
-	repository: frozenRepository,
+	table: orderTable,
 	dependencies: [] as const,
 	attributes: {
 		guarded: [],
@@ -131,13 +106,6 @@ const app = await bootstrapApp({
 	migrate: false,
 	mode: 'command',
 	persistence: {
-		repositories: [
-			ordersDefinition,
-			linesDefinition,
-			pivotDefinition,
-			observedRepository,
-			frozenRepository,
-		],
 		models: [lineDefinition, orderDefinition, observedDefinition, frozenDefinition],
 	},
 	services: [
@@ -173,9 +141,9 @@ const run = <T>(work: (database: DatabaseSession) => T | Promise<T>): Promise<T>
 	);
 try {
 	await run(async (database) => {
-		const orders = database.repository(ordersDefinition),
-			lines = database.repository(linesDefinition),
-			pivot = database.repository(pivotDefinition);
+		const orders = database.table(orderTable),
+			lines = database.table(lineTable),
+			pivot = database.table(pivotTable);
 		const Order = database.model(orderDefinition),
 			Line = database.model(lineDefinition),
 			ObservedOrder = database.model(observedDefinition),
@@ -297,7 +265,7 @@ try {
 		});
 		assert.equal(observed.get('status'), 'created');
 		assert.equal(casts, 2);
-		assert.equal((await orders.findByIdOrThrow(observed.id)).reference, 'stored:observer');
+		assert.equal((await orders.findById(observed.id))?.reference, 'stored:observer');
 		const forced = await ObservedOrder.create(
 			{ id: 102, reference: 'forced' },
 			{ status: 'trusted' },
@@ -305,9 +273,8 @@ try {
 		assert.equal(forced.get('status'), 'trusted');
 		assert.equal(casts, 3);
 		const frozen = await FrozenOrder.create({ id: 103, reference: 'frozen', status: 'initial' });
-		assert.equal((await orders.findByIdOrThrow(frozen.id)).status, 'frozen-observer');
-		const failureRepository = database.repository(failedJobRepository);
-		const failures = new FailedJobService(failureRepository);
+		assert.equal((await orders.findById(frozen.id))?.status, 'frozen-observer');
+		const failures = new FailedJobService(database);
 		const payload = { accented: 'Préparation', nested: { count: 2 } };
 		const failure = await failures.recordFailure({
 			jobName: 'owned-replay',
@@ -323,22 +290,18 @@ try {
 		);
 		// Bun PostgreSQL attaches statement metadata to its result array. Compare the
 		// complete selected rows without treating SDK result metadata as row fields.
+		assert.deepEqual(Array.from(await database.table(failedJobTable).select(['id']).get()), [
+			{ id: failure.id },
+		]);
 		assert.deepEqual(
 			Array.from(
-				await failureRepository.findAll({
-					select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-				}),
-			),
-			[{ id: failure.id }],
-		);
-		assert.deepEqual(
-			Array.from(
-				await failureRepository.findAll({
-					select: [
+				await database
+					.table(failedJobTable)
+					.select([
 						{ kind: 'literalText', value: 'not JSON', as: 'payload' },
 						{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
-					],
-				}),
+					])
+					.get(),
 			),
 			[{ payload: 'not JSON', failed_at: 'not a date' }],
 		);

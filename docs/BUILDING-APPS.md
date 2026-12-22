@@ -16,7 +16,7 @@ response fields, migration and access policies before exposing the routes.
 | Start the app          | `src/bootstrap/createApp.ts` binds modules, policies and models once                                   | Register a provider for shared services with a lifetime                   |
 | Configure the app      | Choose the frontend and tenancy in `src/config/app.ts`. Put deployment values in the environment       | Supply an explicit environment for each boot                              |
 | Choose credentials     | `src/config/auth.ts` lists guards with `defineAuth`. The API guard accepts opaque tokens               | Use the installer for capability changes that also need schema and routes |
-| Load related data      | Define model fields and relationships in `src/models`                                                  | Add a repository for reusable queries across actions                      |
+| Load related data      | Define model fields and relationships in `src/models`                                                  | Share a typed query function across actions                               |
 | Handle requests        | Inject the ports a controller needs and use a form request for input                                   | Share middleware across routes with the same requirements                 |
 | Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and providers            |
 | Authorize an operation | Bind a resource policy in `src/policies/register.ts`                                                   | Separate tenant membership from platform privileges                       |
@@ -70,14 +70,15 @@ A literal `mode` gives the matching type. A `BootstrappedApp` from a mode chosen
 time is their union: narrow it by `app.mode` to reach a mode's own fields.
 
 By default, `defineApp` invalidates configured cache tags after a registered
-model or repository publishes a row effect. Bulk inserts, conditional updates
-and deletes, pivot writes, raw SQL, repository upserts and direct repository
-increments do not publish row effects. Invalidate affected tenant tags after
+model publishes a row effect. Bulk inserts, conditional updates
+and deletes, pivot writes, raw SQL, table upserts and direct table
+increments do not publish row effects. Set-based model writes reject when their
+action requires a row effect. Automatic cache invalidation also handles bulk model writes. For raw writes, invalidate affected tenant tags after
 commit or record an outbox event with the write. See the
 [write contract](ORM-REFERENCE.md#write-contract). If
 your application already owns cache invalidation, for example through a durable
 outbox, set `automaticModelCacheInvalidation: false`. App-declared model listeners
-and repository effects still run.
+and transactional effects still run.
 
 The application cache is partitioned by the active tenant by default. Set
 `tenantScopedCache: false` only when every cache key and tag is already
@@ -179,8 +180,7 @@ the CLI. Boot refuses a model or ability
 that two modules, or a module and the application, both declare. `make:module` generates
 a module that declares its model and abilities this way.
 They are not required for ordinary CRUD features. Add a service for business work
-that coordinates several operations; a forwarding service or custom repository is
-unnecessary for a simple model query.
+that coordinates several operations. Simple queries can call the model directly.
 
 ## Add a feature
 
@@ -244,8 +244,7 @@ export class Task extends defineModel({
 ```
 
 Import `Task` in `src/models/register.ts` and add it to the existing
-`modelDefinitions` array. Keep the other generated models. The application derives
-its default repository; no `table.ts`, row interface or repository class is needed.
+`modelDefinitions` array. Keep the other generated models. Strata derives the record type and table metadata from the class.
 
 In the generated migration, keep its generated `name` and replace the callbacks:
 
@@ -265,7 +264,7 @@ Run `bun run db:migrate`. For a tenant-owned feature, add its tenant column,
 constraints and access rules before exposing endpoints; see [tenancy](TENANCY.md).
 
 For an RLS controller, include `tenant_id` in the schema and model but leave it
-out of `$fillable`. Save with `database.model(Task).create(values,
+out of `$fillable`. Save with `Task.create(values,
 { tenant_id: established.tenant.id })`, using `established` from the handler's
 execution ports. The second argument is trusted assignment for guarded fields.
 
@@ -274,34 +273,23 @@ If `Task` declares a `project_id` field, its `project()` method can return
 `this.belongsTo(() => Project, 'project_id')`. On `Project`, `tasks()` can
 return `this.hasMany(() => Task, 'project_id')`. Inside the request execution,
 `await project.tasks().get()` loads the children. For a list of projects,
-`database.model(Project).query().with('tasks')` eager loads the relation.
+`Project.query().with('tasks')` eager loads the relation.
 
 For method signatures, column builders and relationship keys, see the
 [ORM reference](ORM-REFERENCE.md) and [public import catalog](API-REFERENCE.md).
 
 ## Constrain rows explicitly
 
-Repository hooks support write serialization and row hydration. The `transformQuery`
-hook is no longer accepted. A read plan can contain joins, projections and pagination
-that cannot consistently constrain writes.
-
-For a registered repository whose rows include `tenant_id`, select that predicate
-explicitly for both reads and conditional writes.
+For a task with a `tenant_id` field, include the authorized tenant in the
+conditional update. Keep ownership columns out of the request payload.
 
 ```ts
-const selected = database
-	.repository(taskRepository)
-	.query({ tenant_id: tenantId })
-	.protectWhere()
-	.where({ id: taskId });
-
-const changed = await selected.update({ title });
+const changed = await Task.where({ tenant_id: tenantId, id: taskId }).update({ title });
 ```
 
-`protectWhere()` keeps the selected predicate in an outer AND group when later
-query constraints use OR. Pass explicit `where` or `whereNodes` predicates to
-repository reads, aggregates and relation loaders too. Named model scopes constrain
-only the queries where you apply them.
+Use a typed query function for shared predicates. Apply ownership checks to
+aggregates and related reads too. For a table query, `protectWhere()` preserves
+the existing predicate in an outer AND group when later conditions use OR.
 
 A previous qualified read does not constrain a later by-id update, model save,
 atomic update, increment, delete or restore. Include authorization predicates in
@@ -412,7 +400,6 @@ The request and its ports arrive on every call. Validate bodies with the request
 class from `make:request`, and declare the response fields in a resource.
 
 ```ts
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { defineJsonResource, paginateResource } from '@getstrata/core/http/resources';
 import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
 
@@ -425,14 +412,14 @@ export const taskResource = defineJsonResource<Task>()({
 });
 
 export class TaskController {
-	index(request: Request, { database }: BusinessRequestPorts) {
-		const tasks = database.model(Task).query().orderBy({ id: 'desc' });
+	index(request: Request) {
+		const tasks = Task.query().orderBy({ id: 'desc' });
 		return paginateResource(request, tasks, taskResource);
 	}
 
-	async store(request: Request, { database }: BusinessRequestPorts) {
+	async store(request: Request) {
 		const values = await new StoreTaskRequest().validate(request);
-		const task = await database.model(Task).create(values);
+		const task = await Task.create(values);
 		return createdResponse(taskResource(task));
 	}
 
@@ -521,7 +508,7 @@ For a custom route with a lookup callback or a different path parameter, use
 `kernel.bindModel` for numeric keys and `kernel.bindModelByKey` for string
 keys. The string-key lookup receives a trimmed, nonempty string.
 For example, load a task with
-`(slug, _request, { database }) => database.model(Task).query().where({ slug }).first()`.
+`(slug) => Task.where({ slug }).first()`.
 The kernel supplies the scoped binding ports and records a string path
 parameter for OpenAPI. The lower-level `securedBindRouteModelByKey` helper
 is exported from `@getstrata/core/http/securedRouteModelBinding`.
@@ -661,7 +648,7 @@ later listeners eligible and dispatch then rejects with `AggregateError`.
 Its `errors` array contains handler failures in order. Retrying dispatch can
 repeat the effects of listeners that already ran successfully.
 
-Use a transactional repository effect to reject a write before commit or
+Use a transactional model effect to reject a write before commit or
 `transaction.afterCommit` to publish an in-process event after commit.
 
 ### Durable events

@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
-	defineRepository,
-	repositoryEffects,
-	type TransactionalRepositoryListener,
+	defineModel,
+	modelEffects,
+	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
+import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import {
 	createOutboxMigration,
@@ -33,6 +33,8 @@ import {
 
 type Row = { id: number; title: string };
 
+class EffectNote extends Model<Row, 'id'> {}
+
 test(
 	'BP outbox automatic transactional publication is acyclic and idle worker stop drains normally',
 	() =>
@@ -44,9 +46,9 @@ test(
 			const shutdownAborted = deferred();
 
 			const listenerToken =
-				createServiceToken<TransactionalRepositoryListener<Row, 'id'>>('qa.outbox.publication');
+				createServiceToken<TransactionalModelListener<Row, 'id'>>('qa.outbox.publication');
 
-			const notes = defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>({
+			const notes = defineModel<Row, 'id', EffectNote, readonly []>({
 				name: 'OutboxNotes',
 				table: defineTable<Row, 'id'>({
 					name: 'outbox_notes',
@@ -54,7 +56,8 @@ test(
 					columns: ['id', 'title'],
 				}),
 				dependencies: [],
-				create: (binding) => new BaseRepository(binding),
+				attributes: { guarded: [], timestamps: false },
+				construct: (state, binding) => new EffectNote(state, binding),
 			});
 
 			let app!: ReturnType<typeof createApplication>;
@@ -135,9 +138,9 @@ test(
 					}),
 					...createDatabaseBindings({
 						default: 'main',
-						repositories: [notes],
-						repositoryEffects: [
-							repositoryEffects(notes, [{ action: 'created', transactional: listenerToken }]),
+						models: [notes],
+						modelEffects: [
+							modelEffects(notes, [{ action: 'created', transactional: listenerToken }]),
 						],
 						preparation: [bindings.token],
 						connections: { main: isolatedConnection(database) },
@@ -164,9 +167,7 @@ test(
 						params: [],
 					});
 					await database.execute({ text: 'CREATE TABLE audit (event_id TEXT)', params: [] });
-					await database.transaction((tx) =>
-						tx.repository(notes).create({ id: 1, title: 'owned' }),
-					);
+					await database.transaction((tx) => tx.model(notes).create({ id: 1, title: 'owned' }));
 					assert.equal(
 						(await outbox.getDelivery(database, 'qa-event', 'audit'))?.status,
 						'pending',
@@ -196,9 +197,7 @@ test(
 				await bounded(running);
 				await bounded(worker.completion);
 				await invoke({ kind: 'command' }, async ({ database }) => {
-					await database.transaction((tx) =>
-						tx.repository(notes).create({ id: 2, title: 'blocked' }),
-					);
+					await database.transaction((tx) => tx.model(notes).create({ id: 2, title: 'blocked' }));
 				});
 				const blockedRunning = blockedWorker.start();
 
@@ -219,9 +218,7 @@ test(
 					);
 				});
 				await invoke({ kind: 'command' }, async ({ database }) => {
-					await database.transaction((tx) =>
-						tx.repository(notes).create({ id: 3, title: 'shutdown' }),
-					);
+					await database.transaction((tx) => tx.model(notes).create({ id: 3, title: 'shutdown' }));
 				});
 				const processing = outbox.processNext();
 

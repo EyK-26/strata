@@ -57,27 +57,24 @@ export function createFederatedSignIn(
 		}
 
 		await ports.database
-			.model(User)
-			.repository()
-			.updateWhere(
-				{
-					password: unusable,
-					email_verified_at: authTimestamp(ports),
-					...(mfa
-						? {
-								mfa_enabled: false,
-								mfa_secret: null,
-								mfa_recovery_codes: null,
-								mfa_last_totp_step: null,
-							}
-						: {}),
-				},
-				{ where: { id: record.id } },
-			);
+			.table(ports.database.model(User).definition.table)
+			.where({ id: record.id })
+			.update({
+				password: unusable,
+				email_verified_at: authTimestamp(ports),
+				...(mfa
+					? {
+							mfa_enabled: false,
+							mfa_secret: null,
+							mfa_recovery_codes: null,
+							mfa_last_totp_step: null,
+						}
+					: {}),
+			});
 		await ports.database
-			.model(OneTimeToken)
-			.repository()
-			.deleteWhere({ where: { user_id: record.id } });
+			.table(ports.database.model(OneTimeToken).definition.table)
+			.where({ user_id: record.id })
+			.delete();
 		await revokeUserSessions(ports.database, record.id);
 
 		return accounts.directory(ports).findByIdOrThrow(record.id);

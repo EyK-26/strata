@@ -9,15 +9,15 @@ import type {
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
-	type AfterCommitRepositoryContext,
-	type AfterCommitRepositoryListener,
-	defineRepository,
-	repositoryEffects,
+	type AfterCommitModelContext,
+	type AfterCommitModelListener,
+	defineModel,
+	modelEffects,
 } from '@getstrata/core/database/definitions';
 import { PersistenceError } from '@getstrata/core/database/errors';
+import { Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
@@ -28,6 +28,8 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 type Row = { id: number; tenant_id: number; title: string };
+
+class EffectNote extends Model<Row, 'id'> {}
 
 function gate() {
 	let resolve = () => {};
@@ -86,10 +88,8 @@ const statement = (text: string, params: readonly unknown[] = []) => ({ text, pa
 async function fixture(
 	work: (f: {
 		table: string;
-		definition: ReturnType<
-			typeof defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>
-		>;
-		application: (label: string, listener: AfterCommitRepositoryListener<Row>) => Application;
+		definition: ReturnType<typeof defineModel<Row, 'id', EffectNote, readonly []>>;
+		application: (label: string, listener: AfterCommitModelListener<Row>) => Application;
 		publish: (
 			app: Application,
 			row: Row,
@@ -149,7 +149,7 @@ async function fixture(
 
 		runtime.username = role;
 		runtime.password = password;
-		const definition = defineRepository({
+		const definition = defineModel({
 			name: 'NativeEffectNotes',
 			table: defineTable<Row, 'id'>({
 				name: table,
@@ -157,16 +157,17 @@ async function fixture(
 				columns: ['id', 'tenant_id', 'title'],
 			}),
 			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
+			attributes: { guarded: [], timestamps: false },
+			construct: (state, binding) => new EffectNote(state, binding),
 		});
 
-		const First = createServiceToken<AfterCommitRepositoryListener<Row>>('native.context.first');
+		const First = createServiceToken<AfterCommitModelListener<Row>>('native.context.first');
 
-		const Second = createServiceToken<AfterCommitRepositoryListener<Row>>('native.context.second');
+		const Second = createServiceToken<AfterCommitModelListener<Row>>('native.context.second');
 
-		const application = (label: string, listener: AfterCommitRepositoryListener<Row>) => {
+		const application = (label: string, listener: AfterCommitModelListener<Row>) => {
 			// Observer state is only a receipt for same-object assertion, never a policy/authority source.
-			const receipts = new WeakMap<Readonly<Row>, AfterCommitRepositoryContext>();
+			const receipts = new WeakMap<Readonly<Row>, AfterCommitModelContext>();
 
 			const app = createApplication({
 				providers: [],
@@ -233,9 +234,9 @@ async function fixture(
 							main: { url: runtime.href, max: 1 },
 							other: { url: runtime.href, max: 1 },
 						},
-						repositories: [definition],
-						repositoryEffects: [
-							repositoryEffects(definition, [
+						models: [definition],
+						modelEffects: [
+							modelEffects(definition, [
 								{ action: 'created', afterCommit: First },
 								{ action: 'created', afterCommit: Second },
 							]),
@@ -266,7 +267,7 @@ async function fixture(
 
 				await before?.(scope.context);
 				await policy.run(database, { kind: 'tenant', tenantId: row.tenant_id }, (tx) =>
-					tx.repository(definition).create(row),
+					tx.model(definition).create(row),
 				);
 
 				return scope.context;
@@ -338,7 +339,7 @@ function envelope(app: string, id: number, tenantId: number, holdPin = false) {
 	};
 }
 
-async function visible(context: AfterCommitRepositoryContext, table: string) {
+async function visible(context: AfterCommitModelContext, table: string) {
 	const tenantId = context.execution.tenant?.id;
 
 	assert.ok(typeof tenantId === 'number');
@@ -360,9 +361,9 @@ async function visible(context: AfterCommitRepositoryContext, table: string) {
 	});
 }
 
-test('native repository listeners use exact immutable execution snapshots across overlapping tenants and applications', async () => {
+test('native model listeners use exact immutable execution snapshots across overlapping tenants and applications', async () => {
 	await fixture(async (f) => {
-		const contexts: AfterCommitRepositoryContext[] = [];
+		const contexts: AfterCommitModelContext[] = [];
 
 		const first = f.application('first', async (row, context) => {
 			contexts.push(context);
@@ -453,7 +454,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 
 		let server: ReturnType<typeof Bun.serve> | undefined;
 
-		let saved: AfterCommitRepositoryContext | undefined;
+		let saved: AfterCommitModelContext | undefined;
 
 		let original: TransactionSession | undefined;
 
@@ -530,7 +531,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 
 				return policy.run(database, { kind: 'tenant', tenantId: 1 }, async (tx) => {
 					original = tx;
-					await tx.repository(f.definition).create({ id: 10, tenant_id: 1, title: 'http' });
+					await tx.model(f.definition).create({ id: 10, tenant_id: 1, title: 'http' });
 				});
 			});
 
@@ -559,7 +560,7 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 				);
 
 				await policy.run(database, { kind: 'tenant', tenantId: 2 }, async (tx) => {
-					await tx.repository(f.definition).create({ id: 11, tenant_id: 2, title: 'free pool' });
+					await tx.model(f.definition).create({ id: 11, tenant_id: 2, title: 'free pool' });
 				});
 			});
 

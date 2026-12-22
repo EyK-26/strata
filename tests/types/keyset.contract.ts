@@ -1,5 +1,3 @@
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -19,16 +17,11 @@ class Post extends Model<
 	'id'
 > {}
 
-const repositoryDefinition = defineRepository({
-	name: 'Post.repo',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const tableDefinition = table;
 
 const modelDefinition = defineModel({
 	name: 'Post',
-	repository: repositoryDefinition,
+	table: tableDefinition,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new Post(state, binding),
@@ -61,10 +54,12 @@ async function contracts(database: DatabaseSession) {
 	const model: Post | undefined = models.data[0];
 
 	void model;
-	const repo = database.repository(repositoryDefinition);
+	const tableQuery = database.table(tableDefinition);
 
-	// @ts-expect-error Nullable ordering keys are unsupported.
-	repo.query().keysetPaginate({ perPage: 10, orderBy: [{ column: 'nullable', direction: 'asc' }] });
+	tableQuery
+		.clone()
+		// @ts-expect-error Nullable ordering keys are unsupported.
+		.keysetPaginate({ perPage: 10, orderBy: [{ column: 'nullable', direction: 'asc' }] });
 	bound
 		.query()
 		// @ts-expect-error JSON ordering keys are unsupported.

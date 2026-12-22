@@ -51,7 +51,9 @@ for (const { profile } of baselines) {
 				'utf8',
 			);
 
-			expect(controller).toContain(`database.model(${className})`);
+			expect(controller).toContain(`${className}.query().paginate(page)`);
+			expect(controller).toContain(`${className}.create(values)`);
+			expect(controller).not.toContain('database.model(');
 			expect(controller).not.toContain('this.database');
 			expect(controller).not.toContain('HttpKernel');
 			expect(controller).toContain(`new Update${className}Request().validate(request)`);
@@ -60,16 +62,13 @@ for (const { profile } of baselines) {
 			const routes = await readFile(join(modulePath, 'routes.ts'), 'utf8');
 
 			expect(routes).toContain(`const controller = new ${className}Controller(cachedJson);`);
-			expect(routes).toContain('kernel.route(controller.index, {');
-			// The map is checked against the route compiler's value types and keeps its inferred type.
-			expect(routes).toContain('} satisfies AppRouteDeclarations;');
-			for (const action of ['viewAny', 'create']) {
-				expect(routes).toContain(
-					`policy: routePolicy(policies, "${pluralize(profile.name.replaceAll(' ', '-'))}", "${action}")`,
-				);
-			}
+			const collection = pluralize(profile.name.replaceAll(' ', '-'));
 
-			expect(routes).toMatch(/kernel\.bindModel\(\s*"id",\s*find,\s*recordPolicy\(/);
+			expect(routes).toContain(`return kernel.resource(apiPrefix + "/${collection}", {`);
+			expect(routes).toContain(`model: ${className}`);
+			expect(routes).toContain(`policy: "${collection}"`);
+			expect(routes).toMatch(/show:\s*\{\s*ability: "[^"\n]+:view",\s*etag: true,/);
+
 			for (const request of ['Store', 'Update']) {
 				const source = await readFile(
 					join(modulePath, `http/requests/${request}${className}Request.ts`),
@@ -131,9 +130,9 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 
 	try {
 		const rendered = renderModuleScaffold({
-			moduleSlug: 'invoice',
-			moduleName: 'Invoice',
-			moduleIdentifier: 'invoice',
+			moduleSlug: 'request',
+			moduleName: 'Request',
+			moduleIdentifier: 'request',
 			withWeb: true,
 		});
 
@@ -143,8 +142,13 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 		}
 
 		const rls = renderRlsModuleScaffold(
-			{ moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket', withWeb: true },
-			'0001_create_ticket',
+			{
+				moduleSlug: 'http-kernel',
+				moduleName: 'HttpKernel',
+				moduleIdentifier: 'httpKernel',
+				withWeb: true,
+			},
+			'0001_create_http_kernel',
 		);
 
 		for (const [name, source] of [...rls.files, ...rls.webFiles]) {
@@ -152,22 +156,22 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			await writeFile(join(directory, 'rls', name), source);
 		}
 
-		const consumer = `import module, { Invoice } from "./index";
+		const consumer = `import module, { Request } from "./index";
 import rlsModule from "./rls/index";
-import { Ticket } from "./rls/models/Ticket";
-if (rlsModule.name !== "ticket") throw new Error("Generated RLS module lost its name.");
-if (module.models?.[0] !== Invoice || rlsModule.models?.[0] !== Ticket) throw new Error("Generated module lost its model.");
+import { HttpKernel } from "./rls/models/HttpKernel";
+if (rlsModule.name !== "http-kernel") throw new Error("Generated RLS module lost its name.");
+if (module.models?.[0] !== Request || rlsModule.models?.[0] !== HttpKernel) throw new Error("Generated module lost its model.");
 if (module.abilities?.admin?.length !== 5 || rlsModule.abilities?.workspace?.admin?.length !== 5) throw new Error("Generated module lost its abilities.");
-import InvoicePolicy from "./policies/InvoicePolicy";
+import RequestPolicy from "./policies/RequestPolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
-const policy = module.policies?.invoices;
-if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
+const policy = module.policies?.requests;
+if (!(policy instanceof RequestPolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
- if(await gate.allows("invoices","viewAny",user)) throw new Error("Unexpected default collection grant");
+ if(await gate.allows("requests","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
-  if(await gate.allows("invoices",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
+  if(await gate.allows("requests",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
 }
 console.log("typed generated policy registered");
@@ -257,7 +261,7 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
 		expect(rls.migration).toContain('.defaultRaw("app_current_tenant_id()")');
 		expect(rls.files.get(`http/controllers/${moduleName}Controller.ts`)).not.toContain('tenant_id');
-		expect(rls.files.get('routes.ts')).toContain('} satisfies AppRouteDeclarations;');
+		expect(rls.files.get('routes.ts')).toContain('return kernel.resource(');
 		expect(rls.files.get('index.ts')).toContain(`models: [${moduleName}],`);
 		expect(rls.files.get('index.ts')).toContain(
 			`workspace: {\n      admin: [${granted('        ')}\n      ],\n    },`,

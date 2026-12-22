@@ -2,18 +2,17 @@ import { describe, expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelDefinition,
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { tablePlan } from '../../../src/core/database/modelQuery';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface User {
@@ -131,33 +130,13 @@ class ImageableEntity extends ImageEntity {
 	}
 }
 
-const users = defineRepository({
-	name: 'users',
-	table: userTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const users = userTable;
 
-const positions = defineRepository({
-	name: 'positions',
-	table: positionTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const positions = positionTable;
 
-const applications = defineRepository({
-	name: 'applications',
-	table: applicationTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const applications = applicationTable;
 
-const tags = defineRepository({
-	name: 'tags',
-	table: tagTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const tags = tagTable;
 
 const imageTable = defineTable<ImageRow, 'id'>({
 	name: 'images',
@@ -165,18 +144,11 @@ const imageTable = defineTable<ImageRow, 'id'>({
 	columns: ['id', 'imageable_type', 'imageable_id', 'url'],
 });
 
-const imageRepository = defineRepository({
-	name: 'images',
-	table: imageTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const UserObserver = createServiceToken<ModelObserver<UserEntity>>('user-observer');
 
 const UserDefinition: ModelDefinition<User, 'id', UserEntity> = defineModel({
 	name: 'UserModel',
-	repository: users,
+	table: users,
 	dependencies: [],
 	attributes: { fillable: ['name'], timestamps: false },
 	observers: [UserObserver],
@@ -185,7 +157,7 @@ const UserDefinition: ModelDefinition<User, 'id', UserEntity> = defineModel({
 
 const ApplicationDefinition: ModelDefinition<Application, 'id', ApplicationEntity> = defineModel({
 	name: 'ApplicationModel',
-	repository: applications,
+	table: applications,
 	dependencies: [],
 	attributes: { fillable: ['user_id', 'position_id', 'status_id'], timestamps: false },
 	construct: (state, binding) => new ApplicationEntity(state, binding),
@@ -193,7 +165,7 @@ const ApplicationDefinition: ModelDefinition<Application, 'id', ApplicationEntit
 
 const PositionDefinition = defineModel({
 	name: 'PositionModel',
-	repository: positions,
+	table: positions,
 	dependencies: [],
 	attributes: { fillable: ['user_id', 'name'], timestamps: false },
 	construct: (state, binding) => new PositionEntity(state, binding),
@@ -201,7 +173,7 @@ const PositionDefinition = defineModel({
 
 const TagDefinition = defineModel({
 	name: 'TagModel',
-	repository: tags,
+	table: tags,
 	dependencies: [],
 	attributes: { fillable: ['name'], timestamps: false },
 	construct: (state, binding) => new TagEntity(state, binding),
@@ -209,7 +181,7 @@ const TagDefinition = defineModel({
 
 const VisibleDefinition = defineModel({
 	name: 'VisibleUser',
-	repository: users,
+	table: users,
 	dependencies: [],
 	attributes: { fillable: ['name'], timestamps: false, hidden: ['name'] },
 	construct: (state, binding) => new VisibleUserEntity(state, binding),
@@ -217,7 +189,7 @@ const VisibleDefinition = defineModel({
 
 const ImageDefinition: ModelDefinition<ImageRow, 'id', ImageEntity> = defineModel({
 	name: 'ImageModel',
-	repository: imageRepository,
+	table: imageTable,
 	dependencies: [],
 	attributes: { fillable: ['imageable_type', 'imageable_id', 'url'], timestamps: false },
 	construct: (state, binding) => new ImageEntity(state, binding),
@@ -226,7 +198,7 @@ const ImageDefinition: ModelDefinition<ImageRow, 'id', ImageEntity> = defineMode
 const PicturedDefinition: ModelDefinition<User, 'id', PicturedUserEntity> = defineModel({
 	name: 'users',
 	aliases: ['PicturedUser'],
-	repository: users,
+	table: users,
 	dependencies: [],
 	attributes: { fillable: ['name'], timestamps: false },
 	construct: (state, binding) => new PicturedUserEntity(state, binding),
@@ -234,7 +206,7 @@ const PicturedDefinition: ModelDefinition<User, 'id', PicturedUserEntity> = defi
 
 const ImageableDefinition: ModelDefinition<ImageRow, 'id', ImageableEntity> = defineModel({
 	name: 'ImageableModel',
-	repository: imageRepository,
+	table: imageTable,
 	dependencies: [],
 	attributes: { fillable: ['imageable_type', 'imageable_id', 'url'], timestamps: false },
 	construct: (state, binding) => new ImageableEntity(state, binding),
@@ -261,7 +233,7 @@ async function withModels(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [users, positions, applications, tags, imageRepository],
+
 				models: [
 					UserDefinition,
 					ApplicationDefinition,
@@ -605,7 +577,7 @@ describe('Eloquent-style model relations', () => {
 
 				const tagsRelation = user.tags();
 
-				tagsRelation.applyEagerLoad(UserModel.repository().query() as never, 'tags');
+				tagsRelation.applyEagerLoad(tablePlan(UserModel.query()) as never, 'tags');
 				expect(tagsRelation.hydrateEager({}, 'tags')).toEqual([]);
 				expect(user.applications().hydrateEager({}, 'applications')).toEqual([]);
 			},
@@ -730,12 +702,12 @@ describe('Eloquent-style model relations', () => {
 					id: 1,
 				});
 
-				pictured.images().applyEagerLoad(PicturedUser.repository().query() as never, 'images');
+				pictured.images().applyEagerLoad(tablePlan(PicturedUser.query()) as never, 'images');
 				pictured
 					.avatar()
 					.where({ url: '/a.png' })
-					.applyEagerLoad(PicturedUser.repository().query() as never, 'avatar');
-				image.imageable().applyEagerLoad(ImageableModel.repository().query() as never, 'imageable');
+					.applyEagerLoad(tablePlan(PicturedUser.query()) as never, 'avatar');
+				image.imageable().applyEagerLoad(tablePlan(ImageableModel.query()) as never, 'imageable');
 				connection.queue([]);
 				expect(await pictured.avatar().get()).toBeNull();
 				connection.queue([]);
@@ -909,31 +881,16 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		}
 	}
 
-	const categories = defineRepository({
-		name: 'categories',
-		table: categoryTable,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
+	const categories = categoryTable;
 
-	const products = defineRepository({
-		name: 'products',
-		table: productTable,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
+	const products = productTable;
 
-	const cartItems = defineRepository({
-		name: 'cartItems',
-		table: cartItemTable,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
+	const cartItems = cartItemTable;
 
 	const Category = defineModel({
 		name: 'ShopCategoryModel',
 		aliases: ['Category'],
-		repository: categories,
+		table: categories,
 		dependencies: [],
 		attributes: { fillable: ['name', 'tenant_id'], timestamps: false },
 		construct: (state, binding) => new CategoryEntity(state, binding),
@@ -942,7 +899,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 	const Product = defineModel({
 		name: 'ShopProductModel',
 		aliases: ['Product'],
-		repository: products,
+		table: products,
 		dependencies: [],
 		attributes: { fillable: ['name', 'category_id', 'tenant_id'], timestamps: false },
 		construct: (state, binding) => new ProductEntity(state, binding),
@@ -951,7 +908,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 	const CartItem = defineModel({
 		name: 'ShopCartItemModel',
 		aliases: ['CartItem'],
-		repository: cartItems,
+		table: cartItems,
 		dependencies: [],
 		attributes: { fillable: ['product_id', 'tenant_id'], timestamps: false },
 		construct: (state, binding) => new CartItemEntity(state, binding),
@@ -960,7 +917,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 	const shopConfig = {
 		default: 'main',
 		connections: { main: UNOPENED_POSTGRES },
-		repositories: [categories, products, cartItems],
+
 		models: [Category, Product, CartItem],
 	};
 

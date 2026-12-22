@@ -1,10 +1,9 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphManyRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import {
@@ -16,6 +15,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	type RelationKind,
@@ -67,7 +67,7 @@ class MorphManyRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: MorphManyRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
@@ -92,11 +92,11 @@ class MorphManyRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		query.withMorphMany(
 			alias,
 			this.relation,
-			this.related.repository(),
+			new TableQuery(this.related.binding),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -111,9 +111,9 @@ class MorphManyRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
-		const childTable = this.related.repository().getTable().name;
+		const childTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -132,7 +132,7 @@ class MorphManyRelationQuery<
 		return { sql, params: extra.params };
 	}
 
-	private scopedQuery(): RepositoryQuery<TChild, ChildKey> | null {
+	private scopedQuery(): TableQuery<TChild, ChildKey> | null {
 		const key = this.parent.get(this.relation.localKey);
 
 		if (key === undefined || key === null) {
@@ -141,7 +141,7 @@ class MorphManyRelationQuery<
 
 		return relatedRead(
 			this.related,
-			getRepositoryBinding(this.parent.getRepository()).session,
+			relationBinding(this.parent),
 			asWhere<TChild>({
 				[this.relation.morphTypeKey]: this.relation.morphType,
 				[this.relation.morphIdKey]: key,

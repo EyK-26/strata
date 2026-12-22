@@ -8,7 +8,7 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { UnprocessableEntityError } from '@getstrata/core/errors/http';
 import { generateTotp } from '@getstrata/core/security/totp';
 
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 

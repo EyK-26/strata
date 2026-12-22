@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -16,32 +14,22 @@ class Owner extends Model<{ id: number }, 'id'> {
 	}
 }
 
-const tags = defineRepository({
-	name: 'sync.tags',
-	table: defineTable<{ id: number; name: string; deleted_at: string | null }, 'id'>({
-		name: 'Group',
-		primaryKey: 'id',
-		columns: ['id', 'name', 'deleted_at'],
-		softDeletes: true,
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const tags = defineTable<{ id: number; name: string; deleted_at: string | null }, 'id'>({
+	name: 'Group',
+	primaryKey: 'id',
+	columns: ['id', 'name', 'deleted_at'],
+	softDeletes: true,
 });
 
-const owners = defineRepository({
-	name: 'sync.owners',
-	table: defineTable<{ id: number }, 'id'>({
-		name: 'Order',
-		primaryKey: 'id',
-		columns: ['id'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const owners = defineTable<{ id: number }, 'id'>({
+	name: 'Order',
+	primaryKey: 'id',
+	columns: ['id'],
 });
 
 const tagDefinition = defineModel({
 	name: 'SyncTag',
-	repository: tags,
+	table: tags,
 	dependencies: [] as const,
 	attributes: { timestamps: false },
 	construct: (state, binding) => new Tag(state, binding),
@@ -49,7 +37,7 @@ const tagDefinition = defineModel({
 
 const ownerDefinition = defineModel({
 	name: 'SyncOwner',
-	repository: owners,
+	table: owners,
 	dependencies: [] as const,
 	attributes: { timestamps: false },
 	construct: (state, binding) => new Owner(state, binding),
@@ -65,7 +53,7 @@ function fixture(work: (database: DatabaseSession, trace: Statement[]) => Promis
 		{
 			definition: {
 				default: 'main',
-				repositories: [tags, owners],
+
 				models: [tagDefinition, ownerDefinition],
 			},
 			observe: (statement) => trace.push(statement),

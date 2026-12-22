@@ -1,10 +1,9 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import type { Model } from '../model.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasOneRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import type { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import { HasManyRelationQuery } from './hasMany.ts';
@@ -12,6 +11,7 @@ import {
 	type ExistsClause,
 	type RelatedModelClass,
 	type RelatedRecord,
+	relationBinding,
 	type RelationHost,
 	type RelationKind,
 	snapshotHost,
@@ -32,12 +32,17 @@ class HasOneRelationQuery<
 		private readonly related: RelatedModelClass<TChild, ChildKey>,
 		readonly relation: HasOneRelation<TParent, TChild, ParentKey, keyof TChild & string>,
 	) {
-		this.inner = new HasManyRelationQuery(parent, related, {
-			type: 'hasMany',
-			name: relation.name,
-			localKey: relation.localKey,
-			foreignKey: relation.foreignKey,
-		});
+		this.inner = new HasManyRelationQuery(
+			parent,
+			related,
+			{
+				type: 'hasMany',
+				name: relation.name,
+				localKey: relation.localKey,
+				foreignKey: relation.foreignKey,
+			},
+			1,
+		);
 	}
 
 	snapshot(): HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey> {
@@ -56,7 +61,7 @@ class HasOneRelationQuery<
 		work: (plan: HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey>, input: A) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
@@ -87,8 +92,8 @@ class HasOneRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
-		this.inner.snapshot().limit(1).applyEagerLoad(query, alias);
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
+		this.inner.snapshot().applyEagerLoad(query, alias);
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
@@ -103,7 +108,7 @@ class HasOneRelationQuery<
 
 	get(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			return plan.inner.limit(1).first();
+			return plan.inner.first();
 		}, {});
 	}
 
@@ -124,11 +129,9 @@ class HasOneRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				const query = plan.inner.limit(1);
-
 				return _input.keyBy === undefined
-					? query.pluck(_input.column)
-					: query.pluck(_input.column, _input.keyBy);
+					? plan.inner.pluck(_input.column)
+					: plan.inner.pluck(_input.column, _input.keyBy);
 			},
 			{ column, keyBy },
 		);
@@ -137,7 +140,7 @@ class HasOneRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				return plan.inner.limit(1).value(_input.column);
+				return plan.inner.value(_input.column);
 			},
 			{ column },
 		);

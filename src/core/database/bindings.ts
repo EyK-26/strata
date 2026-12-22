@@ -149,9 +149,8 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 		'default',
 		'connections',
 		'isolated',
-		'repositories',
 		'models',
-		'repositoryEffects',
+		'modelEffects',
 		'preparation',
 	]);
 
@@ -220,11 +219,7 @@ async function openPool(options: DatabaseConnectionOptions): Promise<OpenOutcome
 function createDatabaseBindings(definition: DatabaseDefinition): readonly ServiceDeclaration[] {
 	const snapshot = snapshotDatabaseDefinition(definition);
 
-	const registrySnapshot = snapshotRegistry(
-		definition.repositories,
-		definition.models,
-		definition.repositoryEffects,
-	);
+	const registrySnapshot = snapshotRegistry(definition.models, definition.modelEffects);
 
 	const preparation = definition.preparation ?? [];
 
@@ -365,7 +360,7 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 					CORE_EXECUTION_OWNERSHIP_TOKEN,
 				] as const,
 				create: (manager, prepared, context, operations, ownership) =>
-					createDatabaseSession(manager, context, operations, ownership, prepared),
+					createDatabaseSession(manager, context, operations, ownership, prepared, false),
 			}),
 		);
 	}

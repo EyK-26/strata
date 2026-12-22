@@ -80,7 +80,6 @@ import type {
 	QueueDispatcher,
 } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
@@ -164,7 +163,7 @@ export interface BootstrapOptions {
 	services?: readonly import('@getstrata/core/contracts/services').ServiceDeclaration[];
 	persistence?: Pick<
 		import('@getstrata/core/database/bindings').DatabaseDefinition,
-		'repositories' | 'models' | 'repositoryEffects'
+		'models' | 'modelEffects'
 	>;
 	/** Which transports the boot starts and which fields it returns; defaults to command. */
 	mode?: BootMode;
@@ -351,7 +350,6 @@ export interface AppDefinition<
 	 * qualifies every cache key and tag by tenant.
 	 */
 	readonly tenantScopedCache?: boolean;
-	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
 	/**
 	 * Where the migrations live and, under RLS, the runtime role's privileges on the
 	 * application's own tables. `directory` is relative to `root`; it defaults to
@@ -500,7 +498,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					: Object.freeze([...input.discovery.listeners]),
 		}),
 		policies: definePolicies(input.policies ?? {}),
-		repositories: Object.freeze([...(input.repositories ?? [])]),
 		outbox: Object.freeze({
 			...input.outbox,
 			listeners: Object.freeze([...input.outbox.listeners]),
@@ -509,8 +506,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		providers: Object.freeze([...(input.providers ?? [])]),
 		contextServices: Object.freeze([...(input.contextServices ?? [])]),
 	});
-
-	const repositoryDefinitions = definition.repositories;
 
 	const modelDefinitions = definition.models;
 
@@ -762,7 +757,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				? listenerDeclarations
 				: [
 						createModelCacheInvalidationEffects(
-							repositoryDefinitions,
 							modules,
 							{ cache: APPLICATION_CACHE, queue: APPLICATION_QUEUE },
 							models,
@@ -1087,15 +1081,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									: { main: dbOptions },
 								isolated,
 								preparation: [outbox.token],
-								repositories: [
-									...repositoryDefinitions,
-									failedJobRepository,
-									...(options.persistence?.repositories ?? []),
-								],
 								models: [...models, ...(options.persistence?.models ?? [])],
-								repositoryEffects: [
-									...catalog.flatMap((declaration) => declaration.repositoryEffects),
-									...(options.persistence?.repositoryEffects ?? []),
+								modelEffects: [
+									...catalog.flatMap((declaration) => declaration.modelEffects),
+									...(options.persistence?.modelEffects ?? []),
 								],
 							}),
 						],
@@ -1129,7 +1118,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					? {
 							testFixtures: createTestFixtures({
 								environment: env,
-								invoke: handle.invoke,
+								invoke: run,
 								operations: isolated ? operations : undefined,
 								resolveTenant: tenantResolver,
 								accounts: definition.auth.accounts,
@@ -1138,7 +1127,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						}
 					: {}),
 				auditExport,
-				invoke: handle.invoke,
+				invoke: context.invoke,
 				outbox: publisher,
 				context,
 				routes: http.routes,
@@ -1223,11 +1212,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		return {
 			accounts: accountDirectory,
 			environment: snapshot.env,
-			boot: (repositories: NonNullable<DatabaseDefinition['repositories']>) =>
-				bootApplication(
-					{ migrate: false, mode: 'command', persistence: { repositories } },
-					{ environment: snapshot },
-				),
+			boot: () => bootApplication({ migrate: false, mode: 'command' }, { environment: snapshot }),
 		};
 	}
 

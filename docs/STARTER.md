@@ -189,9 +189,9 @@ one, including a migration from `make:migration create_products`.
 Declare model fields once, register the class, review the migration and connect
 controller actions with explicit validation and authorization. Construct each
 controller once with its stable services; its readonly arrow-field actions receive the
-request and that request's ports, and validate bodies with a `FormRequest`. Omit unused
-request parameters and empty constructors. Ordinary CRUD needs
-no repository declaration or forwarding service. Larger features can use
+request and any required ports, and validate bodies with a `FormRequest`. Omit unused
+request parameters and empty constructors. Ordinary CRUD uses
+the model directly. Larger features can use
 `make:module` and optional `--with-web` scaffolding. See
 [application workflow](BUILDING-APPS.md), [database](DATABASE.md), and
 [uploads/images](MEDIA.md).

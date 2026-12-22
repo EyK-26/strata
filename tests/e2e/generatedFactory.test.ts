@@ -25,23 +25,49 @@ test('shipped Factory scaffold preserves selected PostgreSQL scopes through publ
 			await createIsolatedPostgres('factory_a'),
 			await createIsolatedPostgres('factory_b'),
 		);
-		const module = join(fixture.app, 'src/modules/widget');
+		const models = join(fixture.app, 'src/models');
 
-		await mkdir(module, { recursive: true });
+		await mkdir(models, { recursive: true });
 		await writeFile(
-			join(module, 'types.ts'),
-			'export interface WidgetRecord { id: number; name: string; parent_id: number | null }\n',
+			join(models, 'Widget.ts'),
+			`import { defineModel, field } from '@getstrata/core/database/model';
+export class Widget extends defineModel({
+	table: 'factory_rows',
+	fields: { id: field.number(), name: field.string(), parent_id: field.number().nullable(), factory_row_id: field.number().nullable() },
+}) {
+	static $fillable = ['name', 'parent_id', 'factory_row_id'] as const;
+	static $timestamps = false;
+}
+`,
 		);
-		await children.runChild(
+		await writeFile(
+			join(models, 'FixturePart.ts'),
+			`import { defineModel, field } from '@getstrata/core/database/model';
+export class FixturePart extends defineModel({
+	table: 'factory_parts',
+	fields: { id: field.number(), product_sku: field.string().nullable(), factory_product_id: field.string().nullable() },
+}) {
+	static $timestamps = false;
+}
+`,
+		);
+		const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+
+		for (const args of [
+			['make:factory', 'Widget'],
+			['make:factory', 'FixturePart'],
 			[
-				process.execPath,
-				join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
-				'make:factory',
-				'widget',
+				'make:model',
+				'FixtureProduct',
+				'-f',
+				'--table=factory_products',
+				'--primary-key=sku',
+				'--key-type=string',
 			],
-			fixture.app,
-			45_000,
-		);
+		]) {
+			await children.runChild([process.execPath, cli, ...args], fixture.app, 45_000);
+		}
+
 		const target = join(fixture.app, 'src/qualification');
 
 		await mkdir(target);

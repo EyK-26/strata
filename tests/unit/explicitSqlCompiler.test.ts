@@ -146,3 +146,36 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 		{ text: 'SELECT * FROM "group_widget" WHERE "group_id" IN ($1, $2)', params: [31, 32] },
 	);
 });
+
+test('the limited-relation compiler rejects unsafe windows before calling the SQL source', () => {
+	function compile(options: QueryOptions<Widget>) {
+		return buildLimitedRelationQuery(
+			postgresDialect,
+			widgets,
+			{ limit: 1, ...options },
+			{ table: 'widgets', column: 'owner_id' },
+			() => assert.fail('an invalid window must never reach the SQL source'),
+		);
+	}
+
+	for (const options of [
+		{ lock: { mode: 'update' as const } },
+		{ groupBy: ['owner_id'] },
+		{ having: { id: 1 } },
+	]) {
+		assert.throws(
+			() => compile(options),
+			/Limited eager relations do not support row locks, grouping or HAVING/,
+		);
+	}
+
+	assert.throws(
+		() =>
+			compile({
+				select: [
+					{ kind: 'column', table: 'widgets', column: 'id', as: '__strata_eager_row_number' },
+				],
+			}),
+		/Reserved eager relation column: __strata_eager_row_number/,
+	);
+});

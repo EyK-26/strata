@@ -2,12 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
 import { applyCasts, dehydrateValue, hydrateValue, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -54,20 +49,15 @@ class JsonEntry extends Model<Row, 'id'> {}
 
 const Observer = createServiceToken<ModelObserver<JsonEntry>>('json-cast.observer');
 
-const repository = defineRepository({
+const entryTable = defineTable<Row, 'id'>({
 	name: 'json_cast_entries',
-	table: defineTable<Row, 'id'>({
-		name: 'json_cast_entries',
-		primaryKey: 'id',
-		columns: ['id', 'json_value', 'jsonb_value', 'text_value'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+	primaryKey: 'id',
+	columns: ['id', 'json_value', 'jsonb_value', 'text_value'],
 });
 
 const definition = defineModel({
 	name: 'JsonCastEntry',
-	repository,
+	table: entryTable,
 	dependencies: [],
 	attributes: {
 		guarded: [],
@@ -96,7 +86,7 @@ test('PostgreSQL JSON and JSONB preserve scalar strings and native values throug
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
+
 				models: [definition],
 			},
 			services: [valueService(Observer, { saving: observe, creating: observe })],

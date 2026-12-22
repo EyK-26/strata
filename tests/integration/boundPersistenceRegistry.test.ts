@@ -1,18 +1,15 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
 	assertDefinition,
 	defineModel,
-	defineRepository,
 	type ModelBinding,
+	type ModelDefinition,
 	type ModelState,
-	type RepositoryBinding,
-	type RepositoryDefinition,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineTable, type TableDefinition } from '@getstrata/core/database/table';
 
 import { DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
@@ -27,10 +24,12 @@ import {
 
 type Row = { id: number; title: string };
 
-type Definition = RepositoryDefinition<Row, 'id', BaseRepository<Row, 'id'>>;
+class Note extends Model<Row, 'id'> {}
+
+type Definition = ModelDefinition<Row, 'id', Note>;
 
 function definition(name = 'BoundNotes'): Definition {
-	return defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>({
+	return defineModel<Row, 'id', Note, readonly []>({
 		name,
 		table: defineTable<Row, 'id'>({
 			name: 'bound_notes',
@@ -38,27 +37,29 @@ function definition(name = 'BoundNotes'): Definition {
 			columns: ['id', 'title'],
 		}),
 		dependencies: [],
-		create() {
-			throw new Error('Definition validation must not construct a repository');
+		attributes: { timestamps: false },
+		construct() {
+			throw new Error('Definition validation must not construct a model');
 		},
 	});
 }
 
-test('BP1 definitions copy mutable metadata without executing repository factories', () => {
+test('BP1 definitions copy mutable metadata without executing model factories', () => {
 	let constructions = 0;
 
-	const table = defineTable<Row, 'id'>({
+	const table: TableDefinition<Row, 'id'> = {
 		name: 'bound_notes',
 		primaryKey: 'id',
 		columns: ['id', 'title'],
 		defaultOrderBy: [{ column: 'id', direction: 'asc' }],
-	});
+	};
 
-	const repository = defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>({
+	const model = defineModel<Row, 'id', Note, readonly []>({
 		name: 'BoundNotes',
 		table,
 		dependencies: [],
-		create() {
+		attributes: { timestamps: false },
+		construct() {
 			constructions++;
 			throw new Error('No constructor during definition preparation');
 		},
@@ -71,29 +72,28 @@ test('BP1 definitions copy mutable metadata without executing repository factori
 		present(table.defaultOrderBy[0]).direction = 'desc';
 	}
 
-	assertDefinition(repository, 'repository');
+	assertDefinition(model, 'model');
 	assert.equal(constructions, 0);
-	assert.equal(repository.table.name, 'bound_notes');
-	assert.deepEqual(repository.table.columns, ['id', 'title']);
-	assert.deepEqual(repository.table.defaultOrderBy, [{ column: 'id', direction: 'asc' }]);
-	assert.equal(Object.isFrozen(repository), true);
-	assert.equal(Object.isFrozen(repository.table), true);
-	assert.equal(Object.isFrozen(repository.table.columns), true);
+	assert.equal(model.table.name, 'bound_notes');
+	assert.deepEqual(model.table.columns, ['id', 'title']);
+	assert.deepEqual(model.table.defaultOrderBy, [{ column: 'id', direction: 'asc' }]);
+	assert.equal(Object.isFrozen(model), true);
+	assert.equal(Object.isFrozen(model.table), true);
+	assert.equal(Object.isFrozen(model.table.columns), true);
 });
 
 test('BP1 definitions reject copied or prototype-spoofed authority identities', () => {
 	const original = definition();
 
-	assert.doesNotThrow(() => assertDefinition(original, 'repository'));
+	assert.doesNotThrow(() => assertDefinition(original, 'model'));
 	for (const spoof of [
 		Object.freeze({ ...original }),
 		Object.freeze(Object.create(original)),
-		Object.freeze({ kind: 'repository', name: original.name, table: original.table }),
+		Object.freeze({ kind: 'model', name: original.name, table: original.table }),
 	]) {
-		assert.throws(() => assertDefinition(spoof, 'repository'));
+		assert.throws(() => assertDefinition(spoof, 'model'));
 	}
 
-	assert.throws(() => assertDefinition(original, 'model'));
 	assert.notEqual(definition(), original, 'Equal names never establish equal definition identity');
 });
 
@@ -108,7 +108,8 @@ test('BP1 metadata accessors and forged dependency tokens reject before callback
 			columns: ['id', 'title'],
 		}),
 		dependencies: [],
-		create() {
+		attributes: { timestamps: false },
+		construct() {
 			effects++;
 			throw new Error('No construction');
 		},
@@ -122,9 +123,9 @@ test('BP1 metadata accessors and forged dependency tokens reject before callback
 		},
 	});
 
-	assert.throws(() => defineRepository(accessor));
+	assert.throws(() => defineModel(accessor));
 	assert.throws(() =>
-		defineRepository({ ...input, dependencies: [Object.freeze({ name: 'forged' })] as never }),
+		defineModel({ ...input, dependencies: [Object.freeze({ name: 'forged' })] as never }),
 	);
 	assert.equal(effects, 0);
 });
@@ -141,10 +142,10 @@ import type { RawPool } from '@getstrata/core/database/driverPorts';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-class LabelledNotes extends BaseRepository<Row, 'id'> {
+class LabelledNotes extends Model<Row, 'id'> {
 	#label: string;
-	constructor(binding: RepositoryBinding<Row, 'id'>, label: string) {
-		super(binding);
+	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, label: string) {
+		super(state, binding);
 		this.#label = label;
 	}
 	label(): string {
@@ -157,7 +158,7 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 
 	let constructions = 0;
 
-	const notes = defineRepository<Row, 'id', LabelledNotes, readonly [typeof Label]>({
+	const notes = defineModel<Row, 'id', LabelledNotes, readonly [typeof Label]>({
 		name: 'LabelledNotes',
 		table: defineTable<Row, 'id'>({
 			name: 'bound_notes',
@@ -165,10 +166,11 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 			columns: ['id', 'title'],
 		}),
 		dependencies: [Label],
-		create(binding, label) {
+		attributes: { timestamps: false },
+		construct(state, binding, _source, label) {
 			constructions++;
 
-			return new LabelledNotes(binding, label);
+			return new LabelledNotes(state, binding, label);
 		},
 	});
 
@@ -178,7 +180,7 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	const bindingsFor = (index: number) =>
 		createDatabaseBindings({
 			default: 'main',
-			repositories: [notes],
+			models: [notes],
 			connections: {
 				main: isolatedConnection(present(databases[index])),
 				other: UNOPENED_POSTGRES,
@@ -223,30 +225,36 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 					const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 					assert.equal(db.connection('main'), db);
-					const repository = db.repository(notes);
+					const model = db.model(notes);
 
-					assert.equal(db.repository(notes), repository);
-					assert.notEqual(db.connection('other').repository(notes), repository);
+					const entity = model.hydrate({ id: index + 1, title: '' });
+
+					assert.equal(db.model(notes), model);
+					assert.notEqual(db.connection('other').model(notes), model);
+					db.connection('other')
+						.model(notes)
+						.hydrate({ id: index + 1, title: '' });
 					await db.execute({
 						text: 'CREATE TABLE bound_notes (id INTEGER PRIMARY KEY, title TEXT)',
 						params: [],
 					});
 					await db.execute({
 						text: 'INSERT INTO bound_notes VALUES ($1, $2)',
-						params: [index + 1, repository.label()],
+						params: [index + 1, entity.label()],
 					});
-					const result = await repository.findAll();
+					const result = await db.table(notes.table).get();
 
 					await db.transaction(async (tx) => {
-						assert.equal(tx.repository(notes), tx.repository(notes));
-						assert.notEqual(tx.repository(notes), repository);
+						assert.equal(tx.model(notes), tx.model(notes));
+						assert.notEqual(tx.model(notes), model);
+						tx.model(notes).hydrate({ id: index + 1, title: '' });
 						await assert.rejects(
-							async () => repository.findAll(),
+							async () => model.query().get(),
 							'Root-bound authority must not route into a child',
 						);
 					});
 
-					return { label: repository.label(), rows: result };
+					return { label: entity.label(), rows: result };
 				}),
 			),
 		);
@@ -268,7 +276,7 @@ test('BP1 reused declarations still create a fresh immutable identity and pool p
 
 	const sharedBindings = createDatabaseBindings({
 		default: 'main',
-		repositories: [notes],
+		models: [notes],
 		connections: { main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
 	});
 
@@ -306,12 +314,7 @@ test('BP1 missing and captive definition dependencies reject before native pool 
 	for (const kind of ['missing', 'captive'] as const) {
 		const dependency = createServiceToken<string>(`bound.${kind}`);
 
-		const notes = defineRepository<
-			Row,
-			'id',
-			BaseRepository<Row, 'id'>,
-			readonly [typeof dependency]
-		>({
+		const notes = defineModel<Row, 'id', Note, readonly [typeof dependency]>({
 			name: `Graph${kind}`,
 			table: defineTable<Row, 'id'>({
 				name: 'notes',
@@ -319,10 +322,11 @@ test('BP1 missing and captive definition dependencies reject before native pool 
 				columns: ['id', 'title'],
 			}),
 			dependencies: [dependency],
-			create(binding) {
+			attributes: { timestamps: false },
+			construct(state, binding) {
 				callbacks++;
 
-				return new BaseRepository(binding);
+				return new Note(state, binding);
 			},
 		});
 
@@ -330,7 +334,7 @@ test('BP1 missing and captive definition dependencies reject before native pool 
 			async () => {
 				const bindings = createDatabaseBindings({
 					default: 'main',
-					repositories: [notes],
+					models: [notes],
 					connections: { main: UNOPENED_POSTGRES },
 				});
 
@@ -407,9 +411,9 @@ function present<T>(value: T | undefined | null): T {
 }
 
 import {
-	type AfterCommitRepositoryListener,
-	repositoryEffects,
-	type TransactionalRepositoryListener,
+	type AfterCommitModelListener,
+	modelEffects,
+	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
 
 test('BP1 catalog listeners validate original definitions and dependency lifetime before native pools', async () => {
@@ -417,28 +421,27 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 
 	const outside = definition('UnregisteredCatalogNotes');
 
-	const Tx =
-		createServiceToken<TransactionalRepositoryListener<Row, 'id'>>('catalog.transactional');
+	const Tx = createServiceToken<TransactionalModelListener<Row, 'id'>>('catalog.transactional');
 
-	const After = createServiceToken<AfterCommitRepositoryListener<Row>>('catalog.afterCommit');
+	const After = createServiceToken<AfterCommitModelListener<Row>>('catalog.afterCommit');
 
-	const original = repositoryEffects(notes, [{ action: 'created', transactional: Tx }]);
+	const original = modelEffects(notes, [{ action: 'created', transactional: Tx }]);
 
 	const connection = {
 		default: 'main',
 		connections: { main: UNOPENED_POSTGRES },
-		repositories: [notes],
+		models: [notes],
 	};
 
 	assert.throws(
-		() => repositoryEffects(Object.freeze({ ...notes }), []),
+		() => modelEffects(Object.freeze({ ...notes }), []),
 		'Copied definitions cannot acquire listener authority',
 	);
 	assert.throws(
 		() =>
 			createDatabaseBindings({
 				...connection,
-				repositoryEffects: [Object.freeze({ ...original })],
+				modelEffects: [Object.freeze({ ...original })],
 			}),
 		'Catalog shape cannot substitute original declaration identity',
 	);
@@ -446,7 +449,7 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 		() =>
 			createDatabaseBindings({
 				...connection,
-				repositoryEffects: [repositoryEffects(outside, [])],
+				modelEffects: [modelEffects(outside, [])],
 			}),
 		'Catalog definition must be registered in this exact app graph',
 	);
@@ -456,7 +459,7 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 
 	for (const listener of ['transactional', 'afterCommit'] as const) {
 		for (const kind of ['missing', 'captive'] as const) {
-			const effects = repositoryEffects(
+			const effects = modelEffects(
 				notes,
 				listener === 'transactional'
 					? [{ action: 'created', transactional: Tx }]
@@ -488,8 +491,8 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 				async () => {
 					const bindings = createDatabaseBindings({
 						default: 'main',
-						repositories: [notes],
-						repositoryEffects: [effects],
+						models: [notes],
+						modelEffects: [effects],
 						connections: { main: UNOPENED_POSTGRES },
 					});
 
@@ -523,36 +526,25 @@ test('public declarations reject inert metadata violations before getters, const
 
 	let nativeOpens = 0;
 
-	const base = {
-		name: 'MetadataNotes',
+	const modelBase = {
+		name: 'MetadataNote',
 		table: defineTable<Row, 'id'>({
 			name: 'metadata_notes',
 			primaryKey: 'id',
 			columns: ['id', 'title'],
 		}),
 		dependencies: [] as const,
-		create(binding: RepositoryBinding<Row, 'id'>) {
-			effects++;
-
-			return new BaseRepository(binding);
-		},
-	};
-
-	const repository = defineRepository(base);
-
-	const modelBase = {
-		name: 'MetadataNote',
-		repository,
-		dependencies: [] as const,
 		attributes: { timestamps: false },
-		construct(state: ModelState<Row>, binding: ModelBinding<Row, 'id', BaseRepository<Row, 'id'>>) {
+		construct(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>) {
 			effects++;
 
 			return new MetadataNote(state, binding);
 		},
 	};
 
-	type Selection = Pick<Parameters<typeof createDatabaseBindings>[0], 'repositories' | 'models'>;
+	const original = defineModel(modelBase);
+
+	type Selection = Pick<Parameters<typeof createDatabaseBindings>[0], 'models'>;
 
 	const holes = new Array<string>(2);
 
@@ -566,7 +558,7 @@ test('public declarations reject inert metadata violations before getters, const
 			return 'title';
 		},
 	});
-	const accessorInput = Object.defineProperty({ ...base }, 'name', {
+	const accessorInput = Object.defineProperty({ ...modelBase }, 'name', {
 		get() {
 			effects++;
 
@@ -575,37 +567,31 @@ test('public declarations reject inert metadata violations before getters, const
 	});
 
 	const candidates: Array<[string, () => Selection]> = [
-		['null record', () => ({ repositories: [defineRepository(null as never)] })],
-		['array record', () => ({ repositories: [defineRepository([] as never)] })],
+		['null record', () => ({ models: [defineModel(null as never)] })],
+		['array record', () => ({ models: [defineModel([] as never)] })],
 		[
 			'custom prototype',
 			() => ({
-				repositories: [defineRepository(Object.assign(Object.create({ inherited: true }), base))],
+				models: [defineModel(Object.assign(Object.create({ inherited: true }), modelBase))],
 			}),
 		],
-		['accessor metadata', () => ({ repositories: [defineRepository(accessorInput)] })],
-		['empty name', () => ({ repositories: [defineRepository({ ...base, name: ' ' })] })],
+		['accessor metadata', () => ({ models: [defineModel(accessorInput)] })],
+		['empty name', () => ({ models: [defineModel({ ...modelBase, name: ' ' })] })],
 		[
 			'symbol metadata field',
-			() => ({ repositories: [defineRepository({ ...base, [Symbol('foreign')]: true })] }),
+			() => ({ models: [defineModel({ ...modelBase, [Symbol('foreign')]: true })] }),
 		],
 		[
 			'nonarray columns',
 			() => ({
-				repositories: [
-					defineRepository({ ...base, table: { ...base.table, columns: 1 as never } }),
-				],
+				models: [defineModel({ ...modelBase, table: { ...modelBase.table, columns: 1 as never } })],
 			}),
 		],
 		[
 			'nonarray dependencies',
-			() => ({ repositories: [defineRepository({ ...base, dependencies: {} as never })] }),
+			() => ({ models: [defineModel({ ...modelBase, dependencies: {} as never })] }),
 		],
-		[
-			'nonfunction repository constructor',
-			() => ({ repositories: [defineRepository({ ...base, create: null as never })] }),
-		],
-		['nonarray repositories', () => ({ repositories: {} as never })],
+		['nonarray model registration', () => ({ models: {} as never })],
 		[
 			'nonarray model aliases',
 			() => ({ models: [defineModel({ ...modelBase, aliases: 'alias' as never })] }),
@@ -621,18 +607,18 @@ test('public declarations reject inert metadata violations before getters, const
 		[
 			'column hole',
 			() => ({
-				repositories: [
-					defineRepository({ ...base, table: { ...base.table, columns: holes as never } }),
+				models: [
+					defineModel({ ...modelBase, table: { ...modelBase.table, columns: holes as never } }),
 				],
 			}),
 		],
 		[
 			'column accessor',
 			() => ({
-				repositories: [
-					defineRepository({
-						...base,
-						table: { ...base.table, columns: accessorColumns as never },
+				models: [
+					defineModel({
+						...modelBase,
+						table: { ...modelBase.table, columns: accessorColumns as never },
 					}),
 				],
 			}),
@@ -640,43 +626,43 @@ test('public declarations reject inert metadata violations before getters, const
 		[
 			'missing primary key',
 			() => ({
-				repositories: [defineRepository({ ...base, table: { ...base.table, columns: ['title'] } })],
+				models: [defineModel({ ...modelBase, table: { ...modelBase.table, columns: ['title'] } })],
 			}),
 		],
 		[
 			'nonfunction hook',
-			() => ({ repositories: [defineRepository({ ...base, hooks: { hydrateRow: 1 } as never })] }),
+			() => ({ models: [defineModel({ ...modelBase, hooks: { hydrateRow: 1 } as never })] }),
 		],
 		[
 			'invalid effect action',
 			() => ({
-				repositories: [defineRepository({ ...base, effects: [{ action: 'publish' }] as never })],
+				models: [defineModel({ ...modelBase, effects: [{ action: 'publish' }] as never })],
 			}),
 		],
 		[
 			'definition tuple hole',
 			() => {
-				const repositories = new Array<Definition>(2);
+				const models = new Array<Definition>(2);
 
-				repositories[0] = repository;
+				models[0] = original;
 
-				return { repositories };
+				return { models };
 			},
 		],
 		[
 			'definition tuple accessor',
 			() => {
-				const repositories = [repository];
+				const models = [original];
 
-				Object.defineProperty(repositories, '0', {
+				Object.defineProperty(models, '0', {
 					get() {
 						effects++;
 
-						return repository;
+						return original;
 					},
 				});
 
-				return { repositories };
+				return { models };
 			},
 		],
 	];
@@ -693,7 +679,6 @@ test('public declarations reject inert metadata violations before getters, const
 		candidates.push([
 			label,
 			() => ({
-				repositories: [repository],
 				models: [defineModel({ ...modelBase, attributes: metadata as never })],
 			}),
 		]);
@@ -735,52 +720,56 @@ test('public declarations reject inert metadata violations before getters, const
 	}
 });
 
-test('public soft-delete metadata snapshots and duplicate repository identity checks are independent of constructors', () => {
+test('public soft-delete metadata snapshots and duplicate model identity checks are independent of constructors', () => {
 	type SoftRow = { id: number; deleted_at: string | null };
 
 	const storage = { column: 'deleted_at' as 'deleted_at' | 'id' };
 
-	const soft = defineRepository({
-		name: 'SoftNotes',
-		table: defineTable<SoftRow, 'id'>({
-			name: 'soft_notes',
-			primaryKey: 'id',
-			columns: ['id', 'deleted_at'],
-			softDeletes: storage,
-		}),
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
+	const table = defineTable<SoftRow, 'id'>({
+		name: 'soft_notes',
+		primaryKey: 'id',
+		columns: ['id', 'deleted_at'],
+		softDeletes: storage,
 	});
 
 	storage.column = 'id';
+	const soft = defineModel({
+		name: 'SoftNotes',
+		table,
+		dependencies: [] as const,
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => new Model(state, binding),
+	});
+
+	assert.deepEqual(table.softDeletes, { column: 'deleted_at' });
 	assert.deepEqual(soft.table.softDeletes, { column: 'deleted_at' });
 	assert.equal(Object.isFrozen(soft.table.softDeletes), true);
 	const first = definition('DuplicateNotes');
 
 	const sameName = definition('DuplicateNotes');
 
-	for (const repositories of [
-		[first, first],
-		[first, sameName],
-	]) {
+	for (const [models, failure] of [
+		[[first, first], /Duplicate model definition/],
+		[[first, sameName], /Duplicate model alias/],
+	] as const) {
 		assert.throws(
 			() =>
 				createDatabaseBindings({
 					default: 'main',
 					connections: { main: UNOPENED_POSTGRES },
-					repositories,
+					models,
 				}),
-			/Duplicate repository definition/,
+			failure,
 		);
 	}
 });
 
-test('registered repository factories cannot substitute a foreign selected binding or a plain object', async () => {
-	let misplaced: BaseRepository<Row, 'id'> | undefined;
+test('registered model factories cannot substitute a foreign selected binding or a plain object', async () => {
+	let misplaced: Model<Row, 'id'> | undefined;
 
 	let constructions = 0;
 
-	const proper = defineRepository({
+	const proper = defineModel({
 		name: 'ProperFactory',
 		table: defineTable<Row, 'id'>({
 			name: 'factory_notes',
@@ -788,28 +777,31 @@ test('registered repository factories cannot substitute a foreign selected bindi
 			columns: ['id', 'title'],
 		}),
 		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => new Model(state, binding),
 	});
 
-	const wrong = defineRepository({
+	const wrong = defineModel({
 		name: 'WrongFactory',
 		table: proper.table,
 		dependencies: [] as const,
-		create() {
+		attributes: { timestamps: false },
+		construct() {
 			constructions++;
 
 			return present(misplaced);
 		},
 	});
 
-	const shape = defineRepository({
+	const shape = defineModel({
 		name: 'PlainFactory',
 		table: proper.table,
 		dependencies: [] as const,
-		create() {
+		attributes: { timestamps: false },
+		construct() {
 			constructions++;
 
-			return {} as BaseRepository<Row, 'id'>;
+			return {} as Model<Row, 'id'>;
 		},
 	});
 
@@ -820,7 +812,7 @@ test('registered repository factories cannot substitute a foreign selected bindi
 		services: createDatabaseBindings({
 			default: 'main',
 			connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
-			repositories: [proper, wrong, shape],
+			models: [proper, wrong, shape],
 		}),
 	});
 
@@ -829,16 +821,16 @@ test('registered repository factories cannot substitute a foreign selected bindi
 		await app.run(async (scope) => {
 			const selected = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			misplaced = selected.connection('other').repository(proper);
-			assert.throws(() => selected.repository(wrong), /wrong binding/);
-			assert.throws(() => selected.repository(shape), /wrong binding/);
+			misplaced = selected.connection('other').model(proper).hydrate({ id: 5, title: 'foreign' });
+			assert.throws(() => selected.model(wrong).newRecord({}), /wrong binding/);
+			assert.throws(() => selected.model(shape).newRecord({}), /wrong binding/);
 			assert.equal(constructions, 2);
 			await selected.execute({
 				text: 'CREATE TABLE factory_notes(id INTEGER PRIMARY KEY,title TEXT)',
 				params: [],
 			});
 			assert.deepEqual(
-				await selected.repository(proper).create({ id: 1, title: 'valid factory' }),
+				(await selected.model(proper).create({ id: 1, title: 'valid factory' })).data,
 				{ id: 1, title: 'valid factory' },
 			);
 		});

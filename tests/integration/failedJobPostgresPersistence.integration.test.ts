@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('native PostgreSQL retains JSONB object storage, and restricted-role replay', async () => {
@@ -46,7 +46,6 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: { test: { url: runtimeUrl.href, max: 1 } },
-			repositories: [failedJobRepository],
 		});
 		const [identity] = await native.run((database) =>
 			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -59,9 +58,9 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 		const ownerConnection = owner;
 
 		await native.run(async (database) => {
-			const repository = database.repository(failedJobRepository);
+			const table = () => database.table(failedJobTable);
 
-			const service = new FailedJobService(repository);
+			const service = new FailedJobService(database);
 
 			const payload = {
 				event: 'orders.created',
@@ -86,9 +85,9 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 			expect(stored?.kind).toBe('object');
 			expect(stored?.payload).toEqual(payload);
 			expect((await service.listRecent())[0]?.payload).toEqual(payload);
-			const aliases = await repository.findAll({
-				select: [{ kind: 'literalText', value: 'not JSON', as: 'payload' }],
-			});
+			const aliases = await table()
+				.select([{ kind: 'literalText', value: 'not JSON', as: 'payload' }])
+				.get();
 
 			expect(JSON.stringify(aliases)).toBe(JSON.stringify([{ payload: 'not JSON' }]));
 			await service.retry(record.id, async (recovered) => {
@@ -97,8 +96,8 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 				expect((await service.listRecent()).some((item) => item.id === record.id)).toBe(true);
 			});
 			expect((await service.listRecent()).some((item) => item.id === record.id)).toBe(false);
-			// Partial repository writes must leave omitted values to database defaults.
-			const defaulted = await repository.create({
+			// Partial table writes must leave omitted values to database defaults.
+			const defaulted = await table().create({
 				job_name: 'defaulted',
 				job_id: 'defaulted-1',
 				exception: 'failure',

@@ -54,7 +54,7 @@ describe('discoverListeners', () => {
 		await mkdir(listenersDirectory, { recursive: true });
 		await writeFile(
 			join(listenersDirectory, 'sample.ts'),
-			`export default Object.freeze({services:Object.freeze([]),repositoryEffects:Object.freeze([])});`,
+			`export default Object.freeze({services:Object.freeze([]),modelEffects:Object.freeze([])});`,
 		);
 
 		process.chdir(repoRoot);
@@ -67,7 +67,7 @@ describe('discoverListeners', () => {
 
 		expect(listeners).toHaveLength(1);
 		expect(listeners[0]?.services).toEqual([]);
-		expect(listeners[0]?.repositoryEffects).toEqual([]);
+		expect(listeners[0]?.modelEffects).toEqual([]);
 		expect(Object.isFrozen(listeners[0])).toBe(true);
 	});
 });
@@ -277,18 +277,14 @@ test('named event listeners use the registered dependency snapshot', async () =>
 	}
 });
 
-test('model listeners attach to class and explicit repository writes after commit', async () => {
+test('model listeners attach to class and explicit definition writes after commit', async () => {
 	const { defineModelListener } = await import('../../src/bootstrap/discoverListeners');
 
-	const { defineModel, field } = await import('@getstrata/core/database/model');
-
-	const { defineRepository } = await import('@getstrata/core/database/definitions');
+	const { defineModel, field, Model } = await import('@getstrata/core/database/model');
 
 	const { defineTable } = await import('@getstrata/core/database/table');
 
-	const { BaseRepository } = await import('@getstrata/core/database/baseRepository');
-
-	const { withBoundDatabase } = await import('../helpers/boundRepositoryHarness');
+	const { withBoundDatabase } = await import('../helpers/boundTableHarness');
 
 	const { service } = await import('@getstrata/core/contracts/services');
 
@@ -307,20 +303,23 @@ test('model listeners attach to class and explicit repository writes after commi
 		static $timestamps = false;
 	}
 
-	const legacy = defineRepository({
-		name: 'LegacyContact',
+	class ExplicitContact extends Model<{ id: number; name: string }, 'id'> {}
+
+	const explicit = defineModel({
+		name: 'DefinedContact',
 		table: defineTable<{ id: number; name: string }, 'id'>({
 			name: 'contacts',
 			primaryKey: 'id',
 			columns: ['id', 'name'],
 		}),
 		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
+		attributes: { fillable: ['name'], timestamps: false },
+		construct: (state, binding) => new ExplicitContact(state, binding),
 	});
 
 	const classRows: string[] = [];
 
-	const repositoryRows: string[] = [];
+	const definitionRows: string[] = [];
 
 	const deletedKeys: { id: number }[] = [];
 
@@ -330,12 +329,12 @@ test('model listeners attach to class and explicit repository writes after commi
 		defineModelListener(Contact, 'created', (row) => {
 			classRows.push(row.name);
 		}),
-		defineModelListener(legacy, 'created', {
+		defineModelListener(explicit, 'created', {
 			dependencies: { executionId },
 			handle(row, context, services) {
 				expect(services.executionId).toBe(context.execution.executionId);
 				observerSignals.push(context.execution.signal);
-				repositoryRows.push(row.name);
+				definitionRows.push(row.name);
 			},
 		}),
 		// Force-deleted listeners receive only the deleted key, typed as such.
@@ -344,7 +343,7 @@ test('model listeners attach to class and explicit repository writes after commi
 			void row.name;
 			deletedKeys.push({ ...row });
 		}),
-		defineModelListener(legacy, 'force-deleted', (row) => {
+		defineModelListener(explicit, 'force-deleted', (row) => {
 			// @ts-expect-error the deleted record is gone; only its key is published
 			void row.name;
 			deletedKeys.push({ ...row });
@@ -357,9 +356,9 @@ test('model listeners attach to class and explicit repository writes after commi
 				definition: {
 					default: 'main',
 					connections: { main: isolatedConnection(isolated) },
-					models: [Contact],
-					repositories: [legacy],
-					repositoryEffects: listeners.flatMap((listener) => listener.repositoryEffects),
+					models: [Contact, explicit],
+
+					modelEffects: listeners.flatMap((listener) => listener.modelEffects),
 				},
 				services: [
 					service(executionId, {
@@ -376,27 +375,27 @@ test('model listeners attach to class and explicit repository writes after commi
 					params: [],
 				});
 				await database.model(Contact).create({ name: 'class' });
-				await database.repository(legacy).create({ name: 'repository' });
+				await database.model(explicit).create({ name: 'definition' });
 				expect(classRows).toEqual(['class']);
-				expect(repositoryRows).toEqual(['repository']);
+				expect(definitionRows).toEqual(['definition']);
 				const request = new AbortController();
 
 				await invoke(
 					(selected) =>
 						selected.transaction(async (tx) => {
-							await tx.repository(legacy).create({ name: 'committed' });
-							expect(repositoryRows).toEqual(['repository']);
+							await tx.model(explicit).create({ name: 'committed' });
+							expect(definitionRows).toEqual(['definition']);
 						}),
 					{ kind: 'command', signal: request.signal },
 				);
-				expect(repositoryRows).toEqual(['repository', 'committed']);
+				expect(definitionRows).toEqual(['definition', 'committed']);
 				expect(observerSignals).toHaveLength(2);
 				expect(observerSignals[1]).not.toBe(request.signal);
 
 				const created = await database.model(Contact).findOrFail(1);
 
 				await created.forceDelete();
-				await database.repository(legacy).forceDeleteById(2);
+				await (await database.model(explicit).findOrFail(2)).forceDelete();
 				expect(deletedKeys).toEqual([{ id: 1 }, { id: 2 }]);
 			},
 		);

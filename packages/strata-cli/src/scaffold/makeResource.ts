@@ -113,31 +113,32 @@ export const ${presenterName} = defineJsonResource<ResourceModel>()({
 			content: `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
 import { paginateResource } from "@getstrata/core/http/resources";
 import { ${rls ? 'noContentResponse, privateJsonResponse' : 'createdResponse, jsonResponse, noContentResponse'} } from "@getstrata/core/http/response";
+import type { RouteRequest } from "@getstrata/core/http/route";
 import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};
 import ${requestName} from ${importPath(controller, requestFile.segments)};
 import { ${presenterName} } from ${importPath(controller, presenter)};
 
 export class ${controllerName} {
-  readonly index: BusinessRouteHandler = (request, { database }) =>
-    paginateResource(request, database.model(ResourceModel).query().orderBy({ id: "asc" }), ${presenterName}${rls ? ', { headers: { "Cache-Control": "private, no-store" } }' : ''});
+  readonly index: BusinessRouteHandler = (request) =>
+    paginateResource(request, ResourceModel.query().orderBy({ id: "asc" }), ${presenterName}${rls ? ', { headers: { "Cache-Control": "private, no-store" } }' : ''});
 
-  readonly store: BusinessRouteHandler = async (request, { database }) => {
+  readonly store: BusinessRouteHandler = async (request) => {
     const values = await new ${requestName}().validate(request);
 
-    const record = await database.model(ResourceModel).create(values);
+    const record = await ResourceModel.create(values);
 
     return ${created};
   };
 
-  readonly show = (_request: Request, record: ResourceModel) => ${json}(${presenterName}(record));
+  readonly show = (_request: RouteRequest<{ id: string }>, record: ResourceModel) => ${json}(${presenterName}(record));
 
-  readonly update = async (request: Request, record: ResourceModel) => {
+  readonly update = async (request: RouteRequest<{ id: string }>, record: ResourceModel) => {
     const values = await new ${requestName}().validate(request);
 
     return ${json}(${presenterName}(await record.update(values)));
   };
 
-  readonly destroy = async (_request: Request, record: ResourceModel) => {
+  readonly destroy = async (_request: RouteRequest<{ id: string }>, record: ResourceModel) => {
     await record.delete();
 
     return noContentResponse();

@@ -1,4 +1,4 @@
-/** Attribute transformations have no model registry, repository or query dependency. */
+/** Attribute transformations have no model registry or query dependency. */
 import { isDeepStrictEqual } from 'node:util';
 
 import { hashPassword } from '../auth/password.ts';

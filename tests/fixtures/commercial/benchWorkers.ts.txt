@@ -101,7 +101,7 @@ function percentiles(values: number[]) {
 	assert(values.length > 0);
 	const sorted = [...values].sort((a, b) => a - b);
 	const at = (q: number) => sorted[Math.ceil(sorted.length * q) - 1];
-	return { p50: at(0.5), p95: at(0.95) };
+	return { p50: at(0.5), p95: at(0.95), p99: at(0.99) };
 }
 
 // Track native statement phases without exporting statement text or counting the observer role.
@@ -172,6 +172,7 @@ async function measureOutbox({ measure, db, environment, apps, app, backlog, sam
 		deliveriesPerSecond: (backlog * 1000) / drain.ms,
 		dispatchP50: backlogDelay.p50,
 		dispatchP95: backlogDelay.p95,
+		dispatchP99: backlogDelay.p99,
 
 		outboxSql: statementDelta(before, await outboxStatements(db)),
 	});
@@ -385,15 +386,29 @@ export async function measureQueue(
 	class Receipt extends Job<{ id: string }> {
 		static override readonly jobName = 'bench.receipt';
 		async handle({ id }: { id: string }, context?: JobContext) {
-			assert(context);
-			assert.equal(context.attempt, 1);
-			assert.equal(context.tenant, undefined);
-			started(id);
-			if (id === 'shutdown') {
-				shutdownEntered.resolve();
-				await shutdownRelease.promise;
+			try {
+				assert(context);
+				assert.equal(context.attempt, 1);
+				assert.equal(context.tenant, undefined);
+				started(id);
+				if (id === 'shutdown') {
+					shutdownEntered.resolve();
+					await shutdownRelease.promise;
+				}
+				completed(id, context);
+			} catch (error) {
+				// Worker logs intentionally omit handler details. Keep synthetic receipt failures
+				// attributable even if the worker retries and the final failed-job count trips.
+				console.error('Benchmark receipt failed', {
+					id,
+					attempt: context?.attempt,
+					alreadyCompleted: sealed.has(id),
+					previousSignalAborted: signals.get(id)?.aborted,
+					currentSignalAborted: context?.signal.aborted,
+					reason: error instanceof assert.AssertionError ? error.message : 'handler interrupted',
+				});
+				throw error;
 			}
-			completed(id, context);
 		}
 	}
 	type TenantJob = { id: string; tenantId: number; mode: 'db' | 'retry' | 'lease' };
@@ -552,7 +567,13 @@ export async function measureQueue(
 				await enqueue({ id, tenantId: 1 + (i % 2), mode });
 			});
 			const counts = Array.from({ length: n }, (_value, i) => attempts.get(`${name}-${i}`)?.length);
-			assert(counts.every((found) => found === (mode === 'retry' ? 2 : 1)));
+			const expected = mode === 'retry' ? 2 : 1;
+			const unexpected = counts.findIndex((found) => found !== expected);
+			assert.equal(
+				unexpected,
+				-1,
+				`${name}-${unexpected} expected ${expected} attempts, saw ${counts[unexpected] ?? 0}`,
+			);
 			Object.assign(result, { retries: counts.filter((count) => count === 2).length });
 			if (mode === 'lease') {
 				assert.equal(maxActive, n);

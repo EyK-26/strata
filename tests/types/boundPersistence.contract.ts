@@ -1,13 +1,11 @@
 /** Compile-only exact bound persistence contracts; never executed. */
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	defineModel,
-	defineRepository,
 	type ModelBinding,
 	type ModelState,
-	type RepositoryBinding,
+	type TableBinding,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
@@ -15,24 +13,9 @@ import { defineTable } from '@getstrata/core/database/table';
 
 type NoteRow = { id: number; title: string };
 
-class Notes extends BaseRepository<NoteRow, 'id'> {
-	#label: string;
-	constructor(binding: RepositoryBinding<NoteRow, 'id'>, label: string) {
-		super(binding);
-		this.#label = label;
-	}
-	label(): string {
-		return this.#label;
-	}
-}
-
 class Note extends Model<NoteRow, 'id'> {
 	#memo: string;
-	constructor(
-		state: ModelState<NoteRow>,
-		binding: ModelBinding<NoteRow, 'id', Notes>,
-		source?: Note,
-	) {
+	constructor(state: ModelState<NoteRow>, binding: ModelBinding<NoteRow, 'id'>, source?: Note) {
 		super(state, binding);
 		this.#memo = source ? source.#memo : 'new';
 	}
@@ -54,16 +37,9 @@ const table = defineTable<NoteRow, 'id'>({
 	columns: ['id', 'title'],
 });
 
-const notes = defineRepository<NoteRow, 'id', Notes, readonly []>({
-	name: 'Notes',
-	table,
-	dependencies: [],
-	create: (binding) => new Notes(binding, 'notes'),
-});
-
-const note = defineModel<NoteRow, 'id', Note, Notes, readonly []>({
+const note = defineModel<NoteRow, 'id', Note, readonly []>({
 	name: 'Note',
-	repository: notes,
+	table,
 	dependencies: [],
 	attributes: { fillable: ['title'] },
 	construct: (state, binding, source) => new Note(state, binding, source),
@@ -74,24 +50,23 @@ export function boundPersistenceContracts(
 	tx: TransactionSession,
 	source: Note,
 	foreign: OtherNote,
-	binding: RepositoryBinding<NoteRow, 'id'>,
+	binding: TableBinding<NoteRow, 'id'>,
 ) {
 	const declarations = createDatabaseBindings({
 		default: 'main',
-		repositories: [notes],
 		models: [note],
 		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
 	});
 
-	const repository: Notes = db.repository(notes);
+	const readRows: Promise<NoteRow[]> = db.table(table).get();
 
-	const same: Notes = tx.repository(notes);
+	const selectedRow: Promise<NoteRow | null> = tx.table(table).findById(1);
 
 	const entity: Note = tx.model(note).bind(source);
 
 	const found: Promise<Note | null> = db.model(note).find(1);
 
-	const run: Promise<string> = binding.run(() => repository.label());
+	const run: Promise<string> = binding.run(() => source.memo());
 
 	const projection: Promise<Pick<NoteRow, 'title'> | null> = db
 		.model(note)
@@ -113,30 +88,25 @@ export function boundPersistenceContracts(
 	db.model(note).find('1');
 	// @ts-expect-error Nominally distinct entity subclasses cannot be rebound as Note.
 	tx.model(note).bind(foreign);
-	// @ts-expect-error Canonical repositories require an explicit live binding.
-	new BaseRepository<NoteRow, 'id'>();
-	// @ts-expect-error Model static CRUD is removed; the session-bound facade owns it.
+	// @ts-expect-error Table queries reject keys whose type differs from the declared primary key.
+	tx.table(table).findById('1');
+	// @ts-expect-error Model classes are distinct from table metadata.
+	db.table(note);
+	// @ts-expect-error A bare entity subclass lacks the table declaration required by static queries.
 	Note.find(1);
 	// @ts-expect-error A transaction cannot select a different pool.
 	tx.connection('other');
-	// @ts-expect-error A repository's supplied session authority is readonly.
+	// @ts-expect-error The supplied table session authority is readonly.
 	binding.session = tx;
-	defineRepository<NoteRow, 'id', Notes, readonly []>({
-		name: 'AsyncNotes',
-		table,
-		dependencies: [],
-		// @ts-expect-error Repository factories construct synchronously.
-		create: async (selected) => new Notes(selected, 'async'),
-	});
-	defineModel<NoteRow, 'id', Note, Notes, readonly []>({
+	defineModel<NoteRow, 'id', Note, readonly []>({
 		name: 'AsyncNote',
-		repository: notes,
+		table,
 		dependencies: [],
 		attributes: {},
 		// @ts-expect-error Entity constructors construct synchronously.
 		construct: async (state, selected) => new Note(state, selected),
 	});
-	void [declarations, repository, same, entity, found, run, projection];
+	void [declarations, readRows, selectedRow, entity, found, run, projection];
 }
 
 export function establishedTenantContract(

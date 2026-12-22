@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
-import { withRepositories } from '../../helpers/boundRepositoryHarness';
+import { withTables } from '../../helpers/boundTableHarness';
 
 type Order = {
 	id: number;
@@ -34,53 +33,42 @@ class FakeConnection implements DatabaseConnection {
 	}
 }
 
-class OrderRepository extends BaseRepository<Order, 'id'> {}
-
-const OrderRepositoryDefinition = defineRepository({
-	name: 'OrderRepository',
-	table: orderTable,
-	dependencies: [],
-	create: (binding) => new OrderRepository(binding),
-});
-
-function withRepo(
-	work: (fixture: { repo: OrderRepository; connection: FakeConnection }) => Promise<void>,
+function withOrders(
+	work: (fixture: { orders: TableQuery<Order, 'id'>; connection: FakeConnection }) => Promise<void>,
 ): Promise<void> {
 	const connection = new FakeConnection();
 
-	return withRepositories(connection, [OrderRepositoryDefinition] as const, ([repo]) =>
-		work({ repo, connection }),
-	);
+	return withTables(connection, [orderTable] as const, ([orders]) => work({ orders, connection }));
 }
 
 describe('public aggregates', () => {
 	test('sum emits SUM and preserves exact decimal text', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([{ value: '150.75' }]);
 
-			expect(await repo.sum('total')).toBe('150.75');
+			expect(await orders.sum('total')).toBe('150.75');
 
 			expect(connection.calls[0]?.query).toContain('SUM');
 		});
 	});
 
 	test('avg does not round, so money and ratios survive', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([{ value: '2.4' }]);
 
-			expect(await repo.avg('total')).toBe('2.4');
+			expect(await orders.avg('total')).toBe('2.4');
 
 			expect(connection.calls[0]?.query).toContain('AVG');
 		});
 	});
 
 	test('min and max emit their own aggregate', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([{ value: 1 }]);
 			connection.queue([{ value: 99 }]);
 
-			expect(await repo.min('total')).toBe(1);
-			expect(await repo.max('total')).toBe(99);
+			expect(await orders.min('total')).toBe(1);
+			expect(await orders.max('total')).toBe(99);
 
 			expect(connection.calls[0]?.query).toContain('MIN');
 			expect(connection.calls[1]?.query).toContain('MAX');
@@ -88,10 +76,13 @@ describe('public aggregates', () => {
 	});
 
 	test('aggregates accept a where filter and bind its parameters', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([{ value: 10 }]);
 
-			await repo.sum('total', { status: 'paid' });
+			await orders
+				.clone()
+				.withOptions({ where: { status: 'paid' } })
+				.sum('total');
 
 			expect(connection.calls[0]?.query).toContain('WHERE');
 			expect(connection.calls[0]?.params).toEqual(['paid']);
@@ -99,18 +90,18 @@ describe('public aggregates', () => {
 	});
 
 	test('an empty result set reads as zero rather than NaN', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([]);
 
-			expect(await repo.sum('total')).toBe(0);
+			expect(await orders.sum('total')).toBe(0);
 		});
 	});
 
 	test('aggregates quote the column, so identifiers stay safe', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([{ value: 1 }]);
 
-			await repo.max('total');
+			await orders.max('total');
 
 			expect(connection.calls[0]?.query).toContain('"orders"."total"');
 		});
@@ -119,10 +110,10 @@ describe('public aggregates', () => {
 
 describe('query builder not-in sugar', () => {
 	test('whereNotIn compiles to NOT IN', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([]);
 
-			await repo.query().whereNotIn('status', ['draft', 'void']).get();
+			await orders.clone().whereNotIn('status', ['draft', 'void']).get();
 
 			expect(connection.calls[0]?.query).toContain('NOT IN');
 			expect(connection.calls[0]?.params).toEqual(['draft', 'void']);
@@ -130,10 +121,10 @@ describe('query builder not-in sugar', () => {
 	});
 
 	test('whereNotNull still compiles to IS NOT NULL', async () => {
-		await withRepo(async ({ repo, connection }) => {
+		await withOrders(async ({ orders, connection }) => {
 			connection.queue([]);
 
-			await repo.query().whereNotNull('status').get();
+			await orders.clone().whereNotNull('status').get();
 
 			expect(connection.calls[0]?.query).toContain('IS NOT NULL');
 		});

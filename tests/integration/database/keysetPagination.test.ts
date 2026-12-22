@@ -1,9 +1,8 @@
 import { expect, test as bunTest } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 
 import type { SqlStatement } from '../../../src/core/database/driverPorts';
@@ -35,16 +34,9 @@ class ParentModel extends Model<Row, 'id'> {
 	}
 }
 
-const repositoryDefinition = defineRepository({
-	name: 'keyset.repo',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
-
 const visibleDefinition = defineModel({
 	name: 'Visible',
-	repository: repositoryDefinition,
+	table: table,
 	dependencies: [] as const,
 	attributes: {},
 	scopes: [(query) => query.where({ active: 1 })],
@@ -53,7 +45,7 @@ const visibleDefinition = defineModel({
 
 const childDefinition = defineModel({
 	name: 'Child',
-	repository: repositoryDefinition,
+	table: table,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new ChildModel(state, binding),
@@ -61,7 +53,7 @@ const childDefinition = defineModel({
 
 const parentDefinition = defineModel({
 	name: 'Parent',
-	repository: repositoryDefinition,
+	table: table,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new ParentModel(state, binding),
@@ -71,13 +63,6 @@ const collisionTable = defineTable<{ id: number; __STRATA_KEYSET_0: string }, 'i
 	name: 'keyset_rows',
 	primaryKey: 'id',
 	columns: ['id', '__STRATA_KEYSET_0'],
-});
-
-const collisionDefinition = defineRepository({
-	name: 'collision.repo',
-	table: collisionTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
 });
 
 function requireCursor(cursor: KeysetCursor | null): KeysetCursor {
@@ -95,12 +80,12 @@ const order = [
 
 async function withFixture(
 	work: (ports: {
-		repo: BaseRepository<Row, 'id'>;
+		pageQuery: TableQuery<Row, 'id'>;
 		db: { unsafe: <T>(text: string, params?: readonly unknown[]) => Promise<readonly T[]> };
 		Visible: import('@getstrata/core/database/definitions').BoundModel<Row, 'id', VisibleModel>;
 		Parent: import('@getstrata/core/database/definitions').BoundModel<Row, 'id', ParentModel>;
 		statements: SqlStatement[];
-		collisionRepository: BaseRepository<{ id: number; __STRATA_KEYSET_0: string }, 'id'>;
+		collisionQuery: TableQuery<{ id: number; __STRATA_KEYSET_0: string }, 'id'>;
 	}) => unknown,
 ) {
 	const statements: SqlStatement[] = [];
@@ -111,7 +96,7 @@ async function withFixture(
 			observe: (statement) => statements.push(statement),
 			definition: {
 				default: 'test',
-				repositories: [repositoryDefinition, collisionDefinition],
+
 				models: [visibleDefinition, childDefinition, parentDefinition],
 			},
 		},
@@ -129,11 +114,11 @@ async function withFixture(
 			);
 			await work({
 				statements,
-				repo: database.repository(repositoryDefinition),
+				pageQuery: database.table(table),
 				db,
 				Visible: database.model(visibleDefinition),
 				Parent: database.model(parentDefinition),
-				collisionRepository: database.repository(collisionDefinition),
+				collisionQuery: database.table(collisionTable),
 			});
 		},
 	);
@@ -144,14 +129,18 @@ function test(name: string, work: Parameters<typeof withFixture>[0]) {
 }
 
 test('timestamp ties and nonmonotonic IDs traverse without skipping or repeating', async ({
-	repo,
+	pageQuery,
 }) => {
 	let cursor: KeysetCursor | undefined;
 
 	const ids: number[] = [];
 
 	do {
-		const page = await repo.query().keysetPaginate({ perPage: 1, orderBy: order, cursor });
+		const page = await pageQuery.clone().keysetPaginate({
+			perPage: 1,
+			orderBy: order,
+			cursor,
+		});
 
 		ids.push(...page.data.map((r) => r.id));
 		expect(Object.keys(page.data[0] ?? {}).some((k) => k.startsWith('__strata'))).toBe(false);
@@ -159,8 +148,8 @@ test('timestamp ties and nonmonotonic IDs traverse without skipping or repeating
 	} while (cursor);
 
 	expect(ids).toEqual([1, 8, 2, 10]);
-	const empty = await repo
-		.query()
+	const empty = await pageQuery
+		.clone()
 		.where({ id: 999 })
 		.keysetPaginate({ perPage: 2, orderBy: order });
 
@@ -170,7 +159,7 @@ test('timestamp ties and nonmonotonic IDs traverse without skipping or repeating
 });
 
 test('mixed directions and DOUBLE PRECISION cursor precision preserve adjacent doubles', async ({
-	repo,
+	pageQuery,
 }) => {
 	const mixed = [
 		{ column: 'stamp', direction: 'desc' },
@@ -178,29 +167,31 @@ test('mixed directions and DOUBLE PRECISION cursor precision preserve adjacent d
 	] as const;
 
 	expect(
-		(await repo.keysetPaginate({ perPage: 10, orderBy: mixed })).data.map((r) => r.id),
+		(await pageQuery.keysetPaginate({ perPage: 10, orderBy: mixed })).data.map((r) => r.id),
 	).toEqual([1, 2, 8, 10]);
 	const orderBy = [
 		{ column: 'score', direction: 'asc' },
 		{ column: 'id', direction: 'asc' },
 	] as const;
 
-	const first = await repo.query().keysetPaginate({ perPage: 1, orderBy });
+	const first = await pageQuery.clone().keysetPaginate({ perPage: 1, orderBy });
 
-	const next = await repo
-		.query()
-		.keysetPaginate({ perPage: 1, orderBy, cursor: requireCursor(first.meta.next_cursor) });
+	const next = await pageQuery.clone().keysetPaginate({
+		perPage: 1,
+		orderBy,
+		cursor: requireCursor(first.meta.next_cursor),
+	});
 
 	expect(first.data[0]?.id).toBe(10);
 	expect(next.data[0]?.id).toBe(2);
 });
 
 test('boundary survives deletion, excludes new rows before it and includes rows after it', async ({
-	repo,
+	pageQuery,
 	db,
 }) => {
-	const first = await repo
-		.query()
+	const first = await pageQuery
+		.clone()
 		.where({ active: 1 })
 		.keysetPaginate({ perPage: 1, orderBy: order });
 
@@ -208,8 +199,8 @@ test('boundary survives deletion, excludes new rows before it and includes rows 
 	await db.unsafe(
 		"INSERT INTO keyset_rows VALUES (9,'2031-01-01',1,'new-before',5,NULL),(11,'2029-01-01',1,'new-after',6,NULL)",
 	);
-	const page = await repo
-		.query()
+	const page = await pageQuery
+		.clone()
 		.where({ active: 1 })
 		.keysetPaginate({
 			perPage: 10,
@@ -222,7 +213,7 @@ test('boundary survives deletion, excludes new rows before it and includes rows 
 
 test('model/global/caller OR scopes intersect the cursor; projections stay partial', async ({
 	Visible,
-	repo,
+	pageQuery,
 }) => {
 	const first = await Visible.query()
 		.where((q) => q.where({ label: 'a' }).orWhere({ label: 'b' }).orWhere({ label: 'hidden' }))
@@ -239,16 +230,20 @@ test('model/global/caller OR scopes intersect the cursor; projections stay parti
 		(await Visible.keysetPaginate({ perPage: 10, orderBy: order })).data.map((r) => r.get('id')),
 	).toEqual([8, 2, 10]);
 	expect(
-		(await repo.query().withTrashed().keysetPaginate({ perPage: 10, orderBy: order })).data[0]?.id,
+		(await pageQuery.clone().withTrashed().keysetPaginate({ perPage: 10, orderBy: order })).data[0]
+			?.id,
 	).toBe(3);
-	const projected = await repo.query().projectKeyset(['label'], { perPage: 1, orderBy: order });
+	const projected = await pageQuery.clone().projectKeyset(['label'], {
+		perPage: 1,
+		orderBy: order,
+	});
 
 	expect(projected.data).toEqual([{ label: 'hidden' }]);
 });
 
-test('invalid options and cursor shapes fail before database access', async ({ repo }) => {
+test('invalid options and cursor shapes fail before database access', async ({ pageQuery }) => {
 	const valid = requireCursor(
-		(await repo.keysetPaginate({ perPage: 1, orderBy: order })).meta.next_cursor,
+		(await pageQuery.keysetPaginate({ perPage: 1, orderBy: order })).meta.next_cursor,
 	);
 
 	for (const options of [
@@ -289,42 +284,46 @@ test('invalid options and cursor shapes fail before database access', async ({ r
 			},
 		].map((cursor) => ({ perPage: 1, orderBy: order, cursor })),
 	]) {
-		await expect(repo.keysetPaginate(options as never)).rejects.toThrow();
+		await expect(pageQuery.keysetPaginate(options as never)).rejects.toThrow();
 	}
 
 	await expect(
-		repo.query().offset(1).keysetPaginate({ perPage: 1, orderBy: order }),
+		pageQuery.clone().offset(1).keysetPaginate({ perPage: 1, orderBy: order }),
 	).rejects.toThrow();
 	await expect(
-		repo.query().limit(1).keysetPaginate({ perPage: 1, orderBy: order }),
+		pageQuery.clone().limit(1).keysetPaginate({ perPage: 1, orderBy: order }),
 	).rejects.toThrow();
 	await expect(
-		repo.query().groupBy('active').keysetPaginate({ perPage: 1, orderBy: order }),
+		pageQuery.clone().groupBy('active').keysetPaginate({ perPage: 1, orderBy: order }),
 	).rejects.toThrow();
-	await expect(repo.query().projectKeyset([], { perPage: 1, orderBy: order })).rejects.toThrow();
 	await expect(
-		repo.query().projectKeyset(['unknown'] as never, { perPage: 1, orderBy: order }),
+		pageQuery.clone().projectKeyset([], { perPage: 1, orderBy: order }),
+	).rejects.toThrow();
+	await expect(
+		pageQuery.clone().projectKeyset(['unknown'] as never, { perPage: 1, orderBy: order }),
 	).rejects.toThrow();
 });
 
 test('hostile cursor values are bound; null source keys and oversized keys fail explicitly', async ({
-	repo,
+	pageQuery,
 	db,
 }) => {
 	const cursor = requireCursor(
-		(await repo.keysetPaginate({ perPage: 1, orderBy: order })).meta.next_cursor,
+		(await pageQuery.keysetPaginate({ perPage: 1, orderBy: order })).meta.next_cursor,
 	);
 
-	await repo.keysetPaginate({
+	await pageQuery.keysetPaginate({
 		perPage: 1,
 		orderBy: order,
 		cursor: { ...cursor, values: ["' OR 1=1 --", '1'] },
 	});
-	expect(await repo.count()).toBe(4);
+	expect(await pageQuery.count()).toBe(4);
 	await db.unsafe('UPDATE keyset_rows SET stamp=NULL WHERE id=1');
-	await expect(repo.keysetPaginate({ perPage: 10, orderBy: order })).rejects.toThrow('non-null');
+	await expect(pageQuery.keysetPaginate({ perPage: 10, orderBy: order })).rejects.toThrow(
+		'non-null',
+	);
 	await db.unsafe('UPDATE keyset_rows SET stamp=$1 WHERE id=1', ['x'.repeat(4097)]);
-	await expect(repo.keysetPaginate({ perPage: 1, orderBy: order })).rejects.toThrow('bounded');
+	await expect(pageQuery.keysetPaginate({ perPage: 1, orderBy: order })).rejects.toThrow('bounded');
 });
 
 test('model pages eager-load visible relations and honor the maximum page size', async ({
@@ -347,25 +346,24 @@ test('model pages eager-load visible relations and honor the maximum page size',
 });
 
 test('reserved cursor aliases are rejected case-insensitively', async ({
-	repo,
-	collisionRepository,
+	pageQuery,
+	collisionQuery,
 }) => {
 	await expect(
-		collisionRepository.keysetPaginate({
+		collisionQuery.keysetPaginate({
 			perPage: 1,
 			orderBy: [{ column: 'id', direction: 'asc' }],
 		}),
 	).rejects.toThrow('reserved');
 	await expect(
-		repo.keysetPaginate({
-			perPage: 1,
-			orderBy: order,
-			select: [{ kind: 'column', table: table.name, column: 'label', as: '__STRATA_KEYSET_0' }],
-		}),
+		pageQuery
+			.clone()
+			.withSubqueryCount('__STRATA_KEYSET_0', 'SELECT 1')
+			.keysetPaginate({ perPage: 1, orderBy: order }),
 	).rejects.toThrow('reserved');
 });
 
-test('three-column mixed ordering compares every equal prefix', async ({ repo, db }) => {
+test('three-column mixed ordering compares every equal prefix', async ({ pageQuery, db }) => {
 	await db.unsafe("INSERT INTO keyset_rows VALUES (12,'2030-01-01',1,'tie',2,NULL)");
 	const orderBy = [
 		{ column: 'active', direction: 'asc' },
@@ -378,7 +376,7 @@ test('three-column mixed ordering compares every equal prefix', async ({ repo, d
 	let cursor: KeysetCursor | undefined;
 
 	do {
-		const page = await repo.query().keysetPaginate({ perPage: 1, orderBy, cursor });
+		const page = await pageQuery.clone().keysetPaginate({ perPage: 1, orderBy, cursor });
 
 		ids.push(...page.data.map((r) => r.id));
 		cursor = page.meta.next_cursor ?? undefined;
@@ -387,8 +385,8 @@ test('three-column mixed ordering compares every equal prefix', async ({ repo, d
 	expect(ids).toEqual([1, 10, 2, 12, 8]);
 });
 
-test('offset bounds reject before SQL through repository and model entry points', async ({
-	repo,
+test('offset bounds reject before SQL through table and model entry points', async ({
+	pageQuery,
 	Visible,
 	statements,
 }) => {
@@ -398,8 +396,8 @@ test('offset bounds reject before SQL through repository and model entry points'
 			{ page: 1, perPage: value },
 		]) {
 			for (const run of [
-				() => repo.paginate(options as never),
-				() => repo.query().paginate(options as never),
+				() => pageQuery.paginate(options as never),
+				() => pageQuery.clone().paginate(options as never),
 				() => Visible.query().paginate(options as never),
 			]) {
 				statements.length = 0;
@@ -415,13 +413,13 @@ test('offset bounds reject before SQL through repository and model entry points'
 		{ page: Number.MAX_SAFE_INTEGER, perPage: 1000 },
 	]) {
 		statements.length = 0;
-		await expect(repo.paginate(options)).rejects.toBeInstanceOf(RangeError);
+		await expect(pageQuery.paginate(options)).rejects.toBeInstanceOf(RangeError);
 		expect(statements).toEqual([]);
 	}
 });
 
 test('offset page bounds retain scoped results, empty metadata and explicit SQL offsets', async ({
-	repo,
+	pageQuery,
 	Visible,
 	statements,
 }) => {
@@ -437,7 +435,7 @@ test('offset page bounds retain scoped results, empty metadata and explicit SQL 
 	expect(statements[1]?.params).toContain(1);
 
 	statements.length = 0;
-	const empty = await repo.query().where({ id: -1 }).paginate({ page: 4, perPage: 1000 });
+	const empty = await pageQuery.clone().where({ id: -1 }).paginate({ page: 4, perPage: 1000 });
 
 	expect(empty).toEqual({
 		data: [],
@@ -447,10 +445,10 @@ test('offset page bounds retain scoped results, empty metadata and explicit SQL 
 });
 
 test('cursor metadata names scalar, compound and projected input boundaries', async ({
-	repo,
+	pageQuery,
 	Visible,
 }) => {
-	const first = await repo.query().orderBy({ id: 'asc' }).cursorPaginate({ perPage: 1 });
+	const first = await pageQuery.clone().orderBy({ id: 'asc' }).cursorPaginate({ perPage: 1 });
 
 	expect(first.meta.current_cursor).toBeNull();
 	expect(first.meta).not.toHaveProperty('prev_cursor');
@@ -458,16 +456,16 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 
 	expect(scalar.meta.current_cursor).toBe(2);
 	expect(scalar.data.map((row) => row.get('id'))).toEqual([8]);
-	const compoundFirst = await repo.keysetPaginate({ perPage: 1, orderBy: order });
+	const compoundFirst = await pageQuery.keysetPaginate({ perPage: 1, orderBy: order });
 
 	const cursor = requireCursor(compoundFirst.meta.next_cursor);
 
-	const compound = await repo.keysetPaginate({ perPage: 1, orderBy: order, cursor });
+	const compound = await pageQuery.keysetPaginate({ perPage: 1, orderBy: order, cursor });
 
 	expect(compound.meta.current_cursor).toEqual(cursor);
 	expect(compound.meta).not.toHaveProperty('prev_cursor');
 	expect(compound.data.map((row) => row.id)).toEqual([8]);
-	const projected = await repo.query().projectKeyset(['label'], {
+	const projected = await pageQuery.clone().projectKeyset(['label'], {
 		perPage: 1,
 		orderBy: order,
 		cursor,
@@ -475,7 +473,7 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 
 	expect(projected.meta.current_cursor).toEqual(cursor);
 	expect(projected.data).toEqual([{ label: 'c' }]);
-	const empty = await repo.query().where({ id: -1 }).keysetPaginate({
+	const empty = await pageQuery.clone().where({ id: -1 }).keysetPaginate({
 		perPage: 1,
 		orderBy: order,
 		cursor,
@@ -483,4 +481,14 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 
 	expect(empty.meta.current_cursor).toEqual(cursor);
 	expect(empty.meta.next_cursor).toBeNull();
+});
+
+test('projection page inputs cannot replace a captured filter or soft-delete scope', async ({
+	pageQuery,
+}) => {
+	const options = { perPage: 5, orderBy: order, where: {}, whereNodes: [], withTrashed: true };
+
+	const page = await pageQuery.where({ active: 1 }).projectKeyset(['id'], options);
+
+	expect(page.data).toEqual([{ id: 8 }, { id: 2 }, { id: 10 }]);
 });

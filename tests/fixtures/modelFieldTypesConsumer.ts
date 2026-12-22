@@ -11,6 +11,7 @@ import {
 	type ModelClassOptions,
 	type ModelField,
 	type ModelFields,
+	modelTable,
 } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
@@ -40,9 +41,9 @@ class Invoice extends defineModel({ table: 'model_field_type_invoices', fields }
 
 export async function modelFieldTypeContracts(database: DatabaseSession): Promise<void> {
 	const row: ModelAttributes<Invoice> = { id: 1, state: 'pending', reference: null };
-	const projected = await database.model(Invoice).repository().query().project(['state']);
+	const projected = await database.table(modelTable(Invoice)).project(['state']);
 	const state: State | undefined = projected[0]?.state;
-	await database.model(Invoice).repository().query().update({ state: 'paid' });
+	await database.table(modelTable(Invoice)).update({ state: 'paid' });
 
 	// @ts-expect-error
 	const invalidField: ModelField<string> = 123;
@@ -53,7 +54,7 @@ export async function modelFieldTypeContracts(database: DatabaseSession): Promis
 	// @ts-expect-error
 	const invalidRow: ModelAttributes<Invoice> = { ...row, state: 'refunded' };
 	// @ts-expect-error
-	await database.model(Invoice).repository().query().update({ state: 'refunded' });
+	await database.table(modelTable(Invoice)).update({ state: 'refunded' });
 	// @ts-expect-error
 	projected[0]?.reference;
 	void [state, invalidField, invalidRootField, invalidClass, invalidRow];

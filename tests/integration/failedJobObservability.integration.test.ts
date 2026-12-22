@@ -120,7 +120,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		try {
 			expect(await collector.collect()).toEqual({ sampleLimit: 2, count: 0, capped: false });
-			// Large performance fixture only: ordinary collection itself uses the repository projection.
+			// Large performance fixture only: ordinary collection itself uses the table projection.
 			await admin.unsafe(
 				"INSERT INTO failed_job(job_name,job_id,payload,exception) SELECT 'private-job', 'private-' || n, '{\"secret\":\"private-payload\"}'::jsonb, 'private-exception' FROM generate_series(1,20000) AS n",
 			);

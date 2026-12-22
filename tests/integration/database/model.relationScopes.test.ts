@@ -1,16 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel,
-	defineRepository,
-	type ModelDefinition,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
-import { reselectRelated } from '@getstrata/core/database/relations/shared';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
+import { assertRelatedTable } from '../../../src/core/database/tablePorts';
+import { getTableBinding } from '../../../src/core/database/tableQuery';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type P = { id: number; child_id: number };
@@ -148,51 +144,9 @@ class JoinedHolderEntity extends Model<P, 'id'> {
 	}
 }
 
-const ParentsRepository = defineRepository({
-	name: 'ParentsRepository',
-	table: parents,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
-const ChildrenRepository = defineRepository({
-	name: 'ChildrenRepository',
-	table: children,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
-const TagsRepository = defineRepository({
-	name: 'TagsRepository',
-	table: tags,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
-const BridgesRepository = defineRepository({
-	name: 'BridgesRepository',
-	table: bridges,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
-const FarRepository = defineRepository({
-	name: 'FarRepository',
-	table: far,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
-const ImagesRepository = defineRepository({
-	name: 'ImagesRepository',
-	table: images,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const ParentDefinition: ModelDefinition<P, 'id', ParentEntity> = defineModel({
 	name: 'parents',
-	repository: ParentsRepository,
+	table: parents,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new ParentEntity(state, binding),
@@ -200,7 +154,7 @@ const ParentDefinition: ModelDefinition<P, 'id', ParentEntity> = defineModel({
 
 const ChildDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 	name: 'children',
-	repository: ChildrenRepository,
+	table: children,
 	dependencies: [],
 	attributes: { timestamps: false, guarded: [] },
 	scopes: [(q) => q.where({ active: 1 })],
@@ -209,7 +163,7 @@ const ChildDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 
 const TagDefinition: ModelDefinition<T, 'id', TagEntity> = defineModel({
 	name: 'tags',
-	repository: TagsRepository,
+	table: tags,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.where({ active: 1 })],
@@ -218,7 +172,7 @@ const TagDefinition: ModelDefinition<T, 'id', TagEntity> = defineModel({
 
 const BridgeDefinition: ModelDefinition<B, 'id', BridgeEntity> = defineModel({
 	name: 'bridges',
-	repository: BridgesRepository,
+	table: bridges,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new BridgeEntity(state, binding),
@@ -226,7 +180,7 @@ const BridgeDefinition: ModelDefinition<B, 'id', BridgeEntity> = defineModel({
 
 const FarDefinition: ModelDefinition<F, 'id', FarEntity> = defineModel({
 	name: 'far',
-	repository: FarRepository,
+	table: far,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.where({ active: 1 })],
@@ -235,7 +189,7 @@ const FarDefinition: ModelDefinition<F, 'id', FarEntity> = defineModel({
 
 const ImageDefinition: ModelDefinition<I, 'id', ImageEntity> = defineModel({
 	name: 'images',
-	repository: ImagesRepository,
+	table: images,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.where({ active: 1 })],
@@ -244,7 +198,7 @@ const ImageDefinition: ModelDefinition<I, 'id', ImageEntity> = defineModel({
 
 const EitherDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 	name: 'Either',
-	repository: ChildrenRepository,
+	table: children,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.where({ id: 1 }).orWhere({ id: 3 })],
@@ -253,7 +207,7 @@ const EitherDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 
 const HolderDefinition: ModelDefinition<P, 'id', HolderEntity> = defineModel({
 	name: 'Holder',
-	repository: ParentsRepository,
+	table: parents,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new HolderEntity(state, binding),
@@ -261,7 +215,7 @@ const HolderDefinition: ModelDefinition<P, 'id', HolderEntity> = defineModel({
 
 const JoinedDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 	name: 'Joined',
-	repository: ChildrenRepository,
+	table: children,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.join('scope_children.id', 'scope_visibility.child_id').where({ active: 1 })],
@@ -270,7 +224,7 @@ const JoinedDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 
 const AmbiguousDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 	name: 'Ambiguous',
-	repository: ChildrenRepository,
+	table: children,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.join('scope_children.parent_id', 'scope_parents.id')],
@@ -279,7 +233,7 @@ const AmbiguousDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 
 const ThroughConflictDefinition: ModelDefinition<F, 'id', FarEntity> = defineModel({
 	name: 'ThroughConflict',
-	repository: FarRepository,
+	table: far,
 	dependencies: [],
 	attributes: { timestamps: false },
 	scopes: [(q) => q.join('scope_far.bridge_id', 'scope_bridges.id')],
@@ -288,7 +242,7 @@ const ThroughConflictDefinition: ModelDefinition<F, 'id', FarEntity> = defineMod
 
 const JoinedHolderDefinition: ModelDefinition<P, 'id', JoinedHolderEntity> = defineModel({
 	name: 'JoinedHolder',
-	repository: ParentsRepository,
+	table: parents,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new JoinedHolderEntity(state, binding),
@@ -326,14 +280,7 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 		{
 			definition: {
 				default: 'main',
-				repositories: [
-					ParentsRepository,
-					ChildrenRepository,
-					TagsRepository,
-					BridgesRepository,
-					FarRepository,
-					ImagesRepository,
-				],
+
 				models: [
 					ParentDefinition,
 					ChildDefinition,
@@ -808,7 +755,7 @@ describe('relation query terminals', () => {
 		await withModels(async ({ database, trace, Parent, Child }) => {
 			const parent = await Parent.findOrFail(1);
 
-			const repository = database.repository(ChildrenRepository);
+			const childQuery = database.table(children);
 
 			const scalar = 'must be a string, number, bigint, boolean, Date or null.';
 
@@ -834,11 +781,14 @@ describe('relation query terminals', () => {
 			];
 
 			const paths: Array<[string, (where: never) => unknown]> = [
-				['repository read', (where) => repository.findAll({ where })],
-				['repository count', (where) => repository.count({ where })],
-				['repository query', (where) => repository.query(where).get()],
-				['repository update', (where) => repository.updateWhere({ active: 1 }, { where })],
-				['repository delete', (where) => repository.deleteWhere({ where })],
+				['table read', (where) => childQuery.clone().withOptions({ where }).get()],
+				['table count', (where) => childQuery.clone().withOptions({ where }).count()],
+				['table predicate', (where) => childQuery.clone().where(where).get()],
+				[
+					'table update',
+					(where) => childQuery.clone().withOptions({ where }).update({ active: 1 }),
+				],
+				['table delete', (where) => childQuery.clone().withOptions({ where }).delete()],
 				['model query', (where) => Child.query().where(where).get()],
 				['relation', (where) => parent.children().where(where).get()],
 				[
@@ -1019,12 +969,20 @@ describe('relation query terminals', () => {
 			});
 		});
 	});
-	test('related reads refuse a repository bound to another session', async () => {
-		await withModels(async ({ Child }) => {
-			expect(() => reselectRelated(Child.repository(), {} as never)).toThrow(
-				'Related repository requires the exact active session.',
-			);
-		});
+	test('related reads refuse bindings from an independent session', async () => {
+		await withIsolatedBoundDatabase(
+			'relation_bindings',
+			{ definition: { default: 'main' }, extraConnections: ['secondary'] },
+			async (database) => {
+				const owner = getTableBinding(database.table(children));
+
+				const other = getTableBinding(database.connection('secondary').table(children));
+
+				expect(() => assertRelatedTable(owner, other)).toThrow(
+					'Related tables must belong to the exact same live session.',
+				);
+			},
+		);
 	});
 });
 

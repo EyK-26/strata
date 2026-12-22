@@ -2,13 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { service, valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -32,19 +27,11 @@ const table = defineTable<Row, 'id'>({
 	columns: ['id', 'label'],
 });
 
-const repository = defineRepository({
-	name: 'registration_rows',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 class Entity extends Model<Row, 'id'> {}
 
 const config = {
 	default: 'main',
 	connections: { main: UNOPENED_POSTGRES },
-	repositories: [repository],
 };
 
 /** Settings and a provider for an application on its own database, dropped when it stops. */
@@ -73,7 +60,7 @@ describe('model registration and observer contracts', () => {
 			defineModel({
 				name,
 				aliases: ['registration-shared'],
-				repository,
+				table,
 				dependencies: [],
 				attributes: {},
 				construct: (state, binding) => {
@@ -106,10 +93,10 @@ describe('model registration and observer contracts', () => {
 
 		const definition = defineModel({
 			name: 'Retried',
-			repository,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['id', 'label'], timestamps: false },
-			observers: [Before, Prepared],
+			observers: [Before, Prepared, Before],
 			scopes: [(query) => query.where({ id: 1 })],
 			construct: (state, binding) => new Entity(state, binding),
 		});
@@ -176,7 +163,7 @@ describe('model registration and observer contracts', () => {
 
 		const definition = defineModel({
 			name: 'Cancelled',
-			repository,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['id', 'label'], timestamps: false },
 			observers: [First, Cancel, Later],
@@ -245,7 +232,7 @@ describe('model registration and observer contracts', () => {
 
 		const parent = defineModel({
 			name: 'Parent',
-			repository,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['id', 'label'], timestamps: false },
 			observers: [ParentObserver],
@@ -254,7 +241,7 @@ describe('model registration and observer contracts', () => {
 
 		const child = defineModel({
 			name: 'Child',
-			repository,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['id', 'label'], timestamps: false },
 			observers: [ChildObserver],
@@ -276,7 +263,9 @@ describe('model registration and observer contracts', () => {
 				await db.model(parent).create({ id: 2, label: 'parent' });
 				expect(hooks).toEqual(['child', 'parent']);
 				expect(db.model(child)).not.toBe(db.model(parent));
-				expect(db.model(child).repository()).toBe(db.model(parent).repository());
+				expect(db.model(child).definition.table).toBe(child.table);
+				expect(db.model(parent).definition.table).toBe(parent.table);
+				expect(child.table).toEqual(parent.table);
 			},
 		);
 	});

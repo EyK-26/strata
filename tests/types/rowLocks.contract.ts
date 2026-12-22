@@ -1,5 +1,3 @@
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository, type RepositoryBinding } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -12,16 +10,11 @@ const table = defineTable<{ id: number; stock: number }, 'id'>({
 
 class Stock extends Model<{ id: number; stock: number }, 'id'> {}
 
-const repositoryDefinition = defineRepository({
-	name: 'Stock.repo',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const tableDefinition = table;
 
 const modelDefinition = defineModel({
 	name: 'Stock',
-	repository: repositoryDefinition,
+	table: tableDefinition,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new Stock(state, binding),
@@ -44,38 +37,17 @@ export async function lockContracts(database: DatabaseSession): Promise<void> {
 	bound.query().lockForUpdate({ wait: 'forever' });
 }
 
-class ScopedStockRepository extends BaseRepository<{ id: number; stock: number }, 'id'> {
-	readonly #scope: string;
+/** A domain function selects its query on the explicitly supplied session. */
+export function stockQueryContract(database: DatabaseSession, child: TransactionSession) {
+	const stock = (session: DatabaseSession | TransactionSession) =>
+		session.table(table).where({ stock: 1 });
 
-	constructor(binding: RepositoryBinding<{ id: number; stock: number }, 'id'>, scope: string) {
-		super(binding);
-		this.#scope = scope;
-	}
+	const selected: ReturnType<typeof stock> = stock(child);
 
-	scope(): string {
-		return this.#scope;
-	}
-}
+	const original = stock(database);
 
-const scopedDefinition = defineRepository({
-	name: 'scoped.stock',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new ScopedStockRepository(binding, 'app-owned'),
-});
+	// @ts-expect-error Session ownership cannot be replaced structurally.
+	original.cloneWithConnection(child);
 
-/** Rebinding selects the immutable definition on the explicit child session. */
-export function repositoryRebindingContract(
-	database: DatabaseSession,
-	child: TransactionSession,
-): void {
-	const repository = database.repository(scopedDefinition);
-
-	const rebound: ScopedStockRepository = child.repository(scopedDefinition);
-
-	const scope: string = rebound.scope();
-
-	void scope;
-	// @ts-expect-error Structural clone hooks are absent from the canonical public repository.
-	repository.cloneWithConnection(child);
+	return selected;
 }

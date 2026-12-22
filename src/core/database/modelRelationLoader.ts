@@ -1,5 +1,5 @@
-import type BaseRepository from './baseRepository';
 import { Model } from './model';
+import { getModelBinding } from './modelAccess';
 import {
 	type AnyRelationQuery,
 	BelongsToManyRelationQuery,
@@ -11,6 +11,7 @@ import {
 	MorphOneRelationQuery,
 	MorphToRelationQuery,
 } from './relationQuery';
+import { TableQuery } from './tableQuery';
 
 /** Private nested relation loading: preserves concrete owners and absent morph targets. */
 type RelationNameInput = string | readonly string[];
@@ -20,7 +21,6 @@ interface LoadableModel {
 	load: (...names: string[]) => Promise<unknown>;
 	loaded: (name: string) => unknown;
 	constructor: object;
-	getRepository: () => BaseRepository<Record<string, unknown>, 'id'>;
 	/** The model's attribute snapshot: always a plain string-keyed record. */
 	toObject: () => Record<string, unknown>;
 	setLoaded: (name: string, value: unknown) => unknown;
@@ -51,16 +51,7 @@ function flattenRelationNames(relations: ReadonlyArray<RelationNameInput>): stri
 }
 
 function isLoadableModel(value: unknown): value is LoadableModel {
-	return Boolean(
-		value &&
-		typeof value === 'object' &&
-		'load' in value &&
-		typeof value.load === 'function' &&
-		'loaded' in value &&
-		typeof value.loaded === 'function' &&
-		'setLoaded' in value &&
-		typeof value.setLoaded === 'function',
-	);
+	return value instanceof Model;
 }
 
 function isRelation(value: unknown): value is AnyRelationQuery {
@@ -170,11 +161,11 @@ async function eagerLoadOnModels(
 
 			const first = unloaded[0];
 
-			if (first) {
+			if (first instanceof Model) {
 				const relationQuery =
 					preparedRoots.get(first)?.get(head) ?? resolveModelRelation(first, head);
 
-				const query = first.getRepository().query();
+				const query = new TableQuery(getModelBinding<Record<string, unknown>, 'id'>(first));
 
 				relationQuery.applyEagerLoad(query, head);
 				const attached = await query.attachToRows(unloaded.map((model) => model.toObject()));

@@ -255,7 +255,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		root,
 		database: () => rls?.connection ?? isolatedConnection(database),
 		models: [],
-		repositories: [],
+
 		migrate: async () => {},
 		outbox: { listeners: [] },
 		tenancy: 'none',
@@ -397,7 +397,7 @@ test.each([
 	await connect(database).unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
 	const boot = await app.createApp({
 		services: listener.services,
-		persistence: { repositoryEffects: listener.repositoryEffects },
+		persistence: { modelEffects: listener.modelEffects },
 		onConstructed(owner) {
 			owners.push(owner);
 		},

@@ -9,10 +9,9 @@ import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CACHE_TAGS } from '@getstrata/core/cache/tags';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineRepository } from '@getstrata/core/database/definitions';
-import { defineModel, field } from '@getstrata/core/database/model';
+import { defineModel, field, Model } from '@getstrata/core/database/model';
+import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '@getstrata/core/queue';
@@ -34,25 +33,36 @@ const modules = await ensureModulesLoaded({ directory: FIXTURE_MODULES });
 
 describe('createModelCacheInvalidationEffects', () => {
 	test('registers organization write listeners', () => {
-		const definition = defineRepository({
+		class Entity extends Model<{ id: number }, 'id'> {}
+
+		const definition = defineModel({
 			name: 'Organization',
-			table: { name: 'organization', primaryKey: 'id', columns: ['id'] },
+			table: defineTable<{ id: number }, 'id'>({
+				name: 'organization',
+				primaryKey: 'id',
+				columns: ['id'],
+			}),
 			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
+			attributes: {},
+			construct: (state, binding) => new Entity(state, binding),
 		});
 
-		const declarations = createModelCacheInvalidationEffects([definition], modules, {
-			cache: createServiceToken<CacheLike>('cache'),
-			queue: createServiceToken<QueueDispatcher>('queue'),
-		});
+		const declarations = createModelCacheInvalidationEffects(
+			modules,
+			{
+				cache: createServiceToken<CacheLike>('cache'),
+				queue: createServiceToken<QueueDispatcher>('queue'),
+			},
+			[definition],
+		);
 
-		const events = declarations.repositoryEffects.flatMap((value) =>
+		const events = declarations.modelEffects.flatMap((value) =>
 			value.effects.map((effect) => `${definition.table.name}.${effect.action}`),
 		);
 
 		expect(events).toContain('organization.created');
 		expect(events).toContain('organization.updated');
-		expect(Object.isFrozen(declarations.repositoryEffects)).toBe(true);
+		expect(Object.isFrozen(declarations.modelEffects)).toBe(true);
 	});
 
 	test('class-only models retain write invalidation without a repository declaration', () => {
@@ -62,7 +72,6 @@ describe('createModelCacheInvalidationEffects', () => {
 		}) {}
 
 		const declarations = createModelCacheInvalidationEffects(
-			[],
 			modules,
 			{
 				cache: createServiceToken<CacheLike>('class-cache'),
@@ -71,12 +80,12 @@ describe('createModelCacheInvalidationEffects', () => {
 			[Organization],
 		);
 
-		expect(declarations.repositoryEffects.length).toBeGreaterThan(0);
+		expect(declarations.modelEffects.length).toBeGreaterThan(0);
+		expect(declarations.modelEffects.every((effect) => effect.definition === Organization)).toBe(
+			true,
+		);
 		expect(
-			declarations.repositoryEffects.every((effect) => effect.definition === Organization),
-		).toBe(true);
-		expect(
-			declarations.repositoryEffects.flatMap((effect) => effect.effects.map((item) => item.action)),
+			declarations.modelEffects.flatMap((effect) => effect.effects.map((item) => item.action)),
 		).toEqual(['created', 'updated', 'deleted', 'restored', 'force-deleted']);
 	});
 
@@ -95,7 +104,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			queue: createServiceToken<QueueDispatcher>('owned-queue'),
 		};
 
-		const effects = createModelCacheInvalidationEffects([], modules, tokens, [Organization]);
+		const effects = createModelCacheInvalidationEffects(modules, tokens, [Organization]);
 
 		const isolated = await createIsolatedPostgres('b4_invalidate');
 
@@ -109,7 +118,7 @@ describe('createModelCacheInvalidationEffects', () => {
 					default: 'main',
 					connections: { main: isolatedConnection(isolated) },
 					models: [Organization],
-					repositoryEffects: effects.repositoryEffects,
+					modelEffects: effects.modelEffects,
 				}),
 			],
 		});
@@ -166,7 +175,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			queue: createServiceToken<QueueDispatcher>('scoped-queue'),
 		};
 
-		const effects = createModelCacheInvalidationEffects([], modules, tokens, [Organization]);
+		const effects = createModelCacheInvalidationEffects(modules, tokens, [Organization]);
 
 		const isolated = await createIsolatedPostgres('b4_invalidate');
 
@@ -183,7 +192,7 @@ describe('createModelCacheInvalidationEffects', () => {
 					default: 'main',
 					connections: { main: isolatedConnection(isolated) },
 					models: [Organization],
-					repositoryEffects: effects.repositoryEffects,
+					modelEffects: effects.modelEffects,
 				}),
 			],
 		});

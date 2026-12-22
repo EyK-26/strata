@@ -3,6 +3,8 @@ import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { workerBenchListeners } from '../../../benchWorkers.ts';
 import { Product, toCatalogProduct } from '../shop/index.ts';
 
+const staticModelApi = process.env.SHOP_MODEL_API === 'static';
+
 export const fills = new Map<string, number>();
 export default {
 	name: 'benchmark',
@@ -21,9 +23,10 @@ export default {
 			},
 			'/api/v1/item': {
 				GET: kernel.route(async (request, { database }) => {
-					const item = await database
-						.model(Product)
-						.with('category')
+					const query = staticModelApi
+						? Product.query()
+						: database.model(Product).query();
+					const item = await query.with('category')
 						.findOrFail(Number(new URL(request.url).searchParams.get('id')));
 					return Response.json(toCatalogProduct(item));
 				}, browse),
@@ -35,7 +38,8 @@ export default {
 						key,
 						async () => {
 							fills.set(key, (fills.get(key) ?? 0) + 1);
-							return toCatalogProduct(await database.model(Product).with('category').findOrFail(1));
+							const query = staticModelApi ? Product.query() : database.model(Product).query();
+							return toCatalogProduct(await query.with('category').findOrFail(1));
 						},
 						[],
 						request,

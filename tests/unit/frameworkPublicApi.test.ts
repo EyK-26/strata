@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
+import { TableQuery } from '@getstrata/core/database/tableQuery';
 
 import * as core from '../../src/framework/public-api.ts';
 
 describe('@getstrata/core public API', () => {
-	test('exports relationship helpers for application repositories', () => {
+	test('exports relationship helpers for application queries', () => {
 		expect(typeof core.hasMany).toBe('function');
 		expect(typeof core.hasOne).toBe('function');
 		expect(typeof core.belongsTo).toBe('function');
@@ -21,7 +21,16 @@ describe('@getstrata/core public API', () => {
 	test('exports explicit bound Model definition helpers', () => {
 		expect(typeof core.Model).toBe('function');
 		expect(typeof core.defineModel).toBe('function');
-		expect(typeof core.defineRepository).toBe('function');
+		for (const removed of [
+			'BaseRepository',
+			'RepositoryQuery',
+			'defineRepository',
+			'repositoryEffects',
+			'createModel',
+		]) {
+			expect(removed in core).toBe(false);
+		}
+
 		expect(typeof core.createDatabaseBindings).toBe('function');
 		expect('bootModels' in core).toBe(false);
 		expect('registerModelRepository' in core).toBe(false);
@@ -37,19 +46,19 @@ describe('@getstrata/core public API', () => {
 		expect(typeof core.singularize).toBe('function');
 	});
 
-	test('exposes eager-loading methods on BaseRepository prototype', () => {
-		expect(typeof BaseRepository.prototype.loadHasManyForParents).toBe('function');
-		expect(typeof BaseRepository.prototype.loadBelongsToForParents).toBe('function');
-		expect(typeof BaseRepository.prototype.findByHasManyRelation).toBe('function');
-		expect(typeof BaseRepository.prototype.query).toBe('function');
+	test('exposes eager-loading methods on TableQuery prototype', () => {
+		expect(typeof TableQuery.prototype.loadHasManyForParents).toBe('function');
+		expect(typeof TableQuery.prototype.loadBelongsToForParents).toBe('function');
+		expect(typeof TableQuery.prototype.findByHasManyRelation).toBe('function');
+		expect(typeof TableQuery.prototype.clone).toBe('function');
 	});
 
-	test('exports RepositoryQuery for chainable with() loading', () => {
-		expect(typeof core.RepositoryQuery).toBe('function');
+	test('exports TableQuery for chainable with() loading', () => {
+		expect(typeof core.TableQuery).toBe('function');
 		expect(typeof core.projectPluck).toBe('function');
 		expect(typeof core.uniqueColumnSelect).toBe('function');
-		expect(typeof core.RepositoryQuery.prototype.pluck).toBe('function');
-		expect(typeof core.RepositoryQuery.prototype.value).toBe('function');
+		expect(typeof core.TableQuery.prototype.pluck).toBe('function');
+		expect(typeof core.TableQuery.prototype.value).toBe('function');
 	});
 
 	test('exports membership lookup used by published bootstrap', () => {

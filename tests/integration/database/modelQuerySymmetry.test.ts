@@ -2,18 +2,16 @@ import { describe, expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { loadNested } from '@getstrata/core/database/modelQuery';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Ticket = {
@@ -46,13 +44,6 @@ class FakeConnection {
 
 class TicketEntity extends Model<Ticket, 'id'> {}
 
-const repository = defineRepository({
-	name: 'tickets',
-	table: ticketTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 async function withTicket(
 	connection: FakeConnection,
 	observer: ModelObserver<TicketEntity>,
@@ -62,7 +53,7 @@ async function withTicket(
 
 	const definition = defineModel({
 		name: 'Ticket',
-		repository,
+		table: ticketTable,
 		dependencies: [],
 		attributes: { fillable: ['title', 'status', 'queue_id'] },
 		observers: [Observer],
@@ -74,7 +65,7 @@ async function withTicket(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [repository],
+
 				models: [definition],
 			},
 			connection,
@@ -84,7 +75,7 @@ async function withTicket(
 	);
 }
 
-describe('ModelQuery reaches the RepositoryQuery surface', () => {
+describe('ModelQuery reaches the TableQuery surface', () => {
 	test('whereNotNull is available on a model chain', async () => {
 		const connection = new FakeConnection();
 
@@ -207,7 +198,7 @@ test('a custom relation count refuses malformed SQL before touching the database
 
 	const definition = defineModel({
 		name: 'BrokenRelation',
-		repository,
+		table: ticketTable,
 		dependencies: [],
 		attributes: {},
 		construct: (state, binding) => new BrokenRelation(state, binding),
@@ -218,7 +209,7 @@ test('a custom relation count refuses malformed SQL before touching the database
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [repository],
+
 				models: [definition],
 			},
 			connection,
@@ -249,7 +240,6 @@ test('empty nested-load names leave the existing model untouched without queryin
 	const model = {
 		constructor: {},
 		loaded: unexpected,
-		getRepository: unexpected,
 		toObject: unexpected,
 		setLoaded: unexpected,
 		load: async () => unexpected(),

@@ -5,7 +5,7 @@ test('installed public Model attribute exports preserve existing contracts', asy
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--model-attribute-contracts',
 		],
 		{

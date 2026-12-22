@@ -5,7 +5,7 @@ test('installed Postgres audit exporter releases only its own SQL scope before H
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--audit-export-contracts',
 		],
 		{
@@ -25,6 +25,6 @@ test('installed Postgres audit exporter releases only its own SQL scope before H
 	]);
 
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
-	expect(stdout).toContain('PASS installed repository binding: private state');
+	expect(stdout).toContain('PASS installed model sessions: private state');
 	expect(stdout).toContain('PASS installed audit exporter SQL scope');
 }, 130000);

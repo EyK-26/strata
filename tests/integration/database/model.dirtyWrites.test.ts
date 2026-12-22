@@ -2,12 +2,11 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
+	type AfterCommitModelListener,
+	type AfterCommitModelRegistration,
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
@@ -36,24 +35,27 @@ class Entity extends Model<Row, 'id'> {}
 
 const Observer = createServiceToken<ModelObserver<Entity>>('dirty-observer');
 
-const Updated = createServiceToken<AfterCommitRepositoryListener<Row>>('dirty-updated');
+const Updated = createServiceToken<AfterCommitModelListener<Row>>('dirty-updated');
 
-const repository = defineRepository({
-	name: 'dirty_items',
-	table,
-	dependencies: [],
-	effects: [{ action: 'updated', afterCommit: Updated }],
-	create: (binding) => new BaseRepository(binding),
-});
+const BulkUpdated = createServiceToken<AfterCommitModelRegistration<Row>>('dirty-bulk-updated');
 
-const definition = defineModel({
-	name: 'Item',
-	repository,
-	dependencies: [],
-	attributes: { guarded: [], timestamps: false, casts: { meta: 'json-text', password: 'hashed' } },
-	observers: [Observer],
-	construct: (state, binding) => new Entity(state, binding),
-});
+function itemDefinition(afterCommit: typeof Updated | typeof BulkUpdated) {
+	return defineModel({
+		name: 'Item',
+		table,
+		effects: [{ action: 'updated', afterCommit }],
+		dependencies: [],
+		attributes: {
+			guarded: [],
+			timestamps: false,
+			casts: { meta: 'json-text', password: 'hashed' },
+		},
+		observers: [Observer],
+		construct: (state, binding) => new Entity(state, binding),
+	});
+}
+
+const definition = itemDefinition(Updated);
 
 async function withDirty(
 	work: (context: {
@@ -62,22 +64,40 @@ async function withDirty(
 		writes: string[];
 		events: unknown[];
 	}) => Promise<void>,
-	options: { observer?: ModelObserver<Entity>; listener?: AfterCommitRepositoryListener<Row> } = {},
+	options: {
+		bulk?: boolean;
+		observer?: ModelObserver<Entity>;
+		listener?: AfterCommitModelListener<Row>;
+	} = {},
 ) {
 	const writes: string[] = [];
 
 	const events: unknown[] = [];
+
+	const selected = options.bulk ? itemDefinition(BulkUpdated) : definition;
 
 	await withIsolatedBoundDatabase(
 		'b1_dirty',
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
-				models: [definition],
+
+				models: [selected],
 			},
 			services: [
 				valueService(Observer, options.observer ?? {}),
+				valueService(BulkUpdated, {
+					register(row, schedule) {
+						return schedule(() => {
+							events.push(row);
+						});
+					},
+					registerBulk(affected, schedule) {
+						return schedule(() => {
+							events.push(affected);
+						});
+					},
+				}),
 				valueService(
 					Updated,
 					options.listener ??
@@ -101,34 +121,53 @@ async function withDirty(
 				text: "INSERT INTO dirty_items VALUES(1, 'original', 10, '{\"tags\":[\"a\"]}', '$2b$12$existing', 'note', '\\x0102')",
 				params: [],
 			});
-			await work({ Item: db.model(definition), db, writes, events });
+			await work({ Item: db.model(selected), db, writes, events });
 		},
 	);
 }
 
 describe('changed-field model writes', () => {
-	test('bulk model updates hash passwords before writing each matching row', async () => {
-		await withDirty(async ({ Item, db }) => {
-			await db.execute({
-				text: "INSERT INTO dirty_items(id, title, qty) VALUES (2, 'second', 10)",
-				params: [],
-			});
-			const password = 'bulk replacement';
-
-			expect(await Item.where({ qty: 10 }).update({ password })).toBe(2);
-
-			const rows = await db.execute<{ password: string }>({
-				text: 'SELECT password FROM dirty_items',
-				params: [],
-			});
-
-			expect(rows).toHaveLength(2);
-
-			for (const row of rows) {
-				expect(row.password).not.toBe(password);
-				expect(await Bun.password.verify(password, row.password)).toBe(true);
-			}
+	test('a bulk password change cannot bypass a required per-row update listener', async () => {
+		await withDirty(async ({ Item, writes, events, db }) => {
+			await expect(Item.where({ qty: 10 }).update({ password: 'blocked' })).rejects.toThrow(
+				'Bulk writes cannot deliver updated row effects',
+			);
+			expect(writes).toEqual([]);
+			expect(events).toEqual([]);
+			expect(await db.execute({ text: 'SELECT password FROM dirty_items', params: [] })).toEqual([
+				{ password: '$2b$12$existing' },
+			]);
 		});
+	});
+
+	test('bulk model updates hash passwords before writing each matching row', async () => {
+		await withDirty(
+			async ({ Item, db, events, writes }) => {
+				await db.execute({
+					text: "INSERT INTO dirty_items(id, title, qty) VALUES (2, 'second', 10)",
+					params: [],
+				});
+				const password = 'bulk replacement';
+
+				expect(await Item.where({ qty: 10 }).update({ password })).toBe(2);
+
+				expect(writes).toHaveLength(1);
+				expect(events).toEqual([2]);
+
+				const rows = await db.execute<{ password: string }>({
+					text: 'SELECT password FROM dirty_items',
+					params: [],
+				});
+
+				expect(rows).toHaveLength(2);
+
+				for (const row of rows) {
+					expect(row.password).not.toBe(password);
+					expect(await Bun.password.verify(password, row.password)).toBe(true);
+				}
+			},
+			{ bulk: true },
+		);
 	});
 
 	test('independent edits from stale models survive and RETURNING resets the snapshot', async () => {
@@ -395,7 +434,7 @@ describe('changed-field model writes', () => {
 			expect((await Item.findOrFail(2)).get('title')).toBe('new');
 		});
 	});
-	test('direct atomic repository writes remain independent of a loaded instance', async () => {
+	test('direct atomic table writes remain independent of a loaded instance', async () => {
 		await withDirty(async ({ Item, db }) => {
 			const item = await Item.findOrFail(1);
 

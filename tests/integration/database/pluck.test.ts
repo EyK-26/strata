@@ -3,19 +3,17 @@ import assert from 'node:assert/strict';
 
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { quoteIdentifier } from '@getstrata/core/database/query';
 import { hasMany } from '@getstrata/core/database/relationships';
-import { projectPluck, uniqueColumnSelect } from '@getstrata/core/database/repositoryQuery';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
+import { projectPluck, uniqueColumnSelect } from '@getstrata/core/database/tableQuery';
 import { errorResponse } from '@getstrata/core/http/response';
 
-import type { SqlFixture as DatabaseConnection } from '../../helpers/boundRepositoryHarness';
-import { withBoundDatabase, withRepositories } from '../../helpers/boundRepositoryHarness';
+import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
+import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Squad = { id: number; label: string | null; active: boolean };
@@ -111,33 +109,6 @@ class FakeConnection implements DatabaseConnection {
 	}
 }
 
-class SquadRepository extends BaseRepository<Squad, 'id'> {}
-
-const squadRepository = defineRepository({
-	name: 'Squad.repo',
-	table: squadTable,
-	dependencies: [] as const,
-	create: (binding) => new SquadRepository(binding),
-});
-
-class MemberRepository extends BaseRepository<Member, 'id'> {}
-
-const memberRepository = defineRepository({
-	name: 'Member.repo',
-	table: memberTable,
-	dependencies: [] as const,
-	create: (binding) => new MemberRepository(binding),
-});
-
-class SoftSquadRepository extends BaseRepository<SoftSquad, 'id'> {}
-
-const softSquadRepository = defineRepository({
-	name: 'SoftSquad.repo',
-	table: softSquadTable,
-	dependencies: [] as const,
-	create: (binding) => new SoftSquadRepository(binding),
-});
-
 const squadHasMembers = hasMany<Squad, Member, 'id', 'squad_id'>({
 	name: 'members',
 	localKey: 'id',
@@ -194,47 +165,43 @@ describe('uniqueColumnSelect', () => {
 	});
 });
 
-describe('RepositoryQuery pluck and value', () => {
+describe('TableQuery pluck and value', () => {
 	test('selects only the plucked column and skips eager loads', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[squadRepository, memberRepository] as const,
-			async ([squads, members]) => {
-				connection.queue([{ label: 'Alpha' }, { label: 'Bravo' }]);
+		await withTables(connection, [squadTable, memberTable] as const, async ([squads, members]) => {
+			connection.queue([{ label: 'Alpha' }, { label: 'Bravo' }]);
 
-				const labels = await squads
-					.query()
-					.orderBy({ id: 'asc' })
-					.withHasMany('members', squadHasMembers, members)
-					.pluck('label');
+			const labels = await squads
+				.clone()
+				.orderBy({ id: 'asc' })
+				.withHasMany('members', squadHasMembers, members)
+				.pluck('label');
 
-				expect(labels).toEqual(['Alpha', 'Bravo']);
-				expect(connection.calls).toHaveLength(1);
-				expect(connection.calls[0]?.query).toContain(
-					'SELECT "squad"."label" AS "label" FROM "squad"',
-				);
-				expect(connection.calls[0]?.query).not.toContain('"squad"."active"');
-				expect(connection.calls[0]?.query).not.toContain('"squad"."label",');
-			},
-		);
+			expect(labels).toEqual(['Alpha', 'Bravo']);
+			expect(connection.calls).toHaveLength(1);
+			expect(connection.calls[0]?.query).toContain(
+				'SELECT "squad"."label" AS "label" FROM "squad"',
+			);
+			expect(connection.calls[0]?.query).not.toContain('"squad"."active"');
+			expect(connection.calls[0]?.query).not.toContain('"squad"."label",');
+		});
 	});
 
 	test('keyed pluck returns a Map, dedupes the same column, and last duplicate key wins', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(connection, [squadRepository] as const, async ([squads]) => {
+		await withTables(connection, [squadTable] as const, async ([squads]) => {
 			connection.queue([
 				{ label: 'Alpha', id: 1 },
 				{ label: 'Bravo', id: 1 },
 			]);
-			const keyed = await squads.query().pluck('label', 'id');
+			const keyed = await squads.clone().pluck('label', 'id');
 
 			expect([...keyed.entries()]).toEqual([[1, 'Bravo']]);
 
 			connection.queue([{ id: 4 }]);
-			const sameColumn = await squads.query().pluck('id', 'id');
+			const sameColumn = await squads.clone().pluck('id', 'id');
 
 			expect(sameColumn.get(4)).toBe(4);
 			expect(connection.calls.at(-1)?.query).toContain('SELECT "squad"."id" AS "id" FROM "squad"');
@@ -245,9 +212,9 @@ describe('RepositoryQuery pluck and value', () => {
 	test('applies where, limit, offset, and does not mutate a later get()', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(connection, [squadRepository] as const, async ([squads]) => {
+		await withTables(connection, [squadTable] as const, async ([squads]) => {
 			const query = squads
-				.query()
+				.clone()
 				.where({ active: true })
 				.orderBy({ label: 'asc' })
 				.offset(1)
@@ -272,8 +239,8 @@ describe('RepositoryQuery pluck and value', () => {
 	test('value reads one column from the first row without mutating limit for later get()', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(connection, [squadRepository] as const, async ([squads]) => {
-			const query = squads.query().orderBy({ id: 'asc' });
+		await withTables(connection, [squadTable] as const, async ([squads]) => {
+			const query = squads.clone().orderBy({ id: 'asc' });
 
 			connection.queue([{ label: 'Alpha' }]);
 			expect(await query.value('label')).toBe('Alpha');
@@ -292,34 +259,34 @@ describe('RepositoryQuery pluck and value', () => {
 	test('value keeps 0, false, and empty string, and returns null when missing or SQL-null', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(connection, [squadRepository] as const, async ([squads]) => {
+		await withTables(connection, [squadTable] as const, async ([squads]) => {
 			connection.queue([]);
-			expect(await squads.query().value('label')).toBeNull();
+			expect(await squads.clone().value('label')).toBeNull();
 
 			connection.queue([{ label: null }]);
-			expect(await squads.query().value('label')).toBeNull();
+			expect(await squads.clone().value('label')).toBeNull();
 
 			connection.queue([{ active: false }]);
-			expect(await squads.query().value('active')).toBe(false);
+			expect(await squads.clone().value('active')).toBe(false);
 
 			connection.queue([{ id: 0 }]);
-			expect(await squads.query().value('id')).toBe(0);
+			expect(await squads.clone().value('id')).toBe(0);
 
 			connection.queue([{ label: '' }]);
-			expect(await squads.query().value('label')).toBe('');
+			expect(await squads.clone().value('label')).toBe('');
 		});
 	});
 
 	test('empty pluck results, joins, and invalid identifiers', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(connection, [squadRepository] as const, async ([squads]) => {
+		await withTables(connection, [squadTable] as const, async ([squads]) => {
 			connection.queue([]);
-			expect(await squads.query().pluck('label')).toEqual([]);
-			expect((await squads.query().pluck('label', 'id')).size).toBe(0);
+			expect(await squads.clone().pluck('label')).toEqual([]);
+			expect((await squads.clone().pluck('label', 'id')).size).toBe(0);
 
 			connection.queue([]);
-			await squads.query().join('member.squad_id', 'squad.id').pluck('label');
+			await squads.clone().join('member.squad_id', 'squad.id').pluck('label');
 			expect(connection.calls.at(-1)?.query).toContain('INNER JOIN');
 			expect(connection.calls.at(-1)?.query).toContain('SELECT "squad"."label" AS "label"');
 
@@ -330,7 +297,7 @@ describe('RepositoryQuery pluck and value', () => {
 
 			let identifierFailure: Error | undefined;
 
-			await assert.rejects(squads.query().pluck('label;drop' as never), (error: unknown) => {
+			await assert.rejects(squads.clone().pluck('label;drop' as never), (error: unknown) => {
 				assert.ok(error instanceof Error);
 				assert.equal(error.constructor, Error);
 				assert.equal(error.message, 'Invalid SQL identifier: label;drop');
@@ -351,17 +318,17 @@ describe('RepositoryQuery pluck and value', () => {
 	test('soft-delete scope applies unless withTrashed, and onlyTrashed inverts it', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(connection, [softSquadRepository] as const, async ([squads]) => {
+		await withTables(connection, [softSquadTable] as const, async ([squads]) => {
 			connection.queue([]);
-			await squads.query().pluck('label');
+			await squads.clone().pluck('label');
 			expect(connection.calls.at(-1)?.query).toContain('"deleted_at" IS NULL');
 
 			connection.queue([]);
-			await squads.query().withTrashed().pluck('label');
+			await squads.clone().withTrashed().pluck('label');
 			expect(connection.calls.at(-1)?.query).not.toContain('deleted_at');
 
 			connection.queue([]);
-			await squads.query().onlyTrashed().value('label');
+			await squads.clone().onlyTrashed().value('label');
 			expect(connection.calls.at(-1)?.query).toContain('"deleted_at" IS NOT NULL');
 		});
 	});
@@ -375,13 +342,6 @@ describe('ModelQuery pluck, value, and count', () => {
 
 		class ArticleClass extends Model<Article, 'id'> {}
 
-		const articleRepository = defineRepository({
-			name: 'Article.repo',
-			table: articleTable,
-			dependencies: [] as const,
-			create: (binding) => new BaseRepository(binding),
-		});
-
 		const observerToken =
 			createServiceToken<
 				import('@getstrata/core/database/definitions').ModelObserver<ArticleClass>
@@ -389,7 +349,7 @@ describe('ModelQuery pluck, value, and count', () => {
 
 		const articleDefinition = defineModel({
 			name: 'ArticleModel',
-			repository: articleRepository,
+			table: articleTable,
 			dependencies: [] as const,
 			attributes: {
 				timestamps: false,
@@ -412,7 +372,7 @@ describe('ModelQuery pluck, value, and count', () => {
 				definition: {
 					default: 'test',
 					connections: { test: UNOPENED_POSTGRES },
-					repositories: [articleRepository],
+
 					models: [articleDefinition],
 				},
 				connection,
@@ -542,106 +502,57 @@ describe('relation query pluck and value', () => {
 		}
 	}
 
-	const tagRepo = defineRepository({
-		name: 'Tag.repo',
-		table: tagTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const tagDefinition = defineModel({
 		name: 'TagModel',
-		repository: tagRepo,
+		table: tagTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['name'] },
 		construct: (state, binding) => new TagClass(state, binding),
 	});
 
-	const memberRepo = defineRepository({
-		name: 'Member.repo',
-		table: memberTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const memberDefinition = defineModel({
 		name: 'MemberModel',
-		repository: memberRepo,
+		table: memberTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['name', 'squad_id'] },
 		construct: (state, binding) => new MemberClass(state, binding),
 	});
 
-	const squadRepo = defineRepository({
-		name: 'Squad.repo',
-		table: squadTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const squadDefinition = defineModel({
 		name: 'SquadModel',
-		repository: squadRepo,
+		table: squadTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['label', 'active'] },
 		construct: (state, binding) => new SquadClass(state, binding),
 	});
 
-	const applicationRepo = defineRepository({
-		name: 'Application.repo',
-		table: applicationTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const applicationDefinition = defineModel({
 		name: 'ApplicationModel',
-		repository: applicationRepo,
+		table: applicationTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['title', 'position_id'] },
 		construct: (state, binding) => new ApplicationClass(state, binding),
 	});
 
-	const departmentRepo = defineRepository({
-		name: 'Department.repo',
-		table: departmentTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const departmentDefinition = defineModel({
 		name: 'DepartmentModel',
-		repository: departmentRepo,
+		table: departmentTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['name'] },
 		construct: (state, binding) => new DepartmentClass(state, binding),
 	});
 
-	const imageRepo = defineRepository({
-		name: 'Image.repo',
-		table: imageTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const imageDefinition = defineModel({
 		name: 'ImageModel',
-		repository: imageRepo,
+		table: imageTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['imageable_type', 'imageable_id', 'url'] },
 		construct: (state, binding) => new ImageClass(state, binding),
 	});
 
-	const picturedRepo = defineRepository({
-		name: 'Pictured.repo',
-		table: squadTable,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const picturedDefinition = defineModel({
 		name: 'squads',
-		repository: picturedRepo,
+		table: squadTable,
 		dependencies: [] as const,
 		attributes: { timestamps: false, fillable: ['label', 'active'] },
 		construct: (state, binding) => new PicturedClass(state, binding),
@@ -668,15 +579,7 @@ describe('relation query pluck and value', () => {
 				definition: {
 					default: 'test',
 					connections: { test: UNOPENED_POSTGRES },
-					repositories: [
-						tagRepo,
-						memberRepo,
-						squadRepo,
-						applicationRepo,
-						departmentRepo,
-						imageRepo,
-						picturedRepo,
-					],
+
 					models: [
 						tagDefinition,
 						memberDefinition,

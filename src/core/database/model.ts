@@ -2,13 +2,18 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type {
 	AnyModelDefinition,
+	BoundModel,
 	ModelBinding,
 	ModelState,
 } from '@getstrata/core/database/definitions';
 
-import { getBindingPorts, takeHydrationState } from '#strata-orm-internal';
+import {
+	currentModelSession,
+	getBindingPorts,
+	runSelectedModelSession,
+	takeHydrationState,
+} from '#strata-orm-internal';
 
-import type BaseRepository from './baseRepository.ts';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
 import {
 	applyCasts,
@@ -60,12 +65,13 @@ import {
 import type {
 	LoadedModelRelation,
 	ModelRelation,
+	ModelRelationFor,
 	ModelRelationInput,
 	ModelRelationName,
 	RelatedRef,
 } from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
-import { escapeLike, op } from './queryExpression.ts';
+import { assertWriteData, escapeLike, op } from './queryExpression.ts';
 import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type {
@@ -84,6 +90,9 @@ import type {
 	HasManyRelation,
 	HasOneRelation,
 } from './relationships.ts';
+import type { DatabaseSession, TransactionOptions, TransactionSession } from './session';
+import type { TableDefinition } from './table';
+import type { TableQuery } from './tableQuery.ts';
 import type { QueryJsonValue, QueryOptions } from './types.ts';
 
 /*
@@ -101,7 +110,177 @@ type NumericColumn<TEntity> = {
 			: never;
 }[keyof TEntity & string];
 
+type ClassBinding<C extends AnyModelClass> = BoundModel<
+	ClassModelRow<C>,
+	ClassModelKey<C>,
+	ClassModelInstance<C>
+>;
+
+/** Select an existing execution-owned session, for the duration of a callback. */
+export const DB = Object.freeze({
+	run<T>(session: DatabaseSession | TransactionSession, work: () => T | Promise<T>): Promise<T> {
+		return runSelectedModelSession(session, work);
+	},
+	table<R extends object, K extends keyof R & string>(table: TableDefinition<R, K>) {
+		return currentModelSession().table(table);
+	},
+	async transaction<T>(
+		work: (tx: TransactionSession) => T | Promise<T>,
+		options?: TransactionOptions,
+	): Promise<T> {
+		const session = currentModelSession();
+
+		if ('requestRollback' in session) {
+			if (options !== undefined) {
+				throw new TypeError('Transaction options require a root transaction.');
+			}
+
+			return session.transaction(work);
+		}
+
+		return session.transaction(work, options);
+	},
+});
+
 class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
+	static readonly query = function <C extends AnyModelClass>(this: C) {
+		return currentModelSession().model(this).query();
+	};
+
+	static readonly where = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['where']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.where(...args);
+	};
+
+	static readonly with = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['with']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.with(...args);
+	};
+
+	static readonly find = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['find']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.find(...args);
+	};
+
+	static readonly findOrFail = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['findOrFail']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.findOrFail(...args);
+	};
+
+	static readonly create = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['create']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.create(...args);
+	};
+
+	static readonly all = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['all']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.all(...args);
+	};
+
+	static readonly count = function <C extends AnyModelClass>(this: C) {
+		return currentModelSession().model(this).count();
+	};
+
+	static readonly firstWhere = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['firstWhere']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.firstWhere(...args);
+	};
+
+	static readonly firstOrNew = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['firstOrNew']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.firstOrNew(...args);
+	};
+
+	static readonly firstOrCreate = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['firstOrCreate']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.firstOrCreate(...args);
+	};
+
+	static readonly updateOrCreate = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['updateOrCreate']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.updateOrCreate(...args);
+	};
+
+	static readonly withCount = function <
+		C extends AnyModelClass,
+		Name extends ModelRelationName<ClassModelInstance<NoInfer<C>>>,
+		Alias extends string = `${Name}_count`,
+	>(this: C, name: Name, alias?: Alias) {
+		return currentModelSession().model(this).query().withCount(name, alias);
+	};
+
+	static readonly whereHas = function <
+		C extends AnyModelClass,
+		Name extends ModelRelationName<ClassModelInstance<NoInfer<C>>>,
+	>(
+		this: C,
+		name: Name,
+		constrain?: (query: ModelRelationFor<ClassModelInstance<NoInfer<C>>, Name>) => void,
+	) {
+		return currentModelSession().model(this).whereHas(name, constrain);
+	};
+
+	static readonly exists = function <C extends AnyModelClass>(this: C): Promise<boolean> {
+		return currentModelSession().model(this).query().exists();
+	};
+
+	static readonly insertMany = function <C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['insertMany']>
+	) {
+		return currentModelSession()
+			.model(this)
+			.insertMany(...args);
+	};
+
+	static readonly withTrashed = function <C extends AnyModelClass>(this: C) {
+		return currentModelSession().model(this).withTrashed();
+	};
+
+	static readonly onlyTrashed = function <C extends AnyModelClass>(this: C) {
+		return currentModelSession().model(this).onlyTrashed();
+	};
+
 	#attributes: TEntity;
 	#originalAttributes: Partial<TEntity>;
 	#exists: boolean;
@@ -110,12 +289,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#visibleOverrides: string[] | undefined;
 	#revealed: Set<string>;
 	#appended: string[];
-	#binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>;
+	#binding: ModelBinding<TEntity, PrimaryKey>;
 
-	constructor(
-		state: ModelState<TEntity>,
-		binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>,
-	) {
+	constructor(state: ModelState<TEntity>, binding: ModelBinding<TEntity, PrimaryKey>) {
 		if (
 			state === null ||
 			typeof state !== 'object' ||
@@ -142,9 +318,6 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	protected get attributes(): TEntity {
 		return this.#attributes;
-	}
-	protected get repository(): BaseRepository<TEntity, PrimaryKey> {
-		return this.#binding.repository;
 	}
 
 	static {
@@ -238,7 +411,6 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			binding: this.#binding,
 			ownAttributes: () => this.#attributes,
 			attributes: () => this.attributes,
-			repository: () => this.repository,
 			exists: () => this.#exists,
 			markDeleted: () => {
 				const existed = this.#exists;
@@ -254,10 +426,6 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			accept: (record) => this.#acceptPersistedAttributes(record),
 			relations: () => this.#loadedRelations,
 		};
-	}
-
-	getRepository(): BaseRepository<TEntity, PrimaryKey> {
-		return this.repository;
 	}
 
 	get $exists(): boolean {
@@ -326,7 +494,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	protected primaryKey(): PrimaryKey {
-		return this.repository.getTable().primaryKey;
+		return this.#binding.table.primaryKey;
 	}
 
 	#mutateSnapshot<A, V>(
@@ -339,6 +507,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		let captured: A;
 
 		try {
+			assertWriteData(this.#attributes);
 			attributes = snapshotAttributes(this.#attributes);
 			captured = snapshotQueryPlan(input);
 		} catch (error) {
@@ -459,13 +628,14 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		LocalKey extends keyof TEntity & string,
 		ForeignKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		as: Alias,
 		relation: HasManyRelation<TEntity, TChild, LocalKey, ForeignKey>,
-		childRepository: BaseRepository<TChild, keyof TChild & string>,
+		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): Promise<this & Record<Alias, TChild[]>> {
-		return loadHasManyInto(this, this.#port(), as, relation, childRepository, options);
+		return loadHasManyInto(this, this.#port(), as, relation, childTable, options);
 	}
 
 	loadHasOne<
@@ -473,13 +643,14 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		LocalKey extends keyof TEntity & string,
 		ForeignKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		as: Alias,
 		relation: HasOneRelation<TEntity, TChild, LocalKey, ForeignKey>,
-		childRepository: BaseRepository<TChild, keyof TChild & string>,
+		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): Promise<this & Record<Alias, TChild | undefined>> {
-		return loadHasOneInto(this, this.#port(), as, relation, childRepository, options);
+		return loadHasOneInto(this, this.#port(), as, relation, childTable, options);
 	}
 
 	loadBelongsTo<
@@ -490,10 +661,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	>(
 		as: Alias,
 		relation: BelongsToRelation<TEntity, TParent, ForeignKey, OwnerKey>,
-		parentRepository: BaseRepository<TParent, OwnerKey>,
+		parentTable: TableQuery<TParent, OwnerKey>,
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 	): Promise<this & Record<Alias, TParent | undefined>> {
-		return loadBelongsToInto(this, this.#port(), as, relation, parentRepository, options);
+		return loadBelongsToInto(this, this.#port(), as, relation, parentTable, options);
 	}
 
 	loadBelongsToMany<
@@ -515,10 +686,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			ForeignPivotKey,
 			RelatedPivotKey
 		>,
-		relatedRepository: BaseRepository<TRelated, RelatedKey>,
+		relatedTable: TableQuery<TRelated, RelatedKey>,
 		options: Omit<QueryOptions<TRelated>, 'where'> = {},
 	): Promise<this & Record<Alias, TRelated[]>> {
-		return loadBelongsToManyInto(this, this.#port(), as, relation, relatedRepository, options);
+		return loadBelongsToManyInto(this, this.#port(), as, relation, relatedTable, options);
 	}
 
 	hasMany<C extends AnyModelClass>(
@@ -549,7 +720,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| HasManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<HasManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildHasMany(this, this.repository.getTable(), related, foreignKey, localKey);
+		return buildHasMany(this, this.#binding.table, related, foreignKey, localKey);
 	}
 
 	hasOne<C extends AnyModelClass>(
@@ -580,7 +751,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| HasOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<HasOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildHasOne(this, this.repository.getTable(), related, foreignKey, localKey);
+		return buildHasOne(this, this.#binding.table, related, foreignKey, localKey);
 	}
 
 	belongsTo<C extends AnyModelClass>(
@@ -664,7 +835,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		| ModelRelation<HasManyThroughRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
 		return buildHasManyThrough(
 			this,
-			this.repository.getTable(),
+			this.#binding.table,
 			related,
 			through,
 			firstKey,
@@ -712,7 +883,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		  > {
 		return buildBelongsToMany(
 			this,
-			this.repository.getTable(),
+			this.#binding.table,
 			related,
 			pivotTable,
 			foreignPivotKey,
@@ -754,15 +925,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| MorphManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<MorphManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildMorphMany(
-			this,
-			this.repository.getTable(),
-			related,
-			morphName,
-			typeKey,
-			idKey,
-			morphType,
-		);
+		return buildMorphMany(this, this.#binding.table, related, morphName, typeKey, idKey, morphType);
 	}
 
 	morphOne<C extends AnyModelClass>(
@@ -799,15 +962,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| MorphOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<MorphOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildMorphOne(
-			this,
-			this.repository.getTable(),
-			related,
-			morphName,
-			typeKey,
-			idKey,
-			morphType,
-		);
+		return buildMorphOne(this, this.#binding.table, related, morphName, typeKey, idKey, morphType);
 	}
 
 	morphTo(
@@ -881,8 +1036,8 @@ export type {
 	ModelFields,
 } from './modelAuthoring';
 export { field, isModelClass, modelFieldKind, modelTable } from './modelAuthoring';
-export { createModel, defineModel } from './modelDeclaration.ts';
-export { BoundModelFacade, createBoundModel, modelFacade } from './modelFacade.ts';
+export { defineModel } from './modelDeclaration.ts';
+export { BoundModelFacade, createBoundModel, modelFacade, modelStatics } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';
 export type { RelatedRef } from './modelRelationTypes';
 export {

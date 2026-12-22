@@ -70,7 +70,7 @@ it never selects a connection or reads an ambient dialect. Existing argument
 order after the dialect, SQL validation and parameter ordering are unchanged.
 `parseQualifiedColumn`, `resolveSoftDeleteColumn` and
 `assertSafeProjectionExpression` remain independent of dialect and keep their
-existing signatures. Bound repositories select their dialect through the owned
+existing signatures. Table and model queries select their dialect through the owned
 session. An explicit compiler remains a SQL-description API; it does not acquire
 a connection or confer execution authority.
 

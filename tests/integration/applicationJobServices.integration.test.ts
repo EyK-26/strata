@@ -88,7 +88,7 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 		root,
 		database: () => isolatedConnection(database),
 		models: [],
-		repositories: [],
+
 		migrate: async () => {},
 		discovery: {
 			modules: [],

@@ -470,7 +470,7 @@ try {
       const users = selected.model(User);
       const {emailColumns} = accounts.bindEmails(createFieldEncryptionCodec(process.env));
       const factory = await createUserFactory('StrataDemo!ChangeMe', 1,
-        async (values) => (await users.create({}, values)).toObject(), emailColumns);
+        (values) => users.create({}, values), emailColumns);
       const account = await factory.create({
         email:${JSON.stringify(runtimeFixtureAdminEmail)},
         is_admin:true,
@@ -641,11 +641,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			data,
 			`import assert from 'node:assert/strict';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
-import DefaultRepository,{BaseRepository} from '@getstrata/core/database/baseRepository';
-import {defineRepository} from '@getstrata/core/database/definitions';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
-const tenants=defineRepository({name:'RuntimeAcceptanceTenant',table:defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']}),dependencies:[],create:binding=>new DefaultRepository(binding)});
+const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
 // 42501 is PostgreSQL's insufficient_privilege SQLSTATE.
 function nativeDdlDenial(error:unknown):boolean{
@@ -654,8 +652,7 @@ function nativeDdlDenial(error:unknown):boolean{
   return error!==null&&typeof error==='object'&&(('errno' in error&&error.errno==='42501')||('code' in error&&error.code==='42501'));
 }
 try{
-  app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants]}});
-  assert.equal(DefaultRepository,BaseRepository);
+  app=await bootstrapApp({migrate:false,mode:'command'});
   const invoke=app.invoke;const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.runtime-data'}};
   await invoke(envelope,async({database})=>{const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(runtimeRole)});});
   await assert.rejects(()=>invoke(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
@@ -664,8 +661,8 @@ try{
   await assert.rejects(()=>operations(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_operations_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
   await operations(envelope,async({database})=>{
     const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(operationsRole)});
-    const repository=database.repository(tenants);const row=await repository.create({slug:'q01-other'});assert.equal(row.id,2);
-    const durable=await repository.findById(row.id);assert.equal(durable?.id,2);assert.equal(durable?.slug,'q01-other');
+    const table=database.table(tenants);const row=await table.create({slug:'q01-other'});assert.equal(row.id,2);
+    const durable=await table.findById(row.id);assert.equal(durable?.id,2);assert.equal(durable?.slug,'q01-other');
   });
 }catch(error){failures.push(error);}
 if(app)try{const stopped=await app.application.stop({reason:'runtime tenant data complete'});if(!stopped.successful)throw new Error('Runtime data owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}

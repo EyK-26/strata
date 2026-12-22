@@ -259,11 +259,9 @@ export function createAccountProfile(
 
 					await account.set('password', password).save();
 					await child.database
-						.model(OneTimeToken)
-						.repository()
-						.deleteWhere({
-							where: { purpose: AUTH_ONE_TIME_PURPOSES.passwordReset, user_id: record.id },
-						});
+						.table(child.database.model(OneTimeToken).definition.table)
+						.where({ purpose: AUTH_ONE_TIME_PURPOSES.passwordReset, user_id: record.id })
+						.delete();
 					await revokeUserSessions(child.database, record.id);
 					identity.recordSuccess(child, 'account-password-change', 'password');
 
@@ -310,11 +308,9 @@ export function createAccountProfile(
 
 						await account.save();
 						await child.database
-							.model(OneTimeToken)
-							.repository()
-							.deleteWhere({
-								where: { user_id: record.id },
-							});
+							.table(child.database.model(OneTimeToken).definition.table)
+							.where({ user_id: record.id })
+							.delete();
 						await revokeUserSessions(child.database, record.id);
 
 						if (input.verificationLink) {

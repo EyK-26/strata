@@ -1,7 +1,5 @@
 import { describe, expect, test as bunTest } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -16,31 +14,21 @@ class PivotUser extends Model<{ id: number }, 'id'> {
 	}
 }
 
-const tags = defineRepository({
-	name: 'pivot.tags',
-	table: defineTable<{ id: number }, 'id'>({
-		name: 'pivot_tags',
-		primaryKey: 'id',
-		columns: ['id'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const tags = defineTable<{ id: number }, 'id'>({
+	name: 'pivot_tags',
+	primaryKey: 'id',
+	columns: ['id'],
 });
 
-const users = defineRepository({
-	name: 'pivot.users',
-	table: defineTable<{ id: number }, 'id'>({
-		name: 'pivot_users',
-		primaryKey: 'id',
-		columns: ['id'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const users = defineTable<{ id: number }, 'id'>({
+	name: 'pivot_users',
+	primaryKey: 'id',
+	columns: ['id'],
 });
 
 const tagDefinition = defineModel({
 	name: 'PivotTag',
-	repository: tags,
+	table: tags,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new PivotTag(state, binding),
@@ -48,7 +36,7 @@ const tagDefinition = defineModel({
 
 const userDefinition = defineModel({
 	name: 'PivotUser',
-	repository: users,
+	table: users,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new PivotUser(state, binding),
@@ -57,7 +45,7 @@ const userDefinition = defineModel({
 async function withFixture(
 	work: (ports: {
 		database: DatabaseSession;
-		invoke: import('../../helpers/boundRepositoryHarness').DatabaseInvocation;
+		invoke: import('../../helpers/boundTableHarness').DatabaseInvocation;
 		db: { unsafe: <T>(text: string, params?: readonly unknown[]) => Promise<readonly T[]> };
 		user: (explicit: boolean, selected?: DatabaseSession | TransactionSession) => PivotUser;
 	}) => unknown,
@@ -67,7 +55,7 @@ async function withFixture(
 		{
 			definition: {
 				default: 'main',
-				repositories: [tags, users],
+
 				models: [tagDefinition, userDefinition],
 			},
 			extraConnections: ['custom'],
@@ -230,7 +218,7 @@ describe('transactional pivot writes', () => {
 			]);
 		})();
 	});
-	test('an independent configured repository keeps its own connection', async ({
+	test('an independent table binding keeps its own connection', async ({
 		database,
 		invoke,
 		user,

@@ -1,4 +1,8 @@
-import type FailedJobRepository from './failedJobRepository';
+import { RecordNotFoundError } from '@getstrata/core/database/errors';
+
+import type { DatabaseSession } from '../database/session';
+
+import { failedJobTable } from './failedJobTable';
 import type { FailedJobId, FailedJobRecord } from './types';
 
 /** Reject rounded numeric inputs while accepting the complete positive PostgreSQL BIGINT range. */
@@ -46,7 +50,7 @@ function failedJobReason(exception: string): string {
 }
 
 class FailedJobService {
-	constructor(private readonly repository: FailedJobRepository) {}
+	constructor(private readonly database: DatabaseSession) {}
 
 	async recordFailure(input: {
 		jobName: string;
@@ -57,7 +61,7 @@ class FailedJobService {
 		payload: Record<string, unknown>;
 		exception: string;
 	}): Promise<FailedJobRecord> {
-		return await this.repository.create({
+		const values = {
 			job_name: input.jobName,
 			job_id: input.jobId,
 			...(input.handoff === undefined ? {} : { handoff: input.handoff }),
@@ -65,7 +69,21 @@ class FailedJobService {
 			payload: input.payload,
 			exception: input.exception,
 			failed_at: new Date(),
-		});
+		};
+
+		const table = this.database.table(failedJobTable);
+
+		// Reclaims keep the original recovery record. Only the conflict key is written.
+		const row =
+			input.deliveryKey === undefined || input.deliveryKey === null
+				? await table.create(values)
+				: await table.upsert(values, ['delivery_key'], ['delivery_key']);
+
+		if (!row) {
+			throw new Error('Failure storage returned no recovery record.');
+		}
+
+		return row;
 	}
 
 	/** Refresh an inline retry's recovery record without replacing its row identity or payload. */
@@ -75,18 +93,25 @@ class FailedJobService {
 	): Promise<FailedJobRecord> {
 		assertFailedJobId(id);
 
-		return this.repository.updateByIdOrThrow(id, {
+		const record = await this.database.table(failedJobTable).updateById(id, {
 			job_id: input.jobId,
 			exception: input.exception,
 			failed_at: new Date(),
 		});
+
+		if (!record) {
+			throw new RecordNotFoundError(`failed_job ${String(id)} was not found.`);
+		}
+
+		return record;
 	}
 
 	listRecent(limit = 50): Promise<FailedJobRecord[]> {
-		return this.repository.findAll({
-			limit,
-			orderBy: { column: 'failed_at', direction: 'DESC' },
-		});
+		return this.database
+			.table(failedJobTable)
+			.limit(limit)
+			.orderBy({ column: 'failed_at', direction: 'DESC' })
+			.get();
 	}
 
 	/** Look up diagnostic fields without reading the recovery payload or handoff. */
@@ -95,16 +120,10 @@ class FailedJobService {
 	): Promise<Pick<FailedJobRecord, 'id' | 'job_name' | 'job_id' | 'failed_at' | 'exception'>> {
 		assertFailedJobId(id);
 
-		const record = await this.repository.firstOrNull(
-			{ id },
-			{
-				select: ['id', 'job_name', 'job_id', 'failed_at', 'exception'].map((column) => ({
-					kind: 'column',
-					table: 'failed_job',
-					column,
-				})),
-			},
-		);
+		const [record] = await this.database
+			.table(failedJobTable)
+			.where({ id })
+			.project(['id', 'job_name', 'job_id', 'failed_at', 'exception'], 1);
 
 		if (!record) {
 			throw new Error(`Failed job ${id} not found.`);
@@ -124,13 +143,14 @@ class FailedJobService {
 
 		assertFailedJobId(id);
 
-		const failedJob = await this.repository.findByIdOrThrow(
-			id,
-			(jobId) => new Error(`Failed job ${jobId} not found.`),
-		);
+		const failedJob = await this.database.table(failedJobTable).findById(id);
+
+		if (!failedJob) {
+			throw new Error(`Failed job ${id} not found.`);
+		}
 
 		if ((await enqueue(failedJob)) !== false) {
-			await this.repository.deleteById(id);
+			await this.database.table(failedJobTable).deleteById(id);
 		}
 
 		return failedJob;
@@ -139,7 +159,7 @@ class FailedJobService {
 	async delete(id: FailedJobId): Promise<void> {
 		assertFailedJobId(id);
 
-		const deleted = await this.repository.deleteById(id);
+		const deleted = await this.database.table(failedJobTable).deleteById(id);
 
 		if (!deleted) {
 			throw new Error(`Failed job ${id} not found.`);
@@ -147,14 +167,14 @@ class FailedJobService {
 	}
 
 	async flush(): Promise<number> {
-		const jobs = await this.repository.findAll();
+		const jobs = await this.database.table(failedJobTable).get();
 
 		let deleted = 0;
 
 		for (const job of jobs) {
 			assertFailedJobId(job.id);
 
-			if (await this.repository.deleteById(job.id)) {
+			if (await this.database.table(failedJobTable).deleteById(job.id)) {
 				deleted += 1;
 			}
 		}

@@ -10,19 +10,26 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { createDeferredServices } from '@getstrata/core/contracts/container';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel, Model } from '@getstrata/core/database/model';
+import { defineTable } from '@getstrata/core/database/table';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import type { CacheLike } from '../../src/types/services';
 
 describe('model cache invalidation tag guards', () => {
 	test('writes with no cache tags declare no listener; delete-only extras still invalidate', () => {
-		const definition = defineRepository({
+		class Entity extends Model<{ id: number }, 'id'> {}
+
+		const definition = defineModel({
 			name: 'AuditEntry',
-			table: { name: 'audit_entry', primaryKey: 'id', columns: ['id'] },
+			table: defineTable<{ id: number }, 'id'>({
+				name: 'audit_entry',
+				primaryKey: 'id',
+				columns: ['id'],
+			}),
 			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
+			attributes: {},
+			construct: (state, binding) => new Entity(state, binding),
 		});
 
 		const modules: AppModule[] = [
@@ -34,13 +41,17 @@ describe('model cache invalidation tag guards', () => {
 			},
 		];
 
-		const declarations = createModelCacheInvalidationEffects([definition], modules, {
-			cache: createServiceToken<CacheLike>('guard-cache'),
-			queue: createServiceToken<QueueDispatcher>('guard-queue'),
-		});
+		const declarations = createModelCacheInvalidationEffects(
+			modules,
+			{
+				cache: createServiceToken<CacheLike>('guard-cache'),
+				queue: createServiceToken<QueueDispatcher>('guard-queue'),
+			},
+			[definition],
+		);
 
 		expect(
-			declarations.repositoryEffects.flatMap((value) => value.effects.map((item) => item.action)),
+			declarations.modelEffects.flatMap((value) => value.effects.map((item) => item.action)),
 		).toEqual(['deleted', 'force-deleted']);
 		expect(declarations.services).toHaveLength(2);
 	});

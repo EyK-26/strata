@@ -217,7 +217,7 @@ bun strata make:policy ProductPolicy
 bun strata make:test ProductTest
 \`\`\`
 
-Review the model, fillable fields and migration. Register Product in \`src/models/register.ts\`, add your policy and run \`bun run db:migrate\`. Call \`ProductSeeder(selected)\` in the development seed transaction if you want example data. The resource controller includes request rules and a response projection. Wire the collection with \`context.kernel.route\` and the detail actions with \`context.kernel.bindModelByKey\`. Register the same request classes as OpenAPI bodies. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) covers the bindings, authorization and conditional writes.
+Review the model, fillable fields and migration. Register Product in \`src/models/register.ts\`, add your policy and run \`bun run db:migrate\`. The resource controller includes request rules and a response projection. Register it with \`context.kernel.resource\`, passing its model and policy. Register the same request classes as OpenAPI bodies. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) covers the bindings, authorization and conditional writes.
 
 Optional modules in \`src/modules/\` remain available for feature composition. They use the same kernel and execution ports.
 
@@ -359,7 +359,21 @@ ${renderSupportingToolsReadme(projectName, plan)}
 - \`src/config/app.ts\`: stack and feature defaults. Environment variables override them. For custom settings, declare an \`environmentSchema\` in \`defineApp\` and add keys to \`.env.example\`. Run \`bun strata env:init\` and \`bun strata secrets:check\`. See the [application settings guide](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#application-settings).
 - \`src/bootstrap/createApp.ts\`: application services and the route entry point. Optional \`src/modules/\` packages add feature composition.
 
-Start a feature with \`bun strata make:model Task -m\`, \`bun strata make:controller Task\`, and \`bun strata make:request StoreTask\`. Register the model and route explicitly. Use readonly arrow-field actions and constructor injection for dependencies. Use \`database.model(Task)\` inside an execution. Models declare fields, \`$fillable\`, and \`$timestamps\`; a normal model does not need a separate table, repository, or record declaration.
+Run \`bun strata make:resource Product --crud\` for a model, migration, validated controller, resource presenter and policy. Register the emitted files as instructed. The policy denies access until you define its rules. Use \`bun strata make:controller Catalog --resource\` for action stubs when your own domain service handles persistence, or add \`--model=Product\` to generate actions for an existing model.
+
+Use the model class inside registered business routes. Declare the foreign key in the migration and model before adding the relationship method \`category() { return this.belongsTo(Category, "category_id"); }\`. Register both classes in \`src/models/register.ts\`.
+
+\`\`\`ts
+import { DB } from "@getstrata/core/database/model";
+import { Product } from "./models/Product.ts";
+
+const products = await Product.with("category").where({ name: "Notebook" }).get();
+const product = await DB.transaction(() => Product.create({ name: "Notebook" }));
+\`\`\`
+
+In a command that owns a database session, use \`DB.run(database, work)\` around class queries or use \`database.model(Product)\` directly.${plan.decisions.rls ? ' The tenant policy selects the restricted workspace transaction for business routes. In commands, use withWorkspace to select it before running class queries. Keep tenant_id out of request validation and fillable fields.' : ''}
+
+Generate fixtures with \`bun strata make:model Note -mfs\`. The paired factory's \`createNoteFactory(${plan.decisions.rls ? 'tenantId' : ''}).make()\` builds attributes in memory. Call \`.create()\` inside the owned model scope with test data to get a model instance. Use \`.has()\` or \`.for()\` for related fixtures. Pass the child column name for a custom foreign key. Call \`NoteSeeder(selected)\` in the development seed transaction${plan.decisions.rls ? ' for the chosen workspace' : ''}.
 
 Generated policies deny access by default. For grouped CRUD with make:module, review the
 migration and implement the module policy. The module registers its own model and grants the

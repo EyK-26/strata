@@ -104,7 +104,7 @@ async function bootAttempt(mode: Mode, root: string, database: IsolatedPostgres,
 		root,
 		database: () => isolatedConnection(database),
 		models: [],
-		repositories: [],
+
 		migrate: async () => {},
 		outbox: { listeners: [] },
 		tenancy: 'none',

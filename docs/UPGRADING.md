@@ -97,6 +97,97 @@ apply its new migrations with the application release. If the installer refuses
 a modified path, use a scratch app to compare the capability and apply the relevant
 changes to your file while retaining its current behavior.
 
+## Moving from 14.x to 15.x
+
+Strata 15 changes how models and SQL queries are declared and selected. The ORM
+change requires application edits. It does not require a schema or data migration.
+
+### Register models once
+
+Keep the existing fields, primary key, casts, assignment rules and relationships.
+Pass the class to the application's model list in `src/models/register.ts`. Declare
+module models on their module. Avoid registering the same class twice.
+
+```ts
+import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
+
+export class Product extends defineModel({
+	table: 'products',
+	fields: { id: field.number(), name: field.string(), active: field.boolean() },
+}) {
+	static $fillable = ['name', 'active'] as const;
+	static $timestamps = false;
+}
+
+export type ProductRecord = ModelAttributes<Product>;
+
+export function activeProducts() {
+	return Product.where({ active: true }).orderBy({ id: 'asc' });
+}
+```
+
+Call `await activeProducts().get()` inside an owned business operation. Keep
+reusable query functions stateless. Never keep their results or builders on an
+application singleton. Use the table-backed `defineModel` overload for an existing
+typed table, a custom constructor or explicit dependencies.
+
+### Replace removed APIs
+
+| Removed in 15                                                                  | Application change                                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BaseRepository`, `defineRepository` and `repositories` registration           | Put model behavior on a class. Use a typed query function for shared filters and a service for multi-step work.                                                                       |
+| `createModel`, `Product.repository` and `database.model(Product).repository()` | Use `defineModel` and call `Product.query()` or `database.model(Product)`.                                                                                                            |
+| `database.repository(...)`, `RepositoryQuery` and their package subpaths       | Use `DB.table(table)` or `session.table(table)` for raw rows. Import `defineTable` from `@getstrata/core/database/table` and `TableQuery` from `@getstrata/core/database/tableQuery`. |
+| `repositoryEffects` and repository listener types                              | Target the model with `modelEffects`. Use the `modelEffects` field on listener declarations and the corresponding `AfterCommitModelListener` or `TransactionalModelListener` type.    |
+| `FailedJobRepository` and `queue/failedJobRepository`                          | Use `FailedJobService` from `@getstrata/core/queue/failedJobService` for failed jobs.                                                                                                 |
+
+Move row transforms to model hooks. A table query bypasses model casts, observers,
+scopes, mass assignment and row effects. Keep authorization predicates on the
+actual write. Use `where(...).update(...)` and `where(...).delete()` for conditional
+changes. A configured chain cannot be reused for a by-key write or an insert.
+Bulk model changes reject when their action requires individual row effects.
+Use instance writes in a transaction in that case. Replace `MembershipRepositoryLike`
+with `MembershipLookup` from `@getstrata/core/contracts/membership`.
+Review [the write contract](ORM-REFERENCE.md#write-contract) before moving bulk work.
+
+### Migrate model shortcuts and projected reads
+
+Replace `Note.all(options)` with a configured query ending in `get()` and
+`Note.firstWhere(filter, options)` with `Note.where(filter)` followed by the
+desired builder methods and `first()`. Pass literal equality attributes to
+`firstOrNew`, `firstOrCreate` and `updateOrCreate`. Keep operators on read queries.
+
+Replace table `withOptions({ select: ... })` with `project(['id'])` or a detached
+`select(['id'])` for paging and batches. Configure the related table before
+registering an eager load. Its predicates now apply alongside explicit relationship
+filters, and limits are per owner. See the [ORM reference](ORM-REFERENCE.md).
+
+### Select the right session
+
+Import `DB` from `@getstrata/core/database/model`. Business handlers select a
+session automatically. Under RLS, enter the authorized tenant policy first.
+Use `DB.transaction` for a transaction or nested savepoint. Rebuild queries in
+the child scope. A previously selected model remains bound to its original
+session. With no selection, static access fails. Use `DB.run(session, work)`
+for an explicit live session, including a named connection. See
+[application ownership](APPLICATION-OWNERSHIP.md#persistence-tasks-and-cleanup).
+
+Move after-commit notifications to `defineModelListener` from
+`@getstrata/bootstrap/discoverListeners`. Use the supplied context for database
+work after commit. A listener that must reject a write belongs inside the
+transaction. For durable delivery, write an outbox event in the same transaction.
+
+Generated model factories resolve the model when `create()` runs. Remove
+persistence callbacks from maker factories and run seeders and fixture writes
+inside the intended application and tenant scope. `make()` still returns
+attributes. `create()` and `afterCreating` now give you an instance of the model.
+Use `model.get('field')` to read an attribute. For example, an account fixture
+callback can read the stored email with `user.get('email')`.
+
+Factory associations use the parent's declared primary key. Pass exact child
+column names to `for` and `has`, such as `product_sku`. Omit a numeric key
+produced by the database sequence. A supplied zero is an explicit key.
+
 ## Moving from 13.x to 14.x
 
 - Review `upgrade:diff` and the reference starter before installing new features.

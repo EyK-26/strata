@@ -10,13 +10,13 @@ import {
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
-import { type SqlFixture, withRepositories } from '../helpers/boundRepositoryHarness';
+import { type SqlFixture, withTables } from '../helpers/boundTableHarness';
 
 function withSql<T>(
 	sql: SqlFixture,
 	work: (selected: DatabaseSession) => T | Promise<T>,
 ): Promise<T> {
-	return withRepositories(sql, [], (_repositories, selected) => work(selected));
+	return withTables(sql, [], (_tables, selected) => work(selected));
 }
 
 /** A fake connection whose `to_regclass` lookup finds every table named in `present`. */

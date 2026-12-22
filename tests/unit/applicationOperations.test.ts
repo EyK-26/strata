@@ -564,6 +564,65 @@ test('explicit outer application operations stay outer-owned during nested appli
 	}
 });
 
+test('an expired current or intermediate application callback cannot reenter an active outer owner', async () => {
+	const outer = createApplication({ providers: [] });
+
+	const middle = createApplication({ providers: [] });
+
+	const inner = createApplication({ providers: [] });
+
+	const apps = [outer, middle, inner];
+
+	await Promise.all(apps.map((app) => app.start()));
+	try {
+		await outer.run(async (scope) => {
+			const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
+
+			const entered = deferred();
+
+			const release = deferred();
+
+			let calls = 0;
+
+			let detached!: Promise<unknown>;
+
+			let nested!: Promise<unknown>;
+
+			const attempt = () =>
+				operations.operation(() => {
+					calls++;
+				});
+
+			await middle.run(async () => {
+				detached = release.promise.then(attempt);
+				nested = inner.run(async () => {
+					entered.resolve();
+					await release.promise;
+
+					return await rejected(attempt());
+				});
+				await bounded(entered.promise);
+			});
+
+			// The outer and innermost callbacks are still live. The middle lease has ended.
+			release.resolve();
+			const results = await Promise.allSettled([detached, nested]);
+
+			const [direct, indirect] = results;
+
+			assert.equal(direct.status, 'rejected');
+			expired(direct.reason);
+			assert.equal(indirect.status, 'fulfilled');
+			expired(indirect.value);
+			assert.equal(calls, 0);
+			await attempt();
+			assert.equal(calls, 1);
+		});
+	} finally {
+		await Promise.all(apps.map((app) => app.stop()));
+	}
+});
+
 test('same-app nested initializers and cleanup run blank instead of inheriting live outer authority', async () => {
 	const Value = createServiceToken<number>('initializer');
 

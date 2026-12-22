@@ -1,14 +1,12 @@
 /** Installed relation-loader consumer; all application SQL is compiled by the public ORM. */
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineRepository, type RepositoryBinding } from '@getstrata/core/database/definitions';
 import { belongsToMany, hasManyThrough } from '@getstrata/core/database/relationships';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import type { QueryOptions, QueryWhere } from '@getstrata/core/database/types';
+import type { QueryOptions } from '@getstrata/core/database/types';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 type Parent = { id: number; scope: string; label: string };
@@ -43,69 +41,6 @@ const pivotTable = defineTable<Pivot, 'id'>({
 	columns: ['id', 'parent_id', 'far_id'],
 });
 
-class ScopedFarRepository extends BaseRepository<Far, 'id'> {
-	readonly #tenantId: number;
-
-	constructor(
-		binding: RepositoryBinding<Far, 'id'>,
-		tenantId: number,
-		readonly reads: QueryWhere<Far>[] = [],
-	) {
-		super(binding);
-		this.#tenantId = tenantId;
-	}
-
-	applyScope(options: Omit<QueryOptions<Far>, 'where'> = {}): Omit<QueryOptions<Far>, 'where'> {
-		return {
-			...options,
-			whereNodes: [
-				...(options.whereNodes ?? []),
-				{ kind: 'and', where: { tenant_id: this.#tenantId } },
-			],
-		};
-	}
-
-	protected override findWhere(
-		where: QueryWhere<Far>,
-		options: Omit<QueryOptions<Far>, 'where'> = {},
-	): Promise<Far[]> {
-		this.reads.push(where);
-
-		return super.findWhere(where, options);
-	}
-}
-
-const parentDefinition = defineRepository({
-	name: 'Parents',
-	table: parentTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-const bridgeDefinition = defineRepository({
-	name: 'Bridges',
-	table: bridgeTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-const farDefinition = defineRepository({
-	name: 'Far',
-	table: farTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-const pivotDefinition = defineRepository({
-	name: 'Pivots',
-	table: pivotTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-const scopedDefinition = defineRepository({
-	name: 'ScopedFar',
-	table: farTable,
-	dependencies: [],
-	create: (binding) => new ScopedFarRepository(binding, 7),
-});
-
 const url = process.env.DATABASE_URL;
 assert.ok(url);
 const connection: DatabaseConnectionOptions = { url, max: 2 };
@@ -114,23 +49,16 @@ const app = createApplication({
 	services: createDatabaseBindings({
 		default: 'main',
 		connections: { main: connection },
-		repositories: [
-			parentDefinition,
-			bridgeDefinition,
-			farDefinition,
-			pivotDefinition,
-			scopedDefinition,
-		],
 	}),
 });
 await app.start();
 try {
 	await app.run(async (scope) => {
 		const database = scope.resolve(DATABASE_SESSION_TOKEN);
-		const parents = database.repository(parentDefinition),
-			bridges = database.repository(bridgeDefinition),
-			far = database.repository(farDefinition),
-			pivots = database.repository(pivotDefinition);
+		const parents = database.table(parentTable),
+			bridges = database.table(bridgeTable),
+			far = database.table(farTable),
+			pivots = database.table(pivotTable);
 		const first = await parents.create({ scope: 'relation-query', label: 'first parent' });
 		const second = await parents.create({ scope: 'relation-query', label: 'second parent' });
 		const bridge = await bridges.create({ parent_id: first.id });
@@ -200,35 +128,29 @@ try {
 			foreignPivotKey: 'parent_id',
 			relatedPivotKey: 'far_id',
 		});
-		const scoped = database.repository(scopedDefinition);
+		const scoped = database.table(farTable);
+		const scopeOptions: QueryOptions<Far> = {
+			whereNodes: [{ kind: 'and', where: { tenant_id: 7 } }],
+		};
 		const loaded = await far.loadBelongsToManyForParents(
 			[first, first, second],
 			pivot,
 			scoped,
-			scoped.applyScope(),
+			scopeOptions,
 		);
 		assert.deepEqual(
 			loaded.get(first.id)?.map((row) => Number(row.id)),
 			[Number(visible.id)],
 		);
 		assert.deepEqual(loaded.get(second.id), []);
-		assert.equal(scoped.reads.length, 1);
-		assert.equal(database.repository(scopedDefinition), scoped);
-		const empty = await far.loadBelongsToManyForParents(
-			[second],
-			pivot,
-			scoped,
-			scoped.applyScope(),
-		);
+		const empty = await far.loadBelongsToManyForParents([second], pivot, scoped, scopeOptions);
 		assert.deepEqual(empty.get(second.id), []);
-		assert.equal(scoped.reads.length, 1);
 		assert.deepEqual(
-			await far.loadBelongsToManyForParents([], pivot, scoped, scoped.applyScope()),
+			await far.loadBelongsToManyForParents([], pivot, scoped, scopeOptions),
 			new Map(),
 		);
-		assert.equal(scoped.reads.length, 1);
 		console.log(
-			'PASS installed through/pivot relations, explicit predicates, soft deletes and exact bound subclass dispatch',
+			'PASS installed through/pivot relations, explicit predicates, soft deletes and empty relation batches',
 		);
 	});
 } finally {

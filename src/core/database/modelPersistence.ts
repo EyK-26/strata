@@ -2,7 +2,6 @@ import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts, JsonScalarParameter, type Session } from '#strata-orm-internal';
 
-import { getRepositoryBinding, softDeleteReturning } from './baseRepository.ts';
 import type { Model } from './model.ts';
 import {
 	acceptModelRecord,
@@ -22,14 +21,24 @@ import {
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
+import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import { keyWhere } from './repositoryPorts.ts';
+import { keyWhere } from './tablePorts.ts';
+import {
+	createRow,
+	forceDeleteRowById,
+	incrementRowById,
+	insertRows,
+	restoreRowById,
+	softDeleteReturning,
+	updateRowByIdOrThrow,
+} from './tableWrites.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
 
 /**
- * Re-attaches the row type to a dehydrated attribute record at the repository write boundary.
+ * Re-attaches the row type to a dehydrated attribute record at the table write boundary.
  * Dehydration (casts plus the definition's dehydrate hook) is typed as the erased
- * `LoadedAttributes` because casts change value types, while repository writes take the row's
+ * `LoadedAttributes` because casts change value types, while table writes take the row's
  * `MutationValues`. Every insert and update the model layer issues passes through here.
  */
 function writePayload<TEntity extends object>(
@@ -85,8 +94,8 @@ async function withLockedModel<R extends object, K extends keyof R & string, V>(
 		const lockedFacade = modelFacade(model);
 
 		const query = lockedFacade
-			.scopeQuery(lockedFacade.repository().query())
-			.where(keyWhere<R>({ [table.primaryKey]: primaryKey }))
+			.scopeQuery()
+			.withOptions({ where: keyWhere<R>({ [table.primaryKey]: primaryKey }) })
 			.lockForUpdate({ of: [table.name] });
 
 		const deletedAt = resolveSoftDeleteColumn(table);
@@ -158,7 +167,7 @@ async function saveModel<
 
 	const timestamps = ModelClass.$timestamps ?? true;
 
-	const table = port.repository().getTable();
+	const table = port.binding.table;
 
 	const updating = entity.$exists;
 
@@ -188,7 +197,7 @@ async function saveModel<
 			ModelClass.$casts,
 		);
 
-		const record = await port.repository().updateByIdOrThrow(targetId, changes);
+		const record = await updateRowByIdOrThrow(port.binding, targetId, changes, undefined);
 
 		port.accept(record);
 		await runObservers(entity, 'updated');
@@ -206,7 +215,7 @@ async function saveModel<
 		ModelClass.$casts,
 	);
 
-	const record = await port.repository().create(payload);
+	const record = await createRow(port.binding, payload);
 
 	port.accept(record);
 	await runObservers(entity, 'created');
@@ -230,7 +239,7 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 	}
 
 	if (softDelete) {
-		const row = await softDeleteReturning(port.repository(), targetId);
+		const row = await softDeleteReturning(port.binding, targetId);
 
 		if (!row) {
 			return false;
@@ -242,7 +251,7 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 			acceptRelationRecord(entity, row, key);
 		}
 	} else {
-		if (!(await port.repository().forceDeleteById(targetId))) {
+		if (!(await forceDeleteRowById(port.binding, targetId))) {
 			return false;
 		}
 
@@ -265,7 +274,7 @@ async function forceDeleteModel<TEntity extends object, PrimaryKey extends keyof
 		return false;
 	}
 
-	const deleted = await port.repository().forceDeleteById(targetId);
+	const deleted = await forceDeleteRowById(port.binding, targetId);
 
 	if (deleted) {
 		port.markDeleted();
@@ -290,7 +299,7 @@ async function restoreModel<
 		return null;
 	}
 
-	const record = await port.repository().restoreById(targetId);
+	const record = await restoreRowById(port.binding, targetId);
 
 	if (!record) {
 		return null;
@@ -313,6 +322,8 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 
 	ports.assertActive();
 	ports.assertMutation('created');
+	assertWriteData(values);
+	assertWriteData(forced);
 	const attributes = snapshotAttributes(values);
 
 	const forcedValues = snapshotAttributes(forced);
@@ -367,8 +378,8 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 		// A failed INSERT must leave an explicit PostgreSQL transaction usable for race lookup.
 		const record =
 			recoverable && 'requestRollback' in session
-				? await session.transaction((tx) => tx.repository(ports.definition).create(insert))
-				: await facade.binding.repository.create(insert);
+				? await session.transaction((tx) => createRow(ports.onSession(tx), insert))
+				: await createRow(facade.binding, insert);
 
 		acceptModelRecord<R, K>(pending, record);
 		await runObservers(pending, 'created');
@@ -387,6 +398,10 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 	const captured = snapshotQueryPlan(values);
 
 	return facade.binding.run(async () => {
+		if (captured.length) {
+			getBindingPorts(facade.binding).assertMutation('created', 'bulk');
+		}
+
 		const rows: MutationValues<R>[] = [];
 
 		for (const values of captured) {
@@ -401,7 +416,11 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 			rows.push(writePayload<R>(await facade.dehydrateAttributes(initialized), facade.$casts));
 		}
 
-		return facade.repository().insertMany(rows);
+		const affected = await insertRows(facade.binding, rows);
+
+		await getBindingPorts(facade.binding).publishBulk('created', affected);
+
+		return affected;
 	});
 }
 
@@ -409,6 +428,7 @@ async function prepareModelUpdate<R extends object, K extends keyof R & string>(
 	facade: BoundModelFacade<R, K, Model<R, K>>,
 	values: object,
 ): Promise<UpdateValues<R, K>> {
+	getBindingPorts(facade.binding).assertMutation('updated', 'bulk');
 	const assignable = filterMassAssignable(facade.$fillable, facade.$guarded, values);
 
 	if (!Object.values(assignable).some((value) => value !== undefined)) {
@@ -445,8 +465,8 @@ async function refreshModel<R extends object, K extends keyof R & string, Self e
 	const facade = modelFacade(entity);
 
 	const record = await facade
-		.scopeQuery(port.repository().query())
-		.where(keyWhere<R>({ [port.binding.table.primaryKey]: id }))
+		.scopeQuery()
+		.withOptions({ where: keyWhere<R>({ [port.binding.table.primaryKey]: id }) })
 		.first();
 
 	if (!record) {
@@ -499,16 +519,16 @@ async function incrementModel<
 		facade.$casts,
 	);
 
-	const scope = facade.scopeQuery(port.repository().query()).getOptions();
+	const scope = facade.scopeQuery().getOptions();
 
-	const record = await ports.mutation('updated', async (repository) => {
-		const record = await repository.incrementById(id, column, amount, extras, scope);
+	const record = await ports.mutation('updated', async (binding) => {
+		const record = await incrementRowById(binding, id, column, amount, extras, scope);
 
 		if (!record) {
 			throw new RecordNotFoundError(`${facade.name} ${String(id)} not found.`);
 		}
 
-		await getBindingPorts(getRepositoryBinding(repository)).publish('updated', record);
+		await getBindingPorts(binding).publish('updated', record);
 
 		return record;
 	});

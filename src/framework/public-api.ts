@@ -81,31 +81,26 @@ export {
 	renderTransactionAcquisitionMetrics,
 } from '@getstrata/core/database/acquisitionMetrics';
 export type {
-	AfterCommitRepositoryContext,
-	AfterCommitRepositoryListener,
-	AfterCommitRepositoryRegistration,
-	AfterCommitRepositoryScheduler,
+	AfterCommitModelContext,
+	AfterCommitModelListener,
+	AfterCommitModelRegistration,
+	AfterCommitModelScheduler,
 	BoundModel,
 	ForceDeletedRow,
 	ModelBinding,
 	ModelDefinition,
 	ModelObserver,
 	ModelState,
-	RepositoryAction,
-	RepositoryBinding,
-	RepositoryDefinition,
-	RepositoryEffectsDeclaration,
-	RepositoryHooks,
-	RepositoryPublication,
-	RepositoryRow,
-	TransactionalRepositoryListener,
-	TypedRepositoryEffect,
+	MutationAction,
+	TableBinding,
+	ModelEffectsDeclaration,
+	ModelHooks,
+	ModelPublication,
+	MutationRow,
+	TransactionalModelListener,
+	TypedModelEffect,
 } from '@getstrata/core/database/definitions';
-export {
-	defineRepository,
-	modelEffects,
-	repositoryEffects,
-} from '@getstrata/core/database/definitions';
+export { modelEffects } from '@getstrata/core/database/definitions';
 export type {
 	PersistenceErrorCode,
 	PersistenceErrorOptions,
@@ -167,7 +162,6 @@ export {
 export { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 export { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 export {
-	BaseRepository,
 	BelongsToManyRelationQuery,
 	BelongsToRelationQuery,
 	defineModel,
@@ -181,7 +175,7 @@ export {
 	MorphOneRelationQuery,
 	MorphToRelationQuery,
 	modelTable,
-	RepositoryQuery,
+	TableQuery,
 } from '#strata-orm-runtime';
 export type {
 	AdminColumn,
@@ -276,7 +270,6 @@ export type {
 } from '../core/crypto/fieldEncryptionRotation';
 export {
 	createFieldEncryptionRotationMigration,
-	fieldEncryptionRotationRepository,
 	runFieldEncryptionRotationBatch,
 } from '../core/crypto/fieldEncryptionRotation';
 export { createDatabaseBindings } from '../core/database/bindings';
@@ -693,7 +686,6 @@ export {
 	createProductionQueue,
 	createQueueWorker,
 	createTrackedJob,
-	FailedJobRepository,
 	FailedJobService,
 	RedisStreamsQueue,
 	RedisStreamsWorker,

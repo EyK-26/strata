@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed public Model registration preserves repository and observer ownership', async () => {
+test('installed public Model registration preserves model and observer ownership', async () => {
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--model-registry-contracts',
 		],
 		{

@@ -5,10 +5,8 @@ import type { MembershipLookup, OrganizationMemberRole } from '../contracts/memb
 import { resolveUserId, roleAllows } from './accessControl';
 import { type AuthUser, currentAuthUser } from './authContext';
 
-type MembershipRepositoryLike = MembershipLookup;
-
 class MembershipService {
-	constructor(private readonly members: MembershipRepositoryLike) {}
+	constructor(private readonly members: MembershipLookup) {}
 
 	async listOrganizationIdsForUser(userId: number): Promise<number[]> {
 		const memberships = await this.members.listForUser(userId);
@@ -78,5 +76,4 @@ class MembershipService {
 	}
 }
 
-export type { MembershipRepositoryLike };
 export default MembershipService;

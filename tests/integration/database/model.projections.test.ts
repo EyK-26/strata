@@ -1,11 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -39,16 +34,9 @@ class FeaturedEntity extends ProductEntity {
 	}
 }
 
-const repository = defineRepository({
-	name: 'products',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const ProductDefinition = defineModel({
 	name: 'Product',
-	repository,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false, guarded: [], casts: { active: 'boolean', meta: 'json' } },
 	scopes: [(query) => query.where({ tenant_id: 1 })],
@@ -57,7 +45,7 @@ const ProductDefinition = defineModel({
 
 const FeaturedDefinition = defineModel({
 	name: 'Featured',
-	repository,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false, guarded: [], casts: { active: 'boolean', meta: 'json' } },
 	scopes: [(query) => query.where({ tenant_id: 1 })],
@@ -78,7 +66,7 @@ async function fixture(
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
+
 				models: [ProductDefinition, FeaturedDefinition],
 			},
 			observe: (statement) => {
@@ -127,6 +115,20 @@ test('projection keeps tenant scopes and boolean/JSON casts but exposes no omitt
 
 		expect(featured.featured()).toBe(true);
 		expect(featured.label()).toBe('one');
+	});
+});
+
+test('model projections capture the builder before its query window changes', async () => {
+	await fixture(async (Product) => {
+		const source = Product.where({ id: 1 });
+
+		const projection = source.select('title');
+
+		source.limit(0);
+
+		expect(await projection.get()).toEqual([{ title: 'one' }]);
+		expect(await projection.first()).toEqual({ title: 'one' });
+		expect(await source.get()).toEqual([]);
 	});
 });
 

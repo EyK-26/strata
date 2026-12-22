@@ -373,19 +373,17 @@ export default {name:'acceptance',routes({kernel}){return {
 			`import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
 import type {SelectedSession} from '@getstrata/core/contracts/persistence';
-import {BaseRepository} from '@getstrata/core/database/baseRepository';
-import {defineRepository} from '@getstrata/core/database/definitions';
 import {defineTable} from '@getstrata/core/database/table';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {Note} from './src/models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const tenants=defineRepository({name:'FixtureBrowserTenants',table:defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']}),dependencies:[],create:binding=>new BaseRepository(binding)});
+const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-other-tenant'}};
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants]},onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
  const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
- const other=await operations(envelope,async({database})=>{const tenant=await database.repository(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
+ const other=await operations(envelope,async({database})=>{const tenant=await database.table(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
  await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const create=async(selected:SelectedSession)=>{
    const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});assert.equal(note.get('tenant_id'),2);

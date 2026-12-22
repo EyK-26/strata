@@ -88,18 +88,8 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 
 	patch(
 		createApp,
-		'import { modelDefinitions } from "../models/register.ts";',
-		'import { modelDefinitions, repositoryDefinitions } from "../models/register.ts";',
-	);
-	patch(
-		createApp,
 		'import { ensureAppDatabase } from "./ensureDatabase.ts";\n',
 		'import { ensureAppDatabase } from "./ensureDatabase.ts";\nimport { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n',
-	);
-	patch(
-		createApp,
-		'  routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),\n',
-		'  routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),\n  repositories: repositoryDefinitions,\n',
 	);
 	patch(
 		createApp,
@@ -122,12 +112,10 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 
 	const models = join(src, 'models/register.ts');
 
-	writeFileSync(
+	patch(
 		models,
-		`${readFileSync(models, 'utf8')}
-// This optional domain example supplies custom data-access repositories.
-export { workTrackerRepositories as repositoryDefinitions } from "./workTracker.ts";
-`,
+		'export const modelDefinitions = Object.freeze([',
+		'import { WorkProject, WorkTask } from "./workTracker.ts";\n\nexport const modelDefinitions = Object.freeze([WorkProject, WorkTask, ',
 	);
 
 	for (const kind of ['api', 'web'] as const) {

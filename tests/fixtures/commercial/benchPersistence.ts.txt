@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+
+// The published 14.1.0 module has no DB export. Only the static workload uses it.
+import * as models from '@getstrata/core/database/model';
+
+import type { BootstrappedApp } from './src/bootstrap/createApp.ts';
+import { Product } from './src/modules/shop/index.ts';
+
+type Context = {
+	app: BootstrappedApp;
+	measure(name: string, work: (i: number) => Promise<void>, concurrency: number): Promise<{ sqlPerOp: number }>;
+};
+
+export async function measurePersistence({ app, measure }: Context, modelApi: 'explicit' | 'static') {
+	const useStatic = modelApi === 'static';
+	const scope = {
+		kind: 'command',
+		actor: { kind: 'system', policy: 'shop.bench-persistence' },
+		tenant: { id: 1 },
+	} as const;
+	async function stage(name: string, work: (i: number) => Promise<void>, sqlCalls: number) {
+		await work(0);
+		const stats = await measure(name, work, 1);
+		assert.equal(stats.sqlPerOp, sqlCalls, `SQL statements per sample for ${name}`);
+		return stats;
+	}
+
+	await app.invoke(scope, async ({ database, policy }) => {
+		const root = async () => {
+			const transaction = useStatic ? models.DB.transaction : database.transaction.bind(database);
+			await stage('root-transaction', async () => assert.equal(await transaction(() => 17), 17), 2);
+		};
+		if (useStatic) await models.DB.run(database, root);
+		else await root();
+		await policy.run(database, { kind: 'tenant', tenantId: 1 }, async (tx) => {
+			const transaction = useStatic ? models.DB.transaction : tx.transaction.bind(tx);
+			await stage('nested-savepoint', async () => assert.equal(await transaction(() => 17), 17), 2);
+			await stage('primary-key', async (i) => {
+				const id = i + 1;
+				const product = useStatic ? await Product.find(id) : await tx.model(Product).find(id);
+				assert.equal(product?.get('id'), id);
+				assert.equal(product?.get('tenant_id'), 1);
+			}, 1);
+			const operationsPerSample = 250;
+			const selection = await stage('model-selection', async () => {
+				let selected;
+				for (let i = 0; i < operationsPerSample; i++) {
+					selected = useStatic ? Product.query() : tx.model(Product).query();
+				}
+				assert(selected);
+			}, 0);
+			Object.assign(selection, { operationsPerSample });
+		});
+	});
+}

@@ -3,10 +3,10 @@ import { expect, test } from 'bun:test';
 import { type ServiceDeclaration, valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import {
-	type AfterCommitRepositoryListener,
+	type AfterCommitModelListener,
 	modelEffects,
 	type ModelObserver,
-	type TransactionalRepositoryListener,
+	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
@@ -30,19 +30,19 @@ class Note extends defineModel({
 
 type Row = ModelAttributes<Note>;
 
-const DuringRestore = createServiceToken<TransactionalRepositoryListener<Row, 'id'>>(
+const DuringRestore = createServiceToken<TransactionalModelListener<Row, 'id'>>(
 	'lifecycle.restore.transactional',
 );
 
-const DuringForce = createServiceToken<TransactionalRepositoryListener<Row, 'id', 'force-deleted'>>(
+const DuringForce = createServiceToken<TransactionalModelListener<Row, 'id', 'force-deleted'>>(
 	'lifecycle.force.transactional',
 );
 
-const AfterRestore = createServiceToken<AfterCommitRepositoryListener<Row>>(
+const AfterRestore = createServiceToken<AfterCommitModelListener<Row>>(
 	'lifecycle.restore.afterCommit',
 );
 
-const AfterForce = createServiceToken<AfterCommitRepositoryListener<{ id: number }>>(
+const AfterForce = createServiceToken<AfterCommitModelListener<{ id: number }>>(
 	'lifecycle.force.afterCommit',
 );
 
@@ -148,7 +148,7 @@ async function usingModels(
 			definition: {
 				default: 'main',
 				models: [Note],
-				repositoryEffects: listeners
+				modelEffects: listeners
 					? [
 							modelEffects(Note, [
 								{
@@ -321,7 +321,7 @@ test('before-hook false and errors stop later observers and issue no lifecycle w
 	);
 });
 
-test('missing rows have before hooks but no after hooks or repository listeners', async () => {
+test('missing rows run only the before hooks', async () => {
 	const events: string[] = [];
 
 	await usingModels(

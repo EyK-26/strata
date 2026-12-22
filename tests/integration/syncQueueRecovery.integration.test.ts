@@ -333,6 +333,15 @@ describe('inline application queue admission and recovery', () => {
 				await services.retry(row.id, (record) => queue.retryFailedJob(job, record));
 				expect(calls).toBe(1);
 				expect(await services.listRecent()).toEqual([]);
+				await expect(
+					services.recordRetryFailure(row.id, {
+						jobName: 'sync.work',
+						jobId: 'late-retry',
+						payload: {},
+						exception: 'late failure',
+					}),
+				).rejects.toThrow(`failed_job ${row.id} was not found.`);
+				expect(await services.listRecent()).toEqual([]);
 			} finally {
 				await queue.close();
 			}

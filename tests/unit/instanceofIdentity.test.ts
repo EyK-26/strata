@@ -58,19 +58,19 @@ describe('instanceof identity check', () => {
 
 	test('an unreferenced copy, named only inside its own body, also fails', () => {
 		const dead =
-			'class BaseRepository3 {\n  check(value) {\n    return value instanceof BaseRepository3;\n  }\n}\n';
+			'class TableQuery3 {\n  check(value) {\n    return value instanceof TableQuery3;\n  }\n}\n';
 
 		expect(
 			duplicatedClasses(
-				['BaseRepository'],
+				['TableQuery'],
 				[
-					file('index.js', `${dead}import { BaseRepository } from "#strata-orm-runtime";\n`),
-					file('internal/ormRuntime.js', 'class BaseRepository {\n}\nexport { BaseRepository };\n'),
+					file('index.js', `${dead}import { TableQuery } from "#strata-orm-runtime";\n`),
+					file('internal/ormRuntime.js', 'class TableQuery {\n}\nexport { TableQuery };\n'),
 				],
-			).get('BaseRepository'),
+			).get('TableQuery'),
 		).toEqual([
-			{ path: 'index.js', identifier: 'BaseRepository3' },
-			{ path: 'internal/ormRuntime.js', identifier: 'BaseRepository' },
+			{ path: 'index.js', identifier: 'TableQuery3' },
+			{ path: 'internal/ormRuntime.js', identifier: 'TableQuery' },
 		]);
 	});
 

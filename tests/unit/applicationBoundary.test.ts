@@ -518,7 +518,7 @@ describe('M3a explicit persistence boundaries', () => {
 			'src/core/database/postgresNative.ts',
 			'import { SQL } from "bun"; import { postgresServerError } from "./postgresCodes";',
 		],
-		['src/core/database/repositoryWrites.ts', 'import { isDeepStrictEqual } from "node:util";'],
+		['src/core/database/tableWrites.ts', 'import { isDeepStrictEqual } from "node:util";'],
 		[
 			'src/core/http/databaseError.ts',
 			'import { PersistenceError } from "@getstrata/core/database/errors"; import { ConflictError } from "@getstrata/core/errors/http";',
@@ -553,19 +553,13 @@ describe('M3a explicit persistence boundaries', () => {
 		['src/core/database/rawPostgres.ts', 'import { SQL } from "bun";'],
 		['src/core/database/rawPostgres.ts', 'import { resolve } from "node:path";'],
 		['src/core/database/postgresCodes.ts', 'import { SQL } from "bun";'],
-		['src/core/database/repositoryWrites.ts', 'import { SQL } from "bun";'],
-		['src/core/database/repositoryWrites.ts', 'import { inspect } from "node:util";'],
-		[
-			'src/core/database/repositoryWrites.ts',
-			'import { isDeepStrictEqual, inspect } from "node:util";',
-		],
-		[
-			'src/core/database/repositoryWrites.ts',
-			'import * as util from "node:util"; util.inspect(1);',
-		],
-		['src/core/database/repositoryWrites.ts', 'import util from "node:util"; util.inspect(1);'],
-		['src/core/database/repositoryWrites.ts', 'export { isDeepStrictEqual } from "node:util";'],
-		['src/core/database/repositoryWrites.ts', 'import("node:util");'],
+		['src/core/database/tableWrites.ts', 'import { SQL } from "bun";'],
+		['src/core/database/tableWrites.ts', 'import { inspect } from "node:util";'],
+		['src/core/database/tableWrites.ts', 'import { isDeepStrictEqual, inspect } from "node:util";'],
+		['src/core/database/tableWrites.ts', 'import * as util from "node:util"; util.inspect(1);'],
+		['src/core/database/tableWrites.ts', 'import util from "node:util"; util.inspect(1);'],
+		['src/core/database/tableWrites.ts', 'export { isDeepStrictEqual } from "node:util";'],
+		['src/core/database/tableWrites.ts', 'import("node:util");'],
 		['src/core/database/postgresNative.ts', 'import { Database } from "bun:sqlite";'],
 		['src/core/database/postgresNative.ts', 'const path = "bun"; const load = import(path);'],
 		['src/core/database/postgresNative.ts', 'const load = import("bun");'],
@@ -598,13 +592,15 @@ describe('M3a explicit persistence boundaries', () => {
 
 describe('M3b2 exact ORM closure', () => {
 	test.each([
-		['src/core/database/baseRepository.ts', 'import { runtime } from "#strata-orm-internal";'],
+		['src/core/database/tableQuery.ts', 'import { runtime } from "#strata-orm-internal";'],
 		[
 			'src/core/database/transactionSession.ts',
 			'import { runWithTransactionLineage } from "#strata-orm-internal";',
 		],
 		['src/core/database/ormInternal.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
-		['src/core/database/ormRuntime.ts', 'import { BaseRepository } from "./baseRepository";'],
+		['src/core/runtime/modelScope.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
+		['src/core/database/ormInternal.ts', 'import { withModelScope } from "../runtime/modelScope";'],
+		['src/core/database/ormRuntime.ts', 'import { TableQuery } from "./tableQuery";'],
 		['src/core/database/modelRegistry.ts', 'import { runtime } from "#strata-orm-runtime";'],
 		['src/core/database/modelQuery.ts', 'type Builder = import("./whereBuilder.ts").WhereBuilder;'],
 		['src/core/database/keyset.ts', 'import type { WhereNode } from "./whereBuilder.ts";'],
@@ -613,8 +609,10 @@ describe('M3b2 exact ORM closure', () => {
 	});
 
 	test.each([
-		['src/core/database/baseRepository.ts', 'import { runtime } from "./ormInternal";'],
+		['src/core/database/tableQuery.ts', 'import { runtime } from "./ormInternal";'],
 		['src/core/database/modelRegistry.ts', 'import { runtime } from "./ormRuntime";'],
+		['src/core/database/modelQuery.ts', 'import { withModelScope } from "../runtime/modelScope";'],
+		['src/core/runtime/modelScope.ts', 'import { Model } from "../database/model";'],
 		['src/core/database/query.ts', 'import { runtime } from "#strata-orm-internal";'],
 		['src/core/database/modelRegistry.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
 		[
@@ -750,7 +748,7 @@ describe('extracted private database module boundaries', () => {
 		['src/core/database/modelQuery.ts', 'import {eagerLoadOnModels} from "./modelRelationLoader";'],
 		[
 			'src/core/database/modelRelationLoader.ts',
-			'import type BaseRepository from "./baseRepository"; import type {AnyRelationQuery} from "./relationQuery";',
+			'import type TableQuery from "./tableQuery"; import type {AnyRelationQuery} from "./relationQuery";',
 		],
 	])('accepts only the declared extraction edges in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
@@ -758,7 +756,7 @@ describe('extracted private database module boundaries', () => {
 	test.each([
 		['src/core/runtime/application.ts', 'import {runtime} from "#strata-orm-runtime";'],
 		['src/core/database/modelQuery.ts', 'import {load} from "./unapprovedRelationLoader";'],
-		['src/core/database/modelRelationLoader.ts', 'import BaseRepository from "./baseRepository";'],
+		['src/core/database/modelRelationLoader.ts', 'import { createPool } from "./postgresNative";'],
 		['src/core/database/modelRelationLoader.ts', 'import {ModelQuery} from "./modelQuery";'],
 		['src/core/database/rawPostgres.ts', 'import {ownedHttpRoute} from "#strata-http-route";'],
 	])('rejects undeclared value access and unrelated private aliases in %s', (file, source) => {
@@ -769,16 +767,16 @@ describe('extracted private database module boundaries', () => {
 describe('semantic neutral layers', () => {
 	test.each([
 		['src/core/database/querySelect.ts', 'import { membership } from "./queryMembership";'],
-		['src/core/database/repositoryWrites.ts', 'import { read } from "./repositoryReads";'],
+		['src/core/database/tableWrites.ts', 'import { read } from "./tableReads";'],
 		['src/core/database/relations/hasOne.ts', 'import { BelongsToQuery } from "./belongsTo";'],
 	])('allows a static responsibility refactor within the layer in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
 	});
 
 	test.each([
-		['src/core/database/querySelect.ts', 'import { read } from "./repositoryReads";'],
-		['src/core/database/repositoryWrites.ts', 'import { createSession } from "./sessionFactory";'],
-		['src/core/database/repositoryReads.ts', 'import { registry } from "./modelRegistry";'],
+		['src/core/database/querySelect.ts', 'import { read } from "./tableReads";'],
+		['src/core/database/tableWrites.ts', 'import { createSession } from "./sessionFactory";'],
+		['src/core/database/tableReads.ts', 'import { registry } from "./modelRegistry";'],
 		['src/core/database/relations/hasOne.ts', 'import { createPool } from "../postgresNative";'],
 		['src/core/database/modelRelationLoader.ts', 'import { ModelQuery } from "./modelQuery";'],
 		['src/core/database/modelSerialization.ts', 'import { facade } from "./modelFacade";'],
@@ -849,7 +847,7 @@ describe('semantic neutral layers', () => {
 
 	test('same-layer code retains ambient capability and contract erasure checks', () => {
 		expect(
-			inspectModule('src/core/database/repositoryWrites.ts', 'const config = process.env;').some(
+			inspectModule('src/core/database/tableWrites.ts', 'const config = process.env;').some(
 				(issue) => issue.rule === 'ambient-capability',
 			),
 		).toBe(true);

@@ -83,15 +83,13 @@ async function successful(args: string[], options: Parameters<typeof run>[1] = {
 
 const probe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
-import {BaseRepository} from '@getstrata/core/database/baseRepository';
-import {defineRepository} from '@getstrata/core/database/definitions';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const subscriptions=defineRepository({name:'FixtureSubscriptions',table:defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']}),dependencies:[],create:binding=>new BaseRepository(binding)});
-const events=defineRepository({name:'FixtureStripeEvents',table:defineTable<{id:string;event_type:string},'id'>({name:'stripe_webhook_event',primaryKey:'id',columns:['id','event_type']}),dependencies:[],create:binding=>new BaseRepository(binding)});
-const tenants=defineRepository({name:'FixtureBillingTenants',table:defineTable<{id:number;slug:string;unrelated_marker:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug','unrelated_marker']}),dependencies:[],create:binding=>new BaseRepository(binding)});
+const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
+const events=defineTable<{id:string;event_type:string},'id'>({name:'stripe_webhook_event',primaryKey:'id',columns:['id','event_type']});
+const tenants=defineTable<{id:number;slug:string;unrelated_marker:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug','unrelated_marker']});
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.billing-schema-inventory'}};
 function missingTable(error:unknown,table:string):boolean{
  if(error instanceof PersistenceError)return error.code==='DATABASE_OPERATION_FAILED'&&missingTable(error.cause,table);
@@ -102,24 +100,24 @@ function missingTable(error:unknown,table:string):boolean{
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[subscriptions,events${tenancy === 'none' ? '' : ',tenants'}]},onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
  const [mainRole]=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.main-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));
  assert.deepEqual(mainRole,{rolsuper:false,rolbypassrls:false});
  const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
  ${tenancy === 'rls' ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
  if(process.argv[2]==='prepare')await invoke(envelope,async({database})=>{
-  const row=await database.repository(tenants).updateByIdOrThrow(1,{unrelated_marker:'preserve-me'});assert.deepEqual(row,{id:1,slug:'default',unrelated_marker:'preserve-me'});
+  const row=await database.table(tenants).updateByIdOrThrow(1,{unrelated_marker:'preserve-me'});assert.deepEqual(row,{id:1,slug:'default',unrelated_marker:'preserve-me'});
  });
  else if(process.argv[2]==='present')await invoke(envelope,async({database})=>{
-  assert.equal(await database.repository(subscriptions).count(),0);assert.equal(await database.repository(events).count(),0);
+  assert.equal(await database.table(subscriptions).count(),0);assert.equal(await database.table(events).count(),0);
  });
  else if(process.argv[2]==='absent'){
   // Each expected failed query owns a separate invocation, with a native table-absence witness.
-  await assert.rejects(()=>invoke(envelope,({database})=>database.repository(subscriptions).count()),error=>missingTable(error,'subscription'));
-  await assert.rejects(()=>invoke(envelope,({database})=>database.repository(events).count()),error=>missingTable(error,'stripe_webhook_event'));
+  await assert.rejects(()=>invoke(envelope,({database})=>database.table(subscriptions).count()),error=>missingTable(error,'subscription'));
+  await assert.rejects(()=>invoke(envelope,({database})=>database.table(events).count()),error=>missingTable(error,'stripe_webhook_event'));
  }else assert.equal(process.argv[2],'controls');
  // Successful work after the failed invocations must still read the unrelated row and column.
- ${tenancy === 'none' ? '' : "await invoke(envelope,async({database})=>{assert.deepEqual(await database.repository(tenants).findById(1),{id:1,slug:'default',unrelated_marker:'preserve-me'});});"}
+ ${tenancy === 'none' ? '' : "await invoke(envelope,async({database})=>{assert.deepEqual(await database.table(tenants).findById(1),{id:1,slug:'default',unrelated_marker:'preserve-me'});});"}
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Billing schema probe complete'});if(!stopped.successful)throw new Error('Billing data owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Billing schema probe and cleanup failed.');

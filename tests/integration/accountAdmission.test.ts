@@ -37,7 +37,7 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { withPolicyPersistence } from '../helpers/policyPersistence';

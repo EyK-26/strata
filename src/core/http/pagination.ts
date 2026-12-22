@@ -43,7 +43,7 @@ function parsePaginationQuery(request?: Request): PaginationQuery {
 		);
 	}
 
-	// The repository computes this offset; refuse a page it cannot reach with a 400, not a 500.
+	// Reject an unsafe offset before the query builder attempts to paginate.
 	if (!Number.isSafeInteger((page - 1) * perPage)) {
 		throw new BadRequestError('Invalid query parameter "page". The page is out of range.');
 	}

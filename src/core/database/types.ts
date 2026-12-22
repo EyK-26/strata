@@ -71,6 +71,17 @@ type ModelWhere<TEntity> = string extends keyof TEntity
 /** Omission stays legal: DB defaults, generated columns and fillable/timestamp policy are runtime concerns. */
 type ModelWriteValues<TEntity> = Partial<TEntity>;
 
+/** Direct scalar equality values that can also be assigned to a missing model. */
+type MatchAttributes<TEntity> = {
+	[K in keyof TEntity & string]?: ModelFilterScalar<TEntity[K]>;
+};
+
+/** Never let a creation helper silently match the first row of an unfiltered query. */
+type ModelMatch<TEntity> = MatchAttributes<TEntity> &
+	{
+		[K in keyof TEntity & string]: Required<Pick<MatchAttributes<TEntity>, K>>;
+	}[keyof TEntity & string];
+
 type QueryOrder<TEntity> = {
 	column: keyof TEntity & string;
 	direction?: 'ASC' | 'DESC' | 'asc' | 'desc';
@@ -136,6 +147,7 @@ export type {
 	FullTextColumn,
 	FullTextOptions,
 	TextSearchQuery,
+	ModelMatch,
 	ModelWhere,
 	ModelWriteValues,
 	MutationValues,

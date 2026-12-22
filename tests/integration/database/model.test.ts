@@ -1,17 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { filterMassAssignable, hydrateValue, Model } from '@getstrata/core/database/model';
 import { belongsTo, hasMany } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface Article {
@@ -71,23 +67,13 @@ const attributes = {
 	} as const,
 };
 
-const articles = defineRepository({
-	name: 'articles',
-	table: articleTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const articles = articleTable;
 
-const comments = defineRepository({
-	name: 'comments',
-	table: commentTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const comments = commentTable;
 
 const ArticleDefinition = defineModel({
 	name: 'Article',
-	repository: articles,
+	table: articles,
 	dependencies: [],
 	attributes,
 	construct: (state, binding) => new ArticleModelBase(state, binding),
@@ -95,7 +81,7 @@ const ArticleDefinition = defineModel({
 
 const ScopedDefinition = defineModel({
 	name: 'ScopedArticle',
-	repository: articles,
+	table: articles,
 	dependencies: [],
 	attributes,
 	scopes: [(query) => query.where({ published: true })],
@@ -104,7 +90,7 @@ const ScopedDefinition = defineModel({
 
 const CommentDefinition = defineModel({
 	name: 'Comment',
-	repository: comments,
+	table: comments,
 	dependencies: [],
 	attributes: {},
 	construct: (state, binding) => new CommentModelEntity(state, binding),
@@ -116,8 +102,8 @@ async function withArticles(
 		ModelClass: BoundModel<Article, 'id', ArticleModelBase>;
 		ScopedModelClass: BoundModel<Article, 'id', ArticleModelBase>;
 		CommentModel: BoundModel<Comment, 'id', CommentModelEntity>;
-		articleRepository: BaseRepository<Article, 'id'>;
-		commentRepository: BaseRepository<Comment, 'id'>;
+		articleQuery: TableQuery<Article, 'id'>;
+		commentQuery: TableQuery<Comment, 'id'>;
 	}) => Promise<void>,
 ) {
 	await withBoundDatabase(
@@ -125,7 +111,7 @@ async function withArticles(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [articles, comments],
+
 				models: [ArticleDefinition, ScopedDefinition, CommentDefinition],
 			},
 			connection,
@@ -135,8 +121,8 @@ async function withArticles(
 				ModelClass: db.model(ArticleDefinition),
 				ScopedModelClass: db.model(ScopedDefinition),
 				CommentModel: db.model(CommentDefinition),
-				articleRepository: db.repository(articles),
-				commentRepository: db.repository(comments),
+				articleQuery: db.table(articles),
+				commentQuery: db.table(comments),
 			}),
 	);
 }
@@ -335,7 +321,7 @@ describe('Model relationships', () => {
 	test('loadHasMany attaches related records', async () => {
 		const connection = new FakeConnection();
 
-		await withArticles(connection, async ({ ModelClass, commentRepository }) => {
+		await withArticles(connection, async ({ ModelClass, commentQuery }) => {
 			const article = ModelClass.hydrate({
 				id: 1,
 				title: 'Parent',
@@ -353,7 +339,7 @@ describe('Model relationships', () => {
 			});
 
 			for (const alias of ['save', 'constructor', '__proto__', 'id']) {
-				await expect(article.loadHasMany(alias, relation, commentRepository)).rejects.toThrow(
+				await expect(article.loadHasMany(alias, relation, commentQuery)).rejects.toThrow(
 					'relation alias',
 				);
 			}
@@ -361,7 +347,13 @@ describe('Model relationships', () => {
 			expect(connection.calls).toEqual([]);
 			connection.queue([{ id: 10, article_id: 1, body: 'Nice post' }]);
 
-			const loaded = await article.loadHasMany('comments', relation, commentRepository);
+			const loaded = await article.loadHasMany(
+				'comments',
+				relation,
+				commentQuery.where({ body: 'Nice post' }),
+			);
+
+			expect(connection.calls[0]?.params).toContain('Nice post');
 
 			expect(loaded.comments).toEqual([{ id: 10, article_id: 1, body: 'Nice post' }]);
 		});
@@ -370,7 +362,7 @@ describe('Model relationships', () => {
 	test('loadBelongsTo attaches the parent record', async () => {
 		const connection = new FakeConnection();
 
-		await withArticles(connection, async ({ CommentModel, articleRepository }) => {
+		await withArticles(connection, async ({ CommentModel, articleQuery }) => {
 			const comment = CommentModel.hydrate({ id: 10, article_id: 1, body: 'Reply' });
 
 			const relation = belongsTo<Comment, Article, 'article_id', 'id'>({
@@ -391,7 +383,7 @@ describe('Model relationships', () => {
 				},
 			]);
 
-			const loaded = await comment.loadBelongsTo('article', relation, articleRepository);
+			const loaded = await comment.loadBelongsTo('article', relation, articleQuery);
 
 			expect(loaded.article?.title).toBe('Parent');
 		});

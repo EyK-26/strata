@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { DB, defineModel, field } from '@getstrata/core/database/model';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
@@ -11,6 +12,46 @@ const listener = (name: string, handle: DurableListener['handle']): DurableListe
 	name,
 	event: 'orders.created',
 	handle,
+});
+
+test('ordinary durable listeners select models in a fresh execution and may transact', async () => {
+	class Receipt extends defineModel({
+		table: 'durable_receipts',
+		fields: { id: field.number(), label: field.string() },
+	}) {
+		static $fillable = ['label'] as const;
+		static $timestamps = false;
+	}
+
+	await withOutboxes(
+		[
+			{
+				listeners: [
+					listener('receipt', (event) =>
+						DB.transaction(async () => {
+							await Receipt.create({ label: event.id });
+						}),
+					),
+				],
+			},
+		],
+		async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw new Error('Missing fixture coordinator');
+			}
+
+			await fixture.db.unsafe('CREATE TABLE durable_receipts (id SERIAL PRIMARY KEY, label TEXT)');
+			await fixture.publish(outbox, 'receipt-id');
+			expect(await outbox.processNext()).toBe(true);
+			expect(await fixture.db.unsafe('SELECT label FROM durable_receipts')).toEqual([
+				{ label: 'receipt-id' },
+			]);
+			expect(() => Receipt.query()).toThrow('active model scope');
+		},
+		{ models: [Receipt] },
+	);
 });
 
 test('outbox stores safe diagnostics for a retryable failure and clears them after success', async () => {

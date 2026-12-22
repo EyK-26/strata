@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
@@ -24,18 +23,13 @@ const table = defineTable<Row, 'id'>({
 	defaultOrderBy: { column: 'id', direction: 'ASC' },
 });
 
-const documents = defineRepository({
-	name: 'FullTextDocuments',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const documents = table;
 
 class Document extends Model<Row, 'id'> {}
 
 const documentModel = defineModel({
 	name: 'FullTextDocument',
-	repository: documents,
+	table: documents,
 	dependencies: [],
 	attributes: { guarded: [] },
 	construct: (state, binding) => new Document(state, binding),
@@ -46,7 +40,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 		const owner = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
-			repositories: [documents],
+
 			models: [documentModel],
 		});
 
@@ -70,7 +64,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					['the', null],
 					[null, 'running'],
 				] as const) {
-					await selected.repository(documents).create({ title, body });
+					await selected.table(documents).create({ title, body });
 				}
 
 				await Schema.run(sessionSql(selected), (schema) => {
@@ -87,25 +81,25 @@ test('native fullText indexes match nullable text queries, language and cursor s
 						columns.fullText(['title', 'body'], 'documents_english'),
 					);
 				});
-				const repository = selected.repository(documents);
+				const records = selected.table(documents);
 
 				const ids = (rows: Row[]) => rows.map((row) => row.id);
 
-				expect(ids(await repository.query().whereFullText(['title', 'body'], 'run').get())).toEqual(
-					[1, 2, 7],
-				);
-				expect(ids(await repository.query().whereFullText('body', 'run').get())).toEqual([2, 7]);
+				expect(ids(await records.clone().whereFullText(['title', 'body'], 'run').get())).toEqual([
+					1, 2, 7,
+				]);
+				expect(ids(await records.clone().whereFullText('body', 'run').get())).toEqual([2, 7]);
 				expect(
-					ids(await repository.query().whereFullText(['title', 'body'], 'cat dog').get()),
+					ids(await records.clone().whereFullText(['title', 'body'], 'cat dog').get()),
 				).toEqual([3]);
-				expect(
-					ids(await repository.query().whereFullText(['title', 'body'], 'catdog').get()),
-				).toEqual([4]);
-				expect(await repository.query().whereFullText(['title', 'body'], '').get()).toEqual([]);
-				expect(await repository.query().whereFullText(['title', 'body'], 'the').get()).toEqual([]);
+				expect(ids(await records.clone().whereFullText(['title', 'body'], 'catdog').get())).toEqual(
+					[4],
+				);
+				expect(await records.clone().whereFullText(['title', 'body'], '').get()).toEqual([]);
+				expect(await records.clone().whereFullText(['title', 'body'], 'the').get()).toEqual([]);
 				const simple = () =>
-					repository
-						.query()
+					records
+						.clone()
 						.whereFullText(['title', 'body'], 'running', { config: 'pg_catalog.simple' });
 
 				const first = await simple().cursorPaginate({ perPage: 1 });
@@ -121,8 +115,8 @@ test('native fullText indexes match nullable text queries, language and cursor s
 				expect(second.meta.has_more).toBe(false);
 				expect(
 					ids(
-						await repository
-							.query()
+						await records
+							.clone()
 							.where({ id: 5 })
 							.orWhereFullText(['title', 'body'], 'running', { config: 'simple' })
 							.get(),
@@ -130,8 +124,8 @@ test('native fullText indexes match nullable text queries, language and cursor s
 				).toEqual([1, 5, 7]);
 				expect(
 					ids(
-						await repository
-							.query()
+						await records
+							.clone()
 							.where((where) =>
 								where.whereFullText('title', 'cat').orWhereFullText('body', 'catalog'),
 							)
@@ -169,7 +163,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 				});
 
 				expect(indexes.map((index) => index.name)).not.toContain('documents_simple');
-				expect((await repository.findAll()).length).toBe(7);
+				expect((await records.get()).length).toBe(7);
 			});
 		} finally {
 			await owner.close();

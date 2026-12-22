@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import { defineModel, Model } from '@getstrata/core/database/model';
@@ -11,7 +9,7 @@ import { SQL } from 'bun';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { defined } from '../helpers/defined';
 
 for (const driver of ['pgsql'] as const) {
@@ -107,20 +105,15 @@ for (const driver of ['pgsql'] as const) {
 
 				class DocumentModel extends Model<Row, 'id'> {}
 
-				const repository = defineRepository({
-					name: 'uuid.document',
-					table: defineTable<Row, 'id'>({
-						name: 'uuid_documents',
-						primaryKey: 'id',
-						columns: ['id', 'external_id', 'title'],
-					}),
-					dependencies: [] as const,
-					create: (binding) => new BaseRepository(binding),
+				const documents = defineTable<Row, 'id'>({
+					name: 'uuid_documents',
+					primaryKey: 'id',
+					columns: ['id', 'external_id', 'title'],
 				});
 
 				const documentDefinition = defineModel({
 					name: 'Document',
-					repository,
+					table: documents,
 					dependencies: [] as const,
 					attributes: { fillable: ['id', 'external_id', 'title'], timestamps: false },
 					construct: (state, binding) => new DocumentModel(state, binding),
@@ -133,7 +126,6 @@ for (const driver of ['pgsql'] as const) {
 							connections: {
 								test: { url: defined(persistenceUrl) },
 							},
-							repositories: [repository],
 							models: [documentDefinition],
 						},
 					},

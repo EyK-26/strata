@@ -9,7 +9,7 @@ import { ForbiddenError } from '@getstrata/core/errors/http';
 import MembershipImplementation from '../../src/core/auth/membershipServiceImplementation';
 import { resolveMembershipService as resolveDirect } from '../../src/core/auth/resolveMembershipService';
 
-const membershipRepository = {
+const membershipLookup = {
 	listForUser: mock(async (userId: number) =>
 		userId === 2
 			? [
@@ -76,7 +76,7 @@ const membershipRepository = {
 };
 
 function createService(): MembershipService {
-	return new MembershipService(membershipRepository);
+	return new MembershipService(membershipLookup);
 }
 
 describe('MembershipService', () => {
@@ -180,11 +180,11 @@ describe('MembershipService', () => {
 		).resolves.toEqual([5, 6]);
 	});
 
-	test('delegates member management to the repository', async () => {
+	test('delegates member management to the configured membership service', async () => {
 		const service = createService();
 
 		await expect(service.addOwnerOnOrganizationCreate(5, 2)).resolves.toBeUndefined();
-		expect(membershipRepository.addMember).toHaveBeenCalledWith({
+		expect(membershipLookup.addMember).toHaveBeenCalledWith({
 			organizationId: 5,
 			userId: 2,
 			role: 'owner',
@@ -199,14 +199,14 @@ describe('MembershipService', () => {
 			user_id: 3,
 			role: 'admin',
 		});
-		expect(membershipRepository.updateMemberRole).toHaveBeenCalledWith(5, 3, 'admin');
+		expect(membershipLookup.updateMemberRole).toHaveBeenCalledWith(5, 3, 'admin');
 	});
 
 	test('resolveMembershipService uses the supplied lookup without application fallback', async () => {
-		const allowed = resolveMembershipService(membershipRepository);
+		const allowed = resolveMembershipService(membershipLookup);
 
 		const denied = resolveMembershipService({
-			...membershipRepository,
+			...membershipLookup,
 			findMembership: async () => null,
 		});
 

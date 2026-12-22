@@ -9,6 +9,7 @@ import {
 	buildReturningColumns,
 	normalizeOrderBy,
 } from './queryClauses.ts';
+import { buildInClause } from './queryMembership.ts';
 import { pushParam, qualifyColumn, quoteIdentifier } from './querySql.ts';
 import { buildQueryWhereClause, remapExistsSql } from './queryWhere.ts';
 import type { SqlDialect } from './sqlDialects.ts';
@@ -136,26 +137,51 @@ function buildSelectQuery<TEntity extends object>(
 
 const EAGER_ROW_NUMBER = '__strata_eager_row_number';
 
+type RelationPartition = { table: string; column: string; ownerAlias?: string };
+
+type JoinedPivotWindow = RelationPartition & {
+	ownerAlias: string;
+	pivot: { relatedKey: string; relatedPivotKey: string; parentIds: readonly unknown[] };
+};
+
+type RelationWindow = (RelationPartition & { pivot?: never }) | JoinedPivotWindow;
+
+function assertEagerColumns<TEntity extends object>(
+	table: TableDefinition<TEntity>,
+	select: QuerySelectItem[] | undefined,
+	reservedNames: string[],
+): void {
+	const declared: readonly string[] = table.columns;
+
+	for (const reserved of reservedNames) {
+		if (
+			declared.includes(reserved) ||
+			select?.some(
+				(item) => (item.kind === 'column' ? item.as || item.column : item.as) === reserved,
+			)
+		) {
+			throw new Error(`Reserved eager relation column: ${reserved}`);
+		}
+	}
+}
+
 /** Database-side per-owner bounds; never fetch an unbounded batch to slice in JS. */
-function buildLimitedRelationQuery<TEntity extends object>(
+function buildRelationWindow<TEntity extends object>(
 	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
-	partition: { table: string; column: string },
-	source: (columns: string, rank: string, params: unknown[]) => string,
+	partition: RelationPartition,
+	source: (ordering: string, params: unknown[]) => string,
 ): { text: string; params: unknown[] } {
 	if (options.lock || options.groupBy?.length || options.having) {
 		throw new Error('Limited eager relations do not support row locks, grouping or HAVING.');
 	}
 
-	const declared: readonly string[] = table.columns;
+	const reserved = partition.ownerAlias
+		? [EAGER_ROW_NUMBER, partition.ownerAlias]
+		: [EAGER_ROW_NUMBER];
 
-	if (
-		declared.includes(EAGER_ROW_NUMBER) ||
-		options.select?.some((item) => 'as' in item && item.as === EAGER_ROW_NUMBER)
-	) {
-		throw new Error(`Reserved eager relation column: ${EAGER_ROW_NUMBER}`);
-	}
+	assertEagerColumns(table, options.select, reserved);
 
 	buildLimitClause(options.limit);
 	buildOffsetClause(options.offset);
@@ -179,11 +205,7 @@ function buildLimitedRelationQuery<TEntity extends object>(
 
 	const params: unknown[] = [];
 
-	const columns = buildSelectList(dialect, table, options.select, params);
-
-	const rank = `ROW_NUMBER() OVER (PARTITION BY ${qualifyColumn(dialect, partition.table, partition.column)}${ordering}) AS ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)}`;
-
-	const sql = source(columns, rank, params);
+	const sql = source(ordering, params);
 
 	const offset = options.offset ?? 0;
 
@@ -198,12 +220,81 @@ function buildLimitedRelationQuery<TEntity extends object>(
 	};
 }
 
+function buildLimitedRelationQuery<TEntity extends object>(
+	dialect: SqlDialect,
+	table: TableDefinition<TEntity>,
+	options: QueryOptions<TEntity>,
+	partition: RelationPartition,
+	source: (columns: string, rank: string, params: unknown[]) => string,
+): { text: string; params: unknown[] } {
+	return buildRelationWindow(dialect, table, options, partition, (ordering, params) => {
+		const columns = buildSelectList(dialect, table, options.select, params);
+
+		const rank = `ROW_NUMBER() OVER (PARTITION BY ${qualifyColumn(dialect, partition.table, partition.column)}${ordering}) AS ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)}`;
+
+		return source(columns, rank, params);
+	});
+}
+
+function buildLimitedJoinedPivotQuery<TEntity extends object>(
+	dialect: SqlDialect,
+	table: TableDefinition<TEntity>,
+	options: QueryOptions<TEntity>,
+	partition: JoinedPivotWindow,
+): { text: string; params: unknown[] } {
+	return buildRelationWindow(dialect, table, options, partition, (ordering, params) => {
+		const target = '__strata_pivot_target';
+
+		const pivot = '__strata_pivot_membership';
+
+		const key = '__strata_pivot_related_key';
+
+		const ordinal = '__strata_pivot_target_order';
+
+		const occurrence = '__strata_pivot_target_occurrence';
+
+		assertEagerColumns(table, options.select, [key, ordinal, occurrence]);
+
+		const columns = buildReturningColumns(dialect, table);
+
+		const output = table.columns.map((column) => qualifyColumn(dialect, target, column)).join(', ');
+
+		const { clause } = buildQueryWhereClause(dialect, table, options, options.whereNodes, params);
+
+		const relatedKey = qualifyColumn(dialect, table.name, partition.pivot.relatedKey);
+
+		const joins = buildJoinClause(dialect, options.joins);
+
+		// A user's joins can repeat targets. Keep the first ordered occurrence of each
+		// target before bringing in the loader's pivot rows, which represent memberships.
+		const orderedTargets = `SELECT ${columns}, ${relatedKey} AS ${quoteIdentifier(dialect, key)}, DENSE_RANK() OVER (${ordering.trimStart()}) AS ${quoteIdentifier(dialect, ordinal)}, ROW_NUMBER() OVER (PARTITION BY ${relatedKey}${ordering}) AS ${quoteIdentifier(dialect, occurrence)} FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}`;
+
+		const owner = qualifyColumn(dialect, pivot, partition.column);
+
+		const membership = buildInClause(dialect, owner, partition.pivot.parentIds, params);
+
+		const targetOrder = qualifyColumn(dialect, target, ordinal);
+
+		const rank = `ROW_NUMBER() OVER (PARTITION BY ${owner} ORDER BY ${targetOrder}) AS ${quoteIdentifier(dialect, EAGER_ROW_NUMBER)}`;
+
+		const on = `${qualifyColumn(dialect, target, key)} = ${qualifyColumn(dialect, pivot, partition.pivot.relatedPivotKey)}`;
+
+		const first = `${qualifyColumn(dialect, target, occurrence)} = 1`;
+
+		return `SELECT ${output}, ${owner} AS ${quoteIdentifier(dialect, partition.ownerAlias)}, ${rank} FROM (${orderedTargets}) AS ${quoteIdentifier(dialect, target)} INNER JOIN ${quoteIdentifier(dialect, partition.table)} AS ${quoteIdentifier(dialect, pivot)} ON ${on} WHERE ${first} AND ${membership}`;
+	});
+}
+
 function buildLimitedHasManyQuery<TEntity extends object>(
 	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	options: QueryOptions<TEntity>,
-	partition: { table: string; column: string; ownerAlias?: string },
+	partition: RelationWindow,
 ): { text: string; params: unknown[] } {
+	if (partition.pivot) {
+		return buildLimitedJoinedPivotQuery(dialect, table, options, partition);
+	}
+
 	return buildLimitedRelationQuery(dialect, table, options, partition, (columns, rank, params) => {
 		const { clause } = buildQueryWhereClause(dialect, table, options, options.whereNodes, params);
 
@@ -384,13 +475,16 @@ function buildGroupedCountQuery<TEntity extends object, K extends keyof TEntity 
 	column: K,
 	where: QueryWhere<TEntity> = {},
 	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed'> = {},
+	whereNodes: readonly WhereNode<TEntity>[] = [],
 ): { text: string; params: unknown[] } {
 	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
 
-	const { clause, params } = buildQueryWhereClause(dialect, table, {
-		where,
-		...options,
-	});
+	const { clause, params } = buildQueryWhereClause(
+		dialect,
+		table,
+		{ where, ...options },
+		whereNodes,
+	);
 
 	return {
 		text: `SELECT ${qualifiedColumn} AS ${quoteIdentifier(dialect, 'value')}, COUNT(*) AS ${quoteIdentifier(dialect, 'count')} FROM ${quoteIdentifier(dialect, table.name)}${clause} GROUP BY ${qualifiedColumn} ORDER BY ${qualifiedColumn} ASC`,
@@ -400,6 +494,7 @@ function buildGroupedCountQuery<TEntity extends object, K extends keyof TEntity 
 
 export {
 	EAGER_ROW_NUMBER,
+	assertEagerColumns,
 	assertSafeProjectionExpression,
 	buildCountQuery,
 	buildGroupedCountQuery,
@@ -409,3 +504,4 @@ export {
 	buildProjectionQuery,
 	buildSelectQuery,
 };
+export type { RelationWindow };

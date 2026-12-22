@@ -2,12 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -28,18 +23,11 @@ for (const asynchronous of [false, true]) {
 
 			const results: Readonly<Record<string, unknown>>[] = [];
 
-			const repository = defineRepository({
-				name: 'immutable_writes',
-				table,
-				dependencies: [],
-				create: (binding) => new BaseRepository(binding),
-			});
-
 			const Observer = createServiceToken<ModelObserver<Entity>>('immutable-observer');
 
 			const definition = defineModel({
 				name: 'Item',
-				repository,
+				table,
 				dependencies: [],
 				attributes: {
 					guarded: [],
@@ -65,7 +53,7 @@ for (const asynchronous of [false, true]) {
 				{
 					definition: {
 						default: 'main',
-						repositories: [repository],
+
 						models: [definition],
 					},
 					services: [
@@ -85,11 +73,11 @@ for (const asynchronous of [false, true]) {
 						.model(definition)
 						.create({ reference: 'input', status: 'initial' }, forced ? { status: 'trusted' } : {});
 
-					const stored = await db.repository(repository).findByIdOrThrow(item.id);
+					const stored = await db.table(table).findByIdOrThrow(item.id);
 
 					expect(stored.reference).toBe(forced ? 'stored:edited' : 'stored:input');
 					expect(stored.status).toBe(forced ? 'trusted' : 'edited');
-					// Explicit repository serialization consumes the final model intent exactly
+					// Explicit table serialization consumes the final model intent exactly
 					// once. Observer edits and trusted field priority are already resolved.
 					expect(results).toHaveLength(2);
 					expect(results.every(Object.isFrozen)).toBe(true);

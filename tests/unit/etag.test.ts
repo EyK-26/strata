@@ -15,7 +15,7 @@ import {
 	isEtagEnabled,
 } from '@getstrata/core/http/etag';
 
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 class Entry extends defineModel({

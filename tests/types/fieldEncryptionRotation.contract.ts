@@ -3,20 +3,19 @@ import {
 	type FieldEncryptionRotationOptions,
 	runFieldEncryptionRotationBatch,
 } from '@getstrata/core/crypto/fieldEncryptionRotation';
-import type { BaseRepository } from '@getstrata/core/database/baseRepository';
-import type { RepositoryDefinition } from '@getstrata/core/database/definitions';
 import type { DatabaseSession } from '@getstrata/core/database/session';
+import type { TableDefinition } from '@getstrata/core/database/table';
 
 type Account = { id: number; email: string; lookup: string; mfa: string | null };
 
 export async function rotationContract(
-	repository: RepositoryDefinition<Account, 'id', BaseRepository<Account, 'id'>>,
+	table: TableDefinition<Account, 'id'>,
 	session: DatabaseSession,
 	source: FieldEncryptionKeyring,
 	target: FieldEncryptionKeyring,
 ) {
 	const options: FieldEncryptionRotationOptions<Account, 'id'> = {
-		repository,
+		table,
 		session,
 		tenantId: 1,
 		runId: 'admin_run',

@@ -10,7 +10,7 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createRawPostgresPoolFromNative } from '../../src/core/database/rawPostgres';
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 const modes = (database: Pick<DatabaseSession, 'execute'>) =>

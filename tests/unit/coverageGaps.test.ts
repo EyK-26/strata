@@ -283,10 +283,16 @@ describe('coverage gap helpers', () => {
 
 	test('covers failed job service listRecent default limit', async () => {
 		const service = new FailedJobService({
-			findAll: async () => [],
-			findByIdOrThrow: async (_id: number, onMissing: (id: number) => Error) => {
-				throw onMissing(404);
-			},
+			table: () => ({
+				limit() {
+					return this;
+				},
+				orderBy() {
+					return this;
+				},
+				get: async () => [],
+				findById: async () => null,
+			}),
 		} as never);
 
 		await expect(service.listRecent()).resolves.toEqual([]);
@@ -297,11 +303,14 @@ describe('coverage gap helpers', () => {
 
 	test('covers remaining security, queue, and policy branches', async () => {
 		const failedService = new FailedJobService({
-			create: async (input: {
-				jobName: string;
-				payload: Record<string, unknown>;
-				exception: string;
-			}) => ({ id: 1, ...input }),
+			dialect: { timestampValue: (date: Date) => date.toISOString() },
+			table: () => ({
+				create: async (input: {
+					jobName: string;
+					payload: Record<string, unknown>;
+					exception: string;
+				}) => ({ id: 1, ...input }),
+			}),
 		} as never);
 
 		await expect(

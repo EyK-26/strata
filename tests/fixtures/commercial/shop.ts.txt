@@ -52,6 +52,8 @@ export class Product extends defineModel({
 	}
 }
 
+const staticModelApi = process.env.SHOP_MODEL_API !== 'explicit';
+
 const CheckoutRequest = FormRequest.rules({
 	product: [required(), positiveIntegerRule()],
 	reference: [required(), stringRule(), maxLength(80)],
@@ -82,7 +84,7 @@ const toOrder = defineJsonResource<{ id: number }>()({
 
 async function catalogPage(request: Request, database: BusinessRequestPorts['database']) {
 	const category = new URL(request.url).searchParams.get('category');
-	const query = database.model(Product);
+	const query = staticModelApi ? Product.query() : database.model(Product).query();
 	const products =
 		category === null
 			? query

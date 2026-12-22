@@ -113,11 +113,27 @@ function buildLimitClause(limit?: number): string {
 		return '';
 	}
 
+	validateLimit(limit);
+
+	return ` LIMIT ${limit}`;
+}
+
+function validateLimit(limit: number): void {
 	if (!Number.isSafeInteger(limit) || limit < 0) {
 		throw new QueryInputError('Query limit must be a non-negative safe integer.');
 	}
+}
 
-	return ` LIMIT ${limit}`;
+function capQueryLimit(limit: number | undefined, maximum: number): number {
+	validateLimit(maximum);
+
+	if (limit === undefined) {
+		return maximum;
+	}
+
+	validateLimit(limit);
+
+	return Math.min(limit, maximum);
 }
 
 function buildOffsetClause(offset?: number): string {
@@ -188,6 +204,7 @@ export {
 	buildOffsetClause,
 	buildOrderByClause,
 	buildReturningColumns,
+	capQueryLimit,
 	normalizeOrderBy,
 	getDefinedColumnEntries,
 };

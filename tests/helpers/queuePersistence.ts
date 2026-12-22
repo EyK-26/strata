@@ -1,7 +1,6 @@
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -29,7 +28,6 @@ async function createQueuePersistenceFixture(declarations: readonly ServiceDecla
 				...createDatabaseBindings({
 					default: 'test',
 					connections: { test: isolatedConnection(database) },
-					repositories: [failedJobRepository],
 				}),
 				...declarations,
 			],

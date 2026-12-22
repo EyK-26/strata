@@ -1,14 +1,12 @@
 import { expect } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
 
 import { migrateDatabase } from '../../src/core/database/migrations/runner.ts';
+import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import {
 	ensurePostgresAppRole,
 	grantPostgresAppRolePrivileges,
@@ -188,15 +186,10 @@ postgresAdminTest(
 					database: f.databases[0],
 					role: f.runtimeRole,
 				});
-				const entries = defineRepository({
-					name: 'provisioning.entries',
-					table: defineTable<{ id: number; tenant_id: number; value: string }, 'id'>({
-						name: 'scoped_entries',
-						primaryKey: 'id',
-						columns: ['id', 'tenant_id', 'value'],
-					}),
-					dependencies: [] as const,
-					create: (binding) => new BaseRepository(binding),
+				const entries = defineTable<{ id: number; tenant_id: number; value: string }, 'id'>({
+					name: 'scoped_entries',
+					primaryKey: 'id',
+					columns: ['id', 'tenant_id', 'value'],
 				});
 
 				const observed: unknown[] = [];
@@ -220,9 +213,7 @@ postgresAdminTest(
 									async handle(event, { database }) {
 										observed.push(event.payload);
 										expect(
-											(await database.repository(entries).query().get()).every(
-												(row) => row.tenant_id === 1,
-											),
+											(await database.table(entries).get()).every((row) => row.tenant_id === 1),
 										).toBe(true);
 									},
 								},
@@ -243,7 +234,7 @@ postgresAdminTest(
 							fetch: () =>
 								fixture.transaction(async (selected) => {
 									const created = await selected
-										.repository(entries)
+										.table(entries)
 										.create({ tenant_id: 1, value: 'through-http' });
 
 									await outbox.publish(
@@ -267,32 +258,28 @@ postgresAdminTest(
 							expect(await outbox.processNext()).toBe(true);
 							expect(observed).toHaveLength(1);
 							await fixture.transaction(async (selected) => {
-								const repository = selected.repository(entries);
+								const table = selected.table(entries);
 
-								expect((await repository.query().get()).map((row) => row.value)).toEqual([
-									'through-http',
-								]);
+								expect((await table.get()).map((row) => row.value)).toEqual(['through-http']);
 								expect(
-									await repository.updateById(Number(created.id), { value: 'updated' }),
+									await table.updateById(Number(created.id), { value: 'updated' }),
 								).not.toBeNull();
 							}, 1);
 							await expect(
 								fixture.transaction(
 									(selected) =>
-										selected.repository(entries).create({ tenant_id: 2, value: 'wrong-tenant' }),
+										selected.table(entries).create({ tenant_id: 2, value: 'wrong-tenant' }),
 									1,
 								),
 							).rejects.toThrow();
 							await fixture.transaction(async (selected) => {
-								const repository = selected.repository(entries);
+								const table = selected.table(entries);
 
-								expect((await repository.query().get()).map((row) => row.value)).toEqual([
-									'private-two',
-								]);
-								expect(await repository.findById(Number(created.id))).toBeNull();
+								expect((await table.get()).map((row) => row.value)).toEqual(['private-two']);
+								expect(await table.findById(Number(created.id))).toBeNull();
 							}, 2);
 							await fixture.run(async (selected) => {
-								const failures = selected.repository(failedJobRepository);
+								const failures = selected.table(failedJobTable);
 
 								const failed = await failures.create({
 									job_name: 'owned',
@@ -303,12 +290,10 @@ postgresAdminTest(
 								});
 
 								expect(Number(failed.id)).toBeGreaterThan(0);
-								expect((await failures.findAll())[0]?.payload).toEqual({ value: 'record' });
+								expect((await failures.get())[0]?.payload).toEqual({ value: 'record' });
 							});
 							await fixture.transaction(async (selected) => {
-								expect(await selected.repository(entries).deleteById(Number(created.id))).toBe(
-									true,
-								);
+								expect(await selected.table(entries).deleteById(Number(created.id))).toBe(true);
 							}, 1);
 						} finally {
 							await server.stop(true);
@@ -334,7 +319,6 @@ postgresAdminTest(
 						operations: { url: operations.url, max: 2 },
 						tenancy: 'rls',
 						migrate: false,
-						prepare: () => ({ repositories: [entries, failedJobRepository] }),
 					},
 				);
 			});

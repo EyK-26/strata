@@ -56,7 +56,7 @@ export async function defineTestApplication(
 		root,
 		database: () => isolatedConnection(database),
 		models: [],
-		repositories: [],
+
 		migrate: async () => {},
 		outbox: { listeners: [] },
 		tenancy: 'none',

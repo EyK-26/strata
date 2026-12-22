@@ -2,12 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
 import type { SqlStatement } from '@getstrata/core/database/driverPorts';
 import { Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
@@ -34,12 +29,7 @@ const table = defineTable<Row, 'id'>({
 	softDeletes: true,
 });
 
-const rows = defineRepository({
-	name: 'BulkItemRepository',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const rows = table;
 
 class Item extends Model<Row, 'id'> {
 	children() {
@@ -51,7 +41,7 @@ const observer = createServiceToken<ModelObserver<Item>>('bulk-item-observer');
 
 const items = defineModel({
 	name: 'BulkItem',
-	repository: rows,
+	table: rows,
 	dependencies: [],
 	observers: [observer],
 	scopes: [(query) => query.where({ tenant_id: 7 })],
@@ -76,7 +66,7 @@ async function fixture(
 			{
 				default: 'main',
 				connections: { main: isolatedConnection(postgres) },
-				repositories: [rows],
+
 				models: [items],
 			},
 			(statement) => statements.push(statement),
@@ -134,7 +124,7 @@ test('model bulk insert preserves defaults, mass assignment and timestamps', () 
 	fixture(async (database, statements, events) => {
 		const Items = database.model(items);
 
-		const repository = database.repository(rows);
+		const rowsQuery = database.table(rows);
 
 		expect(await Items.insertMany([])).toBe(0);
 		expect(batchStatements(statements)).toHaveLength(0);
@@ -143,7 +133,7 @@ test('model bulk insert preserves defaults, mass assignment and timestamps', () 
 			2,
 		);
 
-		const records = await repository.query().orderBy({ column: 'id' }).get();
+		const records = await rowsQuery.clone().orderBy({ column: 'id' }).get();
 
 		expect(
 			records.map(({ id, tenant_id, label, amount }) => [id, tenant_id, label, amount]),
@@ -165,7 +155,7 @@ test(
 	'bulk insert stays below the PostgreSQL bind limit and rolls back earlier chunks on failure',
 	() =>
 		fixture(async (database, statements) => {
-			const repository = database.repository(rows);
+			const rowsQuery = database.table(rows);
 
 			const stamp = new Date();
 
@@ -179,7 +169,7 @@ test(
 			}));
 
 			await database.transaction(async (tx) => {
-				const nested = tx.repository(rows);
+				const nested = tx.table(rows);
 
 				await expect(
 					nested.insertMany([...data.slice(0, -1), { ...data.at(-1), id: 1, amount: -1 }]),
@@ -192,8 +182,8 @@ test(
 			expect(attempted).toHaveLength(2);
 			expect(attempted.every(({ params }) => params.length <= 65_535)).toBe(true);
 
-			expect(await repository.insertMany(data)).toBe(data.length);
-			expect(await repository.count()).toBe(data.length);
+			expect(await rowsQuery.insertMany(data)).toBe(data.length);
+			expect(await rowsQuery.count()).toBe(data.length);
 		}),
 	15_000,
 );
@@ -202,9 +192,9 @@ test('model query writes require caller predicates and preserve model scope and 
 	fixture(async (database, _statements, events) => {
 		const Items = database.model(items);
 
-		const repository = database.repository(rows);
+		const rowsQuery = database.table(rows);
 
-		await repository.insertMany([
+		await rowsQuery.insertMany([
 			{ id: 1, tenant_id: 7, label: 'first' },
 			{ id: 2, tenant_id: 8, label: 'other tenant' },
 			{ id: 3, tenant_id: 7, label: 'archived', deleted_at: new Date() },
@@ -223,13 +213,13 @@ test('model query writes require caller predicates and preserve model scope and 
 		).toBe(1);
 
 		expect(await Items.where({ id: 1 }).orWhere({ id: 2 }).delete()).toBe(1);
-		expect(await repository.findById(2)).toMatchObject({ label: 'other tenant', amount: 0 });
-		expect(await repository.query().onlyTrashed().where({ id: 1 }).first()).toMatchObject({
+		expect(await rowsQuery.findById(2)).toMatchObject({ label: 'other tenant', amount: 0 });
+		expect(await rowsQuery.clone().onlyTrashed().where({ id: 1 }).first()).toMatchObject({
 			id: 1,
 			tenant_id: 7,
 			amount: 3,
 		});
-		expect(await repository.query().onlyTrashed().where({ id: 3 }).first()).toMatchObject({
+		expect(await rowsQuery.clone().onlyTrashed().where({ id: 3 }).first()).toMatchObject({
 			id: 3,
 			amount: 0,
 		});
@@ -240,9 +230,9 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 	fixture(async (database, statements, events) => {
 		const Items = database.model(items);
 
-		const repository = database.repository(rows);
+		const rowsQuery = database.table(rows);
 
-		await repository.insertMany([
+		await rowsQuery.insertMany([
 			{ id: 1, amount: 10, label: 'same row' },
 			{ id: 2, tenant_id: 8, amount: 4, label: 'outside scope' },
 		]);
@@ -277,7 +267,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 
 		await expect(foreign.increment('amount')).rejects.toThrow('not found');
 		await expect(foreign.refresh()).rejects.toThrow('not found');
-		expect((await repository.findById(2))?.amount).toBe(4);
+		expect((await rowsQuery.findById(2))?.amount).toBe(4);
 	}));
 
 test('bulk insert validates driver counts and PostgreSQL parameter limits', () =>
@@ -306,7 +296,7 @@ test('model write preconditions and observer veto leave the stored row unchanged
 	fixture(async (database, _statements, events) => {
 		const Items = database.model(items);
 
-		await database.repository(rows).insertMany([{ id: 1, amount: 10 }]);
+		await database.table(rows).insertMany([{ id: 1, amount: 10 }]);
 		const item = await Items.findOrFail(1);
 
 		await expect(Items.where({ id: 1 }).update({ tenant_id: 8 })).rejects.toThrow('assignable');
@@ -321,7 +311,7 @@ test('model write preconditions and observer veto leave the stored row unchanged
 
 test('rolling back refresh restores the previous relation snapshot', () =>
 	fixture(async (database) => {
-		await database.repository(rows).insertMany([{ id: 1, amount: 10 }]);
+		await database.table(rows).insertMany([{ id: 1, amount: 10 }]);
 		let reloaded: Item | undefined;
 
 		await expect(

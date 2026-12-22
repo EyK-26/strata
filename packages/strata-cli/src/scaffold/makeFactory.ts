@@ -30,33 +30,17 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const module = await moduleDirectory(toKebabCase(modelName));
 
-	const candidates = [
-		standalone,
-		join(module, 'models', `${modelName}.ts`),
-		join(module, 'types.ts'),
-		join(module, 'model.ts'),
-	];
+	const moduleModel = join(module, 'models', `${modelName}.ts`);
 
-	let recordPath: string | undefined;
+	const recordPath = (await Bun.file(standalone).exists()) ? standalone : moduleModel;
 
-	for (const candidate of candidates) {
-		if (await Bun.file(candidate).exists()) {
-			recordPath = candidate;
-			break;
-		}
-	}
-
-	if (!recordPath) {
+	if (!(await Bun.file(recordPath).exists())) {
 		throw new Error(
 			`Model ${modelName} was not found. Create it with make:model or make:module before make:factory.`,
 		);
 	}
 
-	const { segments, content, label } = factoryScaffold(
-		classParts,
-		recordPath,
-		candidates.indexOf(recordPath) < 2,
-	);
+	const { segments, content, label } = factoryScaffold(classParts, recordPath);
 
 	const path = await writeScaffoldFile(segments, content, label);
 
@@ -70,8 +54,7 @@ function factorySegments(classParts: string[]) {
 function factoryScaffold(
 	classParts: string[],
 	recordPath = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`,
-	modelClass = true,
-	defaults?: { readonly values: string[]; readonly rls: boolean },
+	defaults?: { readonly values: string[]; readonly rls: boolean; readonly generatedKey?: string },
 ) {
 	const segments = factorySegments(classParts);
 
@@ -85,33 +68,41 @@ function factoryScaffold(
 		recordImport = `./${recordImport}`;
 	}
 
-	const content = `import { createFactory, type FactoryPersist } from "@getstrata/core/database/factory";
-${
-	modelClass
-		? `import type { ModelAttributes } from "@getstrata/core/database/model";
-import type { ${modelName} as FactoryModel } from "${recordImport}";
+	const model = ['ClassModelKey', 'Key', 'ModelAttributes'].includes(modelName)
+		? 'FactoryModel'
+		: modelName;
 
-type ${modelName}Record = ModelAttributes<FactoryModel>;`
-		: `import type { ${modelName}Record } from "${recordImport}";`
-}
+	const imported = model === modelName ? modelName : `${modelName} as ${model}`;
 
-${
-	defaults
-		? `export function create${modelName}Factory(${defaults.rls ? 'tenantId: number, ' : ''}persist?: FactoryPersist<${modelName}Record>) {
-  return createFactory<${modelName}Record>({
-    definition: () => ({ ${defaults.values.join(', ')} }),
-    persist,
+	const attributes = `ModelAttributes<${model}>`;
+
+	const record = defaults?.generatedKey
+		? `Omit<${attributes}, "${defaults.generatedKey}"> & { ${defaults.generatedKey}?: number }`
+		: attributes;
+
+	const declaration = defaults
+		? `type ${modelName}Record = ${record};`
+		: `type ${modelName}Attributes = ${attributes};
+
+type Key = ClassModelKey<typeof ${model}>;
+
+type ${modelName}Record = ${modelName}Attributes[Key] extends number
+  ? Omit<${modelName}Attributes, Key> & Partial<Pick<${modelName}Attributes, Key>>
+  : ${modelName}Attributes;`;
+
+	const content = `import { createFactory } from "@getstrata/core/database/factory";
+import type { ${defaults ? '' : 'ClassModelKey, '}ModelAttributes } from "@getstrata/core/database/model";
+import { ${imported} } from "${recordImport}";
+
+${declaration}
+
+// Use make() for attributes in memory. Call create() for a model in the current scope.
+export function create${modelName}Factory(${defaults ? (defaults.rls ? 'tenantId: number' : '') : `definition: () => ${modelName}Record`}) {
+  return createFactory<${modelName}Record, ${model}>({
+    definition${defaults ? `: () => (${defaults.values.length ? `{ ${defaults.values.join(', ')} }` : '{}'})` : ''},
+    persist: (values) => ${model}.create({}, values),
   });
-}`
-		: `// Define your model's required attributes here, or pass a shared fixture from your tests.
-export function create${modelName}Factory(definition: () => ${modelName}Record, persist?: FactoryPersist<${modelName}Record>) {
-  return createFactory({ definition, persist });
-}`
 }
-
-// Use .make() for an in-memory record. For .create(), bind persist to the current session:
-// async values => (await database.model(${modelName}).create(values)).toObject()
-
 `;
 
 	return { segments, content, label: 'Factory' };

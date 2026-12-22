@@ -20,11 +20,11 @@ async function runQualification(script: string): Promise<string> {
 	return stdout;
 }
 
-test('installed CLI models register explicitly and persist through selected repositories on PostgreSQL', async () => {
+test('installed CLI models register explicitly and persist through owned model scopes on PostgreSQL', async () => {
 	const stdout = await runQualification('verify-model-generator.ts');
 
 	expect(stdout).toContain('"installedModelGenerator":true');
-	expect(stdout).toContain('"derivedRepositories":true');
+	expect(stdout).toContain('"scopedModels":true');
 	expect(stdout).toContain('"dialects":["postgres"]');
 }, 185000);
 

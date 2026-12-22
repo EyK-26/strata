@@ -2,12 +2,10 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
+	type AfterCommitModelListener,
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import { applyCasts, dehydrateValue, Model } from '@getstrata/core/database/model';
@@ -40,31 +38,21 @@ const Observer = createServiceToken<ModelObserver<AccountEntity>>('account-obser
 
 const MultiObserver = createServiceToken<ModelObserver<MultiEntity>>('multi-observer');
 
-const Created = createServiceToken<AfterCommitRepositoryListener<AccountRecord>>('created-account');
+const Created = createServiceToken<AfterCommitModelListener<AccountRecord>>('created-account');
 
-const accounts = defineRepository({
-	name: 'accounts',
-	table,
-	dependencies: [],
-	effects: [{ action: 'created', afterCommit: Created }],
-	create: (binding) => new BaseRepository(binding),
-});
+const accounts = table;
 
 const multiTable = defineTable<MultiHashRecord, 'id'>({
 	...table,
 	columns: [...table.columns, 'pin'],
 });
 
-const multiAccounts = defineRepository({
-	name: 'multi-accounts',
-	table: multiTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const multiAccounts = multiTable;
 
 const AccountDefinition = defineModel({
 	name: 'Account',
-	repository: accounts,
+	table: accounts,
+	effects: [{ action: 'created', afterCommit: Created }],
 	dependencies: [],
 	attributes: { timestamps: false, fillable: ['name', 'password'], casts: { password: 'hashed' } },
 	observers: [Observer],
@@ -73,7 +61,7 @@ const AccountDefinition = defineModel({
 
 const MultiDefinition = defineModel({
 	name: 'MultiHashAccount',
-	repository: multiAccounts,
+	table: multiAccounts,
 	dependencies: [],
 	attributes: {
 		timestamps: false,
@@ -107,7 +95,7 @@ async function fixture(
 		{
 			definition: {
 				default: 'main',
-				repositories: [accounts, multiAccounts],
+
 				models: [AccountDefinition, MultiDefinition],
 			},
 			services: [

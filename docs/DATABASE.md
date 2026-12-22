@@ -1,8 +1,7 @@
 # Databases
 
-Use model classes for ordinary application data and select them from the current
-execution's database session. Migrations create the schema. Custom repositories,
-compiled SQL and native adapters remain available for specialized data access.
+Use model classes for application data. Migrations create the schema. For
+reports and imports, a typed table query can read or change rows directly.
 
 The PostgreSQL runtime role is trusted application code. The role applies
 transaction-local workspace and identifier settings to enter its authorized
@@ -88,9 +87,8 @@ export type NoteRecord = ModelAttributes<Note>;
 
 Add both classes to the generated `src/models/register.ts` model list, keeping
 existing entries. In lower-level application composition, pass `models: [Note,
-Category]` to `createDatabaseBindings`. Registration derives default repositories
-and snapshots metadata before the application serves work. No separate table,
-record interface, repository export or construction callback is required.
+Category]` to `createDatabaseBindings`. Each application snapshots the declarations before serving
+work. The class supplies the field types, table and construction rules.
 
 The primary key defaults to `id`; set `primaryKey` for another declared field.
 `field.string()`, `number()`, `binary()` and `json<T>()` describe attributes;
@@ -108,14 +106,12 @@ apply. Use a request validator before writing untrusted data.
 
 ## Select models from the current session
 
-Inside a controller, command invocation or other owned execution:
+In a business controller, query the registered model directly. The request
+selects its session. Under RLS, this happens inside the tenant transaction.
 
 ```ts
-import { op } from '@getstrata/core/database/model';
-
-const notes = database.model(Note);
-const note = await notes.create({ body: 'First note', category_id: categoryId });
-const found = await notes.findOrFail(note.id);
+const note = await Note.create({ body: 'First note', category_id: categoryId });
+const found = await Note.findOrFail(note.id);
 await found.update({ body: 'Edited note' });
 const label = found.preview();
 await found.delete();
@@ -126,8 +122,29 @@ models retain subclass methods and their selected database/transaction binding.
 Use `get("body")` for attributes, `fill(values)` plus `save()` for deferred edits,
 and `update(values)` for an immediate write.
 
-A model class is a declaration, not a global database handle. Use
-`database.model(Note).query()`, not an unbound `Note.query()`. Do not retain a
+Use `Note.query()` for a fresh builder. Business HTTP handlers, non-tenant
+`app.invoke` calls, scheduled tasks, queue attempts and durable listeners
+receive a session automatically. With RLS, enter the authorized tenant policy
+first. See [application ownership](APPLICATION-OWNERSHIP.md#persistence-tasks-and-cleanup)
+for the entry points. Identifier lookups, after-commit callbacks and cleanup
+have no implicit business session. A static call without a session throws.
+
+In a low-level execution, use `database.model(Note)` or import `DB` from
+`@getstrata/core/database/model` and select a live session for a callback.
+For example, with a configured reporting connection and no open transaction,
+
+```ts
+import { DB } from '@getstrata/core/database/model';
+
+const reporting = database.connection('reporting');
+const total = await DB.run(reporting, () => Note.count());
+```
+
+`DB.run` does not grant tenant access or open a connection of its own.
+An explicit `database.transaction` entered without a model scope gives you
+`tx.model(Note)`. To use static calls there, select `DB.run(tx, work)`.
+
+Do not retain a
 session, bound facade, query, model or persistence-backed factory after its
 execution ends. Expired capabilities reject instead of selecting another pool.
 Application-lifetime services receive the current session as an argument.
@@ -146,32 +163,31 @@ Casts and asynchronous dehydration run on instance writes. Model observers run i
 inside the current operation or transaction; an observer can therefore run for a write that
 later rolls back. They are not commit notifications.
 
-Instance `forceDelete()` runs `forceDeleting` before the repository write and `forceDeleted`
+Instance `forceDelete()` runs `forceDeleting` before the database write and `forceDeleted`
 after a row is deleted. Instance `restore()` runs `restoring` before its write and `restored`
 after accepting the restored attributes. Returning `false` from either before hook cancels
 the write (`false` for force delete, `null` for restore). After hooks run only when a row was
 affected. Ordinary `delete()` keeps its `deleting`/`deleted` hooks; these operations do not
-also emit save/update hooks. Repository and bulk-query writes do not run per-model observers.
+also emit save/update hooks. Raw table and bulk-query writes do not run per-model observers.
 
 For commit-aware effects, declare `defineModelListener(Model, 'restored', handler)` or
 `defineModelListener(Model, 'force-deleted', handler)` from
 `@getstrata/bootstrap/discoverListeners`, and include the returned declarations in application
 discovery. These listeners run after commit and are discarded on rollback. A force-deleted
-listener receives only the deleted primary key as `{ id }`. Transactional repository listeners
+listener receives only the deleted primary key as `{ id }`. Transactional model listeners
 remain inside the explicit transaction, before the model's after observer.
 
 ## Query and project
 
 ```ts
-const notes = database.model(Note);
-const page = await notes
-	.query()
+import { op } from '@getstrata/core/database/model';
+
+const page = await Note.query()
 	.where({ category_id: categoryId })
 	.orderBy({ id: 'desc' })
 	.paginate({ page: 1, perPage: 20 });
 
-const summaries = await notes
-	.query()
+const summaries = await Note.query()
 	.where({ body: op({ ne: '' }) })
 	.select('id', 'body')
 	.get(); // Array<Pick<NoteRecord, "id" | "body">>
@@ -248,7 +264,7 @@ per-instance observers.
 Class models use reusable query functions for local scopes; Laravel-style
 `scopeX` methods are ignored and static `$scopes` is rejected at registration. Explicit lower-level
 model definitions accept `scopes` callbacks. Those global predicates form protected
-AND groups, including relation queries. Direct repository access bypasses model
+AND groups, including relation queries. Direct table access bypasses model
 scopes, and a scoped read does not authorize a later by-id write. See the
 [scope and batching reference](ORM-REFERENCE.md#batches-and-scopes).
 
@@ -258,14 +274,9 @@ Register every related model. Relationship methods accept a class or a lazy clas
 reference such as `() => Category` when imports are circular:
 
 ```ts
-const note = await database.model(Note).findOrFail(noteId);
+const note = await Note.findOrFail(noteId);
 const category = await note.category().get(); // Category | null
-const sameCategory = await database
-	.model(Note)
-	.query()
-	.where({ category_id: categoryId })
-	.with('category')
-	.get();
+const sameCategory = await Note.query().where({ category_id: categoryId }).with('category').get();
 ```
 
 Relationship `where()` accepts a plain predicate object, including inside
@@ -292,12 +303,21 @@ or database RLS.
 ## Transactions and tenancy
 
 ```ts
-await database.transaction(async (tx) => {
-	const note = await tx.model(Note).findOrFail(noteId);
+import { DB } from '@getstrata/core/database/model';
+
+await DB.transaction(async () => {
+	const note = await Note.findOrFail(noteId);
 	await note.update({ body: 'Published' });
-	// Select every other participating model/repository from tx too.
+	await DB.transaction(async () => {
+		const review = await Note.findOrFail(reviewId);
+		await review.delete();
+	});
 });
 ```
+
+New queries follow the active transaction and nested savepoint. Builders and
+instances keep the session that created them. Start a fresh query inside a
+savepoint. Pass transaction options only at the root.
 
 Throw to roll back. Returning a 4xx `Response` is still a successful callback, so
 map business errors outside the transaction. `tx.requestRollback()` explicitly
@@ -449,41 +469,38 @@ For supported constraints and explicit engine selection, see the
 
 ## Custom data access and engine limits
 
-A selected model's `repository()` supplies lower-level access. `query().project`,
-aggregates and `sumBy` return plain rows; grouped sum totals remain database text
-or null to avoid assuming JavaScript number precision. Conditional repository
-`update`/`delete` return affected-row counts. They require explicit predicates and
-do not apply model fillable rules, casts, timestamps or per-row observers. Apply
-model predicate scopes explicitly when using a raw repository query. Do not send
-plaintext secrets into bulk writes expecting instance write hooks. A custom
-repository’s `hooks.transformWrite` also applies to bulk writes.
+Use `DB.table` for a typed row query. The same API is available as
+`database.table` or `tx.table` on an explicit session. Each selection starts a
+new chain. `defineTable` snapshots the column list and options. A table needs
+no application registration.
 
-For `repository.upsert(values, conflictColumns, updateColumns?)`, omitting
-`updateColumns` updates all supplied non-conflict columns after transformation.
-An empty list keeps the existing row on conflict. Strata checks column names
-against the table declaration and requires each update column to have a defined
-insert value after transformation. A nonempty update list must include every
-non-conflict column that `transformWrite` adds or changes, unless the caller
-explicitly declares a supplied, independent column in the fourth argument.
-For example, `repository.upsert(values, ['id'], ['name'], { insertOnlyColumns: ['email'] })`
-allows a hook to normalize the supplied email for insertion while updating only
-the name on conflict. Declare a column insert-only only if its stored value can
-remain valid when any listed update column changes. Strata does not check this:
-it sees what the hook returns, not which inputs it read.
+```ts
+import { DB } from '@getstrata/core/database/model';
+import { defineTable } from '@getstrata/core/database/table';
 
-Every insert-only column must be supplied by the caller. A column that only the hook
-adds cannot be declared insert-only, because Strata cannot tell a digest of the
-insert-only `email` from a value derived from the updated `name`, which would go
-stale on conflict. To keep a hook-derived companion of an insert-only column, compute
-it before the call, supply it and declare both:
-`repository.upsert({ ...values, email_digest }, ['id'], ['name'], { insertOnlyColumns: ['email', 'email_digest'] })`.
-The hook may still rewrite both on insert.
+type Stock = { id: number; workspace_id: number; quantity: number };
+const stock = defineTable<Stock, 'id'>({
+	name: 'stock',
+	primaryKey: 'id',
+	columns: ['id', 'workspace_id', 'quantity'],
+});
 
-For example, if the hook derives `email_digest` from `email`, leave the digest
-out of the input and pass `['email', 'email_digest']` as the update list. Strata
-compares the input and transformed values, so it cannot infer a dependency if
-you supply a digest that already equals the hook output. Explicitly include
-both columns to keep them in sync on conflict.
+export function changeQuantity(workspaceId: number, id: number, quantity: number) {
+	return DB.table(stock).where({ workspace_id: workspaceId, id }).update({ quantity });
+}
+```
+
+Derive the workspace from authorized context and keep RLS enabled. Table queries
+use session policies and table metadata, but bypass model scopes, casts,
+assignment rules, observers and effects. Include ownership checks in each write.
+Use `where(...).update(...)` or `where(...).delete()` for conditional mutations.
+For an insert or a by-key write, start with a fresh table selection. Model writes
+are the appropriate choice for data requiring a model transformation.
+
+Table projections return plain rows. Grouped `sumBy` totals are database text
+or null to preserve precision. For `upsert(values, conflictColumns, updateColumns?)`,
+omitting the last argument updates supplied non-conflict columns. An empty list
+keeps the existing row on conflict. Supply defined values for every update column.
 
 Inside an owned transaction, `lockForUpdate`/`sharedLock` support PostgreSQL row
 locks with wait/nowait/skip-locked options and locking selected tables with `of`.
@@ -498,22 +515,38 @@ cross-pool transaction switches reject.
 Use UTC timestamps consistently; `timestamptz` columns store instants and read back
 as `Date`. Use explicit domain conversion and JSON encoding.
 
-Use the public `@getstrata/core/database/definitions`,
-`@getstrata/core/database/repositoryQuery` and `@getstrata/core/database/connection`
-imports for advanced construction; consult their installed TypeScript declarations
-and the [public API catalog](API-REFERENCE.md). Existing `createModel`
-definitions and custom repositories remain supported without changing ordinary
-class-model authoring. Explicit native clients own their connection cleanup.
+For advanced construction, import `defineModel` from
+`@getstrata/core/database/model`. See the [public API catalog](API-REFERENCE.md)
+and [upgrade guide](UPGRADING.md). Explicit native clients own their cleanup.
 
 ## Factories
 
 `bun strata make:factory Note` writes a factory helper for an existing model.
-Its definition supplies a complete `NoteRecord`; `make()` performs no database work.
-For `create()`, provide persistence from the current execution, such as
-`async values => (await database.model(Note).create(values)).toObject()`.
-Await creation before leaving that scope. Parent/child factory work is atomic only
-when explicitly bound to the same transaction. See the
-[factory reference](ORM-REFERENCE.md#factories) for states, sequences and associations.
+Give `createNoteFactory` a function that returns attributes. `make()` builds
+these attributes in memory. `create()` persists them through the current model
+scope and returns a hydrated `Note`. Omit a numeric key generated by PostgreSQL.
+Use trusted values for fixtures and seed data.
+
+Within a model scope, use `DB.transaction` when a parent and its child fixtures
+must succeed together. Generate both helpers with `make:factory` for the
+`Category` and `Note` classes above. The association replaces the initial
+`category_id` with the persisted category's key before inserting each note.
+
+```ts
+const categories = createCategoryFactory(() => ({ name: 'Books' }));
+const notes = createNoteFactory(() => ({
+	body: 'On the reading list',
+	category_id: 0,
+	created_at: new Date().toISOString(),
+}));
+
+const category = await DB.transaction(() => categories.has(notes.count(3), 'category_id').create());
+```
+
+A hydrated parent supplies its declared primary key to the child factory. Pass
+an explicit child column for a custom foreign key such as `product_sku`. The
+[factory reference](ORM-REFERENCE.md#factories) covers states, sequences and
+associations.
 
 ## PostgreSQL aggregates
 

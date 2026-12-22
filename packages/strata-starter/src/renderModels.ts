@@ -74,7 +74,7 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 function renderUserFactory(plan: StarterFeaturePlan): string {
 	return `import { hashPassword } from "@getstrata/core/auth/password";
 import { createFactory, type FactoryPersist } from "@getstrata/core/database/factory";
-import type { UserRecord } from "../../models/User.ts";
+import type { User, UserRecord } from "../../models/User.ts";
 
 type EmailColumns = (email: string) => { email: string; email_lookup?: string };
 
@@ -89,14 +89,13 @@ function plaintextEmailColumns(email: string) {
  * store the email through \`emailColumns\`; pass the account services' \`accounts.emailColumns\`
  * when field encryption is on.
  */
-export async function createUserFactory(password: string, ${plan.decisions.schemaTenants ? 'tenantId: number, ' : ''}persist?: FactoryPersist<UserRecord>, emailColumns: EmailColumns = plaintextEmailColumns) {
+export async function createUserFactory(password: string, ${plan.decisions.schemaTenants ? 'tenantId: number, ' : ''}persist?: FactoryPersist<UserRecord, User>, emailColumns: EmailColumns = plaintextEmailColumns) {
   const hashedPassword = await hashPassword(password);
 
   const definition = () => {
     const email = \`user-\${crypto.randomUUID()}@example.test\`;
 
     return {
-      id: 0,
       name: "Test User",
       email,
       email_lookup: email,
@@ -113,7 +112,7 @@ ${plan.decisions.schemaTenants ? '        tenant_id: tenantId,\n' : ''}${plan.de
 
   type FactoryRecord = Pick<UserRecord, keyof ReturnType<typeof definition>> & Partial<UserRecord>;
 
-  return createFactory<FactoryRecord>({
+  return createFactory<FactoryRecord, User>({
     definition,
     persist: persist && (values => persist({ ...values, ...emailColumns(String(values.email ?? "")) })),
   });

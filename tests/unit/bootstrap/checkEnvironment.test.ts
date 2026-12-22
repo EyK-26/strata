@@ -24,7 +24,7 @@ function definition(
 		frontend: 'api',
 		tenancy: 'none',
 		models: [],
-		repositories: [],
+
 		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
 		ensureDatabase: async () => {
 			throw new Error('checkEnvironment must not provision.');

@@ -5,11 +5,6 @@ import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { ServiceContainer } from '@getstrata/core/contracts/container';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel as defineLegacyModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
 import { defineModel, field, Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -22,7 +17,7 @@ import { etagFromModel, etagFromResource } from '@getstrata/core/http/etag';
 import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 import { SQL } from 'bun';
 
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -463,23 +458,18 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 
 	class DifferentEntry extends ArchivedEntry {}
 
-	const repository = defineRepository({
-		name: 'ArchivedEntries',
-		table: defineTable<Archive, 'id'>({
-			name: 'archived_entries',
-			primaryKey: 'id',
-			columns: ['id', 'deleted_at'],
-			softDeletes: true,
-		}),
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+	const archives = defineTable<Archive, 'id'>({
+		name: 'archived_entries',
+		primaryKey: 'id',
+		columns: ['id', 'deleted_at'],
+		softDeletes: true,
 	});
 
 	let changeClass = false;
 
-	const definition = defineLegacyModel({
+	const definition = defineModel({
 		name: 'ArchivedEntry',
-		repository,
+		table: archives,
 		attributes: {},
 		dependencies: [],
 		construct: (state, binding, source: ArchivedEntry | undefined) =>
@@ -497,7 +487,6 @@ test('standalone bindings rebind full soft-deleted models in the lock-owning tra
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
 				models: [definition],
 			},
 			observe: ({ text }) => statements.push(text),

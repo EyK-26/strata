@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { candidatePackage } from '../../scripts/candidate-packages';
 
-test('installed model field exports retain strict authoring and repository types', async () => {
+test('installed model field exports retain strict authoring and table query types', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-model-field-types-'));
 
 	const root = join(import.meta.dir, '../..');

@@ -115,21 +115,15 @@ const contract = `import assert from "node:assert/strict";
 import type { SQL } from "bun";
 import { createBunSqlPool } from "@getstrata/core/database/bunSql";
 import type { Application } from "@getstrata/core/contracts/application";
-import { failedJobRepository } from "@getstrata/core/queue/failedJobRepository";
-import {BaseRepository} from '@getstrata/core/database/baseRepository';
-import {defineRepository} from '@getstrata/core/database/definitions';
+import { createFailedJobService } from "@getstrata/core/queue/createAppQueue";
 import {defineTable} from '@getstrata/core/database/table';
 import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 import { Note } from "./src/models/Note.ts";
 for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
-const futureNotes=defineRepository({
- name:'FixtureFutureNotes',
- table:defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']}),
- dependencies:[],create:binding=>new BaseRepository(binding),
-});
+const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});
 let owner:Application|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
 try {
-  const app = await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[futureNotes]},onConstructed:application=>{owner=application;return undefined;}});
+  const app = await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
   sql = createBunSqlPool({ url: process.env.DATABASE_URL!, max: 1 });
   const [identity] = await sql.unsafe<
     { current_user: string; rolsuper: boolean; rolbypassrls: boolean; rolcreatedb:boolean; rolcreaterole:boolean; rolinherit:boolean }[]
@@ -152,34 +146,33 @@ try {
       assert.equal((await notes.all()).length, 1);
     }));
   await app.invoke({kind:'command',tenant:{id:1},actor:{kind:'system',policy:'fixture.postgres-restricted-job'}},({database})=>
-    assert.rejects(database.repository(failedJobRepository).findAll()));
+    assert.rejects(createFailedJobService(database).listRecent()));
   assert.ok(app.operations);
   await app.operations({kind:'command',actor:{kind:'system',policy:'fixture.postgres-failed-job'}},async({database})=>{
-  const failures = database.repository(failedJobRepository);
-  const failure = await failures.create({
-    job_name: "owned-grants",
-    job_id: crypto.randomUUID(),
+  const failures = createFailedJobService(database);
+  const failure = await failures.recordFailure({
+    jobName: "owned-grants",
+    jobId: crypto.randomUUID(),
     payload: { owned: true },
     exception: "controlled fixture",
-    failed_at: new Date(),
   });
-  assert.deepEqual((await failures.findAll({ where: { id: failure.id } }))[0]?.payload, {
+  assert.deepEqual((await failures.listRecent()).find((row) => row.id === failure.id)?.payload, {
     owned: true,
   });
-  assert.equal(await failures.deleteById(failure.id), true);
+  await failures.delete(failure.id);
   });
   // Exercise future-table DML and its generated sequence with the actual limited role.
   for(const tenant of [{id:1,slug:'default'},{id:2,slug:'owned-two'}])
     await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-future-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
-      const future=selected.repository(futureNotes);
-      const before=await future.findAll();assert.equal(before.length,1);assert.equal(before[0]?.tenant_id,tenant.id);
+      const future=selected.table(futureNotes);
+      const before=await future.get();assert.equal(before.length,1);assert.equal(before[0]?.tenant_id,tenant.id);
       const created=await future.create({body:'future-created',tenant_id:tenant.id});
       assert.ok(Number.isSafeInteger(created.id)&&created.id>0,'Future-table insert must use its native generated sequence.');
       assert.equal((await future.findById(created.id))?.body,'future-created');
       await future.updateById(created.id,{body:'future-updated'});
       assert.equal((await future.findById(created.id))?.body,'future-updated');
       assert.equal(await future.deleteById(created.id),true);
-      const after=await future.findAll();assert.equal(after.length,1);assert.equal(after[0]?.tenant_id,tenant.id);
+      const after=await future.get();assert.equal(after.length,1);assert.equal(after[0]?.tenant_id,tenant.id);
     }));
   for(const table of ['notes','acl_future_notes']){
     const [sequence]=await sql.unsafe<{name:string}[]>("SELECT pg_get_serial_sequence($1,'id') AS name",[table]);assert.ok(sequence?.name);

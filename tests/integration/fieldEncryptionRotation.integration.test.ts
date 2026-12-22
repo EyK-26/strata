@@ -12,19 +12,17 @@ import {
 import {
 	createFieldEncryptionRotationMigration,
 	type FieldEncryptionRotationOptions,
-	fieldEncryptionRotationRepository,
 	runFieldEncryptionRotationBatch,
 } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { op } from '@getstrata/core/database/model';
 import { Schema } from '@getstrata/core/database/schema';
+import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
 	createNativePersistenceApplication,
@@ -46,19 +44,9 @@ const table = defineTable<Row, 'id'>({
 	softDeletes: true,
 });
 
-const rotationRepository = defineRepository({
-	name: 'rotation.accounts',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const accounts = (database: DatabaseSession | TransactionSession) => database.table(table);
 
-const nonSoftRotationRepository = defineRepository({
-	name: 'rotation.accounts.all',
-	table: { ...table, softDeletes: false },
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const allAccounts = defineTable<Row, 'id'>({ ...table, softDeletes: false });
 
 const old = Buffer.alloc(32, 11),
 	next = Buffer.alloc(32, 22),
@@ -80,7 +68,7 @@ const failure = 'Encryption rotation batch failed; resume using its persisted ch
 
 async function fixture(
 	run: (
-		repo: BaseRepository<Row, 'id'>,
+		query: () => ReturnType<typeof accounts>,
 		db: ReturnType<typeof sessionSql>,
 		options: FieldEncryptionRotationOptions<Row, 'id'>,
 	) => Promise<void>,
@@ -91,11 +79,6 @@ async function fixture(
 				definition: {
 					default: 'test',
 					connections: { test: isolatedConnection(isolated) },
-					repositories: [
-						rotationRepository,
-						nonSoftRotationRepository,
-						fieldEncryptionRotationRepository,
-					],
 				},
 			},
 			async (database) => {
@@ -111,12 +94,12 @@ async function fixture(
 						t.timestamp('deleted_at').nullable();
 					});
 				});
-				const repo = database.repository(rotationRepository);
+				const query = () => accounts(database);
 
 				for (let id = 1; id <= 4; id++) {
 					const email = `user${id}@example.test`;
 
-					await repo.create({
+					await query().create({
 						id,
 						email: source.encrypt(email, 'email'),
 						lookup: source.lookup(email),
@@ -128,7 +111,7 @@ async function fixture(
 				const options: FieldEncryptionRotationOptions<Row, 'id'> = {
 					session: database,
 					tenantId: null,
-					repository: rotationRepository,
+					table,
 					runId: 'rotate',
 					scopeId: 'global',
 					maintenanceMode: true,
@@ -141,15 +124,15 @@ async function fixture(
 					batchSize: 2,
 				};
 
-				await run(repo, db, options);
+				await run(query, db, options);
 			},
 		);
 	}, 'b2_rotation');
 }
 
 test('bounded committed batches resume, preserve nulls/soft-deleted accounts and migrate lookup keys', async () => {
-	await fixture(async (repo, db, options) => {
-		const backup = await repo.query().withTrashed().orderBy({ column: 'id' }).get();
+	await fixture(async (query, db, options) => {
+		const backup = await query().withTrashed().orderBy({ column: 'id' }).get();
 
 		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
 			processed: 2,
@@ -171,7 +154,7 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 			changed: 0,
 			completed: true,
 		});
-		for (const row of await repo.query().withTrashed().get()) {
+		for (const row of await query().withTrashed().get()) {
 			expect(target.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
 			expect(row.lookup).toBe(target.lookup(`user${row.id}@example.test`));
 
@@ -181,10 +164,10 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 
 			expect(
 				(
-					await repo.firstOrNull(
-						{ lookup: target.lookup(`user${row.id}@example.test`) },
-						{ withTrashed: true },
-					)
+					await query()
+						.where({ lookup: target.lookup(`user${row.id}@example.test`) })
+						.withTrashed()
+						.first()
 				)?.id,
 			).toBe(row.id);
 		}
@@ -226,7 +209,7 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 				lookupKey: lookup.toString('hex'),
 				version: 2,
 			});
-			for (const row of await repo.query().withTrashed().get()) {
+			for (const row of await query().withTrashed().get()) {
 				expect(revealEmail(row.email ?? '', createFieldEncryptionCodec(process.env))).toBe(
 					`user${row.id}@example.test`,
 				);
@@ -271,7 +254,7 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 				source,
 			}),
 		).toEqual({ processed: 4, changed: 0, completed: true });
-		for (const row of await repo.query().withTrashed().get()) {
+		for (const row of await query().withTrashed().get()) {
 			expect(row.email?.startsWith('enc:v2:old:')).toBe(true);
 			expect(source.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
 			expect(row.lookup).toBe(source.lookup(`user${row.id}@example.test`));
@@ -279,39 +262,41 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 	});
 });
 test('decrypt errors, incompatible indexes and uniqueness collisions roll back rows and checkpoint together', async () => {
-	await fixture(async (repo, db, options) => {
-		const before = await repo.query().withTrashed().orderBy({ column: 'id' }).get();
+	await fixture(async (query, db, options) => {
+		const before = await query().withTrashed().orderBy({ column: 'id' }).get();
 
-		await repo.updateWhere({ mfa: 'enc:v1:broken' }, { where: { id: 2 } });
+		await query().where({ id: 2 }).update({ mfa: 'enc:v1:broken' });
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-		expect((await repo.firstOrNull({ id: 1 }))?.email).toBe(before[0]?.email);
-		await repo.updateWhere({ mfa: before[1]?.mfa }, { where: { id: 2 } });
+		expect((await query().where({ id: 1 }).first())?.email).toBe(before[0]?.email);
+		await query().where({ id: 2 }).update({ mfa: before[1]?.mfa });
 		// A conflicting new-domain hash must not be silently merged with another account.
-		await repo.updateWhere(
-			{ lookup: target.lookup('user1@example.test') },
-			{ where: { id: 4 }, withTrashed: true },
-		);
+		await query()
+			.where({ id: 4 })
+			.withTrashed()
+			.update({ lookup: target.lookup('user1@example.test') });
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		expect((await repo.firstOrNull({ id: 1 }))?.email).toBe(before[0]?.email);
-		await repo.updateWhere(
-			{ lookup: source.lookup('user4@example.test') },
-			{ where: { id: 4 }, withTrashed: true },
-		);
+		expect((await query().where({ id: 1 }).first())?.email).toBe(before[0]?.email);
+		await query()
+			.where({ id: 4 })
+			.withTrashed()
+			.update({ lookup: source.lookup('user4@example.test') });
 		await runFieldEncryptionRotationBatch(options);
-		await repo.updateWhere({ lookup: 'invalid-private' }, { where: { id: 3 } });
+		await query().where({ id: 3 }).update({ lookup: 'invalid-private' });
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 		expect(
 			(
 				await db.unsafe<{ cursor_id: string }>('SELECT cursor_id FROM strata_encryption_rotation')
 			)[0]?.cursor_id,
 		).toBe('2');
-		await repo.updateWhere({ lookup: source.lookup('user3@example.test') }, { where: { id: 3 } });
+		await query()
+			.where({ id: 3 })
+			.update({ lookup: source.lookup('user3@example.test') });
 		expect((await runFieldEncryptionRotationBatch(options)).completed).toBe(true);
 	});
 });
 test('audits fail closed on old ciphertext/lookup and checkpoint identities reject changed definitions or keys', async () => {
-	await fixture(async (repo, db, options) => {
+	await fixture(async (query, db, options) => {
 		await expect(
 			runFieldEncryptionRotationBatch({
 				...options,
@@ -342,7 +327,9 @@ test('audits fail closed on old ciphertext/lookup and checkpoint identities reje
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, target: wrongLookup }),
 		).rejects.toThrow(failure);
-		await repo.updateWhere({ lookup: source.lookup('user1@example.test') }, { where: { id: 1 } });
+		await query()
+			.where({ id: 1 })
+			.update({ lookup: source.lookup('user1@example.test') });
 		await expect(
 			runFieldEncryptionRotationBatch({
 				...options,
@@ -360,7 +347,7 @@ test('audits fail closed on old ciphertext/lookup and checkpoint identities reje
 });
 
 test('audit rejects a historical ciphertext or lookup without advancing its checkpoint', async () => {
-	await fixture(async (repo, db, options) => {
+	await fixture(async (query, db, options) => {
 		const audit = { ...options, runId: 'historical_audit', mode: 'audit' as const };
 
 		await expect(runFieldEncryptionRotationBatch(audit)).rejects.toThrow(failure);
@@ -368,49 +355,55 @@ test('audit rejects a historical ciphertext or lookup without advancing its chec
 
 		await runFieldEncryptionRotationBatch(options);
 		await runFieldEncryptionRotationBatch(options);
-		await repo.updateWhere({ lookup: source.lookup('user1@example.test') }, { where: { id: 1 } });
+		await query()
+			.where({ id: 1 })
+			.update({ lookup: source.lookup('user1@example.test') });
 		await expect(runFieldEncryptionRotationBatch(audit)).rejects.toThrow(failure);
 		expect(
 			await db.unsafe('SELECT run_id FROM strata_encryption_rotation WHERE run_id = $1', [
 				'historical_audit',
 			]),
 		).toEqual([]);
-		expect((await repo.query({ id: 1 }).first())?.lookup).toBe(source.lookup('user1@example.test'));
+		expect((await query().where({ id: 1 }).first())?.lookup).toBe(
+			source.lookup('user1@example.test'),
+		);
 	});
 });
 
 test('rotation preserves a null encrypted field and its paired lookup', async () => {
-	await fixture(async (repo, _db, options) => {
-		await repo.updateWhere({ email: null, lookup: null }, { where: { id: 1 } });
+	await fixture(async (query, _db, options) => {
+		await query().where({ id: 1 }).update({ email: null, lookup: null });
 		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
 			processed: 2,
 			changed: 1,
 			completed: false,
 		});
-		expect(await repo.query({ id: 1 }).first()).toMatchObject({ email: null, lookup: null });
+		expect(await query().where({ id: 1 }).first()).toMatchObject({ email: null, lookup: null });
 	});
 });
 
 test('cancellation and compare-and-swap failures never advance a durable checkpoint', async () => {
-	await fixture(async (repo, db, options) => {
+	await fixture(async (query, db, options) => {
 		const controller = new AbortController();
 
 		controller.abort();
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, signal: controller.signal }),
 		).rejects.toThrow(failure);
-		const execute = BaseRepository.prototype.updateWhere;
+
+		const prototype = Object.getPrototypeOf(query()) as ReturnType<typeof accounts>;
+
+		const update = prototype.update;
 
 		for (const phase of ['claim', 'record', 'finish', 'stored']) {
-			const spy = spyOn(BaseRepository.prototype, 'updateWhere').mockImplementation(async function (
-				this: BaseRepository<object, never>,
+			const spy = spyOn(prototype, 'update').mockImplementation(async function (
+				this: ReturnType<typeof accounts>,
 				changes,
-				query,
 			) {
 				const name = this.getTable().name;
 
 				if (phase === 'stored' && name === table.name) {
-					return execute.call(this, { ...changes, email: 'truncated' }, query);
+					return update.call(this, { ...changes, email: 'truncated' });
 				}
 
 				if (
@@ -423,7 +416,7 @@ test('cancellation and compare-and-swap failures never advance a durable checkpo
 					return 0;
 				}
 
-				return execute.call(this, changes, query);
+				return update.call(this, changes);
 			});
 
 			try {
@@ -432,17 +425,16 @@ test('cancellation and compare-and-swap failures never advance a durable checkpo
 				spy.mockRestore();
 			}
 			expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-			expect((await repo.firstOrNull({ id: 1 }))?.email?.startsWith('enc:v2:old:')).toBe(true);
+			expect((await query().where({ id: 1 }).first())?.email?.startsWith('enc:v2:old:')).toBe(true);
 		}
 
 		const cancel = new AbortController();
 
-		const spy = spyOn(BaseRepository.prototype, 'updateWhere').mockImplementation(async function (
-			this: BaseRepository<object, never>,
+		const spy = spyOn(prototype, 'update').mockImplementation(async function (
+			this: ReturnType<typeof accounts>,
 			changes,
-			query,
 		) {
-			const result = await execute.call(this, changes, query);
+			const result = await update.call(this, changes);
 
 			if (this.getTable().name === table.name) {
 				cancel.abort();
@@ -462,7 +454,7 @@ test('cancellation and compare-and-swap failures never advance a durable checkpo
 	});
 });
 test('option, schema, plaintext and identity validation fails closed', async () => {
-	await fixture(async (repo, db, options) => {
+	await fixture(async (query, db, options) => {
 		for (const invalid of [
 			{ maintenanceMode: false },
 			{ runId: '' },
@@ -490,43 +482,40 @@ test('option, schema, plaintext and identity validation fails closed', async () 
 			).rejects.toThrow('Invalid encryption rotation');
 		}
 
-		const unbound = defineRepository({
-			name: 'rotation.unregistered',
-			table,
-			dependencies: [] as const,
-			create: (binding) => new BaseRepository(binding),
-		});
+		const missingTable = defineTable<Row, 'id'>({ ...table, name: 'missing_rotation_accounts' });
 
 		await expect(
-			runFieldEncryptionRotationBatch({ ...options, repository: unbound }),
+			runFieldEncryptionRotationBatch({ ...options, table: missingTable }),
 		).rejects.toThrow(failure);
 		await expect(createFieldEncryptionRotationMigration('fixture').down(db)).rejects.toThrow(
 			'administrative archival',
 		);
 		for (const mutation of [{ email: 'plaintext' }, { email: 12 }, { email: null }]) {
-			await repo.updateWhere(mutation as Partial<Row>, { where: { id: 1 } });
+			await query()
+				.where({ id: 1 })
+				.update(mutation as Partial<Row>);
 			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 		}
 	});
 });
 
 test('Schema string primary keys reject null and generated integer keys keep auto increment', async () => {
-	await fixture(async (repo, db, options) => {
+	await fixture(async (query, db, options) => {
 		await expect(
 			db.unsafe(
 				"INSERT INTO strata_encryption_rotation(run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES(NULL,'x','x','x','x',FALSE)",
 			),
 		).rejects.toThrow();
 		await options.session
-			.repository(nonSoftRotationRepository)
-			.query({ id: op({ gt: 0 }) })
+			.table(allAccounts)
+			.where({ id: op({ gt: 0 }) })
 			.delete();
 		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
 			processed: 0,
 			changed: 0,
 			completed: true,
 		});
-		await repo.create({ id: -1, email: null, lookup: null, mfa: null, deleted_at: null });
+		await query().create({ id: -1, email: null, lookup: null, mfa: null, deleted_at: null });
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, runId: 'negative' }),
 		).rejects.toThrow(failure);
@@ -580,7 +569,6 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: { test: { url, max: 3 } },
-			repositories: [rotationRepository, fieldEncryptionRotationRepository],
 		});
 		const [role] = await native.run((database) =>
 			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -596,7 +584,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 		expect(role.rolsuper || role.rolbypassrls).toBe(false);
 		const base: Omit<
 			FieldEncryptionRotationOptions<Row, 'id'>,
-			'session' | 'tenantId' | 'repository'
+			'session' | 'tenantId' | 'table'
 		> = {
 			runId: 'tenant1',
 			scopeId: 'scoped',
@@ -614,7 +602,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 			tenant: number,
 			run: (
 				options: FieldEncryptionRotationOptions<Row, 'id'>,
-				repo: BaseRepository<Row, 'id'>,
+				query: () => ReturnType<typeof accounts>,
 			) => Promise<T>,
 		) => {
 			if (!native) {
@@ -624,9 +612,8 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 			return native.tenant(tenant, async (transaction) => {
 				await transaction.execute({ text: `SET LOCAL search_path TO ${schema}`, params: [] });
 
-				return run(
-					{ ...base, session: transaction, tenantId: tenant, repository: rotationRepository },
-					transaction.repository(rotationRepository),
+				return run({ ...base, session: transaction, tenantId: tenant, table }, () =>
+					accounts(transaction),
 				);
 			});
 		};
@@ -649,12 +636,12 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 
 		expect(results.reduce((sum, row) => sum + row.changed, 0)).toBe(4);
 		expect(results.some((row) => row.completed)).toBe(true);
-		await scope(2, async (options, repo) => {
-			expect((await repo.firstOrNull({ id: 1 }))?.email?.startsWith('enc:v2:old:')).toBe(true);
+		await scope(2, async (options, query) => {
+			expect((await query().where({ id: 1 }).first())?.email?.startsWith('enc:v2:old:')).toBe(true);
 			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 		});
-		await scope(1, async (_options, repo) => {
-			for (const row of await repo.query().withTrashed().get()) {
+		await scope(1, async (_options, query) => {
+			for (const row of await query().withTrashed().get()) {
 				expect(target.decrypt(row.email ?? '', 'email')).toBe(`t1-${row.id}@example.test`);
 			}
 		});
@@ -708,16 +695,15 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 				definition: {
 					default: 'test',
 					connections: { test: { url: url.toString() } },
-					repositories: [rotationRepository, fieldEncryptionRotationRepository],
 				},
 			},
 			async (selected) => {
-				const repo = selected.repository(rotationRepository);
+				const query = () => accounts(selected);
 
 				for (let id = 1; id <= 4; id++) {
 					const email = `user${id}@example.test`;
 
-					await repo.create({
+					await query().create({
 						id,
 						email: source.encrypt(email, 'email'),
 						lookup: source.lookup(email),
@@ -729,7 +715,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 				const options: FieldEncryptionRotationOptions<Row, 'id'> = {
 					session: selected,
 					tenantId: null,
-					repository: rotationRepository,
+					table,
 					runId: 'pgsql',
 					scopeId: 'global',
 					maintenanceMode: true,
@@ -742,7 +728,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 				expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
 				// A runner that loses the checkpoint claim fails closed and reruns from the
 				// persisted checkpoint; every successful batch must still advance it exactly once.
-				const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{url:process.env.ROTATION_DATABASE_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
+				const program = `import{defineTable,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const table=defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{url:process.env.ROTATION_DATABASE_URL}}})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,table,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
 
 				const actors = await Promise.all(
 					Array.from({ length: 3 }, async () => {
@@ -839,7 +825,7 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 	}, 'b2_rotation_fresh'));
 
 test('Postgres encryption-key rotation preserves account lookups and MFA', async () => {
-	await fixture(async (repo, _db, options) => {
+	await fixture(async (query, _db, options) => {
 		const lookupKey = Buffer.alloc(32, 44);
 
 		const rotated = createFieldEncryptionKeyring({
@@ -848,7 +834,7 @@ test('Postgres encryption-key rotation preserves account lookups and MFA', async
 			lookupKey,
 		});
 
-		const before = await repo.query().withTrashed().orderBy({ column: 'id' }).get();
+		const before = await query().withTrashed().orderBy({ column: 'id' }).get();
 
 		const result = await runFieldEncryptionRotationBatch({
 			...options,
@@ -858,7 +844,7 @@ test('Postgres encryption-key rotation preserves account lookups and MFA', async
 		});
 
 		expect(result).toEqual({ processed: 4, changed: 4, completed: true });
-		const after = await repo.query().withTrashed().orderBy({ column: 'id' }).get();
+		const after = await query().withTrashed().orderBy({ column: 'id' }).get();
 
 		expect(after.map((row) => row.lookup)).toEqual(before.map((row) => row.lookup));
 		for (const row of after) {
@@ -867,7 +853,12 @@ test('Postgres encryption-key rotation preserves account lookups and MFA', async
 			expect(row.email?.startsWith('enc:v2:next:')).toBe(true);
 			expect(rotated.decrypt(row.email ?? '', 'email')).toBe(email);
 			expect(
-				(await repo.firstOrNull({ lookup: source.lookup(email) }, { withTrashed: true }))?.id,
+				(
+					await query()
+						.where({ lookup: source.lookup(email) })
+						.withTrashed()
+						.first()
+				)?.id,
 			).toBe(row.id);
 
 			if (row.mfa) {
@@ -916,14 +907,13 @@ test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false d
 	}, 'rotation_boolean'));
 
 test('plaintext values are encrypted only for a field that opts in, and audits still refuse plaintext', async () => {
-	await fixture(async (repo, _db, options) => {
+	await fixture(async (query, _db, options) => {
 		// Rows written before email encryption was turned on: no lookup, the normalized address,
 		// or an address in another case that the codec normalizes.
-		await repo.updateWhere({ email: 'user1@example.test', lookup: null }, { where: { id: 1 } });
-		await repo.updateWhere(
-			{ email: 'User2@Example.test', lookup: 'user2@example.test' },
-			{ where: { id: 2 } },
-		);
+		await query().where({ id: 1 }).update({ email: 'user1@example.test', lookup: null });
+		await query()
+			.where({ id: 2 })
+			.update({ email: 'User2@Example.test', lookup: 'user2@example.test' });
 		const strict = options.fields.map((field) => ({ ...field }));
 
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(
@@ -949,7 +939,7 @@ test('plaintext values are encrypted only for a field that opts in, and audits s
 			// Each committed batch advances the checkpoint.
 		}
 
-		for (const row of await repo.query().withTrashed().get()) {
+		for (const row of await query().withTrashed().get()) {
 			expect(row.email?.startsWith('enc:v2:next:')).toBe(true);
 			expect(target.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
 			expect(row.lookup).toBe(target.lookup(`user${row.id}@example.test`));
@@ -970,8 +960,8 @@ test('plaintext values are encrypted only for a field that opts in, and audits s
 });
 
 test('a plaintext row with a foreign lookup or an unknown plaintext policy is refused', async () => {
-	await fixture(async (repo, db, options) => {
-		await repo.updateWhere({ email: 'user1@example.test', lookup: 'other' }, { where: { id: 1 } });
+	await fixture(async (query, db, options) => {
+		await query().where({ id: 1 }).update({ email: 'user1@example.test', lookup: 'other' });
 		const fields = options.fields.map((field) =>
 			field.column === 'email' ? { ...field, plaintext: 'encrypt' as const } : field,
 		);
@@ -980,7 +970,7 @@ test('a plaintext row with a foreign lookup or an unknown plaintext policy is re
 			`${failure} Reason: Incompatible lookup.`,
 		);
 		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-		expect((await repo.firstOrNull({ id: 1 }))?.email).toBe('user1@example.test');
+		expect((await query().where({ id: 1 }).first())?.email).toBe('user1@example.test');
 		await expect(
 			runFieldEncryptionRotationBatch({
 				...options,
@@ -1000,21 +990,19 @@ test('a plaintext row with a foreign lookup or an unknown plaintext policy is re
 });
 
 test('a failed batch keeps the underlying error as its cause', async () => {
-	await fixture(async (_repo, _db, options) => {
-		const unregistered = defineRepository({
-			name: 'rotation.unregistered',
-			table,
-			dependencies: [] as const,
-			create: (binding) => new BaseRepository(binding),
-		});
+	await fixture(async (_query, _db, options) => {
+		const missingTable = defineTable<Row, 'id'>({ ...table, name: 'missing_rotation_accounts' });
 
 		const failed = await runFieldEncryptionRotationBatch({
 			...options,
-			repository: unregistered,
+			table: missingTable,
 		}).catch((error: unknown) => error);
 
 		expect(failed).toBeInstanceOf(Error);
 		expect((failed as Error).message).toBe(failure);
-		expect(String((failed as Error).cause)).toContain('not registered');
+		expect((failed as Error).cause).toMatchObject({
+			code: 'DATABASE_OPERATION_FAILED',
+			cause: { errno: '42P01' },
+		});
 	});
 });

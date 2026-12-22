@@ -662,11 +662,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 				const [direct] = await connection.unsafe<{ pid: number }>('SELECT pg_backend_pid() AS pid');
 
-				const [repository] = await sessionSql(selected).unsafe<{ pid: number }>(
+				const [selectedBackend] = await sessionSql(selected).unsafe<{ pid: number }>(
 					'SELECT pg_backend_pid() AS pid',
 				);
 
-				expect(direct?.pid).toBe(repository?.pid);
+				expect(direct?.pid).toBe(selectedBackend?.pid);
 			},
 			{ acquisitionSignal: new AbortController().signal },
 		);

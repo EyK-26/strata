@@ -3,13 +3,8 @@ import assert from 'node:assert/strict';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
 import { Model, ModelQuery } from '@getstrata/core/database/model';
 import { hasMany } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
@@ -28,16 +23,10 @@ class QueryEntryEntity extends Model<Row, 'id'> {
 		return this.get('label');
 	}
 }
-const repository = defineRepository({
-	name: 'query-entry',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
 const Observer = createServiceToken<ModelObserver<QueryEntryEntity>>('query-entry.retrieved');
 const definition = defineModel({
 	name: 'QueryEntry',
-	repository,
+	table,
 	dependencies: [],
 	attributes: { fillable: ['scope', 'label'], timestamps: false },
 	observers: [Observer],
@@ -57,7 +46,6 @@ const app = createApplication({
 		...createDatabaseBindings({
 			default: 'main',
 			connections: { main: connection },
-			repositories: [repository],
 			models: [definition],
 		}),
 	],
@@ -65,7 +53,8 @@ const app = createApplication({
 await app.start();
 try {
 	await app.run(async (scope) => {
-		const QueryEntry = scope.resolve(DATABASE_SESSION_TOKEN).model(definition);
+		const database = scope.resolve(DATABASE_SESSION_TOKEN);
+		const QueryEntry = database.model(definition);
 		const first = await QueryEntry.create({ scope: 'query-visible', label: 'query first' });
 		await QueryEntry.create({ scope: 'query-hidden', label: 'query hidden' });
 		const last = await QueryEntry.create({ scope: 'query-visible', label: 'query last' });
@@ -95,7 +84,7 @@ try {
 			.withHasMany(
 				'same_scope',
 				hasMany<Row, Row>({ name: 'same_scope', localKey: 'scope', foreignKey: 'scope' }),
-				QueryEntry.repository(),
+				database.table(table),
 				{ orderBy: { id: 'asc' } },
 			)
 			.first();

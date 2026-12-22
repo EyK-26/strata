@@ -50,6 +50,8 @@ const sizes = [1, 20, 100, 1000];
 const orderBy = { id: 'asc' } as const;
 const table = modelTable(Product);
 
+const staticModelApi = process.env.SHOP_MODEL_API === 'static';
+
 function verifySlice(rows: readonly Pick<Row, 'id'>[], size: number) {
 	assert.equal(rows.length, size);
 	assert.equal(rows[0]?.id, 1);
@@ -227,7 +229,9 @@ export async function measureOrm(ctx: Context) {
 					native.begin(async (sql) => {
 						await sql`SELECT set_config('app.tenant_id', '1', true), set_config('app.bypass_identifier', '', true)`;
 						const model = tx.model(Product);
-						const repo = model.repository();
+						const query = () => staticModelApi
+							? Product.query()
+							: tx.model(Product).query();
 						const casts = {
 							shown: 'boolean',
 							quantity: 'integer',
@@ -247,9 +251,10 @@ export async function measureOrm(ctx: Context) {
 							const nativeRows = () => sql.unsafe<Row[]>(statement.text, statement.params);
 							const nativeValues = () =>
 								sql.unsafe<Values[]>(statement.text, statement.params).values();
-							const framework = () => repo.query().orderBy(orderBy).limit(size);
-							const plain = () => model.query().orderBy(orderBy).limit(size);
-							const related = () => model.with('category').orderBy(orderBy).limit(size);
+							const plain = () => query().orderBy(orderBy).limit(size);
+							const projected = () =>
+								plain().select('id', 'tenant_id', 'category_id', 'stock', 'thumbnail');
+							const related = () => plain().with('category');
 							const raw = Array.from(await nativeRows());
 							const tuples = await nativeValues();
 							const models = await plain().get();
@@ -281,7 +286,7 @@ export async function measureOrm(ctx: Context) {
 								}));
 							};
 							const paginate = () =>
-								model.query().orderBy(orderBy).paginate({ page: 1, perPage: size });
+								query().orderBy(orderBy).paginate({ page: 1, perPage: size });
 							const nativePaginate = async () => {
 								const [total] = await sql.unsafe<{ count: number | string | bigint }[]>(
 									countStatement.text,
@@ -297,7 +302,7 @@ export async function measureOrm(ctx: Context) {
 							assert(raw.every((row) => row.tenant_id === 1));
 							assert.deepEqual(projectValues(), raw);
 							assert.deepEqual(Array.from(await tx.execute<Row>(statement)), raw);
-							assert.deepEqual(await framework().get(), raw);
+							assert.deepEqual(await projected().get(), raw);
 							assert.deepEqual(
 								models.map((row) => row.toObject()),
 								raw,
@@ -328,7 +333,7 @@ export async function measureOrm(ctx: Context) {
 							await stage('session', 1, async () =>
 								verifySlice(await tx.execute<Row>(statement), size),
 							);
-							await stage('builder', 1, async () => verifySlice(await framework().get(), size));
+							await stage('projection', 1, async () => verifySlice(await projected().get(), size));
 							await stage('models', 1, async () => verifySlice(await plain().get(), size));
 							await stage('related', 2, async () => {
 								const items = await related().get();
@@ -351,7 +356,7 @@ export async function measureOrm(ctx: Context) {
 								verifySlice(result.data, size);
 								assert.equal(result.meta.total, 1000);
 							});
-							await stage('construct', 0, async () => assert.ok(framework()));
+							await stage('construct', 0, async () => assert.ok(plain()));
 							await stage('compile', 0, async () => assert.equal(compile().text, statement.text));
 							await stage('convert', 0, async () => verifySlice(projectValues(), size));
 							await stage('hydrate', 0, async () =>

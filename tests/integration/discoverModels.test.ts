@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { discoverModels } from '@getstrata/bootstrap/discoverModels';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const directories: string[] = [];
@@ -33,13 +33,8 @@ const definitionsUrl = pathToFileURL(
 	join(import.meta.dir, '../../src/core/database/definitions.ts'),
 ).href;
 
-const repositoryUrl = pathToFileURL(
-	join(import.meta.dir, '../../src/core/database/baseRepository.ts'),
-).href;
-
 const imports = `import {Model} from ${JSON.stringify(modelUrl)};
-import {BaseRepository} from ${JSON.stringify(repositoryUrl)};
-import {defineModel,defineRepository} from ${JSON.stringify(definitionsUrl)};
+import {defineModel} from ${JSON.stringify(definitionsUrl)};
 import {defineTable} from ${JSON.stringify(tableUrl)};
 type Row={id:number};
 const table=defineTable<Row,"id">({name:"discovered",primaryKey:"id",columns:["id"]});`;
@@ -54,8 +49,7 @@ describe('model discovery', () => {
 			`${imports}
 export class ParentEntity extends Model<Row,"id"> { children(){return this.hasMany("discovered-child");} }
 export let constructions=0;
-export const repository=defineRepository({name:"ParentRepository",table,dependencies:[],create:binding=>new BaseRepository(binding)});
-export const DiscoveredParent=defineModel({name:"DiscoveredParent",repository,dependencies:[],attributes:{fillable:["id"],timestamps:false},construct:(state,binding)=>{constructions++;return new ParentEntity(state,binding);}});
+export const DiscoveredParent=defineModel({name:"DiscoveredParent",table,dependencies:[],attributes:{fillable:["id"],timestamps:false},construct:(state,binding)=>{constructions++;return new ParentEntity(state,binding);}});
 export default DiscoveredParent;
 export const notAModel = () => {};
 `,
@@ -64,8 +58,7 @@ export const notAModel = () => {};
 			join(path, 'nested/Child.ts'),
 			`${imports}
 class ChildEntity extends Model<Row,"id"> {}
-const repository=defineRepository({name:"ChildRepository",table,dependencies:[],create:binding=>new BaseRepository(binding)});
-export const DiscoveredChild=defineModel({name:"DiscoveredChild",aliases:["discovered-child"],repository,dependencies:[],attributes:{timestamps:false},construct:(state,binding)=>new ChildEntity(state,binding)});
+export const DiscoveredChild=defineModel({name:"DiscoveredChild",aliases:["discovered-child"],table,dependencies:[],attributes:{timestamps:false},construct:(state,binding)=>new ChildEntity(state,binding)});
 `,
 		);
 		// The generated caller awaits discovery; importing it again would deadlock.
@@ -98,15 +91,12 @@ export const models = await discoverModels({directory:import.meta.dir});
 		).toEqual([parent.DiscoveredParent]);
 		await Promise.all([discoverModels({ directory: path }), discoverModels({ directory: path })]);
 		expect(parent.constructions).toBe(0);
-		expect(parent.DiscoveredParent.repository.table.name).toBe('discovered');
+		expect(parent.DiscoveredParent.table.name).toBe('discovered');
 		await withBoundDatabase(
 			{
 				definition: {
 					default: 'main',
 					connections: { main: UNOPENED_POSTGRES },
-					repositories: loaded.models.map(
-						(definition: { repository: never }) => definition.repository,
-					),
 					models: loaded.models,
 				},
 			},
@@ -153,8 +143,7 @@ export const models = await discoverModels({directory:import.meta.dir});
 				join(path, file),
 				`${imports}
 class Entity extends Model<Row,"id"> {}
-const repository=defineRepository({name:"${file}Repository",table,dependencies:[],create:binding=>new BaseRepository(binding)});
-export const AmbiguousModel=defineModel({name:"AmbiguousModel",repository,dependencies:[],attributes:{},construct:()=>{throw new Error("construct should not run");}});
+export const AmbiguousModel=defineModel({name:"AmbiguousModel",table,dependencies:[],attributes:{},construct:()=>{throw new Error("construct should not run");}});
 `,
 			);
 		}
@@ -165,7 +154,6 @@ export const AmbiguousModel=defineModel({name:"AmbiguousModel",repository,depend
 			createDatabaseBindings({
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: discovered.map((definition) => definition.repository),
 				models: discovered,
 			}),
 		).toThrow('Duplicate model alias');
@@ -177,11 +165,11 @@ export const AmbiguousModel=defineModel({name:"AmbiguousModel",repository,depend
 		await writeFile(
 			join(path, 'Legacy.ts'),
 			`${imports}
-export const UnconfiguredModel=defineModel({name:"UnconfiguredModel",repository:undefined,dependencies:[],attributes:{},construct:()=>{throw new Error("construct should not run");}});`,
+export const UnconfiguredModel=defineModel({name:"UnconfiguredModel",table:undefined,dependencies:[],attributes:{},construct:()=>{throw new Error("construct should not run");}});`,
 		);
 		await expect(discoverModels({ directory: path })).rejects.toMatchObject({
 			message: expect.stringContaining('Legacy.ts'),
-			cause: expect.objectContaining({ message: 'Expected original database definition.' }),
+			cause: expect.objectContaining({ message: 'Invalid database definition.' }),
 		});
 	});
 });

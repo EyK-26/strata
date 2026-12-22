@@ -1,15 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { type BoundModel, defineRepository } from '@getstrata/core/database/definitions';
+import type { BoundModel } from '@getstrata/core/database/definitions';
 import { PersistenceError } from '@getstrata/core/database/errors';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { ConflictError } from '@getstrata/core/errors/http';
 
-import type { SqlFixture as DatabaseConnection } from '../../helpers/boundRepositoryHarness';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Squad = { id: number; label: string };
@@ -59,23 +58,13 @@ class SquadModelClass extends Model<Squad, 'id'> {
 	}
 }
 
-const members = defineRepository({
-	name: 'members',
-	table: memberTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const members = memberTable;
 
-const squads = defineRepository({
-	name: 'squads',
-	table: squadTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const squads = squadTable;
 
 const memberDefinition = defineModel({
 	name: 'MemberModel',
-	repository: members,
+	table: members,
 	dependencies: [] as const,
 	attributes: { timestamps: false, fillable: ['name', 'squad_id'] },
 	construct: (state, binding) => new MemberModelClass(state, binding),
@@ -83,7 +72,7 @@ const memberDefinition = defineModel({
 
 const squadDefinition = defineModel({
 	name: 'SquadModel',
-	repository: squads,
+	table: squads,
 	dependencies: [] as const,
 	attributes: { timestamps: false, fillable: ['label'] },
 	construct: (state, binding) => new SquadModelClass(state, binding),
@@ -102,7 +91,7 @@ async function withGraph<T>(
 			definition: {
 				default: 'test',
 				connections: { test: UNOPENED_POSTGRES },
-				repositories: [members, squads],
+
 				models: [memberDefinition, squadDefinition],
 			},
 			connection,

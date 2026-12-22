@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -16,24 +16,15 @@ const table = defineTable<Row, 'id'>({
 	columns: ['id', 'active', 'label'],
 });
 
-const repository = defineRepository({
-	name: 'scope_rows',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 class Entity extends Model<Row, 'id'> {}
 
-const visibleScope = (query: ReturnType<BaseRepository<Row, 'id'>['query']>) =>
-	query.where({ active: 1 });
+const visibleScope = (query: TableQuery<Row, 'id'>) => query.where({ active: 1 });
 
-const selectedScope = (query: ReturnType<BaseRepository<Row, 'id'>['query']>) =>
-	query.where({ id: 1 }).orWhere({ id: 3 });
+const selectedScope = (query: TableQuery<Row, 'id'>) => query.where({ id: 1 }).orWhere({ id: 3 });
 
 const Visible = defineModel({
 	name: 'Visible',
-	repository,
+	table,
 	dependencies: [],
 	attributes: {},
 	scopes: [visibleScope],
@@ -42,7 +33,7 @@ const Visible = defineModel({
 
 const Selected = defineModel({
 	name: 'Selected',
-	repository,
+	table,
 	dependencies: [],
 	attributes: {},
 	scopes: [selectedScope],
@@ -51,7 +42,7 @@ const Selected = defineModel({
 
 const Subset = defineModel({
 	name: 'Subset',
-	repository,
+	table,
 	dependencies: [],
 	attributes: {},
 	scopes: [visibleScope, (query) => query.where({ id: 1 }).orWhere({ id: 2 })],
@@ -64,7 +55,7 @@ async function fixture(work: (database: DatabaseSession) => Promise<void>) {
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
+
 				models: [Visible, Selected, Subset],
 			},
 		},
@@ -86,9 +77,7 @@ describe('model scope composition', () => {
 	test('repeated column predicates intersect rather than overwrite', () =>
 		fixture(async (db) => {
 			expect(await db.model(Visible).where({ active: 0 }).get()).toEqual([]);
-			expect(
-				await db.repository(repository).query().where({ id: 1 }).where({ id: 3 }).get(),
-			).toEqual([]);
+			expect(await db.table(table).where({ id: 1 }).where({ id: 3 }).get()).toEqual([]);
 		}));
 	test('top-level and callback OR predicates cannot escape global scopes', () =>
 		fixture(async (db) => {
@@ -141,19 +130,19 @@ describe('model scope composition', () => {
 		}));
 	test('cursor bounds intersect existing key and OR predicates', () =>
 		fixture(async (db) => {
-			const repo = db.repository(repository);
+			const rawQuery = db.table(table);
 
 			expect(
 				(
-					await repo
-						.query()
+					await rawQuery
+						.clone()
 						.where({ id: 1 })
 						.orWhere({ id: 3 })
 						.cursorPaginate({ perPage: 10, cursor: 3 })
 				).data,
 			).toEqual([]);
 			expect(
-				(await repo.cursorPaginate({ perPage: 10, cursor: 1, where: { id: 1 } })).data,
+				(await rawQuery.clone().where({ id: 1 }).cursorPaginate({ perPage: 10, cursor: 1 })).data,
 			).toEqual([]);
 		}));
 	test('counts, projections and offset pages retain the same scope', () =>
@@ -175,36 +164,41 @@ describe('model scope composition', () => {
 		}));
 	test('predicate objects are snapshotted and callback conditions are grouped', () =>
 		fixture(async (db) => {
-			const repo = db.repository(repository);
+			const rawQuery = db.table(table);
 
 			const filter = { id: 1 };
 
-			const query = repo.query().where(filter);
+			const query = rawQuery.clone().where(filter);
 
 			filter.id = 2;
 			expect((await query.get()).map((row) => row.id)).toEqual([1]);
 			expect(
-				await repo
-					.query()
+				await rawQuery
+					.clone()
 					.where({ id: 3 })
 					.where((builder) => builder.where({ id: 1 }).orWhere({ id: 2 }))
 					.get(),
 			).toEqual([]);
-			expect(await repo.query({ active: 1 }).protectWhere().orWhere({ id: 2 }).get()).toEqual([]);
+			expect(
+				await rawQuery
+					.clone()
+					.withOptions({ where: { active: 1 } })
+					.protectWhere()
+					.orWhere({ id: 2 })
+					.get(),
+			).toEqual([]);
 			expect(
 				(
-					await repo
-						.query()
+					await rawQuery
+						.clone()
 						.where(() => {})
 						.protectWhere()
 						.get()
 				).length,
 			).toBe(4);
 		}));
-	test('explicit repository access remains unscoped', () =>
+	test('explicit table access remains unscoped', () =>
 		fixture(async (db) => {
-			expect((await db.model(Visible).repository().findAll()).map((row) => row.id)).toEqual([
-				1, 2, 3, 4,
-			]);
+			expect((await db.table(table).get()).map((row) => row.id)).toEqual([1, 2, 3, 4]);
 		}));
 });

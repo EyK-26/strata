@@ -2,6 +2,8 @@ import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 
 import { Product, toCatalogProduct } from '../shop/index.ts';
 
+const staticModelApi = process.env.SHOP_MODEL_API === 'static';
+
 async function render(
 	views: ModuleServices['views'],
 	name: string,
@@ -37,7 +39,10 @@ export default {
 			'/bench/product': kernel.route(async (request, { database }) => {
 				const start = performance.now();
 				const id = Number(new URL(request.url).searchParams.get('id'));
-				const item = await database.model(Product).with('category').findOrFail(id);
+				const query = staticModelApi
+					? Product.query()
+					: database.model(Product).query();
+				const item = await query.with('category').findOrFail(id);
 				return render(
 					views,
 					'shop/catalog',
@@ -51,8 +56,10 @@ export default {
 			}, browse),
 			'/bench/products': kernel.route(async (request, { database }) => {
 				const start = performance.now();
-				const { data, meta } = await database
-					.model(Product)
+				const query = staticModelApi
+					? Product.query()
+					: database.model(Product).query();
+				const { data, meta } = await query
 					.where({ category_id: 1 })
 					.with('category')
 					.orderBy({ id: 'asc' })
@@ -70,8 +77,10 @@ export default {
 			}, browse),
 			'/bench/catalog': kernel.route(async (request, { database }) => {
 				const start = performance.now();
-				const products = await database
-					.model(Product)
+				const query = staticModelApi
+					? Product.query()
+					: database.model(Product).query();
+				const products = await query
 					.with('category')
 					.orderBy({ id: 'asc' })
 					.limit(1000)

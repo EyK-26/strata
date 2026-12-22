@@ -2,20 +2,19 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type AfterCommitRepositoryListener,
-	defineRepository,
-	type TransactionalRepositoryListener,
+import type {
+	AfterCommitModelListener,
+	TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { QueryInputError } from '@getstrata/core/database/errors';
-import { op } from '@getstrata/core/database/model';
+import { defineModel, op } from '@getstrata/core/database/model';
 import { buildConditionalWriteQuery } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withRepositories } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 const table = defineTable<
 	{ id: number; owner: string; stock: number; deleted_at: Date | null },
@@ -47,33 +46,35 @@ test('empty predicates and unsupported selection options are rejected before mut
 		},
 	};
 
-	const definition = defineRepository({
-		name: 'Stock',
-		table,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
-
-	await withRepositories(connection, [definition] as const, async ([repo]) => {
-		await expect(repo.query().update({ stock: 2 })).rejects.toThrow('predicate');
-		await expect(repo.query().where({}).delete()).rejects.toThrow('predicate');
+	await withTables(connection, [table] as const, async ([stockQuery]) => {
+		await expect(stockQuery.clone().update({ stock: 2 })).rejects.toThrow('predicate');
+		await expect(stockQuery.clone().where({}).delete()).rejects.toThrow('predicate');
 		await expect(
-			repo
-				.query()
+			stockQuery
+				.clone()
 				.where({ id: op({ notIn: [] }) })
 				.delete(),
 		).rejects.toThrow('empty NOT IN');
-		await expect(repo.findById([1] as never)).rejects.toThrow(QueryInputError);
-		await expect(repo.findById(op({ eq: 1 }) as never)).rejects.toThrow(QueryInputError);
+		await expect(stockQuery.findById([1] as never)).rejects.toThrow(QueryInputError);
+		await expect(stockQuery.findById(op({ eq: 1 }) as never)).rejects.toThrow(QueryInputError);
+		await expect(
+			stockQuery
+				.clone()
+				.withSubqueryCount('total', 'SELECT 1')
+				.where({ id: 1 })
+				.update({ stock: 2 }),
+		).rejects.toThrow('do not support');
 		for (const options of [
 			{ limit: 1 },
 			{ orderBy: { column: 'id' as const } },
 			{ lock: { mode: 'update' as const } },
 			{ groupBy: 'id' },
-			{ select: [] },
 		]) {
 			await expect(
-				repo.updateWhere({ stock: 2 }, { where: { id: 1 }, ...options }),
+				stockQuery
+					.clone()
+					.withOptions({ where: { id: 1 }, ...options })
+					.update({ stock: 2 }),
 			).rejects.toThrow('do not support');
 		}
 
@@ -108,23 +109,18 @@ test('empty predicates and unsupported selection options are rejected before mut
 	});
 });
 test('protected predicates survive OR, and deletes respect soft-deletion scopes', async () => {
-	const definition = defineRepository({
-		name: 'SoftStock',
-		table: { ...table, softDeletes: true },
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
+	const softTable = { ...table, softDeletes: true };
 
-	await withRepositories(
+	await withTables(
 		{
 			async unsafe<T>() {
 				return [] as T[];
 			},
 		},
-		[definition] as const,
-		async ([repo], database) => {
-			const options = repo
-				.query()
+		[softTable] as const,
+		async ([stockQuery], database) => {
+			const options = stockQuery
+				.clone()
 				.where({ owner: 'tenant-owner' })
 				.protectWhere()
 				.where({ id: 1 })
@@ -133,7 +129,7 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 
 			const query = buildConditionalWriteQuery(
 				database.dialect,
-				repo.getTable(),
+				stockQuery.getTable(),
 				'delete',
 				{},
 				options,
@@ -150,42 +146,59 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 		},
 	);
 });
-test('bulk writes do not synthesize row observer or transactional-listener events', async () => {
+test('bulk writes reject required row effects before SQL without synthesizing events for other operations', async () => {
 	let calls = 0;
+
+	let writes = 0;
 
 	type Row = { id: number; owner: string; stock: number; deleted_at: Date | null };
 
-	const immediate = createServiceToken<AfterCommitRepositoryListener<Row>>('row');
+	const immediate = createServiceToken<AfterCommitModelListener<Row>>('row');
 
-	const transactional =
-		createServiceToken<TransactionalRepositoryListener<Row, 'id'>>('transactional');
+	const transactional = createServiceToken<TransactionalModelListener<Row, 'id'>>('transactional');
 
-	const definition = defineRepository({
+	const definition = defineModel({
 		name: 'StockEvents',
 		table,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		attributes: { guarded: [] },
 		effects: [{ action: 'updated', afterCommit: immediate, transactional }],
 	});
 
-	await withRepositories(
+	await withBoundDatabase(
 		{
-			async unsafe<T>() {
-				return [{ id: 1 }] as T[];
+			definition: {
+				default: 'main',
+				connections: { main: UNOPENED_POSTGRES },
+				models: [definition],
 			},
+			connection: {
+				async unsafe<T>() {
+					writes++;
+
+					return [{ id: 1 }] as T[];
+				},
+			},
+			services: [
+				valueService(immediate, () => {
+					calls++;
+				}),
+				valueService(transactional, () => {
+					calls++;
+				}),
+			],
 		},
-		[definition] as const,
-		async ([repo]) => {
-			expect(await repo.query().where({ id: 1 }).update({ stock: 1 })).toBe(1);
+		async (database) => {
+			const stock = database.model(definition);
+
+			await expect(stock.query().where({ id: 1 }).update({ stock: 1 })).rejects.toThrow(
+				'Bulk writes cannot deliver updated row effects',
+			);
+			expect(writes).toBe(0);
+			expect(calls).toBe(0);
+			expect(await stock.query().where({ id: 1 }).delete()).toBe(1);
+			expect(await database.table(table).where({ id: 2 }).update({ stock: 1 })).toBe(1);
+			expect(writes).toBe(2);
 			expect(calls).toBe(0);
 		},
-		[
-			valueService(immediate, () => {
-				calls++;
-			}),
-			valueService(transactional, () => {
-				calls++;
-			}),
-		],
 	);
 });

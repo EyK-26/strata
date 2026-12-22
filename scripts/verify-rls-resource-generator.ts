@@ -46,7 +46,7 @@ async function registerWidgetResource(app: string) {
 		app,
 		'src/models/register.ts',
 		(source) =>
-			`import { Widget } from './Widget.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([Widget, ')}`,
+			`import { Widget } from './Widget.ts';\nimport { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([Widget, SeededNote, ')}`,
 	);
 	await edit(
 		app,
@@ -474,6 +474,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 		}
 
 		await run([cli, 'make:resource', 'Widget', '--crud']);
+		await run([cli, 'make:model', 'SeededNote', '-mfs', '--primary-key=code', '--key-type=string']);
 		await registerWidgetResource(fixture.app);
 		const operations = { OPERATIONS_DATABASE_URL: fixture.operationsUrl };
 
@@ -515,7 +516,47 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 			),
 		);
 		await run(['src/db/seed-branch.ts'], operations);
+		await writeFile(
+			join(fixture.app, 'src/scoped-fixtures.ts'),
+			`import assert from 'node:assert/strict';
+import type { TransactionSession } from '@getstrata/core/database/session';
+import { DB } from '@getstrata/core/database/model';
+import { bootstrapApp } from './bootstrap/createApp.ts';
+import { createSeededNoteFactory } from './db/factories/SeededNoteFactory.ts';
+import { SeededNoteSeeder } from './db/seeders/SeededNoteSeeder.ts';
+import { SeededNote } from './models/SeededNote.ts';
+
+const app = await bootstrapApp({ migrate: false, mode: 'command' });
+try {
+  const inWorkspace = <T>(tenantId: number, work: (selected: TransactionSession) => Promise<T>) =>
+    app.invoke({ kind: 'command', tenant: { id: tenantId }, actor: { kind: 'system', policy: 'fixture.generated-rls' } },
+      ({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId }, work));
+  const tenants = [${primary.id}, ${branch.id}];
+  await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async (selected) => {
+    await SeededNoteSeeder(selected);
+    await SeededNoteSeeder(selected);
+    const made = await createSeededNoteFactory(tenantId).create({ name: 'Workspace ' + tenantId });
+    assert.equal(made.get('tenant_id'), tenantId);
+    assert.match(made.id, /^[0-9a-f-]{36}$/);
+    await DB.transaction(async (tx) => {
+      await createSeededNoteFactory(tenantId).create({ name: 'Roll back' });
+      assert.equal(await SeededNote.count(), 3);
+      tx.requestRollback();
+    });
+  })));
+  await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async () => {
+    const notes = await SeededNote.all();
+    assert.deepEqual(notes.map((note) => note.get('name')).sort(), ['SeededNote example', 'Workspace ' + tenantId]);
+    assert.ok(notes.every((note) => note.get('tenant_id') === tenantId));
+  })));
+} finally {
+  const stopped = await app.application.stop();
+  assert.ok(stopped.successful);
+}
+`,
+		);
 		await run(['run', 'check']);
+		await run(['src/scoped-fixtures.ts'], operations);
 
 		server = supervisor.observe(
 			Bun.spawn([process.execPath, cli, 'start'], {

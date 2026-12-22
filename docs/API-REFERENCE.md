@@ -135,7 +135,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/crypto/mfaSecret`
 - `@getstrata/core/database`
 - `@getstrata/core/database/acquisitionMetrics`
-- `@getstrata/core/database/baseRepository`
 - `@getstrata/core/database/bindings`
 - `@getstrata/core/database/bunSql`
 - `@getstrata/core/database/connection`
@@ -151,12 +150,12 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/database/ownedReadOnlyObservation`
 - `@getstrata/core/database/query`
 - `@getstrata/core/database/relationships`
-- `@getstrata/core/database/repositoryQuery`
 - `@getstrata/core/database/schema`
 - `@getstrata/core/database/seeders`
 - `@getstrata/core/database/seeders/types`
 - `@getstrata/core/database/session`
 - `@getstrata/core/database/table`
+- `@getstrata/core/database/tableQuery`
 - `@getstrata/core/database/tokens`
 - `@getstrata/core/database/types`
 - `@getstrata/core/database/whereBuilder`
@@ -230,7 +229,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/pagination`
 - `@getstrata/core/queue`
 - `@getstrata/core/queue/createAppQueue`
-- `@getstrata/core/queue/failedJobRepository`
 - `@getstrata/core/queue/failedJobService`
 - `@getstrata/core/queue/job`
 - `@getstrata/core/queue/jobRegistry`

@@ -1,16 +1,16 @@
-import { getBindingPorts } from '#strata-orm-internal';
-import type { Session } from '#strata-orm-internal';
+import type { TableBinding } from '@getstrata/core/database/definitions';
+
+import { getBindingPorts, type Session } from '#strata-orm-internal';
 
 /** Helpers and types shared by every relation query. */
-import type BaseRepository from '../baseRepository.ts';
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { Model } from '../model.ts';
-import { acceptRelationRecord } from '../modelAccess.ts';
+import { acceptRelationRecord, getModelBinding } from '../modelAccess.ts';
 import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertDefinedWhere } from '../queryWhere.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { SqlDialect } from '../sqlDialects';
+import { assertRelatedTable } from '../tablePorts.ts';
+import type { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 export function relationFilter<R extends object>(where: QueryWhere<R>): QueryWhere<R> {
@@ -29,21 +29,6 @@ export function relationFilter<R extends object>(where: QueryWhere<R>): QueryWhe
 	return filter;
 }
 
-function reselectRelated<R extends object, K extends keyof R & string>(
-	repository: BaseRepository<R, K>,
-	session: Session,
-): BaseRepository<R, K> {
-	const binding = getRepositoryBinding(repository);
-
-	getBindingPorts(binding).assertActive();
-
-	if (binding.session !== session) {
-		throw new TypeError('Related repository requires the exact active session.');
-	}
-
-	return repository;
-}
-
 async function executeRows<R extends object = Record<string, unknown>>(
 	session: Session,
 	sql: string,
@@ -54,10 +39,8 @@ async function executeRows<R extends object = Record<string, unknown>>(
 
 function snapshotHost<R extends object, K extends keyof R & string>(
 	host: RelationHost<R, K>,
-): RelationHost<R, K> {
-	const repository = host.getRepository();
-
-	const binding = getRepositoryBinding(repository);
+): RelationSnapshot<R, K> {
+	const binding = relationBinding(host);
 
 	getBindingPorts(binding).assertActive();
 	const values = Object.fromEntries(binding.table.columns.map((key) => [key, host.get(key)])) as R;
@@ -75,7 +58,7 @@ function snapshotHost<R extends object, K extends keyof R & string>(
 	return {
 		id,
 		get: <P extends keyof R>(key: P) => detached[key],
-		getRepository: () => repository,
+		binding,
 		...(acceptRelatedWrite ? { acceptRelatedWrite } : {}),
 	};
 }
@@ -87,7 +70,7 @@ type RelatedRecord = {
 
 interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TRelated & string> {
 	name: string;
-	repository(): BaseRepository<TRelated, RelatedKey>;
+	readonly binding: TableBinding<TRelated, RelatedKey>;
 	create(
 		attributes: Record<string, unknown>,
 		forced?: Record<string, unknown>,
@@ -99,14 +82,23 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 	 */
 	newFromTrustedRecord(record: object, exists?: boolean): RelatedRecord;
 	/** The related model's registered query scopes, when it has any. */
-	scopeQuery?(query: RepositoryQuery<TRelated, RelatedKey>): RepositoryQuery<TRelated, RelatedKey>;
+	scopeQuery(): TableQuery<TRelated, RelatedKey>;
 }
 
-interface RelationHost<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
+interface RelationSnapshot<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	readonly id: TEntity[PrimaryKey];
+	readonly binding: TableBinding<TEntity, PrimaryKey>;
 	get<K extends keyof TEntity & string>(key: K): TEntity[K];
-	getRepository(): BaseRepository<TEntity, PrimaryKey>;
 	acceptRelatedWrite?(record: TEntity, foreignKey: keyof TEntity & string): void;
+}
+
+type RelationHost<R extends object, K extends keyof R & string> =
+	Model<R, K> | RelationSnapshot<R, K>;
+
+function relationBinding<R extends object, K extends keyof R & string>(
+	host: RelationHost<R, K>,
+): TableBinding<R, K> {
+	return host instanceof Model ? getModelBinding<R, K>(host) : host.binding;
 }
 
 type RelationKind =
@@ -170,7 +162,7 @@ function runtimeColumn<T extends object>(column: string): keyof T & string {
 }
 
 function pluckFromQuery<T extends object, K extends keyof T & string>(
-	query: RepositoryQuery<T, K> | null | undefined,
+	query: TableQuery<T, K> | null | undefined,
 	column: string,
 	keyBy?: string,
 ): Promise<unknown[] | Map<unknown, unknown>> {
@@ -183,41 +175,38 @@ function pluckFromQuery<T extends object, K extends keyof T & string>(
 		: query.pluck(runtimeColumn<T>(column), runtimeColumn<T>(keyBy));
 }
 
-function scopedRelatedQuery<T extends object, K extends keyof T & string>(
-	model: RelatedModelClass<T, K>,
-	repository = model.repository(),
-): RepositoryQuery<T, K> {
-	const query = repository.query();
-
-	return model.scopeQuery?.(query) ?? query;
-}
-
 function relatedOptions<T extends object, K extends keyof T & string>(
 	model: RelatedModelClass<T, K>,
 	filters: QueryWhere<T>[],
 	options: Omit<QueryOptions<T>, 'where'> = {},
 ): QueryOptions<T> {
-	const query = scopedRelatedQuery(model);
+	const query = model.scopeQuery();
 
 	for (const filter of filters) {
-		query.where(filter);
+		query.withOptions({ where: filter });
 	}
 
 	return { ...query.getOptions(), ...options };
 }
 
-function relatedRead<T extends object, K extends keyof T & string>(
+function relatedRead<
+	T extends object,
+	K extends keyof T & string,
+	R extends object,
+	B extends keyof R & string,
+>(
 	model: RelatedModelClass<T, K>,
-	connection: Session,
+	owner: TableBinding<R, B>,
 	binding: QueryWhere<T>,
 	filters: QueryWhere<T>[],
 	options: Omit<QueryOptions<T>, 'where'> = {},
-): RepositoryQuery<T, K> {
-	const query = scopedRelatedQuery(model, reselectRelated(model.repository(), connection));
+): TableQuery<T, K> {
+	assertRelatedTable(owner, model.binding);
+	const query = model.scopeQuery();
 
-	query.where(binding).protectWhere();
+	query.withOptions({ where: binding }).protectWhere();
 	for (const filter of filters) {
-		query.where(filter);
+		query.withOptions({ where: filter });
 	}
 
 	if (options.orderBy) {
@@ -249,7 +238,7 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 
 	const extra = buildQueryWhereClause(
 		dialect,
-		model.repository().getTable(),
+		model.binding.table,
 		compiled,
 		compiled.whereNodes,
 		parameters,
@@ -294,10 +283,9 @@ export {
 	relatedConditions,
 	relatedOptions,
 	relatedRead,
-	reselectRelated,
+	relationBinding,
 	requireRelationKey,
 	runtimeColumn,
-	scopedRelatedQuery,
 	snapshotHost,
 	thenGet,
 };

@@ -35,7 +35,7 @@ function fixture(
 		frontend: 'api',
 		tenancy,
 		models: [],
-		repositories: [],
+
 		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
 		ensureDatabase: async () => {
 			effects.provision++;

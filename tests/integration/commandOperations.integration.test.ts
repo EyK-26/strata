@@ -65,7 +65,7 @@ async function withCommandFixture(
 				frontend: 'api',
 				tenancy: 'rls',
 				models: [],
-				repositories: [],
+
 				outbox: { listeners: [] },
 				routes: () => ({}),
 				async migrate() {

@@ -80,7 +80,8 @@ for (const { name, args, files: expected } of baselines) {
 				`frontend=${layers.frontend}; database=postgres; auth=${layers.auth};`,
 			);
 			expect(agents).toContain('src/models/register.ts');
-			expect(agents).toContain('transaction.model(Product)');
+			expect(agents).toContain('Product.where({ name:');
+			expect(agents).toContain('DB.transaction(() => Product.create(values))');
 			expect(agents).not.toContain('validate:host');
 			expect(agents).not.toContain('src/core/');
 			expect(agents).not.toContain('STRATA_SCHEMA');

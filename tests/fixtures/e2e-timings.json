@@ -31,7 +31,7 @@
 		"tests/e2e/providerPhaseAdmission.test.ts": 2244,
 		"tests/e2e/redisProtocolContracts.test.ts": 2324,
 		"tests/e2e/relationQueryContracts.test.ts": 2565,
-		"tests/e2e/repositoryRebinding.test.ts": 6937,
+		"tests/e2e/modelSessions.test.ts": 6937,
 		"tests/e2e/routeCollisionContracts.test.ts": 2700,
 		"tests/e2e/starterCombinations.test.ts": 50592,
 		"tests/e2e/starterCsrfTargetOrigin.test.ts": 2551,

@@ -1,14 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model, op } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 import type { QueryOrder } from '@getstrata/core/database/types';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Receipt = { id: number; attempted: number | null; received: number };
@@ -21,16 +20,9 @@ const table = defineTable<Receipt, 'id'>({
 
 class ReceiptModel extends Model<Receipt, 'id'> {}
 
-const repositoryDefinition = defineRepository({
-	name: 'receipt.repo',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
-
 const receiptDefinition = defineModel({
 	name: 'Receipt',
-	repository: repositoryDefinition,
+	table: table,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new ReceiptModel(state, binding),
@@ -69,7 +61,7 @@ test('PostgreSQL keeps omitted placement, compiles explicit placement and reject
 const fixtures =
 	'INSERT INTO null_order_receipts VALUES (6,20,2),(5,10,1),(4,10,1),(3,NULL,3),(2,NULL,1),(1,NULL,1)';
 
-async function verify(repository: BaseRepository<Receipt, 'id'>) {
+async function verify(receipts: TableQuery<Receipt, 'id'>) {
 	for (const [direction, nulls, expected] of [
 		['ASC', 'first', [1, 2, 3, 4, 5, 6]],
 		['ASC', 'last', [4, 5, 6, 1, 2, 3]],
@@ -82,26 +74,26 @@ async function verify(repository: BaseRepository<Receipt, 'id'>) {
 			{ column: 'id' },
 		];
 
-		const rows = await repository
-			.query()
+		const rows = await receipts
+			.clone()
 			.where({ id: op({ gt: 0 }) })
 			.orderBy(orderBy)
 			.project(['id']);
 
 		expect(rows.map((row) => row.id)).toEqual([...expected]);
-		const page = await repository.findAll({ orderBy, limit: 2 });
+		const page = await receipts.clone().withOptions({ orderBy, limit: 2 }).get();
 
 		expect(page.map((row) => row.id)).toEqual([...expected.slice(0, 2)]);
 	}
 }
 
-test('PostgreSQL executes nullable repository ordering with stable ties and limits', async () =>
+test('PostgreSQL executes nullable table ordering with stable ties and limits', async () =>
 	withIsolatedBoundDatabase(
 		'b1_nullorder',
 		{
 			definition: {
 				default: 'test',
-				repositories: [repositoryDefinition],
+
 				models: [receiptDefinition],
 			},
 		},
@@ -111,7 +103,7 @@ test('PostgreSQL executes nullable repository ordering with stable ties and limi
 				params: [],
 			});
 			await database.execute({ text: fixtures, params: [] });
-			await verify(database.repository(repositoryDefinition));
+			await verify(database.table(table));
 			const rows = await database
 				.model(receiptDefinition)
 				.query()
@@ -138,7 +130,7 @@ test('Postgres executes nullable ordering on a transaction-owned connection', as
 			definition: {
 				default: 'test',
 				connections: { test: { url } },
-				repositories: [repositoryDefinition],
+
 				models: [receiptDefinition],
 			},
 		},
@@ -149,7 +141,7 @@ test('Postgres executes nullable ordering on a transaction-owned connection', as
 					params: [],
 				});
 				await transaction.execute({ text: fixtures, params: [] });
-				await verify(transaction.repository(repositoryDefinition));
+				await verify(transaction.table(table));
 			}),
 	);
 });

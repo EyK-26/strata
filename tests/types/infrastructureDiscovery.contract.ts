@@ -37,7 +37,7 @@ export async function infrastructureContract(): Promise<void> {
 	const names: string[] = await discoverJobs(jobRegistry, { manifest });
 
 	const declarations = await discoverListeners({
-		manifest: [{ services: [], repositoryEffects: [] }],
+		manifest: [{ services: [], modelEffects: [] }],
 	});
 
 	const immutableServices: readonly unknown[] = declarations[0]?.services ?? [];

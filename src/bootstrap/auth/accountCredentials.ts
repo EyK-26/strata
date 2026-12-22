@@ -224,7 +224,10 @@ export function createAccountCredentials(
 					const scope = { user_id: userId };
 
 					if (command.tokenId) {
-						await tokens.repository().deleteWhere({ where: { ...scope, id: command.tokenId } });
+						await child.database
+							.table(tokens.definition.table)
+							.where({ ...scope, id: command.tokenId })
+							.delete();
 					}
 
 					const personal = await tokens.where(scope).get();
@@ -256,9 +259,9 @@ export function createAccountCredentials(
 
 				await identity.runAuthWrite(ports, userId, async (child) => {
 					await child.database
-						.model(ApiToken)
-						.repository()
-						.deleteWhere({ where: { id: tokenId, user_id: userId } });
+						.table(child.database.model(ApiToken).definition.table)
+						.where({ id: tokenId, user_id: userId })
+						.delete();
 				});
 			},
 		},

@@ -91,9 +91,9 @@ export function createAccountMail(
 				store: (selected, token) =>
 					identity.runAuthWrite(selected, token.userId, async (child) => {
 						await child.database
-							.model(OneTimeToken)
-							.repository()
-							.deleteWhere({ where: { user_id: token.userId, purpose: token.purpose } });
+							.table(child.database.model(OneTimeToken).definition.table)
+							.where({ user_id: token.userId, purpose: token.purpose })
+							.delete();
 						await child.database.model(OneTimeToken).create({
 							purpose: token.purpose,
 							user_id: token.userId,
@@ -154,11 +154,9 @@ export function createAccountMail(
 
 					if (userId !== null) {
 						await child.database
-							.model(OneTimeToken)
-							.repository()
-							.deleteWhere({
-								where: { purpose, user_id: userId, ...(verification ? { consumed_at: null } : {}) },
-							});
+							.table(child.database.model(OneTimeToken).definition.table)
+							.where({ purpose, user_id: userId, ...(verification ? { consumed_at: null } : {}) })
+							.delete();
 					}
 
 					return userId;

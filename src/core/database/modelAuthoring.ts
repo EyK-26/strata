@@ -2,20 +2,17 @@ import type {
 	AnyModelDefinition,
 	ModelAttributeOptions,
 	ModelBinding,
+	ModelHooks,
 	ModelObserver,
 	ModelState,
-	RepositoryBinding,
 } from '@getstrata/core/database/definitions';
-import {
-	defineModel as defineDefinition,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { defineModel as defineDefinition } from '@getstrata/core/database/definitions';
 
-import { BaseRepository, Model } from '#strata-orm-runtime';
+import { Model } from '#strata-orm-runtime';
 
 import type { ServiceToken } from '../contracts/token';
 
-import type { BaseRepository as Repository } from './baseRepository';
+import { snapshotTable } from './definitionSnapshot';
 import type { CastType } from './modelAttributes';
 import type { TableDefinition } from './table';
 
@@ -73,8 +70,26 @@ type InferModelFields<F extends ModelFields> = {
 };
 
 interface AuthoredModelClass<R extends object, K extends keyof R & string, M extends Model<R, K>> {
-	new (state: ModelState<R>, binding: ModelBinding<R, K, Repository<R, K>>): M;
+	new (state: ModelState<R>, binding: ModelBinding<R, K>): M;
 	readonly prototype: M;
+	readonly query: typeof Model.query;
+	readonly where: typeof Model.where;
+	readonly with: typeof Model.with;
+	readonly find: typeof Model.find;
+	readonly findOrFail: typeof Model.findOrFail;
+	readonly create: typeof Model.create;
+	readonly all: typeof Model.all;
+	readonly count: typeof Model.count;
+	readonly firstWhere: typeof Model.firstWhere;
+	readonly firstOrNew: typeof Model.firstOrNew;
+	readonly firstOrCreate: typeof Model.firstOrCreate;
+	readonly updateOrCreate: typeof Model.updateOrCreate;
+	readonly withCount: typeof Model.withCount;
+	readonly whereHas: typeof Model.whereHas;
+	readonly exists: typeof Model.exists;
+	readonly insertMany: typeof Model.insertMany;
+	readonly withTrashed: typeof Model.withTrashed;
+	readonly onlyTrashed: typeof Model.onlyTrashed;
 	readonly [modelClassType]: { readonly row: R; readonly key: K };
 }
 
@@ -113,10 +128,6 @@ interface ClassDeclaration {
 }
 
 const declarations = new WeakMap<object, ClassDeclaration>();
-
-/** Both the declaration snapshot and the session repository use the plain base repository. */
-const createBaseRepository = (binding: RepositoryBinding<Record<string, unknown>, string>) =>
-	new BaseRepository(binding);
 
 function ownRecord(input: unknown): Record<string, unknown> {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -195,19 +206,13 @@ function defineAuthoredModel<
 		throw new TypeError('Model primary key must be a declared field.');
 	}
 
-	// Reuse definition validation and table snapshotting; this repository has no session.
-	const repository = defineRepository({
-		name: `${values.table}.declaration`,
-		table: {
-			name: values.table,
-			primaryKey,
-			columns,
-			defaultOrderBy: values.defaultOrderBy,
-			softDeletes: values.softDeletes,
-		} as TableDefinition<Record<string, unknown>, string>,
-		dependencies: [],
-		create: createBaseRepository,
-	});
+	const table = snapshotTable({
+		name: values.table,
+		primaryKey,
+		columns,
+		defaultOrderBy: values.defaultOrderBy,
+		softDeletes: values.softDeletes,
+	} as TableDefinition<Record<string, unknown>, string>);
 
 	const name = values.name;
 
@@ -220,7 +225,7 @@ function defineAuthoredModel<
 	declarations.set(
 		AuthoredModel,
 		Object.freeze({
-			table: repository.table,
+			table,
 			...(name === undefined ? {} : { name }),
 			casts: Object.freeze(casts),
 			fieldKinds: Object.freeze(fieldKinds),
@@ -316,13 +321,6 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 
 	const name = declaration.name ?? staticName(model);
 
-	const repository = defineRepository({
-		name: `${name}.repository`,
-		table: declaration.table,
-		dependencies: [],
-		create: createBaseRepository,
-	});
-
 	const attributes: Record<string, unknown> = { timestamps: true, casts: declaration.casts };
 
 	for (const key of [
@@ -343,7 +341,8 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 
 	return defineDefinition({
 		name,
-		repository,
+		table: declaration.table,
+		hooks: staticValue(model, '$hooks') as ModelHooks<Record<string, unknown>, string> | undefined,
 		dependencies: [],
 		attributes: attributes as ModelAttributeOptions<Record<string, unknown>>,
 		aliases: staticValue(model, '$aliases') as readonly string[] | undefined,

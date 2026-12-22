@@ -1,9 +1,8 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphOneRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import type { TableQuery } from '../tableQuery.ts';
 import type { QueryWhere } from '../types.ts';
 
 import { MorphManyRelationQuery } from './morphMany.ts';
@@ -11,6 +10,7 @@ import {
 	type ExistsClause,
 	type RelatedModelClass,
 	type RelatedRecord,
+	relationBinding,
 	type RelationHost,
 	type RelationKind,
 	snapshotHost,
@@ -66,7 +66,7 @@ class MorphOneRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: MorphOneRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
@@ -91,7 +91,7 @@ class MorphOneRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		this.inner.applyEagerLoad(query, alias);
 	}
 

@@ -1,11 +1,11 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { getModelBinding, Model, saveRelatedModel } from '../model.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { capQueryLimit } from '../queryClauses.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasManyRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import {
@@ -17,6 +17,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	type RelationKind,
@@ -40,6 +41,7 @@ class HasManyRelationQuery<
 		private readonly parent: RelationHost<TParent, ParentKey>,
 		private readonly related: RelatedModelClass<TChild, ChildKey>,
 		readonly relation: HasManyRelation<TParent, TChild, ParentKey, keyof TChild & string>,
+		private readonly maximum?: number,
 	) {}
 
 	snapshot(): HasManyRelationQuery<TParent, ParentKey, TChild, ChildKey> {
@@ -47,6 +49,7 @@ class HasManyRelationQuery<
 			snapshotHost(this.parent),
 			this.related,
 			snapshotQueryPlan(this.relation),
+			this.maximum,
 		);
 
 		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
@@ -62,7 +65,7 @@ class HasManyRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: HasManyRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
@@ -99,13 +102,14 @@ class HasManyRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
-		query.withHasMany(
-			alias,
-			this.relation,
-			this.related.repository(),
-			relatedOptions(this.related, this.extraWhere, this.extraOptions),
-		);
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
+		const options = relatedOptions(this.related, this.extraWhere, this.extraOptions);
+
+		if (this.maximum !== undefined) {
+			options.limit = capQueryLimit(options.limit, this.maximum);
+		}
+
+		query.withHasMany(alias, this.relation, new TableQuery(this.related.binding), options);
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): RelatedRecord[] {
@@ -118,9 +122,9 @@ class HasManyRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
-		const childTable = this.related.repository().getTable().name;
+		const childTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -136,20 +140,26 @@ class HasManyRelationQuery<
 		return { sql, params: extra.params };
 	}
 
-	private scopedQuery(): RepositoryQuery<TChild, ChildKey> | null {
+	private scopedQuery(): TableQuery<TChild, ChildKey> | null {
 		const key = this.parent.get(this.relation.localKey);
 
 		if (key === undefined || key === null) {
 			return null;
 		}
 
-		return relatedRead(
+		const query = relatedRead(
 			this.related,
-			getRepositoryBinding(this.parent.getRepository()).session,
+			relationBinding(this.parent),
 			asWhere<TChild>({ [this.relation.foreignKey]: key }),
 			this.extraWhere,
 			this.extraOptions,
 		);
+
+		if (this.maximum !== undefined) {
+			query.limit(capQueryLimit(query.getOptions().limit, this.maximum));
+		}
+
+		return query;
 	}
 
 	get(): Promise<RelatedRecord[]> {
@@ -162,9 +172,9 @@ class HasManyRelationQuery<
 
 	first(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.limit(1).get();
+			const row = await plan.scopedQuery()?.first();
 
-			return rows[0] ?? null;
+			return row ? plan.related.newFromRecord(row) : null;
 		}, {});
 	}
 
@@ -216,7 +226,7 @@ class HasManyRelationQuery<
 	save(related: Model<TChild, ChildKey> | Record<string, unknown>): Promise<RelatedRecord> {
 		let plan: HasManyRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		try {
 			plan = this.snapshot();

@@ -10,10 +10,10 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
 import type {
-	RepositoryEffectsDeclaration,
-	TransactionalRepositoryListener,
+	ModelEffectsDeclaration,
+	TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
-import type { Model } from '@getstrata/core/database/model';
+import type { AuthoredModelClass, Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 
 import {
@@ -322,9 +322,13 @@ try {
 
 	const { bootstrapApp } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
 
-	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
+	const User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> = (
+		await import(join(fixture.app, 'src/models/User.ts'))
+	).User;
 
-	const { AuthOneTimeToken } = await import(join(fixture.app, 'src/models/AuthOneTimeToken.ts'));
+	const AuthOneTimeToken: AuthoredModelClass<TokenFields, 'id', Model<TokenFields, 'id'>> = (
+		await import(join(fixture.app, 'src/models/AuthOneTimeToken.ts'))
+	).AuthOneTimeToken;
 
 	const { createServiceToken } = (await import(
 		fixture.resolve('@getstrata/core/contracts/token')
@@ -353,7 +357,7 @@ try {
 
 	async function bootApplication(
 		services: readonly ServiceDeclaration[] = [],
-		effects: readonly RepositoryEffectsDeclaration[] = [],
+		effects: readonly ModelEffectsDeclaration[] = [],
 	) {
 		supervisor.signal.throwIfAborted();
 		const boot = await bootstrapApp({
@@ -361,7 +365,7 @@ try {
 			mode: 'http',
 			server: { port, native: { hostname: '127.0.0.1' } },
 			services,
-			persistence: { repositoryEffects: effects },
+			persistence: { modelEffects: effects },
 		});
 
 		const owner = boot.application;
@@ -460,13 +464,7 @@ try {
 				Model<TokenFields, 'id'>
 			>,
 		) => Promise<T>,
-	) =>
-		withSelected((selected) =>
-			work(
-				selected.model<UserFields, 'id', Model<UserFields, 'id'>>(User),
-				selected.model<TokenFields, 'id', Model<TokenFields, 'id'>>(AuthOneTimeToken),
-			),
-		);
+	) => withSelected((selected) => work(selected.model(User), selected.model(AuthOneTimeToken)));
 
 	const cookieAuth = profile.auth.includes('cookie');
 
@@ -1287,7 +1285,7 @@ try {
 		const resetFailure = new Error('injected post-update reset persistence failure');
 
 		const ResetFault =
-			createServiceToken<TransactionalRepositoryListener<UserFields, 'id'>>('journey.reset-fault');
+			createServiceToken<TransactionalModelListener<UserFields, 'id'>>('journey.reset-fault');
 
 		let rejectedWrites = 0;
 
@@ -1295,10 +1293,7 @@ try {
 			[
 				valueService(ResetFault, async ({ session, row }) => {
 					assert.equal(row.id, registered.get('id'));
-					const written = await session
-						.model<UserFields, 'id', Model<UserFields, 'id'>>(User)
-						.where(userPredicate(email))
-						.first();
+					const written = await session.model(User).where(userPredicate(email)).first();
 
 					assert.ok(written);
 					assert.equal(
@@ -1459,7 +1454,7 @@ try {
 	const tokenFailure = new Error('injected post-insert token persistence failure');
 
 	const TokenFault =
-		createServiceToken<TransactionalRepositoryListener<TokenFields, 'id'>>('journey.token-fault');
+		createServiceToken<TransactionalModelListener<TokenFields, 'id'>>('journey.token-fault');
 
 	let tokenInsertions = 0;
 
@@ -1469,13 +1464,13 @@ try {
 		[
 			valueService(TokenFault, async ({ session, row }) => {
 				const written = await session
-					.model<TokenFields, 'id', Model<TokenFields, 'id'>>(AuthOneTimeToken)
+					.model(AuthOneTimeToken)
 					.where({ id: row.id, user_id: row.user_id })
 					.first();
 
 				assert.ok(written, 'Fault follows a physical token INSERT.');
 				const user = await session
-					.model<UserFields, 'id', Model<UserFields, 'id'>>(User)
+					.model(User)
 					.where({ ...userPredicate(faultEmail), id: row.user_id })
 					.first();
 

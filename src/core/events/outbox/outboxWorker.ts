@@ -1,4 +1,4 @@
-import { assertOwnedSession } from '#strata-orm-internal';
+import { assertOwnedSession, runSelectedModelSession } from '#strata-orm-internal';
 
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
@@ -474,7 +474,7 @@ class OutboxWorker {
 				};
 
 				if (this.context.tenancy !== 'rls') {
-					return handle(ports.database);
+					return runSelectedModelSession(ports.database, () => handle(ports.database));
 				}
 
 				return tenant

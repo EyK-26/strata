@@ -185,9 +185,9 @@ test('published queue registry token uses canonical opaque token ownership', asy
 test('compiled leaf surfaces omit unrelated root names and private ORM construction', async () => {
 	for (const [subpath, omitted] of [
 		['auth/authContext', ['Model', 'signJwt', 'SqlOutbox']],
-		['database/baseRepository', ['signJwt', 'getRepositoryBinding']],
+		['database/table', ['signJwt', 'getTableBinding']],
 		['database/model', ['signJwt', 'SqlOutbox', 'createBoundModel', 'getModelBinding']],
-		['database/repositoryQuery', ['signJwt', 'snapshotRepositoryQuery']],
+		['database/tableQuery', ['signJwt', 'snapshotTableQuery']],
 		['view', ['Model', 'signJwt', 'SqlOutbox']],
 	] as const) {
 		const module = await import(join(CORE_DIST, 'entries', subpath + '.js'));

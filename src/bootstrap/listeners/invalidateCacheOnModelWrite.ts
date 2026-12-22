@@ -2,19 +2,22 @@ import { resolveTenantCacheScope } from '@getstrata/core/cache/tenantCacheScope'
 import type { CacheLike } from '@getstrata/core/cache/tokens';
 import { service, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import type { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type AfterCommitRepositoryRegistration,
-	type AfterCommitRepositoryScheduler,
-	type AnyModelDefinition,
-	type AnyRepositoryDefinition,
-	type ForceDeletedRow,
-	type RepositoryDefinition,
-	repositoryEffects,
-	type RepositoryEffectsDeclaration,
-	type TypedRepositoryEffect,
+import type {
+	AfterCommitModelRegistration,
+	AfterCommitModelScheduler,
+	AnyModelDefinition,
+	ForceDeletedRow,
+	ModelDefinition,
+	ModelEffectsDeclaration,
+	TypedModelEffect,
 } from '@getstrata/core/database/definitions';
-import { type AnyModelClass, modelEffects, modelTable } from '@getstrata/core/database/model';
+import {
+	type AnyModelClass,
+	isModelClass,
+	type Model,
+	modelEffects,
+	modelTable,
+} from '@getstrata/core/database/model';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import { appLogger } from '@getstrata/core/logging/logger';
@@ -34,7 +37,6 @@ export function createModelCacheInvalidationEffects<
 	C extends CacheLike,
 	Q extends QueueDispatcher = QueueDispatcher,
 >(
-	repositories: readonly AnyRepositoryDefinition[],
 	modules: readonly AppModule[],
 	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Q> },
 	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
@@ -42,7 +44,7 @@ export function createModelCacheInvalidationEffects<
 ): ListenerDeclarations {
 	const services: ServiceDeclaration[] = [];
 
-	const effects: RepositoryEffectsDeclaration[] = [];
+	const effects: ModelEffectsDeclaration[] = [];
 
 	// The transaction journal promotes only successful savepoints and separates batches
 	// at ordinary commit callbacks, which may refill the cache between invalidations.
@@ -50,32 +52,11 @@ export function createModelCacheInvalidationEffects<
 
 	const pending = new WeakMap<object, Map<string | null, Set<string>>>();
 
-	const classes = models.filter((model): model is AnyModelClass => typeof model === 'function');
+	// This listener consumes table names only. It never interprets the record shape.
+	type Erased = ModelDefinition<object, never, Model<object, never>>;
 
-	// Composition erases row types only; helper still validates the original definition identity.
-	type Erased = RepositoryDefinition<object, never, BaseRepository<object, never>>;
-
-	type EffectTarget = {
-		readonly table: () => { readonly name: string };
-		readonly declare: (
-			effect: TypedRepositoryEffect<object, never>,
-		) => RepositoryEffectsDeclaration;
-	};
-
-	const targets: EffectTarget[] = [
-		...repositories.map((repository) => ({
-			table: () => repository.table,
-			declare: (effect: TypedRepositoryEffect<object, never>) =>
-				repositoryEffects(repository as Erased, [effect]),
-		})),
-		...classes.map((model) => ({
-			table: () => modelTable(model),
-			declare: (effect: TypedRepositoryEffect<object, never>) => modelEffects(model, [effect]),
-		})),
-	];
-
-	for (const target of targets) {
-		const table = target.table();
+	for (const model of models) {
+		const table = isModelClass(model) ? modelTable(model) : model.table;
 
 		for (const action of ACTIONS) {
 			const tags = Object.freeze(cacheTagsForModelWrite(table.name, action, modules));
@@ -86,8 +67,11 @@ export function createModelCacheInvalidationEffects<
 
 			const name = `cache.${table.name}.${action}`;
 
-			const invalidate = (cache: C, queue: Q) => ({
-				register(_row: Readonly<object>, schedule: AfterCommitRepositoryScheduler) {
+			const invalidate = (cache: C, queue: Q) => {
+				function invalidateTags(
+					_mutation: Readonly<object> | number,
+					schedule: AfterCommitModelScheduler,
+				) {
 					const scope = resolveTenantCacheScope();
 
 					let collected: Map<string | null, Set<string>>;
@@ -159,26 +143,26 @@ export function createModelCacheInvalidationEffects<
 							},
 						},
 					);
-				},
-			});
+				}
+
+				return { register: invalidateTags, registerBulk: invalidateTags };
+			};
 
 			const dependencies = [tokens.cache, tokens.queue] as const;
 
-			let effect: TypedRepositoryEffect<object, never>;
+			let effect: TypedModelEffect<object, never>;
 
 			// Keep the action-specific row type, including the key-only force-deleted payload.
 			if (action === 'force-deleted') {
 				const listener =
-					createServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<object, never>>>(
-						name,
-					);
+					createServiceToken<AfterCommitModelRegistration<ForceDeletedRow<object, never>>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
 				);
 				effect = { action, afterCommit: listener };
 			} else {
-				const listener = createServiceToken<AfterCommitRepositoryRegistration<object>>(name);
+				const listener = createServiceToken<AfterCommitModelRegistration<object>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
@@ -186,13 +170,17 @@ export function createModelCacheInvalidationEffects<
 				effect = { action, afterCommit: listener };
 			}
 
-			effects.push(target.declare(effect));
+			effects.push(
+				isModelClass(model)
+					? modelEffects(model, [effect])
+					: modelEffects(model as Erased, [effect]),
+			);
 		}
 	}
 
 	return Object.freeze({
 		services: Object.freeze(services),
-		repositoryEffects: Object.freeze(effects),
+		modelEffects: Object.freeze(effects),
 	});
 }
 

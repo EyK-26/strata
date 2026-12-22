@@ -16,7 +16,7 @@ import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
-import { syntheticRepositoryPool } from '../helpers/boundRepositoryHarness';
+import { syntheticTablePool } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 test('isolated config validates descriptors, selection and opaque tokens', () => {
@@ -106,7 +106,7 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 		const name = entry.token.name;
 
 		const pool: RawPool = {
-			...syntheticRepositoryPool({
+			...syntheticTablePool({
 				unsafe: async <T>() => [{ pool: name }] as T[],
 			}),
 			close: () => {
@@ -212,7 +212,7 @@ test('ordinary and isolated managers reject a shared raw pool', async () => {
 		isolated: { connection: 'operations', token },
 	});
 
-	const pool = syntheticRepositoryPool({ unsafe: async () => [] });
+	const pool = syntheticTablePool({ unsafe: async () => [] });
 
 	let closes = 0;
 

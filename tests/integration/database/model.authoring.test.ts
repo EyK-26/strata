@@ -3,8 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { AfterCommitRepositoryListener } from '@getstrata/core/database/definitions';
+import type { AfterCommitModelListener } from '@getstrata/core/database/definitions';
 import {
+	DB,
 	defineModel,
 	field,
 	isModelClass,
@@ -65,7 +66,7 @@ class Keyed extends defineModel({
 }
 
 const Created =
-	createServiceToken<AfterCommitRepositoryListener<ModelAttributes<Note>>>('authoring.created');
+	createServiceToken<AfterCommitModelListener<ModelAttributes<Note>>>('authoring.created');
 
 const settings = {
 	default: 'main',
@@ -122,6 +123,8 @@ function typeContract(database: DatabaseSession) {
 	void notes.find('one');
 	// @ts-expect-error Wrong custom primary key type.
 	void database.model(Keyed).find(1);
+	// @ts-expect-error Static find preserves a custom primary key.
+	void Keyed.find(1);
 	void notes.findOrFail(1).then(async (note) => {
 		(await note.category().where({ name: 'work' }).first())?.displayName();
 		(await note.category())?.displayName();
@@ -146,9 +149,9 @@ function typeContract(database: DatabaseSession) {
 			// @ts-expect-error Class relationship writes reject unknown columns.
 			category.notes().create({ missing: 'column' });
 		});
-	void notes.repository().create({ body: 'typed' });
-	// @ts-expect-error Inferred internal repository keeps write safety.
-	void notes.repository().create({ body: false });
+	void database.table(modelTable(Note)).create({ body: 'typed' });
+	// @ts-expect-error Inferred table fields retain write safety.
+	void database.table(modelTable(Note)).create({ body: false });
 	// @ts-expect-error Custom key is required when there is no id field.
 	defineModel({ table: 'missing_key', fields: { code: field.string() } });
 }
@@ -156,6 +159,138 @@ function typeContract(database: DatabaseSession) {
 void typeContract;
 
 describe('class model authoring', () => {
+	test('static queries preserve subclasses, relationships and SQL', async () => {
+		const statements: string[] = [];
+
+		expect(() => Note.query()).toThrow('active model scope');
+		await withIsolatedBoundDatabase(
+			'b1_static',
+			{ definition: settings, observe: ({ text }) => statements.push(text) },
+			async (database, invoke) => {
+				await schema(database);
+				await DB.run(database, async () => {
+					const category = await Category.create({ name: 'catalog' });
+
+					const note = await Note.create({ body: 'one', category_id: category.id });
+
+					expect((await Note.findOrFail(note.id)).upperBody()).toBe('ONE');
+					expect((await Note.find(note.id))?.data.body).toBe('one');
+					expect((await Note.where({ body: 'one' }).first())?.id).toBe(note.id);
+					expect((await Note.with('category').first())?.loaded('category')?.displayName()).toBe(
+						'CATALOG',
+					);
+					await Keyed.create({ code: 'key', label: 'custom' });
+					expect((await Keyed.find('key'))?.data.label).toBe('custom');
+					statements.length = 0;
+					await database.model(Note).query().get();
+					const explicit = statements.splice(0);
+
+					expect(explicit.length).toBeGreaterThan(0);
+					await Note.query().get();
+					expect(statements).toEqual(explicit);
+
+					await invoke(() => {
+						expect(() => Note.query()).toThrow('active model scope');
+					});
+					expect(await Note.count()).toBe(1);
+				});
+				expect(() => Note.query()).toThrow('active model scope');
+
+				let resume!: () => void;
+
+				const waiting = new Promise<void>((resolve) => {
+					resume = resolve;
+				});
+
+				let late!: Promise<void>;
+
+				await DB.run(database, () => {
+					late = waiting.then(() => {
+						expect(() => Note.query()).toThrow('active model scope');
+					});
+				});
+				resume();
+				await late;
+			},
+		);
+	});
+
+	test('static queries follow the tenant transaction and stay out of identifier work', async () => {
+		await withIsolatedBoundDatabase(
+			'b1_static',
+			{ definition: settings, extraConnections: ['other'] },
+			async (database, invoke) => {
+				await database.execute({
+					text: 'CREATE TABLE entries (id SERIAL PRIMARY KEY, workspace INTEGER, body TEXT)',
+					params: [],
+				});
+				await database.execute({
+					text: `INSERT INTO entries (workspace, body) VALUES (1, 'one'), (2, 'two')`,
+					params: [],
+				});
+				await database.execute({
+					text: `CREATE VIEW authoring_notes AS SELECT id, body, NULL::integer AS category_id,
+						NULL::jsonb AS metadata, NULL::text AS created_at FROM entries
+						WHERE workspace = current_setting('app.tenant_id', true)::integer`,
+					params: [],
+				});
+
+				const read = (tenantId: number) =>
+					invoke(
+						(root, policy) =>
+							policy.run(root, { kind: 'tenant', tenantId }, async (tx) => {
+								const rows = await Note.query().get();
+
+								expect(rows).toHaveLength(1);
+								await policy.run(tx, { kind: 'identifier', identifier: 1 }, () => {
+									expect(() => Note.query()).toThrow('active model scope');
+								});
+								expect((await Note.query().first())?.data.body).toBe(rows[0]?.data.body);
+
+								return rows[0]?.data.body;
+							}),
+						{ kind: 'command', tenant: { id: tenantId } },
+					);
+
+				expect(await Promise.all([read(1), read(2)])).toEqual(['one', 'two']);
+				await DB.run(database, async () => {
+					await database.connection('other').transaction(() => {
+						expect(() => Note.query()).toThrow('active model scope');
+					});
+				});
+			},
+		);
+	});
+
+	test('static queries follow savepoints, rollback and post-commit boundaries', async () => {
+		await withIsolatedBoundDatabase('b1_static', { definition: settings }, async (database) => {
+			await schema(database);
+			await DB.run(database, async () => {
+				let observed = false;
+
+				await DB.transaction(async (tx) => {
+					await Note.create({ body: 'outer' });
+					await tx.transaction(async (child) => {
+						await Note.create({ body: 'inner' });
+						expect(await Note.count()).toBe(2);
+						child.requestRollback();
+					});
+					expect(await Note.count()).toBe(1);
+					tx.afterCommit(() => {
+						expect(() => Note.query()).toThrow('active model scope');
+						observed = true;
+					});
+				});
+				expect(observed).toBe(true);
+				await database.transaction(async (tx) => {
+					await Note.create({ body: 'rolled back' });
+					tx.requestRollback();
+				});
+				expect((await Note.all()).map((item) => item.data.body)).toEqual(['outer']);
+			});
+		});
+	});
+
 	test('class field kinds are available from the declaration without database work', () => {
 		expect(isModelClass(Note)).toBe(true);
 		expect(isModelClass(class Other {})).toBe(false);
@@ -241,7 +376,7 @@ describe('class model authoring', () => {
 		);
 	});
 
-	test('infers an internal repository and hydrates subclass methods and class relationships', async () => {
+	test('hydrates subclass methods and class relationships from inferred table metadata', async () => {
 		const events: ModelAttributes<Note>[] = [];
 
 		await withIsolatedBoundDatabase(
@@ -249,7 +384,7 @@ describe('class model authoring', () => {
 			{
 				definition: {
 					...settings,
-					repositoryEffects: [modelEffects(Note, [{ action: 'created', afterCommit: Created }])],
+					modelEffects: [modelEffects(Note, [{ action: 'created', afterCommit: Created }])],
 				},
 				services: [
 					valueService(Created, (row) => {

@@ -28,10 +28,24 @@ function propertyName(name: string): string {
 		: `[${JSON.stringify(name)}]`;
 }
 
-function renderResourceController(className: string, segments: string[], model?: ResourceModel) {
-	const local = model?.name ?? 'Item';
+function renderResourceSkeleton(className: string) {
+	const actions = ['index', 'store', 'show', 'update', 'destroy'];
 
-	const request = model ? `Save${className.slice(0, -'Controller'.length)}Request` : 'SaveRequest';
+	return `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
+
+// Implement each action with your domain service and authorize it when registering the route.
+export class ${className} {
+${actions.map((action) => `  readonly ${action}: BusinessRouteHandler = () => new Response(null, { status: 501 });`).join('\n')}
+}
+`;
+}
+
+// Standalone controllers receive an already bound model. Their caller chooses
+// the parameter name (for example :sku), unlike the fixed :id of kernel.resource.
+function renderModelController(className: string, segments: string[], model: ResourceModel) {
+	const local = model.name;
+
+	const request = `Save${className.slice(0, -'Controller'.length)}Request`;
 
 	const record = [className, 'BusinessRouteHandler', 'FormRequest', 'Request', request].includes(
 		local,
@@ -39,69 +53,28 @@ function renderResourceController(className: string, segments: string[], model?:
 		? `Resource${local}`
 		: local;
 
-	const field = model?.field ?? 'name';
+	const { field } = model;
 
-	const present = model ? `${model.name}Resource` : 'this.present';
+	const present = `${model.name}Resource`;
 
-	const modelImport =
-		model &&
-		relative(dirname(join(...segments)), join(...model.segments))
-			.split(sep)
-			.join('/');
+	const modelImport = relative(dirname(join(...segments)), join(...model.segments))
+		.split(sep)
+		.join('/');
 
 	const imported =
-		model?.exportedName === 'default'
+		model.exportedName === 'default'
 			? record
 			: `{ ${local}${record === local ? '' : ` as ${record}`} }`;
 
-	const source = model
-		? `import ${imported} from ${JSON.stringify(modelImport)};`
-		: `import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
+	const create = `${record}.create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`;
 
-type Database = BusinessRequestPorts["database"];
+	const json = model.rls ? 'privateJsonResponse' : 'jsonResponse';
 
-interface Editable {
-  update(input: { name: string }): Promise<this>;
-  delete(): Promise<unknown>;
-}
-
-interface Collection<Item> {
-  list(database: Database, page: ReturnType<typeof parsePaginationQuery>): Promise<{ data: Item[]; meta: object }>;
-  create(database: Database, input: { name: string }): Promise<Item>;
-  present(item: Item): object;
-}`;
-
-	const resource = model
-		? `
-export function ${present}(record: ${record}) {
-  return { ${propertyName(model.key)}: record.id, ${propertyName(field)}: record.get(${JSON.stringify(field)}) };
-}
-`
-		: '';
-
-	const adapter = model
-		? ''
-		: `
-  constructor(private readonly collection: Collection<Item>) {}
-
-  private readonly present = (record: Item) => this.collection.present(record);
-`;
-
-	const list = model
-		? `database.model(${record}).query().paginate(page)`
-		: 'this.collection.list(database, page)';
-
-	const create = model
-		? `database.model(${record}).create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`
-		: 'this.collection.create(database, values)';
-
-	const json = model?.rls ? 'privateJsonResponse' : 'jsonResponse';
-
-	const responseImports = model?.rls
+	const responseImports = model.rls
 		? 'noContentResponse, privateJsonResponse'
 		: 'createdResponse, jsonResponse, noContentResponse';
 
-	const created = model?.rls
+	const created = model.rls
 		? `privateJsonResponse(${present}(record), { status: 201 })`
 		: `createdResponse(${present}(record))`;
 
@@ -110,23 +83,26 @@ import { FormRequest } from "@getstrata/core/http/formRequest";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import { ${responseImports} } from "@getstrata/core/http/response";
 import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
-${source}
+import ${imported} from ${JSON.stringify(modelImport)};
 
-${model ? 'export ' : ''}class ${request} extends FormRequest.rules({
+export class ${request} extends FormRequest.rules({
   ${propertyName(field)}: [required(), stringRule(), minLength(1), maxLength(120)],
 }) {}
-${resource}
-// Register collection policies on index/store and bind authorized records for the other actions.
-class ${className}${model ? '' : '<Item extends Editable>'} {${adapter}
-  readonly index: BusinessRouteHandler = async (request, { database }) => {
+
+export function ${present}(record: ${record}) {
+  return { ${propertyName(model.key)}: record.id, ${propertyName(field)}: record.get(${JSON.stringify(field)}) };
+}
+
+export class ${className} {
+  readonly index: BusinessRouteHandler = async (request) => {
     const page = parsePaginationQuery(request);
 
-    const result = await ${list};
+    const result = await ${record}.query().paginate(page);
 
     return ${json}({ data: result.data.map(${present}), meta: result.meta });
   };
 
-  readonly store: BusinessRouteHandler = async (request, { database }) => {
+  readonly store: BusinessRouteHandler = async (request) => {
     const values = await new ${request}().validate(request);
 
     const record = await ${create};
@@ -148,8 +124,6 @@ class ${className}${model ? '' : '<Item extends Editable>'} {${adapter}
     return noContentResponse();
   };
 }
-
-export { ${className} };
 `;
 }
 
@@ -163,7 +137,9 @@ function controllerScaffold(input: string, resource: boolean, model?: ResourceMo
 	const segments = ['src', 'http', 'controllers', ...parts.slice(0, -1), `${className}.ts`];
 
 	const content = resource
-		? renderResourceController(className, segments, model)
+		? model
+			? renderModelController(className, segments, model)
+			: renderResourceSkeleton(className)
 		: `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
 import { jsonResponse } from "@getstrata/core/http/response";
 
@@ -233,6 +209,26 @@ async function loadResourceModel(
 			);
 		}
 
+		const hidden = Reflect.get(model, '$hidden');
+
+		const visible = Reflect.get(model, '$visible');
+
+		if (
+			[key, field].some(
+				(column) =>
+					(Array.isArray(hidden) && hidden.includes(column)) ||
+					(Array.isArray(visible) && visible.length > 0 && !visible.includes(column)),
+			)
+		) {
+			throw new Error('Resource controllers require public model fields for the key and --field.');
+		}
+
+		const rls = (await scaffoldChoices())?.tenancy === 'rls';
+
+		if (rls && field === 'tenant_id') {
+			throw new Error('Workspace ownership cannot be edited by an RLS resource controller.');
+		}
+
 		const declaredType = modelFieldKind(model, key);
 
 		if (keyType && declaredType && keyType !== declaredType) {
@@ -250,7 +246,7 @@ async function loadResourceModel(
 			field,
 			key,
 			stringKey: (declaredType ?? keyType) === 'string',
-			rls: (await scaffoldChoices())?.tenancy === 'rls',
+			rls,
 		};
 	}
 
@@ -337,12 +333,10 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 		model
 			? `Allow ${field} in the model's mass-assignment rules. Register collection policies and bind authorized records for show, update and destroy.`
 			: resource
-				? 'Inject list, create and present operations. Bind authorized records for show, update and destroy.'
+				? 'Implement the resource actions with your domain service before registering them with authorization. Use --resource --model for working model-backed actions.'
 				: 'Register its methods in src/routes/web.ts or src/routes/api.ts.',
 	);
-	console.log(
-		'Construct it once in the route file with its stable services; each action receives the request and its ports.',
-	);
+	console.log('Construct it once in the route file and inject any application services it uses.');
 }
 
 export { controllerScaffold, makeControllerCommand };

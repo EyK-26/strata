@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
@@ -38,14 +36,9 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 
 		const captured: Array<{ text: string; params: readonly unknown[] }> = [];
 
-		const repositoryDefinition = defineRepository({
-			name: 'keyset.repository',
-			table,
-			dependencies: [] as const,
-			create: (binding) => new BaseRepository(binding),
-		});
+		const tableDefinition = table;
 
-		const repoFor = (selected: TransactionSession) => selected.repository(repositoryDefinition);
+		const queryFor = (selected: TransactionSession) => selected.table(tableDefinition);
 
 		beforeAll(async () => {
 			owner = new SQL(postgresUrlOptions(defined(process.env.MIGRATION_DATABASE_URL)));
@@ -53,7 +46,6 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 				{
 					default: 'test',
 					connections: { test: { url: defined(runtimeUrl), max: 5 } },
-					repositories: [repositoryDefinition],
 				},
 				(statement) => captured.push(statement),
 			);
@@ -81,8 +73,11 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 		});
 		const scope = <T>(
 			id: number,
-			work: (repo: ReturnType<typeof repoFor>, transaction: TransactionSession) => Promise<T>,
-		) => native.tenant(id, (transaction) => work(repoFor(transaction), transaction));
+			work: (
+				tableQuery: ReturnType<typeof queryFor>,
+				transaction: TransactionSession,
+			) => Promise<T>,
+		) => native.tenant(id, (transaction) => work(queryFor(transaction), transaction));
 
 		test('native Date truncation cannot skip microsecond boundaries and equal timestamps', async () => {
 			let cursor: KeysetCursor | undefined;
@@ -90,8 +85,11 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			const ids: number[] = [];
 
 			do {
-				const page = await scope(1, (repo, _transaction) =>
-					repo.query().where({ tenant_id: 1 }).keysetPaginate({ perPage: 1, orderBy, cursor }),
+				const page = await scope(1, (tableQuery, _transaction) =>
+					tableQuery
+						.clone()
+						.where({ tenant_id: 1 })
+						.keysetPaginate({ perPage: 1, orderBy, cursor }),
 				);
 
 				ids.push(...page.data.map((r) => r.id));
@@ -104,8 +102,11 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			} while (cursor);
 
 			expect(ids).toEqual([8, 2, 10]);
-			const page = await scope(1, (repo, _transaction) =>
-				repo.query().where({ tenant_id: 1 }).projectKeyset(['label'], { perPage: 1, orderBy }),
+			const page = await scope(1, (tableQuery, _transaction) =>
+				tableQuery
+					.clone()
+					.where({ tenant_id: 1 })
+					.projectKeyset(['label'], { perPage: 1, orderBy }),
 			);
 
 			expect(page.data).toEqual([{ label: 'c' }]);
@@ -116,13 +117,13 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 				{ column: 'id', direction: 'desc' },
 			] as const;
 
-			const first = await scope(1, (repo, _transaction) =>
-				repo.query().where({ tenant_id: 1 }).keysetPaginate({ perPage: 1, orderBy: order }),
+			const first = await scope(1, (tableQuery, _transaction) =>
+				tableQuery.clone().where({ tenant_id: 1 }).keysetPaginate({ perPage: 1, orderBy: order }),
 			);
 
-			const next = await scope(1, (repo, _transaction) =>
-				repo
-					.query()
+			const next = await scope(1, (tableQuery, _transaction) =>
+				tableQuery
+					.clone()
 					.where({ tenant_id: 1 })
 					.keysetPaginate({
 						perPage: 1,
@@ -136,15 +137,19 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 		});
 		test('concurrent tenant scopes and replayed foreign cursor cannot bypass RLS', async () => {
 			const [a, b] = await Promise.all([
-				scope(1, (repo, _transaction) => repo.query().keysetPaginate({ perPage: 1, orderBy })),
-				scope(2, (repo, _transaction) => repo.query().keysetPaginate({ perPage: 1, orderBy })),
+				scope(1, (tableQuery, _transaction) =>
+					tableQuery.clone().keysetPaginate({ perPage: 1, orderBy }),
+				),
+				scope(2, (tableQuery, _transaction) =>
+					tableQuery.clone().keysetPaginate({ perPage: 1, orderBy }),
+				),
 			]);
 
 			expect(a.data[0]?.id).toBe(8);
 			expect(b.data[0]?.id).toBe(900);
-			const rows = await scope(2, (repo, _transaction) =>
-				repo
-					.query()
+			const rows = await scope(2, (tableQuery, _transaction) =>
+				tableQuery
+					.clone()
 					.orWhere({ tenant_id: 1 })
 					.keysetPaginate({ perPage: 10, orderBy, cursor: defined(a.meta.next_cursor) }),
 			);
@@ -158,7 +163,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			await owner.unsafe(
 				`CREATE INDEX ${name}_seek ON ${name} (tenant_id,stamp,id); ANALYZE ${name}`,
 			);
-			await scope(1, async (repo, transaction) => {
+			await scope(1, async (tableQuery, transaction) => {
 				const active = sessionSql(transaction);
 
 				const [boundary] = await active.unsafe<{ stamp: string; id: string }>(
@@ -174,8 +179,8 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 					let params: readonly unknown[] = [];
 
 					captured.length = 0;
-					const page = await repo
-						.query()
+					const page = await tableQuery
+						.clone()
 						.where({ tenant_id: 1 })
 						.keysetPaginate({
 							perPage: 20,

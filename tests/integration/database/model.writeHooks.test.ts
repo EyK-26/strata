@@ -1,11 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -37,22 +32,15 @@ async function withWriteHook(
 
 	let fail = false;
 
-	const repository = defineRepository({
-		name: 'write_hook_items',
+	const definition = defineModel({
+		name: 'HookItem',
 		table,
-		dependencies: [],
 		hooks: {
 			hydrateRow: (row) =>
 				typeof row.name === 'string' && row.name.startsWith('stored:')
 					? { ...row, name: row.name.slice('stored:'.length) }
 					: { ...row },
 		},
-		create: (binding) => new BaseRepository(binding),
-	});
-
-	const definition = defineModel({
-		name: 'HookItem',
-		repository,
 		dependencies: [],
 		attributes: {
 			guarded: [],
@@ -79,7 +67,7 @@ async function withWriteHook(
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
+
 				models: [definition],
 			},
 		},

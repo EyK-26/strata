@@ -1,11 +1,11 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { projectPluck } from '../pluck.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { capQueryLimit } from '../queryClauses.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasManyThroughRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import {
@@ -14,6 +14,7 @@ import {
 	type RelatedModelClass,
 	relatedOptions,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	type RelationKind,
@@ -65,7 +66,7 @@ class HasManyThroughRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey>;
 
@@ -102,11 +103,11 @@ class HasManyThroughRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		query.withHasManyThrough(
 			alias,
 			this.relation,
-			this.related.repository(),
+			new TableQuery(this.related.binding),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -121,9 +122,9 @@ class HasManyThroughRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
-		const farTable = this.related.repository().getTable().name;
+		const farTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -153,9 +154,9 @@ class HasManyThroughRelationQuery<
 
 	first(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.limit(1).get();
+			const [row] = await plan.farRows(1);
 
-			return rows[0] ?? null;
+			return row ? plan.related.newFromRecord(row) : null;
 		}, {});
 	}
 
@@ -187,27 +188,28 @@ class HasManyThroughRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				const values = await plan.limit(1).pluck(_input.column);
+				const [row] = await plan.farRows(1);
 
-				return values[0] ?? null;
+				return row?.[runtimeColumn<TFar>(_input.column)] ?? null;
 			},
 			{ column },
 		);
 	}
 
-	private async farRows(): Promise<TFar[]> {
+	private async farRows(maximum?: number): Promise<TFar[]> {
 		const key = this.parent.get(this.relation.localKey);
 
 		if (key === undefined || key === null) {
 			return [];
 		}
 
-		return this.related
-			.repository()
+		const options = relatedOptions(this.related, this.extraWhere, this.extraOptions);
 
-			.findHasManyThrough(key, this.relation, {
-				...relatedOptions(this.related, this.extraWhere, this.extraOptions),
-			});
+		if (maximum !== undefined) {
+			options.limit = capQueryLimit(options.limit, maximum);
+		}
+
+		return new TableQuery(this.related.binding).findHasManyThrough(key, this.relation, options);
 	}
 
 	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await department.applications()`).

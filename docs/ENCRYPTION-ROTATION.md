@@ -65,7 +65,7 @@ Generate a new encryption key under a new ID, retain all keys needed for existin
 
 ## Explicit maintenance tooling
 
-The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })`, `fieldEncryptionRotationRepository` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` that `defineApp` returns when `auth.accounts` names the account directory. For another table, follow the same steps.
+The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` that `defineApp` returns when `auth.accounts` names the account directory. For another table, follow the same steps.
 
 1. Add the checkpoint table in a migration:
 
@@ -78,33 +78,23 @@ The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFiel
    Pass `{ rls: true }` only to run batches inside one tenant's scope; the generated command
    leaves the table unscoped and runs on the operations role instead.
 
-2. Define a repository over the primary key and the encrypted columns, and register it with
-   the checkpoint repository when you boot the command. A batch can only use repositories the
-   app registered; an unregistered one fails, and the error's `cause` reads `Repository is not registered in this application.`
+2. Define a typed table with the primary key and encrypted columns. Pass it to each batch along
+   with the database session selected for the command. That session's PostgreSQL role and row
+   policies govern access to both the target and checkpoint tables.
 
 ```ts
 import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import {
-	fieldEncryptionRotationRepository,
-	runFieldEncryptionRotationBatch,
-} from '@getstrata/core/crypto/fieldEncryptionRotation';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
+import { runFieldEncryptionRotationBatch } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { bootstrapApp } from '../bootstrap/createApp.ts';
 
 type Contact = { id: number; email: string; email_lookup: string };
 
-const contacts = defineRepository({
-	name: 'app.encryptedContacts',
-	table: defineTable<Contact, 'id'>({
-		name: 'contacts',
-		primaryKey: 'id',
-		columns: ['id', 'email', 'email_lookup'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const contacts = defineTable<Contact, 'id'>({
+	name: 'contacts',
+	primaryKey: 'id',
+	columns: ['id', 'email', 'email_lookup'],
 });
 
 export async function rotateContacts(): Promise<void> {
@@ -120,7 +110,6 @@ export async function rotateContacts(): Promise<void> {
 		migrate: false,
 		mode: 'command',
 		environment,
-		persistence: { repositories: [fieldEncryptionRotationRepository, contacts] },
 	});
 
 	const run = Date.now().toString(36);
@@ -137,7 +126,7 @@ export async function rotateContacts(): Promise<void> {
 						runFieldEncryptionRotationBatch({
 							session: database,
 							tenantId: null,
-							repository: contacts,
+							table: contacts,
 							runId: `contacts-${mode}-${run}`,
 							scopeId: 'contacts',
 							maintenanceMode: true,
@@ -175,7 +164,7 @@ Without the option, and always in `audit` mode, a plaintext value fails the batc
 
 Stop admission and drain all writers before invoking it. `maintenanceMode: true` asserts that writers have stopped; it provides no authorization or distributed admission control. Use an authorized administrative database session. For RLS with a tenant-scoped checkpoint table, install the framework tenancy helpers first, create the checkpoint migration with `rls: true`, and run one batch in the owned session's explicit tenant scope. The helper does not enumerate tenants or enable bypass.
 
-Pass a bound repository, unique runId, stable scopeId, explicit field descriptors with purpose and optional lookupColumn, source/target keyrings, and batchSize (1–500). For ordinary encryption-key rotation, both keyrings use the same lookup key. A deliberate lookup-key replacement requires stopped writers, an explicit maintenance migration of every affected index and coordinated configuration promotion. It must never happen as a side effect of changing activeKeyId.
+Pass a typed table and selected database session, a unique runId, stable scopeId, explicit field descriptors with purpose and optional lookupColumn, source/target keyrings, and batchSize (1–500). For ordinary encryption-key rotation, both keyrings use the same lookup key. A deliberate lookup-key replacement requires stopped writers, an explicit maintenance migration of every affected index and coordinated configuration promotion. It must never happen as a side effect of changing activeKeyId.
 
 Only nonnegative safe integer primary keys are supported. Each batch projects declared fields, includes soft-deleted records, preserves NULLs and unrelated columns, checks original/stored values, and commits updates with its durable cursor. Failed records are not skipped. Decryption, storage, uniqueness, concurrency or cancellation failures roll back the batch and throw `Encryption rotation batch failed; resume using its persisted checkpoint.`, which names the rotation's own reason (for example ` Reason: Incompatible lookup.`) and keeps the underlying error as `cause`; resume from the persisted checkpoint. A lost commit acknowledgement can be uncertain, so inspect/resume the checkpoint rather than assuming rollback. AbortSignal is cooperative between SQL operations; configure database/network timeouts too. The message never includes row IDs, SQL, ciphertext or secrets; the `cause` is the original error, so log it only where database errors may be logged.
 

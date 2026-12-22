@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
@@ -28,32 +26,22 @@ const table = defineTable<{ id: number; tenant_id: number; stock: number }, 'id'
 	columns: ['id', 'tenant_id', 'stock'],
 });
 
-const repositoryDefinition = defineRepository({
-	name: 'conditional.stock',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const tableDefinition = table;
 
-const softRepositoryDefinition = defineRepository({
-	name: 'conditional.soft',
-	table: defineTable<
-		{ id: number; tenant_id: number; stock: number; deleted_at: Date | null },
-		'id'
-	>({
-		name,
-		primaryKey: 'id',
-		columns: ['id', 'tenant_id', 'stock', 'deleted_at'],
-		softDeletes: true,
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const softTable = defineTable<
+	{ id: number; tenant_id: number; stock: number; deleted_at: Date | null },
+	'id'
+>({
+	name,
+	primaryKey: 'id',
+	columns: ['id', 'tenant_id', 'stock', 'deleted_at'],
+	softDeletes: true,
 });
 
 function ports(transaction: TransactionSession) {
 	return {
-		repo: transaction.repository(repositoryDefinition),
-		soft: transaction.repository(softRepositoryDefinition),
+		tableQuery: transaction.table(tableDefinition),
+		soft: transaction.table(softTable),
 		transaction,
 	};
 }
@@ -68,7 +56,6 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: { test: { url: defined(url), max: 5 } },
-			repositories: [repositoryDefinition, softRepositoryDefinition],
 		});
 		const [role] = await native.run((database) =>
 			database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -99,27 +86,38 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 
 	test('competing conditional buyers admit one writer and enforce RLS', async () => {
 		const counts = await Promise.all([
-			scope(1, ({ repo }) => repo.query().where({ id: 1, stock: 10 }).update({ stock: 9 })),
-			scope(1, ({ repo }) => repo.query().where({ id: 1, stock: 10 }).update({ stock: 9 })),
+			scope(1, ({ tableQuery }) =>
+				tableQuery.clone().where({ id: 1, stock: 10 }).update({ stock: 9 }),
+			),
+			scope(1, ({ tableQuery }) =>
+				tableQuery.clone().where({ id: 1, stock: 10 }).update({ stock: 9 }),
+			),
 		]);
 
 		expect(counts.sort()).toEqual([0, 1]);
-		await scope(1, async ({ repo }) => {
-			expect(await repo.query().where({ tenant_id: 2 }).update({ stock: 0 })).toBe(0);
+		await scope(1, async ({ tableQuery }) => {
+			expect(await tableQuery.clone().where({ tenant_id: 2 }).update({ stock: 0 })).toBe(0);
 			expect(
-				await repo.query().where({ id: 1, stock: 9 }).updateReturning({ stock: 8 }, 'id', 'stock'),
+				await tableQuery
+					.clone()
+					.where({ id: 1, stock: 9 })
+					.updateReturning({ stock: 8 }, 'id', 'stock'),
 			).toEqual([{ id: 1, stock: 8 }]);
 		});
-		await scope(2, async ({ repo }) => expect((await repo.findById(1))?.stock).toBe(20));
+		await scope(2, async ({ tableQuery }) =>
+			expect((await tableQuery.findById(1))?.stock).toBe(20),
+		);
 	});
 	test('a failed transaction rolls back a set-based write', async () => {
 		await expect(
-			scope(1, async ({ repo }) => {
-				expect(await repo.query().where({ id: 1 }).update({ stock: 0 })).toBe(1);
+			scope(1, async ({ tableQuery }) => {
+				expect(await tableQuery.clone().where({ id: 1 }).update({ stock: 0 })).toBe(1);
 				throw new Error('rollback');
 			}),
 		).rejects.toThrow('rollback');
-		await scope(1, async ({ repo }) => expect((await repo.findById(1))?.stock).toBe(10));
+		await scope(1, async ({ tableQuery }) =>
+			expect((await tableQuery.findById(1))?.stock).toBe(10),
+		);
 	});
 });
 
@@ -135,7 +133,6 @@ describe('conditional writes on an isolated database', () => {
 			connections: {
 				test: isolatedConnection(isolated),
 			},
-			repositories: [repositoryDefinition, softRepositoryDefinition],
 		});
 		await native.run((database) =>
 			database.execute({
@@ -168,33 +165,32 @@ describe('conditional writes on an isolated database', () => {
 
 	test('bulk soft deletes retain the row and exclude it from later matches', async () => {
 		await scope(async ({ soft }) => {
-			expect(await soft.query().where({ id: 1 }).delete()).toBe(1);
-			expect(await soft.query().where({ id: 1 }).delete()).toBe(0);
+			expect(await soft.clone().where({ id: 1 }).delete()).toBe(1);
+			expect(await soft.clone().where({ id: 1 }).delete()).toBe(0);
 			expect(await soft.findById(1)).toBeNull();
-			expect((await soft.findAll({ withTrashed: true, where: { id: 1 } })).length).toBe(1);
+			expect((await soft.clone().withTrashed().where({ id: 1 }).get()).length).toBe(1);
 		});
 	});
 	test('atomic predicates, affected counts and rollback', async () => {
-		await scope(async ({ repo }) => {
-			expect(await repo.query().where({ id: 1, stock: 10 }).update({ stock: 9 })).toBe(1);
-			expect(await repo.query().where({ id: 1, stock: 10 }).update({ stock: 0 })).toBe(0);
-			expect(await repo.query().where({ id: 1, stock: 9 }).update({ stock: 9 })).toBe(1);
+		await scope(async ({ tableQuery }) => {
+			expect(await tableQuery.clone().where({ id: 1, stock: 10 }).update({ stock: 9 })).toBe(1);
+			expect(await tableQuery.clone().where({ id: 1, stock: 10 }).update({ stock: 0 })).toBe(0);
+			expect(await tableQuery.clone().where({ id: 1, stock: 9 }).update({ stock: 9 })).toBe(1);
 
-			expect(await repo.query().where({ id: 1 }).updateReturning({ stock: 8 }, 'stock')).toEqual([
-				{ stock: 8 },
-			]);
+			expect(
+				await tableQuery.clone().where({ id: 1 }).updateReturning({ stock: 8 }, 'stock'),
+			).toEqual([{ stock: 8 }]);
 
-			expect(await repo.query().where({ id: 2 }).delete()).toBe(1);
+			expect(await tableQuery.clone().where({ id: 2 }).delete()).toBe(1);
 		});
 		await expect(
-			scope(async ({ repo }) => {
-				await repo.query().where({ id: 1 }).update({ stock: 0 });
+			scope(async ({ tableQuery }) => {
+				await tableQuery.clone().where({ id: 1 }).update({ stock: 0 });
 				throw new Error('rollback');
 			}),
 		).rejects.toThrow('rollback');
 		expect(
-			(await native.run((database) => database.repository(repositoryDefinition).findById(1)))
-				?.stock,
+			(await native.run((database) => database.table(tableDefinition).findById(1)))?.stock,
 		).toBe(8);
 	});
 });

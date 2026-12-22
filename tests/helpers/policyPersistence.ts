@@ -8,7 +8,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import type { RawPool } from '../../src/core/database/driverPorts';
 
-import { type SqlFixture, syntheticRepositoryPool } from './boundRepositoryHarness';
+import { type SqlFixture, syntheticTablePool } from './boundTableHarness';
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
 /** SQL-shape unit fixture; synthetic ACKs do not claim native transaction behavior. */
@@ -41,7 +41,7 @@ export async function withPolicyPersistence<T>(
 					name: 'policy-sql-fixture',
 					open: () => ({
 						ok: true,
-						value: syntheticRepositoryPool(connection),
+						value: syntheticTablePool(connection),
 					}),
 					close: () => {},
 				}),

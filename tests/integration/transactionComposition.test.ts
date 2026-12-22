@@ -6,29 +6,32 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type AfterCommitRepositoryListener,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import type { AfterCommitModelListener } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
+import { defineTable } from '@getstrata/core/database/table';
 import { errorResponse } from '@getstrata/core/http/response';
 import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
 
-import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
 const listener =
-	createServiceToken<AfterCommitRepositoryListener<{ value: number }>>('composition.created');
+	createServiceToken<AfterCommitModelListener<{ value: number }>>('composition.created');
 
-const definition = defineRepository({
+const effectsTable = defineTable<{ value: number }, 'value'>({
+	name: 'effects',
+	primaryKey: 'value',
+	columns: ['value'],
+});
+
+const definition = defineModel({
 	name: 'Effects',
-	table: { name: 'effects', primaryKey: 'value', columns: ['value'] },
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+	table: effectsTable,
+	attributes: { fillable: ['value'] },
 	effects: [{ action: 'created', afterCommit: listener }],
 });
 
@@ -46,7 +49,7 @@ async function fixture(
 				definition: {
 					default: 'main',
 					connections: { main: isolatedConnection(isolated) },
-					repositories: [definition],
+					models: [definition],
 				},
 				services: [
 					valueService(listener, (row) => {
@@ -137,11 +140,11 @@ describe('transaction composition', () => {
 			).rejects.toMatchObject({ code: 'DATABASE_POST_COMMIT_FAILED', data: 'committed' });
 			expect(await sql(database, 'SELECT value FROM effects')).toEqual([{ value: 1 }]);
 		}));
-	test('explicit repository queries use the transaction rather than the pool', async () =>
+	test('explicit table writes use the selected transaction', async () =>
 		fixture(async (database) => {
 			await expect(
 				database.transaction(async (child) => {
-					await child.repository(definition).create({ value: 1 });
+					await child.table(effectsTable).create({ value: 1 });
 					throw new Error('rollback');
 				}),
 			).rejects.toThrow('rollback');
@@ -153,11 +156,11 @@ describe('transaction composition', () => {
 				await sql(outer, 'INSERT INTO effects VALUES (1)');
 				await expect(
 					outer.transaction(async (child) => {
-						await child.repository(definition).create({ value: 2 });
+						await child.model(definition).create({ value: 2 });
 						throw new Error('observer failed');
 					}),
 				).rejects.toThrow('observer failed');
-				await outer.transaction((child) => child.repository(definition).create({ value: 3 }));
+				await outer.transaction((child) => child.model(definition).create({ value: 3 }));
 				expect(seen).toEqual([]);
 			});
 			expect(await sql(database, 'SELECT value FROM effects ORDER BY value')).toEqual([
@@ -170,7 +173,7 @@ describe('transaction composition', () => {
 		fixture(async (database, _invoke, seen) => {
 			await expect(
 				database.transaction(async (outer) => {
-					await outer.transaction((child) => child.repository(definition).create({ value: 1 }));
+					await outer.transaction((child) => child.model(definition).create({ value: 1 }));
 					throw new Error('outer failure');
 				}),
 			).rejects.toThrow('outer failure');

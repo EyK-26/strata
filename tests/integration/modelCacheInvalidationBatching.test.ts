@@ -26,9 +26,9 @@ import {
 
 class Organization extends defineModel({
 	table: 'organization',
-	fields: { id: field.number() },
+	fields: { id: field.number(), name: field.string().nullable() },
 }) {
-	static $fillable = ['id'] as const;
+	static $fillable = ['id', 'name'] as const;
 }
 
 class Report extends defineModel({
@@ -84,7 +84,6 @@ async function withInvalidation(
 	};
 
 	const effects = createModelCacheInvalidationEffects(
-		[],
 		[
 			{ name: 'organizations', tableName: 'organization', cacheTags: ['organizations'] },
 			{ name: 'reports', tableName: 'report', cacheTags: ['reports'] },
@@ -106,7 +105,7 @@ async function withInvalidation(
 				default: 'main',
 				connections: { main: isolatedConnection(isolated) },
 				models: [Organization, Report],
-				repositoryEffects: effects.repositoryEffects,
+				modelEffects: effects.modelEffects,
 			}),
 		],
 	});
@@ -119,7 +118,7 @@ async function withInvalidation(
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				await database.execute({
-					text: 'CREATE TABLE organization (id INTEGER PRIMARY KEY)',
+					text: 'CREATE TABLE organization (id INTEGER PRIMARY KEY, name TEXT)',
 					params: [],
 				});
 				await database.execute({
@@ -421,7 +420,6 @@ test('collector failures retain the committed outcome and original cause', async
 test('cache effects declare post-commit work without requiring transactional preflight', () => {
 	const effects = createModelCacheInvalidationEffects(
 		[],
-		[],
 		{
 			cache: createServiceToken<CacheRepository>('postcommit-cache'),
 			queue: createServiceToken<QueueDispatcher>('postcommit-queue'),
@@ -429,8 +427,8 @@ test('cache effects declare post-commit work without requiring transactional pre
 		[Organization],
 	);
 
-	expect(effects.repositoryEffects.flatMap((declaration) => declaration.effects)).toHaveLength(5);
-	for (const declaration of effects.repositoryEffects) {
+	expect(effects.modelEffects.flatMap((declaration) => declaration.effects)).toHaveLength(5);
+	for (const declaration of effects.modelEffects) {
 		for (const effect of declaration.effects) {
 			expect(effect.afterCommit).toBeDefined();
 			expect(effect.transactional).toBeUndefined();
@@ -488,4 +486,53 @@ test('failed inline invalidation and recovery retain both causes after commit', 
 		failure,
 		1,
 	);
+});
+
+test('bulk cache effects follow changed rows, commit, savepoints and the actual tenant partition', async () => {
+	await withInvalidation(async (database, cache, dispatched) => {
+		const organizations = database.model(Organization);
+
+		await cache.tags('organizations').remember('list', async () => 'empty');
+		expect(await organizations.insertMany([])).toBe(0);
+		expect(dispatched).toEqual([]);
+		expect(await organizations.insertMany([{ id: 1 }, { id: 2 }])).toBe(2);
+		expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(await cache.get('list')).toBeUndefined();
+		dispatched.length = 0;
+		await cache.tags('organizations').remember('list', async () => 'original');
+		await expect(organizations.insertMany([{ id: 3 }, { id: 1 }])).rejects.toThrow();
+		expect(await organizations.where({ id: 9 }).update({ name: 'no match' })).toBe(0);
+		expect(await organizations.where({ id: 9 }).delete()).toBe(0);
+		expect(dispatched).toEqual([]);
+		await expect(
+			database.transaction(async (tx) => {
+				expect(await tx.model(Organization).where({ id: 1 }).delete()).toBe(1);
+				throw new Error('cancel bulk');
+			}),
+		).rejects.toThrow('cancel bulk');
+		expect(dispatched).toEqual([]);
+		await database.transaction(async (tx) => {
+			await expect(
+				tx.transaction(async (child) => {
+					await child.model(Report).insertMany([{ id: 1 }]);
+					throw new Error('cancel savepoint');
+				}),
+			).rejects.toThrow('cancel savepoint');
+			expect(await tx.model(Organization).where({ id: 1 }).update({ name: 'changed' })).toBe(1);
+			expect(await tx.model(Organization).where({ id: 2 }).delete()).toBe(1);
+			expect(dispatched).toEqual([]);
+			expect(await cache.get('list')).toBe('original');
+		});
+		expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(await cache.get('list')).toBeUndefined();
+		expect((await organizations.findOrFail(1)).get('name')).toBe('changed');
+		expect(await organizations.count()).toBe(1);
+		await runWithTenant({ id: 5, slug: 'five' }, async () => {
+			await database.transaction(async (tx) => {
+				expect(await tx.model(Organization).where({ id: 1 }).delete()).toBe(1);
+			});
+		});
+		expect(dispatched).toHaveLength(2);
+		expect(dispatched[1]).toEqual({ tags: ['organizations'], scope: 'tenant:5' });
+	});
 });

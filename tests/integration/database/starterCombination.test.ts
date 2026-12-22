@@ -3,11 +3,9 @@ import { expect, test } from 'bun:test';
 import { verifyPassword } from '@getstrata/core/auth/password';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelDefinition,
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
@@ -43,16 +41,9 @@ const lines = defineTable<LineRow, 'id'>({
 	columns: ['id', 'order_id', 'name'],
 });
 
-const lineRepository = defineRepository({
-	name: 'lines',
-	table: lines,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const LineDefinition: ModelDefinition<LineRow, 'id', LineEntity> = defineModel({
 	name: 'Line',
-	repository: lineRepository,
+	table: lines,
 	dependencies: [],
 	attributes: { guarded: [], timestamps: false },
 	construct: (state, binding) => new LineEntity(state, binding),
@@ -80,23 +71,9 @@ async function fixture(
 
 	const CancelObserver = createServiceToken<ModelObserver<OrderEntity>>('cancelled-order-observer');
 
-	const orderRepository = defineRepository({
-		name: 'orders',
-		table: orders,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
-
-	const cancelledRepository = defineRepository({
-		name: 'cancelled-orders',
-		table: orders,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const OrderDefinition = defineModel({
 		name: 'Order',
-		repository: orderRepository,
+		table: orders,
 		dependencies: [],
 		attributes: { guarded: [], timestamps: false },
 		observers: [Observer],
@@ -105,7 +82,7 @@ async function fixture(
 
 	const HashDefinition = defineModel({
 		name: 'HashedOrder',
-		repository: orderRepository,
+		table: orders,
 		dependencies: [],
 		attributes: { guarded: [], timestamps: false, casts: { status: 'hashed' } },
 		observers: [HashObserver],
@@ -114,7 +91,7 @@ async function fixture(
 
 	const CancelDefinition = defineModel({
 		name: 'Cancelled',
-		repository: cancelledRepository,
+		table: orders,
 		dependencies: [],
 		attributes: {
 			guarded: [],
@@ -134,7 +111,7 @@ async function fixture(
 		{
 			definition: {
 				default: 'main',
-				repositories: [orderRepository, lineRepository, cancelledRepository],
+
 				models: [OrderDefinition, LineDefinition, HashDefinition, CancelDefinition],
 			},
 			services: [
@@ -276,7 +253,7 @@ test('bound create observers retain resolved initial hashes and their replacemen
 
 			expect(seen).toHaveLength(1);
 			expect(await verifyPassword('input-secret', String(seen[0]))).toBe(true);
-			const stored = (await Order.repository().findByIdOrThrow(created.id)).status;
+			const stored = (await Order.findOrFail(created.id)).get('status');
 
 			expect(await verifyPassword('observer-secret', stored)).toBe(true);
 			expect(await verifyPassword('input-secret', stored)).toBe(false);
@@ -303,7 +280,7 @@ for (const event of ['saving', 'creating'] as const) {
 					'cancelled by an observer',
 				);
 				expect(casts).toBe(1);
-				expect(await Order.repository().count()).toBe(0);
+				expect(await Order.count()).toBe(0);
 			},
 			{
 				cancelEvent: event,

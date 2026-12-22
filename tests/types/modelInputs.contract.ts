@@ -1,8 +1,8 @@
-/** Compiled against source and packed public declarations; never executed. */
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import type { BoundModel, RepositoryBinding } from '@getstrata/core/database/definitions';
+import type { BoundModel } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
+/** Compiled against source and packed public declarations; never executed. */
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 import type { ModelWhere, ModelWriteValues } from '@getstrata/core/database/types';
 
 type Row = {
@@ -12,12 +12,26 @@ type Row = {
 	active: boolean;
 	note: string | null;
 	created_at: Date;
+	metadata?: { gt: number } | null;
+	untyped?: unknown;
+	// biome-ignore lint/suspicious/noExplicitAny: Verify that any-valued columns still reject operators.
+	legacy_data?: any;
 };
 
 export const modelInputTable = defineTable<Row, 'id'>({
 	name: 'products',
 	primaryKey: 'id',
-	columns: ['id', 'title', 'price', 'active', 'note', 'created_at'],
+	columns: [
+		'id',
+		'title',
+		'price',
+		'active',
+		'note',
+		'created_at',
+		'metadata',
+		'untyped',
+		'legacy_data',
+	],
 });
 
 class Product extends Model<Row, 'id'> {
@@ -32,19 +46,13 @@ class Featured extends Product {
 	}
 }
 
-class CustomRepository extends BaseRepository<Row, 'id'> {
-	custom(): boolean {
-		return true;
-	}
-}
-
 class Legacy extends Model<Row, 'id'> {}
 
 export async function modelInputContracts(
 	products: BoundModel<Row, 'id', Product>,
 	featured: BoundModel<Row, 'id', Featured>,
 	legacy: BoundModel<Row, 'id', Legacy>,
-	binding: RepositoryBinding<Row, 'id'>,
+	tableQuery: TableQuery<Row, 'id'>,
 ): Promise<void> {
 	// Defaults/generated/timestamp/nullable columns need not be provided on every write.
 	const input: ModelWriteValues<Row> = { title: 'book', price: 10, note: null };
@@ -56,9 +64,9 @@ export async function modelInputContracts(
 	subclass.featured();
 	product.label();
 	await legacy.create({ title: 'legacy' });
-	await products.firstOrNew({ title: 'book' }, { note: null });
-	await products.firstOrCreate({ title: 'book' }, { price: 10 });
-	await products.updateOrCreate({ title: 'book' }, { price: 12 });
+	await products.firstOrNew({ title: 'book', active: true, note: null, created_at: new Date() });
+	await products.firstOrCreate({ title: 'book', price: 10 }, { metadata: { gt: 1 } });
+	await products.updateOrCreate({ title: 'book', metadata: null, untyped: 'raw', legacy_data: 1n });
 	await products.where({ price: op({ gte: 10 }), active: true, note: op({ isNull: true }) }).get();
 	await products
 		.query()
@@ -78,8 +86,9 @@ export async function modelInputContracts(
 		.get();
 	const where: ModelWhere<Row> = { note: null };
 
-	await products.firstWhere(where, { orderBy: { column: 'id', direction: 'asc' } });
-	await products.all({ orderBy: { id: 'desc' } });
+	await products.firstWhere(where);
+	await products.firstWhere({ price: op({ gte: 10 }) });
+	await products.all();
 	products.newFromRecord({
 		id: 1,
 		title: 'book',
@@ -95,14 +104,21 @@ export async function modelInputContracts(
 		.query()
 		.whereDynamic({ 'products.price': op({ gte: 10 }) })
 		.get();
-	const repo = new CustomRepository(binding);
 
-	repo.custom();
-	await repo.upsert({ title: 'bulk' }, ['id']);
-	await repo
-		.query()
+	await tableQuery.upsert({ title: 'bulk' }, ['id']);
+	await tableQuery
+		.clone()
 		.where({ 'products.price': op({ gte: 10 }) })
 		.project(['id', 'title']);
+	const dynamicColumn = Math.random() > 0.5 ? 'id' : 'title';
+
+	// @ts-expect-error Selecting one of two columns cannot promise both.
+	(await products.query().select(dynamicColumn).first())?.title.toUpperCase();
+	// @ts-expect-error A dynamic tuple only guarantees the columns present in every selection.
+	(await tableQuery.select(['id', dynamicColumn]).first())?.title.toUpperCase();
+	(await tableQuery.select(['id', dynamicColumn]).first())?.id.toFixed();
+	// @ts-expect-error Plain projections cannot promise a runtime-selected field either.
+	(await tableQuery.project([dynamicColumn]))[0]?.id.toFixed();
 	const projection = products.query().where({ active: true }).select('title', 'price');
 
 	const rows: Array<Pick<Row, 'title' | 'price'>> = await projection.get();
@@ -147,8 +163,22 @@ export async function modelInputContracts(
 	products.query().whereNull('missing');
 	// @ts-expect-error Order helpers reject unknown columns.
 	products.query().orderBy({ missing: 'asc' });
+	// @ts-expect-error An empty match cannot identify a model.
+	await products.updateOrCreate({}, { title: 'arbitrary' });
 	// @ts-expect-error Find-or-create does not bypass write typing.
 	products.firstOrCreate({ title: 'book' }, { price: '10' });
+	// @ts-expect-error Match attributes require direct equality values even for eq().
+	await products.firstOrNew({ price: op({ eq: 10 }) });
+	// @ts-expect-error Operators are rejected even for a field with unknown values.
+	await products.firstOrCreate({ untyped: op({ json: { gt: 1 } }) });
+	// @ts-expect-error Operators are rejected even for a field typed as any.
+	await products.updateOrCreate({ legacy_data: op({ isNull: true }) });
+	// @ts-expect-error Structured attributes belong in the separate write values.
+	await products.updateOrCreate({ metadata: { gt: 1 } });
+	// @ts-expect-error Matching requires known columns.
+	await products.firstOrCreate({ titel: 'book' });
+	// @ts-expect-error Match scalars must have the field's type.
+	await products.firstOrNew({ price: '10' });
 	// @ts-expect-error Checked hydration requires a full declared row.
 	products.newFromRecord({ id: 1, title: 'partial' });
 	products.newFromRecord({
@@ -160,15 +190,50 @@ export async function modelInputContracts(
 		note: null,
 		created_at: new Date(),
 	});
-	// @ts-expect-error Partial SQL select cannot be requested as full models through all().
-	products.all({ select: [{ kind: 'column', table: 'products', column: 'title' }] });
+	// @ts-expect-error all() only takes zero arguments.
+	await products.all({ orderBy: { id: 'desc' }, offset: 1 });
+	// @ts-expect-error Query options belong on the fluent query.
+	await products.firstWhere(where, { orderBy: { id: 'desc' } });
 	// @ts-expect-error Unknown projection fields are rejected.
 	products.query().select('missing');
-	// @ts-expect-error Repository projections retain selected fields only.
-	(await repo.query().project(['title']))[0]?.price;
+	// @ts-expect-error Table projections retain selected fields only.
+	(await tableQuery.clone().project(['title']))[0]?.price;
 	// @ts-expect-error Numeric primary keys reject strings.
 	await products.find('wrong-key');
 	// @ts-expect-error Query primary keys retain their type.
 	await products.query().findOrFail('wrong-key');
 	void rows;
+}
+
+export async function tableSelectionContracts(query: TableQuery<Row, 'id'>) {
+	const partial = { select: [{ kind: 'column' as const, table: 'products', column: 'id' }] };
+
+	// @ts-expect-error Full-row options reject user-supplied projections, including named variables.
+	query.withOptions(partial);
+	// @ts-expect-error A partial result is never assignable to a complete entity.
+	const entity: Row | null = await query.select(['id']).first();
+
+	const onlyIds = query.select(['id']);
+
+	// @ts-expect-error Projected get() omits unselected fields.
+	(await onlyIds.get())[0]?.title;
+	// @ts-expect-error Primary-key reads also return projected records.
+	(await onlyIds.findById(1))?.title;
+	// @ts-expect-error Offset pages retain the selected shape.
+	(await onlyIds.paginate({ page: 1, perPage: 2 })).data[0]?.title;
+	await onlyIds.chunk(5, async (rows) => {
+		// @ts-expect-error A batch callback cannot access an unselected column.
+		rows[0]?.title;
+	});
+	// @ts-expect-error Expression aliases are untyped, even when they match real columns.
+	(await query.select(partial.select).get())[0]?.id;
+	const page = await query.projectKeyset(['id'], {
+		perPage: 2,
+		orderBy: [{ column: 'id', direction: 'asc' }],
+	});
+
+	// @ts-expect-error Keyset projections also exclude unselected columns.
+	page.data[0]?.title;
+
+	return [entity, (await onlyIds.first())?.id, page.data[0]?.id];
 }

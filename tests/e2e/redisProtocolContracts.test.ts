@@ -5,7 +5,7 @@ test('installed public Redis protocols preserve delivery, cache coordination and
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--redis-protocol-contracts',
 		],
 		{

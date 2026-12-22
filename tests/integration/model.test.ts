@@ -1,18 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import type { BoundModel } from '@getstrata/core/database/definitions';
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { Model } from '@getstrata/core/database/model';
+import { defineModel, Model } from '@getstrata/core/database/model';
 import { belongsTo, hasMany } from '@getstrata/core/database/relationships';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import type { TableQuery } from '../../src/core/database/tableQuery';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 interface Widget {
@@ -75,23 +71,9 @@ class WidgetTagModel extends Model<WidgetTag, 'id'> {}
 
 class TinyModel extends Model<Widget, 'id'> {}
 
-const widgetDefinition = defineRepository({
-	name: 'widgets',
-	table: widgetTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
-const tagDefinition = defineRepository({
-	name: 'tags',
-	table: tagTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const WidgetDefinition = defineModel({
 	name: 'Widget',
-	repository: widgetDefinition,
+	table: widgetTable,
 	dependencies: [],
 	attributes: {},
 	construct: (state, binding) => new WidgetModelBase(state, binding),
@@ -99,7 +81,7 @@ const WidgetDefinition = defineModel({
 
 const TagDefinition = defineModel({
 	name: 'Tag',
-	repository: tagDefinition,
+	table: tagTable,
 	dependencies: [],
 	attributes: {},
 	construct: (state, binding) => new WidgetTagModel(state, binding),
@@ -107,7 +89,7 @@ const TagDefinition = defineModel({
 
 const TinyDefinition = defineModel({
 	name: 'Tiny',
-	repository: widgetDefinition,
+	table: widgetTable,
 	dependencies: [],
 	attributes: {},
 	construct: (state, binding) => new TinyModel(state, binding),
@@ -115,7 +97,7 @@ const TinyDefinition = defineModel({
 
 const MissingDefinition = defineModel({
 	name: 'Missing',
-	repository: widgetDefinition,
+	table: widgetTable,
 	dependencies: [],
 	attributes: {},
 	construct: (state, binding) => new WidgetModelBase(state, binding),
@@ -126,8 +108,8 @@ async function withModels(
 		WidgetModel: BoundModel<Widget, 'id', WidgetModelBase>;
 		TagModel: BoundModel<WidgetTag, 'id', WidgetTagModel>;
 		Tiny: BoundModel<Widget, 'id', TinyModel>;
-		widgetRepository: BaseRepository<Widget, 'id'>;
-		tagRepository: BaseRepository<WidgetTag, 'id'>;
+		widgets: TableQuery<Widget, 'id'>;
+		tags: TableQuery<WidgetTag, 'id'>;
 		db: DatabaseSession;
 	}) => Promise<void>,
 ) {
@@ -136,7 +118,6 @@ async function withModels(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [widgetDefinition, tagDefinition],
 				models: [WidgetDefinition, TagDefinition, TinyDefinition],
 			},
 			connection: widgetConnection,
@@ -146,8 +127,8 @@ async function withModels(
 				WidgetModel: db.model(WidgetDefinition),
 				TagModel: db.model(TagDefinition),
 				Tiny: db.model(TinyDefinition),
-				widgetRepository: db.repository(widgetDefinition),
-				tagRepository: db.repository(tagDefinition),
+				widgets: db.table(widgetTable),
+				tags: db.table(tagTable),
 				db,
 			}),
 	);
@@ -214,9 +195,9 @@ describe('Model', () => {
 		});
 	});
 
-	test('all maps repository rows to model instances', async () => {
+	test('ordered reads map table rows to model instances', async () => {
 		await withModels(async ({ WidgetModel }) => {
-			const widgets = await WidgetModel.all({ orderBy: { name: 'asc' } });
+			const widgets = await WidgetModel.query().orderBy({ name: 'asc' }).get();
 
 			expect(widgets).toHaveLength(2);
 			expect(widgets[0]?.toObject()).toEqual({ id: 1, name: 'Alpha' });
@@ -231,10 +212,13 @@ describe('Model', () => {
 		});
 	});
 
-	test('repository and query delegate to the registered repository', async () => {
-		await withModels(async ({ WidgetModel, widgetRepository }) => {
-			expect(WidgetModel.repository()).toBe(widgetRepository as never);
-			expect(typeof WidgetModel.query().get).toBe('function');
+	test('explicit model selection hydrates the registered class and table selection returns rows', async () => {
+		await withModels(async ({ WidgetModel, widgets }) => {
+			const model = await WidgetModel.findOrFail(1);
+
+			expect(model).toBeInstanceOf(WidgetModelBase);
+			expect(model.label()).toBe('ALPHA');
+			expect(await widgets.findById(1)).toEqual({ id: 1, name: 'Alpha' });
 		});
 	});
 
@@ -246,7 +230,7 @@ describe('Model', () => {
 
 	test('mergeAttributes updates the underlying record', async () => {
 		await withModels(async ({ WidgetModel }) => {
-			const widget = (await WidgetModel.find(1)) as WidgetModelBase | null;
+			const widget = await WidgetModel.find(1);
 
 			if (!widget) {
 				throw new Error('expected widget');
@@ -258,28 +242,26 @@ describe('Model', () => {
 	});
 
 	test('loadHasMany attaches related records', async () => {
-		await withModels(async ({ WidgetModel, tagRepository }) => {
-			const widget = (await WidgetModel.find(1)) as WidgetModelBase | null;
+		await withModels(async ({ WidgetModel, tags }) => {
+			const widget = await WidgetModel.find(1);
 
 			if (!widget) {
 				throw new Error('expected widget');
 			}
 
-			const childRepository = tagRepository;
-
-			const loaded = await widget.loadHasMany('tags', widgetHasTags, childRepository as never);
+			const loaded = await widget.loadHasMany('tags', widgetHasTags, tags);
 
 			expect(loaded.tags).toEqual([{ id: 10, widget_id: 1, label: 'sale' }]);
 		});
 	});
 
 	test('loadBelongsTo attaches the parent record', async () => {
-		await withModels(async ({ TagModel, widgetRepository }) => {
+		await withModels(async ({ TagModel, widgets }) => {
 			const tagRecord = { id: 10, widget_id: 1, label: 'sale' };
 
 			const tagModel = TagModel.hydrate(tagRecord);
 
-			const loaded = await tagModel.loadBelongsTo('widget', widgetBelongsToTag, widgetRepository);
+			const loaded = await tagModel.loadBelongsTo('widget', widgetBelongsToTag, widgets);
 
 			expect(loaded.widget).toEqual({ id: 1, name: 'Alpha' });
 		});

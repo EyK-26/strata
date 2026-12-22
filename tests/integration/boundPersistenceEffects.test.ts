@@ -4,26 +4,27 @@ import assert from 'node:assert/strict';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService, valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository, getRepositoryBinding } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
-	type AfterCommitRepositoryContext,
-	type AfterCommitRepositoryListener,
-	defineRepository,
+	type AfterCommitModelContext,
+	type AfterCommitModelListener,
+	defineModel,
 	type ForceDeletedRow,
-	type RepositoryAction,
-	repositoryEffects,
-	type RepositoryPublication,
-	type RepositoryRow,
-	type TransactionalRepositoryListener,
+	modelEffects,
+	type ModelPublication,
+	type MutationAction,
+	type MutationRow,
+	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
 import type { RawPool } from '@getstrata/core/database/driverPorts';
+import { Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { getBindingPorts } from '#strata-orm-internal';
+import { getModelBinding } from '#strata-orm-runtime';
 
 import {
 	createIsolatedPostgres,
@@ -33,11 +34,13 @@ import {
 
 type Row = { id: number; title: string };
 
+class EffectNote extends Model<Row, 'id'> {}
+
 test('BP6 listeners share the write child and caught failure rolls back without repeating write transform', async () => {
 	const Transactional =
-		createServiceToken<TransactionalRepositoryListener<Row, 'id'>>('bound.transactional');
+		createServiceToken<TransactionalModelListener<Row, 'id'>>('bound.transactional');
 
-	const AfterCommit = createServiceToken<AfterCommitRepositoryListener<Row>>('bound.afterCommit');
+	const AfterCommit = createServiceToken<AfterCommitModelListener<Row>>('bound.afterCommit');
 
 	let transformations = 0;
 
@@ -49,7 +52,7 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 
 	const postCommit: unknown[] = [];
 
-	const notes = defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>({
+	const notes = defineModel<Row, 'id', EffectNote, readonly []>({
 		name: 'EffectNotes',
 		table: defineTable<Row, 'id'>({
 			name: 'effect_notes',
@@ -57,7 +60,8 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 			columns: ['id', 'title'],
 		}),
 		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => new EffectNote(state, binding),
 		hooks: {
 			transformWrite(_action, values) {
 				transformations++;
@@ -115,9 +119,9 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 			}),
 			...createDatabaseBindings({
 				default: 'main',
-				repositories: [notes],
-				repositoryEffects: [
-					repositoryEffects(notes, [
+				models: [notes],
+				modelEffects: [
+					modelEffects(notes, [
 						{ action: 'created', transactional: Transactional, afterCommit: AfterCommit },
 					]),
 				],
@@ -135,22 +139,20 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 				text: 'CREATE TABLE effect_notes (id INTEGER PRIMARY KEY, title TEXT)',
 				params: [],
 			});
-			await assert.rejects(async () =>
-				db.repository(notes).create({ id: 99, title: 'forbidden root' }),
-			);
+			await assert.rejects(async () => db.model(notes).create({ id: 99, title: 'forbidden root' }));
 			assert.equal(transformations, 0, 'Explicit-transaction preflight precedes the write hook');
 			await db.transaction(async (tx) => {
 				outer = tx;
-				await assert.rejects(async () => tx.repository(notes).create({ id: 1, title: 'rollback' }));
+				await assert.rejects(async () => tx.model(notes).create({ id: 1, title: 'rollback' }));
 				assert.deepEqual(
 					await plain(tx.execute({ text: 'SELECT id FROM effect_notes', params: [] })),
 					[],
 				);
 				assert.deepEqual(postCommit, []);
 				rejectPublication = false;
-				const row = await tx.repository(notes).create({ id: 2, title: 'commit' });
+				const row = await tx.model(notes).create({ id: 2, title: 'commit' });
 
-				assert.deepEqual(row, { id: 2, title: 'commit:once' });
+				assert.deepEqual(row.data, { id: 2, title: 'commit:once' });
 				assert.deepEqual(
 					postCommit,
 					[],
@@ -182,12 +184,12 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-test('noncallable declared effect services reject before native pools or repository constructors', async () => {
+test('noncallable declared effect services reject before native pools or model constructors', async () => {
 	let constructors = 0;
 
 	let nativeOpens = 0;
 
-	const notes = defineRepository({
+	const notes = defineModel({
 		name: 'NoncallableEffectNotes',
 		table: defineTable<Row, 'id'>({
 			name: 'invalid_effect_notes',
@@ -195,10 +197,11 @@ test('noncallable declared effect services reject before native pools or reposit
 			columns: ['id', 'title'],
 		}),
 		dependencies: [] as const,
-		create: (binding) => {
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => {
 			constructors++;
 
-			return new BaseRepository(binding);
+			return new EffectNote(state, binding);
 		},
 	});
 
@@ -214,10 +217,8 @@ test('noncallable declared effect services reject before native pools or reposit
 		const bindings = createDatabaseBindings({
 			default: 'main',
 			connections: { main: UNOPENED_POSTGRES },
-			repositories: [notes],
-			repositoryEffects: [
-				repositoryEffects(notes, [{ action: 'created', [kind]: token } as never]),
-			],
+			models: [notes],
+			modelEffects: [modelEffects(notes, [{ action: 'created', [kind]: token } as never])],
 		});
 
 		const app = createApplication({
@@ -283,20 +284,22 @@ test('all five public row actions reject root transactional publication before n
 
 	type EffectRow = { id: number; title: string; deleted_at: string | null };
 
-	const Transactional = createServiceToken<TransactionalRepositoryListener<EffectRow, 'id'>>(
+	class FiveActionNote extends Model<EffectRow, 'id'> {}
+
+	const Transactional = createServiceToken<TransactionalModelListener<EffectRow, 'id'>>(
 		'five actions transactional',
 	);
 
 	const AfterCommit =
-		createServiceToken<AfterCommitRepositoryListener<EffectRow>>('five actions committed');
+		createServiceToken<AfterCommitModelListener<EffectRow>>('five actions committed');
 
 	// Force-deleted listeners receive only the deleted key, so they register under their own tokens.
 	const TransactionalForceDeleted = createServiceToken<
-		TransactionalRepositoryListener<EffectRow, 'id', 'force-deleted'>
+		TransactionalModelListener<EffectRow, 'id', 'force-deleted'>
 	>('force-deleted transactional');
 
 	const AfterCommitForceDeleted =
-		createServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<EffectRow, 'id'>>>(
+		createServiceToken<AfterCommitModelListener<ForceDeletedRow<EffectRow, 'id'>>>(
 			'force-deleted committed',
 		);
 
@@ -310,7 +313,7 @@ test('all five public row actions reject root transactional publication before n
 
 	let parent: TransactionSession | undefined;
 
-	const definition = defineRepository({
+	const definition = defineModel({
 		name: 'FiveActions',
 		table: defineTable<EffectRow, 'id'>({
 			name: 'five_effect_actions',
@@ -319,7 +322,8 @@ test('all five public row actions reject root transactional publication before n
 			softDeletes: true,
 		}),
 		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => new FiveActionNote(state, binding),
 		hooks: {
 			transformWrite(_action, values) {
 				transforms++;
@@ -333,7 +337,7 @@ test('all five public row actions reject root transactional publication before n
 
 	// Each handler accepts the publication of every action, full row or force-deleted key.
 	const onPublication = async (
-		publication: RepositoryPublication<EffectRow, 'id', RepositoryAction>,
+		publication: ModelPublication<EffectRow, 'id', MutationAction>,
 	): Promise<void> => {
 		assert.notEqual(
 			publication.session,
@@ -350,8 +354,8 @@ test('all five public row actions reject root transactional publication before n
 	};
 
 	const onCommit = async (
-		row: RepositoryRow<EffectRow, 'id', RepositoryAction>,
-		{ database }: AfterCommitRepositoryContext,
+		row: MutationRow<EffectRow, 'id', MutationAction>,
+		{ database }: AfterCommitModelContext,
 	): Promise<void> => {
 		assert.equal('requestRollback' in database, false);
 		await database.execute({ text: 'SELECT 1', params: [] });
@@ -364,9 +368,9 @@ test('all five public row actions reject root transactional publication before n
 		{
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
-			repositories: [definition],
-			repositoryEffects: [
-				repositoryEffects(
+			models: [definition],
+			modelEffects: [
+				modelEffects(
 					definition,
 					actions.map((action) =>
 						action === 'force-deleted'
@@ -399,25 +403,36 @@ test('all five public row actions reject root transactional publication before n
 				text: "INSERT INTO five_effect_actions VALUES(1,'live',NULL),(2,'trashed','2026-01-01')",
 				params: [],
 			});
-			const root = database.repository(definition);
+			const root = database.model(definition);
+
+			const live = root.hydrate({ id: 1, title: 'live', deleted_at: null });
+
+			const trashed = root.hydrate({ id: 2, title: 'trashed', deleted_at: '2026-01-01' });
 
 			const denied = [
 				() => root.create({ id: 3, title: 'new' }),
-				() => root.updateById(1, { title: 'changed' }),
-				() => root.deleteById(1),
-				() => root.forceDeleteById(1),
-				() => root.restoreById(2),
+				() => live.update({ title: 'changed' }),
+				() => live.delete(),
+				() => live.forceDelete(),
+				() => trashed.restore(),
 			];
 
 			statements.length = 0;
 			for (const write of denied) {
-				await assert.rejects(write, /Transactional listeners require an explicit transaction/);
+				await assert.rejects(
+					async () => write(),
+					/Transactional listeners require an explicit transaction/,
+				);
 				assert.deepEqual(statements, []);
 			}
 
 			// A publication outside the mutation path is refused before any listener runs.
 			await assert.rejects(
-				getBindingPorts(getRepositoryBinding(root)).publish('created', { id: 9, title: 'x' }),
+				getBindingPorts(getModelBinding(live)).publish('created', {
+					id: 9,
+					title: 'x',
+					deleted_at: null,
+				}),
 				/Transactional listeners require an explicit transaction/,
 			);
 
@@ -438,13 +453,18 @@ test('all five public row actions reject root transactional publication before n
 			);
 			await database.transaction(async (selected) => {
 				parent = selected;
-				const child = selected.repository(definition);
+				const child = selected.model(definition);
 
-				await child.create({ id: 3, title: 'new' });
-				await child.updateById(1, { title: 'changed' });
-				await child.deleteById(1);
-				await child.forceDeleteById(3);
-				await child.restoreById(2);
+				const created = await child.create({ id: 3, title: 'new' });
+
+				const updated = await child.findOrFail(1);
+
+				const deleted = await child.onlyTrashed().where({ id: 2 }).first();
+
+				await updated.update({ title: 'changed' });
+				await updated.delete();
+				await created.forceDelete();
+				await present(deleted).restore();
 				assert.deepEqual(published, actions);
 				assert.deepEqual(committed, []);
 			});
@@ -469,14 +489,14 @@ test('all five public row actions reject root transactional publication before n
 });
 
 test('declared after-commit listeners share one frozen publication context with exact execution and root', async () => {
-	const First = createServiceToken<AfterCommitRepositoryListener<Row>>('context.first');
+	const First = createServiceToken<AfterCommitModelListener<Row>>('context.first');
 
-	const Second = createServiceToken<AfterCommitRepositoryListener<Row>>('context.second');
+	const Second = createServiceToken<AfterCommitModelListener<Row>>('context.second');
 
 	const { createNativePersistenceApplication } =
 		await import('../helpers/nativePersistenceApplication');
 
-	const notes = defineRepository({
+	const notes = defineModel({
 		name: 'ContextNotes',
 		table: defineTable<Row, 'id'>({
 			name: 'context_notes',
@@ -484,11 +504,11 @@ test('declared after-commit listeners share one frozen publication context with 
 			columns: ['id', 'title'],
 		}),
 		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => new EffectNote(state, binding),
 	});
 
-	const contexts: import('@getstrata/core/database/definitions').AfterCommitRepositoryContext[] =
-		[];
+	const contexts: import('@getstrata/core/database/definitions').AfterCommitModelContext[] = [];
 
 	const database = await createIsolatedPostgres('b3_effects');
 
@@ -496,9 +516,9 @@ test('declared after-commit listeners share one frozen publication context with 
 		{
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
-			repositories: [notes],
-			repositoryEffects: [
-				repositoryEffects(notes, [
+			models: [notes],
+			modelEffects: [
+				modelEffects(notes, [
 					{ action: 'created', afterCommit: First },
 					{ action: 'created', afterCommit: Second },
 				]),
@@ -551,7 +571,7 @@ test('declared after-commit listeners share one frozen publication context with 
 			envelope.tenant.id = 9;
 			envelope.actor.claims.id = 9;
 			await database.transaction(async (tx) => {
-				await tx.repository(notes).create({ id: 1, title: 'committed' });
+				await tx.model(notes).create({ id: 1, title: 'committed' });
 				assert.equal(contexts.length, 0);
 			});
 			assert.equal(present(contexts[0]).database, database);
@@ -562,13 +582,13 @@ test('declared after-commit listeners share one frozen publication context with 
 				claims: { id: 1, label: 'original' },
 			});
 			// Preserve the existing nontransactional after-only publication path too.
-			await database.repository(notes).create({ id: 2, title: 'direct' });
+			await database.model(notes).create({ id: 2, title: 'direct' });
 			assert.equal(contexts.length, 2);
 			assert.notEqual(contexts[0], contexts[1]);
 			assert.equal(present(contexts[1]).execution, scope.context);
 			await assert.rejects(
 				database.transaction(async (tx) => {
-					await tx.repository(notes).create({ id: 3, title: 'rollback' });
+					await tx.model(notes).create({ id: 3, title: 'rollback' });
 					throw new Error('owned rollback');
 				}),
 			);
