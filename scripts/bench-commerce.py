@@ -2,6 +2,7 @@
 import json
 import math
 import re
+from collections import Counter
 from statistics import median
 import sys
 
@@ -145,6 +146,10 @@ def validate(rows):
             fields += " exchangesPerOp connectionsOpened"
         if key[1].startswith("redis-"):
             fields += " redisServerCpuUsPerOp redisEvalPerOp redisXackPerOp redisXaddPerOp"
+        if key[1] in ("redis-tenant-db", "redis-retry", "redis-lease"):
+            retries = row.get("retries")
+            require(type(retries) is int and retries == (row["n"] if key[1] == "redis-retry" else 0),
+                    (key, "job retries"))
         if key[1] in ("outbox-drain", "outbox-injected-drain", "outbox-steady"):
             fields += " deliveriesPerSecond"
             count = (4 if quick else 120) if key[1] == "outbox-drain" else (8 if quick else 24)
@@ -154,13 +159,30 @@ def validate(rows):
             require(row["dispatchP50"] <= row["dispatchP95"] <= row["dispatchP99"], key)
         if key[1] == "soak-interval-3":
             end = row["afterDrain"]
-            require(end["postgres"]["total"] == 0 and all(
-                not o["retainedResources"] and o["cleanup"] == "clean" for o in end["owners"]), key)
+            owners = end.get("owners")
+            require(isinstance(owners, list) and all(isinstance(owner, dict) for owner in owners)
+                    and Counter(owner.get("mode") for owner in owners) == {"http": 1, "outbox-worker": 3, "worker": 2},
+                    (key, "application owners"))
+            require(all(end["postgres"].get(field) == 0 for field in ("total", "active", "idle", "idleInTransaction"))
+                    and all(owner.get("phase") == "stopped" and owner.get("cleanup") == "clean"
+                            and owner.get("pendingAcquisitions") == owner.get("retainedResources") == 0
+                            for owner in owners), (key, "drain cleanup"))
         for field in fields.split():
             x = row[field]
             require(type(x) in (float, int) and math.isfinite(x) and x >= 0, (key, field))
         require(0 <= row["p50"] <= row["p95"] <= row["p99"] <= row["maxMs"] and row["ms"] > 0, key)
         require(math.isclose(row["perSecond"] * row["ms"], 1000 * row["n"]), key)
+        classified_sql = row["transactionStatementsPerOp"] + row["settingStatementsPerOp"]
+        require(classified_sql <= row["sqlPerOp"] or math.isclose(classified_sql, row["sqlPerOp"]),
+                (key, "classified SQL statements"))
+        if key[1].startswith("checkout"):
+            require(row["sqlPerOp"] > classified_sql and row["transactionStatementsPerOp"] > 0,
+                    (key, "checkout SQL"))
+            require(row["httpAcquiredPerOp"] == row["httpReleasedPerOp"] > 0
+                    and row["httpInflight"] == row["httpPending"] == 0, (key, "checkout pool settlement"))
+        if key[1] in ("outbox-drain", "outbox-injected-drain", "outbox-steady"):
+            require(math.isclose(row["deliveriesPerSecond"] * row["ms"], 1000 * row["deliveries"]),
+                    (key, "delivery throughput"))
         require(label[:2] not in paired[key], ("duplicate", key))
         paired[key][label[:2]] = row
     require(blocks == labels and len(rows) == rounds * 2 * len(expected), "round order or cases")

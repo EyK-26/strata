@@ -37,17 +37,76 @@ def run(comparison="application", quick=False, candidate="15.0.0", wire=0):
                 }
                 if name.startswith("redis-"):
                     row.update(dict.fromkeys("redisServerCpuUsPerOp redisEvalPerOp redisXackPerOp redisXaddPerOp".split(), 0))
+                if name in ("redis-tenant-db", "redis-retry", "redis-lease"):
+                    row["retries"] = n if name == "redis-retry" else 0
+                if name.startswith("checkout"):
+                    row.update(sqlPerOp=26, transactionStatementsPerOp=12, settingStatementsPerOp=4,
+                               httpAcquiredPerOp=5, httpReleasedPerOp=5)
+                if name in ("nested-savepoint", "primary-key", "model-selection"):
+                    row["httpInflight"] = 1
                 if name in ("outbox-drain", "outbox-injected-drain", "outbox-steady"):
                     deliveries = (4 if quick else 120) if name == "outbox-drain" else (8 if quick else 24)
-                    row.update(deliveries=deliveries, deliveriesPerSecond=100,
+                    row.update(deliveries=deliveries, deliveriesPerSecond=1000 * deliveries / row["ms"],
                                outboxSql={"acknowledgements": deliveries}, dispatchP50=1, dispatchP95=2, dispatchP99=3)
                 if name == "soak-interval-3":
-                    row["afterDrain"] = {"postgres": {"total": 0}, "owners": [{"retainedResources": 0, "cleanup": "clean"}]}
+                    row["afterDrain"] = {
+                        "postgres": dict.fromkeys(("total", "active", "idle", "idleInTransaction"), 0),
+                        "owners": [
+                            {"mode": mode, "phase": "stopped", "errors": 0, "pendingAcquisitions": 0,
+                             "retainedResources": 0, "cleanup": "clean"}
+                            for mode in ("http", "outbox-worker", "outbox-worker", "outbox-worker", "worker", "worker")
+                        ],
+                    }
                 rows.append(row)
     return rows
 
 
 class ComparisonValidation(unittest.TestCase):
+    def test_requires_consistent_checkout_metrics_and_settled_pool(self):
+        for name in ("checkout", "checkout-duplicate", "checkout-serial", "checkout-distributed", "checkout-mixed"):
+            for key, value in (("httpReleasedPerOp", 0), ("httpInflight", 1), ("httpPending", 1), ("sqlPerOp", 15)):
+                with self.subTest(name=name, key=key):
+                    data = run(quick=True, wire=None)
+                    next(row for row in data if row["name"] == name)[key] = value
+                    with self.assertRaises(ValueError):
+                        BENCH["validate"](data)
+        data = run(quick=True, wire=None)
+        checkout = next(row for row in data if row["name"] == "checkout")
+        checkout.update(sqlPerOp=0, transactionStatementsPerOp=0, settingStatementsPerOp=0,
+                        httpAcquiredPerOp=0, httpReleasedPerOp=0)
+        with self.assertRaises(ValueError):
+            BENCH["validate"](data)
+
+    def test_accepts_changed_checkout_counts_and_long_lived_persistence_scopes(self):
+        data = run(quick=True)
+        checkout = next(row for row in data if row["name"] == "checkout" and row["side"] == "B")
+        checkout.update(sqlPerOp=12, transactionStatementsPerOp=6, settingStatementsPerOp=1,
+                        httpAcquiredPerOp=2, httpReleasedPerOp=2)
+        self.assertTrue(BENCH["validate"](data))
+
+    def test_requires_outbox_delivery_rate_to_match_batch_time(self):
+        for name in ("outbox-drain", "outbox-injected-drain", "outbox-steady"):
+            with self.subTest(name=name):
+                data = run(quick=True, wire=None)
+                next(row for row in data if row["name"] == name)["deliveriesPerSecond"] = 99_999_999
+                with self.assertRaises(ValueError):
+                    BENCH["validate"](data)
+
+    def test_rejects_missing_soak_owners(self):
+        data = run(quick=True, wire=None)
+        soak = next(row for row in data if row["name"] == "soak-interval-3")
+        soak["afterDrain"]["owners"].pop()
+        with self.assertRaises(ValueError):
+            BENCH["validate"](data)
+
+    def test_rejects_unexpected_redis_retries(self):
+        for name, retries in (("redis-retry", 0), ("redis-tenant-db", 1), ("redis-lease", 1)):
+            with self.subTest(name=name):
+                data = run(quick=True, wire=None)
+                next(row for row in data if row["name"] == name)["retries"] = retries
+                with self.assertRaises(ValueError):
+                    BENCH["validate"](data)
+
     def test_derives_consistent_package_versions_without_using_them_as_side_labels(self):
         for comparison in ("application", "explicit", "selection", "same-version"):
             for candidate in ("14.1.0", "15.0.0"):

@@ -386,15 +386,29 @@ export async function measureQueue(
 	class Receipt extends Job<{ id: string }> {
 		static override readonly jobName = 'bench.receipt';
 		async handle({ id }: { id: string }, context?: JobContext) {
-			assert(context);
-			assert.equal(context.attempt, 1);
-			assert.equal(context.tenant, undefined);
-			started(id);
-			if (id === 'shutdown') {
-				shutdownEntered.resolve();
-				await shutdownRelease.promise;
+			try {
+				assert(context);
+				assert.equal(context.attempt, 1);
+				assert.equal(context.tenant, undefined);
+				started(id);
+				if (id === 'shutdown') {
+					shutdownEntered.resolve();
+					await shutdownRelease.promise;
+				}
+				completed(id, context);
+			} catch (error) {
+				// Worker logs intentionally omit handler details. Keep synthetic receipt failures
+				// attributable even if the worker retries and the final failed-job count trips.
+				console.error('Benchmark receipt failed', {
+					id,
+					attempt: context?.attempt,
+					alreadyCompleted: sealed.has(id),
+					previousSignalAborted: signals.get(id)?.aborted,
+					currentSignalAborted: context?.signal.aborted,
+					reason: error instanceof assert.AssertionError ? error.message : 'handler interrupted',
+				});
+				throw error;
 			}
-			completed(id, context);
 		}
 	}
 	type TenantJob = { id: string; tenantId: number; mode: 'db' | 'retry' | 'lease' };
