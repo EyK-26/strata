@@ -2,7 +2,6 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	type HttpError,
 	InvalidCredentialsError,
-	toHttpError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
 import { appLogger } from '@getstrata/core/logging/logger';
@@ -11,7 +10,7 @@ import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
-import { MailDeliveryHttpError, mapDatabaseHttpError } from './databaseError';
+import { MailDeliveryHttpError, mapRequestError } from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
 
@@ -122,7 +121,7 @@ async function webErrorResponse(
 		return null;
 	}
 
-	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
+	const mappedError = mapRequestError(error);
 
 	if (options.logServerError !== false) {
 		logServerError(error, mappedError);

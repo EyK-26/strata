@@ -1,4 +1,3 @@
-import { toHttpError } from '@getstrata/core/errors/http';
 import {
 	logServerError,
 	webErrorResponse,
@@ -7,8 +6,8 @@ import {
 
 import { jsonScimError } from '../auth/scimAuthMiddleware';
 
-import { mapDatabaseHttpError } from './databaseError';
 import type { Middleware } from './middleware';
+import { mapRequestError } from './requestError';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
 
 function jsonResponse(data: unknown, init: ResponseInit = {}): Response {
@@ -40,7 +39,7 @@ function errorResponse(
 	request = currentRequestMeta().request,
 	log = true,
 ): Response {
-	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
+	const mappedError = mapRequestError(error);
 
 	if (log) {
 		logServerError(error, mappedError);
@@ -64,7 +63,7 @@ function errorResponse(
 			);
 		} catch (renderError) {
 			// An application serializer may fail. Preserve the underlying refusal and headers.
-			logServerError(renderError, mapDatabaseHttpError(renderError));
+			logServerError(renderError, mapRequestError(renderError));
 		}
 	}
 

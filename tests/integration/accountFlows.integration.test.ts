@@ -1078,6 +1078,55 @@ test('existing short and long passwords remain valid for exact sign-in and accou
 	}
 });
 
+test('resend failure preserves the committed proof and reports only safe delivery codes', async () => {
+	const user = await createUser({ email_verified_at: null });
+
+	const principal = { id: user.id, authVersion: 0 };
+
+	const sender = createAccountServices(
+		{
+			...options,
+			mail: {
+				async send(message) {
+					throw Object.assign(new Error(`${message.to} ${message.body}`), {
+						code: 'SMTP_CONNECTION_FAILED',
+						cause: { code: 'ECONNREFUSED' },
+					});
+				},
+			},
+		},
+		browserConfig,
+		directory,
+	).workflows;
+
+	const failure = await run((ports) =>
+		sender.sendVerification(ports, request(), principal, { link: '/v' }),
+	).catch((error: unknown) => error);
+
+	expect(failure).toMatchObject({
+		code: 'DATABASE_POST_COMMIT_FAILED',
+		data: 'committed',
+		failedObservers: [
+			{
+				cause: {
+					message: 'Mail delivery is unavailable. Try again later.',
+					codes: ['SMTP_CONNECTION_FAILED', 'ECONNREFUSED'],
+				},
+			},
+		],
+	});
+	expect(JSON.stringify(failure)).not.toContain(user.email);
+	expect(
+		await admin.unsafe(
+			"SELECT id FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='email_verify'",
+			[user.id],
+		),
+	).toHaveLength(1);
+	expect(
+		await run((ports) => flows.sendVerification(ports, request(), principal, { link: '/v' })),
+	).toEqual({ status: 'accepted' });
+});
+
 test('verification resend and MFA enrollment act for the signed-in account only', async () => {
 	const unverified = await createUser({ email_verified_at: null });
 

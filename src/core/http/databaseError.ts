@@ -13,14 +13,6 @@ import {
 	UnprocessableEntityError,
 } from '@getstrata/core/errors/http';
 
-import { MailDeliveryUnavailableError } from '../mail/deliveryError';
-
-export class MailDeliveryHttpError extends HttpError {
-	constructor(readonly delivery: MailDeliveryUnavailableError) {
-		super(503, delivery.message);
-	}
-}
-
 function preserveCause(mapped: HttpError, cause: unknown): HttpError {
 	Object.defineProperty(mapped, 'cause', { value: cause, writable: true, configurable: true });
 
@@ -33,10 +25,6 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 
 	if (existing) {
 		return existing;
-	}
-
-	if (error instanceof MailDeliveryUnavailableError) {
-		return new MailDeliveryHttpError(error);
 	}
 
 	if (error instanceof QueryInputError) {
@@ -84,13 +72,6 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	switch (failure.code) {
 		case 'DATABASE_POST_COMMIT_FAILED':
 			if (failure.data === 'committed') {
-				// A mixed failure must retain the full committed-work diagnostic.
-				const failed = failure.failedObservers;
-
-				if (failed?.length === 1 && failed[0]?.cause instanceof MailDeliveryUnavailableError) {
-					return new MailDeliveryHttpError(failed[0].cause);
-				}
-
 				return preserveCause(
 					new InternalServerError(failure.message, {
 						code: failure.code,

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { ESLint } from 'eslint';
 
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
+import { templateMaker } from '../../../packages/strata-cli/src/scaffold/makeApplication';
 import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
 
 import { captureConsole } from './helpers';
@@ -185,6 +186,19 @@ test('make:command rejects normalized built-in names before writing any files', 
 			await expect(make(input)).rejects.toThrow(/built-in Strata command/);
 		}
 
+		expect(await readdir(directory)).toEqual([]);
+		const registered = await templateMaker('make:command', {
+			'admin-migrate': { description: 'Declared command', run() {} },
+		})();
+
+		await expect(registered('Admin/Migrate')).rejects.toThrow(
+			'Application command "admin-migrate" already exists',
+		);
+		await make('--help');
+		expect(output.logs.at(-1)).toContain('make:command');
+		const makeTest = await templateMaker('make:test')();
+
+		await expect(makeTest('Foo', '--unit', '--unit')).rejects.toThrow('Specify --unit only once.');
 		expect(await readdir(directory)).toEqual([]);
 		await make('Admin/Migrate');
 		expect(await readFile('src/cli/commands/Admin/MigrateCommand.ts', 'utf8')).toContain(
