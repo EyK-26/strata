@@ -184,17 +184,31 @@ function runWithRequestBudget<Result extends Response | undefined>(
 
 		const transport = currentRequestMeta().transport;
 
-		const disconnected = () =>
-			new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
+		const interruptedResponse = () => {
+			// Bun has already sent its own 413 when it aborts an oversized chunked upload.
+			// Bun exposes no distinct code. nativeHttpControls.integration.test.ts exercises
+			// this exact reason on a live server so a runtime wording change is visible.
+			// Other AbortErrors, including a closed connection, are still disconnects.
+			const reason: unknown = clientSignal.reason;
 
-		if (clientSignal.aborted) {
+			const status =
+				reason instanceof DOMException &&
+				reason.name === 'AbortError' &&
+				reason.message === 'Request body exceeded maxRequestBodySize'
+					? 413
+					: 499;
+
 			if (transport) {
-				transport.status = 499;
+				transport.status = status;
 			}
 
+			return new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
+		};
+
+		if (clientSignal.aborted) {
 			void request.body?.cancel(clientSignal.reason).catch(() => undefined);
 
-			resolve(disconnected());
+			resolve(interruptedResponse());
 
 			return;
 		}
@@ -218,11 +232,7 @@ function runWithRequestBudget<Result extends Response | undefined>(
 			interruption = { reason: clientSignal.reason };
 			detach();
 
-			if (transport) {
-				transport.status = 499;
-			}
-
-			resolve(disconnected());
+			resolve(interruptedResponse());
 		};
 
 		clientSignal.addEventListener('abort', onDisconnect, { once: true });

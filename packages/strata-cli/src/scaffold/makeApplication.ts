@@ -1,4 +1,4 @@
-import type { StrataCommandLoader } from '../types';
+import type { ApplicationCommandMap, StrataCommandLoader } from '../types';
 
 import {
 	appRelativePath,
@@ -25,10 +25,13 @@ function template(
 
 		const folder = unit ? 'tests/unit' : directory;
 
+		const key = toKebabCase([...parts, leaf].join('-'));
+
 		return {
+			key,
 			label,
 			segments: [...folder.split('/'), ...parts, filename],
-			content: render(name, toKebabCase([...parts, leaf].join('-')), parts.length, unit, rls),
+			content: render(name, key, parts.length, unit, rls),
 		};
 	};
 }
@@ -253,7 +256,11 @@ export const ${name}Service = valueService(${name}, {
 	),
 };
 
-function loader(command: string, scaffold: typeof seederScaffold): StrataCommandLoader {
+function loader(
+	command: string,
+	scaffold: typeof seederScaffold,
+	registered: ApplicationCommandMap,
+): StrataCommandLoader {
 	return async () =>
 		async (...args) => {
 			const parsed = scaffoldArguments(command, args, command === 'make:test' ? ['--unit'] : []);
@@ -271,7 +278,24 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 
 			const rls = hasTenantScope && (await scaffoldChoices())?.tenancy === 'rls';
 
-			const { segments, content, label } = scaffold(parsed[0], args.includes('--unit'), rls);
+			const { segments, content, label, key } = scaffold(parsed[0], args.includes('--unit'), rls);
+
+			if (command === 'make:command') {
+				// The command registry itself loads the scaffold definitions.
+				const { commandDefinition } = await import('../commandDefinitions.ts');
+
+				if (Object.hasOwn(registered, key)) {
+					throw new Error(
+						`Application command "${key}" already exists. Choose a unique command name.`,
+					);
+				}
+
+				if (commandDefinition(key)) {
+					throw new Error(
+						`"${key}" conflicts with a built-in Strata command. Choose a different command name.`,
+					);
+				}
+			}
 
 			const target = await writeScaffoldFile(segments, content, label);
 
@@ -292,8 +316,11 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 type TemplateCommand = keyof typeof templates;
 
 /** The command that writes one file from the template registered under `command`. */
-function templateMaker(command: TemplateCommand): StrataCommandLoader {
-	return loader(command, templates[command]);
+function templateMaker(
+	command: TemplateCommand,
+	registered: ApplicationCommandMap = {},
+): StrataCommandLoader {
+	return loader(command, templates[command], registered);
 }
 
 export type { TemplateCommand };

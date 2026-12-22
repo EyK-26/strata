@@ -132,10 +132,17 @@ Prefix each example with `bun strata`. The application generators accept relativ
 | `make:notification Receipt`                      | `src/notifications`          | Deliver `new ReceiptNotification(subject, body)` using a configured mail channel.                                                                                                                                           |
 | `make:job SendReceipt`                           | `src/jobs`                   | Implement SendReceiptJob.ts and start the worker for asynchronous delivery.                                                                                                                                                 |
 | `make:provider Catalog`                          | `src/providers`              | Add `CatalogProvider` to the `providers` array in `defineApp`.                                                                                                                                                              |
-| `make:command RefreshCatalog`                    | `src/cli/commands`           | Set its name and argument declarations in the generated file. The starter discovers it automatically.                                                                                                                       |
+| `make:command RefreshCatalog`                    | `src/cli/commands`           | Built-in command names are reserved. The generator checks the normalized name before writing the file. The starter discovers it automatically.                                                                              |
 | `make:task RefreshCatalog`                       | `src/schedule`               | Call the exported registration function from `src/bootstrap/schedule.ts`.                                                                                                                                                   |
 | `make:test ProductTest`                          | `tests/feature`              | Extend the generated HTTP assertion with the feature behavior. Use `--unit` for `tests/unit`.                                                                                                                               |
 | `make:module Catalog`                            | Configured modules directory | Group the model, controller and routes by domain.                                                                                                                                                                           |
+
+`make:command` checks the normalized command name against both built-ins and
+the application registry, including module commands. For example, `QueueWork`
+and `queue/work` both yield `queue-work`. Choose a unique name before retrying.
+If command discovery fails, `help` prints the diagnostic and lists built-ins.
+Other built-ins such as `migrate` and `start` skip command discovery.
+Repair the registry before generating or invoking an application command.
 
 Events, messages and observers can be generated without provisioning a mail service, connecting to Redis or changing the application configuration. Choose delivery channels and register dependencies when the feature needs them. Keep observer work safe for transaction rollback.
 

@@ -23,7 +23,7 @@ type RequestMeta = {
 	transportBodyLimitEnforced?: boolean;
 	/** The transport owns the final access entry when it can answer before application work settles. */
 	transport?: {
-		status?: 499 | 504;
+		status?: 413 | 499 | 504;
 		phase?: 'handler' | 'metadata' | 'business' | 'identity-operation';
 		log?: (status: number, durationMs: number, phase?: string) => void;
 		observe?: (status: number, durationMs: number) => void;

@@ -82,7 +82,7 @@ export function renderApiAuthRoutes({
 	const sendVerification = verify
 		? `
         "/api/v1/auth/verification-notification": {
-          POST: kernel.route(controller.sendVerification, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Request another verification link", resource: accountOkResponse, responses: { 429: { description: "Too many verification requests" } } } }),
+          POST: kernel.route(controller.sendVerification, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Request another verification link", resource: accountOkResponse, responses: { 429: { description: "Too many verification requests" }, 503: { description: "Mail delivery unavailable" } } } }),
         },`
 		: '';
 

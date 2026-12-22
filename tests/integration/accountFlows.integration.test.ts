@@ -17,6 +17,7 @@ import { runWithAuthContext } from '@getstrata/core/auth/authContext';
 import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { ValidationError } from '@getstrata/core/errors/http';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
@@ -781,6 +782,70 @@ test('enterprise SSO follows its immutable binding and preserves local account o
 	expect((await login(local.email, 'verified-operator-link')).status).toBe('denied');
 });
 
+test('registration remains neutral after a committed verification mail failure and logs only safe diagnostics', async () => {
+	const email = `delivery-${++sequence}@example.test`;
+
+	const lines: string[] = [];
+
+	const logger = new Logger('app', {
+		errorDetails: false,
+		sink: {
+			write(line) {
+				lines.push(line);
+			},
+		},
+	});
+
+	let sends = 0;
+
+	const failing = createAccountServices(
+		{
+			...options,
+			mail: {
+				async send(message) {
+					sends++;
+					throw Object.assign(new Error(`${message.to} ${message.body}`), {
+						code: 'SMTP_CONNECTION_FAILED',
+						cause: { code: 'ECONNREFUSED' },
+					});
+				},
+			},
+		},
+		browserConfig,
+		directory,
+	).workflows;
+
+	const register = () =>
+		runWithLogger(logger, () =>
+			run((ports) =>
+				failing.register(
+					ports,
+					{ name: 'New', email, password },
+					{ verificationLink: '/email/verify' },
+				),
+			),
+		);
+
+	expect(await register()).toEqual({ status: 'accepted' });
+	expect(await register()).toEqual({ status: 'accepted' });
+	expect(sends).toBe(1);
+	expect(
+		Array.from(
+			await admin.unsafe('SELECT email_verified_at FROM users WHERE email_lookup=$1', [
+				lookup(email),
+			]),
+		),
+	).toEqual([{ email_verified_at: null }]);
+	expect(lines.map((line) => JSON.parse(line)).filter((entry) => entry.level === 'error')).toEqual([
+		expect.objectContaining({
+			message: 'Registration verification mail delivery failed',
+			codes: ['SMTP_CONNECTION_FAILED', 'ECONNREFUSED'],
+		}),
+	]);
+	expect(lines.join('')).not.toContain(email);
+	expect(lines.join('')).not.toContain('/email/verify');
+});
+
 test('registration stays neutral and sends the verification link after commit', async () => {
 	expect(
 		await run((ports) =>
@@ -1011,6 +1076,55 @@ test('existing short and long passwords remain valid for exact sign-in and accou
 			),
 		).toEqual({ status: 'denied', error: 'invalid_credentials' });
 	}
+});
+
+test('resend failure preserves the committed proof and reports only safe delivery codes', async () => {
+	const user = await createUser({ email_verified_at: null });
+
+	const principal = { id: user.id, authVersion: 0 };
+
+	const sender = createAccountServices(
+		{
+			...options,
+			mail: {
+				async send(message) {
+					throw Object.assign(new Error(`${message.to} ${message.body}`), {
+						code: 'SMTP_CONNECTION_FAILED',
+						cause: { code: 'ECONNREFUSED' },
+					});
+				},
+			},
+		},
+		browserConfig,
+		directory,
+	).workflows;
+
+	const failure = await run((ports) =>
+		sender.sendVerification(ports, request(), principal, { link: '/v' }),
+	).catch((error: unknown) => error);
+
+	expect(failure).toMatchObject({
+		code: 'DATABASE_POST_COMMIT_FAILED',
+		data: 'committed',
+		failedObservers: [
+			{
+				cause: {
+					message: 'Mail delivery is unavailable. Try again later.',
+					codes: ['SMTP_CONNECTION_FAILED', 'ECONNREFUSED'],
+				},
+			},
+		],
+	});
+	expect(JSON.stringify(failure)).not.toContain(user.email);
+	expect(
+		await admin.unsafe(
+			"SELECT id FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='email_verify'",
+			[user.id],
+		),
+	).toHaveLength(1);
+	expect(
+		await run((ports) => flows.sendVerification(ports, request(), principal, { link: '/v' })),
+	).toEqual({ status: 'accepted' });
 });
 
 test('verification resend and MFA enrollment act for the signed-in account only', async () => {

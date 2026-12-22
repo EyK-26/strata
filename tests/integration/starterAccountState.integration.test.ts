@@ -1313,12 +1313,22 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					// Authenticated verification must still surface post-commit delivery failures.
-					const delivery = spyOn(mail, 'send').mockRejectedValueOnce(new Error('SMTP outage'));
+					const delivery = spyOn(mail, 'send').mockRejectedValueOnce(
+						Object.assign(new Error('private SMTP details'), { code: 'ECONNREFUSED' }),
+					);
 
 					try {
 						await expect(resend()).rejects.toMatchObject({
 							code: 'DATABASE_POST_COMMIT_FAILED',
 							data: 'committed',
+							failedObservers: [
+								{
+									cause: {
+										message: 'Mail delivery is unavailable. Try again later.',
+										codes: ['ECONNREFUSED'],
+									},
+								},
+							],
 						});
 					} finally {
 						delivery.mockRestore();

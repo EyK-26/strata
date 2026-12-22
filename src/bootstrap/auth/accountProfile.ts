@@ -13,6 +13,7 @@ import {
 	runAuthTransaction,
 } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
+import { deliverAccountMail } from './accountDelivery';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -230,7 +231,9 @@ export function createAccountProfile(
 			const { id, message, issued } = registration;
 
 			if (message) {
-				await deferAuthEffect(ports, () => context.mail.send(message));
+				await deferAuthEffect(ports, () =>
+					deliverAccountMail(context.mail, message, 'Registration verification'),
+				);
 			}
 
 			return options.outcome === 'detailed'
@@ -324,7 +327,9 @@ export function createAccountProfile(
 								{ id: String(record.id) },
 							);
 
-							await deferAuthEffect(child, () => context.mail.send(message));
+							await deferAuthEffect(child, () =>
+								deliverAccountMail(context.mail, message, 'Email change verification'),
+							);
 						}
 
 						identity.recordSuccess(child, 'account-email-change', 'password');

@@ -288,6 +288,8 @@ Registrations are snapshotted per dispatcher, with no global registry. Explicit 
 
 Consumers can depend on `MailSender` from `@getstrata/core/mail/mailer`, which exposes only `send(MailMessage): Promise<void>`. `Mailer`, `MailDriver`, the notification dispatcher, `sendMarkdownMail`, and `CORE_MAIL_TOKEN` share that capability, so application-owned senders need no concrete `Mailer` dependency.
 
+The same module exports `MailDeliveryUnavailableError`. An explicit verification resend wraps a delivery failure in this error, retaining only allowlisted transport codes in `codes` and discarding the provider message and cause. HTTP clients receive 503 if delivery was the only failure. Ordinary `MailSender.send()` calls keep the provider's error behavior.
+
 ### Queued notification channels
 
 `send(recipient, notification)` remains immediate and ordered. Use `queue()` explicitly to dispatch one job per distinct channel from `via()`. A channel job delivers only its stored channel: a database-channel retry or manual failed-job replay does not send an already successful mail sibling again. With the sync application queue, these jobs run immediately before `queue()` resolves.

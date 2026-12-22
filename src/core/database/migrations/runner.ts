@@ -12,6 +12,7 @@ import {
 	executeMigration,
 	executeMigrationBatch,
 	MigrationChecksumError,
+	MigrationHistoryError,
 	withMigrationTransaction,
 } from './execution.ts';
 import type { Migration, MigrationDatabase, MigrationStatus } from './types.ts';
@@ -25,6 +26,30 @@ type AppliedMigrationRow = {
 type OrderedMigrationRow = AppliedMigrationRow & { application_order: number | string | bigint };
 
 const MIGRATIONS_TABLE = 'framework_migrations';
+
+// An absent column (unlike a NULL value) predates the supported history format.
+// A missing table is a fresh database. Ordinary readiness checks still check every migration.
+export async function assertCompatibleMigrationHistory(
+	read: (sql: string) => Promise<readonly unknown[]>,
+	scope: 'current' | 'public' = 'current',
+): Promise<void> {
+	const table = scope === 'public' ? 'public.framework_migrations' : MIGRATIONS_TABLE;
+
+	const incompatible = await read(`
+    SELECT 1
+    WHERE to_regclass('${table}') IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = to_regclass('${table}')
+        AND attname = 'checksum' AND NOT attisdropped
+    )
+  `);
+
+	if (incompatible.length) {
+		throw new MigrationHistoryError(
+			'Missing framework_migrations.checksum. In-place upgrades require Strata 10.0.0 or later. For pre-10 apps, port data to a fresh starter and database. See docs/UPGRADING.md.',
+		);
+	}
+}
 
 type MigrationApplyOptions = {
 	onMigration?: (name: string) => void;
@@ -87,6 +112,8 @@ function migrationsRunOnColumn(): string {
 }
 
 async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
+	await assertCompatibleMigrationHistory((sql) => db.unsafe(sql));
+
 	// Legacy history used batch and name as its order. Give it negative positions so
 	// new records receive distinct, later positions from the identity sequence.
 	await db.unsafe(`
@@ -214,6 +241,9 @@ async function getMigrationStatus(
 	migrations: readonly Migration[],
 ): Promise<MigrationStatus[]> {
 	validateMigrations(migrations);
+
+	await assertCompatibleMigrationHistory((sql) => db.unsafe(sql));
+
 	// Read-only inspection also supports history that hasn't gained an application order yet.
 	const applied = await db.unsafe<AppliedMigrationRow>(`
     SELECT name, batch, checksum

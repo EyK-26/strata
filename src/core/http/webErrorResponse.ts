@@ -2,7 +2,6 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	type HttpError,
 	InvalidCredentialsError,
-	toHttpError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
 import { appLogger } from '@getstrata/core/logging/logger';
@@ -11,7 +10,7 @@ import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
-import { mapDatabaseHttpError } from './databaseError';
+import { MailDeliveryHttpError, mapRequestError } from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
 
@@ -77,6 +76,15 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		return;
 	}
 
+	if (mappedError instanceof MailDeliveryHttpError) {
+		appLogger.error('Mail delivery unavailable', {
+			status: mappedError.status,
+			codes: mappedError.delivery.codes,
+		});
+
+		return;
+	}
+
 	const failures =
 		error instanceof PersistenceError && error.code === 'DATABASE_POST_COMMIT_FAILED'
 			? error.failedObservers
@@ -113,7 +121,7 @@ async function webErrorResponse(
 		return null;
 	}
 
-	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
+	const mappedError = mapRequestError(error);
 
 	if (options.logServerError !== false) {
 		logServerError(error, mappedError);
@@ -133,15 +141,17 @@ async function webErrorResponse(
 			status: mappedError.status,
 			title: errorPageTitle(mappedError.status, mappedError.message),
 			message:
-				error instanceof PersistenceError &&
-				error.code === 'DATABASE_POST_COMMIT_FAILED' &&
-				error.data === 'committed'
-					? 'Your changes were saved. A follow-up action failed. Do not submit again.'
-					: publicErrorMessage(
-							mappedError.status,
-							mappedError.message,
-							options.production ?? currentRequestMeta().webErrorsProduction ?? true,
-						),
+				mappedError instanceof MailDeliveryHttpError
+					? mappedError.message
+					: error instanceof PersistenceError &&
+						  error.code === 'DATABASE_POST_COMMIT_FAILED' &&
+						  error.data === 'committed'
+						? 'Your changes were saved. A follow-up action failed. Do not submit again.'
+						: publicErrorMessage(
+								mappedError.status,
+								mappedError.message,
+								options.production ?? currentRequestMeta().webErrorsProduction ?? true,
+							),
 			errors,
 			request,
 		},

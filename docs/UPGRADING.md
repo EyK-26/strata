@@ -6,6 +6,17 @@ historical npm deprecation notices, including those for `@getstrata/core` and
 `create-strata` 3.8.0, 4.0.1 and 5.0.0, direct readers to 9.x. Those notices
 predate this baseline. The supported in-place procedure begins at 10.0.0.
 
+## Upgrading from 9.x
+
+If `migrate`, `migrate:status` or `start` reports a missing
+`framework_migrations.checksum` column, confirm the database and schema first.
+HTTP startup with file migrations stops before serving requests on that
+history. A fresh database with no history table still follows the usual
+migration and readiness checks. For a 9.x database,
+keep a backup and follow the pre-10 procedure below. Adding an empty column
+or resetting the history cannot verify which migration files ran. A missing
+column in a maintained installation warrants investigating schema drift.
+
 ## Plan a starter comparison
 
 From your application root, set `target_release` to the exact version of the

@@ -15,6 +15,7 @@ import {
 	establishedTenantId,
 	runAuthTransaction,
 } from './accountAccess';
+import { deliverAccountMail } from './accountDelivery';
 import type { AccountDirectoryDefinition } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -364,7 +365,9 @@ export function createAccountMail(
 							{ id: String(id) },
 						);
 
-						await deferAuthEffect(child, () => context.mail.send(message));
+						await deferAuthEffect(child, () =>
+							deliverAccountMail(context.mail, message, 'Verification resend'),
+						);
 					},
 				});
 

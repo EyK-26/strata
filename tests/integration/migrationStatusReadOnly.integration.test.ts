@@ -61,3 +61,49 @@ test('migration status reads existing history under read-only admission', async 
 		}
 	}, 'b2_migr_status');
 });
+
+test('pre-10 migration history is diagnosed before any schema change or migration', async () => {
+	return withIsolatedPostgres(async (database) => {
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+
+		let calls = 0;
+
+		const pending: Migration = {
+			name: '002_pending',
+			async up() {
+				calls++;
+			},
+			async down() {
+				calls++;
+			},
+		};
+
+		try {
+			await db.unsafe(
+				'CREATE TABLE framework_migrations (name TEXT PRIMARY KEY, batch INTEGER NOT NULL, run_on TIMESTAMPTZ NOT NULL DEFAULT now())',
+			);
+			await db.unsafe("INSERT INTO framework_migrations(name,batch) VALUES ('001_existing',1)");
+			const before = Array.from(await db.unsafe('SELECT * FROM framework_migrations'));
+
+			const diagnostic = /^Missing framework_migrations\.checksum.*10\.0\.0.*fresh.*UPGRADING/;
+
+			await db.unsafe('SET default_transaction_read_only = on');
+			await expect(getMigrationStatus(db, [pending])).rejects.toThrow(diagnostic);
+			await db.unsafe('SET default_transaction_read_only = off');
+			await expect(migrateDatabase(db, [pending])).rejects.toThrow(diagnostic);
+			expect(calls).toBe(0);
+			expect(Array.from(await db.unsafe('SELECT * FROM framework_migrations'))).toEqual(before);
+			// Supported history with nullable checksums predates application_order.
+			await db.unsafe('ALTER TABLE framework_migrations ADD COLUMN checksum TEXT');
+			expect(await getMigrationStatus(db, [pending])).toContainEqual({
+				name: pending.name,
+				status: 'pending',
+				batch: null,
+			});
+			expect(await migrateDatabase(db, [pending])).toBe(1);
+			expect(calls).toBe(1);
+		} finally {
+			await db.close();
+		}
+	}, 'pre10_history');
+});

@@ -1644,6 +1644,9 @@
           },
           "429": {
             "description": "Too many verification requests"
+          },
+          "503": {
+            "description": "Mail delivery unavailable"
           }
         },
         "security": [

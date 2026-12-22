@@ -16,9 +16,61 @@ import {
 	validateProjectCommand,
 } from './projectCommands.ts';
 import { loadAppCommands, resolveApp } from './resolveApp.ts';
-import type { RunCliOptions, StrataCommandMap } from './types.ts';
+import type {
+	ApplicationCommandMap,
+	RunCliOptions,
+	StrataAppConfig,
+	StrataCommandMap,
+} from './types.ts';
 
 const HELP_FLAGS = new Set(['--help', '-h']);
+
+// Built-ins are independent of project commands. Only listing commands, invoking
+// an application command or allocating a new name needs the project registry.
+async function commandsFor(
+	app: StrataAppConfig,
+	command: string,
+	argv: readonly string[],
+): Promise<ApplicationCommandMap> {
+	if (
+		commandDefinition(command) &&
+		command !== 'help' &&
+		(command !== 'make:command' || argv.some((arg) => HELP_FLAGS.has(arg)))
+	) {
+		return {};
+	}
+
+	try {
+		const appCommands = await loadAppCommands(app);
+
+		for (const name of Object.keys(appCommands).sort()) {
+			if (commandDefinition(name)) {
+				throw new Error(
+					`Application command "${name}" conflicts with a built-in Strata command. Rename the application command.`,
+				);
+			}
+
+			const command = appCommands[name];
+
+			if (!command) {
+				throw new Error(`Missing application command definition for "${name}".`);
+			}
+
+			validateProjectCommand(name, command);
+		}
+
+		return appCommands;
+	} catch (error) {
+		if (command !== 'help') {
+			throw error;
+		}
+
+		console.error('Application commands unavailable. Showing built-ins only.');
+		console.error(error instanceof Error ? error.message : String(error));
+
+		return {};
+	}
+}
 
 async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	const exitProcess = options.exitProcess ?? true;
@@ -39,23 +91,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const app = await resolveApp(options.cwd ?? process.cwd());
 
-	const appCommands = options.commands || command === 'dev' ? {} : await loadAppCommands(app);
-
-	for (const name of Object.keys(appCommands).sort()) {
-		if (commandDefinition(name)) {
-			throw new Error(
-				`Application command "${name}" conflicts with a built-in Strata command. Rename the application command.`,
-			);
-		}
-
-		const command = appCommands[name];
-
-		if (!command) {
-			throw new Error(`Missing application command definition for "${name}".`);
-		}
-
-		validateProjectCommand(name, command);
-	}
+	const appCommands = options.commands ? {} : await commandsFor(app, command, argv);
 
 	const contracts = Object.fromEntries([
 		...Object.entries(options.contracts ?? {}),
@@ -75,7 +111,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	const registry: StrataCommandMap = {
 		...cliCommands(app),
 		...(app.application ? (await import('./applicationCommands')).applicationCommands(app) : {}),
-		...scaffoldHandlers(app),
+		...scaffoldHandlers(app, appCommands),
 		...options.commands,
 	};
 

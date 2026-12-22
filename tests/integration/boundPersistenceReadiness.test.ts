@@ -333,3 +333,68 @@ test('startup readiness admits transport on PostgreSQL 19 and every later major'
 		assert.deepEqual(outcome.statements, [POSTGRES_SERVER_VERSION_SQL]);
 	}
 });
+
+test('HTTP startup with file migrations refuses only incompatible legacy history before transport admission', () =>
+	withMigrationPostgres(async (database) => {
+		const admin = new SQL(database.url);
+
+		let admissions = 0;
+
+		const start = () =>
+			createApplication({
+				providers: [],
+				services: [
+					...createDatabaseBindings({
+						default: 'main',
+						connections: { main: { url: database.runtimeUrl } },
+					}),
+					...createDatabaseReadinessBindings('main', {}, undefined, true),
+				],
+				transports: [
+					{
+						name: 'check admission',
+						setup: () => {
+							admissions++;
+						},
+					},
+				],
+			});
+
+		try {
+			const fresh = start();
+
+			try {
+				await fresh.start();
+				expect(admissions).toBe(1);
+			} finally {
+				await fresh.stop();
+			}
+			await admin.unsafe(
+				'CREATE TABLE public.framework_migrations(name text PRIMARY KEY, batch int, run_on timestamptz)',
+			);
+			const legacy = start();
+
+			try {
+				await assert.rejects(legacy.start());
+				expect(
+					legacy.state.errors.map(({ error }) => (error instanceof Error ? error.message : '')),
+				).toContainEqual(
+					expect.stringMatching(/^Missing framework_migrations\.checksum.*10\.0\.0.*UPGRADING/),
+				);
+				expect(admissions).toBe(1);
+			} finally {
+				await legacy.stop();
+			}
+			await admin.unsafe('ALTER TABLE public.framework_migrations ADD COLUMN checksum TEXT');
+			const supported = start();
+
+			try {
+				await supported.start();
+				expect(admissions).toBe(2);
+			} finally {
+				await supported.stop();
+			}
+		} finally {
+			await admin.close();
+		}
+	}, 'legacy_history_boot'));
