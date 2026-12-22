@@ -150,8 +150,8 @@ describe('TableQuery', () => {
 		const connection = new FakeConnection();
 
 		await withTables(connection, [squadTable] as const, async ([squads]) => {
-			connection.queue([{ count: 1 }]);
-			connection.queue([{ id: 1, label: 'Alpha' }]);
+			connection.queue([{ count: 6 }]);
+			connection.queue([{ id: 6, label: 'Alpha' }]);
 
 			const page = await squads
 				.clone()
@@ -163,14 +163,16 @@ describe('TableQuery', () => {
 				})
 				.offset(5)
 				.join('member.squad_id', 'squad.id')
-				.leftJoin('member.squad_id', 'squad.id')
-				.leftJoin('member.squad_id', 'squad.id')
-				.groupBy(['id'])
-				.having({ id: 1 })
+				.leftJoin('team.squad_id', 'squad.id')
+				.groupBy(['id', 'label'])
+				.having({ label: 'Alpha' })
+				.orderBy({ id: 'asc' })
 				.paginate({ page: 1, perPage: 10 });
 
-			expect(page.data).toHaveLength(1);
-			expect(connection.calls.length).toBeGreaterThanOrEqual(2);
+			expect(page.data).toEqual([{ id: 6, label: 'Alpha' }]);
+			expect(page.meta).toEqual({ page: 1, per_page: 10, total: 1, last_page: 1 });
+			expect(connection.calls).toHaveLength(2);
+			expect(connection.calls[1]?.query).toContain('LIMIT 10 OFFSET 5');
 		});
 	});
 
