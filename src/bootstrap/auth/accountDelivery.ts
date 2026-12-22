@@ -1,6 +1,6 @@
-import { MailDeliveryUnavailableError } from '@getstrata/core/errors/http';
 import { appLogger } from '@getstrata/core/logging/logger';
 import {
+	MailDeliveryUnavailableError,
 	type MailMessage,
 	type MailSender,
 	transportErrorCodes,
@@ -22,7 +22,7 @@ export async function deliverAccountMail(
 		// Resend is an explicit delivery request. The other flows have already
 		// succeeded or must keep their public response independent of account state.
 		if (purpose === 'Verification resend') {
-			throw new MailDeliveryUnavailableError(transportErrorCodes(error));
+			throw new MailDeliveryUnavailableError(error);
 		}
 
 		try {

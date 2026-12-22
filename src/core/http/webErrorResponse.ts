@@ -2,7 +2,6 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	type HttpError,
 	InvalidCredentialsError,
-	MailDeliveryUnavailableError,
 	toHttpError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
@@ -12,7 +11,7 @@ import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
-import { mapDatabaseHttpError } from './databaseError';
+import { MailDeliveryHttpError, mapDatabaseHttpError } from './databaseError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
 
@@ -78,10 +77,10 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		return;
 	}
 
-	if (mappedError instanceof MailDeliveryUnavailableError) {
+	if (mappedError instanceof MailDeliveryHttpError) {
 		appLogger.error('Mail delivery unavailable', {
 			status: mappedError.status,
-			codes: mappedError.codes,
+			codes: mappedError.delivery.codes,
 		});
 
 		return;
@@ -143,7 +142,7 @@ async function webErrorResponse(
 			status: mappedError.status,
 			title: errorPageTitle(mappedError.status, mappedError.message),
 			message:
-				mappedError instanceof MailDeliveryUnavailableError
+				mappedError instanceof MailDeliveryHttpError
 					? mappedError.message
 					: error instanceof PersistenceError &&
 						  error.code === 'DATABASE_POST_COMMIT_FAILED' &&

@@ -10,11 +10,10 @@ import type { AfterCommitModelListener } from '@getstrata/core/database/definiti
 import { defineModel } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
-import { MailDeliveryUnavailableError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
-import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
+import { defaultSmtpTransport, MailDeliveryUnavailableError } from '@getstrata/core/mail/mailer';
 
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -375,11 +374,21 @@ test('post-commit SMTP failures retain safe HTTP diagnostics without exposing ob
 
 test('only an isolated explicit mail failure is rendered as service unavailable', async () =>
 	fixture(async (db) => {
+		const delivery = new MailDeliveryUnavailableError(
+			Object.assign(new Error('private upstream text'), { code: 'ECONNREFUSED' }),
+		);
+
+		const direct = errorResponse(delivery, undefined, false);
+
+		expect(direct.status).toBe(503);
+		expect(await direct.json()).toEqual({
+			error: 'Mail delivery is unavailable. Try again later.',
+		});
 		const failed = async (mixed: boolean) =>
 			db
 				.transaction((tx) => {
 					tx.afterCommit(() => {
-						throw new MailDeliveryUnavailableError(['ECONNREFUSED']);
+						throw delivery;
 					});
 
 					if (mixed) {

@@ -151,4 +151,5 @@ export {
 	snapshotSmtpConfig,
 };
 
+export { MailDeliveryUnavailableError } from './deliveryError';
 export { transportErrorCodes } from '../logging/transportErrorCodes';

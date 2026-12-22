@@ -1324,7 +1324,6 @@ for (const tenancy of ['rls'] as const) {
 							failedObservers: [
 								{
 									cause: {
-										status: 503,
 										message: 'Mail delivery is unavailable. Try again later.',
 										codes: ['ECONNREFUSED'],
 									},
