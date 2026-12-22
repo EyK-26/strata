@@ -1,5 +1,11 @@
 # create-strata changelog
 
+## 15.0.0
+
+- Replace ORM repositories with execution-scoped model queries and typed table queries. Use explicit sessions for work outside an application scope.
+- Preserve tenant and transaction ownership across queries, eager loads and model writes. Make projections read-only and apply relationship limits per parent.
+- Generate model-based controllers and modules. Review the 14.x to 15.x migration in docs/UPGRADING.md before upgrading.
+
 ## 14.1.0
 
 - Use a single operations read for the built-in workspace lookup while retaining transactions for custom resolvers. An unavailable connection before that read now returns a generic HTTP 503.
