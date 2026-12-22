@@ -134,7 +134,8 @@ for (const driver of ['pgsql'] as const) {
 				connection,
 				[table, table] as const,
 				async ([farQuery, related], database) => {
-					const scope = related.where({ tenant_id: 7 }).protectWhere().getOptions();
+					related.where({ tenant_id: 7 }).protectWhere();
+					const scope = database.table(table).where({ name: 'visible' }).getOptions();
 
 					const child: Far = {
 						id: 20,
@@ -165,7 +166,8 @@ for (const driver of ['pgsql'] as const) {
 						text: 'SELECT * FROM "parent_far" WHERE "parent_id" IN ($1, $2)',
 						params: [2, 5],
 					});
-					expect(connection.calls[1]?.params).toEqual([20, 7]);
+					expect(connection.calls[1]?.params).toEqual([20, 7, 'visible']);
+					expect(connection.calls[1]?.text).toContain('"far_rows"."name" = $3');
 					expect(connection.calls[1]?.text).toContain('"far_rows"."id" IN ($1)');
 					expect(connection.calls[1]?.text).toContain('"far_rows"."tenant_id" = $2');
 					expect(database.table(table).getOptions().where).toEqual({});
