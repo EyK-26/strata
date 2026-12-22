@@ -175,11 +175,14 @@ def validate(rows):
         classified_sql = row["transactionStatementsPerOp"] + row["settingStatementsPerOp"]
         require(classified_sql <= row["sqlPerOp"] or math.isclose(classified_sql, row["sqlPerOp"]),
                 (key, "classified SQL statements"))
+        # These blocks hold one outer transaction across samples. All others drain the pool.
+        inside_transaction = key[1].startswith("orm-") or key[1] in ("nested-savepoint", "primary-key", "model-selection")
+        require(row["httpAcquiredPerOp"] == row["httpReleasedPerOp"] and row["httpPending"] == 0
+                and row["httpInflight"] == int(inside_transaction), (key, "pool settlement"))
         if key[1].startswith("checkout"):
             require(row["sqlPerOp"] > classified_sql and row["transactionStatementsPerOp"] > 0,
                     (key, "checkout SQL"))
-            require(row["httpAcquiredPerOp"] == row["httpReleasedPerOp"] > 0
-                    and row["httpInflight"] == row["httpPending"] == 0, (key, "checkout pool settlement"))
+            require(row["httpAcquiredPerOp"] > 0, (key, "checkout pool acquisition"))
         if key[1] in ("outbox-drain", "outbox-injected-drain", "outbox-steady"):
             require(math.isclose(row["deliveriesPerSecond"] * row["ms"], 1000 * row["deliveries"]),
                     (key, "delivery throughput"))

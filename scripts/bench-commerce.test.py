@@ -84,6 +84,16 @@ class ComparisonValidation(unittest.TestCase):
                         httpAcquiredPerOp=2, httpReleasedPerOp=2)
         self.assertTrue(BENCH["validate"](data))
 
+    def test_pool_balance_applies_to_non_checkout_measurements(self):
+        for name in ("detail", "nested-savepoint", "primary-key", "model-selection", "outbox-drain"):
+            for field in ("httpReleasedPerOp", "httpPending", "httpInflight"):
+                with self.subTest(name=name, field=field):
+                    rows = run(quick=True, wire=None)
+                    item = next(row for row in rows if row["name"] == name)
+                    item[field] += 1
+                    with self.assertRaisesRegex(ValueError, "pool settlement"):
+                        BENCH["validate"](rows)
+
     def test_requires_outbox_delivery_rate_to_match_batch_time(self):
         for name in ("outbox-drain", "outbox-injected-drain", "outbox-steady"):
             with self.subTest(name=name):
