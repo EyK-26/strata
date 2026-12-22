@@ -95,7 +95,12 @@ test('commerce summaries propagate validator failures through tee', async () => 
 			step.run?.includes('python3 scripts/bench-commerce.py'),
 		) ?? [];
 
-	expect(steps).toHaveLength(2);
+	expect(steps).toHaveLength(3);
+	expect(
+		steps.some((step) => step.run?.includes('for comparison in explicit selection same-version;')),
+	).toBe(true);
+	expect(steps.some((step) => step.run?.includes('--fixed-source --wire='))).toBe(true);
+	expect(steps.some((step) => step.run?.includes('results/shop.jsonl'))).toBe(true);
 	for (const step of steps) {
 		expect(step.shell).toBe('bash');
 		expect(step['continue-on-error']).not.toBe(true);
