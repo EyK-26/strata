@@ -231,21 +231,35 @@ export async function paginateRows<
 	options: {
 		page: number;
 		perPage: number;
-	} & Omit<QueryOptions<TEntity>, 'offset'>,
+	} & QueryOptions<TEntity>,
 ): Promise<PaginatedResult<TEntity>> {
-	const { whereNodes, where = {}, page, perPage, ...queryOptions } = options;
+	const { whereNodes, where = {}, page, perPage, offset: base = 0, ...queryOptions } = options;
 
-	const offset = paginationOffset(page, perPage);
+	const pageOffset = paginationOffset(page, perPage);
 
-	if (options.limit === 0) {
+	if (!Number.isSafeInteger(base) || base < 0) {
+		throw new QueryInputError('Query offset must be a non-negative safe integer.');
+	}
+
+	const offset = base + pageOffset;
+
+	if (!Number.isSafeInteger(offset)) {
+		throw new RangeError('Page offset must fit a safe integer.');
+	}
+
+	const windowSize = capQueryLimit(options.limit, Number.MAX_SAFE_INTEGER);
+
+	const pageOptions = {
+		...queryOptions,
+		where,
+		whereNodes,
+		limit: Math.min(perPage, Math.max(0, windowSize - pageOffset)),
+		offset,
+	};
+
+	if (windowSize === 0) {
 		// Preserve validation, including session locks, without counting or loading a page.
-		const data = await findAllRows(binding, {
-			...queryOptions,
-			where,
-			whereNodes,
-			limit: 0,
-			offset,
-		});
+		const data = await findAllRows(binding, pageOptions);
 
 		return { data, meta: buildPaginationMeta({ page, perPage, total: 0 }) };
 	}
@@ -258,7 +272,9 @@ export async function paginateRows<
 		having: options.having,
 	};
 
-	const total = await countRowsWhere(binding, where, countOptions, whereNodes ?? []);
+	const count = await countRowsWhere(binding, where, countOptions, whereNodes ?? []);
+
+	const total = Math.min(windowSize, Math.max(0, count - base));
 
 	const meta = buildPaginationMeta({ page, perPage, total });
 
@@ -266,13 +282,7 @@ export async function paginateRows<
 		return { data: [], meta };
 	}
 
-	const data = await findAllRows(binding, {
-		...queryOptions,
-		where,
-		whereNodes,
-		limit: perPage,
-		offset,
-	});
+	const data = await findAllRows(binding, pageOptions);
 
 	return {
 		data,
@@ -336,6 +346,12 @@ export async function* iterateRowChunks<
 	validateChunkBounds(count, options);
 	const ordered = chunkOptions(binding.table, options);
 
+	if (options.limit === 0) {
+		await findAllRows(binding, ordered);
+
+		return;
+	}
+
 	let remaining = options.limit ?? Infinity;
 
 	let offset = options.offset ?? 0;
@@ -364,7 +380,7 @@ export async function chunkRows<TEntity extends object, PrimaryKey extends keyof
 	count: number,
 	// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to keep going.
 	callback: (rows: TEntity[]) => Promise<boolean | void>,
-	options: Omit<QueryOptions<TEntity>, 'limit' | 'offset'>,
+	options: QueryOptions<TEntity>,
 ): Promise<void> {
 	const ordered = chunkOptions(binding.table, options);
 
@@ -419,6 +435,12 @@ export async function chunkRowsById<
 		throw new TypeError('chunkById requires the selected primary key.');
 	}
 
+	if (options.limit === 0) {
+		await cursorPaginateRows(binding, { ...options, perPage: count });
+
+		return;
+	}
+
 	let cursor: TEntity[PrimaryKey] | undefined;
 
 	let remaining = options.limit ?? Infinity;
@@ -428,6 +450,7 @@ export async function chunkRowsById<
 
 		const pageOptions = {
 			...options,
+			limit: options.limit === undefined ? undefined : remaining,
 			offset: cursor === undefined ? options.offset : undefined,
 			perPage,
 			...(cursor === undefined ? {} : { cursor }),
@@ -463,7 +486,7 @@ export async function cursorPaginateRows<
 		cursor?: TEntity[PrimaryKey];
 		cursorColumn?: PrimaryKey;
 		direction?: 'asc' | 'desc';
-	} & Omit<QueryOptions<TEntity>, 'offset'>,
+	} & QueryOptions<TEntity>,
 ): Promise<CursorPaginatedResult<TEntity, TEntity[PrimaryKey]>> {
 	const {
 		perPage,
@@ -475,8 +498,8 @@ export async function cursorPaginateRows<
 		...queryOptions
 	} = options;
 
-	if (!Number.isInteger(perPage) || perPage <= 0) {
-		throw new Error('Cursor page size must be a positive integer.');
+	if (!Number.isSafeInteger(perPage) || perPage <= 0) {
+		throw new Error('Cursor page size must be a positive safe integer.');
 	}
 
 	const filters: WhereNode<TEntity>[] = [];
@@ -514,7 +537,7 @@ export async function cursorPaginateRows<
 		where: {},
 		whereNodes: cursorFilters,
 		orderBy,
-		limit: options.limit === 0 ? 0 : perPage + 1,
+		limit: capQueryLimit(options.limit, Math.min(Number.MAX_SAFE_INTEGER, perPage + 1)),
 	});
 
 	const hasMore = rows.length > perPage;

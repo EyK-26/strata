@@ -158,22 +158,17 @@ function keyedEagerLoad<
 	/** Reads the parent-row key from the relation snapshot the load itself uses. */
 	key: (relation: TRelation) => keyof TEntity,
 	many: boolean,
-	state: EagerState<TRelation, TOptions>,
+	input: EagerState<TRelation, TOptions>,
 	load: (
 		plan: TableQuery<TEntity, PrimaryKey>,
 		rows: readonly TEntity[],
 		state: EagerState<TRelation, TOptions>,
 	) => Promise<ReadonlyMap<unknown, V>>,
 ): EagerLoad<TEntity, PrimaryKey> {
+	const state = snapshotQueryPlan(input);
+
 	return {
-		snapshot: () =>
-			keyedEagerLoad(
-				as,
-				key,
-				many,
-				{ relation: snapshotQueryPlan(state.relation), options: snapshotQueryPlan(state.options) },
-				load,
-			),
+		snapshot: () => keyedEagerLoad(as, key, many, state, load),
 		hydrate: async (plan, rows, result) => {
 			const grouped = await load(plan, rows, state);
 
@@ -471,6 +466,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
+		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
 		this.eagerLoads.push(
@@ -497,6 +493,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		parentTable: TableQuery<TParent, OwnerKey>,
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 	): this {
+		this.assertEagerAlias(as);
 		const related = this.relatedBinding(parentTable);
 
 		this.eagerLoads.push(
@@ -526,6 +523,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
+		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
 		this.eagerLoads.push(
@@ -554,6 +552,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
+		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
 		this.eagerLoads.push(
@@ -583,6 +582,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		optionsByType?: ReadonlyMap<string, QueryOptions<TParent>>,
 	): this {
 		getBindingPorts(this.#binding).assertActive();
+		this.assertEagerAlias(as);
 
 		const { bindings, plans } = this.relatedTypes(tablesByType, options, optionsByType);
 
@@ -595,7 +595,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				plan.hydrateMorphTo(rows, result, as, bindings, state, byType),
 		});
 
-		this.eagerLoads.push(eagerLoad(relation, plans));
+		this.eagerLoads.push(eagerLoad(snapshotQueryPlan(relation), plans));
 
 		return this;
 	}
@@ -622,6 +622,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		relatedTable: TableQuery<TRelated, RelatedKey>,
 		options: Omit<QueryOptions<TRelated>, 'where'> = {},
 	): this {
+		this.assertEagerAlias(as);
 		const related = this.relatedBinding(relatedTable);
 
 		this.eagerLoads.push(
@@ -650,6 +651,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		farTable: TableQuery<TFar, FarKey>,
 		options: Omit<QueryOptions<TFar>, 'where'> = {},
 	): this {
+		this.assertEagerAlias(as);
 		const related = this.relatedBinding(farTable);
 
 		this.eagerLoads.push(
@@ -1359,6 +1361,12 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			options,
 			this.eagerLoads.length ? (rows) => this.attach(rows) : undefined,
 		);
+	}
+
+	private assertEagerAlias(alias: string): void {
+		if (alias === '__proto__' || this.#binding.table.columns.some((column) => column === alias)) {
+			throw new TypeError(`Eager load alias "${alias}" conflicts with a row property.`);
+		}
 	}
 
 	private relatedBinding<R extends object, K extends keyof R & string>(

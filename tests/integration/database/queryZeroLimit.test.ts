@@ -240,3 +240,67 @@ test('hasOne keeps a zero limit from the related model scope', () =>
 		expect(selects).toHaveLength(1);
 		expect(selects[0]).toContain('"zero_workspaces"');
 	}));
+
+test('offset pages preserve the query window and use its size for pagination metadata', () =>
+	populated(async (db) => {
+		const ordered = () => db.table(workspaces).orderBy({ id: 'asc' });
+
+		const tablePage = await ordered().limit(1).paginate({ page: 1, perPage: 2 });
+
+		expect(tablePage.data.map((row) => row.id)).toEqual([1]);
+		expect(tablePage.meta).toEqual({ page: 1, per_page: 2, total: 1, last_page: 1 });
+
+		const modelPage = await Workspace.query()
+			.orderBy({ id: 'asc' })
+			.offset(1)
+			.paginate({ page: 1, perPage: 2 });
+
+		expect(modelPage.data.map((row) => row.id)).toEqual([2]);
+		expect(modelPage.meta.total).toBe(1);
+
+		const query = ordered().offset(1).limit(2).select(['id']);
+
+		expect(await query.paginate({ page: 1, perPage: 1 })).toEqual({
+			data: [{ id: 2 }],
+			meta: { page: 1, per_page: 1, total: 1, last_page: 1 },
+		});
+		expect(await query.paginate({ page: 2, perPage: 1 })).toEqual({
+			data: [],
+			meta: { page: 2, per_page: 1, total: 1, last_page: 1 },
+		});
+	}));
+
+test('cursor pages cap the remaining query and ID chunks traverse the full window', () =>
+	populated(async (db) => {
+		const rows = db.table(workspaces);
+
+		const capped = await rows.clone().limit(1).cursorPaginate({ perPage: 2 });
+
+		expect(capped.data.map((row) => row.id)).toEqual([1]);
+		expect(capped.meta).toEqual({
+			per_page: 2,
+			current_cursor: null,
+			next_cursor: null,
+			has_more: false,
+		});
+		const afterCursor = await rows.clone().limit(1).cursorPaginate({ perPage: 2, cursor: 1 });
+
+		expect(afterCursor.data.map((row) => row.id)).toEqual([2]);
+		expect(afterCursor.meta.current_cursor).toBe(1);
+
+		const jobs = db.table(projects);
+
+		await db.execute({
+			text: "INSERT INTO zero_projects VALUES (3,1,'web'),(4,1,'docs'),(5,1,'test')",
+			params: [],
+		});
+		const batches: number[][] = [];
+
+		await jobs
+			.offset(1)
+			.limit(3)
+			.chunkById(2, (batch) => {
+				batches.push(batch.map((row) => row.id));
+			});
+		expect(batches).toEqual([[2, 3], [4]]);
+	}));

@@ -94,3 +94,77 @@ test('zero-row terminals still reject after the originating invocation expires',
 		},
 	);
 });
+
+test('zero-row iteration validates locks and clauses without executing SQL', async () => {
+	const issued: string[] = [];
+
+	await withBoundDatabase(
+		{
+			definition: unopened,
+			connection: {
+				async unsafe(query) {
+					issued.push(query);
+
+					return [];
+				},
+			},
+		},
+		async (db) => {
+			const rows = db.table(table).limit(0);
+
+			const locked = rows.clone().lockForUpdate();
+
+			const callback = async () => {
+				throw new Error('Empty iteration must not invoke its callback.');
+			};
+
+			await expect(locked.lazy().next()).rejects.toThrow('explicit transaction');
+			await expect(locked.chunk(1, callback)).rejects.toThrow('explicit transaction');
+			await expect(locked.chunkById(1, callback)).rejects.toThrow('explicit transaction');
+			await expect(
+				rows
+					.clone()
+					.where({ 'name;': 1 } as never)
+					.lazy()
+					.next(),
+			).rejects.toThrow('Invalid SQL identifier');
+			await expect(rows.lazy().next()).resolves.toEqual({ done: true, value: undefined });
+			await rows.chunk(1, callback);
+			await rows.chunkById(1, callback);
+			expect(issued).toEqual([]);
+		},
+	);
+});
+
+test('pagination rejects invalid window bounds before issuing SQL', async () => {
+	const issued: string[] = [];
+
+	await withBoundDatabase(
+		{
+			definition: unopened,
+			connection: {
+				async unsafe(query) {
+					issued.push(query);
+
+					return [];
+				},
+			},
+		},
+		async (db) => {
+			const rows = db.table(table);
+
+			const page = { page: 2, perPage: 1 };
+
+			await expect(rows.clone().limit(-1).paginate(page)).rejects.toThrow('Query limit');
+			await expect(rows.clone().offset(-1).paginate(page)).rejects.toThrow('Query offset');
+			await expect(rows.clone().offset(Number.MAX_SAFE_INTEGER).paginate(page)).rejects.toThrow(
+				'Page offset',
+			);
+			await expect(rows.clone().limit(-1).cursorPaginate(page)).rejects.toThrow('Query limit');
+			await expect(rows.cursorPaginate({ perPage: Number.MAX_SAFE_INTEGER + 1 })).rejects.toThrow(
+				'Cursor page size',
+			);
+			expect(issued).toEqual([]);
+		},
+	);
+});

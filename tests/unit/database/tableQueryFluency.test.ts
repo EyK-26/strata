@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { op } from '@getstrata/core/database/model';
+import { hasMany, morphTo } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
@@ -33,6 +34,100 @@ class FakeConnection implements DatabaseConnection {
 		return (this.responses.shift() ?? []) as T[];
 	}
 }
+
+test('eager load aliases cannot overwrite declared columns or the row prototype', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [postTable] as const, async ([query]) => {
+		const relation = hasMany<Post, Post>({ name: 'items', localKey: 'id', foreignKey: 'id' });
+
+		const target = morphTo<Post>({ name: 'target', morphTypeKey: 'title', morphIdKey: 'id' });
+
+		const tables = new Map([['parent', query.clone()]]);
+
+		for (const alias of ['id', 'title', '__proto__']) {
+			expect(() => query.clone().withHasMany(alias, relation, query.clone())).toThrow('alias');
+			expect(() => query.clone().withMorphTo(alias, target, tables)).toThrow('alias');
+		}
+
+		expect(() =>
+			query
+				.clone()
+				.withHasMany('items', relation, query.clone().withHasMany('title', relation, query)),
+		).toThrow('alias');
+		expect(connection.calls).toEqual([]);
+	});
+});
+
+test('eager loads capture mutable options and relation keys at registration, including nested loads', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [postTable] as const, async ([query]) => {
+		const relation = hasMany<Post, Post>({ name: 'items', localKey: 'id', foreignKey: 'id' });
+
+		const directWhere = { title: 'related' };
+
+		const nestedWhere = { title: 'nested' };
+
+		const child = query.clone().withHasMany('nested', relation, query.clone(), {
+			whereNodes: [{ kind: 'and', where: nestedWhere }],
+		});
+
+		const parent = query.clone().withHasMany('items', relation, child, {
+			whereNodes: [{ kind: 'and', where: directWhere }],
+		});
+
+		relation.foreignKey = 'title';
+		directWhere.title = 'changed related';
+		nestedWhere.title = 'changed nested';
+		child.limit(0);
+
+		const record = { id: 1, title: 'record', published_at: new Date() };
+
+		connection.queue([record]);
+		connection.queue([record]);
+		connection.queue([record]);
+
+		const rows = await parent.get();
+
+		expect(rows).toEqual([{ ...record, items: [{ ...record, nested: [record] }] }]);
+		expect(connection.calls[1]?.query).toContain('"post"."id" IN');
+		expect(connection.calls[1]?.params).toContain('related');
+		expect(connection.calls[2]?.query).toContain('"post"."id" IN');
+		expect(connection.calls[2]?.params).toContain('nested');
+	});
+});
+
+test('morph loads capture their relation keys and per-type options when registered', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [postTable] as const, async ([query]) => {
+		const relation = morphTo<Post>({ name: 'target', morphTypeKey: 'title', morphIdKey: 'id' });
+
+		const where = { title: 'target' };
+
+		const tables = new Map([['parent', query.clone()]]);
+
+		const options = new Map([['parent', { where }]]);
+
+		const parent = query.clone().withMorphTo('target', relation, tables, {}, options);
+
+		relation.morphTypeKey = 'id';
+		where.title = 'changed';
+		tables.clear();
+		options.clear();
+
+		const row = { id: 1, title: 'parent', published_at: new Date() };
+
+		const target = { ...row, title: 'target' };
+
+		connection.queue([row]);
+		connection.queue([target]);
+
+		expect(await parent.get()).toEqual([{ ...row, target }]);
+		expect(connection.calls[1]?.params).toContain('target');
+	});
+});
 
 describe('Table query chunk and cursor pagination', () => {
 	test('chunk iterates result sets until callback stops or rows are exhausted', async () => {
@@ -112,13 +207,14 @@ describe('Table query offset, pagination and joins', () => {
 
 		await withTables(connection, [postTable] as const, async ([query]) => {
 			connection.queue([{ count: '42' }]);
-			connection.queue([{ id: 21, title: 'Paged', published_at: new Date() }]);
+			connection.queue([{ id: 41, title: 'Paged', published_at: new Date() }]);
 
 			const result = await query.clone().offset(20).paginate({ page: 3, perPage: 10 });
 
-			expect(result.meta.total).toBe(42);
+			expect(result.meta).toEqual({ page: 3, per_page: 10, total: 22, last_page: 3 });
+			expect(result.data[0]?.id).toBe(41);
 			expect(result.data[0]?.title).toBe('Paged');
-			expect(connection.calls[1]?.query).toContain('LIMIT 10 OFFSET 20');
+			expect(connection.calls[1]?.query).toContain('LIMIT 10 OFFSET 40');
 		});
 	});
 

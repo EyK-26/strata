@@ -118,6 +118,20 @@ test('projection keeps tenant scopes and boolean/JSON casts but exposes no omitt
 	});
 });
 
+test('model projections capture the builder before its query window changes', async () => {
+	await fixture(async (Product) => {
+		const source = Product.where({ id: 1 });
+
+		const projection = source.select('title');
+
+		source.limit(0);
+
+		expect(await projection.get()).toEqual([{ title: 'one' }]);
+		expect(await projection.first()).toEqual({ title: 'one' });
+		expect(await source.get()).toEqual([]);
+	});
+});
+
 test('projections return null/empty for missing rows and reject empty or unknown columns at runtime', async () => {
 	await fixture(async (Product) => {
 		expect(await Product.where({ id: 99 }).select('title').first()).toBeNull();

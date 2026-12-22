@@ -213,10 +213,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		for (const path of flattenRelationNames(relations)) {
 			const name = path.split('.')[0] ?? path;
 
-			const relationQuery = this.relationQuery(dummy, name);
+			const relationQuery = this.relationQuery(dummy, name).snapshot();
 
-			this.eager.push({ name, path, relationQuery });
 			relationQuery.applyEagerLoad(this.#query, name);
+			this.eager.push({ name, path, relationQuery });
 		}
 
 		return this;
@@ -273,6 +273,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	select<K extends keyof ModelAttributes<TModel> & string>(
 		...columns: readonly K[]
 	): ModelProjection<ModelAttributes<TModel>, K> {
+		const source = this.snapshot();
+
 		// Raw selected columns become the model's declared (hydrated) attribute types here.
 		const hydrate = (
 			plan: ModelQuery<TModel, TCounts>,
@@ -285,7 +287,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		return new ModelProjection(
 			(limit) =>
-				this.terminal(
+				source.terminal(
 					async (plan, captured) => {
 						const rows = await delegateOrmTerminal(
 							plan.#query,
@@ -300,7 +302,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					{ columns, limit },
 				),
 			(options) =>
-				this.terminal(
+				source.terminal(
 					async (plan, captured) => {
 						const page = await delegateOrmTerminal(
 							plan.#query,
@@ -318,7 +320,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					{ columns, options },
 				),
 			() =>
-				this.terminal(
+				source.terminal(
 					async (plan, captured) => {
 						const row = (
 							await delegateOrmTerminal(
