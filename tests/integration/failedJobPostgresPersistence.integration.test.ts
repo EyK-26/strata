@@ -86,9 +86,7 @@ test('native PostgreSQL retains JSONB object storage, and restricted-role replay
 			expect(stored?.payload).toEqual(payload);
 			expect((await service.listRecent())[0]?.payload).toEqual(payload);
 			const aliases = await table()
-				.withOptions({
-					select: [{ kind: 'literalText', value: 'not JSON', as: 'payload' }],
-				})
+				.select([{ kind: 'literalText', value: 'not JSON', as: 'payload' }])
 				.get();
 
 			expect(JSON.stringify(aliases)).toBe(JSON.stringify([{ payload: 'not JSON' }]));

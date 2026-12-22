@@ -290,27 +290,17 @@ try {
 		);
 		// Bun PostgreSQL attaches statement metadata to its result array. Compare the
 		// complete selected rows without treating SDK result metadata as row fields.
+		assert.deepEqual(Array.from(await database.table(failedJobTable).select(['id']).get()), [
+			{ id: failure.id },
+		]);
 		assert.deepEqual(
 			Array.from(
 				await database
 					.table(failedJobTable)
-					.withOptions({
-						select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-					})
-					.get(),
-			),
-			[{ id: failure.id }],
-		);
-		assert.deepEqual(
-			Array.from(
-				await database
-					.table(failedJobTable)
-					.withOptions({
-						select: [
-							{ kind: 'literalText', value: 'not JSON', as: 'payload' },
-							{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
-						],
-					})
+					.select([
+						{ kind: 'literalText', value: 'not JSON', as: 'payload' },
+						{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
+					])
 					.get(),
 			),
 			[{ payload: 'not JSON', failed_at: 'not a date' }],

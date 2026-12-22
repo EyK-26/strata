@@ -65,10 +65,8 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			expect(
 				(
 					await table()
-						.withOptions({
-							select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-							orderBy: { id: 'ASC' },
-						})
+						.withOptions({ orderBy: { id: 'ASC' } })
+						.select(['id'])
 						.get()
 				).map((row) => row.id),
 			).toEqual([firstId, secondId]);

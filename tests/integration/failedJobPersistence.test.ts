@@ -29,22 +29,16 @@ test('PostgreSQL stores and replays the declared JSON payload and failure timest
 
 			expect(listed).toHaveLength(1);
 			expect(listed[0]?.payload).toEqual(payload);
-			const projected = await table()
-				.withOptions({
-					select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-				})
-				.get();
+			const projected = await table().select(['id']).get();
 
 			expect(projected.map((row) => ({ keys: Object.keys(row).sort(), id: row.id }))).toEqual([
 				{ keys: ['id'], id: record.id },
 			]);
 			const aliases = await table()
-				.withOptions({
-					select: [
-						{ kind: 'literalText', value: 'not JSON', as: 'payload' },
-						{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
-					],
-				})
+				.select([
+					{ kind: 'literalText', value: 'not JSON', as: 'payload' },
+					{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
+				])
 				.get();
 
 			expect(JSON.stringify(aliases)).toBe(

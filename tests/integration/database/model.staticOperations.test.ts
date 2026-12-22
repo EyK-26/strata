@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import type { ModelHooks } from '@getstrata/core/database/definitions';
-import { DB, defineModel, field } from '@getstrata/core/database/model';
+import { DB, defineModel, field, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -10,13 +10,14 @@ type ItemRow = {
 	sku: string;
 	title: string;
 	category_id: number | null;
+	metadata: { gt: number } | null;
 	deleted_at: Date | string | null;
 };
 
 const itemTable = defineTable<ItemRow, 'sku'>({
 	name: 'static_items',
 	primaryKey: 'sku',
-	columns: ['sku', 'title', 'category_id', 'deleted_at'],
+	columns: ['sku', 'title', 'category_id', 'metadata', 'deleted_at'],
 });
 
 class StaticCategory extends defineModel({
@@ -30,13 +31,14 @@ class StaticItem extends defineModel({
 		sku: field.string(),
 		title: field.string(),
 		category_id: field.number().nullable(),
+		metadata: field.json<{ gt: number }>().nullable(),
 		deleted_at: field.timestamp().nullable(),
 	},
 	primaryKey: 'sku',
 	softDeletes: true,
 }) {
 	static $timestamps = false;
-	static $fillable = ['sku', 'title', 'category_id'] as const;
+	static $fillable = ['sku', 'title', 'category_id', 'metadata'] as const;
 	static $hooks = {
 		transformWrite(_action, values) {
 			return {
@@ -69,25 +71,36 @@ test('static model operations hydrate subclasses and use the selected table and 
 				params: ['Music'],
 			});
 			await database.execute({
-				text: 'CREATE TABLE static_items (sku TEXT PRIMARY KEY, title TEXT NOT NULL, category_id INTEGER REFERENCES static_categories(id), deleted_at TIMESTAMPTZ)',
+				text: 'CREATE TABLE static_items (sku TEXT PRIMARY KEY, title TEXT NOT NULL, category_id INTEGER REFERENCES static_categories(id), metadata JSONB, deleted_at TIMESTAMPTZ)',
 				params: [],
 			});
 			expect(() => DB.table(itemTable)).toThrow('Queries require an active model scope');
 			await DB.run(database, async () => {
 				expect(await StaticItem.exists()).toBe(false);
-				const draft = await StaticItem.firstOrNew({ sku: 'album' }, { title: ' Draft ' });
+				const draft = await StaticItem.firstOrNew(
+					{ sku: 'album', category_id: null },
+					{ title: ' Draft ', metadata: { gt: 1 } },
+				);
 
 				expect(draft).toBeInstanceOf(StaticItem);
 				expect(draft.$exists).toBe(false);
+				expect(draft.get('category_id')).toBeNull();
+				expect(draft.get('metadata')).toEqual({ gt: 1 });
 				expect(await StaticItem.find('album')).toBeNull();
 
 				const created = await StaticItem.firstOrCreate(
-					{ sku: 'album' },
-					{ title: ' Vinyl ', category_id: 1 },
+					{ sku: 'album', category_id: 1 },
+					{ title: ' Vinyl ', metadata: { gt: 2 } },
 				);
 
 				expect(created.label()).toBe('VINYL');
-				expect((await StaticItem.firstWhere({ sku: 'album' }))?.id).toBe('album');
+				expect(created.get('category_id')).toBe(1);
+				expect((await StaticItem.firstWhere({ metadata: op({ json: { gt: 2 } }) }))?.id).toBe(
+					'album',
+				);
+				expect((await StaticItem.firstOrNew({ sku: 'album' }, { title: 'Ignored' })).label()).toBe(
+					'VINYL',
+				);
 				expect(
 					(await StaticItem.firstOrCreate({ sku: 'album' }, { title: 'Ignored' })).label(),
 				).toBe('VINYL');
@@ -124,6 +137,7 @@ test('static model operations hydrate subclasses and use the selected table and 
 
 				await archived.delete();
 				expect(await StaticItem.find('album')).toBeNull();
+				expect((await StaticItem.all()).map((item) => item.id)).toEqual(['poster']);
 				expect((await StaticItem.onlyTrashed().findOrFail('album')).id).toBe('album');
 				expect(await StaticItem.withTrashed().count()).toBe(2);
 
@@ -147,3 +161,89 @@ test('static model operations hydrate subclasses and use the selected table and 
 		},
 	);
 });
+
+test.each(['all', 'firstWhere'] as const)(
+	'%s rejects extra arguments before executing SQL',
+	async (method) => {
+		const statements: string[] = [];
+
+		await withIsolatedBoundDatabase(
+			'model_terminal_args',
+			{
+				definition: { default: 'main', models: [StaticItem] },
+				observe: ({ text }) => statements.push(text),
+			},
+			async (database) => {
+				const bound = database.model(StaticItem);
+
+				await DB.run(database, async () => {
+					const args = method === 'all' ? [] : [{ sku: 'album' }];
+
+					const options = { offset: 1, onlyTrashed: true };
+
+					for (const model of [bound, StaticItem]) {
+						for (const extra of [options, undefined]) {
+							await expect(Reflect.apply(model[method], model, [...args, extra])).rejects.toThrow(
+								'Use the query builder',
+							);
+						}
+					}
+
+					expect(statements).toEqual([]);
+				});
+			},
+		);
+	},
+);
+
+test.each(['firstOrNew', 'firstOrCreate', 'updateOrCreate'] as const)(
+	'%s rejects invalid matching values before executing SQL',
+	async (method) => {
+		const statements: string[] = [];
+
+		await withIsolatedBoundDatabase(
+			'model_match_args',
+			{
+				definition: { default: 'main', models: [StaticItem] },
+				observe: ({ text }) => statements.push(text),
+			},
+			async (database) => {
+				const bound = database.model(StaticItem);
+
+				await DB.run(database, async () => {
+					for (const model of [bound, StaticItem]) {
+						for (const value of [
+							op({ eq: 'album' }),
+							op({ ne: 'album' }),
+							{ eq: 'album' },
+							['album'],
+							undefined,
+						]) {
+							await expect(
+								Reflect.apply(model[method], model, [{ sku: value }, { title: 'Vinyl' }]),
+							).rejects.toThrow('Match value for sku must be a scalar');
+						}
+
+						await expect(
+							Reflect.apply(model[method], model, [{ 'static_items.sku': 'album' }]),
+						).rejects.toThrow('Match key must be a model column');
+						await expect(
+							Reflect.apply(model[method], model, [{ [Symbol('sku')]: 'album' }]),
+						).rejects.toThrow('Match key must be a model column');
+						await expect(
+							Reflect.apply(model[method], model, [{ metadata: op({ json: { gt: 1 } }) }]),
+						).rejects.toThrow('Match value for metadata must be a scalar');
+						await expect(
+							Reflect.apply(model[method], model, [{ category_id: Number.NaN }]),
+						).rejects.toThrow('is not an exact number');
+						await expect(
+							Reflect.apply(model[method], model, [op({ eq: 'album' })]),
+						).rejects.toThrow('WHERE filters require a plain object');
+					}
+
+					expect(statements).toEqual([]);
+				});
+			},
+		);
+	},
+);

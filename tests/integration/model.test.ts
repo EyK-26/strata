@@ -195,9 +195,9 @@ describe('Model', () => {
 		});
 	});
 
-	test('all maps table rows to model instances', async () => {
+	test('ordered reads map table rows to model instances', async () => {
 		await withModels(async ({ WidgetModel }) => {
-			const widgets = await WidgetModel.all({ orderBy: { name: 'asc' } });
+			const widgets = await WidgetModel.query().orderBy({ name: 'asc' }).get();
 
 			expect(widgets).toHaveLength(2);
 			expect(widgets[0]?.toObject()).toEqual({ id: 1, name: 'Alpha' });

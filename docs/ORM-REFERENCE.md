@@ -43,6 +43,17 @@ created them. The table below describes the full bound model and instance API.
 | `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.                               |
 | `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.                                |
 
+Use `Note.all()` to read the scoped collection and `Note.firstWhere(filter)` for a
+single match. For ordering, bounds, locks or soft-delete visibility, start a
+query instead, as in `Note.where({ body: 'draft' }).orderBy({ id: 'desc' }).first()`.
+The shortcuts reject extra options.
+
+`firstOrNew`, `firstOrCreate` and `updateOrCreate` take a map of column names to
+scalar equality values as their first argument. These attributes also seed a new
+record. Pass structured write values in the second argument. Use `where()` for
+comparisons, JSON predicates and other `op(...)` expressions, including explicit
+`op({ eq: ... })`.
+
 Declare `$fillable` or `$guarded` before using mass assignment. Explicit
 `set` is a trusted application operation, not a way to accept arbitrary request
 fields. Casts include `integer`, `boolean`, `date`, `datetime`, `json`,
@@ -138,7 +149,10 @@ same checks reject ill-formed Unicode. HTTP maps query input errors to 400 and
 reports field errors from `stringRule()` and `readRequiredString` as 422.
 Supported PostgreSQL value errors, such as a VARCHAR length violation or an
 invalid date, retain their driver cause and map to a neutral 400 response.
-`limit` and `offset` accept non-negative safe integers. `limit(0)` selects zero rows.
+`limit` and `offset` accept non-negative safe integers. `limit(0)` selects zero rows, including single-record reads, projections,
+offset pages and cursor pages. A zero-limit offset page reports a total of zero.
+Keyset pagination rejects queries with an explicit limit or offset. Use its
+`perPage` option to set the page size.
 
 **Ordering directions are `asc` or `desc`**, in any letter case. Any other value,
 including surrounding whitespace, throws `TypeError` instead of ordering
@@ -190,11 +204,18 @@ when the intended predicate is SQL null.
 | `paginate({ page, perPage })`                   | Offset page with count metadata.                                             |
 | `keysetPaginate({ perPage, orderBy, cursor? })` | Compound ordering ending in the unique primary key; non-null scalar keys.    |
 
-The bound model facade also has `cursorPaginate({ perPage, cursor? })` for primary-key
+Explicitly selected models also expose `cursorPaginate({ perPage, cursor? })` for primary-key
 pages. Table queries expose `cursorPaginate`, `project(columns, limit?)`,
 `projectKeyset(columns, options)` and `sumBy(groupColumn, valueColumn)`; grouped sums
 return `{ value, sum }` records with sum as database text/null. Reapply explicit
 ownership predicates when choosing a raw table query.
+
+Use `await DB.table(notes).project(['id', 'body'])` for plain selected rows.
+For paged or batched results, `DB.table(notes).select(['id']).paginate({ page: 1, perPage: 20 })`
+reads a detached selection. The original query still returns full rows. TypeScript
+only guarantees fields known to be present in the selection. Expression descriptors
+return opaque objects, since aliases can change the shape. Full-row `withOptions()`
+rejects `select`. Use `projectKeyset` for projected keyset pages.
 
 Model-query updates apply assignment, casts, timestamps and registered query
 scopes. Raw table writes have a separate contract and bypass model assignment,
@@ -313,6 +334,14 @@ or a lazy `() => Class` reference for circular imports.
 Defaults derive keys from the declared tables/primary keys. Specify keys explicitly
 for a differing schema. Morph type strings must match the configured map.
 Relationship reads support filters/order and remain in the selected execution.
+For raw table relationships, pass a related table query from the same live
+session. Registration captures that query, including its filters, soft-delete
+settings, ordering and nested eager loads. Relationship filters further restrict
+the query. Bounds apply per parent and the smaller limit wins. Specify ordering,
+offset and lock in one place. Conflicting settings, grouping, projections and
+unsupported through-table locks fail explicitly. When supplying owner rows
+directly to a reverse or pivot loader, start with a fresh owner query.
+
 Missing source keys return empty reads. Use distinct aliases for explicit eager
 loads. On a persisted model, await `associate(parent)` or `dissociate()` to write
 the foreign key immediately. These targeted updates preserve pending edits,

@@ -311,14 +311,16 @@ describe('static query facades', () => {
 		});
 	});
 
-	test('all and firstWhere honour ordering and limits', async () => {
+	test('ordered and paginated model reads use the query builder', async () => {
 		await fixture(async (_db, Posts) => {
 			expect(
-				(await Posts.all({ orderBy: { id: 'desc' }, limit: 2 })).map((post) => post.id),
-			).toEqual([3, 2]);
-			expect(
-				(await Posts.firstWhere({ subject_type: null }, { orderBy: { id: 'desc' } }))?.id,
-			).toBe(3);
+				(await Posts.query().orderBy({ id: 'desc' }).offset(1).limit(2).get()).map(
+					(post) => post.id,
+				),
+			).toEqual([2, 1]);
+			expect((await Posts.where({ subject_type: null }).orderBy({ id: 'desc' }).first())?.id).toBe(
+				3,
+			);
 		});
 	});
 
@@ -338,12 +340,12 @@ describe('static query facades', () => {
 
 	test('terminal plans with accessors and uncloneable dehydration input reject', async () => {
 		await fixture(async (_db, Posts) => {
-			const options = Object.defineProperty({}, 'limit', { get: () => 1, enumerable: true });
+			const filter = Object.defineProperty({}, 'title', { get: () => 'first', enumerable: true });
 
-			const all = Posts.all(options);
+			const first = Posts.firstWhere(filter);
 
-			expect(all).toBeInstanceOf(Promise);
-			await expect(all).rejects.toThrow('Query plans cannot contain accessors.');
+			expect(first).toBeInstanceOf(Promise);
+			await expect(first).rejects.toThrow('Query plans cannot contain accessors.');
 
 			const dehydrated = (
 				Posts as unknown as { dehydrateAttributes(values: object): Promise<object> }

@@ -150,6 +150,18 @@ Use instance writes in a transaction in that case. Replace `MembershipRepository
 with `MembershipLookup` from `@getstrata/core/contracts/membership`.
 Review [the write contract](ORM-REFERENCE.md#write-contract) before moving bulk work.
 
+### Migrate model shortcuts and projected reads
+
+Replace `Note.all(options)` with a configured query ending in `get()` and
+`Note.firstWhere(filter, options)` with `Note.where(filter)` followed by the
+desired builder methods and `first()`. Pass literal equality attributes to
+`firstOrNew`, `firstOrCreate` and `updateOrCreate`. Keep operators on read queries.
+
+Replace table `withOptions({ select: ... })` with `project(['id'])` or a detached
+`select(['id'])` for paging and batches. Configure the related table before
+registering an eager load. Its predicates now apply alongside explicit relationship
+filters, and limits are per owner. See the [ORM reference](ORM-REFERENCE.md).
+
 ### Select the right session
 
 Import `DB` from `@getstrata/core/database/model`. Business handlers select a

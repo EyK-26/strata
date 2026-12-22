@@ -91,9 +91,11 @@ test('unsupported aggregate transformations and eager loading reject before SQL'
 	};
 
 	await withTables(connection, [definition] as const, async ([lines]) => {
+		await expect(
+			lines.clone().withSubqueryCount('total', 'SELECT 1').sumBy('product_id', 'quantity'),
+		).rejects.toThrow('do not support');
 		for (const options of [
 			{ joins: [] },
-			{ select: [] },
 			{ groupBy: 'product_id' },
 			{ having: {} },
 			{ orderBy: {} },

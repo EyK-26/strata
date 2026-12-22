@@ -32,12 +32,17 @@ class HasOneRelationQuery<
 		private readonly related: RelatedModelClass<TChild, ChildKey>,
 		readonly relation: HasOneRelation<TParent, TChild, ParentKey, keyof TChild & string>,
 	) {
-		this.inner = new HasManyRelationQuery(parent, related, {
-			type: 'hasMany',
-			name: relation.name,
-			localKey: relation.localKey,
-			foreignKey: relation.foreignKey,
-		});
+		this.inner = new HasManyRelationQuery(
+			parent,
+			related,
+			{
+				type: 'hasMany',
+				name: relation.name,
+				localKey: relation.localKey,
+				foreignKey: relation.foreignKey,
+			},
+			1,
+		);
 	}
 
 	snapshot(): HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey> {
@@ -88,7 +93,7 @@ class HasOneRelationQuery<
 	}
 
 	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
-		this.inner.snapshot().limit(1).applyEagerLoad(query, alias);
+		this.inner.snapshot().applyEagerLoad(query, alias);
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
@@ -103,7 +108,7 @@ class HasOneRelationQuery<
 
 	get(): Promise<RelatedRecord | null> {
 		return this.terminal(async (plan, _input) => {
-			return plan.inner.limit(1).first();
+			return plan.inner.first();
 		}, {});
 	}
 
@@ -124,11 +129,9 @@ class HasOneRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				const query = plan.inner.limit(1);
-
 				return _input.keyBy === undefined
-					? query.pluck(_input.column)
-					: query.pluck(_input.column, _input.keyBy);
+					? plan.inner.pluck(_input.column)
+					: plan.inner.pluck(_input.column, _input.keyBy);
 			},
 			{ column, keyBy },
 		);
@@ -137,7 +140,7 @@ class HasOneRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				return plan.inner.limit(1).value(_input.column);
+				return plan.inner.value(_input.column);
 			},
 			{ column },
 		);

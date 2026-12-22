@@ -11,8 +11,9 @@ import { safeAggregateCount } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
-import { normalizeOrderBy } from './queryClauses.ts';
+import { capQueryLimit, normalizeOrderBy } from './queryClauses.ts';
 import { assertIdentifierValue, membership, op } from './queryExpression.ts';
+import { attachNested } from './relationPlan.ts';
 import type { TableDefinition } from './table.ts';
 import { countRowsWhere } from './tableAggregates.ts';
 import {
@@ -101,7 +102,7 @@ export async function findRowById<R extends object, K extends keyof R & string>(
 	assertIdentifierValue(id);
 	const [record] = await findAllRows(binding, {
 		...restrictRows(options, keyWhere<R>({ [binding.table.primaryKey]: id })),
-		limit: 1,
+		limit: capQueryLimit(options.limit, 1),
 	});
 
 	return record ?? null;
@@ -174,6 +175,11 @@ export async function findAllRows<
 				)
 			: buildSelectQuery(dialect, binding.table, queryOptions, whereNodes ?? []);
 
+		// Compile first so an empty result still goes through query input validation.
+		if (queryOptions.limit === 0) {
+			return [];
+		}
+
 		const rows = await binding.session.execute<TEntity & Record<string, unknown>>(statement);
 
 		if (relationWindow) {
@@ -184,15 +190,18 @@ export async function findAllRows<
 
 		const counts = queryOptions.select?.filter((item) => item.kind === 'subqueryCount') ?? [];
 
-		return rows.map((row) => {
-			const projected: Record<string, unknown> = row;
+		return attachNested(
+			options,
+			rows.map((row) => {
+				const projected: Record<string, unknown> = row;
 
-			for (const { as } of counts) {
-				projected[as] = safeAggregateCount(projected[as]);
-			}
+				for (const { as } of counts) {
+					projected[as] = safeAggregateCount(projected[as]);
+				}
 
-			return hydrateRow(binding, row);
-		});
+				return hydrateRow(binding, row);
+			}),
+		);
 	});
 }
 
@@ -222,11 +231,24 @@ export async function paginateRows<
 	options: {
 		page: number;
 		perPage: number;
-	} & Omit<QueryOptions<TEntity>, 'limit' | 'offset'>,
+	} & Omit<QueryOptions<TEntity>, 'offset'>,
 ): Promise<PaginatedResult<TEntity>> {
 	const { whereNodes, where = {}, page, perPage, ...queryOptions } = options;
 
 	const offset = paginationOffset(page, perPage);
+
+	if (options.limit === 0) {
+		// Preserve validation, including session locks, without counting or loading a page.
+		const data = await findAllRows(binding, {
+			...queryOptions,
+			where,
+			whereNodes,
+			limit: 0,
+			offset,
+		});
+
+		return { data, meta: buildPaginationMeta({ page, perPage, total: 0 }) };
+	}
 
 	const countOptions = {
 		withTrashed: options.withTrashed,
@@ -441,7 +463,7 @@ export async function cursorPaginateRows<
 		cursor?: TEntity[PrimaryKey];
 		cursorColumn?: PrimaryKey;
 		direction?: 'asc' | 'desc';
-	} & Omit<QueryOptions<TEntity>, 'limit' | 'offset'>,
+	} & Omit<QueryOptions<TEntity>, 'offset'>,
 ): Promise<CursorPaginatedResult<TEntity, TEntity[PrimaryKey]>> {
 	const {
 		perPage,
@@ -492,7 +514,7 @@ export async function cursorPaginateRows<
 		where: {},
 		whereNodes: cursorFilters,
 		orderBy,
-		limit: perPage + 1,
+		limit: options.limit === 0 ? 0 : perPage + 1,
 	});
 
 	const hasMore = rows.length > perPage;

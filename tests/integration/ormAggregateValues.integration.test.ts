@@ -123,10 +123,8 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect((await entries.clone().groupBy('parent_id').project(['parent_id'])).length).toBe(2);
 			const groupedPage = await entries
 				.clone()
-				.withOptions({
-					groupBy: 'parent_id',
-					select: [{ kind: 'column', table: entryTable.name, column: 'parent_id' }],
-				})
+				.withOptions({ groupBy: 'parent_id' })
+				.select(['parent_id'])
 				.paginate({ page: 1, perPage: 1 });
 
 			expect(groupedPage.meta.total).toBe(2);

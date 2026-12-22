@@ -358,9 +358,7 @@ test('reserved cursor aliases are rejected case-insensitively', async ({
 	await expect(
 		pageQuery
 			.clone()
-			.withOptions({
-				select: [{ kind: 'column', table: table.name, column: 'label', as: '__STRATA_KEYSET_0' }],
-			})
+			.withSubqueryCount('__STRATA_KEYSET_0', 'SELECT 1')
 			.keysetPaginate({ perPage: 1, orderBy: order }),
 	).rejects.toThrow('reserved');
 });
@@ -483,4 +481,14 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 
 	expect(empty.meta.current_cursor).toEqual(cursor);
 	expect(empty.meta.next_cursor).toBeNull();
+});
+
+test('projection page inputs cannot replace a captured filter or soft-delete scope', async ({
+	pageQuery,
+}) => {
+	const options = { perPage: 5, orderBy: order, where: {}, whereNodes: [], withTrashed: true };
+
+	const page = await pageQuery.where({ active: 1 }).projectKeyset(['id'], options);
+
+	expect(page.data).toEqual([{ id: 8 }, { id: 2 }, { id: 10 }]);
 });

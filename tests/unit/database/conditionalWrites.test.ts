@@ -57,12 +57,18 @@ test('empty predicates and unsupported selection options are rejected before mut
 		).rejects.toThrow('empty NOT IN');
 		await expect(stockQuery.findById([1] as never)).rejects.toThrow(QueryInputError);
 		await expect(stockQuery.findById(op({ eq: 1 }) as never)).rejects.toThrow(QueryInputError);
+		await expect(
+			stockQuery
+				.clone()
+				.withSubqueryCount('total', 'SELECT 1')
+				.where({ id: 1 })
+				.update({ stock: 2 }),
+		).rejects.toThrow('do not support');
 		for (const options of [
 			{ limit: 1 },
 			{ orderBy: { column: 'id' as const } },
 			{ lock: { mode: 'update' as const } },
 			{ groupBy: 'id' },
-			{ select: [] },
 		]) {
 			await expect(
 				stockQuery

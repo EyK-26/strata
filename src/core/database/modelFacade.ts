@@ -6,7 +6,11 @@ import type {
 	ModelDefinition,
 	ModelState,
 } from '@getstrata/core/database/definitions';
-import { isUniqueConstraintError, RecordNotFoundError } from '@getstrata/core/database/errors';
+import {
+	isUniqueConstraintError,
+	QueryInputError,
+	RecordNotFoundError,
+} from '@getstrata/core/database/errors';
 
 import {
 	delegateOrmTerminal,
@@ -44,10 +48,12 @@ import type {
 	ModelRelationName,
 	RelatedRef,
 } from './modelRelationTypes';
+import { isDatabaseScalar } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
+import { assertWhereObject } from './queryWhere.ts';
 import type { RelatedModelClass } from './relationQuery.ts';
 import { TableQuery } from './tableQuery.ts';
-import type { ModelWhere, ModelWriteValues, QueryOptions, QueryWhere } from './types.ts';
+import type { ModelMatch, ModelWhere, ModelWriteValues, QueryWhere } from './types.ts';
 
 /*
  * The static/query facade bound to one model definition: attribute metadata, hydration,
@@ -103,6 +109,23 @@ function modelFacade<R extends object, K extends keyof R & string>(
 	entity: Model<R, K>,
 ): BoundModelFacade<R, K, Model<R, K>> {
 	return new BoundModelFacade(getModelBinding(entity));
+}
+
+function assertMatchingAttributes(
+	match: ModelMatch<Record<string, unknown>>,
+	columns: readonly string[],
+): void {
+	assertWhereObject(match);
+
+	for (const column of Reflect.ownKeys(match)) {
+		if (typeof column !== 'string' || !columns.includes(column)) {
+			throw new QueryInputError(`Match key must be a model column: ${String(column)}.`);
+		}
+
+		if (!isDatabaseScalar(match[column])) {
+			throw new QueryInputError(`Match value for ${column} must be a scalar for direct equality.`);
+		}
+	}
 }
 
 class BoundModelFacade<R extends object, K extends keyof R & string, M extends Model<R, K>> {
@@ -509,30 +532,17 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		);
 	}
 
-	all<TModel extends object>(
-		this: { prototype: TModel },
-		options?: Omit<QueryOptions<ModelAttributes<TModel>>, 'where' | 'select'>,
-	): Promise<TModel[]>;
-	all(
-		this: object,
-		options: Omit<QueryOptions<object>, 'where'> = {},
-	): Promise<Array<Model<Record<string, unknown>, 'id'>>> {
-		return modelStatics(this).terminal(
-			async (_facade, input, capturedQuery) => {
-				let query = capturedQuery;
+	all<TModel extends object>(this: { prototype: TModel }): Promise<TModel[]>;
+	all(this: object, ...extra: unknown[]): Promise<Array<Model<Record<string, unknown>, 'id'>>> {
+		if (extra.length > 0) {
+			return Promise.reject(
+				new QueryInputError('all() takes no arguments. Use the query builder for query options.'),
+			);
+		}
 
-				if (input.options.orderBy) {
-					query = query.orderBy(input.options.orderBy);
-				}
-
-				if (input.options.limit !== undefined) {
-					query = query.limit(input.options.limit);
-				}
-
-				return delegateOrmTerminal(query, query.get, ModelQuery.prototype.get);
-			},
-			{ options },
-		);
+		return modelStatics(this).terminal(async (_facade, _input, query) => {
+			return delegateOrmTerminal(query, query.get, ModelQuery.prototype.get);
+		}, {});
 	}
 
 	where<TModel extends object>(
@@ -564,65 +574,70 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	firstWhere<TModel extends object>(
 		this: { prototype: TModel },
 		where: NoInfer<ModelWhere<ModelAttributes<TModel>>>,
-		options?: Omit<QueryOptions<ModelAttributes<TModel>>, 'where' | 'select'>,
 	): Promise<TModel | null>;
 	firstWhere(
 		this: object,
 		where: QueryWhere<object>,
-		options: Omit<QueryOptions<object>, 'where'> = {},
+		...extra: unknown[]
 	): Promise<Model<Record<string, unknown>, 'id'> | null> {
+		if (extra.length > 0) {
+			return Promise.reject(
+				new QueryInputError(
+					'firstWhere() takes only a filter. Use the query builder for query options.',
+				),
+			);
+		}
+
 		return modelStatics(this).terminal(
 			async (_facade, input, capturedQuery) => {
-				let query = capturedQuery.where(input.where);
-
-				if (input.options.orderBy) {
-					query = query.orderBy(input.options.orderBy);
-				}
+				const query = capturedQuery.where(input.where);
 
 				return delegateOrmTerminal(query, query.first, ModelQuery.prototype.first);
 			},
-			{ where, options },
+			{ where },
 		);
 	}
 
 	firstOrNew<TModel extends object>(
 		this: { prototype: TModel },
-		where: NoInfer<ModelWhere<ModelAttributes<TModel>>>,
+		match: NoInfer<ModelMatch<ModelAttributes<TModel>>>,
 		values?: NoInfer<ModelWriteValues<ModelAttributes<TModel>>>,
 	): Promise<TModel>;
 	firstOrNew(
 		this: object,
-		where: QueryWhere<object>,
+		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown> = {},
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const existing = await snapshotModelQuery(capturedQuery).whereDynamic(input.where).first();
+				assertMatchingAttributes(input.match, facade.binding.table.columns);
+				const existing = await snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 
 				if (existing) {
 					return existing;
 				}
 
-				return facade.newFromRecord({ ...input.where, ...input.values }, false);
+				return facade.newFromRecord({ ...input.match, ...input.values }, false);
 			},
-			{ where, values },
+			{ match, values },
 		);
 	}
 
 	firstOrCreate<TModel extends object>(
 		this: { prototype: TModel },
-		where: NoInfer<ModelWhere<ModelAttributes<TModel>>>,
+		match: NoInfer<ModelMatch<ModelAttributes<TModel>>>,
 		values?: NoInfer<ModelWriteValues<ModelAttributes<TModel>>>,
 	): Promise<TModel>;
 	firstOrCreate(
 		this: object,
-		where: QueryWhere<object>,
+		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown> = {},
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
+				assertMatchingAttributes(input.match, facade.binding.table.columns);
 				const findExisting = () =>
-					snapshotModelQuery(capturedQuery).whereDynamic(input.where).first();
+					snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 
 				const existing = await findExisting();
 
@@ -631,7 +646,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 				}
 
 				try {
-					return await facade.createForRace({ ...input.where, ...input.values });
+					return await facade.createForRace({ ...input.match, ...input.values });
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) {
 						throw error;
@@ -646,24 +661,25 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 					return raced;
 				}
 			},
-			{ where, values },
+			{ match, values },
 		);
 	}
 
 	updateOrCreate<TModel extends object>(
 		this: { prototype: TModel },
-		where: NoInfer<ModelWhere<ModelAttributes<TModel>>>,
+		match: NoInfer<ModelMatch<ModelAttributes<TModel>>>,
 		values?: NoInfer<ModelWriteValues<ModelAttributes<TModel>>>,
 	): Promise<TModel>;
 	updateOrCreate(
 		this: object,
-		where: QueryWhere<object>,
+		match: ModelMatch<Record<string, unknown>>,
 		values: Record<string, unknown> = {},
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
+				assertMatchingAttributes(input.match, facade.binding.table.columns);
 				const findExisting = () =>
-					snapshotModelQuery(capturedQuery).whereDynamic(input.where).first();
+					snapshotModelQuery(capturedQuery).whereDynamic(input.match).first();
 
 				const existing = await findExisting();
 
@@ -672,7 +688,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 				}
 
 				try {
-					return await facade.createForRace({ ...input.where, ...input.values });
+					return await facade.createForRace({ ...input.match, ...input.values });
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) {
 						throw error;
@@ -687,7 +703,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 					return raced.update(input.values);
 				}
 			},
-			{ where, values },
+			{ match, values },
 		);
 	}
 }

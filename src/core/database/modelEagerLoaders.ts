@@ -12,6 +12,7 @@ import {
 	type RelationNameInput,
 	resolveModelRelation,
 } from './modelQuery.ts';
+import { capQueryLimit } from './queryClauses.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { AnyRelationQuery } from './relationQuery.ts';
 import type {
@@ -22,7 +23,7 @@ import type {
 } from './relationships.ts';
 import { getByRelationKey } from './relationships.ts';
 import { assertRelatedTable } from './tablePorts.ts';
-import { getTableBinding, type TableQuery } from './tableQuery.ts';
+import { getTableBinding, prepareRelation, type TableQuery } from './tableQuery.ts';
 import { loadBelongsTo, loadBelongsToMany, loadHasMany } from './tableRelationLoaders.ts';
 import type { QueryOptions } from './types.ts';
 
@@ -114,7 +115,7 @@ function loadHasManyInto<
 		() => ({
 			as,
 			relation,
-			options,
+			options: prepareRelation(child, options),
 		}),
 		async (attributes, plan) => {
 			const grouped = await loadHasMany(
@@ -154,7 +155,7 @@ function loadHasOneInto<
 		() => ({
 			as,
 			relation,
-			options: { ...options, limit: 1 },
+			options: prepareRelation(child, { ...options, limit: capQueryLimit(options.limit, 1) }),
 		}),
 		async (attributes, plan) => {
 			const grouped = await loadHasMany(
@@ -194,7 +195,7 @@ function loadBelongsToInto<
 		() => ({
 			as,
 			relation,
-			options,
+			options: prepareRelation(parent, options),
 		}),
 		async (attributes, plan) => {
 			const grouped = await loadBelongsTo(
@@ -245,7 +246,7 @@ function loadBelongsToManyInto<
 		() => ({
 			as,
 			relation,
-			options,
+			options: prepareRelation(related, options),
 		}),
 		async (attributes, plan) => {
 			const grouped = await loadBelongsToMany(

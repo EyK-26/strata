@@ -37,7 +37,7 @@ import type {
 	MorphOneRelation,
 	MorphToRelation,
 } from './relationships.ts';
-import { snapshotTableQuery, TableQuery } from './tableQuery.ts';
+import { type SelectedFields, snapshotTableQuery, TableQuery } from './tableQuery.ts';
 import type {
 	ModelWhere,
 	ModelWriteValues,
@@ -115,21 +115,25 @@ function castPluckedValue(modelClass: object, column: string, value: unknown): u
 }
 
 /** Read-only plain records; partial selection never acquires model mutation methods. */
-class ModelProjection<TEntity extends object, K extends keyof TEntity & string> {
+class ModelProjection<
+	TEntity extends object,
+	K extends keyof TEntity & string,
+	Row extends object = Pick<TEntity, K>,
+> {
 	constructor(
-		private readonly load: (limit?: number) => Promise<Array<Pick<TEntity, K>>>,
+		private readonly load: (limit?: number) => Promise<Array<Row>>,
 		private readonly page: (
 			options: KeysetOptions<TEntity>,
-		) => Promise<CursorPaginatedResult<Pick<TEntity, K>, KeysetCursor>>,
-		private readonly firstValue: () => Promise<Pick<TEntity, K> | null>,
+		) => Promise<CursorPaginatedResult<Row, KeysetCursor>>,
+		private readonly firstValue: () => Promise<Row | null>,
 	) {}
 	keysetPaginate(options: KeysetOptions<TEntity>) {
 		return this.page(options);
 	}
-	get(): Promise<Array<Pick<TEntity, K>>> {
+	get(): Promise<Array<Row>> {
 		return this.load();
 	}
-	first(): Promise<Pick<TEntity, K> | null> {
+	first(): Promise<Row | null> {
 		return this.firstValue();
 	}
 }
@@ -259,6 +263,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
+	select<const C extends readonly (keyof ModelAttributes<TModel> & string)[]>(
+		...columns: C
+	): ModelProjection<
+		ModelAttributes<TModel>,
+		C[number],
+		SelectedFields<ModelAttributes<TModel>, C>
+	>;
 	select<K extends keyof ModelAttributes<TModel> & string>(
 		...columns: readonly K[]
 	): ModelProjection<ModelAttributes<TModel>, K> {
@@ -842,10 +853,19 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	first(): Promise<ModelQueryResult<TModel, TCounts> | null> {
 		return this.terminal(async (plan) => {
-			plan.#query.limit(1);
-			const models = await delegateOrmTerminal(plan, plan.get, ModelQuery.prototype.get);
+			const row = await delegateOrmTerminal(
+				plan.#query,
+				plan.#query.first,
+				TableQuery.prototype.first,
+			);
 
-			return models[0] ?? null;
+			if (row === null) {
+				return null;
+			}
+
+			const [model] = await plan.hydrateRows([row]);
+
+			return model ?? null;
 		});
 	}
 

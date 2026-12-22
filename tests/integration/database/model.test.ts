@@ -347,7 +347,13 @@ describe('Model relationships', () => {
 			expect(connection.calls).toEqual([]);
 			connection.queue([{ id: 10, article_id: 1, body: 'Nice post' }]);
 
-			const loaded = await article.loadHasMany('comments', relation, commentQuery);
+			const loaded = await article.loadHasMany(
+				'comments',
+				relation,
+				commentQuery.where({ body: 'Nice post' }),
+			);
+
+			expect(connection.calls[0]?.params).toContain('Nice post');
 
 			expect(loaded.comments).toEqual([{ id: 10, article_id: 1, body: 'Nice post' }]);
 		});

@@ -359,12 +359,6 @@ function indexBelongsToManyRelation<
 		RelatedPivotKey
 	>,
 ): Map<TParent[ParentKey], TRelated[]> {
-	const relatedById = new Map<string, TRelated>();
-
-	for (const related of relatedRows) {
-		relatedById.set(relationMatchKey(related[relation.relatedKey]), related);
-	}
-
 	const groups = new Map<string, TRelated[]>();
 
 	const originalKeys = new Map<string, TParent[ParentKey]>();
@@ -378,16 +372,28 @@ function indexBelongsToManyRelation<
 		}
 	}
 
+	// Pivot rows express membership. Only the related SELECT carries the requested order.
+	const destinations = new Map<string, TRelated[][]>();
+
 	for (const pivot of pivotRows) {
 		const group = groups.get(relationMatchKey(pivot[relation.foreignPivotKey]));
 
-		const related = relatedById.get(relationMatchKey(pivot[relation.relatedPivotKey]));
+		if (group) {
+			const key = relationMatchKey(pivot[relation.relatedPivotKey]);
 
-		if (!group || !related) {
-			continue;
+			const owners = destinations.get(key) ?? [];
+
+			owners.push(group);
+			destinations.set(key, owners);
 		}
+	}
 
-		group.push(related);
+	for (const related of relatedRows) {
+		const key = relationMatchKey(related[relation.relatedKey]);
+
+		for (const group of destinations.get(key) ?? []) {
+			group.push(related);
+		}
 	}
 
 	const result = new Map<TParent[ParentKey], TRelated[]>();

@@ -1,6 +1,7 @@
 import type { TableBinding } from './definitions.ts';
 import { EAGER_ROW_NUMBER } from './query.ts';
 import { membership } from './queryExpression.ts';
+import { attachNested } from './relationPlan.ts';
 import { buildHasManyThroughQuery, buildPivotLookupQuery } from './relationQueries.ts';
 import {
 	type BelongsToManyRelation,
@@ -147,6 +148,10 @@ export async function loadHasManyThrough<
 
 	const statement = buildHasManyThroughQuery(dialect, binding.table, relation, parentIds, options);
 
+	if (options.limit === 0) {
+		return indexHasManyThroughRelation(parents, [], relation);
+	}
+
 	const children = await binding.session.execute<TEntity & Record<string, unknown>>(statement);
 
 	for (const child of children) {
@@ -155,7 +160,12 @@ export async function loadHasManyThrough<
 
 	return indexHasManyThroughRelation(
 		parents,
-		children.map((row) => openRow(hydrateRow(binding, row))),
+		(
+			await attachNested(
+				options,
+				children.map((row) => hydrateRow(binding, row)),
+			)
+		).map(openRow),
 		relation,
 	);
 }
@@ -187,10 +197,11 @@ export async function loadBelongsTo<
 		return new Map();
 	}
 
-	const parents = await findRowsWhere(
+	const parents = await findRelationRows(
 		parentBinding,
 		keyWhere<TParent>({ [relation.ownerKey]: membership(ownerIds) }),
 		options,
+		relation.ownerKey,
 	);
 
 	return indexBelongsToRelation(children, parents, relation);
@@ -279,7 +290,7 @@ export async function loadMorphTo<
 	children: readonly TChild[],
 	relation: MorphToRelation<TChild, MorphTypeKey, MorphIdKey>,
 	bindingsByType: ReadonlyMap<string, TableBinding<TParent, OwnerKey>>,
-	options: Omit<QueryOptions<TParent>, 'where'>,
+	options: ReadonlyMap<string, QueryOptions<TParent>>,
 ): Promise<Map<TChild[MorphIdKey], TParent>> {
 	for (const related of bindingsByType.values()) {
 		assertRelatedTable(binding, related);
@@ -318,10 +329,11 @@ export async function loadMorphTo<
 
 			const ownerKey = parentBinding.table.primaryKey;
 
-			const parents = await findRowsWhere(
+			const parents = await findRelationRows(
 				parentBinding,
 				keyWhere<TParent>({ [ownerKey]: membership([...ids]) }),
-				options,
+				options.get(morphType) ?? {},
+				ownerKey,
 			);
 
 			const indexed = new Map<string, TParent>();

@@ -88,6 +88,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 		'database/aggregateValues',
 
 		'database/tablePorts',
+		'database/relationPlan',
 		'database/tableReads',
 		'database/tableWrites',
 		'database/tableAggregates',

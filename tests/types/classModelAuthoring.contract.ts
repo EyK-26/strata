@@ -80,6 +80,8 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 
 		const first: Note | null = await Note.firstWhere({ category_id: null });
 
+		const all: Note[] = await Note.all();
+
 		const pending: Note = await Note.firstOrNew({ body: 'draft' }, { pinned: false });
 
 		const stored: Note = await Note.firstOrCreate({ body: 'draft' }, { category_id: null });
@@ -125,6 +127,16 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 		Note.repository();
 		// @ts-expect-error First-or-create preserves value types.
 		await Note.firstOrCreate({ body: 'draft' }, { pinned: 1 });
+		// @ts-expect-error Static all() only takes zero arguments.
+		await Note.all({ onlyTrashed: true });
+		// @ts-expect-error Static firstWhere() only accepts the filter.
+		await Note.firstWhere({ body: 'typed' }, { orderBy: { id: 'desc' } });
+		// @ts-expect-error Static matching rejects operators, including explicit equality.
+		await Note.firstOrNew({ id: op({ eq: 1 }) });
+		// @ts-expect-error Static matching rejects operators on nullable fields.
+		await Note.firstOrCreate({ category_id: op({ isNull: true }) });
+		// @ts-expect-error Static matching rejects operators on string fields.
+		await Note.updateOrCreate({ body: op({ ilike: 'ty%' }) });
 		// @ts-expect-error Batch insertion preserves field nullability and scalar types.
 		await Note.insertMany([{ body: null }]);
 		// @ts-expect-error A relation count requires a declared relation.
@@ -143,6 +155,7 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 			rows,
 			result,
 			label,
+			all,
 			loaded,
 			created,
 			first,

@@ -160,3 +160,33 @@ describe('Table query offset, pagination and joins', () => {
 		});
 	});
 });
+
+test('full-row options reject projection injection and standalone selections are detached', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [postTable] as const, async ([query]) => {
+		const unsafe = JSON.parse('{"select":[{"kind":"column","table":"post","column":"title"}]}');
+
+		expect(() => query.withOptions(unsafe)).toThrow('project()');
+		expect(() => query.select([])).toThrow('at least one');
+		expect(() => query.select(JSON.parse('["missing"]'))).toThrow('Unknown projection column');
+		expect(() => query.withSubqueryCount('title', 'SELECT 1')).toThrow('replace table columns');
+		expect(connection.calls).toEqual([]);
+		const columns: ('title' | 'id')[] = ['title'];
+
+		const projected = query.select(columns);
+
+		columns[0] = 'id';
+		connection.queue([{ title: 'One' }]);
+		expect(await projected.findById(1)).toEqual({ title: 'One' });
+		expect(connection.calls[0]?.query).toStartWith('SELECT "post"."title" FROM');
+		await query.get();
+		const extra = { perPage: 2, select: unsafe.select };
+
+		await query.cursorPaginate(extra);
+		await query.keysetPaginate({ ...extra, orderBy: [{ column: 'id', direction: 'asc' }] });
+		for (const call of connection.calls.slice(1)) {
+			expect(call.query).toContain('"post"."published_at"');
+		}
+	});
+});

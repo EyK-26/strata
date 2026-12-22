@@ -1,6 +1,7 @@
 import {
 	buildJoinClause,
 	buildLimitedRelationQuery,
+	buildOrderByClause,
 	buildQueryWhereClause,
 	qualifyColumn,
 	quoteIdentifier,
@@ -40,6 +41,10 @@ function buildHasManyThroughQuery<TEntity extends object>(
 	parentIds: readonly unknown[],
 	options: QueryOptions<TEntity>,
 ): { text: string; params: unknown[] } {
+	if (options.lock) {
+		throw new TypeError('Through relations do not support row locks.');
+	}
+
 	const throughParentKey = relation.throughParentKey ?? '__through_parent_id';
 
 	const farTable = table.name;
@@ -97,7 +102,7 @@ function buildHasManyThroughQuery<TEntity extends object>(
 		membershipParams,
 	);
 
-	const sql = `SELECT ${columns}, ${qualifyColumn(dialect, relation.throughTable, relation.firstKey)} AS ${quoteIdentifier(dialect, throughParentKey)} FROM ${quoteIdentifier(dialect, farTable)} INNER JOIN ${quoteIdentifier(dialect, relation.throughTable)} ON ${qualifyColumn(dialect, relation.throughTable, relation.secondLocalKey)} = ${qualifyColumn(dialect, farTable, relation.secondKey)}${liveThrough}${buildJoinClause(dialect, options.joins)} WHERE ${membership}${extraWhere}`;
+	const sql = `SELECT ${columns}, ${qualifyColumn(dialect, relation.throughTable, relation.firstKey)} AS ${quoteIdentifier(dialect, throughParentKey)} FROM ${quoteIdentifier(dialect, farTable)} INNER JOIN ${quoteIdentifier(dialect, relation.throughTable)} ON ${qualifyColumn(dialect, relation.throughTable, relation.secondLocalKey)} = ${qualifyColumn(dialect, farTable, relation.secondKey)}${liveThrough}${buildJoinClause(dialect, options.joins)} WHERE ${membership}${extraWhere}${buildOrderByClause(dialect, farTable, options.orderBy ?? table.defaultOrderBy)}`;
 
 	return { text: sql, params: [...membershipParams, ...extraParams] };
 }

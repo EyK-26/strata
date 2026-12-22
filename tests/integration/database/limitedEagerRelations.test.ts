@@ -77,13 +77,15 @@ async function fixture(
 			await check({
 				children,
 				queries,
-				visible: (options) =>
-					database
+				visible: ({ select, ...options }) => ({
+					select,
+					...database
 						.table(childTable)
 						.where({ kind: 'keep' })
 						.protectWhere()
 						.withOptions(options)
 						.getOptions(),
+				}),
 			});
 		},
 	);
@@ -261,5 +263,241 @@ test('offset-only eager bounds and default tie ordering preserve the caller opti
 		]);
 		expect(options).toEqual(snapshot);
 		expect(queries).toHaveLength(1);
+	});
+});
+
+const items = { type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' } as const;
+
+const owner = { type: 'belongsTo', name: 'owner', foreignKey: 'owner_id', ownerKey: 'id' } as const;
+
+test('a configured child plan keeps predicates, soft deletes, nested loads and per-owner ordering', async () => {
+	await fixture(async ({ children, queries }) => {
+		const target = children
+			.clone()
+			.where({ kind: 'keep' })
+			.withTrashed()
+			.orderBy({ id: 'desc' })
+			.limit(2)
+			.withBelongsTo('owner', owner, children.clone().where({ kind: 'keep' }).limit(1));
+
+		const read = children
+			.clone()
+			.where({ owner_id: 1 })
+			.orderBy({ id: 'asc' })
+			.withHasMany('active', items, target, {
+				limit: 1,
+				whereNodes: [
+					{ kind: 'and', where: { score: 1 } },
+					{ kind: 'or', where: { score: 99 } },
+				],
+			});
+
+		target.where({ id: -1 }).limit(0);
+		const rows = await read.get();
+
+		expect(rows.map((row) => row.active)).toEqual([
+			[
+				{
+					id: 7,
+					owner_id: 1,
+					kind: 'keep',
+					score: 1,
+					deleted_at: '2026-01-01',
+					owner: rowsWithoutRelations(1),
+				},
+			],
+			[
+				{
+					id: 4,
+					owner_id: 2,
+					kind: 'keep',
+					score: 1,
+					deleted_at: null,
+					owner: rowsWithoutRelations(2),
+				},
+			],
+			[],
+		]);
+		expect(queries).toHaveLength(3);
+		expect(queries[1]).toContain(
+			'ROW_NUMBER() OVER (PARTITION BY "limited_children"."owner_id" ORDER BY "limited_children"."id" DESC)',
+		);
+		expect(queries[1]).toContain('"limited_children"."kind" =');
+		expect(queries[1]).not.toContain('"deleted_at" IS NULL');
+		expect(queries[2]).toContain('"limited_children"."deleted_at" IS NULL');
+	});
+});
+function rowsWithoutRelations(id: number) {
+	return { id, owner_id: 1, kind: 'keep', score: id, deleted_at: null };
+}
+
+test('direct relationship reads use their target plan and reject ambiguous owner state', async () => {
+	await fixture(async ({ children, queries }) => {
+		const target = children.clone().onlyTrashed().orderBy({ id: 'desc' });
+
+		expect(
+			(await target.findByHasManyRelation<{ id: number }, 'id', 'owner_id'>(items, 1)).map(
+				(row) => row.id,
+			),
+		).toEqual([7]);
+		expect(
+			(await target.loadHasManyForParents(parents, items)).get(1)?.map((row) => row.id),
+		).toEqual([7]);
+		const rows = [rowsWithoutRelations(1), { ...rowsWithoutRelations(2), owner_id: 2 }];
+
+		const parent = children.clone().where({ id: 2 });
+
+		const result = children.loadBelongsToForParents(rows, owner, parent);
+
+		parent.limit(0);
+		expect([...(await result).keys()]).toEqual([2]);
+		const count = queries.length;
+
+		await expect(target.loadBelongsToForParents(rows, owner, children)).rejects.toThrow('fresh');
+		expect(queries).toHaveLength(count);
+	});
+});
+
+test('through and pivot targets keep predicates and ordering with or without windowing', async () => {
+	await fixture(async ({ children, queries }) => {
+		const through = {
+			type: 'hasManyThrough',
+			name: 'through',
+			localKey: 'id',
+			throughTable: 'limited_pivot',
+			firstKey: 'owner_id',
+			secondLocalKey: 'child_id',
+			secondKey: 'id',
+		} as const;
+
+		const pivot = {
+			type: 'belongsToMany',
+			name: 'pivot',
+			pivotTable: 'limited_pivot',
+			parentKey: 'id',
+			relatedKey: 'id',
+			foreignPivotKey: 'owner_id',
+			relatedPivotKey: 'child_id',
+		} as const;
+
+		const target = children.clone().where({ kind: 'keep' }).orderBy({ id: 'desc' });
+
+		const data = await children
+			.clone()
+			.where({ owner_id: 1 })
+			.orderBy({ id: 'asc' })
+			.withHasManyThrough('through', through, target)
+			.withBelongsToMany<Child, Pivot, 'id', 'id', 'owner_id', 'child_id', 'allPivot'>(
+				'allPivot',
+				pivot,
+				target,
+			)
+			.withBelongsToMany<Child, Pivot, 'id', 'id', 'owner_id', 'child_id', 'pivot'>(
+				'pivot',
+				pivot,
+				target.clone().limit(1),
+			)
+			.get();
+
+		expect(data.map((row) => row.through)).toEqual([
+			[rowsWithoutRelations(2), rowsWithoutRelations(1)],
+			[
+				{ ...rowsWithoutRelations(2), id: 5, owner_id: 2 },
+				{ ...rowsWithoutRelations(1), id: 4, owner_id: 2 },
+			],
+			[],
+		]);
+		expect(data.map((row) => row.allPivot)).toEqual(data.map((row) => row.through));
+		expect(data.map((row) => row.pivot)).toEqual([
+			[rowsWithoutRelations(2)],
+			[{ ...rowsWithoutRelations(2), id: 5, owner_id: 2 }],
+			[],
+		]);
+		expect(queries.some((sql) => sql.endsWith('ORDER BY "limited_children"."id" DESC'))).toBe(true);
+		await expect(
+			children.clone().lockForUpdate().loadHasManyThroughForParents(parents, through),
+		).rejects.toThrow('row locks');
+		expect(() =>
+			children.withHasMany('ambiguous', items, target, { orderBy: { score: 'asc' } }),
+		).toThrow('either');
+	});
+});
+
+test('morph targets intersect type overrides, shared filters and the snapshotted query', async () => {
+	await fixture(async ({ children, queries }) => {
+		const targets = new Map([
+			['keep', children.clone().where({ id: 1 })],
+			['drop', children.clone().where({ id: 2 })],
+		]);
+
+		const relation = {
+			type: 'morphTo',
+			name: 'subject',
+			morphTypeKey: 'kind',
+			morphIdKey: 'owner_id',
+		} as const;
+
+		const read = children
+			.clone()
+			.orderBy({ id: 'asc' })
+			.withMorphTo(
+				'subject',
+				relation,
+				targets,
+				{ whereNodes: [{ kind: 'and', where: { kind: 'keep' } }] },
+				new Map([['drop', { where: { score: 2 } }]]),
+			);
+
+		targets.clear();
+		const rows = await read.get();
+
+		expect(rows.map((row) => row.subject)).toEqual([
+			rowsWithoutRelations(1),
+			rowsWithoutRelations(1),
+			undefined,
+			undefined,
+			undefined,
+			rowsWithoutRelations(2),
+		]);
+		expect(queries).toHaveLength(3);
+		expect(queries[2]).toContain('"limited_children"."score" =');
+	});
+});
+
+test('morph-one eager, batch and reverse reads honor the supplied target', async () => {
+	await fixture(async ({ children }) => {
+		const one = {
+			type: 'morphOne',
+			name: 'featured',
+			localKey: 'id',
+			morphTypeKey: 'kind',
+			morphIdKey: 'owner_id',
+			morphType: 'keep',
+		} as const;
+
+		const target = children.clone().where({ score: 2 }).orderBy({ id: 'desc' });
+
+		const data = await children
+			.clone()
+			.where({ owner_id: 1 })
+			.orderBy({ id: 'asc' })
+			.withMorphOne('featured', one, target)
+			.get();
+
+		const direct = await target.loadMorphOneForParents(parents, one);
+
+		expect([...direct.values()]).toEqual([
+			rowsWithoutRelations(2),
+			{ ...rowsWithoutRelations(2), id: 5, owner_id: 2 },
+			undefined,
+		]);
+		expect(data.map((row) => row.featured)).toEqual([...direct.values()]);
+		const reverse = await children.loadMorphToForChildren(
+			data,
+			{ type: 'morphTo', name: 'subject', morphTypeKey: 'kind', morphIdKey: 'owner_id' },
+			new Map([['keep', target]]),
+		);
+
+		expect(reverse.size).toBe(0);
 	});
 });

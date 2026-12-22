@@ -1,15 +1,22 @@
 import { getBindingPorts, ormTerminalRun } from '#strata-orm-internal';
 
-import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
+import type {
+	CursorPaginatedResult,
+	KeysetCursor,
+	KeysetOptions,
+	PaginatedResult,
+} from '../pagination/index.ts';
 
 import type { TableBinding } from './definitions.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
+import { capQueryLimit } from './queryClauses.ts';
 import { membership, op } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
 import { assertWhereObject } from './queryWhere.ts';
 import { assertRestrictedWrite } from './queryWrite.ts';
+import { relationPlan } from './relationPlan.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -69,11 +76,44 @@ import type {
 	QueryJoin,
 	QueryLockOptions,
 	QueryOptions,
+	QuerySelectItem,
 	QueryWhere,
 	ScalarAggregateValue,
 	UpdateValues,
 } from './types.ts';
 import { WhereBuilder, type WhereNode } from './whereBuilder.ts';
+
+// A runtime array or a tuple slot containing a union does not guarantee every possible key.
+type IncludesColumn<C, K> = [C] extends [readonly [infer First, ...infer Rest]]
+	? [First] extends [K]
+		? true
+		: IncludesColumn<Rest, K>
+	: false;
+
+type GuaranteedColumns<C extends readonly PropertyKey[]> = {
+	[K in C[number]]: IncludesColumn<C, K> extends true ? K : never;
+}[C[number]];
+
+export type SelectedFields<R, C extends readonly (keyof R)[]> = Pick<R, GuaranteedColumns<C>> &
+	Partial<Pick<R, C[number]>>;
+
+type CompleteRowOptions<R extends object> = Omit<QueryOptions<R>, 'select'> & { select?: never };
+
+/** A detached projection cannot be reused as a full-row query or a relationship source. */
+interface TableSelection<Row extends object, Id> {
+	get(): Promise<Row[]>;
+	first(): Promise<Row | null>;
+	findById(id: Id): Promise<Row | null>;
+	paginate(options: { page: number; perPage: number }): Promise<PaginatedResult<Row>>;
+	lazy(count?: number): AsyncGenerator<Row>;
+	// biome-ignore lint/suspicious/noConfusingVoidType: a callback can return nothing to continue.
+	chunk(count: number, callback: (rows: Row[]) => Promise<boolean | void>): Promise<void>;
+	chunkById(
+		count: number,
+		// biome-ignore lint/suspicious/noConfusingVoidType: a callback can return nothing to continue.
+		callback: (rows: Row[]) => boolean | void | Promise<boolean | void>,
+	): Promise<void>;
+}
 
 type LoadedRow = Record<string, unknown>;
 
@@ -152,6 +192,11 @@ let getTableBinding: <R extends object, K extends keyof R & string>(
 	query: TableQuery<R, K>,
 ) => TableBinding<R, K>;
 
+let prepareRelation: <R extends object, K extends keyof R & string>(
+	query: TableQuery<R, K>,
+	options: QueryOptions<R>,
+) => QueryOptions<R>;
+
 let snapshotTableQuery: <R extends object, K extends keyof R & string>(
 	query: TableQuery<R, K>,
 ) => TableQuery<R, K>;
@@ -159,6 +204,7 @@ let snapshotTableQuery: <R extends object, K extends keyof R & string>(
 class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	static {
 		getTableBinding = (query) => query.#binding;
+		prepareRelation = (query, options) => snapshotTableQuery(query).relationOptions(options);
 		snapshotTableQuery = <R extends object, K extends keyof R & string>(
 			query: TableQuery<R, K>,
 		): TableQuery<R, K> => {
@@ -172,12 +218,12 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	private readonly whereNodes: WhereNode<TEntity>[] = [];
 	private readonly protectedWhere: WhereNode<TEntity>[] = [];
 
+	private queryOptions: Omit<QueryOptions<TEntity>, 'where' | 'whereNodes'> = {};
 	readonly #binding: TableBinding<TEntity, PrimaryKey>;
 
 	constructor(
 		binding: TableBinding<TEntity, PrimaryKey>,
 		private whereClause?: QueryWhere<TEntity>,
-		private queryOptions: Omit<QueryOptions<TEntity>, 'where' | 'whereNodes'> = {},
 	) {
 		this.#binding = binding;
 		getBindingPorts(binding).assertActive();
@@ -188,7 +234,13 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	}
 
 	/** Set explicit SQL options while preserving the predicates on this builder. */
-	withOptions(options: QueryOptions<TEntity>): this {
+	withOptions(options: CompleteRowOptions<TEntity>): this {
+		if ('select' in options) {
+			throw new TypeError(
+				'Full-row options do not support select. Use project() or select() instead.',
+			);
+		}
+
 		const { where, whereNodes, ...rest } = options;
 
 		if (where && Object.keys(where).length) {
@@ -345,6 +397,10 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	withSubqueryCount(alias: string, sql: string, params: readonly unknown[] = []): this {
 		const table = this.#binding.table;
 
+		if (table.columns.some((column) => column === alias)) {
+			throw new TypeError('Count aliases cannot replace table columns.');
+		}
+
 		const existing =
 			this.queryOptions.select ??
 			table.columns.map((column) => ({
@@ -422,7 +478,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				as,
 				(current) => current.localKey,
 				true,
-				{ relation, options },
+				{ relation, options: prepareRelation(childTable, options) },
 				(_plan, rows, state) => loadHasMany(related, rows, state.relation, state.options),
 			),
 		);
@@ -448,7 +504,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				as,
 				(current) => current.foreignKey,
 				false,
-				{ relation, options },
+				{ relation, options: prepareRelation(parentTable, options) },
 				(plan, rows, state) =>
 					loadBelongsTo(plan.#binding, rows, state.relation, related, state.options),
 			),
@@ -477,7 +533,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				as,
 				(current) => current.localKey,
 				true,
-				{ relation, options },
+				{ relation, options: prepareRelation(childTable, options) },
 				(_plan, rows, state) => loadMorphMany(related, rows, state.relation, state.options),
 			),
 		);
@@ -505,7 +561,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				as,
 				(current) => current.localKey,
 				false,
-				{ relation, options },
+				{ relation, options: prepareRelation(childTable, options) },
 				(_plan, rows, state) => loadMorphOne(related, rows, state.relation, state.options),
 			),
 		);
@@ -528,33 +584,18 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	): this {
 		getBindingPorts(this.#binding).assertActive();
 
-		const bindings = this.relatedBindings(tablesByType);
+		const { bindings, plans } = this.relatedTypes(tablesByType, options, optionsByType);
 
-		type State = {
-			relation: typeof relation;
-			options: typeof options;
-			optionsByType: typeof optionsByType;
-		};
-
-		const eagerLoad = (state: State): EagerLoad<TEntity, PrimaryKey> => ({
-			snapshot: () =>
-				eagerLoad({
-					relation: snapshotQueryPlan(state.relation),
-					options: snapshotQueryPlan(state.options),
-					optionsByType: snapshotQueryPlan(state.optionsByType),
-				}),
+		const eagerLoad = (
+			state: typeof relation,
+			byType: typeof plans,
+		): EagerLoad<TEntity, PrimaryKey> => ({
+			snapshot: () => eagerLoad(snapshotQueryPlan(state), snapshotQueryPlan(byType)),
 			hydrate: (plan, rows, result) =>
-				plan.hydrateMorphTo(
-					rows,
-					result,
-					as,
-					bindings,
-					state.relation,
-					(type) => state.optionsByType?.get(type) ?? state.options,
-				),
+				plan.hydrateMorphTo(rows, result, as, bindings, state, byType),
 		});
 
-		this.eagerLoads.push(eagerLoad({ relation, options, optionsByType }));
+		this.eagerLoads.push(eagerLoad(relation, plans));
 
 		return this;
 	}
@@ -588,7 +629,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				as,
 				(current) => current.parentKey,
 				true,
-				{ relation, options },
+				{ relation, options: prepareRelation(relatedTable, options) },
 				(plan, rows, state) =>
 					loadBelongsToMany(plan.#binding, rows, state.relation, related, state.options),
 			),
@@ -616,7 +657,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				as,
 				(current) => current.localKey,
 				true,
-				{ relation, options },
+				{ relation, options: prepareRelation(farTable, options) },
 				(_plan, rows, state) => loadHasManyThrough(related, rows, state.relation, state.options),
 			),
 		);
@@ -809,7 +850,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return this.runTerminal([], async (plan) => {
 			const rows = await findAllRows(plan.#binding, {
 				...plan.buildOptions(),
-				limit: 1,
+				limit: capQueryLimit(plan.queryOptions.limit, 1),
 			});
 
 			const attached = await plan.attach(rows);
@@ -871,7 +912,10 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 
 	exists(): Promise<boolean> {
 		return this.runTerminal([], async (plan) => {
-			const rows = await findAllRows(plan.#binding, { ...plan.buildOptions(), limit: 1 });
+			const rows = await findAllRows(plan.#binding, {
+				...plan.buildOptions(),
+				limit: capQueryLimit(plan.queryOptions.limit, 1),
+			});
 
 			return rows.length > 0;
 		});
@@ -908,7 +952,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			const rows = await findAllRows(plan.#binding, {
 				...plan.buildOptions(),
 				select: uniqueColumnSelect(plan.#binding.table.name, [column]),
-				limit: 1,
+				limit: capQueryLimit(plan.queryOptions.limit, 1),
 			});
 
 			const row = rows[0];
@@ -921,7 +965,43 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		});
 	}
 
+	select<const C extends readonly (keyof TEntity & string)[]>(
+		columns: C,
+	): TableSelection<SelectedFields<TEntity, C>, TEntity[PrimaryKey]>;
+	select(expressions: readonly QuerySelectItem[]): TableSelection<object, TEntity[PrimaryKey]>;
+	select(
+		items: readonly (keyof TEntity & string)[] | readonly QuerySelectItem[],
+	): TableSelection<object, TEntity[PrimaryKey]> {
+		const plan = snapshotTableQuery(this);
+
+		if (plan.eagerLoads.length || !items.length) {
+			throw new TypeError('Select at least one field on a query without eager loads.');
+		}
+
+		const table = plan.#binding.table;
+
+		plan.queryOptions.select = snapshotQueryPlan(
+			items.map((item) => {
+				if (typeof item !== 'string') {
+					return item;
+				}
+
+				if (!table.columns.includes(item)) {
+					throw new TypeError('Unknown projection column: ' + item);
+				}
+
+				return { kind: 'column' as const, table: table.name, column: item };
+			}),
+		);
+
+		return plan;
+	}
+
 	/** Plain selected records, never complete entities or hydrated models. */
+	project<const C extends readonly (keyof TEntity & string)[]>(
+		columns: C,
+		limit?: number,
+	): Promise<Array<SelectedFields<TEntity, C>>>;
 	project<K extends keyof TEntity & string>(
 		columns: readonly K[],
 		limit?: number,
@@ -941,7 +1021,10 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 
 			return await findAllRows(plan.#binding, {
 				...plan.buildOptions(),
-				...(limit === undefined ? {} : { limit }),
+				limit:
+					limit === undefined
+						? plan.queryOptions.limit
+						: capQueryLimit(plan.queryOptions.limit, limit),
 				select: uniqueColumnSelect(table.name, columns),
 			});
 		});
@@ -1025,7 +1108,10 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return this.runTerminal([options], async (plan, options) => {
 			const page = await cursorPaginateRows(plan.#binding, {
 				...plan.buildOptions(),
-				...options,
+				perPage: options.perPage,
+				cursor: options.cursor,
+				cursorColumn: options.cursorColumn,
+				direction: options.direction,
 			});
 
 			return { ...page, data: await plan.attach(page.data) };
@@ -1036,13 +1122,19 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return this.runTerminal([options], async (plan, options) => {
 			const page = await keysetPaginateRows(plan.#binding, {
 				...plan.buildOptions(),
-				...options,
+				perPage: options.perPage,
+				orderBy: options.orderBy,
+				cursor: options.cursor,
 			});
 
 			return { ...page, data: await plan.attach(page.data) };
 		});
 	}
 
+	projectKeyset<const C extends readonly (keyof TEntity & string)[]>(
+		columns: C,
+		options: KeysetOptions<TEntity>,
+	): Promise<CursorPaginatedResult<SelectedFields<TEntity, C>, KeysetCursor>>;
 	projectKeyset<K extends keyof TEntity & string>(
 		columns: readonly K[],
 		options: KeysetOptions<TEntity>,
@@ -1057,7 +1149,9 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 
 			const page = await keysetPaginateRows(plan.#binding, {
 				...plan.buildOptions(),
-				...options,
+				perPage: options.perPage,
+				orderBy: options.orderBy,
+				cursor: options.cursor,
 				select: uniqueColumnSelect(plan.#binding.table.name, columns),
 			});
 
@@ -1076,8 +1170,12 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		parentId: TParent[LocalKey],
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<TEntity[]> {
-		return this.runInputs([relation, parentId, options], (relation, parentId, options) =>
-			findRowsWhere(this.#binding, keyWhere<TEntity>({ [relation.foreignKey]: parentId }), options),
+		return this.runTerminal([relation, parentId, options], (plan, relation, parentId, options) =>
+			findRowsWhere(
+				plan.#binding,
+				keyWhere<TEntity>({ [relation.foreignKey]: parentId }),
+				plan.relationOptions(options),
+			),
 		);
 	}
 
@@ -1090,8 +1188,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		relation: HasManyRelation<TParent, TEntity, LocalKey, ForeignKey>,
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<Map<TParent[LocalKey], TEntity[]>> {
-		return this.runInputs([parents, relation, options], (parents, relation, options) =>
-			loadHasMany(this.#binding, parents, relation, options),
+		return this.runTerminal([parents, relation, options], (plan, parents, relation, options) =>
+			loadHasMany(plan.#binding, parents, relation, plan.relationOptions(options)),
 		);
 	}
 
@@ -1113,8 +1211,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		>,
 		options: QueryOptions<TEntity> = {},
 	): Promise<TEntity[]> {
-		return this.runInputs([parentId, relation, options], (parentId, relation, options) =>
-			findHasManyThrough(this.#binding, parentId, relation, options),
+		return this.runTerminal([parentId, relation, options], (plan, parentId, relation, options) =>
+			findHasManyThrough(plan.#binding, parentId, relation, plan.relationOptions(options)),
 		);
 	}
 
@@ -1136,8 +1234,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		>,
 		options: QueryOptions<TEntity> = {},
 	): Promise<Map<TParent[LocalKey], TEntity[]>> {
-		return this.runInputs([parents, relation, options], (parents, relation, options) =>
-			loadHasManyThrough(this.#binding, parents, relation, options),
+		return this.runTerminal([parents, relation, options], (plan, parents, relation, options) =>
+			loadHasManyThrough(plan.#binding, parents, relation, plan.relationOptions(options)),
 		);
 	}
 
@@ -1152,10 +1250,14 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		parentTable: TableQuery<TParent, OwnerKey>,
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 	): Promise<Map<TChild[ForeignKey], TParent>> {
-		return this.runInputs(
-			[children, relation, parentTable, options],
-			(children, relation, parentTable, options) =>
-				loadBelongsTo(this.#binding, children, relation, getTableBinding(parentTable), options),
+		return this.runOwnerLoad(
+			[children, relation],
+			() => ({
+				binding: this.relatedBinding(parentTable),
+				options: snapshotQueryPlan(prepareRelation(parentTable, options)),
+			}),
+			(target, children, relation) =>
+				loadBelongsTo(this.#binding, children, relation, target.binding, target.options),
 		);
 	}
 
@@ -1169,8 +1271,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		relation: MorphManyRelation<TParent, TEntity, LocalKey, MorphTypeKey, MorphIdKey>,
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<Map<TParent[LocalKey], TEntity[]>> {
-		return this.runInputs([parents, relation, options], (parents, relation, options) =>
-			loadMorphMany(this.#binding, parents, relation, options),
+		return this.runTerminal([parents, relation, options], (plan, parents, relation, options) =>
+			loadMorphMany(plan.#binding, parents, relation, plan.relationOptions(options)),
 		);
 	}
 
@@ -1184,8 +1286,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		relation: MorphOneRelation<TParent, TEntity, LocalKey, MorphTypeKey, MorphIdKey>,
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<Map<TParent[LocalKey], TEntity | undefined>> {
-		return this.runInputs([parents, relation, options], (parents, relation, options) =>
-			loadMorphOne(this.#binding, parents, relation, options),
+		return this.runTerminal([parents, relation, options], (plan, parents, relation, options) =>
+			loadMorphOne(plan.#binding, parents, relation, plan.relationOptions(options)),
 		);
 	}
 
@@ -1201,10 +1303,11 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		tablesByType: ReadonlyMap<string, TableQuery<TParent, OwnerKey>>,
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 	): Promise<Map<TChild[MorphIdKey], TParent>> {
-		return this.runInputs(
-			[children, relation, tablesByType, options],
-			(children, relation, tablesByType, options) =>
-				loadMorphTo(this.#binding, children, relation, this.relatedBindings(tablesByType), options),
+		return this.runOwnerLoad(
+			[children, relation],
+			() => this.relatedTypes(tablesByType, options),
+			(target, children, relation) =>
+				loadMorphTo(this.#binding, children, relation, target.bindings, target.plans),
 		);
 	}
 
@@ -1230,10 +1333,14 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		relatedTable: TableQuery<TRelated, RelatedKey>,
 		options: Omit<QueryOptions<TRelated>, 'where'> = {},
 	): Promise<Map<TParent[ParentKey], TRelated[]>> {
-		return this.runInputs(
-			[parents, relation, relatedTable, options],
-			(parents, relation, relatedTable, options) =>
-				loadBelongsToMany(this.#binding, parents, relation, getTableBinding(relatedTable), options),
+		return this.runOwnerLoad(
+			[parents, relation],
+			() => ({
+				binding: this.relatedBinding(relatedTable),
+				options: snapshotQueryPlan(prepareRelation(relatedTable, options)),
+			}),
+			(target, parents, relation) =>
+				loadBelongsToMany(this.#binding, parents, relation, target.binding, target.options),
 		);
 	}
 
@@ -1246,6 +1353,14 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return snapshotQueryPlan(this.buildOptions());
 	}
 
+	private relationOptions(options: QueryOptions<TEntity>) {
+		return relationPlan(
+			this.buildOptions(),
+			options,
+			this.eagerLoads.length ? (rows) => this.attach(rows) : undefined,
+		);
+	}
+
 	private relatedBinding<R extends object, K extends keyof R & string>(
 		query: TableQuery<R, K>,
 	): TableBinding<R, K> {
@@ -1256,18 +1371,37 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return related;
 	}
 
-	private relatedBindings<R extends object, K extends keyof R & string>(
+	private relatedTypes<R extends object, K extends keyof R & string>(
 		tables: ReadonlyMap<string, TableQuery<R, K>>,
-	): ReadonlyMap<string, TableBinding<R, K>> {
-		return new Map([...tables].map(([type, query]) => [type, this.relatedBinding(query)]));
+		defaults: QueryOptions<R>,
+		byType?: ReadonlyMap<string, QueryOptions<R>>,
+	) {
+		const bindings = new Map<string, TableBinding<R, K>>();
+
+		const plans = new Map<string, QueryOptions<R>>();
+
+		for (const [type, query] of tables) {
+			bindings.set(type, this.relatedBinding(query));
+			const overrides = byType?.get(type);
+
+			plans.set(
+				type,
+				snapshotQueryPlan(
+					prepareRelation(query, overrides ? relationPlan(defaults, overrides) : defaults),
+				),
+			);
+		}
+
+		return { bindings, plans };
 	}
 
 	private snapshot(): TableQuery<TEntity, PrimaryKey> {
 		const plan = new TableQuery(
 			this.#binding,
 			this.whereClause && snapshotQueryPlan(this.whereClause),
-			snapshotQueryPlan(this.queryOptions),
 		);
+
+		plan.queryOptions = snapshotQueryPlan(this.queryOptions);
 
 		plan.whereNodes.push(...snapshotQueryPlan(this.whereNodes));
 		plan.protectedWhere.push(...snapshotQueryPlan(this.protectedWhere));
@@ -1279,18 +1413,44 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		return plan;
 	}
 
+	private configured() {
+		return Boolean(
+			(this.whereClause && Object.keys(this.whereClause).length) ||
+			this.whereNodes.length ||
+			this.protectedWhere.length ||
+			Object.keys(this.queryOptions).length ||
+			this.eagerLoads.length,
+		);
+	}
+
+	private runOwnerLoad<A extends unknown[], T, V>(
+		args: [...A],
+		prepare: () => T,
+		work: (target: T, ...inputs: A) => Promise<V>,
+	): Promise<V> {
+		let target: T;
+
+		return this.runInputs(
+			args,
+			(...inputs) => work(target, ...inputs),
+			() => {
+				if (this.configured()) {
+					throw new TypeError(
+						'Loading for supplied owners requires a fresh owner query. Configure the related query instead.',
+					);
+				}
+
+				target = prepare();
+			},
+		);
+	}
+
 	private runWrite<A extends unknown[], V>(
 		args: [...A],
 		work: (...args: A) => V | Promise<V>,
 	): Promise<V> {
 		return this.runInputs(args, work, () => {
-			if (
-				(this.whereClause && Object.keys(this.whereClause).length) ||
-				this.whereNodes.length ||
-				this.protectedWhere.length ||
-				Object.keys(this.queryOptions).length ||
-				this.eagerLoads.length
-			) {
+			if (this.configured()) {
 				throw new TypeError(
 					'By-key writes and inserts require a fresh table query. Apply filters with update() or delete().',
 				);
@@ -1417,7 +1577,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		as: string,
 		bindings: ReadonlyMap<string, TableBinding<TParent, OwnerKey>>,
 		relation: MorphToRelation<TEntity, MorphTypeKey, MorphIdKey>,
-		optionsFor: (type: string) => Omit<QueryOptions<TParent>, 'where'>,
+		optionsByType: ReadonlyMap<string, QueryOptions<TParent>>,
 	): Promise<void> {
 		// An ID is only unique within its morph type. Partition once before
 		// batching so filtered/missing targets cannot borrow another type's row.
@@ -1453,7 +1613,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 					partition.rows,
 					relation,
 					new Map([[type, partition.binding]]),
-					optionsFor(type),
+					optionsByType,
 				);
 
 				for (const row of partition.targets) {
@@ -1465,4 +1625,4 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 }
 
 export { projectPluck, uniqueColumnSelect } from './pluck.ts';
-export { TableQuery, getTableBinding, snapshotTableQuery };
+export { TableQuery, getTableBinding, snapshotTableQuery, prepareRelation };

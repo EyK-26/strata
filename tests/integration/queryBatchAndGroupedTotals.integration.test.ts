@@ -263,9 +263,7 @@ test('grouped iteration handles short pages and validates cursor projections bef
 		await expect(
 			rows
 				.clone()
-				.withOptions({
-					select: [{ kind: 'column', table: table.name, column: 'bucket' }],
-				})
+				.select(['bucket'])
 				.chunkById(2, async () => undefined),
 		).rejects.toThrow('selected primary key');
 		expect(statements).toHaveLength(start);
@@ -275,10 +273,8 @@ test('grouped iteration handles short pages and validates cursor projections bef
 
 			for await (const row of rows
 				.clone()
-				.withOptions({
-					groupBy: typeof groupBy === 'string' ? groupBy : [...groupBy],
-					select: [{ kind: 'column', table: table.name, column: 'bucket' }],
-				})
+				.withOptions({ groupBy: typeof groupBy === 'string' ? groupBy : [...groupBy] })
+				.select(['bucket'])
 				.lazy(8)) {
 				seen.push(row.bucket);
 			}
@@ -290,9 +286,7 @@ test('grouped iteration handles short pages and validates cursor projections bef
 
 		await rows
 			.clone()
-			.withOptions({
-				select: [{ kind: 'column', table: table.name, column: 'id' }],
-			})
+			.select(['id'])
 			.chunkById(3, async (batch) => {
 				ids.push(...batch.map((row) => row.id));
 			});
@@ -323,11 +317,11 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 				.clone()
 				.withOptions({
 					where: { id: op({ lt: 9 }) },
-					select: [{ kind: 'column', table: table.name, column: 'bucket' }],
 					groupBy: 'bucket',
 					having: { bucket: op({ in: ['a', 'b'] }) },
 					orderBy: { bucket: 'asc' },
 				})
+				.select(['bucket'])
 				.paginate({ page, perPage: 1 });
 
 		const first = await fetchPage(1);

@@ -72,7 +72,7 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 				params: [],
 			});
 			await db.execute({ text: 'INSERT INTO snapshot_tags VALUES (1,3),(2,3),(3,3)', params: [] });
-			const options: QueryOptions<Row> & { page: number; perPage: number } = {
+			const options: Omit<QueryOptions<Row>, 'select'> & { page: number; perPage: number } = {
 				page: 1,
 				perPage: 1,
 				where: { title: 'keep' },
@@ -86,10 +86,6 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 					},
 				],
 				orderBy: [{ column: 'id', direction: 'asc' }],
-				select: [
-					{ kind: 'column', table: 'snapshot_notes', column: 'id' },
-					{ kind: 'column', table: 'snapshot_notes', column: 'title' },
-				],
 				joins: [
 					{
 						type: 'inner',
@@ -104,7 +100,9 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 				],
 			};
 
-			const result = db.table(notes).withOptions(options).paginate(options);
+			const columns: Array<keyof Row> = ['id', 'title'];
+
+			const result = db.table(notes).withOptions(options).select(columns).paginate(options);
 
 			present(options.where).title = 'drop';
 			present(options.whereNodes).splice(0);
@@ -115,11 +113,7 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 				present(options.orderBy[0]).direction = 'desc';
 			}
 
-			present(options.select).splice(0, 2, {
-				kind: 'literalText',
-				value: 'mutated',
-				as: 'title',
-			});
+			columns.splice(0, 2, 'id');
 			present(present(present(options.joins)[0]).on[0]).right.column = 'alternate';
 			const page = await bounded(result);
 

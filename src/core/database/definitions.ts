@@ -25,7 +25,7 @@ import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table';
 import type { TableQuery } from './tableQuery';
 import type { AfterCommitBatch, TransactionSession } from './transactionSession';
-import type { ModelWhere, ModelWriteValues, QueryOptions } from './types';
+import type { ModelMatch, ModelWhere, ModelWriteValues } from './types';
 
 const definitionBrand: unique symbol = Symbol('database.definition');
 
@@ -260,15 +260,12 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 	insertMany(values: readonly ModelWriteValues<R>[]): Promise<number>;
 	find(id: R[K]): Promise<M | null>;
 	findOrFail(id: R[K], errorFactory?: (id: unknown) => Error): Promise<M>;
-	all(options?: Omit<QueryOptions<R>, 'where' | 'select'>): Promise<M[]>;
+	all(): Promise<M[]>;
 	where(where: ModelWhere<R>): ModelQuery<M>;
-	firstWhere(
-		where: ModelWhere<R>,
-		options?: Omit<QueryOptions<R>, 'where' | 'select'>,
-	): Promise<M | null>;
-	firstOrNew(where: ModelWhere<R>, values?: ModelWriteValues<R>): Promise<M>;
-	firstOrCreate(where: ModelWhere<R>, values?: ModelWriteValues<R>): Promise<M>;
-	updateOrCreate(where: ModelWhere<R>, values?: ModelWriteValues<R>): Promise<M>;
+	firstWhere(where: ModelWhere<R>): Promise<M | null>;
+	firstOrNew(match: ModelMatch<R>, values?: ModelWriteValues<R>): Promise<M>;
+	firstOrCreate(match: ModelMatch<R>, values?: ModelWriteValues<R>): Promise<M>;
+	updateOrCreate(match: ModelMatch<R>, values?: ModelWriteValues<R>): Promise<M>;
 
 	with(...relations: ModelRelationInput<M>[]): ModelQuery<M>;
 	withTrashed(): ModelQuery<M>;
