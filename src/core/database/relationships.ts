@@ -394,6 +394,9 @@ function indexBelongsToManyRelation<
 		for (const group of destinations.get(key) ?? []) {
 			group.push(related);
 		}
+
+		// A join can repeat a target. Each pivot membership belongs to its first ordered match.
+		destinations.delete(key);
 	}
 
 	const result = new Map<TParent[ParentKey], TRelated[]>();

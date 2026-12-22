@@ -501,3 +501,43 @@ test('morph-one eager, batch and reverse reads honor the supplied target', async
 		expect(reverse.size).toBe(0);
 	});
 });
+
+test('unbounded pivot loads keep SQL order and consume each membership once when a join repeats targets', async () => {
+	await fixture(async ({ children, queries }) => {
+		const targets = children
+			.clone()
+			.where({ kind: 'keep' })
+			.join('limited_children.owner_id', 'limited_pivot.owner_id')
+			.orderBy({ id: 'desc' });
+
+		const data = await children.loadBelongsToManyForParents<
+			{ id: number },
+			Child,
+			Pivot,
+			'id',
+			'id',
+			'owner_id',
+			'child_id'
+		>(
+			parents,
+			{
+				type: 'belongsToMany',
+				name: 'items',
+				pivotTable: 'limited_pivot',
+				parentKey: 'id',
+				relatedKey: 'id',
+				foreignPivotKey: 'owner_id',
+				relatedPivotKey: 'child_id',
+			},
+			targets,
+		);
+
+		expect(queries).toHaveLength(2);
+		expect(queries[1]).toContain('INNER JOIN "limited_pivot"');
+		expect([...data.values()].map((group) => group.map((row) => row.id))).toEqual([
+			[2, 1],
+			[5, 4],
+			[],
+		]);
+	});
+});
