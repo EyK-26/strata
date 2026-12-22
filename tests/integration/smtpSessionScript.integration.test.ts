@@ -118,6 +118,7 @@ test('the mailer subpath keeps its public exports', () => {
 		'CORE_MAIL_TOKEN',
 		'LogMailDriver',
 		'MAIL_DRIVERS',
+		'MailDeliveryUnavailableError',
 		'Mailer',
 		'SmtpMailDriver',
 		'assertSafeSmtpAddress',
@@ -132,6 +133,20 @@ test('the mailer subpath keeps its public exports', () => {
 		'snapshotSmtpConfig',
 		'transportErrorCodes',
 	]);
+});
+
+test('explicit delivery errors retain only safe transport codes from the provider', () => {
+	const failure = Object.assign(new Error('private upstream text'), {
+		code: 'SMTP_CONNECTION_FAILED',
+		cause: { code: 'ECONNREFUSED', cause: { code: 'private-provider-code' } },
+	});
+
+	const error = new mailer.MailDeliveryUnavailableError(failure);
+
+	expect(error.message).toBe('Mail delivery is unavailable. Try again later.');
+	expect(error.codes).toEqual(['SMTP_CONNECTION_FAILED', 'ECONNREFUSED']);
+	expect(error.cause).toBeUndefined();
+	expect(JSON.stringify(error)).not.toContain('private');
 });
 
 test('a plaintext loopback session sends exactly EHLO, envelope, DATA and QUIT', async () => {
