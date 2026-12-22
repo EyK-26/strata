@@ -13,7 +13,7 @@ import type {
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
 import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
-import { appLogger, type Logger } from '@getstrata/core/logging/logger';
+import type { Logger } from '@getstrata/core/logging/logger';
 import {
 	type MailMessage,
 	type MailSender,
@@ -29,6 +29,7 @@ import {
 } from '@getstrata/core/validation/rules';
 
 import { newPasswordRule, optionalPasswordProofRule, passwordProofRule } from './accountPassword';
+import { deliverNeutralMail } from './neutralMail';
 
 export {
 	MAX_NEW_PASSWORD_BYTES as ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
@@ -402,15 +403,7 @@ export async function deliverPasswordResetMail(
 	sender: MailSender,
 	message: MailMessage,
 ): Promise<void> {
-	try {
-		await sender.send(message);
-	} catch (error) {
-		try {
-			appLogger.error('Password reset mail delivery failed', { codes: transportErrorCodes(error) });
-		} catch {
-			// A failing log writer must not reveal that the account exists either.
-		}
-	}
+	await deliverNeutralMail(sender, message, 'Password reset');
 }
 
 export type PasswordResetDispatcher = (

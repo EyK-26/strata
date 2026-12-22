@@ -225,8 +225,14 @@ The guard owns that individual request's consumption methods/body getters; it do
 Bun may reject 400 (framing), 413 (body) and 431 (headers) before framework
 dispatch. These responses use Bun's own body and cannot carry a Strata access
 log entry or request ID. Use the access log at your ingress to observe them.
-Once dispatched, 405 and 413 use the negotiated error representation. A 405
-also carries `Allow`. API errors are JSON, views can render HTML and SCIM uses
+Bun can also terminate a chunked upload after dispatch when it exceeds
+`maxRequestBodySize`. Bun owns that 413 response too. Strata records 413
+for this abort and 499 for a disconnected client.
+
+Strata's own 405 and 413 responses use the negotiated error representation.
+For a structured 413, set a route limit below the native ceiling. This covers
+requests between those limits. To control responses above the ceiling,
+enforce the limit at ingress. A 405 also carries `Allow`. API errors are JSON, views can render HTML and SCIM uses
 its own error schema. JSON parsers accept JSON media types and can decode input
 without an explicit Content-Type. A conflicting explicit type receives 415.
 

@@ -25,6 +25,7 @@ import type {
 import type { createAccountMail } from './accountMail';
 import { assertNewPassword, isPasswordProof } from './accountPassword';
 import { registerAccount } from './accountWorkflows';
+import { deliverNeutralMail } from './neutralMail';
 
 const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 	'id',
@@ -230,7 +231,9 @@ export function createAccountProfile(
 			const { id, message, issued } = registration;
 
 			if (message) {
-				await deferAuthEffect(ports, () => context.mail.send(message));
+				await deferAuthEffect(ports, () =>
+					deliverNeutralMail(context.mail, message, 'Registration verification'),
+				);
 			}
 
 			return options.outcome === 'detailed'

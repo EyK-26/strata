@@ -25,10 +25,13 @@ function template(
 
 		const folder = unit ? 'tests/unit' : directory;
 
+		const key = toKebabCase([...parts, leaf].join('-'));
+
 		return {
+			key,
 			label,
 			segments: [...folder.split('/'), ...parts, filename],
-			content: render(name, toKebabCase([...parts, leaf].join('-')), parts.length, unit, rls),
+			content: render(name, key, parts.length, unit, rls),
 		};
 	};
 }
@@ -271,7 +274,18 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 
 			const rls = hasTenantScope && (await scaffoldChoices())?.tenancy === 'rls';
 
-			const { segments, content, label } = scaffold(parsed[0], args.includes('--unit'), rls);
+			const { segments, content, label, key } = scaffold(parsed[0], args.includes('--unit'), rls);
+
+			if (command === 'make:command') {
+				// The command registry itself loads the scaffold definitions.
+				const { commandDefinition } = await import('../commandDefinitions.ts');
+
+				if (commandDefinition(key)) {
+					throw new Error(
+						`"${key}" conflicts with a built-in Strata command. Choose a different command name.`,
+					);
+				}
+			}
 
 			const target = await writeScaffoldFile(segments, content, label);
 

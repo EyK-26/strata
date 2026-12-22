@@ -1,5 +1,9 @@
 # create-strata changelog
 
+## 15.0.1
+
+Keep registration neutral after verification mail failures, reject built-in command names before scaffolding, record native upload overflows as 413, and explain unsupported migration history.
+
 ## 15.0.0
 
 - Replace ORM repositories with execution-scoped model queries and typed table queries. Use explicit sessions for work outside an application scope.

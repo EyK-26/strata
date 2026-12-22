@@ -249,7 +249,7 @@ test('concurrent async handlers retain context, bounded names and exception reda
 	expect(currentTraceId()).toBeNull();
 });
 
-test.each([499, 504] as const)(
+test.each([413, 499, 504] as const)(
 	'draining status %i closes one span and leaves terminal responses intact',
 	async (status) => {
 		const { exporter, middleware, runtime } = memory();
@@ -283,7 +283,7 @@ test.each([499, 504] as const)(
 		expect(spans[0]).toMatchObject({
 			name: 'GET /orders',
 			attributes: { 'http.response.status_code': status },
-			status: { code: status === 499 ? SpanStatusCode.UNSET : SpanStatusCode.ERROR },
+			status: { code: status === 504 ? SpanStatusCode.ERROR : SpanStatusCode.UNSET },
 			events: [],
 		});
 	},

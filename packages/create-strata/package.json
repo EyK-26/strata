@@ -1,6 +1,6 @@
 {
 	"name": "create-strata",
-	"version": "15.0.0",
+	"version": "15.0.1",
 	"description": "Create Laravel-inspired applications with Bun and TypeScript.",
 	"license": "MIT",
 	"author": "EyK-26",

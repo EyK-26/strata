@@ -73,7 +73,12 @@ attributes alongside the new account. Set `outcome: "detailed"` explicitly
 when an API contract calls for the created account ID or a duplicate result.
 A detailed registration may also request an identity-only token in the same
 transaction through the `token` option.
-The generated registration response remains neutral.
+The generated registration response remains neutral. A 201 acknowledges the
+request and does not guarantee delivery. If verification mail fails after
+commit, the account stays unverified and the application logs
+`Registration verification mail delivery failed` with safe transport codes.
+After mail service recovers, sign in and request a replacement link with
+`POST /api/v1/auth/verification-notification`.
 
 Public registration requires `--registration` or `FEATURE_REGISTRATION=true`.
 For a starter with email verification and MFA, sign in after provisioning an

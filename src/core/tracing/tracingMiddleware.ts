@@ -107,7 +107,7 @@ function createTracingMiddleware(
 						span.setAttribute('http.response.status_code', status);
 					}
 
-					if (status !== 499) {
+					if (status === undefined || status >= 500) {
 						span.setStatus({ code: SpanStatusCode.ERROR });
 					}
 

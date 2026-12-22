@@ -17,6 +17,31 @@ function streamed(value: string) {
 	});
 }
 
+function uploadServer(maxRequestBodySize: number) {
+	const statuses: unknown[] = [];
+
+	const server = createWebServer({
+		port: 0,
+		env: { MAX_REQUEST_BODY_BYTES: '1024' },
+		native: { hostname: '127.0.0.1', maxRequestBodySize, development: false },
+		logger: {
+			debug() {},
+			warn() {},
+			error() {},
+			info(message, context) {
+				if (message === 'HTTP request completed') {
+					statuses.push(context?.status);
+				}
+			},
+		},
+		routes: {
+			'/upload': { POST: async (request: Request) => new Response(await request.text()) },
+		},
+	});
+
+	return { server, statuses };
+}
+
 describe('native HTTP controls and streaming consumption limits', () => {
 	test('unparseable native URL metadata is refused before callbacks, routing and middleware', async () => {
 		let callbacks = 0;
@@ -150,6 +175,53 @@ describe('native HTTP controls and streaming consumption limits', () => {
 		} finally {
 			server.stop(true);
 			await rm(publicDir, { recursive: true, force: true });
+		}
+	});
+
+	test('native body overflow logs a dispatched chunked request as 413 and leaves pre-dispatch responses to Bun', async () => {
+		const { server, statuses } = uploadServer(2048);
+
+		try {
+			const url = new URL('/upload', server.url);
+
+			const body = 'x'.repeat(3072);
+
+			const fixed = await fetch(url, { method: 'POST', body });
+
+			expect(fixed.status).toBe(413);
+			expect(await fixed.text()).toBe('');
+			expect(statuses).toEqual([]);
+			const chunked = await fetch(url, { method: 'POST', body: streamed(body) });
+
+			expect(chunked.status).toBe(413);
+			expect(await chunked.text()).toBe('');
+			expect(statuses).toEqual([413]);
+		} finally {
+			server.stop(true);
+		}
+	});
+
+	test('both declared and streamed overflows below the native ceiling get a JSON 413 and one completion each', async () => {
+		const { server, statuses } = uploadServer(4096);
+
+		try {
+			const payload = 'x'.repeat(2048);
+
+			for (const body of [payload, streamed(payload)]) {
+				const response = await fetch(new URL('/upload', server.url), {
+					method: 'POST',
+					headers: { Accept: 'application/json' },
+					body,
+				});
+
+				expect(response.status).toBe(413);
+				expect(response.headers.get('x-request-id')).toBeTruthy();
+				expect(await response.json()).toMatchObject({ error: 'Payload Too Large' });
+			}
+
+			expect(statuses).toEqual([413, 413]);
+		} finally {
+			server.stop(true);
 		}
 	});
 
