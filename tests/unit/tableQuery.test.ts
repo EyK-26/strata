@@ -162,8 +162,9 @@ describe('TableQuery', () => {
 					builder.where({ id: 3 });
 				})
 				.offset(5)
-				.join('member.squad_id', 'squad.id')
-				.leftJoin('team.squad_id', 'squad.id')
+				.join('squad.id', 'member.squad_id')
+				.leftJoin('squad.id', 'team.squad_id')
+				.leftJoin('squad.label', 'team.label')
 				.groupBy(['id', 'label'])
 				.having({ label: 'Alpha' })
 				.orderBy({ id: 'asc' })
@@ -172,6 +173,13 @@ describe('TableQuery', () => {
 			expect(page.data).toEqual([{ id: 6, label: 'Alpha' }]);
 			expect(page.meta).toEqual({ page: 1, per_page: 10, total: 1, last_page: 1 });
 			expect(connection.calls).toHaveLength(2);
+			for (const { query } of connection.calls) {
+				expect(query.match(/LEFT JOIN "team"/g)).toHaveLength(1);
+				expect(query).toContain(
+					'LEFT JOIN "team" ON "squad"."id" = "team"."squad_id" AND "squad"."label" = "team"."label"',
+				);
+			}
+
 			expect(connection.calls[1]?.query).toContain('LIMIT 10 OFFSET 5');
 		});
 	});
