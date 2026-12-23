@@ -621,8 +621,12 @@ test('retired commands cannot generate a project or modify an existing one', asy
 			expect(
 				await runCreateStrata(command === 'upgrade:adopt' ? [command, '--apply'] : [command], app),
 			).toBe(1);
+			expect(error.mock.calls.at(-1)?.[0]).toContain(`Unknown command ${command}`);
 		}
 
+		expect(await runCreateStrata(['accidental', '--yes'], app)).toBe(1);
+		expect(error.mock.calls.at(-1)?.[0]).toContain('already a Strata project');
+		expect(existsSync(join(app, 'accidental'))).toBe(false);
 		expect(readdirSync(root)).toEqual(['sample']);
 		expect(await readFile(inventory, 'utf8')).toBe(before);
 	} finally {

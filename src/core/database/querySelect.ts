@@ -421,7 +421,7 @@ function safeProjectionPattern(dialect: IdentifierQuoting): RegExp {
 	return pattern;
 }
 
-/** Validates a projection against `dialect` quoting; double-quoted identifiers when omitted. */
+/** Validates a projection using the supplied dialect for identifier quoting. */
 function assertSafeProjectionExpression(expression: string, dialect: IdentifierQuoting): void {
 	if (!safeProjectionPattern(dialect).test(expression.trim())) {
 		throw new Error(`Unsafe projection expression: ${expression}`);
