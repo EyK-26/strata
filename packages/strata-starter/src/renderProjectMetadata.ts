@@ -26,6 +26,7 @@ function renderGitignore(): string {
 .env
 .env.*
 !.env.example
+/.strata/maintenance.json
 /storage/*
 !/storage/.gitkeep
 dist

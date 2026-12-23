@@ -183,3 +183,14 @@ Use Redis for shared throttling across replicas. Memory limits are process-local
 Monitor HTTP errors, latency, worker backlog/failures, and resource limits. Keep registered route templates in metrics and traces rather than raw paths or tenant identifiers; retain bounded telemetry and trusted collector configuration. See [runtime metrics](RUNTIME-METRICS.md) and [tracing](TRACING.md).
 
 Back up the database, uploaded objects, encryption key material, and deployment configuration according to recovery objectives. Test restoration into an isolated environment, including encrypted data, tenant isolation, and pending job/outbox behavior. Reconcile external side effects before replaying work. A successful migration or backup command alone does not qualify restore, failover, provider permissions, or disaster recovery.
+
+## Maintenance mode
+
+Run `bun strata down --retry=60` in the application directory. On each host
+the running application server reads `.strata/maintenance.json` at boot and
+once per second. New requests reaching the transport receive HTTP 503 with
+`Retry-After` and `Cache-Control: no-store`. The `/live` probe remains available.
+A malformed marker requests a 60-second retry. Run `bun strata up` to remove it.
+Static files served directly by Bun or an ingress, work already in progress,
+workers and scheduled tasks are outside this gate. Coordinate replicas at the
+ingress if local filesystems are independent or read-only.
