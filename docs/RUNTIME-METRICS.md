@@ -35,7 +35,14 @@ documented aggregation semantics.
 Create one inspector per local application instance. Include it in `defineApp` alongside any other HTTP extensions. Production and staging preflight refuse an inspector.
 
 ```ts
+import {
+	type AppDefinition,
+	type ApplicationAuthServices,
+	defineApp,
+} from '@getstrata/bootstrap/application';
 import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
+
+declare const definition: AppDefinition<ApplicationAuthServices>;
 
 const inspector = createLocalInspector({ capacity: 50, queries: true });
 const app = defineApp({ ...definition, http: { ...definition.http, inspector } });
