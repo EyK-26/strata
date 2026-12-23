@@ -30,6 +30,23 @@ another application's state. Installed generated CLI profiles verify actual requ
 counts and histograms through the application's exporter. SQL/Redis gauges retain their
 documented aggregation semantics.
 
+## Local request inspection
+
+Create one inspector per local application instance. Include it in `defineApp` alongside any other HTTP extensions. Production and staging preflight refuse an inspector.
+
+```ts
+import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
+
+const inspector = createLocalInspector({ capacity: 50, queries: true });
+const app = defineApp({ ...definition, http: { ...definition.http, inspector } });
+```
+
+After exercising the application, call `console.log(inspector.dashboard())` in the same process, inspect the frozen records with `inspector.snapshot()` or reset the history with `inspector.clear()`. There is no inspection route. Keep the handle local to the developer or test harness.
+
+The ring retains 50 completions by default, with a configurable capacity from 1 to 1,000. It records method, registered route template, response status and elapsed time for requests reaching HTTP metrics middleware. Native transport timing includes deadlines and disconnects. The inspector omits request URLs, parameters, headers, bodies, SQL, bindings and errors.
+
+Set `queries: true` for attempted database statement counts and aggregate elapsed milliseconds of completed statements at response time. Concurrent statements can sum to more than the HTTP duration. The same measurement is available separately via `DB.withQueryMetrics(async snapshot => { await Product.all(); return snapshot(); })`. Ordinary requests have no query timer.
+
 ## Generated collector ownership
 
 The metrics extra now generates a typed `BootstrapOptions.runtimeMetrics` option. Defaults remain HTTP-only. In the generated HTTP entrypoint (`src/bootstrap/server.ts`), opt in explicitly:

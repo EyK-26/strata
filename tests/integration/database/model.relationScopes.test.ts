@@ -1192,6 +1192,29 @@ test('correlated aggregates retain scoped joins, exact decimals and aliases in o
 	});
 });
 
+test('query metrics time root, transaction and failed statements while isolating siblings', async () => {
+	await withModels(async ({ database, Parent }) => {
+		const [observed, empty] = await Promise.all([
+			DB.withQueryMetrics(async (snapshot) => {
+				await Parent.findOrFail(1);
+				await database.transaction((tx) => tx.model(ParentDefinition).findOrFail(2));
+				await expect(database.execute({ text: 'SELECT 1 / 0', params: [] })).rejects.toThrow();
+
+				return snapshot();
+			}),
+			DB.withQueryMetrics(async (snapshot) => {
+				await Promise.resolve();
+
+				return snapshot();
+			}),
+		]);
+
+		expect(empty).toEqual({ count: 0, durationMs: 0 });
+		expect(observed.count).toBe(3);
+		expect(observed.durationMs).toBeGreaterThan(0);
+		expect(Object.keys(observed).sort()).toEqual(['count', 'durationMs']);
+	});
+});
 test('query budgets are async-local across sibling tasks and aggregate nested transactions and execution', async () => {
 	await withModels(async ({ database, Parent }) => {
 		const [a, b] = await Promise.all([

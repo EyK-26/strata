@@ -120,15 +120,18 @@ function createDatabaseSession(
 
 					return operations.operation(() => {
 						assertActive();
-						try {
-							recordDatabaseQuery(statement.text);
+						const finish = recordDatabaseQuery(statement.text);
 
-							return Promise.resolve(
+						try {
+							const result = Promise.resolve(
 								pool.execute<Row>(statement, { signal: context.signal }),
 							).catch((error: unknown) => {
 								throw mapDatabaseError(error);
 							});
+
+							return finish ? result.finally(finish) : result;
 						} catch (error) {
+							finish?.();
 							throw mapDatabaseError(error);
 						}
 					});

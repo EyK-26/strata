@@ -73,7 +73,12 @@ import type {
 	RelatedRef,
 } from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
-import { detectNPlusOne, expectsDatabaseQueryCount, preventLazyLoading } from './queryDiagnostics';
+import {
+	detectNPlusOne,
+	expectsDatabaseQueryCount,
+	preventLazyLoading,
+	withQueryMetrics,
+} from './queryDiagnostics';
 import { assertWriteData, escapeLike, op } from './queryExpression.ts';
 import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
@@ -124,6 +129,7 @@ export const DB = Object.freeze({
 	detectNPlusOne,
 	expectsDatabaseQueryCount,
 	preventLazyLoading,
+	withQueryMetrics,
 	run<T>(session: DatabaseSession | TransactionSession, work: () => T | Promise<T>): Promise<T> {
 		return runSelectedModelSession(session, work);
 	},

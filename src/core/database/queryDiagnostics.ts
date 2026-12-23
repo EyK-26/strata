@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 type QueryScope = {
+	metrics?: { count: number; durationMs: number };
 	observe?: (text: string) => void;
 	blockImplicit?: boolean;
 };
@@ -28,19 +29,55 @@ async function checked<T>(scope: QueryScope, work: Work<T>): Promise<T> {
 	} finally {
 		active--;
 		// Do not retain a closed scope's observer or restrictions from a detached child.
+		scope.metrics = undefined;
 		scope.observe = undefined;
 		scope.blockImplicit = false;
 	}
 }
 
-export function recordDatabaseQuery(text: string): void {
+// Capture elapsed statement time only when a caller has opted in. Active scopes see
+// attempted statements, including failures. Their snapshots never receive SQL or bindings.
+export function withQueryMetrics<T>(
+	work: (snapshot: () => Readonly<{ count: number; durationMs: number }>) => T | Promise<T>,
+): Promise<T> {
+	const metrics = { count: 0, durationMs: 0 };
+
+	return checked({ metrics }, () => work(() => Object.freeze({ ...metrics })));
+}
+
+export function recordDatabaseQuery(text: string): (() => void) | undefined {
 	const observers = scopes();
 
-	if (observers) {
-		for (const scope of observers) {
-			scope.observe?.(text);
+	if (!observers) {
+		return;
+	}
+
+	let timed = false;
+
+	for (const scope of observers) {
+		scope.observe?.(text);
+
+		if (scope.metrics) {
+			scope.metrics.count++;
+			timed = true;
 		}
 	}
+
+	if (!timed) {
+		return;
+	}
+
+	const started = performance.now();
+
+	return () => {
+		const elapsed = performance.now() - started;
+
+		for (const scope of observers) {
+			if (scope.metrics) {
+				scope.metrics.durationMs += elapsed;
+			}
+		}
+	};
 }
 
 export function implicitLoadBlocked(): boolean {

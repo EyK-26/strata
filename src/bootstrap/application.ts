@@ -529,6 +529,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const definition = Object.freeze({
 		...input,
+		http: httpExtensions,
 		queueIdentity:
 			identity &&
 			Object.freeze({

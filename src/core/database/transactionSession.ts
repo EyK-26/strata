@@ -380,11 +380,15 @@ class TransactionRuntime {
 							throw mapped;
 						};
 
-						try {
-							recordDatabaseQuery(statement.text);
+						const finish = recordDatabaseQuery(statement.text);
 
-							return Promise.resolve(branch.raw.execute<Row>(statement)).catch(failed);
+						try {
+							const result = Promise.resolve(branch.raw.execute<Row>(statement)).catch(failed);
+
+							return finish ? result.finally(finish) : result;
 						} catch (error) {
+							finish?.();
+
 							return failed(error);
 						}
 					});
