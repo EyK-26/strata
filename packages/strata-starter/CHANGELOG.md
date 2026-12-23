@@ -1,5 +1,11 @@
 # create-strata changelog
 
+## 16.0.0
+
+- Generate complete CRUD modules with requests, policies, tests, factories and seeders. Group named routes with typed URLs and inherited access rules.
+- Add scoped relationship queries, model lifecycle helpers, richer form validation, application test fakes and optional React navigation.
+- Coordinate jobs with renewable locks, rate limits, chains and batches. Existing apps adopting durable flows need a migration, runtime grants and a registered listener. See docs/QUEUES.md.
+
 ## 15.0.1
 
 Keep registration neutral after verification mail failures, reject built-in command names before scaffolding, record native upload overflows as 413, and explain unsupported migration history.
