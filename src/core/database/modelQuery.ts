@@ -151,6 +151,14 @@ let tablePlan: <M extends object, C extends string, V extends object>(
 	query: ModelQuery<M, C, V>,
 ) => RawModelQuery;
 
+function assertSynchronous(result: unknown): void {
+	// Relation builders are themselves thenable. Do not trigger an implicit load.
+	if (result instanceof Promise) {
+		void result.catch(() => {});
+		throw new TypeError('Model query constraints must be synchronous.');
+	}
+}
+
 let snapshotModelQuery: <M extends object, C extends string, V extends object>(
 	query: ModelQuery<M, C, V>,
 ) => ModelQuery<M, C, V>;
@@ -160,8 +168,12 @@ class ModelQuery<
 	TCounts extends string = never,
 	Values extends object = object,
 > {
-	private readonly eager: Array<{ name: string; path: string; relationQuery: AnyRelationQuery }> =
-		[];
+	private readonly eager: Array<{
+		name: string;
+		paths: string[];
+		relationQuery: AnyRelationQuery;
+		constrained?: boolean;
+	}> = [];
 
 	readonly #query: RawModelQuery;
 	constructor(
@@ -183,7 +195,11 @@ class ModelQuery<
 		);
 
 		plan.eager.push(
-			...this.eager.map((item) => ({ ...item, relationQuery: item.relationQuery.snapshot() })),
+			...this.eager.map((item) => ({
+				...item,
+				paths: [...item.paths],
+				relationQuery: item.relationQuery.snapshot(),
+			})),
 		);
 
 		return plan;
@@ -229,10 +245,17 @@ class ModelQuery<
 		for (const path of flattenRelationNames(relations)) {
 			const name = path.split('.')[0] ?? path;
 
+			const existing = this.eager.find((item) => item.name === name);
+
+			if (existing) {
+				existing.paths.push(path);
+				continue;
+			}
+
 			const relationQuery = this.relationQuery(dummy, name).snapshot();
 
 			relationQuery.applyEagerLoad(this.#query, name);
-			this.eager.push({ name, path, relationQuery });
+			this.eager.push({ name, paths: [path], relationQuery });
 		}
 
 		return this;
@@ -245,9 +268,9 @@ class ModelQuery<
 		otherwise?: (query: this) => void,
 	): this {
 		if (value) {
-			apply(this, value);
+			assertSynchronous(apply(this, value));
 		} else {
-			otherwise?.(this);
+			assertSynchronous(otherwise?.(this));
 		}
 
 		return this;
@@ -877,10 +900,12 @@ class ModelQuery<
 
 		const nestedRoots = new Set<string>();
 
-		for (const { name, path } of eager) {
-			if (path.includes('.')) {
-				nested.push(path);
-				nestedRoots.add(name);
+		for (const { name, paths } of eager) {
+			for (const path of paths) {
+				if (path.includes('.')) {
+					nested.push(path);
+					nestedRoots.add(name);
+				}
 			}
 		}
 
@@ -1192,16 +1217,28 @@ class ModelQuery<
 		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
 		if (constrain) {
-			Reflect.apply(constrain, undefined, [relationQuery]);
+			assertSynchronous(Reflect.apply(constrain, undefined, [relationQuery]));
 		}
 
 		const exists = relationQuery.toExistsClause(statics.binding.table.name);
 
 		if (eager) {
+			const existing = this.eager.find((item) => item.name === name);
+
+			if (existing?.constrained) {
+				throw new TypeError(`Eager relation ${name} is already constrained by withWhereHas.`);
+			}
+
 			const prepared = relationQuery.snapshot();
 
 			prepared.applyEagerLoad(this.#query, name);
-			this.eager.push({ name, path: name, relationQuery: prepared });
+
+			if (existing) {
+				existing.relationQuery = prepared;
+				existing.constrained = true;
+			} else {
+				this.eager.push({ name, paths: [], relationQuery: prepared, constrained: true });
+			}
 		}
 
 		return not

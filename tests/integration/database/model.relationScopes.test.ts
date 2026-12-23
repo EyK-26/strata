@@ -83,6 +83,9 @@ class ImageEntity extends Model<I, 'id'> {
 }
 
 class ParentEntity extends Model<P, 'id'> {
+	selfChildren() {
+		return this.hasMany(ParentDefinition, 'child_id');
+	}
 	unrelated() {
 		return { kind: 'hasMany', get: () => [] };
 	}
@@ -1263,5 +1266,87 @@ test('loadMissing preserves constrained results, empty relations and existing pa
 		await DB.expectsDatabaseQueryCount(0, () => empty.loadMissing('firstChild'));
 		await parent.loadMissing('images.imageable');
 		await DB.expectsDatabaseQueryCount(0, () => parent.loadMissing('images.imageable'));
+	});
+});
+
+test('same-root eager paths resolve once and preserve constrained subsets in both call orders', async () => {
+	await withModels(async ({ database, Parent, trace }) => {
+		await database.execute({ text: 'INSERT INTO scope_children VALUES (10,1,1,NULL)', params: [] });
+		await database.execute({
+			text: "INSERT INTO scope_images VALUES (11,'parents',1,1,NULL)",
+			params: [],
+		});
+		for (const nestedFirst of [true, false]) {
+			const owner = Parent.query();
+
+			if (nestedFirst) {
+				owner.with('children');
+			}
+
+			owner.withWhereHas('children', (q) => q.where({ id: 1 }));
+
+			if (!nestedFirst) {
+				owner.with('children');
+			}
+
+			const before = trace.calls;
+
+			const [result] = await owner.get();
+
+			expect(trace.calls - before).toBe(2);
+			expect(result?.loaded('children')?.map((child) => child.id)).toEqual([1]);
+			const imagesQuery = Parent.query();
+
+			if (nestedFirst) {
+				imagesQuery.with('images.imageable');
+			}
+
+			imagesQuery.withWhereHas('images', (q) => q.where({ id: 1 }));
+
+			if (!nestedFirst) {
+				imagesQuery.with('images.imageable');
+			}
+
+			const nestedBefore = trace.calls;
+
+			const [nested] = await imagesQuery.get();
+
+			expect(trace.calls - nestedBefore).toBe(3);
+			const images = nested?.loaded<ImageEntity[]>('images');
+
+			expect(images?.map((image) => image.id)).toEqual([1]);
+			expect(images?.[0]?.loaded('imageable')).toEqual({ id: 1, child_id: 1 });
+			expect(() => imagesQuery.withWhereHas('images')).toThrow('already constrained');
+		}
+	});
+});
+test('ambiguous self predicates and async constraints fail before any query is sent', async () => {
+	await withModels(async ({ Parent, trace }) => {
+		const before = trace.calls;
+
+		expect(() => Parent.query().whereHas('selfChildren')).toThrow('self');
+		expect(() => Parent.query().withExists('selfChildren')).toThrow('self');
+		expect(() =>
+			Parent.query().when(true, async (query) => {
+				await Promise.resolve();
+				query.where({ id: 1 });
+			}),
+		).toThrow('synchronous');
+		expect(() =>
+			Parent.query().when(
+				false,
+				() => {},
+				async () => {
+					throw new Error('ignored rejection');
+				},
+			),
+		).toThrow('synchronous');
+		expect(() =>
+			Parent.query().withWhereHas('children', async (q) => {
+				await Promise.resolve();
+				q.where({ id: 1 });
+			}),
+		).toThrow('synchronous');
+		expect(trace.calls).toBe(before);
 	});
 });

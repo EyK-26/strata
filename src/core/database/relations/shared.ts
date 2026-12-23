@@ -241,6 +241,13 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 ) {
 	const compiled = relatedOptions(model, filters, options);
 
+	if (
+		reservedTables.includes(model.binding.table.name) ||
+		new Set(reservedTables).size !== reservedTables.length
+	) {
+		throw new TypeError('A self-referential relation predicate requires explicit table aliases.');
+	}
+
 	if (compiled.joins?.some((join) => reservedTables.includes(join.table))) {
 		throw new Error(
 			'A related model scope joins a reserved relation table; use an explicitly aliased correlated predicate instead.',

@@ -494,7 +494,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -521,7 +521,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(parentTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.foreignKey,
@@ -551,7 +551,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -580,7 +580,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -621,7 +621,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				plan.hydrateMorphTo(rows, result, as, bindings, state, byType),
 		});
 
-		this.eagerLoads.push(eagerLoad(snapshotQueryPlan(relation), plans));
+		this.setEagerLoad(eagerLoad(snapshotQueryPlan(relation), plans));
 
 		return this;
 	}
@@ -651,7 +651,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(relatedTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.parentKey,
@@ -680,7 +680,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(farTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -1392,6 +1392,17 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 					}
 				: undefined,
 		);
+	}
+
+	/** Each alias has exactly one loader. Replacing a plan cannot race a previous loader. */
+	private setEagerLoad(load: EagerLoad<TEntity, PrimaryKey>): void {
+		const index = this.eagerLoads.findIndex((existing) => existing.alias === load.alias);
+
+		if (index < 0) {
+			this.eagerLoads.push(load);
+		} else {
+			this.eagerLoads[index] = load;
+		}
 	}
 
 	private assertEagerAlias(alias: string): void {

@@ -110,6 +110,11 @@ two rows from the selected window and requires exactly one. Zero matches raise
 
 `whereRelation('reviews', { published: true })` filters owners by a related record.
 `withWhereHas` applies one constraint to both the existence check and eager load.
+Additional `with('reviews.author')` paths share that constrained load in either
+order. A second `withWhereHas` on the same relation is ambiguous and throws.
+Use synchronous callbacks for `when` and relation predicates. Resolve async inputs
+before building the query. Correlated predicates and aggregates on self-relations
+need explicit table aliases and are rejected by the convenience methods.
 `whereBelongsTo(category, 'category')` requires a persisted related model in the
 same session. These filters respect related model scopes and soft deletion.
 On `hasOne`, use `latestOfMany(column?)` or `oldestOfMany(column?)`. The related
