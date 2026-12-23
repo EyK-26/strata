@@ -6,6 +6,7 @@ import { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from '@getstrata/core/events/
 const PUBLIC_API = [
 	'getDelivery',
 	'hasListener',
+	'jobFlowScope',
 	'listFailed',
 	'processNext',
 	'publish',

@@ -32,9 +32,23 @@ export function withoutOverlapping(
 	leaseMs: number,
 ): JobMiddleware {
 	return async (input, next) => {
-		const result = await cache.lock('jobs:' + identity(key, input), leaseMs, ({ signal }) =>
-			next(signal),
-		);
+		const lockKey = `jobs:${identity(key, input)}`;
+
+		const flow = input.context.flow;
+
+		if (flow) {
+			// A flow's outer outbox transaction owns final commit after this middleware returns.
+			const [row] = await flow.transaction.execute<{ acquired: boolean }>({
+				text: 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired',
+				params: [lockKey],
+			});
+
+			if (!row?.acquired) {
+				throw new Error('Job overlap prevented.');
+			}
+		}
+
+		const result = await cache.lock(lockKey, leaseMs, ({ signal }) => next(signal));
 
 		if (!result.acquired) {
 			throw new Error('Job overlap prevented.');

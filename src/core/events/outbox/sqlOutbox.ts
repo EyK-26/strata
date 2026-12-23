@@ -1,3 +1,5 @@
+import { assertOwnedSession } from '#strata-orm-internal';
+
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 
@@ -14,14 +16,29 @@ import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } f
 class SqlOutbox {
 	private readonly publisher: OutboxPublisher;
 	private readonly worker: OutboxWorker;
+	private readonly context: OutboxContext;
 	private readonly operations: OutboxOperations;
 
 	constructor(options: SqlOutboxOptions) {
 		const context = new OutboxContext(options);
 
+		this.context = context;
 		this.publisher = new OutboxPublisher(context);
 		this.worker = new OutboxWorker(context);
 		this.operations = new OutboxOperations(context);
+	}
+
+	/** Only ordinary publisher transactions may execute flow jobs, never operations sessions. */
+	jobFlowScope(tx: TransactionSession): number | null {
+		const { owner, coordinator, tenancy } = this.context;
+
+		const tenantId = assertOwnedSession(owner, tx, true).tenant?.id ?? null;
+
+		if (tenantId === null ? coordinator !== owner : tenancy !== 'rls') {
+			throw new Error('Job flows require the configured application tenant scope.');
+		}
+
+		return tenantId;
 	}
 
 	hasListener(name: string, event?: string): boolean {

@@ -19,6 +19,12 @@ type QueuePriority = 'high' | 'default' | 'low';
  * replay.
  */
 interface JobAttemptContext {
+	/** A durable flow's zero-based step and its database unit of work. */
+	readonly flow?: {
+		readonly id: string;
+		readonly index: number;
+		readonly transaction: import('../database/session').TransactionSession;
+	};
 	/** Verified execution identity supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
 	/**

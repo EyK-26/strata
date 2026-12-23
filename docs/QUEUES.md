@@ -326,3 +326,51 @@ and do not treat the poll time alone as a liveness probe.
 
 Restrict this data to authorized operators. Use `queue:failed`, `queue:quarantined`
 and `outbox:failed` for individual failures.
+
+## Durable chains, batches and unique jobs
+
+For short database jobs, use the [SQL outbox](#recovering-failed-outbox-deliveries). Add
+`createJobFlowMigration('job_flows')` after the outbox migration and grant the runtime role
+`SELECT, INSERT, UPDATE` on `strata_job_flow`. This requires PostgreSQL 15 or later.
+Import `JobFlows` and the migration factory from `@getstrata/core/queue/publicQueue`.
+
+Register **only** job classes intended for this system listener. Use `defineJob` or
+zero-argument `Job` subclasses with a stable static `jobName`. Supply the application-owned
+outbox through a deferred accessor so its bindings can include `flows.listener`.
+Register the listener on both producer and worker. Run `outbox:work`.
+
+```ts
+const flows = new JobFlows(() => outbox, [ImportInvoice, RecalculateTotals]);
+
+// In an application transaction
+const id = await flows.chain(
+	tx,
+	[flows.step(ImportInvoice, { invoiceId }), flows.step(RecalculateTotals, { invoiceId })],
+	{ name: 'Invoice import', unique: `invoice:${invoiceId}` },
+);
+
+const batchId = await flows.batch(
+	tx,
+	invoiceIds.map((invoiceId) => flows.step(RecalculateTotals, { invoiceId })),
+);
+```
+
+- A chain publishes the next step only when its predecessor succeeds. A batch makes
+  all steps independently eligible at commit. Run multiple outbox workers for parallelism.
+  Each plan takes 1 to 128 steps and at most 256 KiB of serialized data.
+- `flows.unique(tx, key, JobClass, payload)` schedules one job. All three methods return
+  the flow ID, or `null` if an active flow in the same tenant already holds that key.
+  A rollback discards the admission and its key.
+- Read `await flows.status(tx, id)` for totals, completed and failed counts, cancellation
+  and completion. Failed steps retain uniqueness for operator replay via `outbox:replay`.
+  `await flows.cancel(tx, id)` releases the key, skips pending work and rolls back an
+  active step if cancellation wins the race to commit. Existing external effects cannot
+  be undone. Completion and cancellation erase the plan and key. Retain the remaining
+  progress records according to your application's database retention policy.
+- Flow jobs use the outbox's retry policy, lease and system actor. RLS applications must
+  dispatch from a tenant transaction. The worker resolves that tenant again and never
+  runs flow jobs in an operations session. Recheck business authority at execution.
+  Use `context.flow.transaction` for step writes and `context.jobId` for external
+  idempotency. A committed step survives redelivery without running again. Overlap
+  middleware also holds a PostgreSQL lock through settlement between flow jobs.
+  Use a single delivery path for work requiring this guarantee.
