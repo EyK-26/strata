@@ -1,5 +1,7 @@
 import { stdin } from 'node:process';
 
+import { safeCause } from './presentError.ts';
+
 type InitialAdminInput = {
 	email: string;
 	name: string;
@@ -142,6 +144,7 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 		// Drivers/observers can include bound values in errors. Never forward credential-bearing causes.
 		throw new Error(
 			'Initial-admin provisioning failed. Check schema, tenant, existing admins/accounts and the one-time claim; no account is promoted or overwritten.',
+			{ cause: safeCause(error) },
 		);
 	}
 }

@@ -34,15 +34,19 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
 	readonly allowAnonymous?: boolean;
 	readonly home?: WebGuestHome;
-	/** Use account identity for a route that handles its own verification or credential proof. */
+	/**
+	 * An account route: it needs no membership of the selected workspace and reaches only account
+	 * data. Use it for sign-in, sign-out, recovery and other account operations.
+	 */
 	readonly identity?: boolean;
 	/** Signature-authenticated integration. Selects tenant identity independently of HTTP host and credentials. */
 	readonly verifiedTenant?: import('./persistenceContracts').VerifiedTenantResolver<T>;
+	/** Required of every credential: session users need it from their role. */
 	readonly ability?: string;
+	/** Required of bearer and API tokens only; session users are limited by the policy alone. */
+	readonly tokenAbility?: string;
 	/** Admit opaque tokens for an account operation that needs identity alone. */
 	readonly token?: 'identity';
-	/** Permit account operations before joining the selected workspace. Requires identity. */
-	readonly workspace?: 'account';
 	/** A record-less policy check (`viewAny`, `create`, or an app action via `routePolicy`). */
 	readonly policy?: RoutePolicy;
 	readonly admin?: boolean;
@@ -95,34 +99,38 @@ function routePolicyCheck(policy: RoutePolicy): { resource: string; action: stri
 	return { resource, action };
 }
 
-function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
+/** A value recorded on a compiled route handler. */
+function readRouteRecord(handler: unknown, key: symbol) {
 	return typeof handler === 'function'
-		? Object.getOwnPropertyDescriptor(handler, metadataKey)?.value
+		? Object.getOwnPropertyDescriptor(handler, key)?.value
 		: undefined;
 }
+
+function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
+	return readRouteRecord(handler, metadataKey);
+}
+
+const guestKey: unique symbol = Symbol('http.route.guest');
+
+/** Where a guest route sends a visitor who is already signed in. */
+type GuestRedirect = (user: AuthUser) => Promise<string>;
 
 function recordHttpRoutePolicy<T extends Request>(
 	handler: BusinessRouteHandler<T>,
 	labels: readonly string[],
+	guest?: GuestRedirect,
 ): void {
 	Object.defineProperty(handler, metadataKey, { value: Object.freeze([...new Set(labels)]) });
+	Object.defineProperty(handler, guestKey, { value: guest });
 }
 
-function guestOnly(home: WebGuestHome, verification: boolean): Middleware {
-	return async (request, next) => {
-		const user = await establishedAuthReader.resolve(request);
-
-		if (!user) {
-			return next();
-		}
-
+function guestRedirect(home: WebGuestHome, verification: boolean): GuestRedirect {
+	return async (user) => {
 		if (verification && !hasVerifiedEmail(user)) {
-			return Response.redirect('/email/verify', 302);
+			return '/email/verify';
 		}
 
-		const location = typeof home === 'function' ? await home(user) : home;
-
-		return Response.redirect(location, 302);
+		return typeof home === 'function' ? await home(user) : home;
 	};
 }
 
@@ -159,6 +167,8 @@ function compileHttpRoute<T extends Request>(
 		throw new TypeError('Invalid route throttle.');
 	}
 
+	assertRouteAbilities(options, handler.name ? `handled by "${handler.name}"` : 'handler');
+
 	const web = surface === 'web';
 
 	const inherited = owned ? readHttpRoutePolicy(handler) : undefined;
@@ -188,6 +198,7 @@ function compileHttpRoute<T extends Request>(
 
 	const required =
 		options.ability !== undefined ||
+		options.tokenAbility !== undefined ||
 		options.admin ||
 		options.auth === 'required' ||
 		options.auth === 'verified' ||
@@ -221,7 +232,9 @@ function compileHttpRoute<T extends Request>(
 	const tokenIdentity = options.token === 'identity' || inherited?.includes('token:identity');
 
 	const scoped =
-		options.ability !== undefined || inherited?.some((label) => label.startsWith('ability:'));
+		options.ability !== undefined ||
+		options.tokenAbility !== undefined ||
+		inherited?.some((label) => /^(token-)?ability:/.test(label));
 
 	if (tokenIdentity) {
 		labels.push('token:identity');
@@ -231,9 +244,16 @@ function compileHttpRoute<T extends Request>(
 		labels.push('token:denied');
 	}
 
+	// The persistence boundary redirects a signed-in visitor before anything in the route runs.
+	const guest =
+		options.auth === 'guest'
+			? guestRedirect(options.home ?? '/', emailVerificationRequired)
+			: owned
+				? readRouteRecord(handler, guestKey)
+				: undefined;
+
 	if (options.auth === 'guest') {
 		labels.push('guest');
-		chain.push(guestOnly(options.home ?? '/', emailVerificationRequired));
 	}
 
 	if (required) {
@@ -283,6 +303,17 @@ function compileHttpRoute<T extends Request>(
 		chain.push(createRequireAbilityMiddleware(check, viewsEnabled)(options.ability));
 	}
 
+	if (options.tokenAbility !== undefined) {
+		labels.push(`token-ability:${options.tokenAbility}`);
+		const check = resolveAbilityChecker(dependencies.container);
+
+		chain.push(
+			createRequireAbilityMiddleware(check, viewsEnabled)(options.tokenAbility, {
+				tokensOnly: true,
+			}),
+		);
+	}
+
 	if (options.policy) {
 		const { resource, action } = routePolicyCheck(options.policy);
 
@@ -303,10 +334,6 @@ function compileHttpRoute<T extends Request>(
 
 	if (options.identity) {
 		labels.push('identity');
-	}
-
-	if (options.workspace === 'account') {
-		labels.push('workspace:account');
 	}
 
 	const { throttle, onThrottled } = options;
@@ -337,8 +364,27 @@ function compileHttpRoute<T extends Request>(
 		chain.push(...options.middleware);
 	}
 
-	return { chain, handler: chain.length ? withMiddleware(...chain)(handler) : handler, labels };
+	return {
+		chain,
+		handler: chain.length ? withMiddleware(...chain)(handler) : handler,
+		labels,
+		guest,
+	};
 }
 
-export type { HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };
-export { compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };
+/** A blank or non-string ability is a boot error; `route` names it in the message. */
+function assertRouteAbilities(
+	options: { readonly ability?: unknown; readonly tokenAbility?: unknown },
+	route: string,
+): void {
+	for (const key of ['ability', 'tokenAbility'] as const) {
+		const value = options[key];
+
+		if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+			throw new TypeError(`Route ${route}: ${key} must be a non-empty string.`);
+		}
+	}
+}
+
+export type { GuestRedirect, HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };
+export { assertRouteAbilities, compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };

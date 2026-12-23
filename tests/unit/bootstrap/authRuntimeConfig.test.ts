@@ -733,3 +733,18 @@ test('workspace session revision and lifetime rotate browser state without orpha
 		expect(() => build({ sessionRevision })).toThrow('sessionRevision');
 	}
 });
+
+test('token-only apps confirm with their signing key and the configured lifetime', () => {
+	const config = createAuthRuntimeConfig(
+		{
+			environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper', PASSWORD_CONFIRM_TIMEOUT: '60' },
+			production: true,
+			jwtSecret: 'j'.repeat(40),
+			signatureSecret: 'signature-secret',
+		},
+		{ ...features, cookie: false },
+	);
+
+	expect(config.passwordConfirmation.secret).toBe('signature-secret');
+	expect(config.passwordConfirmation.ttlSeconds).toBe(60);
+});

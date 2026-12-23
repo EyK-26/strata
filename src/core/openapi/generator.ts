@@ -1,6 +1,6 @@
 import { CSRF_HEADER } from '../http/csrfToken';
 import { checksModelPrecondition, mayApplyModelEtag } from '../http/securedRouteModelBinding';
-import { apiPrefix, appDisplayName, sdkClientClassName } from '../runtime/appKeyPrefix';
+import { apiPrefix, appDisplayName } from '../runtime/appKeyPrefix';
 
 import type {
 	OpenApiOperation,
@@ -8,13 +8,11 @@ import type {
 	OpenApiResponse,
 	RegisteredRoute,
 } from './registeredRoute';
-import { sdkQueryComponent, sdkQuerySerialization, sdkStructuredQuery } from './sdkQuery';
-import { sdkFormShape, sdkProperty, sdkSchemaType } from './sdkSchema';
+import { renderTypeScriptSdk } from './sdk';
 
 interface OpenApiConfig {
 	readonly appName: string;
 	readonly apiPrefix: string;
-	readonly sdkClassName: string;
 }
 
 /** Environment adapter: call once at the application's composition boundary. */
@@ -22,7 +20,6 @@ function resolveOpenApiConfig(env: Readonly<Record<string, string | undefined>>)
 	return Object.freeze({
 		appName: appDisplayName(env),
 		apiPrefix: apiPrefix(env),
-		sdkClassName: sdkClientClassName(env),
 	});
 }
 
@@ -39,40 +36,9 @@ interface OpenApiSpec {
 	};
 }
 
-/** The operation fields SDK generation reads. */
-interface OperationMetadata {
-	readonly parameters?: ReadonlyArray<{
-		readonly name: string;
-		readonly in: string;
-		readonly required?: boolean;
-		readonly schema?: unknown;
-		readonly style?: unknown;
-		readonly explode?: unknown;
-		readonly allowReserved?: unknown;
-	}>;
-	readonly requestBody?: OpenApiOperation['requestBody'];
-	readonly operationId?: unknown;
-	readonly responses?: unknown;
-	readonly security?: OpenApiOperation['security'];
-}
-
-/**
- * Spec operations are typed `unknown` because callers may pass any OpenAPI document; SDK
- * generation reads them as OpenAPI operation objects, as it always has (no validation here).
- */
-function operationMetadata(operation: unknown): OperationMetadata {
-	return operation as OperationMetadata;
-}
-
 const OPENAPI_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'TRACE'];
 
 const BODY_MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-
-function isJsonMediaType(type: string): boolean {
-	const mediaType = type.split(';', 1)[0]?.trim().toLowerCase();
-
-	return mediaType === 'application/json' || mediaType?.endsWith('+json') === true;
-}
 
 const DEFAULT_RESPONSES = {
 	default: { description: 'Response from the handler' },
@@ -111,6 +77,11 @@ const SECURITY_SCHEMES: Readonly<Record<string, unknown>> = {
 			'Submit the application CSRF token with the CSRF cookie and same-origin Origin header.',
 	},
 };
+
+/** The ability a route label requires of API tokens. */
+function abilityOf(label: string): string | undefined {
+	return /^(?:token-)?ability:(.*)$/.exec(label)?.[1];
+}
 
 function csrfProtected(route: RegisteredRoute): boolean {
 	return (
@@ -353,7 +324,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 				policy === 'signed' ||
 				policy === 'admin' ||
 				(policy === 'token:denied' && needsAuthentication(middleware)) ||
-				policy.startsWith('ability:') ||
+				abilityOf(policy) !== undefined ||
 				policy.startsWith('policy:'),
 		)
 	) {
@@ -466,10 +437,10 @@ function generateOpenApiSpec(
 			(policy) => policy !== 'global' && policy !== 'api' && policy !== 'web',
 		);
 
-		const ability = middleware.find((policy) => policy.startsWith('ability:'))?.slice(8);
+		const abilities = [...new Set(middleware.flatMap((policy) => abilityOf(policy) ?? []))];
 
-		const tokenAccess = ability
-			? { ability }
+		const tokenAccess = abilities.length
+			? { abilities }
 			: middleware.includes('token:identity')
 				? 'identity'
 				: middleware.includes('token:denied')
@@ -507,6 +478,7 @@ function generateOpenApiSpec(
 					type: 'object',
 					properties: {
 						error: { type: 'string' },
+						code: { type: 'string' },
 						details: { type: 'object', additionalProperties: true },
 					},
 					required: ['error'],
@@ -518,414 +490,6 @@ function generateOpenApiSpec(
 
 function renderOpenApiDocument(spec: OpenApiSpec): string {
 	return `${JSON.stringify(spec, null, 2)}\n`;
-}
-
-function toMethodName(method: string, path: string, apiPrefix: string): string {
-	const relativePath =
-		path === apiPrefix || path.startsWith(`${apiPrefix}/`)
-			? path.slice(apiPrefix.length) || '/'
-			: path;
-
-	const segments = relativePath
-		.replace(/\{|\}/g, '')
-		.split('/')
-		.filter(Boolean)
-		.flatMap((segment) => segment.split('-'))
-		.map((segment) => segment.replace(/[^a-zA-Z0-9]/g, ''))
-		.filter(Boolean)
-		.map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1));
-
-	return `${method.toLowerCase()}${segments.join('')}`;
-}
-
-function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec, operation: string) {
-	const parameters = metadata.parameters?.filter((parameter) => parameter.in === 'query') ?? [];
-
-	const requirements = metadata.security ?? [];
-
-	const authNames = new Set<string>();
-
-	for (const [key, scheme] of Object.entries(spec.components.securitySchemes)) {
-		if (
-			!requirements.some((requirement) => Object.hasOwn(requirement, key)) ||
-			!scheme ||
-			typeof scheme !== 'object' ||
-			!('in' in scheme) ||
-			scheme.in !== 'query' ||
-			!('name' in scheme) ||
-			typeof scheme.name !== 'string'
-		) {
-			continue;
-		}
-
-		authNames.add(scheme.name);
-
-		if (parameters.some((parameter) => parameter.name === scheme.name)) {
-			continue;
-		}
-
-		parameters.push({
-			name: scheme.name,
-			in: 'query',
-			required: requirements.every((requirement) => Object.hasOwn(requirement, key)),
-			schema: { type: 'string' },
-		});
-	}
-
-	return parameters.map((parameter) => {
-		const serialization = sdkQuerySerialization(parameter, spec.components.schemas, operation);
-
-		if (serialization !== 'scalar' && authNames.has(parameter.name)) {
-			throw new Error(
-				`Cannot generate TypeScript SDK for ${operation} query parameter ${JSON.stringify(parameter.name)}: query authentication requires a scalar parameter.`,
-			);
-		}
-
-		return { ...parameter, serialization };
-	});
-}
-
-const sdkMembers = {
-	baseUrl: 'baseUrl',
-	constructor: 'constructor',
-	operationContracts: 'operationContracts',
-	request: 'request',
-} as const;
-
-function sdkOperations(spec: OpenApiSpec, prefix: string) {
-	return Object.entries(spec.paths).flatMap(([path, methods]) =>
-		Object.entries(methods)
-			.filter(([method]) => OPENAPI_METHODS.includes(method.toUpperCase()))
-			.map(([method, operation]) => {
-				const metadata = operationMetadata(operation);
-
-				const explicit =
-					typeof metadata.operationId === 'string' &&
-					/^[A-Za-z_$][\w$]*$/.test(metadata.operationId);
-
-				return {
-					path,
-					method,
-					operation,
-					metadata,
-					explicit,
-					preferred: explicit ? metadata.operationId : toMethodName(method, path, prefix),
-				};
-			}),
-	);
-}
-
-function sdkNames(operations: ReturnType<typeof sdkOperations>): Map<object, string> {
-	const names = new Map<object, string>();
-
-	// Keep the inherited Object members and keep instances from becoming thenables.
-	const used = new Set([
-		...Object.getOwnPropertyNames(Object.prototype),
-		...Object.values(sdkMembers),
-		'then',
-	]);
-
-	const preferredNames = new Set(operations.map((operation) => operation.preferred));
-
-	for (const operation of [
-		...operations.filter(({ explicit }) => explicit),
-		...operations.filter(({ explicit }) => !explicit),
-	]) {
-		const { preferred } = operation;
-
-		let name = preferred;
-
-		if (used.has(name)) {
-			let suffix = 2;
-
-			do {
-				name = `${preferred}${suffix++}`;
-			} while (used.has(name) || preferredNames.has(name));
-		}
-
-		used.add(name);
-		names.set(operation, name);
-	}
-
-	return names;
-}
-
-function sdkBody(metadata: OperationMetadata, spec: OpenApiSpec, operation: string) {
-	const body = metadata.requestBody;
-
-	const entries = Object.entries(body?.content ?? {});
-
-	const defaultMediaType =
-		entries.find(([mediaType]) => mediaType === 'application/json')?.[0] ?? entries[0]?.[0];
-
-	if (!defaultMediaType) {
-		return undefined;
-	}
-
-	const required = body?.required === true;
-
-	const variants = entries.map(([mediaType, mediaContract]) => {
-		const raw = mediaContract['x-strata-raw-body'];
-
-		const json = !raw && isJsonMediaType(mediaType);
-
-		const urlEncoded =
-			!raw &&
-			mediaType.split(';', 1)[0]?.trim().toLowerCase() === 'application/x-www-form-urlencoded';
-
-		if (urlEncoded) {
-			const label = `Cannot generate TypeScript SDK for ${operation} ${mediaType} body`;
-
-			if (Object.keys(mediaContract.encoding ?? {}).length) {
-				throw new Error(`${label}: custom field encoding requires x-strata-raw-body.`);
-			}
-
-			if (sdkFormShape(mediaContract.schema, spec.components.schemas ?? {}) !== 'object') {
-				throw new Error(
-					`${label}: expected an object with scalar fields. Use x-strata-raw-body for caller-encoded bytes.`,
-				);
-			}
-		}
-
-		const type =
-			json || urlEncoded
-				? sdkSchemaType(mediaContract.schema, spec.components.schemas)
-				: mediaType === 'multipart/form-data'
-					? 'globalThis.FormData'
-					: 'globalThis.BodyInit';
-
-		const media = JSON.stringify(mediaType);
-
-		const condition = `contentType === ${media}${mediaType === defaultMediaType ? ' || contentType === undefined' : ''}`;
-
-		const encoded = urlEncoded
-			? 'form'
-			: json
-				? 'globalThis.JSON.stringify(init.body)'
-				: 'init.body';
-
-		const header =
-			mediaType === 'multipart/form-data'
-				? '      headers.delete("Content-Type");'
-				: `      headers.set("Content-Type", ${media});`;
-
-		return {
-			type: `{ body${required ? '' : '?'}: ${type}; contentType${mediaType === defaultMediaType ? '?' : ''}: ${media} }`,
-			render: [
-				`    if (init.body !== undefined && (${condition})) {`,
-				header,
-				...(urlEncoded
-					? [
-							'      if (!init.body || typeof init.body !== "object" || globalThis.Array.isArray(init.body)) {',
-							'        throw new globalThis.TypeError("Expected an object for the URL-encoded body");',
-							'      }',
-							'      const form = new globalThis.URLSearchParams();',
-							'      for (const [name, value] of globalThis.Object.entries(init.body)) {',
-							'        if (value === undefined) continue;',
-							'        if (value !== null && typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {',
-							'          throw new globalThis.TypeError("Expected a scalar value in URL-encoded body field " + name);',
-							'        }',
-							'        form.append(name, globalThis.String(value));',
-							'      }',
-						]
-					: []),
-				`      return await this.${sdkMembers.request}(path, { ...requestInit, headers, method, body: ${encoded} });`,
-				'    }',
-			],
-		};
-	});
-
-	return {
-		required,
-		type: `(${variants.map(({ type }) => type).join(' | ')})`,
-		render: [
-			...(required
-				? ['    if (body === undefined) throw new globalThis.TypeError("Required operation body");']
-				: []),
-			...variants.flatMap(({ render }) => render),
-		],
-	};
-}
-
-function renderTypeScriptSdk(
-	spec: OpenApiSpec,
-	prefix = defaultOpenApiConfig.apiPrefix,
-	className = defaultOpenApiConfig.sdkClassName,
-): string {
-	const lines = [
-		`export class ${sdkClientClassName({ APP_SDK_CLASS: className })} {`,
-		`  ${sdkMembers.constructor}(private readonly ${sdkMembers.baseUrl} = ${JSON.stringify(spec.servers[0]?.url ?? '')}) {}`,
-		'',
-		`  private async ${sdkMembers.request}(path: string, init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {`,
-		`    return await globalThis.fetch(\`\${this.${sdkMembers.baseUrl}.replace(/\\/+$/, "")}\${path}\`, init);`,
-		'  }',
-		'',
-	];
-
-	const operations = sdkOperations(spec, prefix);
-
-	const names = sdkNames(operations);
-
-	const contracts = new Map<string, Record<string, unknown>>();
-
-	for (const { path, method, operation, metadata } of operations) {
-		if (
-			metadata.parameters ||
-			metadata.requestBody ||
-			metadata.operationId ||
-			metadata.security !== undefined ||
-			JSON.stringify(metadata.responses) !== JSON.stringify(DEFAULT_RESPONSES)
-		) {
-			const methods = contracts.get(path) ?? {};
-
-			methods[method] = operation;
-			contracts.set(path, methods);
-		}
-	}
-
-	if (contracts.size) {
-		lines.splice(
-			1,
-			0,
-			`  static readonly ${sdkMembers.operationContracts} = ${JSON.stringify(Object.fromEntries(contracts))} as const;`,
-		);
-	}
-
-	let hasStructuredQuery = false;
-
-	for (const operation of operations) {
-		const { path, method, metadata } = operation;
-
-		const functionName = names.get(operation);
-
-		const httpMethod = JSON.stringify(method.toUpperCase());
-
-		const label = `${method.toUpperCase()} ${path}`;
-
-		const headers = metadata.parameters?.filter((parameter) => parameter.in === 'header') ?? [];
-
-		const pathParameters =
-			metadata.parameters?.filter((parameter) => parameter.in === 'path') ?? [];
-
-		const queryParameters = sdkQueryParameters(metadata, spec, label);
-
-		const structuredQuery = queryParameters.some(({ serialization }) => serialization !== 'scalar');
-
-		hasStructuredQuery ||= structuredQuery;
-
-		const body = sdkBody(metadata, spec, label);
-
-		const groups = [
-			{ field: 'operationHeaders', label: 'header', parameters: headers },
-			{ field: 'operationPath', label: 'path parameter', parameters: pathParameters },
-			{ field: 'operationQuery', label: 'query parameter', parameters: queryParameters },
-		].filter((group) => group.parameters.length);
-
-		if (!body && !groups.length) {
-			lines.push(
-				`  async ${functionName}(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {`,
-				`    return await this.${sdkMembers.request}(${JSON.stringify(path)}, { ...init, method: ${httpMethod} });`,
-				'  }',
-				'',
-			);
-			continue;
-		}
-
-		const parameterType = groups.map((group) => {
-			const fields = group.parameters.map((parameter) => {
-				const type = sdkSchemaType(parameter.schema, spec.components.schemas);
-
-				return sdkProperty(
-					parameter.name,
-					type === 'unknown' ? 'string' : type,
-					parameter.required === true,
-				);
-			});
-
-			return `${group.field}${group.parameters.some((parameter) => parameter.required) ? '' : '?'}: { ${fields.join('; ')} }`;
-		});
-
-		const initType = [
-			body ? 'globalThis.Omit<globalThis.RequestInit, "body">' : 'globalThis.RequestInit',
-			...(parameterType.length ? [`{ ${parameterType.join('; ')} }`] : []),
-			...(body ? [body.type] : []),
-		].join(' & ');
-
-		const required =
-			body?.required ||
-			groups.some((group) => group.parameters.some((parameter) => parameter.required));
-
-		const destructured = [
-			...groups.map((group) => `${group.field}: _${group.field}`),
-			...(body ? [body.required ? 'body' : 'body: _body', 'contentType'] : []),
-		];
-
-		const parameter = (field: string, name: string) => `init.${field}?.[${JSON.stringify(name)}]`;
-
-		const hasParameter = (field: string, name: string) =>
-			`init.${field} && globalThis.Object.prototype.hasOwnProperty.call(init.${field}, ${JSON.stringify(name)}) && ${parameter(field, name)} !== undefined`;
-
-		const queryOwners = queryParameters
-			.filter(
-				({ serialization }) => serialization !== 'properties' && serialization !== 'deepObject',
-			)
-			.map(({ name }) => [sdkQueryComponent(name), name]);
-
-		const renderQuery = structuredQuery
-			? [
-					'    const query: string[] = [];',
-					`    const queryOwners = new globalThis.Map<string, string>(${JSON.stringify(queryOwners)});`,
-					...queryParameters.map(
-						({ name, serialization, required }) =>
-							`    if (${hasParameter('operationQuery', name)}) this.#appendQuery(query, queryOwners, ${JSON.stringify(name)}, ${parameter('operationQuery', name)}, ${JSON.stringify(serialization)}, ${required === true});`,
-					),
-					"    if (query.length) path += '?' + query.join('&');",
-				]
-			: [
-					'    const query = new globalThis.URLSearchParams();',
-					...queryParameters.map(
-						({ name }) =>
-							`    if (${hasParameter('operationQuery', name)}) query.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationQuery', name)}));`,
-					),
-					"    if (query.size) path += '?' + query.toString();",
-				];
-
-		lines.push(
-			`  async ${functionName}(init: ${initType}${required ? '' : ' = {}'}): globalThis.Promise<globalThis.Response> {`,
-			'    const headers = new globalThis.Headers(init.headers);',
-			`    ${pathParameters.length || queryParameters.length ? 'let' : 'const'} path = ${JSON.stringify(path)};`,
-			...groups.flatMap((group) =>
-				group.parameters
-					.filter((parameter) => parameter.required)
-					.map(
-						({ name }) =>
-							`    if (!(${hasParameter(group.field, name)})) throw new globalThis.TypeError(${JSON.stringify(`Required operation ${group.label}: ${name}`)});`,
-					),
-			),
-			...headers.map(
-				({ name }) =>
-					`    if (${hasParameter('operationHeaders', name)}) headers.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationHeaders', name)}));`,
-			),
-			...pathParameters.map(
-				({ name }) =>
-					`    if (${hasParameter('operationPath', name)}) path = path.replaceAll(${JSON.stringify(`{${name}}`)}, globalThis.encodeURIComponent(globalThis.String(${parameter('operationPath', name)})));`,
-			),
-			...(queryParameters.length ? renderQuery : []),
-			`    const { ${destructured.join(', ')}, ...requestInit } = init;`,
-			...(body ? [`    const method = ${httpMethod};`, ...body.render] : []),
-			`    return await this.${sdkMembers.request}(path, { ...requestInit, headers, method: ${body ? 'method' : httpMethod} });`,
-			'  }',
-			'',
-		);
-	}
-
-	if (hasStructuredQuery) {
-		lines.push(...sdkStructuredQuery);
-	}
-
-	lines.push('}', '');
-
-	return lines.join('\n');
 }
 
 export type { OpenApiConfig, OpenApiSpec };

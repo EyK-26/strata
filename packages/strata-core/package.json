@@ -944,6 +944,11 @@
 			"import": "./dist/entries/security/publicReads.js",
 			"default": "./dist/entries/security/publicReads.js"
 		},
+		"./security/purposeKey": {
+			"types": "./dist/core/security/purposeKey.d.ts",
+			"import": "./dist/entries/security/purposeKey.js",
+			"default": "./dist/entries/security/purposeKey.js"
+		},
 		"./security/recoveryCodes": {
 			"types": "./dist/core/security/recoveryCodes.d.ts",
 			"import": "./dist/entries/security/recoveryCodes.js",

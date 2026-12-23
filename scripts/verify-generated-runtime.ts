@@ -76,7 +76,7 @@ try {
 		APP_NAME: 'Strata',
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
 		APP_URL: productionRls ? 'https://q01.example.test' : 'http://localhost:3000',
-		API_PREFIX: '/api',
+		API_PREFIX: '/api/v1',
 		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
@@ -762,9 +762,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			['/api/v1/auth/password', 'patch', ['current_password', 'password']],
 			['/api/v1/auth/credentials', 'post', []],
 			['/api/v1/auth/confirm-password', 'post', ['password']],
-			['/api/v1/auth/mfa', 'post', ['secret', 'proof', 'code']],
+			['/api/v1/auth/mfa', 'post', ['setupToken', 'code']],
 			['/api/v1/auth/mfa/management', 'post', ['action', 'code']],
-			['/api/v1/workspace/memberships', 'post', ['action', 'userId']],
+			['/api/v1/workspace/memberships', 'post', ['action', 'email']],
 		] as const) {
 			const body = spec.paths[path][method].requestBody;
 
@@ -827,16 +827,14 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		// Resolve the candidate package installed into this fixture, not a monorepo alias.
 		const require = createRequire(join(fixture.app, 'package.json'));
 
-		const { renderTypeScriptSdk, resolveOpenApiConfig } = await import(
+		const { renderTypeScriptSdk } = await import(
 			require.resolve('@getstrata/core/openapi/generator')
 		);
-
-		const sdkConfig = resolveOpenApiConfig({ ...env, APP_SDK_CLASS: undefined });
 
 		const sdkSnapshot = await readFile(join(repoRoot, 'sdk/typescript/client.ts'), 'utf8');
 
 		assert.equal(
-			renderTypeScriptSdk(spec, '/api', sdkConfig.sdkClassName),
+			renderTypeScriptSdk(spec),
 			sdkSnapshot,
 			'Generated API-only SDK differs from the committed snapshot.',
 		);

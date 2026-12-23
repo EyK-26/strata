@@ -7,14 +7,14 @@ import {
 } from '@getstrata/bootstrap/membershipService';
 
 test('membership commands validate the action and integral account identity', () => {
-	for (const payload of [null, 'invite', { userId: 7 }, { action: 'invite' }]) {
+	for (const payload of [null, 'invite', { userId: 7 }, { action: 'remove' }]) {
 		expect(() => parseWorkspaceChange(payload)).toThrow(
 			'A membership action and user id are required.',
 		);
 	}
 
 	for (const userId of ['7', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-		expect(() => parseWorkspaceChange({ action: 'invite', userId })).toThrow(
+		expect(() => parseWorkspaceChange({ action: 'remove', userId })).toThrow(
 			'The user id must be a positive integer.',
 		);
 	}
@@ -27,7 +27,35 @@ test('membership commands validate the action and integral account identity', ()
 		expect(() => parseWorkspaceChange(payload)).toThrow('The membership action is invalid.');
 	}
 
-	for (const action of ['invite', 'remove', 'suspend', 'resume'] as const) {
+	for (const payload of [
+		{ action: 'invite' },
+		{ action: 'invite', userId: 7 },
+		{ action: 'invite', email: 7 },
+		{ action: 'revoke', email: 'not-an-email' },
+	]) {
+		expect(() => parseWorkspaceChange(payload)).toThrow('The given data was invalid.');
+	}
+
+	expect(() =>
+		parseWorkspaceChange({ action: 'invite', email: 'new@example.test', role: 'owner' }),
+	).toThrow('The membership action is invalid.');
+	for (const role of [undefined, 'admin'] as const) {
+		expect(
+			parseWorkspaceChange({
+				action: 'invite',
+				email: ' New@Example.test ',
+				userId: 7,
+				...(role ? { role } : {}),
+			}),
+		).toEqual({ action: 'invite', email: 'New@Example.test', role: role ?? 'member' });
+	}
+
+	expect(parseWorkspaceChange({ action: 'revoke', email: 'new@example.test' })).toEqual({
+		action: 'revoke',
+		email: 'new@example.test',
+	});
+
+	for (const action of ['remove', 'suspend', 'resume'] as const) {
 		expect(parseWorkspaceChange({ action, userId: 7, role: 'owner' })).toEqual({
 			action,
 			userId: 7,

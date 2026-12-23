@@ -61,8 +61,12 @@ const previousEnv = { ...process.env };
 
 let origin = '';
 
-function formValue(html: string, field: '_token' | 'secret' | 'proof'): string {
-	const value = new RegExp(`name="${field}" value="([^"]+)"`).exec(html)?.[1];
+/** A hidden input of a generated form, or the setup key shown for manual entry. */
+function formValue(html: string, field: '_token' | 'secret' | 'setupToken'): string {
+	const pattern =
+		field === 'secret' ? 'Setup key: <code>([^<]+)</code>' : `name="${field}" value="([^"]+)"`;
+
+	const value = new RegExp(pattern).exec(html)?.[1];
 
 	if (!value) {
 		throw new Error(`Missing ${field} in the generated form`);
@@ -739,7 +743,7 @@ describe('Generated application security', () => {
 
 		const previousSecret = formValue(setup.html, 'secret');
 
-		const previousProof = formValue(setup.html, 'proof');
+		const previousSetup = formValue(setup.html, 'setupToken');
 
 		const loggedOut = await postBrowserForm('/logout', setup.cookies, setup.csrf, {});
 
@@ -770,8 +774,7 @@ describe('Generated application security', () => {
 			confirmation.cookies,
 			confirmation.csrf,
 			{
-				secret: previousSecret,
-				proof: previousProof,
+				setupToken: previousSetup,
 				code: generateTotp(previousSecret),
 			},
 		);
@@ -794,7 +797,7 @@ describe('Generated application security', () => {
 
 		const secret = formValue(nextSetup.html, 'secret');
 
-		const proof = formValue(nextSetup.html, 'proof');
+		const setupToken = formValue(nextSetup.html, 'setupToken');
 
 		const otherDevice = await getBrowserForm('/login');
 
@@ -817,8 +820,7 @@ describe('Generated application security', () => {
 		const enrollmentCode = generateTotp(secret);
 
 		const enrolled = await postBrowserForm('/account/mfa', nextSetup.cookies, nextSetup.csrf, {
-			secret,
-			proof,
+			setupToken,
 			code: enrollmentCode,
 		});
 
@@ -836,8 +838,23 @@ describe('Generated application security', () => {
 
 		expect(remaining).toHaveLength(1);
 		expect(sessionsBefore.some(({ id }) => id === remaining[0]?.id)).toBe(false);
-		const replacement = await fetch(`${origin}/account/mfa`, {
+		// The replacement session is signed in, and confirms the password before the page.
+		const unconfirmed = await fetch(`${origin}/account/mfa`, {
 			headers: { cookie: replacementCookies },
+			redirect: 'manual',
+		});
+
+		expect(unconfirmed.status).toBe(302);
+		expect(unconfirmed.headers.get('location')).toBe(confirmationPath);
+		const prompt = await getBrowserForm(confirmationPath, replacementCookies);
+
+		const reconfirmed = await postBrowserForm(confirmationPath, prompt.cookies, prompt.csrf, {
+			password: credentials.password,
+		});
+
+		expect(reconfirmed.status).toBe(302);
+		const replacement = await fetch(`${origin}/account/mfa`, {
+			headers: { cookie: cookieHeader(reconfirmed, prompt.cookies) },
 			redirect: 'manual',
 		});
 
@@ -1112,17 +1129,19 @@ describe('Generated application security', () => {
 
 		const secret = formValue(setup.html, 'secret');
 
-		const proof = formValue(setup.html, 'proof');
+		const setupToken = formValue(setup.html, 'setupToken');
 
 		const denied = await postBrowserForm('/account/mfa', setup.cookies, setup.csrf, {
-			secret,
-			code: generateTotp(secret),
+			setupToken,
+			code: 'abcdef',
 		});
 
-		expect(denied.status).toBe(200);
+		expect(denied.status).toBe(422);
 		const rejectedSetup = await denied.text();
 
-		expect(rejectedSetup.includes('Could not confirm that code or setup proposal.')).toBe(true);
+		expect(rejectedSetup.includes('Could not confirm that code. Check the current code')).toBe(
+			true,
+		);
 		expect(rejectedSetup.includes('Recovery codes')).toBe(false);
 		expect(
 			await sql.unsafe('SELECT mfa_secret FROM users WHERE email = $1', ['demo@example.com']),
@@ -1132,8 +1151,7 @@ describe('Generated application security', () => {
 			cookieHeader(denied, setup.cookies),
 			setup.csrf,
 			{
-				secret,
-				proof,
+				setupToken,
 				code: generateTotp(secret),
 			},
 		);

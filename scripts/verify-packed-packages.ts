@@ -112,6 +112,8 @@ export function undeclaredImports(
 		'bun:sqlite',
 		'bun:ffi',
 		'bun:jsc',
+		// Internal to Bun; a source can name it in text that is not an import.
+		'bun:wrap',
 	]);
 
 	const problems: string[] = [];

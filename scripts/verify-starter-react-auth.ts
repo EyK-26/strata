@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
 import type { Browser, Locator, Page, Response as BrowserResponse } from 'playwright';
 
 import {
@@ -78,6 +79,7 @@ const env = {
 		lookupKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
 	}),
 	AUTH_DEV_HEADERS: 'true',
+	FEATURE_REGISTRATION: 'true',
 	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
 };
@@ -303,6 +305,162 @@ try{
 if(owner)try{const stopped=await owner.stop({reason:'React account state probe complete'});if(!stopped.successful)throw new Error('React account owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'React account state and cleanup failed.');
 `;
+
+/** A JSON client with its own cookie jar, as a script or mobile app would sign in. */
+async function apiSession(credentials: Readonly<Record<string, string>>) {
+	assert.ok(browser);
+	const context = await browser.newContext();
+
+	const csrf = async () => {
+		const response = await context.request.get(`${origin}/api/v1/auth/csrf`);
+
+		assert.equal(response.status(), 200, 'A CSRF token is available to every visitor');
+
+		return ((await response.json()) as { token: string }).token;
+	};
+
+	const post = async (path: string, data: object) =>
+		context.request.post(`${origin}${path}`, {
+			headers: { origin, 'x-csrf-token': await csrf() },
+			data,
+		});
+
+	assert.equal((await post('/api/v1/auth/login', credentials)).status(), 200);
+
+	return { context, post };
+}
+
+/** An owner invites the registered account by email; it accepts and becomes a member. */
+async function invitationJourney(
+	invitee: Readonly<Record<string, string>>,
+	owner: Readonly<Record<string, string>>,
+): Promise<void> {
+	const admin = new SQL(fixture.migrationUrl);
+
+	try {
+		await admin`UPDATE workspace_memberships SET role = 'owner'
+			WHERE user_id = (SELECT id FROM users WHERE email = ${owner.email ?? ''})`;
+		// An account whose home is another workspace, which this workspace can also invite.
+		await admin`INSERT INTO tenant (id, slug) VALUES (900, 'elsewhere')`;
+		await admin`INSERT INTO users SELECT (jsonb_populate_record(u,
+			'{"id": 900, "tenant_id": 900, "email": "away@example.test", "email_lookup": "away@example.test"}')).*
+			FROM users u WHERE email = ${owner.email ?? ''}`;
+	} finally {
+		await admin.close();
+	}
+
+	const joining = await apiSession(invitee);
+
+	const inviting = await apiSession(owner);
+
+	try {
+		assert.equal((await joining.context.request.get(`${origin}/api/v1/notes`)).status(), 403);
+		assert.equal((await joining.post('/api/v1/auth/workspace-invitation', {})).status(), 404);
+		const memberships = '/api/v1/workspace/memberships';
+
+		const unknown = { action: 'invite', email: 'nobody@example.test' };
+
+		assert.equal((await inviting.post(memberships, unknown)).status(), 202);
+		const away = { action: 'invite', email: 'away@example.test' };
+
+		assert.equal((await joining.post(memberships, away)).status(), 403);
+		assert.equal((await inviting.post(memberships, away)).status(), 202);
+		const invitation = { action: 'invite', email: invitee.email?.toUpperCase() };
+
+		assert.equal((await inviting.post(memberships, invitation)).status(), 202);
+		assert.equal((await joining.post('/api/v1/auth/workspace-invitation', {})).status(), 200);
+		assert.equal((await joining.context.request.get(`${origin}/api/v1/notes`)).status(), 200);
+	} finally {
+		await joining.context.close();
+		await inviting.context.close();
+	}
+}
+
+/** A registered account that no workspace administrator has invited yet. */
+async function nonMemberJourney(browserPage: Page, owner?: Record<string, string>): Promise<void> {
+	const email = `newcomer-${crypto.randomUUID()}@example.test`;
+
+	const password = 'Newcomer!Password123';
+
+	const notMember =
+		'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.';
+
+	const signedIn = async () => {
+		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+		await browserPage.getByText(email, { exact: true }).waitFor();
+		assert.equal(await browserPage.getByRole('link', { name: 'Sign in' }).count(), 0);
+	};
+
+	const press = async (name: string) => {
+		const [response] = await Promise.all([
+			browserPage.waitForResponse((candidate) => candidate.request().method() === 'POST'),
+			browserPage.getByRole('button', { name, exact: true }).click(),
+		]);
+
+		return response;
+	};
+
+	await browserPage.goto(`${origin}/register`);
+	await browserPage.getByLabel('Name', { exact: true }).fill('Newcomer');
+	await browserPage.getByLabel('Email', { exact: true }).fill(email);
+	await browserPage.getByLabel('Password', { exact: true }).fill(password);
+	assert.equal((await press('Create account')).status(), 302);
+	await browserPage.goto(`${origin}/login`);
+	await browserPage.getByLabel('Email', { exact: true }).fill(email);
+	await browserPage.getByLabel('Password', { exact: true }).fill(password);
+	assert.equal((await press('Sign in')).status(), 302);
+	// The unverified account is sent to verification, then verifies its address.
+	await browserPage.goto(`${origin}/login`);
+	await signedIn();
+	const admin = new SQL(fixture.migrationUrl);
+
+	try {
+		await admin`UPDATE users SET email_verified_at = NOW() WHERE email = ${email}`;
+	} finally {
+		await admin.close();
+	}
+
+	for (const path of ['/', '/login', '/register']) {
+		const response = await browserPage.goto(`${origin}${path}`);
+
+		assert.equal(response?.status(), 403, `${path} leads to the membership page`);
+		assert.equal(new URL(browserPage.url()).pathname, '/');
+		await browserPage.getByText(notMember, { exact: true }).waitFor();
+		assert.equal(await browserPage.getByRole('link', { name: 'Return home' }).count(), 0);
+		await signedIn();
+	}
+
+	const missing = await browserPage.goto(`${origin}/no-such-page`);
+
+	assert.equal(missing?.status(), 404);
+	await signedIn();
+	assert.equal((await browserPage.goto(`${origin}/forgot-password`))?.status(), 403);
+
+	const invitee: Record<string, string> = { email, password };
+
+	if (mfa) {
+		await browserPage.goto(`${origin}/account/mfa`);
+		await browserPage.getByLabel('Current password', { exact: true }).fill(password);
+		assert.equal((await press('Confirm')).status(), 302);
+		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
+		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
+
+		const secret = (await browserPage.getByText('Setup key:').locator('code').textContent()) ?? '';
+
+		await browserPage.getByLabel('Confirmation code', { exact: true }).fill(generateTotp(secret));
+		assert.equal((await press('Enable MFA')).status(), 200);
+		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
+		invitee.mfa_code = (await browserPage.locator('li code').first().textContent()) ?? '';
+	}
+
+	await browserPage.goto(`${origin}/`);
+	assert.equal((await press('Sign out')).status(), 302);
+	await browserPage.getByRole('link', { name: 'Sign in', exact: true }).first().waitFor();
+
+	if (owner) {
+		await invitationJourney(invitee, owner);
+	}
+}
 
 try {
 	supervisor.check();
@@ -546,10 +704,27 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	assert.ok(['accept-language', 'cookie', 'authorization'].every((field) => vary.includes(field)));
 
+	let ownerRecoveryCode: string | undefined;
+
 	if (mfa) {
+		// Setup shows no QR code until the password is confirmed, then returns to setup.
 		assertNoStore(await browserPage.goto(`${origin}/account/mfa`));
+		assert.equal(new URL(browserPage.url()).pathname, '/confirm-password');
+		const confirmation = browserPage.getByRole('button', { name: 'Confirm', exact: true });
+
+		const currentPassword = browserPage.getByLabel('Current password', { exact: true });
+
+		await currentPassword.fill('Wrong!Password123');
+		const refusedPassword = await submit(
+			confirmation,
+			'/confirm-password?redirect=%2Faccount%2Fmfa',
+		);
+
+		assert.equal(refusedPassword.status(), 422);
+		await currentPassword.fill('StrataDemo!ChangeMe');
+		assertNoStore(await submit(confirmation, '/confirm-password?redirect=%2Faccount%2Fmfa'));
 		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
-		const secret = await browserPage.locator('input[name="secret"]').inputValue();
+		const secret = (await browserPage.getByText('Setup key:').locator('code').textContent()) ?? '';
 
 		assert.ok(secret);
 		const setupQr = browserPage
@@ -571,18 +746,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			(await browserPage.getByText('Setup key:').locator('code').textContent()) === secret,
 			'The setup key must also be available for manual entry',
 		);
-		assertNoStore(await browserPage.goto(`${origin}/confirm-password`));
-		await browserPage.getByLabel('Current password', { exact: true }).fill('StrataDemo!ChangeMe');
-		assertNoStore(
-			await submit(
-				browserPage.getByRole('button', { name: 'Confirm', exact: true }),
-				'/confirm-password',
-			),
-		);
 		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
-
-		// Confirmation redirects back to setup, which issues a new secret.
-		const confirmedSecret = await browserPage.locator('input[name="secret"]').inputValue();
 
 		const enroll = browserPage.getByRole('button', { name: 'Enable MFA', exact: true });
 
@@ -592,9 +756,20 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			.locator('input[name="_token"]')
 			.inputValue();
 
-		await browserPage
-			.getByLabel('Confirmation code', { exact: true })
-			.fill(generateTotp(confirmedSecret));
+		const confirmationCode = browserPage.getByLabel('Confirmation code', { exact: true });
+
+		await confirmationCode.fill('abcdef');
+		const mistyped = await submit(enroll, '/account/mfa');
+
+		assert.equal(mistyped.status(), 422);
+		await browserPage.getByText(/Could not confirm that code/).waitFor();
+		const secretField = browserPage.getByText('Setup key:').locator('code');
+
+		assert.equal(await secretField.textContent(), secret, 'A mistyped code keeps the secret');
+		await browserPage.reload();
+		await browserPage.goto(`${origin}/account/mfa`);
+		assert.equal(await secretField.textContent(), secret, 'A reload keeps the secret');
+		await confirmationCode.fill(generateTotp(secret));
 		assertNoStore(await submit(enroll, '/account/mfa'));
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
 		assert.equal(await setupQr.count(), 0, 'Enrollment removes the setup QR code');
@@ -604,6 +779,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		const recovery = await firstCode.textContent();
 
 		assert.ok(recovery);
+		ownerRecoveryCode = (await browserPage.locator('li code').nth(1).textContent()) ?? undefined;
 		const replacement = (await browserPage.context().cookies()).find(
 			(cookie) => cookie.name === session.name,
 		);
@@ -675,7 +851,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await browserPage.getByText('That code is not valid.', { exact: true }).waitFor();
 		await browserPage
 			.getByLabel('Authenticator or recovery code', { exact: true })
-			.fill(generateTotp(confirmedSecret, Math.floor(Date.now() / 30_000) + 1));
+			.fill(generateTotp(secret, Math.floor(Date.now() / 30_000) + 1));
 		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	} else {
@@ -713,6 +889,20 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	);
 	await browserPage.goto(`${origin}/login`);
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+
+	if (tenancy === 'rls') {
+		await nonMemberJourney(
+			browserPage,
+			ownerRecoveryCode
+				? {
+						email: 'demo@example.com',
+						password: 'StrataDemo!ChangeMe',
+						mfa_code: ownerRecoveryCode,
+					}
+				: undefined,
+		);
+	}
+
 	// Restart with a fresh, small budget after the complete account journey.
 	await stopChild(server);
 	server = undefined;
@@ -764,7 +954,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	assert.equal(
 		browserLogin.status(),
-		200,
+		422,
 		'Recovery exhaustion must not block password verification',
 	);
 	assert.match(await browserLogin.text(), /These credentials do not match our records/);

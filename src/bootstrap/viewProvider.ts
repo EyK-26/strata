@@ -95,7 +95,9 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 						(async (input) => {
 							const meta = currentRequestMeta();
 
-							const user = input.request === meta.request ? meta.presentation?.user : undefined;
+							const presentation = input.request === meta.request ? meta.presentation : undefined;
+
+							const user = presentation?.user;
 
 							const layout = await shared(
 								input.request,
@@ -117,6 +119,7 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 								title: input.title,
 								message: input.message,
 								errors: input.errors ?? {},
+								membershipRequired: presentation?.membershipRequired === true,
 							});
 						}),
 				}),

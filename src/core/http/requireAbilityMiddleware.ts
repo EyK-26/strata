@@ -1,4 +1,8 @@
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
+import {
+	currentAuthUser,
+	currentCredentialSource,
+	isTokenCredential,
+} from '@getstrata/core/auth/authContext';
 import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
@@ -8,9 +12,14 @@ import { requestPrefersJson } from './contentNegotiation';
 import type { Middleware } from './middleware';
 
 function createRequireAbilityMiddleware(abilityChecker: AbilityChecker, viewsEnabled = false) {
-	return (ability: string): Middleware => {
+	/** `tokensOnly` limits bearer and API tokens and leaves other credentials to the policy. */
+	return (ability: string, { tokensOnly = false } = {}): Middleware => {
 		return async (request: Request, next: () => Promise<Response>) => {
 			const user = currentAuthUser();
+
+			if (tokensOnly && !isTokenCredential(user, currentCredentialSource())) {
+				return await next();
+			}
 
 			try {
 				abilityChecker.requireAbility(user, ability);

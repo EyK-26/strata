@@ -21,11 +21,16 @@ explicit manifest, include this module in your manifest.
    numeric `id`, `name` and timestamps. The list is paginated in ascending `id`
    order. The API supports create, read, update and delete. The collection
    uses the configured API prefix such as `/api/v1/products`.
-2. Run `bun test tests/feature/ProductResource.test.ts` to check validation
-   and guest denial. Edit `ProductPolicy` to authorize individual actions.
-   The bundle denies access by default and grants no abilities. For scoped
-   API tokens, declare each action's `ability` and grant it through your
-   application's ability configuration.
+2. Run `bun run db:migrate:test` and `bun test tests/feature/ProductResource.test.ts`.
+   The test makes real HTTP requests: a guest gets 401, a signed-in member gets 403
+   while the test makes the policy deny, and with the policy allowing, the record is
+   created, listed, read, updated and deleted. It sets the policy's answers itself, so
+   it holds after you edit the policy, and it removes its user and record. It signs in with a session in React apps and
+   with a bearer token in API apps. Edit `ProductPolicy` to authorize individual
+   actions; it denies every one by default. The module grants members the token
+   abilities `products:list`, `:view`, `:create`, `:update` and `:delete`, so an API
+   token can request them at login. A token without the ability gets 403, for example
+   `{ "abilities": ["products:list", "products:view"] }` reads but cannot write. [Resource abilities](BUILDING-APPS.md#resource-abilities)
 3. Customize `StoreProductRequest` and `UpdateProductRequest`. The update
    request inherits the store rules until you choose different constraints.
    OpenAPI uses the request and presenter definitions from the feature.
@@ -302,9 +307,7 @@ The generated route calls `resourceController` from `@getstrata/core/http/resour
 with the controller, `requests: {store: StoreProductRequest, update: UpdateProductRequest}`
 and one `resource` presenter. It produces `controller` and `actions` for
 `kernel.resource`. The kernel still owns model binding, authorization, tenant scope
-and write preconditions. For example, override the generated list action with
-`actions: {...actions, index: {...actions.index, ability: 'products:list'}}`.
-Register the ability in the application's grants too.
+and write preconditions, and derives each action's token ability from the policy name.
 
 Return the scoped query from `index`, the model from `show`, `store` and `update`,
 and await deletion in `destroy`. Store and update receive validated values first.

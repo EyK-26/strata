@@ -8,13 +8,8 @@ import type {
 	OpenApiMediaType,
 	OpenApiOperation,
 	OpenApiParameter,
-	RegisteredRoute,
 } from '@getstrata/core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
-
-function route(path: string, operationId?: string): RegisteredRoute {
-	return { path, method: 'GET', middleware: [], openApi: { operationId } };
-}
 
 const recordBody: OpenApiOperation['requestBody'] = {
 	required: true,
@@ -61,19 +56,6 @@ const filters: OpenApiParameter = {
 };
 
 const spec = generateOpenApiSpec([
-	route('/api/v1/url', 'baseUrl'),
-	route('/api/v1/url-two', 'baseUrl2'),
-	route('/api/v1/helper', 'request'),
-	route('/api/v1/ctor', 'constructor'),
-	route('/api/v1/contracts', 'operationContracts'),
-	route('/api/v1/object', '__proto__'),
-	route('/api/v1/thenable', 'then'),
-	route('/api/v1/class', 'class'),
-	route('/api/v1/one', 'duplicate'),
-	route('/api/v1/two', 'duplicate'),
-	route('/api/v1/domain', '1-domain'),
-	route('/api/v1/foo-bar'),
-	route('/api/v1/foo/bar'),
 	{
 		path: '/api/v1/records/:init',
 		method: 'PATCH',
@@ -234,52 +216,53 @@ spec.components.schemas = {
 	},
 };
 
-const consumer = `import { Response } from './client.ts';
-export async function inputs(client: Response) {
-  const init = { operationPath: { init: 'example' }, operationQuery: { body: false }, operationHeaders: { 'If-Match': 'tag' } };
-  await client.update({ ...init, body: { mode: 'add', entries: [{ value: null }] } });
+const consumer = `import { createClient } from './client.ts';
+const api = createClient();
+export async function inputs() {
+  const options = { query: { body: false }, ifMatch: 'tag' };
+  await api.records.update('example', { mode: 'add', entries: [{ value: null }] }, options);
   // @ts-expect-error body is required
-  await client.update(init);
+  await api.records.update('example');
   // @ts-expect-error defaulted priority is still a number
-  await client.update({ ...init, body: { mode: 'remove', entries: [], priority: '1' } });
+  await api.records.update('example', { mode: 'remove', entries: [], priority: '1' }, options);
   // @ts-expect-error enum and nested array inputs are typed
-  await client.update({ ...init, body: { mode: 'another', entries: [{ value: true }] } });
+  await api.records.update('example', { mode: 'another', entries: [{ value: true }] }, options);
   // @ts-expect-error path parameter is a string
-  await client.update({ ...init, operationPath: { init: 4 }, body: { mode: 'add', entries: [] } });
-  await client.postOptional();
-  await client.postOptional({ body: false });
-  await client.postProtocol({ body: { field: 'hello world' } });
-  await client.postProtocol({ body: { field: '', 'optional &': '', count: 0, active: false, cleared: null } });
+  await api.records.update(4, { mode: 'add', entries: [] }, options);
+  await api.optional();
+  await api.optional(false);
+  await api.protocol({ field: 'hello world' });
+  await api.protocol({ field: '', 'optional &': '', count: 0, active: false, cleared: null });
   // @ts-expect-error a URL-encoded scalar field cannot be an array
-  await client.postProtocol({ body: { field: ['hello'] } });
+  await api.protocol({ field: ['hello'] });
   // @ts-expect-error URL-encoded requests require their declared form field
-  await client.postProtocol({ body: { count: 0 } });
-  await client.postProtocol({ contentType: 'multipart/form-data', body: new FormData() });
-  await client.postRawForm({ body: 'tags=red&tags=blue' });
+  await api.protocol({ count: 0 });
+  await api.protocol(new FormData());
+  await api.rawForm('tags=red&tags=blue');
   // @ts-expect-error raw form bodies require a BodyInit
-  await client.postRawForm({ body: { tags: ['red'] } });
-  await client.postFormDictionary({ body: { count: 0 } });
+  await api.rawForm({ tags: ['red'] });
+  await api.formDictionary({ count: 0 });
   // @ts-expect-error form dictionaries retain their declared scalar type
-  await client.postFormDictionary({ body: { count: false } });
-  await client.postProvider({ body: '{ "unmodified": true }' });
+  await api.formDictionary({ count: false });
+  await api.provider('{ "unmodified": true }');
   const search = { tags: ['red', 'blue'], expires: 20, signature: 'valid' };
-  await client.getSearch({ operationQuery: { ...search, filters: { color: 'red' }, columns: ['title', 0], sort: { reversed: false }, selection: { mode: 'all', count: null } } });
+  await api.search({ query: { ...search, filters: { color: 'red' }, columns: ['title', 0], sort: { reversed: false }, selection: { mode: 'all', count: null } } });
   // @ts-expect-error repeated query parameters require an array
-  await client.getSearch({ operationQuery: { ...search, tags: 'red' } });
+  await api.search({ query: { ...search, tags: 'red' } });
   // @ts-expect-error flat object properties retain their declared types
-  await client.getSearch({ operationQuery: { ...search, filters: { minimum: true } } });
+  await api.search({ query: { ...search, filters: { minimum: true } } });
   // @ts-expect-error dictionary values retain their declared types
-  await client.getSearch({ operationQuery: { ...search, sort: { nested: {} } } });
+  await api.search({ query: { ...search, sort: { nested: {} } } });
   // @ts-expect-error deep object references retain their literal types
-  await client.getSearch({ operationQuery: { ...search, selection: { mode: 'none' } } });
+  await api.search({ query: { ...search, selection: { mode: 'none' } } });
   // @ts-expect-error query authentication is still required
-  await client.getSearch({ operationQuery: { tags: [], expires: 20 } });
-  await client.getRequiredSearch({ operationQuery: { packedTags: [], packedFilters: {}, filters: { color: '' }, selection: { active: false } } });
+  await api.search({ query: { tags: [], expires: 20 } });
+  await api.requiredSearch({ query: { packedTags: [], packedFilters: {}, filters: { color: '' }, selection: { active: false } } });
 }
 `;
 
 const probe = `import assert from 'node:assert/strict';
-import { Response as Client } from './client.ts';
+import { createClient } from './client.ts';
 let requests = 0;
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', async fetch(request) {
   requests++;
@@ -287,19 +270,17 @@ const server = Bun.serve({ port: 0, hostname: '127.0.0.1', async fetch(request) 
   return Response.json({ path: url.pathname, query: url.search, method: request.method, body: await request.text(), match: request.headers.get('If-Match'), media: request.headers.get('Content-Type') });
 } });
 try {
-  const client = new Client(server.url.origin + '/');
-  for (const [name, path] of Object.entries({ baseUrl3: 'url', baseUrl2: 'url-two', request2: 'helper', constructor2: 'ctor', operationContracts2: 'contracts', __proto__2: 'object', then2: 'thenable', class: 'class', duplicate: 'one', duplicate2: 'two', getDomain: 'domain', getFooBar: 'foo-bar', getFooBar2: 'foo/bar' })) {
-    assert.equal((await (await client[name]()).json()).path, '/api/v1/' + path);
-  }
-  assert.equal(await Promise.resolve(client), client);
+  const api = createClient({ baseUrl: server.url.origin + '/' });
+  const echo = async (result) => (await result).data;
   const record = { mode: 'add', entries: [{ value: null }] };
-  const valid = { operationPath: { init: 'string/key' }, operationQuery: { body: false }, operationHeaders: { 'If-Match': 'tag' } };
-  assert.deepEqual(await (await client.update({ ...valid, body: record })).json(), { path: '/api/v1/records/string%2Fkey', query: '?body=false', method: 'PATCH', body: JSON.stringify(record), match: 'tag', media: 'application/json' });
-  await assert.rejects(() => client.update(valid), /Required operation body/);
-  await assert.rejects(() => client.update({ ...valid, operationHeaders: {}, body: record }), /Required operation header: If-Match/);
-  assert.equal((await (await client.postOptional()).json()).body, '');
-  assert.equal((await (await client.postOptional({ body: false })).json()).body, 'false');
-  assert.equal((await (await client.postProtocol({ body: { field: 'hello world' } })).json()).body, 'field=hello+world');
+  const options = { query: { body: false }, ifMatch: 'tag' };
+  assert.deepEqual(await echo(api.records.update('string/key', record, options)), { path: '/api/v1/records/string%2Fkey', query: '?body=false', method: 'PATCH', body: JSON.stringify(record), match: 'tag', media: 'application/json' });
+  for (const segment of ['', '.', '..']) {
+    await assert.rejects(async () => api.records.update(segment, record, options), /Invalid path parameter/);
+  }
+  assert.equal((await echo(api.optional())).body, '');
+  assert.equal((await echo(api.optional(false))).body, 'false');
+  assert.equal((await echo(api.protocol({ field: 'hello world' }))).body, 'field=hello+world');
   const formInput = Object.assign(Object.create({ inherited: 'ignore' }), {
     field: 'x +&=☃',
     'optional &': '',
@@ -308,25 +289,27 @@ try {
     active: false,
     cleared: null,
   });
-  const encoded = await (await client.postProtocol({ body: formInput })).json();
+  const encoded = await echo(api.protocol(formInput));
   assert.equal(encoded.media, 'application/x-www-form-urlencoded');
   assert.equal(encoded.body, 'field=x+%2B%26%3D%E2%98%83&optional+%26=&count=0&active=false&cleared=null');
   const requestsBeforeInvalidBody = requests;
-  await assert.rejects(() => client.postProtocol({ body: 'field=x' }), /Expected an object for the URL-encoded body/);
-  await assert.rejects(() => client.postProtocol({ body: { field: { value: 'red' } } }), /Expected a scalar value in URL-encoded body field field/);
-  await assert.rejects(() => client.postProtocol({ body: { field: ['red', 'blue'] } }), /Expected a scalar value in URL-encoded body field field/);
+  await assert.rejects(async () => api.protocol('field=x'), /Expected an object for the URL-encoded body/);
+  await assert.rejects(async () => api.protocol({ field: { value: 'red' } }), /Expected a scalar value in URL-encoded body field field/);
+  await assert.rejects(async () => api.protocol({ field: ['red', 'blue'] }), /Expected a scalar value in URL-encoded body field field/);
   assert.equal(requests, requestsBeforeInvalidBody);
   const rawBody = 'tags=red%20blue&tags=%2B';
-  const raw = await (await client.postRawForm({ body: rawBody })).json();
+  const raw = await echo(api.rawForm(rawBody));
   assert.equal(raw.media, 'application/x-www-form-urlencoded');
   assert.equal(raw.body, rawBody);
-  const dictionary = await (await client.postFormDictionary({ body: { 'record+': 123 } })).json();
+  const dictionary = await echo(api.formDictionary({ 'record+': 123 }));
   assert.equal(dictionary.media, 'application/x-www-form-urlencoded; charset=UTF-8');
   assert.equal(dictionary.body, 'record%2B=123');
   const form = new FormData();
   form.set('field', 'test');
-  assert.match((await (await client.postProtocol({ contentType: 'multipart/form-data', body: form })).json()).media, /^multipart\\/form-data; boundary=/);
-  assert.equal((await (await client.postProvider({ body: '{ "unmodified": true }' })).json()).body, '{ "unmodified": true }');
+  for (const contentType of [undefined, 'multipart/form-data']) {
+    assert.match((await echo(api.protocol(form, { contentType }))).media, /^multipart\\/form-data; boundary=/);
+  }
+  assert.equal((await echo(api.provider('{ "unmodified": true }'))).body, '{ "unmodified": true }');
   const auth = { expires: 20, signature: 'test+signature' };
   const search = {
     ...auth,
@@ -338,83 +321,86 @@ try {
     term: '',
     flag: false,
   };
-  const result = await (await client.getSearch({ operationQuery: search })).json();
+  const result = await echo(api.search({ query: search }));
   assert.equal(result.query, '?tags=red%2Cblue&tags=&tags=x%2By+%26%3D%2F%E2%98%83&tags=red%2Cblue&color=red&minimum=0&active=false&columns=a%2Cb,c%2Bd,0&sort=with%2Ckey,a%2Cb,reversed,false&selection%5Bmode%5D=all&selection%5Bcount%5D=null&term=&flag=false&expires=20&signature=test%2Bsignature');
   const parsed = new URLSearchParams(result.query);
   assert.deepEqual(parsed.getAll('tags'), search.tags);
-  assert.equal(parsed.get('color'), 'red');
   assert.equal(parsed.get('selection[mode]'), 'all');
   assert.equal(parsed.get('signature'), auth.signature);
-  assert.equal((await (await client.getSearch({ operationQuery: { ...auth, tags: [''], columns: [], sort: {} } })).json()).query, '?tags=&columns=&sort=&expires=20&signature=test%2Bsignature');
-  assert.equal((await (await client.getOptionalSearch({ operationQuery: { tags: [], filters: {} } })).json()).query, '');
-  assert.equal((await (await client.getOptionalSearch({ operationQuery: { filters: { color: undefined } } })).json()).query, '');
-  assert.equal((await (await client.getOptionalSearch()).json()).query, '');
+  assert.equal((await echo(api.search({ query: { ...auth, tags: [''], columns: [], sort: {} } }))).query, '?tags=&columns=&sort=&expires=20&signature=test%2Bsignature');
+  assert.equal((await echo(api.optionalSearch({ query: { tags: [], filters: {} } }))).query, '');
+  assert.equal((await echo(api.optionalSearch({ query: { filters: { color: undefined } } }))).query, '');
+  assert.equal((await echo(api.optionalSearch())).query, '');
   const required = { packedTags: [], packedFilters: {}, filters: { color: '' }, selection: { active: false } };
-  assert.equal((await (await client.getRequiredSearch({ operationQuery: required })).json()).query, '?packedTags=&packedFilters=&color=&selection%5Bactive%5D=false');
+  assert.equal((await echo(api.requiredSearch({ query: required }))).query, '?packedTags=&packedFilters=&color=&selection%5Bactive%5D=false');
   const requestsBeforeEmptyQuery = requests;
-  await assert.rejects(() => client.getSearch({ operationQuery: { ...auth, tags: [] } }), /Required operation query parameter tags must produce at least one query entry/);
-  await assert.rejects(() => client.getRequiredSearch({ operationQuery: { ...required, filters: {} } }), /Required operation query parameter filters must produce at least one query entry/);
-  await assert.rejects(() => client.getRequiredSearch({ operationQuery: { ...required, filters: { color: undefined } } }), /Required operation query parameter filters must produce at least one query entry/);
-  await assert.rejects(() => client.getRequiredSearch({ operationQuery: { ...required, selection: {} } }), /Required operation query parameter selection must produce at least one query entry/);
+  const rejects = (call, message) => assert.rejects(async () => call(), message);
+  await rejects(() => api.search({ query: { ...auth, tags: [] } }), /Required query parameter tags must produce at least one query entry/);
+  await rejects(() => api.requiredSearch({ query: { ...required, filters: {} } }), /Required query parameter filters must produce at least one query entry/);
+  await rejects(() => api.requiredSearch({ query: { ...required, filters: { color: undefined } } }), /Required query parameter filters must produce at least one query entry/);
+  await rejects(() => api.requiredSearch({ query: { ...required, selection: {} } }), /Required query parameter selection must produce at least one query entry/);
+  await rejects(() => api.search({ query: auth }), /Required query parameter: tags/);
+  await rejects(() => api.search({ query: { ...search, extras: { signature: 'conflict' } } }), /Query key signature is shared by parameters signature and extras/);
+  await rejects(() => api.search({ query: { ...auth, tags: [''], extras: { term: 'conflict' } } }), /Query key term is shared by parameters term and extras/);
+  await rejects(() => api.search({ query: { ...search, extras: { color: 'conflict' } } }), /Query key color is shared by parameters filters and extras/);
+  await rejects(() => api.search({ query: { ...search, extras: { 'selection[mode]': 'conflict' } } }), { message: 'Query key selection[mode] is shared by parameters selection and extras' });
+  await rejects(() => api.optionalSearch({ query: { tags: 'red' } }), /Expected an array in query parameter tags/);
+  await rejects(() => api.optionalSearch({ query: { filters: ['red'] } }), /Expected an object in query parameter filters/);
+  await rejects(() => api.optionalSearch({ query: { filters: { color: ['red'] } } }), /Expected a scalar value in query parameter filters/);
   assert.equal(requests, requestsBeforeEmptyQuery);
-  await assert.rejects(() => client.getSearch({ operationQuery: auth }), /Required operation query parameter: tags/);
-  await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { signature: 'conflict' } } }), /Query key signature is shared by parameters signature and extras/);
-  await assert.rejects(() => client.getSearch({ operationQuery: { ...auth, tags: [''], extras: { term: 'conflict' } } }), /Query key term is shared by parameters term and extras/);
-  await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { color: 'conflict' } } }), /Query key color is shared by parameters filters and extras/);
-  await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { 'selection[mode]': 'conflict' } } }), { message: 'Query key selection[mode] is shared by parameters selection and extras' });
-  await assert.rejects(() => client.getOptionalSearch({ operationQuery: { tags: 'red' } }), /Expected an array in query parameter tags/);
-  await assert.rejects(() => client.getOptionalSearch({ operationQuery: { filters: ['red'] } }), /Expected an object in query parameter filters/);
-  await assert.rejects(() => client.getOptionalSearch({ operationQuery: { filters: { color: ['red'] } } }), /Expected a scalar value in query parameter filters/);
 } finally { await server.stop(true); }
 `;
 
-test('collision-safe SDK compiles with required and optional inputs and sends the declared requests', async () => {
+/** Type-check a consumer of a generated client the way an application would. */
+async function compile(sdk: string, files: Record<string, string>) {
 	const workspace = await mkdtemp(join(tmpdir(), 'strata-openapi-sdk-'));
 
-	const sdk = renderTypeScriptSdk(spec, '/api/v1', 'Response');
+	await Promise.all(
+		Object.entries({ ...files, 'client.ts': sdk }).map(([name, text]) =>
+			Bun.write(join(workspace, name), text),
+		),
+	);
+	await Bun.write(
+		join(workspace, 'tsconfig.json'),
+		JSON.stringify({
+			compilerOptions: {
+				strict: true,
+				noEmit: true,
+				noUnusedLocals: true,
+				noUnusedParameters: true,
+				noUncheckedIndexedAccess: true,
+				target: 'ES2022',
+				module: 'Preserve',
+				lib: ['ESNext', 'DOM', 'DOM.Iterable'],
+				types: [],
+				allowImportingTsExtensions: true,
+			},
+			files: ['client.ts', ...(files['consumer.ts'] ? ['consumer.ts'] : [])],
+		}),
+	);
 
-	expect(renderTypeScriptSdk(spec, '/api/v1', 'Response')).toBe(sdk);
-	expect(validateOpenApiSpec(spec)).toEqual([
-		'Duplicate operationId duplicate on GET /api/v1/two.',
-	]);
+	const compiler = join(import.meta.dir, '../../node_modules/.bin/tsc');
+
+	const result = Bun.spawnSync([compiler, '-p', 'tsconfig.json'], { cwd: workspace });
+
+	expect(result.stderr.toString() + result.stdout.toString()).toBe('');
+
+	return workspace;
+}
+
+test('every request encoding compiles and is sent as declared', async () => {
+	const sdk = renderTypeScriptSdk(spec, '/api/v1');
+
+	expect(renderTypeScriptSdk(spec, '/api/v1')).toBe(sdk);
+	expect(validateOpenApiSpec(spec)).toEqual([]);
+
+	const workspace = await compile(sdk, { 'consumer.ts': consumer, 'probe.ts': probe });
 
 	try {
-		await Promise.all([
-			Bun.write(join(workspace, 'client.ts'), sdk),
-			Bun.write(join(workspace, 'consumer.ts'), consumer),
-			Bun.write(join(workspace, 'probe.ts'), probe),
-			Bun.write(
-				join(workspace, 'tsconfig.json'),
-				JSON.stringify({
-					compilerOptions: {
-						strict: true,
-						noEmit: true,
-						noUnusedLocals: true,
-						noUnusedParameters: true,
-						noUncheckedIndexedAccess: true,
-						target: 'ES2022',
-						module: 'Preserve',
-						lib: ['ESNext', 'DOM', 'DOM.Iterable'],
-						types: [],
-						allowImportingTsExtensions: true,
-					},
-					files: ['consumer.ts'],
-				}),
-			),
-		]);
-
-		const compiler = join(import.meta.dir, '../../node_modules/.bin/tsc');
-
-		const compile = Bun.spawnSync([compiler, '-p', 'tsconfig.json'], { cwd: workspace });
-
-		expect(compile.stderr.toString() + compile.stdout.toString()).toBe('');
-		expect(compile.exitCode).toBe(0);
-
 		const run = Bun.spawnSync([process.execPath, 'probe.ts'], { cwd: workspace });
 
 		expect(run.stderr.toString() + run.stdout.toString()).toBe('');
 		expect(run.exitCode).toBe(0);
-		expect(renderTypeScriptSdk(spec, '/api/v1', 'class')).toContain('export class StrataClient');
 	} finally {
 		await rm(workspace, { recursive: true, force: true });
 	}
@@ -463,7 +449,8 @@ test('JSON body types retain composed fields and resolve local schema references
 
 	const sdk = renderTypeScriptSdk(schema);
 
-	expect(sdk).toContain('({ "name": string; "parent"?: unknown }) & (');
+	expect(sdk).toContain('export type Node = { "name": string; "parent"?: Node };');
+	expect(sdk).toContain('(Node) & (');
 	expect(sdk).toContain('"amount"?: (number) | null');
 	expect(sdk).toContain('"labels"?: { [key: string]: boolean }');
 	expect(sdk).toContain('"mode"?: "create" | "edit"');

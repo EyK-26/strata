@@ -1,20 +1,116 @@
-import type { ValidationSchema } from '@getstrata/core/validation/rules';
+import { ValidationError } from '@getstrata/core/errors/http';
+import type { ValidationRule, ValidationSchema } from '@getstrata/core/validation/rules';
 
 import { FormRequest } from './formRequest';
-import { type FormBodyOptions, parseFormBody } from './parseFormBody';
+import { type FormBodyOptions, parseFormBody, type PreservedFormValues } from './parseFormBody';
 import { parseJsonBody } from './validation';
 
-function readWebPayload(request: Request, preserveRepeated: boolean): Promise<unknown> {
+function isJsonRequest(request: Request): boolean {
 	const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
 
-	return mediaType === 'application/json' || mediaType?.match(/^application\/[^/]+\+json$/)
-		? parseJsonBody(request, (body) => body)
-		: parseFormBody(request, { preserveRepeated });
+	return mediaType === 'application/json' || mediaType?.match(/^application\/[^/]+\+json$/) != null;
+}
+
+function readJson(request: Request): Promise<unknown> {
+	return parseJsonBody(request, (body) => body);
+}
+
+function hasKind(rule: ValidationRule, kind: 'array' | 'boolean'): boolean {
+	return 'valueKind' in rule && rule.valueKind === kind;
+}
+
+/** A typed rule (email, enum, number and so on) that cannot take a value from a blank input. */
+function rejectsBlank(rule: ValidationRule): boolean {
+	return (
+		'normalize' in rule && typeof rule.normalize === 'function' && rule.normalize('') === undefined
+	);
+}
+
+function isBlank(entry: unknown): boolean {
+	return typeof entry === 'string' && entry.trim() === '';
+}
+
+function rulesOf(definition: ValidationSchema[string]) {
+	return 'rules' in definition ? definition.rules : definition;
+}
+
+/** An unchecked checkbox sends nothing and a checked one sends `on` unless it has a value. */
+function checkboxValue(entry: unknown): unknown {
+	if (entry === undefined || isBlank(entry) || entry === 'off') {
+		return false;
+	}
+
+	return entry === 'on' ? true : entry;
+}
+
+/**
+ * Forms send every value as text and may repeat a name, so the schema decides the shape:
+ * array fields collect every filled value (also sent as `name[]`), boolean fields follow
+ * checkbox rules with the last value winning, and other fields take exactly one.
+ */
+function shapeFormValues(
+	values: PreservedFormValues,
+	schema: ValidationSchema,
+): Record<string, unknown> {
+	const fields = new Map<string, unknown[]>();
+
+	for (const [name, entries] of Object.entries(values)) {
+		const base = name.endsWith('[]') ? name.slice(0, -2) : name;
+
+		const definition = Object.hasOwn(schema, base) ? schema[base] : undefined;
+
+		const field =
+			definition && rulesOf(definition).some((rule) => hasKind(rule, 'array')) ? base : name;
+
+		fields.set(field, [...(fields.get(field) ?? []), ...entries]);
+	}
+
+	for (const [field, definition] of Object.entries(schema)) {
+		if (!fields.has(field) && rulesOf(definition).some((rule) => hasKind(rule, 'boolean'))) {
+			fields.set(field, []);
+		}
+	}
+
+	const payload: Array<[string, unknown]> = [];
+
+	const errors: Array<[string, string[]]> = [];
+
+	for (const [field, entries] of fields) {
+		const definition = Object.hasOwn(schema, field) ? schema[field] : undefined;
+
+		if (!definition) {
+			payload.push([field, entries.length === 1 ? entries[0] : entries]);
+			continue;
+		}
+
+		const rules = rulesOf(definition);
+
+		if (rules.some((rule) => hasKind(rule, 'array'))) {
+			payload.push([field, entries.filter((entry) => !isBlank(entry))]);
+		} else if (rules.some((rule) => hasKind(rule, 'boolean'))) {
+			payload.push([field, checkboxValue(entries.at(-1))]);
+		} else if (entries.length > 1) {
+			const label = 'rules' in definition ? definition.label : field;
+
+			errors.push([field, [`"${label}" must be submitted only once.`]]);
+		} else if (!isBlank(entries[0])) {
+			payload.push([field, entries[0]]);
+		} else if (!rules.some(rejectsBlank)) {
+			payload.push([field, '']);
+		}
+	}
+
+	if (errors.length > 0) {
+		throw new ValidationError('The given data was invalid.', Object.fromEntries(errors));
+	}
+
+	return Object.fromEntries(payload);
 }
 
 abstract class WebFormRequest<TOutput> extends FormRequest<TOutput> {
 	readonly #preserveRepeated: boolean;
 
+	/** For custom parsers. Requests built with `rules()` take each field's shape from the schema. */
 	constructor(options: FormBodyOptions = {}) {
 		super();
 		this.#preserveRepeated = options.preserveRepeated === true;
@@ -23,11 +119,17 @@ abstract class WebFormRequest<TOutput> extends FormRequest<TOutput> {
 	static override rules<const TSchema extends ValidationSchema>(
 		schema: TSchema,
 	): ReturnType<typeof FormRequest.rules<TSchema>> {
-		return WebFormRequest.schemaRequest(schema, (request) => readWebPayload(request, true));
+		return WebFormRequest.schemaRequest(schema, async (request) =>
+			isJsonRequest(request)
+				? readJson(request)
+				: shapeFormValues(await parseFormBody(request, { preserveRepeated: true }), schema),
+		);
 	}
 
 	protected override readPayload(request: Request): Promise<unknown> {
-		return readWebPayload(request, this.#preserveRepeated);
+		return isJsonRequest(request)
+			? readJson(request)
+			: parseFormBody(request, { preserveRepeated: this.#preserveRepeated });
 	}
 }
 

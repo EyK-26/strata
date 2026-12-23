@@ -144,7 +144,8 @@ For local tests, set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` to
 the same dedicated database on your PostgreSQL server. With RLS, also set
 `TEST_OPERATIONS_DATABASE_URL` with its separate operations login. Generated
 test database names start with `_strata_` to keep them distinct from generated
-development database names. Run `bun run db:migrate:test` before `bun test`.
+development database names. Run `bun run db:migrate:test` before `bun test`, and
+`bun run db:fresh:test` after editing a migration that already ran there.
 To include demo accounts in the test database, run `bun strata migrate --test --seed`.
 Use the same PostgreSQL hostname spelling for the test runtime, migration and
 operations URLs. When you use DNS aliases or proxies, verify that none of the

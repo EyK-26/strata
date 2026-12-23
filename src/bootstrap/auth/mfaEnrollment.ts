@@ -1,16 +1,19 @@
-import { hashOneTimeToken, revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+
+import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import { verifyAccountPassword } from '@getstrata/core/auth/password';
-import { hasFreshPasswordConfirmation } from '@getstrata/core/auth/passwordConfirmCookie';
-import { parseRecoveryHashes } from '@getstrata/core/auth/passwordLogin';
-import { ConflictError } from '@getstrata/core/errors/http';
-import { hasValidSignature, temporarySignedUrl } from '@getstrata/core/http/signedUrl';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import {
-	buildOtpauthUrl,
-	findTotpStep,
-	generateTotpSecret,
-	isValidTotpEnrollmentSecret,
-} from '@getstrata/core/security/totp';
+	hasFreshPasswordConfirmation,
+	usesHeaderConfirmation,
+} from '@getstrata/core/auth/passwordConfirmCookie';
+import { parseRecoveryHashes } from '@getstrata/core/auth/passwordLogin';
+import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
+import { ConflictError, HttpError } from '@getstrata/core/errors/http';
+import { readRequestCookie } from '@getstrata/core/http/cookies';
+import { requireSigningKey } from '@getstrata/core/runtime/appKeyPrefix';
+import { purposeKey } from '@getstrata/core/security/purposeKey';
+import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { buildOtpauthUrl, encodeBase32, findTotpStep } from '@getstrata/core/security/totp';
 
 import { type createAccountAccess, deferAuthEffect } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
@@ -26,12 +29,15 @@ import type {
 import { isPasswordProof } from './accountPassword';
 import type { createBrowserSessions } from './browserSessions';
 
+const PROPOSAL_SECONDS = 600;
+
+/** `<expiresAt>.<nonce>.<signature>`: rebuilds the proposed secret without containing it. */
+const SETUP_TOKEN = /^([0-9]{13})[.]([A-Za-z0-9_-]{22})[.]([A-Za-z0-9_-]{43})$/;
+
 export function createMfaEnrollment(
 	context: Pick<AccountFlowContext, 'mfaSecrets' | 'session'> &
 		AccountQueries<'directory'> &
-		AccountSettings<
-			'appName' | 'appUrl' | 'passwordConfirmation' | 'signatureSecret' | 'tokenPepper'
-		>,
+		AccountSettings<'appName' | 'passwordConfirmation' | 'signatureSecret' | 'tokenPepper'>,
 	{ user: User }: Pick<AccountDirectoryDefinition['models'], 'user'>,
 	identity: Pick<
 		ReturnType<typeof createAccountAccess>,
@@ -42,50 +48,119 @@ export function createMfaEnrollment(
 		| 'withAccount'
 	>,
 	sessions: Pick<ReturnType<typeof createBrowserSessions>, 'startSession'>,
-	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
+	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken' | 'issuesApiTokens'>,
 ) {
 	const { accounts, config } = context;
 
 	const pepper = config.tokenPepper;
 
-	return {
-		/** A short-lived setup proposal, or a status summary of the existing factor. */
-		async beginMfaEnrollment(ports: AccountRequestPorts, user: AccountPrincipal | null) {
-			const record = user ? await accounts.directory(ports).findByIdOrThrow(Number(user.id)) : null;
+	const setupCookie = sessionBrowserCookieName(
+		`${config.passwordConfirmation.cookieName}_mfa_setup`,
+		config.passwordConfirmation.production === true,
+	);
 
-			if (record?.mfa_enabled) {
+	const proposalKey = () =>
+		purposeKey(requireSigningKey(config.signatureSecret, 'MFA enrollment'), 'mfa-enrollment');
+
+	function proposalCookie(value: string, maxAge: number): string {
+		const secure = config.passwordConfirmation.production ? '; Secure' : '';
+
+		return `${setupCookie}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+	}
+
+	function sign(purpose: 'secret' | 'token', setup: string): Buffer {
+		return createHmac('sha256', proposalKey()).update(`mfa-${purpose}:${setup}`).digest();
+	}
+
+	/**
+	 * A proposal of this account and credential epoch. The server derives the secret and the
+	 * signature from its own key, so a client only returns the token.
+	 */
+	function proposal(id: number, authVersion: number, expiresAt: number, nonce: string) {
+		const setup = `${id}.${authVersion}.${expiresAt}.${nonce}`;
+
+		return {
+			secret: encodeBase32(sign('secret', setup).subarray(0, 20)),
+			setupToken: `${expiresAt}.${nonce}.${sign('token', setup).toString('base64url')}`,
+			seconds: Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000)),
+		};
+	}
+
+	/** The unexpired proposal a setup token names, when this server issued it for this account. */
+	function readProposal(token: string, id: number, authVersion: number) {
+		const [, expiresAt, nonce] = SETUP_TOKEN.exec(token) ?? [];
+
+		const now = Date.now();
+
+		const expires = Number(expiresAt);
+
+		if (!nonce || expires <= now || expires > now + PROPOSAL_SECONDS * 1000) {
+			return null;
+		}
+
+		const issued = proposal(id, authVersion, expires, nonce);
+
+		const given = Buffer.from(token);
+
+		const expected = Buffer.from(issued.setupToken);
+
+		return given.length === expected.length && timingSafeEqual(given, expected) ? issued : null;
+	}
+
+	return {
+		/** The header that discards this browser's pending setup. */
+		discardMfaProposal(): string {
+			return proposalCookie('', 0);
+		},
+
+		/**
+		 * A short-lived setup proposal, or a status summary of the existing factor. A browser that
+		 * returns the setup cookie keeps the same proposal until it expires; a token client keeps
+		 * the `setupToken`. The routes that call this require a recent password confirmation.
+		 */
+		async beginMfaEnrollment(ports: AccountRequestPorts, user: AccountPrincipal, request: Request) {
+			const record = await accounts.directory(ports).findByIdOrThrow(Number(user.id));
+
+			if (record.mfa_enabled) {
 				return {
 					mfaEnabled: true,
 					recoveryCodesRemaining: parseRecoveryHashes(record.mfa_recovery_codes).length,
 					secret: '',
 					otpauth: '',
-					proof: '',
+					setupToken: '',
 				};
 			}
 
-			const secret = generateTotpSecret();
+			const browser = !usesHeaderConfirmation();
+
+			const pending = browser
+				? readProposal(
+						readRequestCookie(request, setupCookie) ?? '',
+						record.id,
+						record.auth_version,
+					)
+				: null;
+
+			const { secret, setupToken, seconds } =
+				pending ??
+				proposal(
+					record.id,
+					record.auth_version,
+					Date.now() + PROPOSAL_SECONDS * 1000,
+					randomBytes(16).toString('base64url'),
+				);
 
 			return {
+				...(browser ? { setCookie: proposalCookie(setupToken, seconds) } : {}),
 				mfaEnabled: false,
 				recoveryCodesRemaining: 0,
 				secret,
 				otpauth: buildOtpauthUrl({
 					secret,
-					account: record?.email ?? 'user',
+					account: record.email ?? 'user',
 					issuer: config.appName,
 				}),
-				proof: record
-					? temporarySignedUrl(
-							'/mfa-enrollment',
-							600,
-							{
-								id: record.id,
-								version: record.auth_version,
-								proposal: hashOneTimeToken(secret, pepper),
-							},
-							config.signatureSecret,
-						)
-					: '',
+				setupToken,
 			};
 		},
 
@@ -95,18 +170,15 @@ export function createMfaEnrollment(
 			request: Request,
 			user: AccountPrincipal,
 			input: {
-				readonly secret: string;
+				readonly setupToken: string;
 				readonly code: string;
-				readonly proof?: string;
-				readonly password?: string;
 			},
 		): Promise<
 			| Refused
 			| { readonly status: 'unconfirmed' | 'already-enrolled' }
-			| { readonly status: 'invalid-code'; readonly otpauth: string }
+			| { readonly status: 'invalid-setup' | 'invalid-code' }
 			| {
 					readonly status: 'enrolled';
-					readonly otpauth: string;
 					readonly recoveryCodes: readonly string[];
 					readonly setCookie?: string;
 					readonly token?: string;
@@ -127,16 +199,12 @@ export function createMfaEnrollment(
 				}
 
 				if (
-					context.session
-						? !hasFreshPasswordConfirmation(
-								request,
-								id,
-								record.auth_version,
-								config.passwordConfirmation,
-							)
-						: user.tokenId === undefined ||
-							!isPasswordProof(input.password) ||
-							!(await verifyAccountPassword(input.password, record.password))
+					!hasFreshPasswordConfirmation(
+						request,
+						id,
+						record.auth_version,
+						config.passwordConfirmation,
+					)
 				) {
 					return { status: 'unconfirmed' };
 				}
@@ -145,37 +213,29 @@ export function createMfaEnrollment(
 					return { status: 'already-enrolled' };
 				}
 
-				const secret = input.secret.trim();
-
-				const otpauth = buildOtpauthUrl({
-					secret,
-					account: record.email ?? 'user',
-					issuer: config.appName,
-				});
-
-				const proof =
-					typeof input.proof === 'string' &&
-					input.proof.startsWith('/mfa-enrollment?') &&
-					input.proof.length < 512
-						? new URL(input.proof, config.appUrl)
-						: null;
-
-				if (
-					!proof ||
-					proof.searchParams.get('id') !== String(id) ||
-					proof.searchParams.get('version') !== String(record.auth_version) ||
-					proof.searchParams.get('proposal') !== hashOneTimeToken(secret, pepper) ||
-					!hasValidSignature(proof, config.signatureSecret)
-				) {
-					return { status: 'invalid-code', otpauth: '' };
+				// Enrollment revokes every credential, so it must be able to issue the next one.
+				// Refused before the code is checked, which would otherwise be spent for nothing.
+				if (!context.session && !tokens.issuesApiTokens) {
+					throw new HttpError(
+						409,
+						'MFA enrollment needs a browser session or API tokens to replace this credential.',
+						undefined,
+						'mfa_enrollment_unavailable',
+					);
 				}
 
-				const step = isValidTotpEnrollmentSecret(secret)
-					? findTotpStep(secret, input.code.trim())
-					: null;
+				const setup = readProposal(input.setupToken.trim(), id, record.auth_version);
+
+				if (!setup) {
+					return { status: 'invalid-setup' };
+				}
+
+				const { secret } = setup;
+
+				const step = findTotpStep(secret, input.code.trim());
 
 				if (step === null) {
-					return { status: 'invalid-code', otpauth };
+					return { status: 'invalid-code' };
 				}
 
 				const recoveryCodes = generateRecoveryCodes();
@@ -209,7 +269,7 @@ export function createMfaEnrollment(
 				identity.recordSuccess(child, 'mfa-enrollment', 'mfa');
 				await deferAuthEffect(child, refund);
 
-				return { status: 'enrolled', otpauth, recoveryCodes, ...replacement };
+				return { status: 'enrolled', recoveryCodes, ...replacement };
 			});
 		},
 

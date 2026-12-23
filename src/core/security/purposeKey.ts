@@ -10,7 +10,8 @@ type Purpose =
 	| 'oauth-state'
 	| 'saml-state'
 	| 'oidc-pkce'
-	| 'oauth-pkce';
+	| 'oauth-pkce'
+	| 'mfa-enrollment';
 
 /** Derive independent 256-bit keys even where an application shares one master secret. */
 function purposeKey(secret: string, purpose: Purpose): Buffer {

@@ -63,19 +63,26 @@ export async function seedEntry(
 	return (environment) => Reflect.apply(seed, undefined, [environment]);
 }
 
+const TEST_REFUSED =
+	'--test is refused in a production or staging environment, which includes one where APP_ENV and NODE_ENV are unset. Set APP_ENV=local, development or test (in .env or the shell) and leave NODE_ENV unset, development or test.';
+
 /**
  * The test databases that `bun test` reads through testEnvironment(): TEST_DATABASE_URL for the
  * runtime role, TEST_MIGRATION_DATABASE_URL for the owner and, with RLS,
  * TEST_OPERATIONS_DATABASE_URL.
  */
 export async function testDatabaseEnvironment(input: Environment): Promise<Environment> {
+	if (isProductionEnv(input)) {
+		throw new Error(TEST_REFUSED);
+	}
+
 	const runtime = input.TEST_DATABASE_URL?.trim();
 
 	const migration = input.TEST_MIGRATION_DATABASE_URL?.trim();
 
 	if (!runtime || !migration) {
 		throw new Error(
-			'migrate --test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL (see .env.example).',
+			'--test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL (see .env.example).',
 		);
 	}
 
@@ -96,10 +103,15 @@ export async function testDatabaseEnvironment(input: Environment): Promise<Envir
 	});
 }
 
-async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	const environment = args.includes('--test')
-		? await testDatabaseEnvironment({ ...process.env })
+/** The environment a schema command runs in: the process's, or with --test the TEST_* databases. */
+async function schemaEnvironment(args: string[]): Promise<Environment> {
+	return args.includes('--test')
+		? testDatabaseEnvironment({ ...process.env })
 		: Object.freeze({ ...process.env });
+}
+
+async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+	const environment = await schemaEnvironment(args);
 
 	const migrations = await applicationMigrations(app);
 
@@ -142,15 +154,16 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 }
 
 async function migrateFreshCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	const environment = Object.freeze({ ...process.env });
-
-	if (args.some((arg) => arg !== '--seed')) {
-		throw new Error('migrate:fresh supports only --seed.');
+	if (args.some((arg) => arg !== '--seed' && arg !== '--test')) {
+		throw new Error('migrate:fresh supports only --seed and --test.');
 	}
 
-	if (isProductionEnv(environment)) {
+	// With --test, testDatabaseEnvironment judges the process environment.
+	if (!args.includes('--test') && isProductionEnv(process.env)) {
 		throw new Error('migrate:fresh is only available in development/test environments.');
 	}
+
+	const environment = await schemaEnvironment(args);
 
 	const migrations = await applicationMigrations(app);
 
@@ -162,11 +175,13 @@ async function migrateFreshCommand(app: StrataAppConfig, args: string[]): Promis
 }
 
 async function migrateStatusCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	if (args.some((arg) => arg !== '--json' && arg !== '--check')) {
-		throw new Error('migrate:status supports --json and --check.');
+	if (args.some((arg) => arg !== '--json' && arg !== '--check' && arg !== '--test')) {
+		throw new Error('migrate:status supports --json, --check and --test.');
 	}
 
-	const rows = await (await applicationMigrations(app)).status(Object.freeze({ ...process.env }));
+	const environment = await schemaEnvironment(args);
+
+	const rows = await (await applicationMigrations(app)).status(environment);
 
 	if (args.includes('--json')) {
 		console.log(JSON.stringify(rows));
@@ -193,10 +208,13 @@ async function migrateRollbackCommand(app: StrataAppConfig, args: string[]): Pro
 	if (
 		args.some(
 			(arg, index) =>
-				arg !== '--force' && arg !== '--step' && !(stepIndex >= 0 && index === stepIndex + 1),
+				arg !== '--force' &&
+				arg !== '--test' &&
+				arg !== '--step' &&
+				!(stepIndex >= 0 && index === stepIndex + 1),
 		)
 	) {
-		throw new Error('migrate:rollback supports --force and --step <count>.');
+		throw new Error('migrate:rollback supports --force, --test and --step <count>.');
 	}
 
 	if (
@@ -206,9 +224,11 @@ async function migrateRollbackCommand(app: StrataAppConfig, args: string[]): Pro
 		throw new RangeError('Rollback step must be a positive integer.');
 	}
 
+	const environment = await schemaEnvironment(args);
+
 	const rolledBack = await (
 		await applicationMigrations(app)
-	).rollback(Object.freeze({ ...process.env }), { force: args.includes('--force'), step });
+	).rollback(environment, { force: args.includes('--force'), step });
 
 	console.log(
 		rolledBack === 0

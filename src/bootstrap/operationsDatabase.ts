@@ -229,7 +229,7 @@ export async function assertOperationsDatabase(
 		if (problems.length) {
 			const actual = typeof role?.login_role === 'string' ? role.login_role : undefined;
 
-			failure = new Error(
+			failure = bootRefusal(
 				`Operations database validation failed for OPERATIONS_DATABASE_URL login ${JSON.stringify(expected.role)}` +
 					(actual === undefined || actual === expected.role
 						? ''
@@ -240,7 +240,7 @@ export async function assertOperationsDatabase(
 	} catch (cause) {
 		// The cause keeps the driver's report (shown with --verbose); the message carries only
 		// its code, never driver text that could echo a connection string.
-		failure = new Error(
+		failure = bootRefusal(
 			`Operations database validation could not connect or query as OPERATIONS_DATABASE_URL login ${JSON.stringify(expected.role)}${failureCode(cause)}. ` +
 				'Check that the URL reaches the database (host, port, TLS mode, password) and that the login may connect.',
 			{ cause },
@@ -251,7 +251,7 @@ export async function assertOperationsDatabase(
 		try {
 			await sql.close();
 		} catch {
-			throw new Error(
+			throw bootRefusal(
 				'Operations database validation could not close its connection. ' +
 					`Configured login: ${JSON.stringify(expected.role)}.`,
 			);
@@ -261,6 +261,11 @@ export async function assertOperationsDatabase(
 	if (failure) {
 		throw failure;
 	}
+}
+
+/** A boot refusal words what to fix itself; the code marks it for the CLI. */
+function bootRefusal(message: string, options?: ErrorOptions): Error {
+	return Object.assign(new Error(message, options), { code: 'STRATA_BOOT_REFUSAL' });
 }
 
 /** A driver failure's code and SQLSTATE: identifiers of the failure class, never its text. */

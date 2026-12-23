@@ -51,6 +51,8 @@ export async function assertCompatibleMigrationHistory(
 }
 
 type MigrationApplyOptions = {
+	/** How to reset this database, for the message about a changed applied migration. */
+	resetHint?: string;
 	onMigration?: (name: string) => void;
 	validate?: (database: MigrationDatabase) => Promise<void>;
 };
@@ -59,10 +61,16 @@ function hasChanged(migration: Migration, row: AppliedMigrationRow): boolean {
 	return migration.checksum !== undefined && migration.checksum !== row.checksum;
 }
 
-function verifyUnchangedMigration(migration: Migration, row: AppliedMigrationRow): void {
+function verifyUnchangedMigration(
+	migration: Migration,
+	row: AppliedMigrationRow,
+	resetHint: string | undefined,
+): void {
 	if (hasChanged(migration, row)) {
+		const reset = resetHint ? `, or ${resetHint}` : '';
+
 		throw new MigrationChecksumError(
-			`Applied migration ${migration.name} has changed. Restore the original file and add a new migration.`,
+			`The file of applied migration ${migration.name} has changed. Restore it and add a new migration${reset}.`,
 		);
 	}
 }
@@ -285,7 +293,7 @@ async function runPendingMigrations(
 			const alreadyApplied = appliedNames.get(name);
 
 			if (alreadyApplied) {
-				verifyUnchangedMigration(migration, alreadyApplied);
+				verifyUnchangedMigration(migration, alreadyApplied, options.resetHint);
 
 				return false;
 			}
@@ -297,7 +305,7 @@ async function runPendingMigrations(
 					const row = appliedNames.get(definition.name);
 
 					if (row) {
-						verifyUnchangedMigration(definition, row);
+						verifyUnchangedMigration(definition, row, options.resetHint);
 					}
 				}
 			}
@@ -363,6 +371,7 @@ async function rollbackSelected(
 	migrations: readonly Migration[],
 	applied: OrderedMigrationRow[],
 	options: {
+		resetHint?: string;
 		onMigration?: (name: string) => void;
 		onRolledBack?: (name: string) => void;
 	},
@@ -382,7 +391,7 @@ async function rollbackSelected(
 			return false;
 		}
 
-		verifyUnchangedMigration(migration, row);
+		verifyUnchangedMigration(migration, row, options.resetHint);
 		options.onMigration?.(name);
 
 		await migration.down(selected);
@@ -434,6 +443,7 @@ async function rollbackDatabase(
 	db: MigrationDatabase,
 	migrations: readonly Migration[],
 	options: {
+		resetHint?: string;
 		onMigration?: (name: string) => void;
 		/** Runs after the down step and its history deletion have completed. */
 		onRolledBack?: (name: string) => void;

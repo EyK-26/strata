@@ -202,8 +202,8 @@ function recordRouteContract(
 	const credentials: RouteCredentials = {
 		bearer:
 			accepts('bearer') &&
-			(http?.features?.jwtEnabled === true ||
-				(http?.features?.tokenEnabled !== false && !middleware.includes('token:denied'))),
+			!middleware.includes('token:denied') &&
+			(http?.features?.jwtEnabled === true || http?.features?.tokenEnabled !== false),
 		basic: accepts('basic') && http?.features?.basicEnabled,
 		sessionCookies:
 			!accepts('session') || http?.features?.sessionEnabled === false || !cookie
@@ -213,7 +213,7 @@ function recordRouteContract(
 		workspace:
 			http?.tenancy !== 'rls'
 				? undefined
-				: middleware.includes('workspace:account')
+				: middleware.includes('identity') || middleware.includes('guest')
 					? 'account'
 					: 'required',
 	};

@@ -20,7 +20,7 @@ export function httpBoundaries(source: string): Record<string, number> {
 
 	const policies =
 		source.match(
-			/\b(?:identity|passwordConfirm|signed|admin):\s*true|\bworkspace:\s*["']account["']|\btoken:\s*["']identity["']|\bability:\s*["'][\w:.-]+["']|\bsigned:\s*\[["'][^"'\]]+["']\]|\bcsrf:\s*["']exempt["']|\b(?:auth|surface|throttle):\s*["'](?:guest|required|verified|public-read|web|api|login|register)["']|\bkernel\.scimThrottle\(/g,
+			/\b(?:identity|passwordConfirm|signed|admin):\s*true|\btoken:\s*["']identity["']|\bability:\s*["'][\w:.-]+["']|\bsigned:\s*\[["'][^"'\]]+["']\]|\bcsrf:\s*["']exempt["']|\b(?:auth|surface|throttle):\s*["'](?:guest|required|verified|public-read|web|api|login|register)["']|\bkernel\.scimThrottle\(/g,
 		) ?? [];
 
 	const counts: Record<string, number> = {};

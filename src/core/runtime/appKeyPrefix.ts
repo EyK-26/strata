@@ -133,29 +133,6 @@ function apiPrefix(env: EnvRecord): string {
 	return trimmed || '/api/v1';
 }
 
-// TypeScript class declarations in an ES module use strict binding identifiers.
-const reservedClassNames = new Set(
-	'any arguments await bigint boolean break case catch class const continue debugger default delete do else enum eval export extends false finally for function globalThis if implements import in instanceof interface let never new null number object package private protected public return static string super switch symbol this throw true try typeof undefined unknown var void while with yield'.split(
-		' ',
-	),
-);
-
-function isSdkClassName(name: string): boolean {
-	return /^[A-Za-z_$][\w$]*$/.test(name) && !reservedClassNames.has(name);
-}
-
-function sdkClientClassName(env: EnvRecord): string {
-	const override = env.APP_SDK_CLASS?.trim();
-
-	if (override && isSdkClassName(override)) {
-		return override;
-	}
-
-	const fromName = appDisplayName(env).replace(/[^A-Za-z0-9]/g, '');
-
-	return fromName ? `${/^\d/.test(fromName) ? 'App' : ''}${fromName}Client` : 'AppClient';
-}
-
 /** An HMAC key a signer may use; a blank key would let anyone compute the signature. */
 function requireSigningKey(secret: unknown, purpose: string): string {
 	if (typeof secret !== 'string' || secret.trim() === '') {
@@ -176,7 +153,6 @@ export {
 	otelServiceName,
 	requireConfiguredSecret,
 	requireSigningKey,
-	sdkClientClassName,
 	siemEventType,
 	smtpEhloHost,
 	webhookSignatureHeader,

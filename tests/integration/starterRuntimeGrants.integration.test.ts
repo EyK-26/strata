@@ -84,7 +84,10 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	users: 'SELECT,INSERT,UPDATE,DELETE | users_id_seq:USAGE,SELECT',
 	webhook_deliveries: 'SELECT,INSERT | webhook_deliveries_id_seq:USAGE,SELECT',
 	webhooks: 'SELECT,INSERT,UPDATE | webhooks_id_seq:USAGE,SELECT',
+	workspace_invitation_mail: 'SELECT,INSERT,UPDATE,DELETE | ',
+	workspace_invitations: 'SELECT,INSERT,UPDATE,DELETE | ',
 	workspace_memberships: 'SELECT,INSERT,UPDATE,DELETE | ',
+	workspace_removals: 'SELECT,INSERT,UPDATE,DELETE | ',
 });
 
 postgresAdminTest(

@@ -10,6 +10,7 @@ import {
 	type QueuePriority,
 } from '@getstrata/core/queue/job';
 
+import { snapshotQueuePayload } from './queuePayload';
 import type { FailedJobRecord } from './types';
 
 interface QueueDispatchOptions {
@@ -93,4 +94,4 @@ export type {
 	QueueEnqueueOptions,
 	QueuePriority,
 };
-export { defineJob, Job };
+export { defineJob, Job, snapshotQueuePayload };

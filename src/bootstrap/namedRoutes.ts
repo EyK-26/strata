@@ -1,7 +1,7 @@
 import type { AppRouteDeclarations, AppRouteMethod } from '@getstrata/core/contracts/di';
 
 import type { HttpKernel, HttpRouteOptions } from './httpKernel';
-import { readHttpRoutePolicy } from './httpRoutePolicy';
+import { assertRouteAbilities, readHttpRoutePolicy } from './httpRoutePolicy';
 import type { BusinessRouteHandler } from './persistenceContracts';
 import { compileRoutePlan } from './routeCompiler';
 import { isRouteMethod } from './routeValues';
@@ -283,7 +283,11 @@ export function defineRoutes<const D extends Paths>(definitions: D, prefix = '')
 
 			const shared = inherit(outer, plan.options);
 
-			const handler = kernel.route(handle, options ? inherit(shared, { ...options }) : shared);
+			const merged = options ? inherit(shared, { ...options }) : shared;
+
+			assertRouteAbilities(merged, `${plan.method} ${plan.path}`);
+
+			const handler = kernel.route(handle, merged);
 
 			const methods = routes[plan.path] ?? {};
 

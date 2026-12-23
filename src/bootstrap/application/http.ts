@@ -210,6 +210,7 @@ export function createHttpAssembly({
 					renderJsonError,
 					publicDir: join(root, 'public'),
 					enter: (request, handler) => kernel.run(request, handler),
+					missingPage: (request, handler) => kernel.runMissingPage(request, handler),
 					respond: (request, handler) => kernel.runPublic(request, handler),
 				}),
 			);

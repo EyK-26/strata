@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
+import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createViewProvider } from '@getstrata/bootstrap/viewProvider';
@@ -1188,6 +1189,16 @@ test('defineApp registers one custom view provider per boot and renders its page
 		expect(await missing.text()).toBe(
 			`<main>${name}: The page you requested was not found.</main>`,
 		);
+
+		// A browser with cookies gets the same page inside its identity scope.
+		const visited = await fetch(new URL('/missing', boot.server.url), {
+			headers: { accept: 'text/html', cookie: 'theme=dark' },
+		});
+
+		expect(visited.status).toBe(404);
+		expect(await visited.text()).toBe(
+			`<main>${name}: The page you requested was not found.</main>`,
+		);
 	}
 });
 
@@ -1525,6 +1536,73 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	await expect(fetch(new URL('/health', url))).rejects.toBeDefined();
 });
+
+test.each(['none', 'rls'] as const)(
+	'an unready schema names its reason to an operator (%s)',
+	async (tenancy) => {
+		let healthy = true;
+
+		const { app, database, root } = await fixture({ tenancy, health: async () => healthy });
+
+		const admin = connect(database);
+
+		if (tenancy === 'rls') {
+			await admin.unsafe(
+				'CREATE TABLE tenant (id integer, slug text, status text); GRANT SELECT ON tenant TO PUBLIC',
+			);
+		}
+
+		// A run of the schema check is shared for an interval, so each condition gets its own boot.
+		const probesFor = async () => {
+			const boot = await app.createApp({
+				environment: {
+					...process.env,
+					RLS_UNISOLATED_TABLES: 'tenant,framework_migrations',
+				},
+				onConstructed: (owner) => {
+					owners.push(owner);
+				},
+			});
+
+			return boot.application.run((scope) => scope.resolve(HEALTH_PROBES_TOKEN));
+		};
+
+		const report = async () => (await probesFor()).schemaReport();
+
+		expect(await report()).toEqual({ ok: true });
+		healthy = false;
+		expect(await report()).toEqual({
+			ok: false,
+			reason: 'The health check of defineApp returned false.',
+		});
+		healthy = true;
+
+		if (tenancy === 'rls') {
+			// A boot refuses an unisolated table, so it appears after this one.
+			const probes = await probesFor();
+
+			await admin.unsafe('CREATE TABLE loose (id integer)');
+			expect((await probes.schemaReport()).reason).toStartWith(
+				'Tenant isolation is incomplete: loose ',
+			);
+			await admin.unsafe('DROP TABLE loose');
+		}
+
+		await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+		await writeFile(
+			join(root, 'src/db/migrations/0001_pending.ts'),
+			'export default { name: "0001_pending", async up() {}, async down() {} };',
+		);
+		// The table records none of the deployed migration files.
+		await admin.unsafe(
+			'CREATE TABLE framework_migrations (name text, checksum text, application_order bigint); GRANT SELECT ON framework_migrations TO PUBLIC',
+		);
+		expect(await report()).toEqual({
+			ok: false,
+			reason: 'The recorded migrations differ from the deployed migration files.',
+		});
+	},
+);
 
 test('outbox worker acquires and releases its polling resource', async () => {
 	const { app, database } = await fixture();
@@ -1977,7 +2055,7 @@ async function startPublicTenantServer(
 								? {
 										status: 'authenticated',
 										user: { isActive: true, authVersion: 0, id: 10, role: 'member' },
-										credentialSource: 'bearer',
+										credentialSource: 'basic',
 									}
 								: { status: 'absent', user: null, credentialSource: null },
 						memberships: async () => [],

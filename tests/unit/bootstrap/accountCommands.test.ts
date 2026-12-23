@@ -515,6 +515,30 @@ describe('workspace commands and application fixtures', () => {
 			}),
 		).rejects.toThrow('membership is missing');
 	});
+	test('fixture accounts are deleted on the connection that created them', async () => {
+		for (const [rls, authority] of [
+			[true, 'operations'],
+			[false, 'runtime'],
+		] as const) {
+			const { fake, setup } = scoped({}, rls);
+
+			await (await setup()).users.delete(20);
+
+			expect(fake.statements.map(({ text, params }) => ({ text, params }))).toEqual([
+				{ text: 'DELETE FROM users WHERE id = $1', params: [20] },
+			]);
+			expect(fake.authorities.map((entry) => entry.authority)).toEqual([authority]);
+		}
+
+		const bare = createTestFixtures({
+			...(await fakeBoot({}).boot()),
+			environment,
+			resolveTenant: async () => null,
+			outbox: { processNext: async () => false },
+		});
+
+		await expect(bare.users.delete(20)).rejects.toThrow('defineApp.auth.accounts');
+	});
 	test('local administrator enrollment returns the same factor stored under encryption', async () => {
 		const fake = fakeBoot({});
 

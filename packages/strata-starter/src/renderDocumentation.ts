@@ -78,7 +78,8 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		'| `PATCH` | `/api/v1/auth/password` | Submit `{ current_password, password }` to update your password and revoke credentials. |',
 		...(plan.decisions.rls
 			? [
-					'| `POST` | `/api/v1/workspace/memberships` | Apply an invitation, role change, suspension, resumption, or removal with `workspace:manage`. |',
+					'| `GET` | `/api/v1/workspace/invitations` | List the pending invitations, with `workspace:manage`. |',
+					'| `POST` | `/api/v1/workspace/memberships` | Invite an account by email, or change, suspend, resume or remove a member, with `workspace:manage`. |',
 					'| `POST` | `/api/v1/auth/workspace-invitation` | Accept your invitation to the selected workspace after verifying your email. |',
 				]
 			: []),
@@ -111,16 +112,16 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
-	if (plan.decisions.cookie && plan.decisions.mfa) {
+	if (plan.decisions.mfa) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/confirm-password` | Confirm the password in the verified browser session. Send CSRF and retain the session-bound confirmation cookie. |',
+			`| \`POST\` | \`/api/v1/auth/confirm-password\` | ${plan.decisions.cookie ? 'Confirm the password in the verified browser session. Send CSRF and retain the confirmation cookie.' : 'Confirm the password with the current token. Returns `{ confirmation, expiresAt }`; send the value as `X-Password-Confirmation`.'} |`,
 		);
 	}
 
 	if (plan.decisions.mfa) {
 		rows.push(
-			`| \`GET\` | \`/api/v1/auth/mfa\` | Use a verified ${plan.decisions.cookie ? 'browser session' : 'bearer account'}. Returns \`{ secret, otpauth, proof }\` for a new enrollment, or the enrolled status and remaining recovery-code count. |`,
-			`| \`POST\` | \`/api/v1/auth/mfa\` | ${plan.decisions.cookie ? 'Submit `{ secret, proof, code }` with the same confirmed session and CSRF. Keep the replacement session and fetch a fresh CSRF token.' : 'Submit `{ password, secret, proof, code }` with the current token. Keep the replacement identity-only token.'} Save the returned recovery codes. Enrollment revokes prior credentials. |`,
+			`| \`GET\` | \`/api/v1/auth/mfa\` | Use a verified ${plan.decisions.cookie ? 'browser session' : 'bearer account'}. Requires the ${plan.decisions.cookie ? 'confirmation cookie' : '`X-Password-Confirmation` header'} (423 without it). Returns \`{ secret, otpauth, setupToken }\` for a new enrollment, or the enrolled status and remaining recovery-code count.${plan.decisions.cookie ? ' Return the setup cookie to keep the same secret.' : ''} |`,
+			`| \`POST\` | \`/api/v1/auth/mfa\` | ${plan.decisions.cookie ? 'Submit `{ code, setupToken }` with the same confirmed session and CSRF. Keep the replacement session and fetch a fresh CSRF token.' : 'Submit `{ code, setupToken }` with the current token and `X-Password-Confirmation`. Keep the replacement identity-only token.'} Save the returned recovery codes. Enrollment revokes prior credentials. |`,
 			`| \`POST\` | \`/api/v1/auth/mfa/management\` | Submit \`{ action, code${plan.decisions.cookie ? '' : ', password'} }\` with \`action\` set to \`regenerate\` or \`disable\`.${plan.decisions.cookie ? ' Use the confirmed session and CSRF.' : ''} Both actions revoke current credentials without issuing a replacement. Regeneration returns new recovery codes once. |`,
 		);
 	}
@@ -206,7 +207,7 @@ ${accountSetup(plan)}
 
 ## Adding a route
 
-For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The generated module registers the model, policy and routes at boot. Include it explicitly if you use a module manifest. Review the migration and implement the policy before enabling access. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
+For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The generated module registers the model, policy and routes at boot and grants members its token abilities (\`products:list\`, \`:view\`, \`:create\`, \`:update\`, \`:delete\`). Include it explicitly if you use a module manifest. Review the migration and implement the policy before enabling access. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
 
 For individual files, use the commands below. Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and expose actions through the resource controller adapter. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
 
@@ -293,7 +294,7 @@ bun strata openapi:check
 
 Run \`openapi:check\` in CI with the app's normal feature settings. The commands compile the route declarations without a running PostgreSQL or Redis instance. Keep route factories free of queries and other I/O so they can be inspected with the same configuration. The document uses a relative server URL and includes the API prefix in each applicable path. The CLI reports operation and path counts. Declared HEAD operations are included.
 
-Add \`--sdk\` to both commands to generate and check \`sdk/typescript/client.ts\`. The client accepts JSON values under \`body\` and serializes them with the declared content type. Pass documented path, query and header parameters as \`operationPath\`, \`operationQuery\` and \`operationHeaders\`. Standard fetch options such as \`headers\`, \`credentials\` and \`signal\` are also available. Methods return the fetch \`Response\`.
+Add \`--sdk\` to both commands to generate and check \`sdk/typescript/client.ts\`. \`createClient({ baseUrl, token })\` groups operations by resource, such as \`api.tasks.list()\`, \`api.tasks.show(id)\` and \`api.auth.login(body)\`. Each returns a typed result to narrow on \`ok\` and \`status\`; a non-2xx response does not throw. Set \`csrf: true\`, without a \`token\`, for a browser app with cookie sessions. \`api.request(path, init)\` returns a plain fetch \`Response\`.
 
 Add \`openApi: { summary, tags, body: StoreRequest, resource: toResource, status: 201 }\` to the options for \`kernel.route\`. Use the same \`FormRequest\` class in the controller to validate the body. Define the JSON projection with \`defineJsonResource\` from \`@getstrata/core/http/resources\` and use the same callable when building the response. Set \`pagination: true\` when the action uses \`parsePaginationQuery\` and returns \`{ data, meta }\`. The generated CRUD module uses these options. \`kernel.bindModel\` documents the record parameter, missing records and the route's enabled ETag behavior. Use operation metadata for custom parameters and responses. TypeScript types disappear at runtime, so the generator uses the rules and resource declarations it can read.
 
@@ -352,7 +353,7 @@ ${plan.decisions.rls ? 'On an empty local database, `db:migrate` creates the def
 ${renderSupportingToolsReadme(projectName, plan)}
 ## Develop
 
-Use \`bun strata doctor\` to check your configured services. For a first resource,
+Use \`bun strata doctor\` to check your configured services and \`bun strata tinker\` to run code with your models in scope. For a first resource,
 run \`bun strata make:model Product -a\`, review the migration and policy, then
 run \`bun strata migrate\` and \`bun strata route:list --path=products\`.
 Run \`bun strata test\` for the generated tests. The optional \`--database\`
@@ -414,6 +415,8 @@ ${renderIntegrationsReadme(plan)}
 \`\`\`sh
 bun run db:migrate:test
 \`\`\`
+
+After editing a migration that already ran there, \`bun run db:fresh:test\` drops the test schema and migrates it again.
 
 ${plan.decisions.rls ? 'The migration creates workspace 1 on an empty test database. ' : ''}Then run \`bun test\`. \`tests/http.test.ts\` skips when its required test database URLs are unset.${plan.layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on a PostgreSQL service for every push to main and every pull request, after `bun run check` and `bun run format:check`; commit `bun.lock`, which it installs from.' : ''}
 
@@ -513,7 +516,7 @@ ${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL
 
 ${accountSetup(plan)}
 
-${plan.decisions.rls ? 'Public registration creates an account. A workspace administrator can invite that account, and the verified account accepts on the selected workspace host. A public community can explicitly pass `workspace: "invite"` to the registration workflow. Account responses show platform role, selected workspace role and effective abilities. An operations user can suspend a workspace by setting `tenant.status` to `suspended`; set it to `active` to reopen it.\n' : ''}
+${plan.decisions.rls ? 'Public registration creates an account. A workspace administrator can invite its email, before or after it registers, and the verified account accepts on the selected workspace host. A public community can explicitly pass `workspace: "invite"` to the registration workflow. Account responses show platform role, selected workspace role and effective abilities. An operations user can suspend a workspace by setting `tenant.status` to `suspended`; set it to `active` to reopen it.\n' : ''}
 
 Use \`POST /api/v1/auth/credentials\` to list credentials. ${plan.decisions.cookie ? 'Use a signed-in browser session with CSRF and provide `{ password }` or a recent confirmation for that session.' : 'Send the current opaque token and `{ password }`.'} Include a listed handle as \`revoke\` to remove it.${plan.decisions.rls ? ' The approved host selects the workspace. This account endpoint can be used before joining it. Workspace business actions require active membership and the relevant permissions.' : ''} A successful password change or a change to a different email address revokes all current sessions and opaque tokens. Sign in again after the change. See the [authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#credential-management).
 
@@ -528,7 +531,7 @@ ${plan.decisions.rls ? 'After migrating, run `bun strata workspace:create approv
 
 On an empty disposable local database, run the same command with \`--local-mfa\`${plan.decisions.rls ? ' and `--tenant 1`' : ''}. Pass your private local password through stdin. Import the printed private URI into your authenticator and sign in with a current code. This option verifies the new account and enrolls MFA in the provisioning transaction.
 
-Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. ${plan.decisions.cookie ? `Fetch a CSRF token before login and refresh it after login. Keep the session cookie and send \`POST /api/v1/auth/verification-notification\`. ${plan.decisions.htmlCookieAccounts ? 'Open the signed browser link while still signed in to that account.' : 'POST to the signed URL from the email with the current CSRF cookie and token.'} Confirm the current password with \`POST /api/v1/auth/confirm-password\`.` : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address.'} Fetch a setup proposal with \`GET /api/v1/auth/mfa\`, add its URI to an authenticator and submit ${plan.decisions.cookie ? '`{ secret, proof, code }` with the confirmation cookie and current CSRF token' : '`{ password, secret, proof, code }` with the current bearer token'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes and keep ${plan.decisions.cookie ? 'the replacement session cookie. Fetch a fresh CSRF token before another JSON write' : 'the replacement identity-only token. To use a token with abilities, sign in again with a fresh MFA proof and request the needed abilities'}.
+Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. ${plan.decisions.cookie ? `Fetch a CSRF token before login and refresh it after login. Keep the session cookie and send \`POST /api/v1/auth/verification-notification\`. ${plan.decisions.htmlCookieAccounts ? 'Open the signed browser link while still signed in to that account.' : 'POST to the signed URL from the email with the current CSRF cookie and token.'} Confirm the current password with \`POST /api/v1/auth/confirm-password\`.` : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address. Confirm the current password with `POST /api/v1/auth/confirm-password` and send the returned value as `X-Password-Confirmation`.'} Fetch a setup proposal with \`GET /api/v1/auth/mfa\`, add its URI to an authenticator and submit \`{ code, setupToken }\` ${plan.decisions.cookie ? 'with the confirmation cookie and current CSRF token' : 'with the current bearer token and that header'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes and keep ${plan.decisions.cookie ? 'the replacement session cookie. Fetch a fresh CSRF token before another JSON write' : 'the replacement identity-only token. To use a token with abilities, sign in again with a fresh MFA proof and request the needed abilities'}.
 `
 		: ''
 }${plan.decisions.initialAdmin && plan.decisions.tenantUsers ? 'The first administrator owns the selected workspace. Define named workspace abilities in `workspaceGrants` in `src/config/auth.ts`. A verified owner or administrator with MFA receives `workspace:manage` there. Platform privileges never replace active membership.\n' : ''}
@@ -556,16 +559,16 @@ ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifi
 		plan.decisions.jsonCookieAccounts
 			? `
 JSON cookie account flows: when enabled, register through \`POST /api/v1/auth/register\` (neutral 201), sign in through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Request a password reset through \`POST /api/v1/auth/forgot-password\`, then submit \`{ password }\` to signed \`POST /api/v1/auth/reset-password\`. ${layers.extras.emailVerification ? 'For JSON verification use signed `POST /api/v1/auth/verify-email`. To resend, use `POST /api/v1/auth/verification-notification` while signed in. ' : ''}${plan.decisions.htmlCookieAccounts ? 'To use a browser link through JSON, keep the original origin and signed query, use the matching JSON endpoint, and send the current CSRF cookie and token.' : 'Send the original signed query on the link’s origin with the current CSRF cookie and token.'}
-${layers.extras.mfa ? 'MFA setup: fetch `GET /api/v1/auth/mfa`, confirm the current password through `POST /api/v1/auth/confirm-password`, then submit `{ secret, proof, code }` to `POST /api/v1/auth/mfa` with the same session and confirmation cookie. Store the recovery codes, keep the replacement session and refresh CSRF. Future sign-ins use `mfa_code` with a current TOTP or a one-use recovery code. A missing code for an enrolled account returns JSON 401 `mfa_required`.\n' : ''}
+${layers.extras.mfa ? 'MFA setup: confirm the current password through `POST /api/v1/auth/confirm-password`, fetch `GET /api/v1/auth/mfa`, then submit `{ code, setupToken }` to `POST /api/v1/auth/mfa` with the same session and confirmation cookie. Store the recovery codes, keep the replacement session and refresh CSRF. Future sign-ins use `mfa_code` with a current TOTP or a one-use recovery code. A missing code for an enrolled account returns JSON 401 `mfa_required`.\n' : ''}
 The JSON endpoints return private, non-cacheable responses. See the [authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#json-cookie-account-lifecycle) for credential and MFA management endpoints.
 `
 			: ''
 	}${
 		plan.decisions.token
 			? `
-Opaque token login uses \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\`, \`expires_in_days\` and \`mfa_code\`. Omitted abilities grant identity only on routes that declare \`token: "identity"\`. Application actions declare an explicit \`ability\` and apply their application policy. Send \`Authorization: Bearer <token>\` after login.${plan.decisions.cookie ? ' Fetch and send a CSRF token before anonymous login on this combined cookie and token app.' : ' Submit the JSON login directly over HTTPS. This bearer-only API does not require an Origin header or cookies.'}
+Opaque token login uses \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\`, \`expires_in_days\` and \`mfa_code\`. Omitted abilities grant identity only on routes that declare \`token: "identity"\`. Application actions declare an explicit \`ability\` (\`kernel.resource\` derives \`<resource>:<action>\`) and apply their application policy. Send \`Authorization: Bearer <token>\` after login.${plan.decisions.cookie ? ' Fetch and send a CSRF token before anonymous login on this combined cookie and token app.' : ' Submit the JSON login directly over HTTPS. This bearer-only API does not require an Origin header or cookies.'}
 
-${plan.decisions.mfa && !plan.decisions.cookie ? `Request setup with \`GET /api/v1/auth/mfa\`, then send \`{ password, secret, proof, code }\` to \`POST /api/v1/auth/mfa\`. Save the recovery codes and use the replacement identity-only token from the response. Sign in again with a fresh MFA proof to request a token with abilities. See the ${plan.decisions.apiDocs ? '[generated API guide](docs/API.md)' : '[authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#json-cookie-account-lifecycle)'} for MFA management.` : ''}
+${plan.decisions.mfa && !plan.decisions.cookie ? `Confirm the password with \`POST /api/v1/auth/confirm-password\` and send the returned value as \`X-Password-Confirmation\`. Request setup with \`GET /api/v1/auth/mfa\`, then send \`{ code, setupToken }\` to \`POST /api/v1/auth/mfa\`. Save the recovery codes and use the replacement identity-only token from the response. Sign in again with a fresh MFA proof to request a token with abilities. See the ${plan.decisions.apiDocs ? '[generated API guide](docs/API.md)' : '[authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#json-cookie-account-lifecycle)'} for MFA management.` : ''}
 `
 			: ''
 	}${

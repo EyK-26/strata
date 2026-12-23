@@ -178,11 +178,11 @@ function parseApplicationCommand(name: string, command: ApplicationCommand, args
 	return { args: argumentsByName, options: values };
 }
 
-async function runApplicationCommand(
-	app: StrataAppConfig,
-	command: ApplicationCommand,
-	input: ReturnType<typeof parseApplicationCommand>,
-): Promise<void> {
+/**
+ * Boot the application in command mode, with what a command or the tinker prompt works with.
+ * `signal` gives what cancels the workspace invocation being started.
+ */
+async function bootCommandContext(app: StrataAppConfig, signal?: () => AbortSignal | undefined) {
 	if (!app.application) {
 		throw new Error('Application commands require an application entry in strata.config.ts.');
 	}
@@ -199,32 +199,48 @@ async function runApplicationCommand(
 
 	const application = await createApp({ migrate: false, mode: 'command' });
 
+	const { config, invoke, outbox, queue } = application;
+
+	const context: Pick<
+		Parameters<ApplicationCommand['run']>[0],
+		'app' | 'withDatabase' | 'withWorkspace'
+	> = {
+		app: { config, invoke, outbox, queue },
+		withDatabase: (work) => invoke({ kind: 'command' }, ({ database }) => work(database)),
+		async withWorkspace(workspaceId, work) {
+			const tenantId = Number(workspaceId);
+
+			if (!workspaceId || !/^[1-9]\d*$/.test(workspaceId) || !Number.isSafeInteger(tenantId)) {
+				throw new Error('workspace-id must be a positive integer.');
+			}
+
+			return invoke(
+				{ kind: 'command', tenant: { id: tenantId }, signal: signal?.() },
+				({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId }, work),
+			);
+		},
+	};
+
+	return { application, context };
+}
+
+async function runApplicationCommand(
+	app: StrataAppConfig,
+	command: ApplicationCommand,
+	input: ReturnType<typeof parseApplicationCommand>,
+): Promise<void> {
+	const { application, context } = await bootCommandContext(app);
+
 	await withCommandCleanup(
 		async () => {
-			const { config, invoke, outbox, queue } = application;
-
-			await command.run({
-				...input,
-				app: { config, invoke, outbox, queue },
-				withDatabase: (work) => invoke({ kind: 'command' }, ({ database }) => work(database)),
-				async withWorkspace(workspaceId, work) {
-					const tenantId = Number(workspaceId);
-
-					if (!workspaceId || !/^[1-9]\d*$/.test(workspaceId) || !Number.isSafeInteger(tenantId)) {
-						throw new Error('workspace-id must be a positive integer.');
-					}
-
-					return invoke({ kind: 'command', tenant: { id: tenantId } }, ({ database, policy }) =>
-						policy.run(database, { kind: 'tenant', tenantId }, work),
-					);
-				},
-			});
+			await command.run({ ...input, ...context });
 		},
 		() => application.context.dispose(),
 	);
 }
 
 export {
+	bootCommandContext,
 	discoverCommands,
 	parseApplicationCommand,
 	printApplicationCommandHelp,

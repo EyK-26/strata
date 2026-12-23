@@ -1,7 +1,4 @@
-import { randomBytes } from 'node:crypto';
-
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import { hashPassword } from '@getstrata/core/auth/password';
 import { isUniqueConstraintError } from '@getstrata/core/database/errors';
 
 import {
@@ -27,6 +24,12 @@ import {
 import { enterpriseIdentityBinding, type EnterpriseMechanism } from './enterpriseIdentity';
 import { forgetPasskeys } from './passkeys';
 
+/**
+ * The stored password of an account only an identity provider can sign in: password login and
+ * password confirmation refuse it, and signing in through the provider confirms it instead.
+ */
+const NO_PASSWORD = '';
+
 export function createFederatedSignIn(
 	context: Pick<AccountFlowContext, 'events' | 'pendingMfa' | 'workspace'> &
 		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
@@ -50,8 +53,6 @@ export function createFederatedSignIn(
 
 	/** Under the account lock: replace every credential of an unverified account, then verify it. */
 	async function claimUnverifiedAccount(ports: AccountRequestPorts, record: AccountRecord) {
-		const unusable = await hashPassword(randomBytes(18).toString('hex'));
-
 		if (passkeys) {
 			await forgetPasskeys(ports.database, record.id);
 		}
@@ -60,7 +61,7 @@ export function createFederatedSignIn(
 			.table(ports.database.model(User).definition.table)
 			.where({ id: record.id })
 			.update({
-				password: unusable,
+				password: NO_PASSWORD,
 				email_verified_at: authTimestamp(ports),
 				...(mfa
 					? {
@@ -182,7 +183,7 @@ export function createFederatedSignIn(
 								},
 								{
 									...accounts.emailColumns(email),
-									password: '',
+									password: NO_PASSWORD,
 									is_admin: false,
 									email_verified_at: authTimestamp(child),
 									...(tenantColumn ? { tenant_id: workspaceId } : {}),
@@ -279,15 +280,13 @@ export function createFederatedSignIn(
 					return { status: 'not-provisioned' };
 				}
 
-				const hashed = await hashPassword(randomBytes(18).toString('hex'));
-
 				try {
 					await identity.runAuthWrite(ports, accounts.emailIdentifier(email), async (child) => {
 						await child.database.model(User).create(
 							{ name: profile.name },
 							{
 								...accounts.emailColumns(email),
-								password: hashed,
+								password: NO_PASSWORD,
 								is_admin: false,
 								email_verified_at: authTimestamp(child),
 								...(tenantColumn ? { tenant_id: establishedTenantId(child) } : {}),

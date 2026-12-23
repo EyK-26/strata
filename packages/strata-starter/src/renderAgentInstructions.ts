@@ -127,6 +127,7 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
   the listener in src/outbox/registry.ts. In the same transaction as the order,
   await publishOrderPlaced(services.outbox, transaction, { id }). Run the outbox worker.
 - Use bun strata make:command and the generated withDatabase helper for commands.${decisions.rls ? ' For tenant data, pass the workspace ID to withWorkspace and use its selected transaction.' : ''}
+- Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}
 - Start a feature test with bun strata make:test ProductTest. Follow tests/http.test.ts
   for request setup and teardown. Check the actual status, payload and stored state.
 ${decisions.serverViews ? '- Use bun strata make:view products/index, render the page from your controller with this.views.withPages<{ "products/index": { title: string; message: string } }>().render("products/index", { title: "Products", message: "Our catalog" }, { request }), and register the GET in src/routes/web.ts. Pass explicit page props.\n' : ''}
@@ -147,7 +148,8 @@ bun run dev
 \`\`\`
 
 Run migrations against the intended development database after reviewing the changes.
-db:fresh is destructive; never use it on shared or production data. Demo seeds are
+db:fresh and db:fresh:test (the test database) are destructive; never use them on shared or
+production data. Demo seeds are
 development-only. Use disposable test data. The [testing guide](https://github.com/EyK-26/strata/blob/main/docs/TESTING.md) covers fixtures, isolation and real sign-in.
 Use bun run format to apply formatting, then inspect the diff. There is no linter by default:
 bun run check typechecks and bun run format:check checks formatting.

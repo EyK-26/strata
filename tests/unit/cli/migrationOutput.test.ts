@@ -7,6 +7,9 @@ import { runCli } from '@getstrata/cli';
 
 import {
 	migrateCommand,
+	migrateFreshCommand,
+	migrateRollbackCommand,
+	migrateStatusCommand,
 	testDatabaseEnvironment,
 } from '../../../packages/strata-cli/src/commands/migrate.ts';
 
@@ -225,6 +228,7 @@ test('migrate --test points every connection at the test databases', async () =>
 	expect(
 		(
 			await testDatabaseEnvironment({
+				APP_ENV: 'local',
 				TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
 				TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
 				TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/shop_test',
@@ -236,6 +240,7 @@ test('migrate --test points every connection at the test databases', async () =>
 test('migrate --test refuses to fall back to the development databases', async () => {
 	for (const missing of ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL']) {
 		const input: Record<string, string> = {
+			APP_ENV: 'local',
 			DATABASE_URL: 'postgres://app@localhost/shop',
 			MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop',
 			TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
@@ -244,7 +249,7 @@ test('migrate --test refuses to fall back to the development databases', async (
 
 		input[missing] = ' ';
 		await expect(testDatabaseEnvironment(input)).rejects.toThrow(
-			'migrate --test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL',
+			'--test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL',
 		);
 	}
 });
@@ -289,6 +294,7 @@ test('migrate --test hands the test databases to the migrations', async () => {
 
 test('migrate --test rejects a live alias or a different migration target', async () => {
 	const urls = {
+		APP_ENV: 'local',
 		TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
 		TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
 	};
@@ -451,5 +457,136 @@ export const migrations = {
 
 		output.restore();
 		await rm(root, { force: true, recursive: true });
+	}
+});
+
+/** Run `work` with these settings in the process environment, then restore it. */
+async function withProcessEnvironment(settings: Record<string, string>, work: () => Promise<void>) {
+	const previous = Object.keys(settings).map((key) => [key, process.env[key]] as const);
+
+	Object.assign(process.env, settings);
+
+	try {
+		await work();
+	} finally {
+		for (const [key, value] of previous) {
+			if (value === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = value;
+			}
+		}
+	}
+}
+
+const testTargets = {
+	APP_ENV: 'local',
+	DATABASE_URL: 'postgres://app@localhost/shop',
+	TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
+	TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+};
+
+const report = (name: string) =>
+	`async ${name}(environment) { console.log("${name} " + environment.APP_ENV + " " + environment.DATABASE_URL); return ${name === 'status' ? '[]' : '0'}; },`;
+
+test('every schema command targets the test databases with --test', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-schema-test-'));
+
+	const output = captureConsole();
+
+	try {
+		const application = await writeApplication(
+			root,
+			['migrate', 'fresh', 'status', 'rollback'].map(report).join('\n'),
+		);
+
+		const app = { root, application };
+
+		await withProcessEnvironment(testTargets, async () => {
+			await migrateFreshCommand(app, ['--test']);
+			await migrateStatusCommand(app, ['--test']);
+			await migrateRollbackCommand(app, ['--test']);
+			await migrateStatusCommand(app, []);
+		});
+
+		const test_ = 'test postgres://app@localhost/shop_test';
+
+		expect(output.logs.filter((line) => /^(fresh|status|rollback) /.test(line))).toEqual([
+			`fresh ${test_}`,
+			`status ${test_}`,
+			`rollback ${test_}`,
+			'status local postgres://app@localhost/shop',
+		]);
+	} finally {
+		output.restore();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('--test does not get a destructive command past the environment or database guards', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-schema-guard-'));
+
+	try {
+		const application = await writeApplication(
+			root,
+			'async migrate() {}, async fresh() { throw new Error("reset ran"); },',
+		);
+
+		const app = { root, application };
+
+		const commands = [
+			migrateCommand,
+			migrateFreshCommand,
+			migrateStatusCommand,
+			migrateRollbackCommand,
+		];
+
+		const declarations: Record<string, string>[] = [
+			{ APP_ENV: 'production' },
+			{ APP_ENV: 'staging' },
+			{ APP_ENV: 'local', NODE_ENV: 'production' },
+			{ APP_ENV: '', NODE_ENV: 'production' },
+			{ APP_ENV: '', NODE_ENV: '' },
+		];
+
+		for (const declared of declarations) {
+			await withProcessEnvironment({ ...testTargets, ...declared }, async () => {
+				for (const command of commands) {
+					await expect(command(app, ['--test'])).rejects.toThrow(
+						'Set APP_ENV=local, development or test',
+					);
+				}
+			});
+		}
+
+		// A developer's environment runs them, and rollback asks for no --force.
+		const output = captureConsole();
+
+		try {
+			await withProcessEnvironment({ ...testTargets, APP_ENV: 'development' }, async () => {
+				await migrateStatusCommand(app, ['--test']);
+				await writeFile(
+					join(root, 'strata.config.ts'),
+					'export default { application: "./createApp.ts" };',
+				);
+				expect(
+					await runCli({ cwd: root, exitProcess: false, argv: ['migrate:rollback', '--test'] }),
+				).toBe(0);
+			});
+		} finally {
+			output.restore();
+		}
+
+		// The name ends in _test, but it is the application's own database.
+		await withProcessEnvironment(
+			{ ...testTargets, DATABASE_URL: 'postgres://other@127.0.0.1/shop_test' },
+			async () => {
+				for (const command of commands) {
+					await expect(command(app, ['--test'])).rejects.toThrow('separate from DATABASE_URL');
+				}
+			},
+		);
+	} finally {
+		await rm(root, { recursive: true, force: true });
 	}
 });

@@ -16,7 +16,7 @@ import { createAccountCredentials } from './accountCredentials';
 import type { AccountDirectoryDefinition, AccountStore } from './accountDirectory';
 import { createAccountMail } from './accountMail';
 import { createAccountProfile } from './accountProfile';
-import type { PasswordResetDispatcher } from './accountWorkflows';
+import type { PasswordResetDispatcher, TenantRunner } from './accountWorkflows';
 import { createBrowserSessions } from './browserSessions';
 import { createFederatedSignIn } from './federatedSignIn';
 import { createMfaEnrollment } from './mfaEnrollment';
@@ -39,6 +39,7 @@ export interface AccountFlowContext {
 	readonly events: AuthEvents;
 	readonly mail: MailSender;
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	readonly runInTenant: TenantRunner;
 	readonly credentialAdmission: CredentialAdmission;
 	readonly mfaSecrets: MfaSecretCodec;
 	readonly accounts: AccountStore;
@@ -163,7 +164,13 @@ export function createAccountFlows(context: AccountFlowContext) {
 	);
 
 	const profile = createAccountProfile(
-		{ mail: context.mail, workspace: context.workspace, accounts, config },
+		{
+			mail: context.mail,
+			runInTenant: context.runInTenant,
+			workspace: context.workspace,
+			accounts,
+			config,
+		},
 		context.definition.models,
 		context.definition.schema,
 		identity,

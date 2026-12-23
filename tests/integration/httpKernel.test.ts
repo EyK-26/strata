@@ -509,7 +509,10 @@ describe('HttpKernel', () => {
 
 			expect(response.status).toBe(403);
 			expect(response.headers.get('content-type')).toContain('json');
-			expect(await response.json()).toEqual({ error: 'Invalid or missing CSRF token.' });
+			expect(await response.json()).toEqual({
+				error: 'Invalid or missing CSRF token.',
+				code: 'csrf_token_mismatch',
+			});
 
 			const get = kernel.route(async (request) =>
 				Response.json({

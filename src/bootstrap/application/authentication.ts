@@ -1,4 +1,7 @@
-import type { PasswordResetDispatcher } from '@getstrata/bootstrap/auth/accountWorkflows';
+import type {
+	PasswordResetDispatcher,
+	TenantRunner,
+} from '@getstrata/bootstrap/auth/accountWorkflows';
 import {
 	ADMIN_ABILITIES,
 	MEMBER_ABILITIES,
@@ -27,6 +30,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
+		runInTenant,
 		mail,
 	}: {
 		modules: readonly AppModule[];
@@ -37,6 +41,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		credentialAdmission: NonNullable<ApplicationAuthOptions['credentialAdmission']>;
 		resolveTenant: ApplicationAuthOptions['resolveTenant'];
 		dispatchPasswordReset: PasswordResetDispatcher;
+		runInTenant: TenantRunner;
 	},
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
@@ -60,6 +65,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
+		runInTenant,
 		mail,
 		production,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',

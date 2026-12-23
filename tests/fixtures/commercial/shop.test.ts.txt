@@ -11,7 +11,7 @@ import {
 } from '@getstrata/core/scheduler/schedule';
 import { generateTotp } from '@getstrata/core/security/totp';
 
-import { ShopClient } from '../sdk/typescript/client.ts';
+import { createClient } from '../sdk/typescript/client.ts';
 import { accounts } from '../src/bootstrap/authDirectory.ts';
 import { bootstrapApp, type BootstrappedApp } from '../src/bootstrap/createApp.ts';
 import { OrderPlaced, publishOrderPlaced } from '../src/events/OrderPlaced.ts';
@@ -68,7 +68,7 @@ test('workspace storefront and account recovery', async () => {
 	});
 	const origin = probe.url.origin;
 	const port = Number(probe.port);
-	const sdk = new ShopClient(origin);
+	const api = createClient({ baseUrl: origin });
 
 	const { SHOP_FIXTURE_SEED_URL: seedUrl, ...input } = process.env;
 	assert.ok(seedUrl);
@@ -175,19 +175,18 @@ test('workspace storefront and account recovery', async () => {
 		const firstSession = browser('1');
 		const credentials = { email: administrator, password };
 		await firstSession.post('login', credentials);
-		const setup = await firstSession.get('mfa');
-		const { secret, proof } = (await setup.json()) as { secret: string; proof: string };
 		await firstSession.post('confirm-password', { password });
+		const setup = await firstSession.get('mfa');
+		const { secret, setupToken } = (await setup.json()) as { secret: string; setupToken: string };
 		const proofName = passwordConfirmCookieName(environment);
 		const confirmation = firstSession.cookies.get(proofName);
 		assert.ok(confirmation);
 		const secondSession = browser('1');
 		await secondSession.post('login', credentials);
 		secondSession.cookies.set(proofName, confirmation);
-		await secondSession.post('mfa', { secret, proof, code: generateTotp(secret) }, 423);
+		await secondSession.post('mfa', { setupToken, code: generateTotp(secret) }, 423);
 		const enrollment = await firstSession.post('mfa', {
-			secret,
-			proof,
+			setupToken,
 			code: generateTotp(secret),
 		});
 		const { recoveryCodes } = (await enrollment.json()) as { recoveryCodes: string[] };
@@ -220,13 +219,14 @@ test('workspace storefront and account recovery', async () => {
 		await request(productsPath, 403, { headers: scopedOut });
 		await request(productsPath, 403, { headers: { ...member, 'x-tenant-id': '2' } });
 		await request(productsPath + '?per_page=0', 400, { headers: member });
-		const productPage = async (headers: HeadersInit, page: number, perPage: number) => {
-			const response = await sdk.getProducts({
-				headers,
-				operationQuery: { page, per_page: perPage },
-			});
-			assert.equal(response.status, 200);
-			return response.json();
+		const productPage = async (
+			headers: Record<string, string>,
+			page: number,
+			perPage: number,
+		) => {
+			const response = await api.products.list({ headers, query: { page, per_page: perPage } });
+			assert.ok(response.ok);
+			return { data: response.data, meta: response.meta };
 		};
 		assert.deepEqual(await productPage(member, 1, 1), {
 			data: [{ id: 1, name: 'Apparel', stock: 1, bytes: null }],
@@ -242,70 +242,44 @@ test('workspace storefront and account recovery', async () => {
 		};
 		assert.deepEqual(await productPage(other, 1, 1), otherPage);
 		const suspend = { action: 'suspend', userId: 2 } as const;
-		assert.equal(
-			(await sdk.postWorkspaceMemberships({ headers: member, body: suspend })).status,
-			403,
-		);
-		assert.equal(
-			(await sdk.postWorkspaceMemberships({ headers: admin, body: suspend })).status,
-			200,
-		);
+		assert.equal((await api.workspace.memberships(suspend, { headers: member })).status, 403);
+		assert.equal((await api.workspace.memberships(suspend, { headers: admin })).status, 200);
 		await request(productsPath, 403, { headers: member });
-		assert.equal(
-			(
-				await sdk.postWorkspaceMemberships({
-					headers: admin,
-					body: { action: 'resume', userId: 2 },
-				})
-			).status,
-			200,
-		);
+		const resume = { action: 'resume', userId: 2 } as const;
+		assert.equal((await api.workspace.memberships(resume, { headers: admin })).status, 200);
 		await request(productsPath, 200, { headers: member });
 
 		const promotions = '/api/v1/promotions';
 		const active = { name: 'Active promotion' };
-		assert.equal((await sdk.postPromotions({ headers: member, body: active })).status, 403);
-		assert.equal((await sdk.postPromotions({ headers: admin, body: { name: '' } })).status, 422);
-		const created = await sdk.postPromotions({ headers: admin, body: active });
+		assert.equal((await api.promotions.create(active, { headers: member })).status, 403);
+		assert.equal((await api.promotions.create({ name: '' }, { headers: admin })).status, 422);
+		const created = await api.promotions.create(active, { headers: admin });
+		assert.ok(created.ok);
 		assert.equal(created.status, 201);
-		const { id } = (await created.json()) as { id: number };
+		const { id } = created.data;
 		assert.ok(Number.isInteger(id));
 		const promotion = promotions + '/' + id;
-		const promotionInput = { headers: admin, operationPath: { id } };
-		const representation = await sdk.getPromotionsId(promotionInput);
-		assert.equal(representation.status, 200);
-		assert.deepEqual(await representation.json(), { id, ...active });
-		const etag = representation.headers.get('etag');
+		const representation = await api.promotions.show(id, { headers: admin });
+		assert.ok(representation.ok);
+		assert.deepEqual(representation.data, { id, ...active });
+		const { etag } = representation;
 		assert.ok(etag && etag.startsWith('"'), 'The generated record route provides a strong ETag.');
-		assert.equal(
-			(
-				await sdk.getPromotionsId({
-					...promotionInput,
-					operationHeaders: { 'If-None-Match': etag },
-				})
-			).status,
-			304,
-		);
+		const unchanged = await api.promotions.show(id, {
+			headers: { ...admin, 'If-None-Match': etag },
+		});
+		assert.equal(unchanged.status, 304);
 		const denied = await request(promotion, 404, { method: 'DELETE', headers: admin });
 		assert.deepEqual(await denied.json(), { error: 'Not Found' });
 		const edit = (name: string) =>
-			sdk.patchPromotionsId({
-				...promotionInput,
-				operationHeaders: { 'If-Match': etag },
-				body: { name },
-			});
+			api.promotions.update(id, { name }, { headers: admin, ifMatch: etag });
 		const edits = await Promise.all([edit('Expired promotion'), edit('Retired promotion')]);
 		assert.deepEqual(edits.map(({ status }) => status).sort(), [200, 412]);
-		const saved = edits.find(({ status }) => status === 200);
-		assert.ok(saved);
-		const updated = await saved.json();
+		const saved = edits.find((result) => result.ok);
+		assert.ok(saved?.ok);
 		assert.equal((await edit('Lost update')).status, 412);
-		const listing = await sdk.getPromotions({
-			headers: admin,
-			operationQuery: { page: 1, per_page: 1 },
-		});
-		assert.equal(listing.status, 200);
-		assert.deepEqual((await listing.json()).data, [updated]);
+		const listing = await api.promotions.list({ headers: admin, query: { page: 1, per_page: 1 } });
+		assert.ok(listing.ok);
+		assert.deepEqual(listing.data, [saved.data]);
 		await request(promotion, 204, { method: 'DELETE', headers: admin });
 		const missing = await request(promotion, 404, { method: 'DELETE', headers: admin });
 		assert.deepEqual(await missing.json(), { error: 'Not Found' });
@@ -329,10 +303,7 @@ test('workspace storefront and account recovery', async () => {
 		await request(ordersPath, 422, json('POST', member, { product: -1, reference: '' }));
 		assert.equal((await db`SELECT id FROM orders`).length, 0);
 		const order = (reference: string, product = 1, credentials = member) =>
-			sdk.postOrders({
-				headers: credentials,
-				body: { product, reference },
-			});
+			api.orders.create({ product, reference }, { headers: credentials });
 		assert.equal((await order('forbidden', 1, { ...member, 'x-tenant-id': '2' })).status, 403);
 		assert.equal((await order('absent', 2, other)).status, 409);
 		const competing = await Promise.all([order('first'), order('second')]);

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { EnvValidationError, validateEnv } from '@getstrata/core/config/envSchema';
+import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 
 import { FRAMEWORK_FLAGS, frameworkEnvSchema } from '../../src/bootstrap/env';
 
@@ -60,6 +61,8 @@ test('an empty environment and the repository example both pass', async () => {
 
 	expect(Object.keys(assignments).length).toBeGreaterThan(10);
 	expect(() => validateEnv(frameworkEnvSchema, assignments)).not.toThrow();
+	// API routes and SDK operation names assume the default prefix.
+	expect(assignments.API_PREFIX).toBe(apiPrefix({}));
 });
 
 test('the sampler ratio takes decimal forms from 0 to 1, without exponents', () => {

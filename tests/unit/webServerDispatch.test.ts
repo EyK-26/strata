@@ -450,3 +450,43 @@ test('a supplied error view renders HTML for an unmatched path with default sett
 	expect(await response.text()).toBe('<h1>Custom missing page</h1>');
 	expect(rendered).toEqual([{ status: 404, path: '/unlisted' }]);
 });
+
+test('unmatched browser pages with a cookie render through the missing page hook', async () => {
+	const seen: string[] = [];
+
+	const server = serve({
+		missingPage: async (request, handler) => {
+			seen.push(new URL(request.url).pathname);
+			const response = await handler(request);
+
+			response.headers.set('x-missing-page', 'yes');
+
+			return response;
+		},
+	});
+
+	const visit = (path: string, init: BunFetchRequestInit) =>
+		fetch(`http://127.0.0.1:${server.port}${path}`, init);
+
+	const browser = { accept: 'text/html', cookie: 'session=1' };
+
+	const page = await visit('/nowhere', { headers: browser });
+
+	expect(page.status).toBe(404);
+	expect(page.headers.get('x-missing-page')).toBe('yes');
+
+	const others: BunFetchRequestInit[] = [
+		{ headers: { accept: 'text/html' } },
+		{ headers: { cookie: 'session=1' } },
+		{ headers: browser, method: 'POST' },
+	];
+
+	for (const init of others) {
+		const plain = await visit('/other', init);
+
+		expect(plain.status).toBe(404);
+		expect(plain.headers.has('x-missing-page')).toBe(false);
+	}
+
+	expect(seen).toEqual(['/nowhere']);
+});

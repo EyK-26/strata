@@ -8,17 +8,16 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "eb880ba7c166bba1a7cf6c1e3366327d77da93250ea3be76741c816792562314",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "9580d121191531649a934f281c6a500a0f88b885a898ee28c825c1a697644fc9",
+			"apiRoutes": "f0a46a358e4ae8e1e5d0d018f81a4f8271674d6eb19adbe9dae3bf369b748d18",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 4,
-			"identity:true": 9,
+			"identity:true": 10,
 			"kernel.route(": 10,
 			"signed:true": 1,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 2,
-			"workspace:\"account\"": 9
+			"token:\"identity\"": 2
 		}
 	},
 	{
@@ -30,19 +29,18 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "a001ecae579f9eb966787b391eadeafb8b2f3cff78c2df73070b1389b9d7700c",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "dbe65758383c86fbf7f0df5dec805c84a30743db699e840f823b85f4c542e778",
+			"apiRoutes": "25bddbdb42a5945acf8b1ffe5748c351292290674f12f501a010a506a0fdbf17",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 5,
 			"auth:\"verified\"": 4,
-			"identity:true": 15,
+			"identity:true": 16,
 			"kernel.route(": 16,
-			"passwordConfirm:true": 1,
+			"passwordConfirm:true": 2,
 			"signed:true": 2,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 3,
-			"workspace:\"account\"": 15
+			"token:\"identity\"": 3
 		}
 	},
 	{
@@ -54,19 +52,18 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "eb880ba7c166bba1a7cf6c1e3366327d77da93250ea3be76741c816792562314",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "fc0831b8fdf93a06fa4de3f485649809d836aeb744876d120e31034c75208843",
+			"apiRoutes": "67f87b3666f333e97860afccf28409cd0b837d01011c9c0e7ce47c76c3334309",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 4,
 			"auth:\"verified\"": 4,
-			"identity:true": 13,
+			"identity:true": 14,
 			"kernel.route(": 14,
-			"passwordConfirm:true": 1,
+			"passwordConfirm:true": 2,
 			"signed:true": 1,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 2,
-			"workspace:\"account\"": 13
+			"token:\"identity\"": 2
 		}
 	},
 	{
@@ -78,17 +75,16 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "a001ecae579f9eb966787b391eadeafb8b2f3cff78c2df73070b1389b9d7700c",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "88a4bdb91d52075892547a7c29613309aa4be219f07b01bc437cdd70b6d41c57",
+			"apiRoutes": "1f45b3ea2a07b73c0cc4f137d8a5301ccf82f10ece28a42c3938c2d4aafe3bc1",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 5,
-			"identity:true": 11,
+			"identity:true": 12,
 			"kernel.route(": 12,
 			"signed:true": 2,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 3,
-			"workspace:\"account\"": 11
+			"token:\"identity\"": 3
 		}
 	},
 	{
@@ -100,7 +96,7 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "eb880ba7c166bba1a7cf6c1e3366327d77da93250ea3be76741c816792562314",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "b2a3e37a61f5e146a924b9af2b9a480c92517c53694f0cc7880e8e963927949b",
+			"apiRoutes": "4fdbc69e1ed3fef53b7d16297926bf3aabc3d3cd0a91d1389cbbf0bfa462f52a",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
@@ -109,8 +105,7 @@
 			"kernel.route(": 10,
 			"signed:true": 1,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 6,
-			"workspace:\"account\"": 10
+			"token:\"identity\"": 6
 		}
 	},
 	{
@@ -122,18 +117,18 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "a001ecae579f9eb966787b391eadeafb8b2f3cff78c2df73070b1389b9d7700c",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "e372e7bfcc1cfa03577824343f2f8e6fd4a41655e51f0931337e195f2486b92c",
+			"apiRoutes": "f2733d4f2249b7faad2c4465b3e90c3f049e858f9f2cda7cdf4d9590b76494d2",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 6,
-			"auth:\"verified\"": 3,
-			"identity:true": 15,
-			"kernel.route(": 15,
+			"auth:\"verified\"": 4,
+			"identity:true": 16,
+			"kernel.route(": 16,
+			"passwordConfirm:true": 2,
 			"signed:true": 2,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 10,
-			"workspace:\"account\"": 15
+			"token:\"identity\"": 11
 		}
 	},
 	{
@@ -145,17 +140,16 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "eb880ba7c166bba1a7cf6c1e3366327d77da93250ea3be76741c816792562314",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "a45ad9fbbf8da25b088771be31b745c0840a56bcfb71309dec8eb913619f3147",
+			"apiRoutes": "b589b26eda190ca6b0d8777e40109c8fb88d344eea4baa208b7e3ea8ff6f9de4",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 5,
-			"identity:true": 11,
+			"identity:true": 12,
 			"kernel.route(": 12,
 			"signed:true": 1,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 5,
-			"workspace:\"account\"": 11
+			"token:\"identity\"": 5
 		}
 	},
 	{
@@ -173,19 +167,18 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "a001ecae579f9eb966787b391eadeafb8b2f3cff78c2df73070b1389b9d7700c",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "a63f6460cc71d2bbd31d407ba84eaede1662c9ecaf908a47c369cf2bac3d5301",
+			"apiRoutes": "6f23444ff52c4c15229082521a86802405017c7bf5e9d96bc74a39f3c0c8c497",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
 			"auth:\"required\"": 6,
 			"auth:\"verified\"": 4,
-			"identity:true": 17,
+			"identity:true": 18,
 			"kernel.route(": 18,
-			"passwordConfirm:true": 1,
+			"passwordConfirm:true": 2,
 			"signed:true": 2,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 6,
-			"workspace:\"account\"": 17
+			"token:\"identity\"": 6
 		}
 	},
 	{
@@ -197,22 +190,21 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "2d16c293e13b0088d099fe9b90b7a59a29a302afe5b35111f9be84ab84bf0404",
 			"webController": "46cad0dddbeb9e92db0741e7db8e15d5e204035b634b469360467a83d78cc0aa",
-			"apiRoutes": "a39ee1d8b2ea674778d47211e5457afc900014f9116a6238736d7b33872c54c5",
-			"webRoutes": "4277dcb760f4cda041a90c09fe22236e31ba09dcc02b1515741e7a3fb8995898"
+			"apiRoutes": "65c8d864acc50b65f06e2d5fa9e97d199f9c0bdbd8fed96f183fda2033818d9d",
+			"webRoutes": "caf2f473518d64c335e83c6691ebe55de455c170ab37781dd57874555d6ff212"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 3,
 			"auth:\"required\"": 5,
-			"auth:\"verified\"": 2,
-			"identity:true": 15,
-			"kernel.route(": 22,
+			"auth:\"verified\"": 3,
+			"identity:true": 17,
+			"kernel.route(": 23,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 10,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 3,
-			"workspace:\"account\"": 15
+			"token:\"identity\"": 3
 		}
 	},
 	{
@@ -231,24 +223,23 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "24e5429c68ed480680f324a8c00c477e735a27b720e50d276cdb501971a593fa",
 			"webController": "b2e0a36695563b4f2131de5126872735dd20c0a9250a35e0efa5e1b12a0c59dc",
-			"apiRoutes": "75b3d58cf01b3726e3369dd3892da4afb43def9efe377d4767a54932245e7317",
-			"webRoutes": "cf95c5c19f252afc7c472d24afb1c5291c96ea5f509d8a18b0bdbaa5201e5358"
+			"apiRoutes": "5dd6252c64add51ac15c49088db82ba8af7e00d74eb83c48e90eb6f8abee9084",
+			"webRoutes": "bac4058f7bcf2b3754e699b51709f913b81742c15b9a0b7b5fb823dcdea90e10"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 4,
 			"auth:\"required\"": 7,
-			"auth:\"verified\"": 10,
-			"identity:true": 30,
-			"kernel.route(": 40,
-			"passwordConfirm:true": 2,
+			"auth:\"verified\"": 11,
+			"identity:true": 35,
+			"kernel.route(": 41,
+			"passwordConfirm:true": 4,
 			"signed:[\"/email/verify\"]": 1,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 18,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 4,
-			"workspace:\"account\"": 28
+			"token:\"identity\"": 4
 		}
 	},
 	{
@@ -260,23 +251,22 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "2d16c293e13b0088d099fe9b90b7a59a29a302afe5b35111f9be84ab84bf0404",
 			"webController": "46cad0dddbeb9e92db0741e7db8e15d5e204035b634b469360467a83d78cc0aa",
-			"apiRoutes": "2792ec560deac4eb5df892291e5561482d94d84440ed23a434bd58e898970c00",
-			"webRoutes": "599d2afd36633cec4812f25004745721fee8d196adc42c4dd9131b8045c71c25"
+			"apiRoutes": "42efb3c0b719369f4003302395b628b8412fa250dd44fe1c6730a3d4be6687cb",
+			"webRoutes": "169ffb2338638c24ccdb370b620316906259c179c707519a1fc259da069c13ae"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 4,
 			"auth:\"required\"": 5,
-			"auth:\"verified\"": 10,
-			"identity:true": 24,
-			"kernel.route(": 32,
-			"passwordConfirm:true": 2,
+			"auth:\"verified\"": 11,
+			"identity:true": 27,
+			"kernel.route(": 33,
+			"passwordConfirm:true": 4,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 16,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 3,
-			"workspace:\"account\"": 24
+			"token:\"identity\"": 3
 		}
 	},
 	{
@@ -288,23 +278,22 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "24e5429c68ed480680f324a8c00c477e735a27b720e50d276cdb501971a593fa",
 			"webController": "c5acd822befc37ff43b9a92270e850322474d445c5b4ac1d3f1294c4ff526e96",
-			"apiRoutes": "5cdf359eb664331342739a43c1c0d8630ee7dc829d58e815519f168cbfe29e33",
-			"webRoutes": "c2b9f743aa6244747c24952092bc5f57d9bebf26a7e359ab27f711fac1f1d752"
+			"apiRoutes": "7df91ef5a86db915ee7bcb26d50a0f2af500b5589e8bba8be0e3cffb4e6419c2",
+			"webRoutes": "26d3bda9e3a1e12dcd0ebd7ba49160f82c49202829fb180f9eb0feeaa8da7abb"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 3,
 			"auth:\"required\"": 7,
-			"auth:\"verified\"": 2,
-			"identity:true": 19,
-			"kernel.route(": 26,
+			"auth:\"verified\"": 3,
+			"identity:true": 21,
+			"kernel.route(": 27,
 			"signed:[\"/email/verify\"]": 1,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 12,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 4,
-			"workspace:\"account\"": 19
+			"token:\"identity\"": 4
 		}
 	},
 	{
@@ -316,22 +305,21 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "2d16c293e13b0088d099fe9b90b7a59a29a302afe5b35111f9be84ab84bf0404",
 			"webController": "1e6fc6b70c2ea3272ee126f64c01a133fb98ccbaae8fade9cac6bbeec448d902",
-			"apiRoutes": "b6da80ca0337d94c4fa21a4f56b1d3f425609b0f12b5010983a44c5eff86dbc3",
-			"webRoutes": "4277dcb760f4cda041a90c09fe22236e31ba09dcc02b1515741e7a3fb8995898"
+			"apiRoutes": "8759a4280f4a31247f640694b1fe69498b2cec22eb097aad591776d308b65958",
+			"webRoutes": "caf2f473518d64c335e83c6691ebe55de455c170ab37781dd57874555d6ff212"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 3,
 			"auth:\"required\"": 5,
-			"auth:\"verified\"": 2,
-			"identity:true": 16,
-			"kernel.route(": 24,
+			"auth:\"verified\"": 3,
+			"identity:true": 19,
+			"kernel.route(": 25,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 10,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 3,
-			"workspace:\"account\"": 15
+			"token:\"identity\"": 3
 		}
 	},
 	{
@@ -343,22 +331,21 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "2d16c293e13b0088d099fe9b90b7a59a29a302afe5b35111f9be84ab84bf0404",
 			"webController": "a3ff41b7aa2d8309a01d95e81c0e78c587aff3d6a4f43969fecdf5ef662abb93",
-			"apiRoutes": "5c0c5be4e55dfb8bd5ae5e49ed79d902f02c83868e009c6ad15ff48dba5723e1",
-			"webRoutes": "4277dcb760f4cda041a90c09fe22236e31ba09dcc02b1515741e7a3fb8995898"
+			"apiRoutes": "26f0cf166b44b6eec23c25c66a9821f22e51c4d47201aeb9dda722aa35cf77ee",
+			"webRoutes": "caf2f473518d64c335e83c6691ebe55de455c170ab37781dd57874555d6ff212"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 3,
 			"auth:\"required\"": 5,
-			"auth:\"verified\"": 2,
-			"identity:true": 16,
-			"kernel.route(": 24,
+			"auth:\"verified\"": 3,
+			"identity:true": 19,
+			"kernel.route(": 25,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 10,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 3,
-			"workspace:\"account\"": 15
+			"token:\"identity\"": 3
 		}
 	},
 	{
@@ -370,20 +357,19 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "4c59c770aca0646a5592a93e15bd3aa244e4b815951f9345082bdd9bd2a162cb",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "27d82ee4207a3f6ef5eebf0b5bf0f8940eaa540566c734e1f56de9060e17246c",
+			"apiRoutes": "1c2e10ffc18237dd3c99cb30134121b32ab7788ec19b60633597c218f91abae3",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"required\"": 5,
-			"auth:\"verified\"": 2,
+			"auth:\"verified\"": 3,
 			"identity:true": 11,
-			"kernel.route(": 13,
+			"kernel.route(": 14,
 			"signed:true": 1,
 			"surface:\"web\"": 1,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 7,
-			"workspace:\"account\"": 11
+			"token:\"identity\"": 7
 		}
 	},
 	{
@@ -403,20 +389,20 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "0184e9febd1e00423c42d692da3ec2397b7fa2edd8c59e891675a30a6907628e",
 			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"apiRoutes": "4fd340b0aa09deb77ba7f1115273d15c3478e286c00c59a367a26a4ddd09f1c6",
+			"apiRoutes": "b6c47388fd8974b6ab8cf12e83b69773123626629ef0395489569ce5fb06f250",
 			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"required\"": 6,
-			"auth:\"verified\"": 5,
-			"identity:true": 16,
-			"kernel.route(": 18,
+			"auth:\"verified\"": 7,
+			"identity:true": 17,
+			"kernel.route(": 20,
+			"passwordConfirm:true": 2,
 			"signed:true": 2,
 			"surface:\"web\"": 1,
 			"throttle:\"register\"": 1,
-			"token:\"identity\"": 11,
-			"workspace:\"account\"": 16
+			"token:\"identity\"": 12
 		}
 	},
 	{
@@ -428,22 +414,21 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "2d16c293e13b0088d099fe9b90b7a59a29a302afe5b35111f9be84ab84bf0404",
 			"webController": "46cad0dddbeb9e92db0741e7db8e15d5e204035b634b469360467a83d78cc0aa",
-			"apiRoutes": "402e8f9c912d25bb8b067055b103fbf31e10c32eac2e64593ae88044865a0a52",
-			"webRoutes": "4277dcb760f4cda041a90c09fe22236e31ba09dcc02b1515741e7a3fb8995898"
+			"apiRoutes": "69d9375b0559d189a2224bac5c3d0c0637bdffe45931c1e463a6cc7c618d9093",
+			"webRoutes": "caf2f473518d64c335e83c6691ebe55de455c170ab37781dd57874555d6ff212"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 3,
 			"auth:\"required\"": 6,
-			"auth:\"verified\"": 2,
-			"identity:true": 17,
-			"kernel.route(": 24,
+			"auth:\"verified\"": 3,
+			"identity:true": 19,
+			"kernel.route(": 25,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 10,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 6,
-			"workspace:\"account\"": 17
+			"token:\"identity\"": 6
 		}
 	},
 	{
@@ -463,24 +448,23 @@
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
 			"apiController": "24e5429c68ed480680f324a8c00c477e735a27b720e50d276cdb501971a593fa",
 			"webController": "b2e0a36695563b4f2131de5126872735dd20c0a9250a35e0efa5e1b12a0c59dc",
-			"apiRoutes": "390d633f2065d291ca2fdd43401c7e891583914aaec2a58e85b9041614815cb8",
-			"webRoutes": "cf95c5c19f252afc7c472d24afb1c5291c96ea5f509d8a18b0bdbaa5201e5358"
+			"apiRoutes": "2d3a03642e77ad13e52979b4a1117486de363dc1344498f35a2bb49cbc84f0c1",
+			"webRoutes": "bac4058f7bcf2b3754e699b51709f913b81742c15b9a0b7b5fb823dcdea90e10"
 		},
 		"boundaries": {
-			"ability:\"workspace:manage\"": 1,
+			"ability:\"workspace:manage\"": 2,
 			"auth:\"guest\"": 4,
 			"auth:\"required\"": 8,
-			"auth:\"verified\"": 10,
-			"identity:true": 32,
-			"kernel.route(": 42,
-			"passwordConfirm:true": 2,
+			"auth:\"verified\"": 11,
+			"identity:true": 37,
+			"kernel.route(": 43,
+			"passwordConfirm:true": 4,
 			"signed:[\"/email/verify\"]": 1,
 			"signed:[\"/reset-password\"]": 1,
 			"signed:true": 2,
 			"surface:\"web\"": 18,
 			"throttle:\"register\"": 2,
-			"token:\"identity\"": 7,
-			"workspace:\"account\"": 30
+			"token:\"identity\"": 7
 		}
 	}
 ]

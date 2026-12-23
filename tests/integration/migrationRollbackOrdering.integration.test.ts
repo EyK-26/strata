@@ -225,7 +225,7 @@ test(
 				});
 				expect(cli('migrate')).toMatchObject({
 					exit: 1,
-					error: expect.stringContaining('Applied migration 003_later has changed'),
+					error: expect.stringContaining('The file of applied migration 003_later has changed'),
 				});
 				expect(cli('migrate:status', '--json')).toMatchObject({
 					exit: 0,

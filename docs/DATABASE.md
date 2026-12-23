@@ -395,6 +395,15 @@ files. It works after a branch change and does not execute down methods. Run it
 only on a disposable development or test database, with the application and
 workers stopped. PostgreSQL removes objects dependent on the dropped schema.
 
+`migrate`, `migrate:status`, `migrate:rollback` and `migrate:fresh` accept `--test`,
+which targets the `TEST_*` databases and refuses a test database that is also an
+application database. With `--test`, all four refuse a process that the
+[production rule](PRODUCTION.md) counts as production, staging included, so one that sets neither
+`APP_ENV` nor `NODE_ENV` is refused: set `APP_ENV=local` (a generated `.env` does), `development` or
+`test`. They need no `--force`. Without it,
+`migrate:fresh` runs only in development and test environments. An applied migration whose file changed is refused; reset a
+development database with `migrate:fresh` (add `--test` for the test database).
+
 A failed migration prints its name, direction and, for a PostgreSQL error, the SQLSTATE
 and server message: `Migration 0007_tags failed during up. PostgreSQL 42701: column "..."
 specified more than once`. The SQL text, parameters and row detail are left out. Add

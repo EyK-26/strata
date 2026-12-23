@@ -1047,6 +1047,7 @@ for (const tenancy of ['rls'] as const) {
 						credentialAdmission: async () => undefined,
 						authEvents: new AuthEvents({ info: capture, warn: capture }),
 						mail,
+						runInTenant: async () => {},
 						dispatchPasswordReset: (
 							tenantId: number,
 							work: (ports: ExecutionPersistence) => Promise<void>,

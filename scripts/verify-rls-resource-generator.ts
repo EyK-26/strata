@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { resourceAbilities } from '../src/core/auth/resourceAbilities';
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
@@ -19,9 +20,9 @@ const slugs = ['default', 'branch'] as const;
 
 const widgetPath = '/api/v1/widgets';
 
-const readAbility = 'widgets:read';
+const abilities = resourceAbilities('widgets');
 
-const writeAbility = 'widgets:write';
+const readAbilities = ['widgets:list', 'widgets:view'];
 
 type Workspace = { readonly host: string; readonly email: string; readonly id: number };
 
@@ -48,22 +49,6 @@ async function registerWidgetResource(app: string) {
 		(source) =>
 			`import { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([SeededNote, ')}`,
 	);
-	await edit(app, 'src/config/auth.ts', (source) =>
-		replaceOnce(source, 'member: []', `member: ${JSON.stringify([readAbility, writeAbility])}`),
-	);
-	await edit(app, 'src/routes/widgets.ts', (source) => {
-		const securedActions = [
-			['index', readAbility],
-			['show', readAbility],
-			['store', writeAbility],
-			['update', writeAbility],
-			['destroy', writeAbility],
-		].map(
-			([action, ability]) => `${action}: {...actions.${action},ability:${JSON.stringify(ability)}}`,
-		);
-
-		return replaceOnce(source, '    actions,', `    actions: { ${securedActions.join(',')} },`);
-	});
 	await writeFile(
 		join(app, 'src/policies/WidgetPolicy.ts'),
 		`import type { AuthUser } from '@getstrata/core/auth/authContext';
@@ -151,7 +136,7 @@ function authenticatedClient(
 		return fetch(origin + path, { ...init, headers, redirect: 'manual' });
 	};
 
-	const signIn = async (abilities = [readAbility, writeAbility, 'profile:read']) => {
+	const signIn = async (requested = [...abilities, 'profile:read']) => {
 		if (auth === 'cookie') {
 			const csrf = await expectStatus(send('/api/v1/auth/csrf'), 200);
 
@@ -168,7 +153,7 @@ function authenticatedClient(
 				body: JSON.stringify({
 					email: workspace.email,
 					password: 'StrataDemo!ChangeMe',
-					...(auth === 'token' ? { token_name: 'widget-verification', abilities } : {}),
+					...(auth === 'token' ? { token_name: 'widget-verification', abilities: requested } : {}),
 				}),
 			}),
 			200,
@@ -348,7 +333,7 @@ async function verifyHttp(
 	if (auth === 'token') {
 		const reader = authenticatedClient(origin, fetch, primary, auth);
 
-		await reader.signIn([readAbility]);
+		await reader.signIn(readAbilities);
 		await expectStatus(reader.send(widgetPath), 200);
 		await expectStatus(reader.send(widgetPath, jsonWrite('POST', { name: 'Unscoped' })), 403);
 	}
@@ -383,6 +368,69 @@ async function verifyHttp(
 	await expectStatus(first.send(current.path), 404);
 	await assertPage(first.send, 1, [readOnly], 1);
 	await assertPage(second.send, 1, [isolated], 1);
+}
+
+async function runGeneratedTest(
+	fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>,
+	env: Record<string, string | undefined>,
+	run: (args: string[], extra?: Record<string, string>) => Promise<string>,
+) {
+	assert.ok(fixture.operationsUrl);
+
+	const database = `${new URL(fixture.migrationUrl).pathname.slice(1)}_test`;
+
+	const target = (url: string) => {
+		const selected = new URL(url);
+
+		selected.pathname = `/${database}`;
+
+		return selected.href;
+	};
+
+	const control = new SQL(postgresUrlOptions(fixture.migrationUrl));
+
+	try {
+		await control.unsafe(`CREATE DATABASE ${database}`);
+
+		const testDatabases = {
+			...env,
+			APP_ENV: 'local',
+			TEST_DATABASE_URL: target(fixture.runtimeUrl),
+			TEST_MIGRATION_DATABASE_URL: target(fixture.migrationUrl),
+			TEST_OPERATIONS_DATABASE_URL: target(fixture.operationsUrl),
+		};
+
+		const cli = join(fixture.app, 'node_modules/.bin/strata');
+
+		await run([cli, 'migrate', '--test'], testDatabases);
+
+		const output = await run(['test', 'tests/feature/WidgetResource.test.ts'], testDatabases);
+
+		assert.match(output, /\b1 pass\b/, output);
+		assert.doesNotMatch(output, /\b[1-9]\d* skip\b/, output);
+
+		const testDatabase = new SQL(postgresUrlOptions(target(fixture.migrationUrl)));
+
+		try {
+			const [left] = await testDatabase`
+				SELECT (SELECT count(*)::int FROM users) AS users,
+					(SELECT count(*)::int FROM widgets) AS widgets`;
+
+			assert.deepEqual(
+				left,
+				{ users: 0, widgets: 0 },
+				'The generated test cleans up after itself.',
+			);
+		} finally {
+			await testDatabase.close();
+		}
+	} finally {
+		try {
+			await control.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+		} finally {
+			await control.close();
+		}
+	}
 }
 
 async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
@@ -458,13 +506,17 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 		}
 
 		await run([cli, 'make:resource', 'Widget', '--crud']);
+		// The generated HTTP test runs as generated, before anything else edits the resource.
+		await runGeneratedTest(fixture, env, run);
 		await run([cli, 'make:model', 'SeededNote', '-mfs', '--primary-key=code', '--key-type=string']);
 		await registerWidgetResource(fixture.app);
+		// The same test holds once the application opens the policy.
+		await runGeneratedTest(fixture, env, run);
 		const operations = { OPERATIONS_DATABASE_URL: fixture.operationsUrl };
 
 		await run([cli, 'migrate'], { ...operations, MIGRATION_DATABASE_URL: fixture.migrationUrl });
 
-		assert.match(await run([cli, 'doctor'], operations), /"ready": true/);
+		assert.match(await run([cli, 'doctor', '--json'], operations), /"ready": true/);
 		assert.match(
 			await run([cli, 'queue:monitor'], { ...operations, QUEUE_DRIVER: 'redis' }),
 			/"transport": "streams"/,

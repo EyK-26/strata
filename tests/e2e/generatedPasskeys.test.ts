@@ -226,12 +226,29 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 		await post(endpoint, payload, 422);
 		const mfa = `${origin}/api/v1/auth/mfa`;
 
-		const setup = await page.request.get(mfa, { headers: bearer(token) });
+		const confirmed = await page.request.post(`${origin}/api/v1/auth/confirm-password`, {
+			headers: bearer(token),
+			data: { password },
+		});
+
+		expect(confirmed.status()).toBe(200);
+		const proven = {
+			...bearer(token),
+			'x-password-confirmation': (await confirmed.json()).confirmation,
+		};
+
+		const setup = await page.request.get(mfa, { headers: proven });
 
 		expect(setup.status()).toBe(200);
-		const { secret, proof } = await setup.json();
+		const { secret, setupToken } = await setup.json();
 
-		const enrolled = await post(mfa, { secret, proof, code: generateTotp(secret), password });
+		const enrollment = await page.request.post(mfa, {
+			headers: { ...proven, origin },
+			data: { setupToken, code: generateTotp(secret) },
+		});
+
+		expect(enrollment.status()).toBe(200);
+		const enrolled = await enrollment.json();
 
 		codes = enrolled.recoveryCodes;
 		expect(codes.length).toBeGreaterThan(4);

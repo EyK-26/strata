@@ -21,6 +21,11 @@ type AuthUser<TId extends number | string = number | string> = {
 	emailVerifiedAt?: Date | string | null;
 };
 
+/** A bearer credential or API token: limited by abilities and refused where tokens are. */
+function isTokenCredential(user: AuthUser | null, credentialSource: CredentialSource): boolean {
+	return credentialSource === 'bearer' || user?.tokenId !== undefined;
+}
+
 const authContext = createAsyncContextStore<AuthUser | null>('@getstrata/authContext');
 
 const credentialSourceContext = createAsyncContextStore<CredentialSource>(
@@ -59,6 +64,7 @@ export {
 	authContext,
 	currentAuthUser,
 	currentCredentialSource,
+	isTokenCredential,
 	runWithAuthContext,
 	runWithAuthUser,
 };

@@ -130,7 +130,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 									authenticate: async () => ({
 										status: 'authenticated',
 										user: { id: 1, authVersion: 0, isActive: true, role: 'member' },
-										credentialSource: 'bearer',
+										credentialSource: 'basic',
 									}),
 									memberships: async () => [],
 									userTenantId: async () => 1,

@@ -459,7 +459,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 				authenticate: async () => ({
 					status: 'authenticated',
 					user: { isActive: true, authVersion: 0, id: tenantId + 40, role: 'member' },
-					credentialSource: 'bearer',
+					credentialSource: 'basic',
 				}),
 				memberships: async () => [],
 				userTenantId: async () => tenantId,

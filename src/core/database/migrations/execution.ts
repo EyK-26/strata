@@ -7,10 +7,11 @@ import {
 import { MIGRATION_LOCK_KEY, withMigrationLock } from './advisoryLock';
 import type { Migration, MigrationDatabase } from './types';
 
-class MigrationChecksumError extends Error {}
-
 /** History admission failed before any individual migration ran. */
 export class MigrationHistoryError extends Error {}
+
+/** An applied migration's file no longer matches what ran. */
+class MigrationChecksumError extends MigrationHistoryError {}
 
 /** Native begin pins every statement, including the lock and history, to the same connection. */
 async function withMigrationTransaction<T>(
@@ -125,9 +126,7 @@ function migrationFailure(
 
 	// SQL text, parameters and row details stay in the original cause, outside the message.
 	const advice =
-		cause instanceof MigrationRollbackError || cause instanceof MigrationChecksumError
-			? ` ${cause.message}`
-			: postgresFailureReason(cause);
+		cause instanceof MigrationRollbackError ? ` ${cause.message}` : postgresFailureReason(cause);
 
 	return new Error(`Migration ${name} failed during ${direction}.${advice}${note}`, { cause });
 }

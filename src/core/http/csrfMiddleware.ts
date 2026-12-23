@@ -4,6 +4,7 @@ import { envFlagEnabled } from '@getstrata/core/runtime/appEnv';
 
 import { createCsrfOriginPolicy } from './csrfOriginPolicy';
 import {
+	CSRF_MISMATCH_CODE,
 	csrfCookieName,
 	type CsrfTokenOptions,
 	csrfTokenOptionsFromEnvironment,
@@ -194,7 +195,7 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 		const submitted = await readSubmittedCsrfTokenFromBody(request);
 
 		if (!verifyCsrfToken(request, submitted, capturedToken())) {
-			throw new ForbiddenError('Invalid or missing CSRF token.');
+			throw new ForbiddenError('Invalid or missing CSRF token.', undefined, CSRF_MISMATCH_CODE);
 		}
 
 		const originHeader = request.headers.get('origin');

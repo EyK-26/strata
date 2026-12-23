@@ -68,6 +68,14 @@ export interface WebServerOptions<T = unknown> {
 	 */
 	responsePolicy?: WebServerResponsePolicy;
 	enter?: (request: Request, handler: BusinessRouteHandler) => Promise<Response>;
+	/**
+	 * Render the page no route serves inside the visitor's identity scope. Used for a browser
+	 * page request that carries cookies; other misses answer without opening persistence.
+	 */
+	missingPage?: (
+		request: Request,
+		handler: (request: Request) => Response | Promise<Response>,
+	) => Promise<Response>;
 	/** Response policy for public assets and transport responses. */
 	respond?: (request: Request, handler: () => Response | Promise<Response>) => Promise<Response>;
 	handle?: (
@@ -731,6 +739,15 @@ function openWebServer<T>(
 					}
 
 					return await work(request);
+				}
+
+				if (
+					options.missingPage &&
+					request.method === 'GET' &&
+					request.headers.has('cookie') &&
+					request.headers.get('accept')?.includes('text/html')
+				) {
+					return options.missingPage(request, missingRouteResponse);
 				}
 
 				return respond(request, () => missingRouteResponse(request));

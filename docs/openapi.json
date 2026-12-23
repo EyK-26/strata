@@ -100,8 +100,7 @@
           "csrf",
           "token:identity",
           "authenticated",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -110,7 +109,7 @@
         "summary": "Confirm the current account password",
         "responses": {
           "200": {
-            "description": "Password confirmation recorded",
+            "description": "Browser session: a confirmation cookie. HTTP Basic: a proof to send as X-Password-Confirmation.",
             "headers": {
               "Set-Cookie": {
                 "schema": {
@@ -121,14 +120,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "const": true
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": ["ok"],
+                      "properties": {
+                        "ok": {
+                          "const": true
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": ["confirmation", "expiresAt"],
+                      "properties": {
+                        "confirmation": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
                     }
-                  },
-                  "required": ["ok"],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -203,8 +219,7 @@
           "token:denied",
           "authenticated",
           "verified",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -308,8 +323,7 @@
           "csrf",
           "token:denied",
           "authenticated",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -336,8 +350,8 @@
           }
         },
         "x-strata-token-access": "denied",
-        "x-strata-workspace": "required",
-        "x-strata-middleware": ["csrf", "token:denied"]
+        "x-strata-workspace": "account",
+        "x-strata-middleware": ["csrf", "token:denied", "identity"]
       }
     },
     "/api/v1/auth/email": {
@@ -448,8 +462,7 @@
           "csrf",
           "token:identity",
           "authenticated",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -539,12 +552,7 @@
         ],
         "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:denied",
-          "identity",
-          "workspace:account"
-        ]
+        "x-strata-middleware": ["csrf", "token:denied", "identity"]
       }
     },
     "/api/v1/auth/login": {
@@ -659,12 +667,7 @@
         ],
         "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:denied",
-          "identity",
-          "workspace:account"
-        ]
+        "x-strata-middleware": ["csrf", "token:denied", "identity"]
       }
     },
     "/api/v1/auth/logout": {
@@ -710,12 +713,7 @@
         ],
         "x-strata-token-access": "identity",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:identity",
-          "identity",
-          "workspace:account"
-        ]
+        "x-strata-middleware": ["csrf", "token:identity", "identity"]
       }
     },
     "/api/v1/auth/me": {
@@ -807,14 +805,24 @@
           "csrf",
           "token:identity",
           "authenticated",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
     "/api/v1/auth/mfa": {
       "get": {
         "summary": "Read authenticator setup",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Password-Confirmation",
+            "required": false,
+            "description": "Proof from POST /api/v1/auth/confirm-password. HTTP Basic clients only; a browser sends its cookie.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Authenticator state and enrollment proposal",
@@ -827,7 +835,7 @@
                     "recoveryCodesRemaining",
                     "secret",
                     "otpauth",
-                    "proof"
+                    "setupToken"
                   ],
                   "properties": {
                     "mfaEnabled": {
@@ -843,7 +851,7 @@
                     "otpauth": {
                       "type": "string"
                     },
-                    "proof": {
+                    "setupToken": {
                       "type": "string"
                     }
                   }
@@ -856,6 +864,9 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "423": {
+            "description": "Password confirmation required"
           }
         },
         "security": [
@@ -876,12 +887,23 @@
           "token:denied",
           "authenticated",
           "verified",
-          "identity",
-          "workspace:account"
+          "password-confirm",
+          "identity"
         ]
       },
       "post": {
         "summary": "Enroll an authenticator",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Password-Confirmation",
+            "required": false,
+            "description": "Proof from POST /api/v1/auth/confirm-password. HTTP Basic clients only; a browser sends its cookie.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Recovery codes and a replacement credential",
@@ -948,17 +970,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "secret": {
-                    "type": "string"
-                  },
-                  "proof": {
+                  "setupToken": {
                     "type": "string"
                   },
                   "code": {
                     "type": "string"
                   }
                 },
-                "required": ["secret", "proof", "code"]
+                "required": ["setupToken", "code"]
               }
             }
           }
@@ -986,8 +1005,7 @@
           "authenticated",
           "verified",
           "password-confirm",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -1098,8 +1116,7 @@
           "token:denied",
           "authenticated",
           "verified",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -1204,8 +1221,7 @@
           "csrf",
           "token:identity",
           "authenticated",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -1316,13 +1332,7 @@
         ],
         "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:denied",
-          "identity",
-          "workspace:account",
-          "register"
-        ]
+        "x-strata-middleware": ["csrf", "token:denied", "identity", "register"]
       }
     },
     "/api/v1/auth/reset-password": {
@@ -1450,13 +1460,7 @@
         ],
         "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:denied",
-          "signed",
-          "identity",
-          "workspace:account"
-        ]
+        "x-strata-middleware": ["csrf", "token:denied", "signed", "identity"]
       }
     },
     "/api/v1/auth/tokens": {
@@ -1607,12 +1611,7 @@
         ],
         "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:denied",
-          "identity",
-          "workspace:account"
-        ]
+        "x-strata-middleware": ["csrf", "token:denied", "identity"]
       }
     },
     "/api/v1/auth/verification-notification": {
@@ -1673,8 +1672,7 @@
           "csrf",
           "token:identity",
           "authenticated",
-          "identity",
-          "workspace:account"
+          "identity"
         ]
       }
     },
@@ -1753,13 +1751,7 @@
         ],
         "x-strata-token-access": "denied",
         "x-strata-workspace": "account",
-        "x-strata-middleware": [
-          "csrf",
-          "token:denied",
-          "signed",
-          "identity",
-          "workspace:account"
-        ]
+        "x-strata-middleware": ["csrf", "token:denied", "signed", "identity"]
       }
     },
     "/api/v1/auth/workspace-invitation": {
@@ -1818,8 +1810,82 @@
           "token:identity",
           "authenticated",
           "verified",
-          "identity",
-          "workspace:account"
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/workspace/invitations": {
+      "get": {
+        "summary": "List pending workspace invitations",
+        "responses": {
+          "200": {
+            "description": "Invitations that can still be accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invitations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "email": {
+                            "type": "string",
+                            "format": "email"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": ["admin", "member"]
+                          },
+                          "invitedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": ["email", "role", "invitedAt", "expiresAt"]
+                      }
+                    }
+                  },
+                  "required": ["invitations"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
+          }
+        ],
+        "x-strata-token-access": {
+          "abilities": ["workspace:manage"]
+        },
+        "x-strata-workspace": "required",
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "ability:workspace:manage"
         ]
       }
     },
@@ -1843,6 +1909,9 @@
                 }
               }
             }
+          },
+          "202": {
+            "description": "Invitation recorded, whether or not the email has an account"
           },
           "400": {
             "description": "Malformed JSON request"
@@ -1868,6 +1937,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many invitations for this workspace"
           }
         },
         "requestBody": {
@@ -1880,7 +1952,38 @@
                     "type": "object",
                     "properties": {
                       "action": {
-                        "enum": ["invite", "remove", "suspend", "resume"]
+                        "const": "invite"
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email",
+                        "maxLength": 254
+                      },
+                      "role": {
+                        "enum": ["admin", "member"]
+                      }
+                    },
+                    "required": ["action", "email"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "revoke"
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email",
+                        "maxLength": 254
+                      }
+                    },
+                    "required": ["action", "email"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "enum": ["remove", "suspend", "resume"]
                       },
                       "userId": {
                         "type": "integer",
@@ -1931,7 +2034,7 @@
           }
         ],
         "x-strata-token-access": {
-          "ability": "workspace:manage"
+          "abilities": ["workspace:manage"]
         },
         "x-strata-workspace": "required",
         "x-strata-middleware": [
@@ -1970,8 +2073,8 @@
           }
         },
         "x-strata-token-access": "denied",
-        "x-strata-workspace": "required",
-        "x-strata-middleware": ["csrf", "token:denied"]
+        "x-strata-workspace": "account",
+        "x-strata-middleware": ["csrf", "token:denied", "identity"]
       }
     },
     "/auth/saml/acs": {
@@ -2038,7 +2141,7 @@
           }
         },
         "x-strata-token-access": "denied",
-        "x-strata-workspace": "required",
+        "x-strata-workspace": "account",
         "x-strata-middleware": ["csrf-exempt", "token:denied", "identity"]
       }
     },
@@ -4430,6 +4533,9 @@
         "type": "object",
         "properties": {
           "error": {
+            "type": "string"
+          },
+          "code": {
             "type": "string"
           },
           "details": {

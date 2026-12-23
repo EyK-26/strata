@@ -110,6 +110,16 @@ export function createAuthRuntimeConfig(
 		production,
 	});
 
+	// Signs account links, MFA setup tokens and password confirmations, each under its own
+	// derived key, so token-only apps confirm with the variables they already set.
+	const signatureSecret =
+		options.signatureSecret ??
+		secretFor(
+			features.signedUrls,
+			['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
+			'signed-url-secret',
+		);
+
 	return Object.freeze({
 		sessionCookie,
 		sessionEnabled: features.cookie,
@@ -141,27 +151,15 @@ export function createAuthRuntimeConfig(
 		jwt: features.jwt
 			? jwtOptionsFromEnvironment({ ...env, JWT_SECRET: options.jwtSecret })
 			: undefined,
-		signatureSecret:
-			options.signatureSecret ??
-			secretFor(
-				features.signedUrls,
-				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-				'signed-url-secret',
-			),
+		signatureSecret,
 		oauth,
 		passwordConfirmation: Object.freeze({
 			...(options.passwordConfirmation
 				? { ...options.passwordConfirmation }
 				: {
-						secret: secretFor(
-							features.cookie,
-							['SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-							'session-secret',
-						),
-						cookieName: features.cookie
-							? passwordConfirmCookieName(env)
-							: 'strata_password_confirmed',
-						ttlSeconds: features.cookie ? passwordConfirmTtlSeconds(env) : 10800,
+						secret: signatureSecret,
+						cookieName: passwordConfirmCookieName(env),
+						ttlSeconds: passwordConfirmTtlSeconds(env),
 						production,
 						...(features.cookie ? { sessionCookie } : {}),
 						...(features.passwordConfirmFallbackPath

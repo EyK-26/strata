@@ -443,3 +443,50 @@ test('a failed Redis acquisition leaves the next scheduled check able to open a 
 		await probes.close();
 	}
 });
+
+test('one run of the schema check answers readiness and says why it is not ready', async () => {
+	const failure = new Error('refused');
+
+	const cases: [() => boolean | string, { ok: boolean; reason?: string; error?: unknown }][] = [
+		[() => true, { ok: true }],
+		[() => false, { ok: false, reason: 'The schema check reports not ready.' }],
+		[() => 'Because.', { ok: false, reason: 'Because.' }],
+		[
+			() => {
+				throw failure;
+			},
+			{ ok: false, error: failure },
+		],
+	];
+
+	for (const [answer, report] of cases) {
+		let runs = 0;
+
+		const probes = createHealthProbeRuntime({
+			invoke: invocation(async () => {}),
+			schemaCheck: async () => {
+				runs++;
+
+				return answer();
+			},
+		});
+
+		try {
+			expect(await probes.schemaReport()).toEqual(report);
+			expect(await probes.schema()).toBe(report.ok);
+			expect(runs).toBe(1);
+		} finally {
+			await probes.close();
+		}
+
+		expect(await probes.schemaReport()).toEqual({
+			ok: false,
+			reason: 'The application is not available.',
+		});
+	}
+
+	const unchecked = createHealthProbeRuntime({ invoke: invocation(async () => {}) });
+
+	expect(await unchecked.schemaReport()).toEqual({ ok: true });
+	await unchecked.close();
+});

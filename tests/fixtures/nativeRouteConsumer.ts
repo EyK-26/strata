@@ -105,7 +105,10 @@ try {
 		method: 'POST',
 	});
 	assert.equal(partialRejection.status, 403);
-	assert.deepEqual(await partialRejection.json(), { error: 'Invalid or missing CSRF token.' });
+	assert.deepEqual(await partialRejection.json(), {
+		error: 'Invalid or missing CSRF token.',
+		code: 'csrf_token_mismatch',
+	});
 	const read = await fetch(new URL('/module', selectedModuleServer.url));
 	assert.equal(read.status, 201);
 	assert.equal(await read.text(), 'module body');
@@ -118,7 +121,10 @@ try {
 	assert.equal(token, decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)));
 	const rejected = await fetch(new URL('/module', selectedModuleServer.url), { method: 'POST' });
 	assert.equal(rejected.status, 403);
-	assert.deepEqual(await rejected.json(), { error: 'Invalid or missing CSRF token.' });
+	assert.deepEqual(await rejected.json(), {
+		error: 'Invalid or missing CSRF token.',
+		code: 'csrf_token_mismatch',
+	});
 	const csrfHeaders = {
 		cookie: csrfCookie,
 		'x-csrf-token': token,

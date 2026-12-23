@@ -268,16 +268,15 @@ try {
 	const refresh = await request('authenticated-csrf', '/api/v1/auth/csrf');
 	assert.equal(refresh.response.status, 200);
 	csrf = stringField(refresh.json, 'token');
-	const setup = await request('mfa-setup', '/api/v1/auth/mfa');
-	assert.equal(setup.response.status, 200, setup.text);
-	const secret = stringField(setup.json, 'secret');
 	const confirmed = await request('password-confirm', '/api/v1/auth/confirm-password', 'POST', {
 		password,
 	});
 	assert.equal(confirmed.response.status, 200, confirmed.text);
+	const setup = await request('mfa-setup', '/api/v1/auth/mfa');
+	assert.equal(setup.response.status, 200, setup.text);
+	const secret = stringField(setup.json, 'secret');
 	const enrolled = await request('mfa-enroll', '/api/v1/auth/mfa', 'POST', {
-		secret,
-		proof: stringField(setup.json, 'proof'),
+		setupToken: stringField(setup.json, 'setupToken'),
 		code: generateTotp(secret),
 	});
 	assert.equal(enrolled.response.status, 200, enrolled.text);
@@ -316,7 +315,7 @@ try {
 			'POST',
 			new URLSearchParams({ _token: csrf, code: 'not-a-code' }),
 		);
-		assert.equal(rejected.response.status, 200, rejected.text);
+		assert.equal(rejected.response.status, 422, rejected.text);
 		assert.equal((await request('invalid-factor-profile', '/api/v1/auth/me')).response.status, 401);
 		const completed = await request(
 			'mfa-challenge-submit',

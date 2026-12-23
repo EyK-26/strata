@@ -174,7 +174,7 @@ export default function ErrorPage({ data }: PageProps) {
       {Object.entries(pageRecord(data.errors)).map(([field, messages]) => (
         <p key={field}>{field}: {pageText(messages)}</p>
       ))}
-      <p><a href="/">Return home</a></p>
+      {data.membershipRequired !== true && <p><a href="/">Return home</a></p>}
     </section>
   );
 }
@@ -490,10 +490,27 @@ export default function MfaChallenge({ data }: PageProps) {
 			addPage(
 				'auth/confirm-password',
 				'ConfirmPassword',
-				`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+				`import { AuthForm, ${plan.decisions.github || plan.decisions.oidc || plan.decisions.saml ? 'CsrfToken, ' : ''}Field, type PageProps } from "../../Layouts/App";
 
 export default function ConfirmPassword({ data }: PageProps) {
-  return (
+${
+	plan.decisions.github || plan.decisions.oidc || plan.decisions.saml
+		? `  if (data.passwordless) {
+    return (
+      <section className="auth-card">
+        <h1>Confirm it is you</h1>
+        <p>This account has no password. Sign out, then sign in again with your identity provider.</p>
+        <form method="post" action="/logout">
+          <CsrfToken data={data} />
+          <button type="submit">Sign out</button>
+        </form>
+${plan.decisions.github ? '        {Boolean(data.githubLogin) && <p><a href="/auth/github">Sign in with GitHub</a></p>}\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}\n' : ''}      </section>
+    );
+  }
+
+`
+		: ''
+}  return (
     <AuthForm data={data} title="Confirm your password" action="" submit="Confirm"
       links={<a href="/">Cancel</a>}>
       <Field data={data} name="password" label="Current password" type="password" autoComplete="current-password" />
@@ -506,7 +523,7 @@ export default function ConfirmPassword({ data }: PageProps) {
 				'auth/mfa-setup',
 				'MfaSetup',
 				`import { QRCodeSVG } from "qrcode.react";
-import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+import { AuthForm, CsrfToken, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function MfaSetup({ data }: PageProps) {
   const otpauth = pageText(data.otpauth);
@@ -535,10 +552,16 @@ export default function MfaSetup({ data }: PageProps) {
           )}
           <p><a href={otpauth}>Open authenticator</a></p>
           <p>Setup key: <code>{secret}</code></p>
-          <input type="hidden" name="secret" value={secret} />
-          <input type="hidden" name="proof" value={pageText(data.proof)} />
+          <input type="hidden" name="setupToken" value={pageText(data.setupToken)} />
           <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
         </AuthForm>
+      )}
+      {data.mfaEnabled !== true && (
+        <form className="actions" method="post" action="/account/mfa">
+          <CsrfToken data={data} />
+          <input type="hidden" name="cancel" value="1" />
+          <button className="button-secondary" type="submit">Cancel setup</button>
+        </form>
       )}
       {recoveryCodes.length > 0 && (
         <section className="section">

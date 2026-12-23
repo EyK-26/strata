@@ -8,6 +8,7 @@ import type { NamespacedViewRenderer } from '@getstrata/core/view';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 import { parseFormBody } from '../web/forms';
 
+import type { AccountPersistence } from './accountDirectory';
 import { newPasswordHelp } from './accountPassword';
 import {
 	parseForgotPasswordEmail,
@@ -46,7 +47,13 @@ export interface AccountWebControllerOptions {
 
 type AccountWebServices = Required<
 	Pick<AccountServices<AccountConfig>, 'config' | 'workflows' | 'flash'>
->;
+> & {
+	readonly accounts: {
+		directory(ports: AccountPersistence): {
+			findByIdOrThrow(id: number): Promise<{ readonly password?: string | null }>;
+		};
+	};
+};
 
 /** Browser account actions rendered by the application's auth views. */
 export class AccountWebController {
@@ -191,10 +198,12 @@ export class AccountWebController {
 		const outcome = await this.authServices.workflows.signInBrowser(ports, request, input.data);
 
 		if (outcome.status === 'denied') {
-			return this.renderLogin(request, id, {
-				errors: { email: 'These credentials do not match our records.' },
-				email,
-			});
+			return this.renderLogin(
+				request,
+				id,
+				{ errors: { email: 'These credentials do not match our records.' }, email },
+				422,
+			);
 		}
 
 		return outcome.response;
@@ -437,25 +446,45 @@ export class AccountWebController {
 			return views.render(
 				'mfa-challenge',
 				{ layout: { title: 'MFA' }, errors: { code: 'That code is not valid.' }, code: '' },
-				{ request },
+				{ request, status: 422 },
 			);
 		}
 
 		return outcome.response;
 	};
 
-	readonly showPasswordConfirmation: BusinessRouteHandler = async (request) => {
-		const { views } = this;
+	/** An account without a password confirms by signing in again with its identity provider. */
+	private async renderPasswordConfirmation(
+		request: Request,
+		ports: Parameters<BusinessRouteHandler>[1],
+		errors: Record<string, string> = {},
+		status?: number,
+	) {
+		const { authServices, views } = this;
+
+		const user = await ports.auth.requireUser(request);
+
+		const record = await authServices.accounts.directory(ports).findByIdOrThrow(Number(user.id));
 
 		return views.render(
 			'confirm-password',
-			{ layout: { title: 'Confirm password' }, errors: {}, password: '' },
-			{ request },
+			{
+				layout: { title: 'Confirm password' },
+				errors,
+				password: '',
+				...(record.password
+					? {}
+					: { passwordless: true, ...this.loginProviders(request, ports.established.tenant.id) }),
+			},
+			{ request, status },
 		);
-	};
+	}
+
+	readonly showPasswordConfirmation: BusinessRouteHandler = (request, ports) =>
+		this.renderPasswordConfirmation(request, ports);
 
 	readonly confirmPassword: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const user = await ports.auth.user(request);
 
@@ -475,17 +504,16 @@ export class AccountWebController {
 		switch (outcome.status) {
 			case 'refused':
 				return outcome.response;
+			// A page has no header to keep a token proof in.
+			case 'issued':
 			case 'changed':
 				return redirectTo('/login');
 			case 'incorrect':
-				return views.render(
-					'confirm-password',
-					{
-						layout: { title: 'Confirm password' },
-						errors: { password: 'That password is not correct.' },
-						password: '',
-					},
-					{ request },
+				return this.renderPasswordConfirmation(
+					request,
+					ports,
+					{ password: 'That password is not correct.' },
+					422,
 				);
 		}
 
@@ -501,20 +529,36 @@ export class AccountWebController {
 		return confirmed;
 	};
 
-	readonly showMfaSetup: BusinessRouteHandler = async (request, ports) => {
+	private async renderMfaSetup(
+		request: Request,
+		ports: Parameters<BusinessRouteHandler>[1],
+		error?: string,
+	) {
 		const { authServices, views } = this;
 
-		const proposal = await authServices.workflows.beginMfaEnrollment(
+		const { setCookie, ...proposal } = await authServices.workflows.beginMfaEnrollment(
 			ports,
-			await ports.auth.user(request),
+			await ports.auth.requireUser(request),
+			request,
 		);
 
-		return views.render(
+		const errors: Record<string, string> = error === undefined ? {} : { code: error };
+
+		const response = await views.render(
 			'mfa-setup',
-			{ layout: { title: 'MFA' }, errors: {}, ...proposal },
-			{ request },
+			{ layout: { title: 'MFA' }, errors, ...proposal },
+			{ request, status: error === undefined ? undefined : 422 },
 		);
-	};
+
+		if (setCookie) {
+			response.headers.append('set-cookie', setCookie);
+		}
+
+		return response;
+	}
+
+	readonly showMfaSetup: BusinessRouteHandler = (request, ports) =>
+		this.renderMfaSetup(request, ports);
 
 	readonly enrollMfa: BusinessRouteHandler = async (request, ports) => {
 		const { authServices, views } = this;
@@ -527,12 +571,17 @@ export class AccountWebController {
 
 		const { fields } = await parseFormBody(request);
 
-		const secret = (fields.secret ?? '').trim();
+		if (fields.cancel) {
+			const cancelled = redirectTo('/');
+
+			cancelled.headers.append('set-cookie', authServices.workflows.discardMfaProposal());
+
+			return cancelled;
+		}
 
 		const outcome = await authServices.workflows.enrollMfa(ports, request, user, {
-			secret,
+			setupToken: fields.setupToken ?? '',
 			code: fields.code ?? '',
-			proof: fields.proof ?? '',
 		});
 
 		switch (outcome.status) {
@@ -542,19 +591,18 @@ export class AccountWebController {
 				return redirectTo('/confirm-password');
 			case 'already-enrolled':
 				return redirectTo('/account/mfa');
-			case 'invalid-code': {
-				const proposal = await authServices.workflows.beginMfaEnrollment(ports, user);
-
-				return views.render(
-					'mfa-setup',
-					{
-						layout: { title: 'MFA' },
-						errors: { code: 'Could not confirm that code or setup proposal.' },
-						...proposal,
-					},
-					{ request },
+			case 'invalid-code':
+				return this.renderMfaSetup(
+					request,
+					ports,
+					'Could not confirm that code. Check the current code and try again.',
 				);
-			}
+			case 'invalid-setup':
+				return this.renderMfaSetup(
+					request,
+					ports,
+					'This setup expired. Scan the new code below and enter the code it shows.',
+				);
 			case 'enrolled': {
 				const render = async () => {
 					const response = await views.render(
@@ -568,6 +616,8 @@ export class AccountWebController {
 						},
 						{ request },
 					);
+
+					response.headers.append('set-cookie', authServices.workflows.discardMfaProposal());
 
 					if (outcome.setCookie) {
 						response.headers.append('set-cookie', outcome.setCookie);

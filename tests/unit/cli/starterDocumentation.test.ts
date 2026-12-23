@@ -61,13 +61,32 @@ test('bearer-only guidance requires the setup proof and distinguishes MFA enroll
 	const readme = renderReadme('app', plan);
 
 	expect(docs).toContain(
-		'Submit `{ password, secret, proof, code }` with the current token. Keep the replacement identity-only token.',
+		'Submit `{ code, setupToken }` with the current token and `X-Password-Confirmation`. Keep the replacement identity-only token.',
 	);
 	expect(docs).toContain('Submit `{ action, code, password }`');
 	expect(docs).toContain('Both actions revoke current credentials without issuing a replacement.');
-	expect(docs).not.toContain('`/api/v1/auth/confirm-password`');
+	// The setup secret needs a confirmation on bearer apps too.
+	expect(docs).toContain(
+		'Confirm the password with the current token. Returns `{ confirmation, expiresAt }`',
+	);
 	expect(docs).not.toContain('/auth/saml');
 	expect(docs).not.toContain('`/api/v1/auth/csrf`');
 	expect(readme).toContain('[generated API guide](docs/API.md)');
 	expect(readme).not.toContain('verification returns you to `/`');
+});
+
+test('the first administrator enrolls MFA with the current confirmation and setup token', () => {
+	for (const frontend of ['react', 'api']) {
+		const plan = compileStarterFeatures(
+			fixtureLayers(parseFixtureArgs([`--frontend=${frontend}`, '--mfa', '--yes'])),
+		);
+
+		const readme = renderReadme('app', plan);
+
+		expect(readme).toContain('submit `{ code, setupToken }`');
+		expect(readme).not.toContain('secret, proof');
+		expect(readme.includes('send the returned value as `X-Password-Confirmation`')).toBe(
+			frontend === 'api',
+		);
+	}
 });

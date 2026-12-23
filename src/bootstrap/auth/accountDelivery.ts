@@ -6,7 +6,10 @@ import {
 	transportErrorCodes,
 } from '@getstrata/core/mail/mailer';
 
-/** Only delivery runs here. Token preparation and commit failures must still propagate. */
+/**
+ * Only delivery runs here. Token preparation and commit failures must still propagate.
+ * Resolves to whether the message was handed over, for a caller that must undo something.
+ */
 export async function deliverAccountMail(
 	sender: MailSender,
 	message: MailMessage,
@@ -14,10 +17,13 @@ export async function deliverAccountMail(
 		| 'Password reset'
 		| 'Registration verification'
 		| 'Email change verification'
-		| 'Verification resend',
-): Promise<void> {
+		| 'Verification resend'
+		| 'Workspace invitation',
+): Promise<boolean> {
 	try {
 		await sender.send(message);
+
+		return true;
 	} catch (error) {
 		// Resend is an explicit delivery request. The other flows have already
 		// succeeded or must keep their public response independent of account state.
@@ -30,5 +36,7 @@ export async function deliverAccountMail(
 		} catch {
 			// A failing log writer must not change the outcome either.
 		}
+
+		return false;
 	}
 }

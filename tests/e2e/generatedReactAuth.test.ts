@@ -32,4 +32,5 @@ for (const auth of ['cookie', 'cookie-token']) {
 scenario('react', 'cookie-token', ['--tenancy=rls', '--mfa']);
 scenario('react', 'cookie-token', ['--tenancy=rls']);
 scenario('react', 'cookie', ['--tenancy=rls']);
+// A signed-in account without membership can register, set up MFA and sign out.
 scenario('react', 'cookie', ['--tenancy=rls', '--mfa']);

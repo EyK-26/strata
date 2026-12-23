@@ -9,6 +9,7 @@ import {
 } from './commandArguments.ts';
 import { cliCommands, commandDefinition, scaffoldHandlers } from './commandDefinitions.ts';
 import { printHelp } from './commands/help.ts';
+import { presentError } from './presentError.ts';
 import {
 	parseApplicationCommand,
 	printApplicationCommandHelp,
@@ -70,6 +71,18 @@ async function commandsFor(
 
 		return {};
 	}
+}
+
+/** The environment the command ran against, which names the logins of a failure. */
+async function commandEnvironment(command: string, argv: readonly string[]) {
+	if (!/^migrate(:|$)/.test(command) || !argv.includes('--test')) {
+		return process.env;
+	}
+
+	const { testDatabaseEnvironment } = await import('./commands/migrate.ts');
+
+	// Incomplete TEST_* settings are the failure being reported.
+	return testDatabaseEnvironment({ ...process.env }).catch(() => process.env);
 }
 
 async function executeCli(options: RunCliOptions = {}): Promise<number> {
@@ -192,24 +205,24 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 		console.error(
 			verbose || argv[0] === '--verbose'
 				? error
-				: error instanceof Error
-					? `${error.message}${error.cause === undefined ? '' : `\n${VERBOSE_HINT}`}`
-					: String(error),
+				: presentError(error, { command, env: await commandEnvironment(command, argv) }),
 		);
 
 		return fail(1);
 	}
 }
 
-const VERBOSE_HINT = 'Run the command again with --verbose to print the underlying error.';
-
 async function runCli(options: RunCliOptions = {}): Promise<number> {
 	try {
 		return await executeCli(options);
 	} catch (error) {
-		const verbose = (options.argv ?? process.argv.slice(2)).includes('--verbose');
+		const argv = options.argv ?? process.argv.slice(2);
 
-		console.error(verbose ? error : error instanceof Error ? error.message : String(error));
+		const command = argv.find((arg) => !arg.startsWith('-')) ?? 'help';
+
+		console.error(
+			argv.includes('--verbose') ? error : presentError(error, { command, env: process.env }),
+		);
 
 		if (options.exitProcess ?? true) {
 			process.exit(1);

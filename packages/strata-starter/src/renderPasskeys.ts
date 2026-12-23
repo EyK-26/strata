@@ -58,7 +58,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           if(!keys) return deny();
           return privateJsonResponse({devices:await keys.devices()});
         });
-      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'},openApi:{
+      },{auth:"required",identity:true${d.cookie ? '' : ',token:"identity"'},openApi:{
         summary:"List enrolled passkeys",
         credentialSources:[${d.cookie ? '"session"' : '"bearer"'}],
         responses:{200:{description:"Passkey devices",content:{"application/json":{schema:{
@@ -112,7 +112,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           const result = await services.workflows.authenticatePassword(child,record,password,body.mfa_code,verification);
           return result.ok ? applyMutation(child,record,body) : deny();
         });
-      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'},openApi:{
+      },{auth:"required",identity:true${d.cookie ? '' : ',token:"identity"'},openApi:{
         summary:"Manage enrolled passkeys",
         credentialSources:[${d.cookie ? '"session"' : '"bearer"'}],
         description:${JSON.stringify(d.cookie ? 'Mutations require a password, or a fresh confirmation for a passwordless session.' : 'Mutations require the current password.')},
@@ -176,7 +176,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
 							: 'return deny();'
 					}
         });
-      },{identity:true,workspace:"account",openApi:{
+      },{identity:true,openApi:{
         summary:"Start or complete passkey sign-in",
         description:"Omit the WebAuthn assertion to request authentication options.",
         parameters:[originParameter],

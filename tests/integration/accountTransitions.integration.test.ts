@@ -8,7 +8,6 @@ import {
 } from '@getstrata/bootstrap/auth/accounts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { hashOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
 import { verifyPassword } from '@getstrata/core/auth/password';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
@@ -20,12 +19,11 @@ import {
 	UnprocessableEntityError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
-import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import type { LogContext } from '@getstrata/core/logging/logger';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import { generateTotp } from '@getstrata/core/security/totp';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
@@ -156,6 +154,7 @@ function accountFixture(
 				mails.push(message);
 			},
 		},
+		runInTenant: async () => {},
 		dispatchPasswordReset: (tenantId, work) => {
 			dispatched.push(
 				invoke(
@@ -256,10 +255,31 @@ function accountFixture(
 		return new URL(url);
 	}
 
+	const jwtOnly = createAccountServices(
+		options,
+		{
+			...tokenConfig,
+			token: false,
+			jwt: true,
+			guards: ['jwt'],
+			tenantTable: false,
+			workspaceGrants: undefined,
+		},
+		defineAccountDirectory({
+			model: ProfileUser,
+			oneTimeTokenModel: AuthOneTimeToken,
+			rls: true,
+			emailLookup: true,
+			mfa: true,
+			tenantColumn: true,
+		}),
+	);
+
 	return {
 		admin,
 		run,
 		register,
+		jwtOnly,
 		account,
 		mailLink,
 		mails,
@@ -736,60 +756,42 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 			throw new Error('Expected authenticated identity token.');
 		}
 
-		const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal));
+		const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal, request));
 
-		const otherProposal = await run((ports) => flows.beginMfaEnrollment(ports, other));
+		const otherProposal = await run((ports) => flows.beginMfaEnrollment(ports, other, request));
 
-		const input = { proof: proposal.proof, secret: proposal.secret, code: 'not-a-code', password };
+		const input = { setupToken: proposal.setupToken, code: 'not-a-code' };
 
 		expect(flows.hasFreshConfirmation(priorRequest, principal)).toBe(false);
-		expect(
-			await run((ports) =>
-				flows.enrollMfa(ports, priorRequest, principal, { ...input, proof: undefined }),
-			),
-		).toEqual({ status: 'invalid-code', otpauth: '' });
-		expect(
-			await run((ports) =>
-				flows.enrollMfa(ports, priorRequest, principal, { ...input, proof: otherProposal.proof }),
-			),
-		).toEqual({ status: 'invalid-code', otpauth: '' });
-		expect(
-			await run((ports) =>
-				flows.enrollMfa(ports, priorRequest, principal, { ...input, secret: generateTotpSecret() }),
-			),
-		).toEqual({ status: 'invalid-code', otpauth: '' });
-		expect(
-			await run((ports) =>
-				flows.enrollMfa(ports, priorRequest, principal, { ...input, password: 'mistaken' }),
-			),
-		).toEqual({ status: 'unconfirmed' });
 		expect(await run((ports) => flows.enrollMfa(ports, priorRequest, principal, input))).toEqual({
-			status: 'invalid-code',
-			otpauth: proposal.otpauth,
+			status: 'unconfirmed',
 		});
-		// Shape-check the server's signed input as well as the external code.
-		const shortSecret = 'AAAA';
-
-		const malformedSetup = temporarySignedUrl(
-			'/mfa-enrollment',
-			600,
-			{
-				id: principal.id,
-				version: principal.authVersion,
-				proposal: hashOneTimeToken(shortSecret, secret),
-			},
-			tokens.config.signatureSecret,
+		const issued = await runWithAuthContext(principal, 'bearer', () =>
+			run((ports) => flows.confirmPassword(ports, priorRequest, principal, password)),
 		);
 
-		expect(
-			await run((ports) =>
-				flows.enrollMfa(ports, priorRequest, principal, {
-					...input,
-					secret: shortSecret,
-					proof: malformedSetup,
-				}),
-			),
-		).toMatchObject({ status: 'invalid-code', otpauth: expect.stringContaining('secret=AAAA') });
+		if (issued.status !== 'issued') {
+			throw new Error('Expected a header confirmation.');
+		}
+
+		const confirmedRequest = new Request(priorRequest, {
+			headers: {
+				authorization: priorRequest.headers.get('authorization') ?? '',
+				'x-password-confirmation': issued.confirmation,
+			},
+		});
+
+		const enroll = (change: { setupToken?: string; code?: string }) =>
+			runWithAuthContext(principal, 'bearer', () =>
+				run((ports) =>
+					flows.enrollMfa(ports, confirmedRequest, principal, { ...input, ...change }),
+				),
+			);
+
+		expect(await enroll({ setupToken: otherProposal.setupToken })).toEqual({
+			status: 'invalid-setup',
+		});
+		expect(await enroll({})).toEqual({ status: 'invalid-code' });
 		expect(await account(registered.id)).toMatchObject({
 			auth_version: 0,
 			mfa_enabled: false,
@@ -798,9 +800,7 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 
 		const code = generateTotp(proposal.secret);
 
-		const enrolled = await run((ports) =>
-			flows.enrollMfa(ports, priorRequest, principal, { ...input, code }),
-		);
+		const enrolled = await enroll({ code });
 
 		if (enrolled.status !== 'enrolled' || !enrolled.token || !enrolled.recoveryCodes[0]) {
 			throw new Error('Expected a replacement identity credential and recovery codes.');
@@ -838,16 +838,31 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 			auth_version: 1,
 		});
 		expect(enrolledRow.mfa_secret).not.toBe(proposal.secret);
-		expect(await run((ports) => flows.beginMfaEnrollment(ports, replacement))).toEqual({
+		expect(await run((ports) => flows.beginMfaEnrollment(ports, replacement, request))).toEqual({
 			mfaEnabled: true,
 			recoveryCodesRemaining: enrolled.recoveryCodes.length,
 			secret: '',
 			otpauth: '',
-			proof: '',
+			setupToken: '',
 		});
+		const reissued = await runWithAuthContext(replacement, 'bearer', () =>
+			run((ports) => flows.confirmPassword(ports, replacementRequest, replacement, password)),
+		);
+
+		if (reissued.status !== 'issued') {
+			throw new Error('Expected the replacement credential to confirm.');
+		}
+
+		const reconfirmed = new Request(replacementRequest, {
+			headers: {
+				authorization: replacementRequest.headers.get('authorization') ?? '',
+				'x-password-confirmation': reissued.confirmation,
+			},
+		});
+
 		expect(
-			await run((ports) =>
-				flows.enrollMfa(ports, replacementRequest, replacement, { ...input, code }),
+			await runWithAuthContext(replacement, 'bearer', () =>
+				run((ports) => flows.enrollMfa(ports, reconfirmed, replacement, { ...input, code })),
 			),
 		).toEqual({
 			status: 'already-enrolled',
@@ -1005,13 +1020,9 @@ test('browser confirmation is bound to the current session when managing enrolle
 
 		const current = cookieRequest(signedIn.setCookie);
 
-		const proposal = await run((ports) => flows.beginMfaEnrollment(ports, user));
+		const proposal = await run((ports) => flows.beginMfaEnrollment(ports, user, request));
 
-		const input = {
-			proof: proposal.proof,
-			secret: proposal.secret,
-			code: generateTotp(proposal.secret),
-		};
+		const input = { setupToken: proposal.setupToken, code: generateTotp(proposal.secret) };
 
 		expect(flows.hasFreshConfirmation(current, user)).toBe(false);
 		expect(await run((ports) => flows.enrollMfa(ports, current, user, input))).toEqual({
@@ -1127,3 +1138,44 @@ test('enterprise provisioning propagates database failures without creating a pa
 		expect(events).toEqual([{ event: 'auth.login', outcome: 'success', mechanism: 'oidc' }]);
 	});
 }, 30_000);
+
+test('MFA enrollment is refused before the code when no replacement credential can be issued', async () => {
+	await withAccounts(async ({ run, register, account, jwtOnly }) => {
+		const flows = jwtOnly.workflows;
+
+		const principal = { ...(await register()), isActive: true };
+
+		const bearer = new Request(app, { headers: { authorization: 'Bearer a.signed.jwt' } });
+
+		const issued = await runWithAuthContext(principal, 'bearer', () =>
+			run((ports) => flows.confirmPassword(ports, bearer, principal, password)),
+		);
+
+		if (issued.status !== 'issued') {
+			throw new Error('Expected a header confirmation.');
+		}
+
+		const confirmed = new Request(app, {
+			headers: {
+				authorization: 'Bearer a.signed.jwt',
+				'x-password-confirmation': issued.confirmation,
+			},
+		});
+
+		const proposal = await runWithAuthContext(principal, 'bearer', () =>
+			run((ports) => flows.beginMfaEnrollment(ports, principal, confirmed)),
+		);
+
+		await expect(
+			runWithAuthContext(principal, 'bearer', () =>
+				run((ports) =>
+					flows.enrollMfa(ports, confirmed, principal, {
+						setupToken: proposal.setupToken,
+						code: generateTotp(proposal.secret),
+					}),
+				),
+			),
+		).rejects.toMatchObject({ status: 409, code: 'mfa_enrollment_unavailable' });
+		expect(await account(principal.id)).toMatchObject({ auth_version: 0, mfa_enabled: false });
+	});
+});

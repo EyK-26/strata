@@ -486,6 +486,7 @@ try {
 			return { token, headers: { cookie: cookieHeader, origin, 'x-csrf-token': token } };
 		}
 
+		// A bearer client keeps no cookie at all.
 		assert.equal(cookieHeader, '');
 
 		return { token: '', headers: {} };
@@ -502,6 +503,9 @@ try {
 
 	const password = 'Original!Password123',
 		replacement = ' Replacement!📦e\u0301Password456 ';
+
+	// What a token client keeps from confirming its password.
+	let confirmation = '';
 
 	async function request(
 		path: string,
@@ -522,6 +526,7 @@ try {
 			headers: {
 				...proof.headers,
 				...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+				...(bearer && confirmation ? { 'x-password-confirmation': confirmation } : {}),
 				accept: browserRequest ? 'text/html' : 'application/json',
 				...(body
 					? {
@@ -652,29 +657,30 @@ try {
 			'verify provisioned email',
 		);
 
-		if (browser) {
+		const confirmed = JSON.parse(
 			await status(
 				await authenticated('confirm-password', { password: operator.password }),
 				200,
 				'confirm initial password',
-			);
-		}
+			),
+		) as { confirmation?: string };
+
+		confirmation = confirmed.confirmation ?? '';
+		assert.equal(confirmation === '', cookieAuth);
 
 		const setup = JSON.parse(
 			await status(await authenticated('mfa'), 200, 'provisioned account setup'),
 		);
 
 		assert.ok(setup.secret);
-		assert.ok(setup.proof);
+		assert.ok(setup.setupToken);
 		const beforeEnroll = cookie;
 
 		const enrolled = JSON.parse(
 			await status(
 				await authenticated('mfa', {
-					secret: setup.secret,
-					proof: setup.proof,
+					setupToken: setup.setupToken,
 					code: generateTotp(setup.secret),
-					...(cookieAuth ? {} : { password: operator.password }),
 				}),
 				200,
 				'administrator enrollment',
@@ -693,7 +699,7 @@ try {
 		}
 
 		await status(
-			await request('/api/v1/auth/mfa', undefined, false, cookie, enrolled.token),
+			await request('/api/v1/auth/me', undefined, false, cookie, enrolled.token),
 			200,
 			'replacement credential authenticates',
 		);
@@ -1023,23 +1029,34 @@ try {
 	assert.equal((await readUser()).get('auth_version'), 1);
 
 	if (browser) {
-		const setup = await status(await request('/account/mfa'), 200, 'MFA setup page');
-
-		const secret = setup.match(/name="secret" value="([^"]+)"/)?.[1];
-
-		const proof = setup.match(/name="proof" value="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
-
-		assert.ok(secret);
-		assert.ok(proof);
+		await status(await request('/account/mfa'), 302, 'MFA setup asks for the password first');
 		await status(
 			await request('/confirm-password', { password: replacement }),
 			302,
 			'password confirmation',
 		);
+		const setup = await status(await request('/account/mfa'), 200, 'MFA setup page');
+
+		const secret = setup.match(/Setup key: <code>([^<]+)<\/code>/)?.[1];
+
+		const setupToken = setup.match(/name="setupToken" value="([^"]+)"/)?.[1];
+
+		assert.ok(secret);
+		assert.ok(setupToken);
+		const mistyped = await status(
+			await request('/account/mfa', { setupToken, code: 'abcdef' }),
+			422,
+			'mistyped MFA code',
+		);
+
+		assert.equal(mistyped.match(/Setup key: <code>([^<]+)<\/code>/)?.[1], secret);
+		assert.ok(
+			(await status(await request('/account/mfa'), 200, 'MFA setup reload')).includes(secret),
+		);
 		const beforeEnroll = cookie;
 
 		const enrolled = await status(
-			await request('/account/mfa', { secret, proof, code: generateTotp(secret) }),
+			await request('/account/mfa', { setupToken, code: generateTotp(secret) }),
 			200,
 			'MFA enrollment',
 		);
@@ -1094,7 +1111,7 @@ try {
 			302,
 			'replay login pending',
 		);
-		await status(await request('/login/mfa', { code: recovery }), 200, 'recovery replay rejected');
+		await status(await request('/login/mfa', { code: recovery }), 422, 'recovery replay rejected');
 		await status(
 			await request('/api/v1/auth/me', undefined, false),
 			401,
@@ -1113,13 +1130,13 @@ try {
 					accept: 'text/html',
 					'content-type': 'application/json',
 				},
-				body: JSON.stringify({ secret: 'invalid', code: '000000' }),
+				body: JSON.stringify({ setupToken: 'invalid', code: '000000' }),
 			}),
 			423,
 			'explicit API confirmation stays JSON for an HTML Accept header',
 		);
 		await status(
-			await request('/api/v1/auth/mfa', { secret: 'invalid', code: '000000' }),
+			await request('/api/v1/auth/mfa', { setupToken: 'invalid', code: '000000' }),
 			423,
 			'MFA requires password confirmation',
 		);
@@ -1128,39 +1145,37 @@ try {
 			422,
 			'wrong confirmation password',
 		);
-		const setup = JSON.parse(
-			await status(await request('/api/v1/auth/mfa'), 200, 'JSON MFA setup'),
-		) as { secret: string; otpauth: string; proof: string };
-
-		assert.ok(setup.secret);
-		assert.ok(setup.otpauth.startsWith('otpauth://totp/'));
-		assert.ok(setup.proof);
 		await status(
 			await request('/api/v1/auth/confirm-password', { password: replacement }),
 			200,
 			'JSON password confirmation',
 		);
+		const setup = JSON.parse(
+			await status(await request('/api/v1/auth/mfa'), 200, 'JSON MFA setup'),
+		) as { secret: string; otpauth: string; setupToken: string };
+
+		assert.ok(setup.secret);
+		assert.ok(setup.otpauth.startsWith('otpauth://totp/'));
+		assert.ok(setup.setupToken);
 		await status(
 			await request('/api/v1/auth/mfa', {
-				secret: setup.secret,
-				proof: setup.proof,
+				setupToken: setup.setupToken,
 				code: 'invalid',
 			}),
 			422,
 			'invalid TOTP rejected',
 		);
 		await status(
-			await request('/api/v1/auth/mfa', { secret: '!!!!', proof: setup.proof, code: '123456' }),
+			await request('/api/v1/auth/mfa', { setupToken: '!!!!', code: '123456' }),
 			422,
-			'malformed MFA secret rejected',
+			'malformed MFA setup token rejected',
 		);
 		const beforeEnroll = cookie;
 
 		const enrolled = JSON.parse(
 			await status(
 				await request('/api/v1/auth/mfa', {
-					secret: setup.secret,
-					proof: setup.proof,
+					setupToken: setup.setupToken,
 					code: generateTotp(setup.secret),
 				}),
 				200,
@@ -1200,8 +1215,7 @@ try {
 		await status(await request(protectedPath), 200, 'JSON MFA authenticated');
 		await status(
 			await request('/api/v1/auth/mfa', {
-				secret: setup.secret,
-				proof: setup.proof,
+				setupToken: setup.setupToken,
 				code: generateTotp(setup.secret),
 			}),
 			423,
@@ -1657,10 +1671,8 @@ try {
 			);
 			await status(
 				await request('/api/v1/auth/confirm-password', { password }, false, cookie, recoveryToken),
-				cookieAuth ? 403 : 404,
-				cookieAuth
-					? 'unverified owner cannot confirm password'
-					: 'token-only apps omit session password confirmation',
+				403,
+				'unverified owner cannot confirm password',
 			);
 			cookie = csrf.cookie;
 			await status(

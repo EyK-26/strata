@@ -11,11 +11,7 @@ import { privateJsonResponse } from '@getstrata/core/http/response';
 import { parseJsonBody } from '@getstrata/core/http/validation';
 import { emailRule, required, stringRule } from '@getstrata/core/validation/rules';
 
-import {
-	changeWorkspaceMember,
-	parseWorkspaceChange,
-	workspaceChangeSchema,
-} from '../membershipService';
+import { parseWorkspaceChange, workspaceChangeSchema } from '../membershipService';
 import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceContracts';
 
 import type { AccountPersistence } from './accountDirectory';
@@ -106,15 +102,13 @@ const ChangePasswordRequest = FormRequest.rules({
 	password: [newPasswordRule],
 });
 
-const enrollFields = { secret: requiredText, proof: requiredText, code: requiredText };
+const enrollFields = { setupToken: requiredText, code: requiredText };
 
 const mfaActions = ['regenerate', 'disable'] as const;
 
 const manageFields = { action: requiredText, code: requiredText };
 
-const CookieMfaEnrollmentRequest = FormRequest.rules(enrollFields);
-
-const BearerMfaEnrollmentRequest = FormRequest.rules({ ...enrollFields, password: passwordProof });
+const MfaEnrollmentRequest = FormRequest.rules(enrollFields);
 
 const CookieMfaManagementRequest = FormRequest.rules(manageFields);
 
@@ -148,7 +142,10 @@ export interface AccountApiControllerOptions {
 interface AccountApiServices {
 	readonly config: Pick<AccountRuntime, 'registrationEnabled' | 'enterpriseSsoRequired'>;
 	readonly workflows: AccountFlows;
-	readonly accounts: { directory(ports: AccountPersistence): AuthAccountLookup };
+	readonly accounts: {
+		directory(ports: AccountPersistence): AuthAccountLookup;
+		emailIdentifier(email: string): string;
+	};
 	readonly csrf?: CsrfTokenOptions;
 }
 
@@ -185,7 +182,7 @@ export class AccountApiController {
 			credentials: cookie
 				? accountRequestContracts.credentialsCookie
 				: accountRequestContracts.credentialsBearer,
-			enrollMfa: cookie ? CookieMfaEnrollmentRequest : BearerMfaEnrollmentRequest,
+			enrollMfa: MfaEnrollmentRequest,
 			manageMfa: cookie ? CookieMfaManagementRequest : BearerMfaManagementRequest,
 			changeWorkspaceMember: { schema: workspaceChangeSchema },
 		});
@@ -500,6 +497,13 @@ export class AccountApiController {
 				return privateJsonResponse({ error: 'That password is not correct.' }, { status: 422 });
 		}
 
+		if (outcome.status === 'issued') {
+			return privateJsonResponse({
+				confirmation: outcome.confirmation,
+				expiresAt: outcome.expiresAt.toISOString(),
+			});
+		}
+
 		const response = privateJsonResponse(accountOkResponse(true));
 
 		response.headers.append('set-cookie', outcome.setCookie);
@@ -512,7 +516,19 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		return privateJsonResponse(await authServices.workflows.beginMfaEnrollment(ports, user));
+		const { setCookie, ...proposal } = await authServices.workflows.beginMfaEnrollment(
+			ports,
+			user,
+			request,
+		);
+
+		const response = privateJsonResponse(proposal);
+
+		if (setCookie) {
+			response.headers.append('set-cookie', setCookie);
+		}
+
+		return response;
 	};
 
 	readonly enrollMfa: BusinessRouteHandler = async (request, ports) => {
@@ -534,6 +550,7 @@ export class AccountApiController {
 					{ error: 'An authenticator is already enrolled.' },
 					{ status: 409 },
 				);
+			case 'invalid-setup':
 			case 'invalid-code':
 				return privateJsonResponse(
 					{ error: 'Could not confirm that code or setup proposal.' },
@@ -592,9 +609,18 @@ export class AccountApiController {
 	readonly changeWorkspaceMember: BusinessRouteHandler = async (request, ports) => {
 		const user = await ports.auth.requireUser(request);
 
-		const change = await parseJsonBody(request, parseWorkspaceChange);
+		const command = await parseJsonBody(request, parseWorkspaceChange);
 
-		const changed = await changeWorkspaceMember(ports.database, user, change);
+		const changed = await this.authServices.workflows.changeWorkspaceMembership(
+			ports,
+			user,
+			command,
+		);
+
+		// Every invitation answers alike, so it reveals nothing about which emails have accounts.
+		if (command.action === 'invite') {
+			return privateJsonResponse(accountOkResponse(true), { status: 202 });
+		}
 
 		return changed
 			? privateJsonResponse(accountOkResponse(true))
@@ -602,6 +628,14 @@ export class AccountApiController {
 					{ error: 'No applicable workspace membership change.' },
 					{ status: 404 },
 				);
+	};
+
+	readonly listWorkspaceInvitations: BusinessRouteHandler = async (request, ports) => {
+		const user = await ports.auth.requireUser(request);
+
+		return privateJsonResponse({
+			invitations: await this.authServices.workflows.workspaceInvitations(ports, user),
+		});
 	};
 
 	readonly acceptWorkspaceInvitation: BusinessRouteHandler = async (request, ports) => {

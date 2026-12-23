@@ -1,3 +1,4 @@
+import { isTokenCredential } from '@getstrata/core/auth/authContext';
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
@@ -31,6 +32,7 @@ import { DEFAULT_TENANT, resolveTenantForRequest } from '@getstrata/core/tenant/
 import { businessPorts } from '#strata-http-route';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
+import type { GuestRedirect } from './httpRoutePolicy';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
@@ -100,7 +102,9 @@ function workspaceAccess(
 
 	if (!user || !current || !['owner', 'admin', 'member'].includes(current.role)) {
 		if (!accountOnly || !user) {
-			throw new ForbiddenError('Active workspace membership required.');
+			throw new ForbiddenError(
+				'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
+			);
 		}
 
 		const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze([]) });
@@ -118,10 +122,9 @@ function workspaceAccess(
 
 	const claims = user.abilities ?? [];
 
-	const abilities =
-		auth.credentialSource === 'bearer' || user.tokenId !== undefined
-			? allowed.filter((ability) => claims.includes(ability))
-			: [...allowed];
+	const abilities = isTokenCredential(user, auth.credentialSource)
+		? allowed.filter((ability) => claims.includes(ability))
+		: [...allowed];
 
 	// A platform role must never become an organization grant. Tenant policies
 	// use the selected membership snapshot, including for platform staff.
@@ -202,7 +205,11 @@ export function createHttpPersistence(
 		scim = false,
 		admit?: (request: T) => Promise<Response | undefined>,
 		verifiedTenant?: VerifiedTenantResolver<T>,
-		route: { readonly workspaceAccount?: boolean; readonly admitApiTokens?: boolean } = {},
+		route: {
+			readonly workspaceAccount?: boolean;
+			readonly admitApiTokens?: boolean;
+			readonly guestRedirect?: GuestRedirect;
+		} = {},
 		read?: (request: T) => Response | Promise<Response>,
 	): Promise<Response> => {
 		const meta = currentRequestMeta();
@@ -307,7 +314,11 @@ export function createHttpPersistence(
 
 					let auth = snapshotAuth(outcome);
 
-					if (route.admitApiTokens === false && auth.user?.tokenId !== undefined) {
+					if (
+						route.admitApiTokens === false &&
+						auth.user &&
+						isTokenCredential(auth.user, auth.credentialSource)
+					) {
 						throw new ForbiddenError('This route does not accept API tokens.');
 					}
 
@@ -356,6 +367,17 @@ export function createHttpPersistence(
 						auth = snapshotAuth(absentAuth);
 					}
 
+					// A guest route serves anonymous visitors alone: nothing of it runs for anyone else.
+					if (route.guestRedirect && auth.user) {
+						return Response.redirect(await route.guestRedirect(auth.user), 302);
+					}
+
+					// Name the signed-in visitor before anything below can refuse the request, so its
+					// error page keeps the signed-in header. No platform grant is shown.
+					if (presentation && auth.user) {
+						presentation.user = Object.freeze({ ...auth.user, role: 'member', abilities: [] });
+					}
+
 					const memberships = auth.user ? await lookup.memberships(auth.user) : [];
 
 					const workspaceHostname =
@@ -372,6 +394,14 @@ export function createHttpPersistence(
 
 						if (header && Number(header) !== tenant.id) {
 							throw new ForbiddenError('Tenant header does not match the selected workspace.');
+						}
+
+						if (
+							presentation &&
+							!route.workspaceAccount &&
+							!memberships.some((row) => row.organization_id === tenant.id)
+						) {
+							presentation.membershipRequired = true;
 						}
 
 						const selected = workspaceAccess(

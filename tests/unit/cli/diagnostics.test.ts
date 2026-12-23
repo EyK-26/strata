@@ -8,6 +8,7 @@ import {
 	runDiagnostic,
 } from '../../../packages/strata-cli/src/commands/diagnostics';
 import { runTool } from '../../../packages/strata-cli/src/commands/tools';
+import { startFakeRedisServer } from '../../helpers/fakeRedisServer';
 
 import { captureConsole } from './helpers';
 
@@ -23,19 +24,29 @@ export async function createApp({environment:env,mode,migrate}){
 if(mode!=='command'||migrate!==false)throw new Error('unexpected boot');
 state.boots++;
 const invalid=env.invalidServices;
+if(env.bootFails)throw env.bootFails==='database'?Object.assign(new Error('Failed to connect confidential'),{code:'ERR_POSTGRES_CONNECTION_REFUSED'}):env.bootFails==='operations'?Object.assign(new Error('Operations database validation failed: the login cannot read public.tenant.'),{code:'STRATA_BOOT_REFUSAL'}):new Error('confidential');
+const broken=env.broken??{};
 const container={resolve(){return {
-check:async()=>({ready:true,checks:{database:'ok',redis:'skipped'}}),schema:async()=>true,
+check:async()=>({ready:true,checks:{database:broken.database?'error':'ok',redis:broken.redis?'error':'skipped'}}),
+schemaReport:async()=>{if(broken.schema==='throws')throw new TypeError('confidential');if(!broken.schema)return{ok:true};
+if(broken.schema==='reason')return{ok:false,reason:'The health check of defineApp returned false.'};
+return{ok:false,error:broken.schema==='denied'?Object.assign(new Error('permission denied for table tenant'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'}):new Error('confidential')}},
 exists:async()=>{if(invalid)throw new Error('confidential');return false},
-get:()=> 'redis://example.test'
+get:()=> broken.redis==='refused'?'redis://127.0.0.1:1':env.redisUrl??'redis://example.test'
 }}};
-return {operations:env.rls,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(invalid)throw new Error('confidential');return 2}},
-queueCapabilities:{controller:env.redis},config:{appKeyPrefix:'inventory'},
-invoke:async(_,fn)=>fn({database:{execute:async query=>{
+const invoke=async(_,fn)=>fn({database:{execute:async query=>{
 state.query=query;
-if(query.text.includes('AS readable'))return [{readable:true}];
+if(query.text==='SELECT 1'){if(broken.database==='refused')throw Object.assign(new Error('Failed to connect'),{code:'ERR_POSTGRES_CONNECTION_REFUSED'});return []}
+if(broken.models==='query'&&query.text.includes('AS unreadable'))throw new Error('confidential');
+if(broken.models==='refused'&&query.text.includes('AS unreadable'))throw Object.assign(new Error('permission denied for table pg_class'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});
+if(query.text.includes('AS unreadable'))return [{role:'app_runtime',schema:broken.models!=='schema',unreadable:broken.models?[...(broken.models==='absent'?[]:[{table:'products',absent:false}]),{table:'absent',absent:true}]:null}];
+if(query.text.includes('failed_job')){if(broken.failedJobs==='query')throw new Error('confidential');return [{role:'app_operations',missing:broken.failedJobs==='grant'?['SELECT','INSERT']:null,sequence:broken.failedJobs==='grant'}]}
 return query.params[0]===null||query.params[0]==='products'?[{name:'products',columns:['id']}]:[];
-}}}),
-context:{container,dispose(){state.disposed++}}};
+}}});
+return {operations:env.rls?invoke:undefined,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
+queueCapabilities:{controller:env.redis},config:{appKeyPrefix:'inventory'},
+invoke,
+context:{container,dispose(){state.disposed++;if(broken.dispose)throw new TypeError('confidential')}}};
 }
 `;
 
@@ -126,23 +137,200 @@ test('database commands parameterize catalog queries under the runtime role and 
 	expect(state.disposed).toBe(3);
 });
 
-test('doctor reads probes and reports failed checks without messages or credentials', async () => {
+/** The `--json` report of the last doctor run. */
+function report(logs: string[]) {
+	const value: {
+		ready: boolean;
+		checks: {
+			name: string;
+			status: string;
+			readiness: boolean;
+			reason?: string;
+			fix?: string;
+		}[];
+		queue: { failed: number | null };
+	} = JSON.parse(logs.at(-1) ?? '');
+
+	return value;
+}
+
+const problems = (logs: string[]) => report(logs).checks.filter(({ status }) => status !== 'ok');
+
+test('doctor reports every check ok, or why it is not, without messages or credentials', async () => {
 	await using app = await application();
 
 	const { run, state, logs } = app;
 
+	await run('doctor', ['--json']);
+	expect(report(logs).ready).toBe(true);
+	expect(report(logs).checks.map(({ name }) => name)).toEqual([
+		'database',
+		'schema',
+		'migrations',
+		'models',
+		'storage',
+		'failed-jobs',
+	]);
 	await run('doctor');
-	expect(logs.at(-1)).toContain('"ready": true');
-	await run('doctor', [], { invalidServices: true });
-	expect(process.exitCode).toBe(1);
-	expect(logs.at(-1)).toContain('"ready": false');
-	expect(logs.at(-1)).toContain('"storageRead": false');
-	expect(logs.at(-1)).toContain('"outstanding": 1');
-	await run('doctor', [], { noHistory: true, rls: true });
-	expect(logs.at(-1)).toContain('workspace-scoped');
-	expect(logs.at(-1)).toContain('"outstanding": null');
+	expect(logs.at(-1)).toStartWith('Ready: ');
+	expect(logs.at(-1)).toContain('ok      database');
+
+	await run('doctor', ['--json'], { invalidServices: true });
+	expect(process.exitCode).not.toBe(1);
+	expect(problems(logs)).toMatchObject([
+		{
+			name: 'migrations',
+			status: 'warning',
+			reason: '1 migration(s) are pending, changed or missing.',
+		},
+		{
+			name: 'storage',
+			status: 'warning',
+			reason: 'The storage driver refused a read probe (Error).',
+		},
+		{
+			name: 'failed-jobs',
+			status: 'warning',
+			reason: 'Recorded failures could not be counted (Error)',
+		},
+	]);
+	expect(report(logs).ready).toBe(true);
+	expect(report(logs).queue.failed).toBeNull();
+	await run('doctor', ['--json'], { noHistory: true, rls: true });
+	expect(problems(logs)).toMatchObject([
+		{
+			name: 'migrations',
+			status: 'warning',
+			reason: 'The migration history could not be read (Error)',
+		},
+	]);
 	expect(logs.join('')).not.toContain('confidential');
-	expect(state.disposed).toBe(3);
+	expect(state.disposed).toBe(4);
+});
+
+test('doctor names the reason of each failing probe', async () => {
+	await using app = await application();
+
+	const { run, logs } = app;
+
+	await run('doctor', ['--json'], {
+		broken: { database: 'refused', redis: 'refused', schema: 'reason', models: true },
+	});
+	expect(problems(logs)).toMatchObject([
+		{ name: 'database', reason: 'Cannot connect to PostgreSQL.' },
+		{ name: 'redis', reason: 'Cannot connect to Redis.' },
+		{ name: 'schema', reason: 'The health check of defineApp returned false.' },
+		{
+			name: 'models',
+			reason:
+				'login "app_runtime" lacks SELECT on public.products; table public.absent does not exist.',
+		},
+	]);
+	await run('doctor', ['--json'], {
+		broken: { database: true, schema: 'denied', models: 'schema' },
+	});
+	expect(problems(logs)).toMatchObject([
+		{ name: 'database', reason: 'The database probe timed out.' },
+		{ name: 'schema', reason: expect.stringContaining('permission denied for table tenant') },
+		{ name: 'models', reason: expect.stringContaining('lacks USAGE on schema public') },
+	]);
+	await run('doctor', ['--json'], { broken: { schema: true, failedJobs: 'query' } });
+	expect(problems(logs)).toMatchObject([
+		{ name: 'schema', reason: 'The schema readiness check failed (Error)' },
+		{ name: 'failed-jobs', status: 'warning' },
+	]);
+
+	// The probe answers here although the health check failed: it timed out there.
+	const redis = startFakeRedisServer('8.12.0');
+
+	try {
+		await run('doctor', ['--json'], {
+			redisUrl: redis.url,
+			broken: { redis: true, models: 'query' },
+		});
+	} finally {
+		redis.stop();
+	}
+
+	expect(problems(logs)).toMatchObject([
+		{ name: 'redis', reason: 'The Redis probe timed out.' },
+		{ name: 'models', status: 'warning', reason: 'Model tables could not be checked (Error)' },
+	]);
+
+	await run('doctor', ['--json'], { broken: { models: 'refused' } });
+	expect(problems(logs)).toMatchObject([{ name: 'models', status: 'failed', readiness: false }]);
+	await run('doctor', ['--json'], { broken: { models: 'absent' } });
+	expect(problems(logs)).toMatchObject([
+		{ name: 'models', status: 'warning', reason: 'table public.absent does not exist.' },
+	]);
+});
+
+test('doctor warns, and stays ready, for the optional failed-job grants', async () => {
+	await using app = await application();
+
+	const { run, logs } = app;
+
+	await run('doctor', ['--json'], { rls: true, broken: { failedJobs: 'grant' } });
+	expect(process.exitCode).not.toBe(1);
+	expect(report(logs).ready).toBe(true);
+	expect(problems(logs)).toMatchObject([
+		{
+			name: 'failed-jobs',
+			status: 'warning',
+			reason: expect.stringContaining(
+				'"app_operations" lacks SELECT, INSERT on public.failed_job and USAGE on public.failed_job_id_seq',
+			),
+		},
+	]);
+	await run('doctor', [], { broken: { failedJobs: 'grant', schema: 'reason' } });
+	const human = logs.at(-1) ?? '';
+
+	expect(human).toStartWith('Not ready: ');
+	expect(human.indexOf('failed  schema')).toBeLessThan(human.indexOf('warning failed-jobs'));
+	expect(human.indexOf('warning failed-jobs')).toBeLessThan(human.indexOf('ok      database'));
+	expect(human).toContain('\n        fix: ');
+});
+
+test('doctor reports a queue it cannot read and a boot that fails', async () => {
+	await using app = await application();
+
+	const { project, logs, run } = app;
+
+	await runDiagnostic('doctor', project, ['--json'], { redis: 'on' }, async () => {
+		throw Object.assign(new Error('confidential'), { code: 'ERR_REDIS_CONNECTION_CLOSED' });
+	});
+	expect(problems(logs)).toMatchObject([
+		{ name: 'queue', status: 'warning', reason: 'Cannot connect to Redis.' },
+	]);
+	await runDiagnostic('doctor', project, ['--json'], { redis: 'on' }, async () => ({
+		transport: 'streams',
+		priorities: [
+			{
+				priority: 'high',
+				unfinished: 3,
+				ready: 3,
+				inflight: 0,
+				inflightCapped: false,
+				retryDue: 0,
+				retryWaiting: 0,
+				quarantined: 0,
+				oldestStreamEntryAgeSeconds: null,
+			},
+		],
+	}));
+	expect(report(logs)).toMatchObject({ ready: true, queue: { failed: 2, unfinished: 3 } });
+
+	for (const [bootFails, reason] of [
+		['database', 'Cannot connect to PostgreSQL.'],
+		['operations', 'Operations database validation failed: the login cannot read public.tenant.'],
+		['other', 'The application did not boot (Error)'],
+	] as const) {
+		await run('doctor', ['--json'], { bootFails });
+		expect(report(logs).checks).toMatchObject([{ name: 'boot', status: 'failed', reason }]);
+		expect(process.exitCode).toBe(1);
+	}
+
+	expect(logs.join('')).not.toContain('confidential');
 });
 
 test('queue:monitor reads bounded stream state under application keys and applies unfinished threshold', async () => {
@@ -184,4 +372,46 @@ test('queue:monitor reads bounded stream state under application keys and applie
 	expect(logs.join('')).not.toContain('example.test');
 	expect(state.disposed).toBe(2);
 	expect(process.exitCode).toBe(1);
+});
+
+test('a boot refusal keeps its own wording', async () => {
+	await using app = await application();
+
+	await expect(app.run('queue:monitor', [], { bootFails: 'operations' })).rejects.toThrow(
+		'Operations database validation failed',
+	);
+	await expect(app.run('queue:monitor', [], { bootFails: 'other' })).rejects.toThrow(
+		'queue:monitor failed. Check runtime database and queue.',
+	);
+});
+
+test('doctor reports what stops it around the checks under its own name', async () => {
+	await using app = await application();
+
+	const { run, logs, state } = app;
+
+	await run('doctor', ['--json'], { broken: { schema: 'throws' } });
+	expect(report(logs).checks).toMatchObject([
+		{ name: 'doctor', status: 'failed', reason: 'The checks did not complete (TypeError).' },
+	]);
+	expect(state.disposed).toBe(1);
+
+	await run('doctor', ['--json'], { broken: { dispose: true } });
+	expect(report(logs).ready).toBe(true);
+	expect(problems(logs)).toMatchObject([
+		{
+			name: 'shutdown',
+			status: 'warning',
+			reason: 'The application did not shut down cleanly (TypeError).',
+		},
+	]);
+
+	await run('doctor', ['--json'], { invalid: true });
+	expect(report(logs)).toMatchObject({
+		ready: false,
+		checks: [{ name: 'boot', reason: 'The application did not boot (Error)' }],
+	});
+	await run('doctor', [], { invalid: true });
+	expect(logs.at(-1)).toStartWith('Not ready: ');
+	expect(logs.join('')).not.toContain('confidential');
 });

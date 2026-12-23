@@ -1,397 +1,645 @@
-export class StrataClient {
-  static readonly operationContracts = {"/api/user":{"get":{"summary":"Read the current account","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"integer","minimum":1},"name":{"type":["string","null"]},"email":{"type":["string","null"],"format":"email"},"platformRole":{"type":"string"},"abilities":{"type":"array","items":{"type":"string"}},"workspace":{"type":"object","properties":{"id":{"type":"integer","minimum":1},"slug":{"type":"string"},"role":{"type":["string","null"]},"effectiveRole":{"type":["string","null"]}},"required":["id","slug","role","effectiveRole"],"additionalProperties":false}},"required":["id","name","email","platformRole","abilities","workspace"],"additionalProperties":false}}}},"401":{"description":"Unauthorized"}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[]},{"sessionCookieProduction":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","authenticated","identity","workspace:account"]}},"/api/v1/auth/confirm-password":{"post":{"summary":"Confirm the current account password","responses":{"200":{"description":"Password confirmation recorded","headers":{"Set-Cookie":{"schema":{"type":"string"}}},"content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"},"409":{"description":"Account changed"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many confirmation attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"password":{"type":"string","format":"password","minLength":1,"maxLength":1024}},"required":["password"]}}}},"security":[{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","authenticated","verified","identity","workspace:account"]}},"/api/v1/auth/credentials":{"post":{"summary":"List or revoke account credentials","responses":{"200":{"description":"Available devices and API tokens","content":{"application/json":{"schema":{"type":"object","properties":{"devices":{"type":"array","items":{"type":"object"}},"tokens":{"type":"array","items":{"type":"object"}}}}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Unsupported credential or password confirmation required"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many confirmation attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"password":{"type":"string","format":"password","minLength":1,"maxLength":1024},"revoke":{"allOf":[{"type":"string"},{"pattern":"^(?:device:[a-f0-9]{32}|token:[1-9]\\d{0,9})$"}]}}}}}},"security":[{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","authenticated","identity","workspace:account"]}},"/api/v1/auth/csrf":{"get":{"summary":"Fetch a browser CSRF token","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"token":{"type":"string"}},"required":["token"],"additionalProperties":false}}}}},"x-strata-token-access":"denied","x-strata-workspace":"required","x-strata-middleware":["csrf","token:denied"]}},"/api/v1/auth/email":{"patch":{"summary":"Change the account email","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Could not confirm the current password"},"409":{"description":"Email address already in use or the account changed"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many confirmation attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"allOf":[{"type":"object","properties":{"current_password":{"type":"string","format":"password","minLength":1,"maxLength":1024},"email":{"type":"string"}},"required":["current_password","email"]},{"properties":{"email":{"type":"string","format":"email"}}}]}}}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","authenticated","identity","workspace:account"]}},"/api/v1/auth/forgot-password":{"post":{"summary":"Request a password reset","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"403":{"description":"Forbidden"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many recovery attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"email":{"allOf":[{"type":"string"},{"maxLength":254},{"type":"string","format":"email"}]}},"required":["email"]}}}},"security":[{"basicAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[]},{"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","identity","workspace:account"]}},"/api/v1/auth/login":{"post":{"summary":"Sign in with a browser session","responses":{"200":{"description":"Session and refreshed CSRF cookies issued","headers":{"Set-Cookie":{"schema":{"type":"string"}}},"content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Additional authentication required"},"403":{"description":"Forbidden"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many authentication attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"email":{"allOf":[{"type":"string"},{"maxLength":254},{"type":"string","format":"email"}]},"password":{"type":"string","format":"password","minLength":1,"maxLength":1024},"mfa_code":{"allOf":[{"type":"string"},{"maxLength":128}]}},"required":["email","password"]}}}},"security":[{"basicAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[]},{"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","identity","workspace:account"]}},"/api/v1/auth/logout":{"post":{"summary":"Sign out the current credential","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"403":{"description":"Forbidden"}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[]},{"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","identity","workspace:account"]}},"/api/v1/auth/me":{"get":{"summary":"Read the current account","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"integer","minimum":1},"name":{"type":["string","null"]},"email":{"type":["string","null"],"format":"email"},"platformRole":{"type":"string"},"abilities":{"type":"array","items":{"type":"string"}},"workspace":{"type":"object","properties":{"id":{"type":"integer","minimum":1},"slug":{"type":"string"},"role":{"type":["string","null"]},"effectiveRole":{"type":["string","null"]}},"required":["id","slug","role","effectiveRole"],"additionalProperties":false}},"required":["id","name","email","platformRole","abilities","workspace"],"additionalProperties":false}}}},"401":{"description":"Unauthorized"}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[]},{"sessionCookieProduction":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","authenticated","identity","workspace:account"]}},"/api/v1/auth/mfa":{"get":{"summary":"Read authenticator setup","responses":{"200":{"description":"Authenticator state and enrollment proposal","content":{"application/json":{"schema":{"type":"object","required":["mfaEnabled","recoveryCodesRemaining","secret","otpauth","proof"],"properties":{"mfaEnabled":{"type":"boolean"},"recoveryCodesRemaining":{"type":"integer","minimum":0},"secret":{"type":"string"},"otpauth":{"type":"string"},"proof":{"type":"string"}}}}}},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"}},"security":[{"basicAuth":[]},{"sessionCookieDevelopment":[]},{"sessionCookieProduction":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","authenticated","verified","identity","workspace:account"]},"post":{"summary":"Enroll an authenticator","responses":{"200":{"description":"Recovery codes and a replacement credential","headers":{"Set-Cookie":{"schema":{"type":"string"}}},"content":{"application/json":{"schema":{"type":"object","required":["recoveryCodes"],"properties":{"recoveryCodes":{"type":"array","items":{"type":"string"}}}}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"},"409":{"description":"An authenticator is already enrolled or the account changed"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"423":{"description":"Password confirmation required"},"429":{"description":"Too many enrollment attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"secret":{"type":"string"},"proof":{"type":"string"},"code":{"type":"string"}},"required":["secret","proof","code"]}}}},"security":[{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","authenticated","verified","password-confirm","identity","workspace:account"]}},"/api/v1/auth/mfa/management":{"post":{"summary":"Regenerate recovery codes or disable the authenticator","responses":{"200":{"description":"Updated MFA configuration","content":{"application/json":{"schema":{"type":"object","required":["recoveryCodes"],"properties":{"recoveryCodes":{"type":"array","items":{"type":"string"}}}}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"},"409":{"description":"Account changed"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"423":{"description":"Confirmation required"},"429":{"description":"Too many confirmation attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"allOf":[{"type":"object","properties":{"action":{"type":"string"},"code":{"type":"string"}},"required":["action","code"]},{"properties":{"action":{"enum":["regenerate","disable"]}}}]}}}},"security":[{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","authenticated","verified","identity","workspace:account"]}},"/api/v1/auth/password":{"patch":{"summary":"Change the account password","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Could not confirm the current password"},"409":{"description":"Account changed"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many confirmation attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"current_password":{"type":"string","format":"password","minLength":1,"maxLength":1024},"password":{"type":"string","format":"password","minLength":8,"maxLength":256,"pattern":"\\S","description":"Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character."}},"required":["current_password","password"]}}}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","authenticated","identity","workspace:account"]}},"/api/v1/auth/register":{"post":{"summary":"Register an account","responses":{"201":{"description":"Registration request accepted","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"403":{"description":"Forbidden"},"404":{"description":"Password registration is unavailable"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many requests"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"name":{"allOf":[{"type":"string"},{"maxLength":200}]},"email":{"allOf":[{"type":"string"},{"maxLength":254},{"type":"string","format":"email"}]},"password":{"type":"string","format":"password","minLength":8,"maxLength":256,"pattern":"\\S","description":"Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character."}},"required":["name","email","password"]}}}},"security":[{"basicAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[]},{"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","identity","workspace:account","register"]}},"/api/v1/auth/reset-password":{"post":{"summary":"Complete a password reset","parameters":[{"in":"query","name":"token","required":true,"description":"Token from the issued link.","schema":{"type":"string"}},{"in":"query","name":"workspace","required":true,"description":"Workspace from the issued link.","schema":{"type":"integer","minimum":1}},{"in":"query","name":"email","required":true,"description":"Email from the issued link.","schema":{"type":"string","format":"email"}},{"name":"expires","in":"query","required":true,"description":"Unix expiry from the issued signed URL.","schema":{"type":"integer","minimum":1,"maximum":9007199254740991}}],"responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"403":{"description":"Invalid or expired reset link"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many recovery attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"password":{"type":"string","format":"password","minLength":8,"maxLength":256,"pattern":"\\S","description":"Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character."}},"required":["password"]}}}},"security":[{"basicAuth":[],"signedUrlAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[],"signedUrlAuth":[]},{"csrfCookieProduction":[],"csrfHeader":[],"signedUrlAuth":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","signed","identity","workspace:account"]}},"/api/v1/auth/tokens":{"post":{"summary":"Issue an API token","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"token":{"type":"string"},"expires_at":{"type":"string","format":"date-time"}},"required":["token","expires_at"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Additional authentication required"},"403":{"description":"Active workspace membership required"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}},"429":{"description":"Too many authentication attempts"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"allOf":[{"type":"object","properties":{"email":{"allOf":[{"type":"string"},{"maxLength":254},{"type":"string","format":"email"}]},"password":{"type":"string","format":"password","minLength":1,"maxLength":1024},"mfa_code":{"allOf":[{"type":"string"},{"maxLength":128}]},"token_name":{"allOf":[{"type":"string"},{"minLength":1},{"maxLength":80},{"pattern":"^[^\\p{Cc}]+$"}]},"abilities":{},"expires_in_days":{}},"required":["email","password"]},{"properties":{"abilities":{"type":"array","maxItems":64,"items":{"type":"string","pattern":"^[\\w][\\w.:-]{0,99}$"}},"expires_in_days":{"type":"integer","minimum":1,"maximum":9007199254740991}}}]}}}},"security":[{"basicAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[]},{"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","identity","workspace:account"]}},"/api/v1/auth/verification-notification":{"post":{"summary":"Request another verification link","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"},"429":{"description":"Too many verification requests"},"503":{"description":"Mail delivery unavailable"}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","authenticated","identity","workspace:account"]}},"/api/v1/auth/verify-email":{"post":{"summary":"Verify the account email","parameters":[{"in":"query","name":"token","required":true,"description":"Token from the issued link.","schema":{"type":"string"}},{"in":"query","name":"workspace","required":true,"description":"Workspace from the issued link.","schema":{"type":"integer","minimum":1}},{"name":"expires","in":"query","required":true,"description":"Unix expiry from the issued signed URL.","schema":{"type":"integer","minimum":1,"maximum":9007199254740991}}],"responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"403":{"description":"Invalid or expired verification link"}},"security":[{"basicAuth":[],"signedUrlAuth":[]},{"csrfCookieDevelopment":[],"csrfHeader":[],"signedUrlAuth":[]},{"csrfCookieProduction":[],"csrfHeader":[],"signedUrlAuth":[]}],"x-strata-token-access":"denied","x-strata-workspace":"account","x-strata-middleware":["csrf","token:denied","signed","identity","workspace:account"]}},"/api/v1/auth/workspace-invitation":{"post":{"summary":"Accept a workspace invitation","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"},"404":{"description":"No pending invitation"}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":"identity","x-strata-workspace":"account","x-strata-middleware":["csrf","token:identity","authenticated","verified","identity","workspace:account"]}},"/api/v1/workspace/memberships":{"post":{"summary":"Change a workspace membership","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}},"400":{"description":"Malformed JSON request"},"401":{"description":"Unauthorized"},"403":{"description":"Forbidden"},"404":{"description":"No applicable membership change"},"415":{"description":"Unsupported request media type"},"422":{"description":"Request validation failed","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ErrorResponse"}}}}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"oneOf":[{"type":"object","properties":{"action":{"enum":["invite","remove","suspend","resume"]},"userId":{"type":"integer","minimum":1,"maximum":9007199254740991}},"required":["action","userId"]},{"type":"object","properties":{"action":{"const":"role"},"userId":{"type":"integer","minimum":1,"maximum":9007199254740991},"role":{"enum":["admin","member"]}},"required":["action","userId","role"]}]}}}},"security":[{"bearerAuth":[]},{"basicAuth":[]},{"sessionCookieDevelopment":[],"csrfCookieDevelopment":[],"csrfHeader":[]},{"sessionCookieProduction":[],"csrfCookieProduction":[],"csrfHeader":[]}],"x-strata-token-access":{"ability":"workspace:manage"},"x-strata-workspace":"required","x-strata-middleware":["csrf","authenticated","verified","ability:workspace:manage"]}},"/auth/saml":{"get":{"summary":"Start SAML sign-in","responses":{"302":{"description":"Redirect to the identity provider","headers":{"Location":{"schema":{"type":"string","format":"uri"}},"Set-Cookie":{"schema":{"type":"string"}}}},"404":{"description":"Provider unavailable for this account"},"503":{"description":"SAML sign-in unavailable"}},"x-strata-token-access":"denied","x-strata-workspace":"required","x-strata-middleware":["csrf","token:denied"]}},"/auth/saml/acs":{"post":{"summary":"Complete SAML sign-in","description":"The browser must retain the state cookie issued when sign-in started.","requestBody":{"required":true,"content":{"application/x-www-form-urlencoded":{"schema":{"type":"object","properties":{"SAMLResponse":{"type":"string"},"RelayState":{"type":"string"}},"required":["SAMLResponse","RelayState"]}},"multipart/form-data":{"schema":{"type":"object","properties":{"SAMLResponse":{"type":"string"},"RelayState":{"type":"string"}},"required":["SAMLResponse","RelayState"]}}}},"responses":{"302":{"description":"Sign-in completed","headers":{"Location":{"schema":{"type":"string"}},"Set-Cookie":{"schema":{"type":"string"}}}},"400":{"description":"Invalid provider response"},"403":{"description":"Invalid state or account denied"},"404":{"description":"Provider unavailable for this account"}},"x-strata-token-access":"denied","x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","token:denied","identity"]}},"/auth/saml/metadata":{"get":{"summary":"Read SAML service provider metadata","responses":{"200":{"description":"Service provider metadata","content":{"application/samlmetadata+xml":{"schema":{"type":"string"}}}},"404":{"description":"Provider unavailable"}},"x-strata-token-access":"denied","x-strata-workspace":"required","x-strata-middleware":["csrf","token:denied"]}},"/health":{"get":{"responses":{"200":{"description":"Dependencies are healthy","headers":{"Cache-Control":{"schema":{"const":"no-store"}}},"content":{"text/plain":{"schema":{"const":"ok"}}}},"503":{"description":"A dependency is unavailable","headers":{"Cache-Control":{"schema":{"const":"no-store"}}},"content":{"text/plain":{"schema":{"const":"degraded"}}}}}}},"/live":{"get":{"responses":{"200":{"description":"HTTP process is responding","headers":{"Cache-Control":{"schema":{"const":"no-store"}}},"content":{"text/plain":{"schema":{"const":"ok"}}}}}}},"/metrics":{"get":{"summary":"Scrape Prometheus metrics","security":[{"metricsBearerAuth":[]}],"responses":{"200":{"description":"Prometheus metrics","content":{"text/plain; version=0.0.4":{"schema":{"type":"string"}}},"headers":{"Cache-Control":{"schema":{"const":"no-store"}}}},"404":{"description":"Scrape unavailable"}}}},"/ready":{"get":{"responses":{"200":{"description":"Dependencies and schema are ready","headers":{"Cache-Control":{"schema":{"const":"no-store"}}},"content":{"application/json":{"schema":{"type":"object","properties":{"status":{"const":"ready"},"checks":{"type":"object"}},"required":["status"]}}}},"503":{"description":"Service is unavailable","headers":{"Cache-Control":{"schema":{"const":"no-store"}}},"content":{"application/json":{"schema":{"type":"object","properties":{"status":{"const":"not_ready"},"checks":{"type":"object"}},"required":["status"]}}}}}}},"/scim/v2":{"get":{"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"],"responses":{"401":{"description":"Unauthorized"},"default":{"description":"Response from the handler"}}}},"/scim/v2/ResourceTypes":{"get":{"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"],"responses":{"401":{"description":"Unauthorized"},"default":{"description":"Response from the handler"}}}},"/scim/v2/ResourceTypes/{id}":{"get":{"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"],"responses":{"401":{"description":"Unauthorized"},"default":{"description":"Response from the handler"}}}},"/scim/v2/Schemas":{"get":{"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"],"responses":{"401":{"description":"Unauthorized"},"default":{"description":"Response from the handler"}}}},"/scim/v2/Schemas/{id}":{"get":{"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"],"responses":{"401":{"description":"Unauthorized"},"default":{"description":"Response from the handler"}}}},"/scim/v2/ServiceProviderConfig":{"get":{"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"],"responses":{"401":{"description":"Unauthorized"},"default":{"description":"Response from the handler"}}}},"/scim/v2/Users":{"get":{"summary":"List SCIM users","tags":["SCIM"],"parameters":[{"name":"filter","in":"query","schema":{"type":"string"}},{"name":"startIndex","in":"query","schema":{"type":"integer","default":1,"minimum":1}},{"name":"count","in":"query","schema":{"type":"integer","minimum":0,"maximum":200,"default":200}}],"responses":{"200":{"description":"SCIM user list","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:ListResponse"}},"startIndex":{"type":"integer","minimum":1},"totalResults":{"type":"integer","minimum":0},"itemsPerPage":{"type":"integer","minimum":0,"maximum":200},"Resources":{"type":"array","items":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}},"id":{"type":"string","format":"uuid","readOnly":true},"meta":{"type":"object","properties":{"resourceType":{"const":"User"},"location":{"type":"string","format":"uri"},"version":{"type":"string"},"created":{"type":"string","format":"date-time"},"lastModified":{"type":"string","format":"date-time"}},"required":["resourceType","location","version","created","lastModified"]}},"required":["schemas","id","userName","active","name","displayName","emails","meta"]}}},"required":["schemas","startIndex","totalResults","itemsPerPage","Resources"]}}}},"400":{"description":"Invalid SCIM request","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"401":{"description":"Unauthorized"}},"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"]},"post":{"summary":"Provision a SCIM user","tags":["SCIM"],"requestBody":{"required":true,"content":{"application/scim+json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}}},"required":["schemas","userName"]}},"application/json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}}},"required":["schemas","userName"]}}}},"responses":{"201":{"description":"SCIM user resource","content":{"application/scim+json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}},"id":{"type":"string","format":"uuid","readOnly":true},"meta":{"type":"object","properties":{"resourceType":{"const":"User"},"location":{"type":"string","format":"uri"},"version":{"type":"string"},"created":{"type":"string","format":"date-time"},"lastModified":{"type":"string","format":"date-time"}},"required":["resourceType","location","version","created","lastModified"]}},"required":["schemas","id","userName","active","name","displayName","emails","meta"]}}},"headers":{"ETag":{"schema":{"type":"string"}},"Location":{"schema":{"type":"string","format":"uri"}}}},"400":{"description":"Invalid SCIM request","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"401":{"description":"Unauthorized"},"409":{"description":"A supplied identifier is unavailable","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"415":{"description":"Unsupported SCIM media type","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}}},"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"]}},"/scim/v2/Users/{id}":{"get":{"summary":"Read a SCIM user","tags":["SCIM"],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"If-None-Match","in":"header","schema":{"type":"string"}}],"responses":{"200":{"description":"SCIM user resource","content":{"application/scim+json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}},"id":{"type":"string","format":"uuid","readOnly":true},"meta":{"type":"object","properties":{"resourceType":{"const":"User"},"location":{"type":"string","format":"uri"},"version":{"type":"string"},"created":{"type":"string","format":"date-time"},"lastModified":{"type":"string","format":"date-time"}},"required":["resourceType","location","version","created","lastModified"]}},"required":["schemas","id","userName","active","name","displayName","emails","meta"]}}},"headers":{"ETag":{"schema":{"type":"string"}},"Location":{"schema":{"type":"string","format":"uri"}}}},"304":{"description":"Not modified","headers":{"ETag":{"schema":{"type":"string"}},"Location":{"schema":{"type":"string","format":"uri"}}}},"401":{"description":"Unauthorized"},"404":{"description":"SCIM user not found","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}}},"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"]},"put":{"summary":"Replace a SCIM user","tags":["SCIM"],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"If-Match","in":"header","schema":{"type":"string"}}],"requestBody":{"required":true,"content":{"application/scim+json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}}},"required":["schemas","userName"]}},"application/json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}}},"required":["schemas","userName"]}}}},"responses":{"200":{"description":"SCIM user resource","content":{"application/scim+json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}},"id":{"type":"string","format":"uuid","readOnly":true},"meta":{"type":"object","properties":{"resourceType":{"const":"User"},"location":{"type":"string","format":"uri"},"version":{"type":"string"},"created":{"type":"string","format":"date-time"},"lastModified":{"type":"string","format":"date-time"}},"required":["resourceType","location","version","created","lastModified"]}},"required":["schemas","id","userName","active","name","displayName","emails","meta"]}}},"headers":{"ETag":{"schema":{"type":"string"}},"Location":{"schema":{"type":"string","format":"uri"}}}},"400":{"description":"Invalid SCIM request","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"401":{"description":"Unauthorized"},"404":{"description":"SCIM user not found","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"409":{"description":"A supplied identifier is unavailable","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"412":{"description":"If-Match precondition failed","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"415":{"description":"Unsupported SCIM media type","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}}},"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"]},"patch":{"summary":"Update a SCIM user","tags":["SCIM"],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"If-Match","in":"header","schema":{"type":"string"}}],"requestBody":{"required":true,"content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:PatchOp"}},"Operations":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","replace","remove"]},"path":{"type":"string","minLength":1,"maxLength":512},"value":{}},"required":["op"]}}},"required":["schemas","Operations"]}},"application/json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:PatchOp"}},"Operations":{"type":"array","minItems":1,"maxItems":100,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","replace","remove"]},"path":{"type":"string","minLength":1,"maxLength":512},"value":{}},"required":["op"]}}},"required":["schemas","Operations"]}}}},"responses":{"200":{"description":"SCIM user resource","content":{"application/scim+json":{"schema":{"type":"object","properties":{"userName":{"type":"string","minLength":1,"maxLength":254},"externalId":{"type":"string","minLength":1,"maxLength":254},"name":{"type":"object","properties":{"formatted":{"type":"string","minLength":1,"maxLength":254},"familyName":{"type":"string","minLength":1,"maxLength":254},"givenName":{"type":"string","minLength":1,"maxLength":254},"middleName":{"type":"string","minLength":1,"maxLength":254},"honorificPrefix":{"type":"string","minLength":1,"maxLength":254},"honorificSuffix":{"type":"string","minLength":1,"maxLength":254}}},"displayName":{"type":"string","minLength":1,"maxLength":254},"active":{"type":"boolean"},"emails":{"type":"array","maxItems":32,"items":{"type":"object","properties":{"value":{"type":"string","minLength":1,"maxLength":254,"format":"email"},"type":{"type":"string","minLength":1,"maxLength":64},"primary":{"type":"boolean"}},"required":["value"]}},"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:schemas:core:2.0:User"}},"id":{"type":"string","format":"uuid","readOnly":true},"meta":{"type":"object","properties":{"resourceType":{"const":"User"},"location":{"type":"string","format":"uri"},"version":{"type":"string"},"created":{"type":"string","format":"date-time"},"lastModified":{"type":"string","format":"date-time"}},"required":["resourceType","location","version","created","lastModified"]}},"required":["schemas","id","userName","active","name","displayName","emails","meta"]}}},"headers":{"ETag":{"schema":{"type":"string"}},"Location":{"schema":{"type":"string","format":"uri"}}}},"400":{"description":"Invalid SCIM request","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"401":{"description":"Unauthorized"},"404":{"description":"SCIM user not found","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"409":{"description":"A supplied identifier is unavailable","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"412":{"description":"If-Match precondition failed","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"415":{"description":"Unsupported SCIM media type","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}}},"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"]},"delete":{"summary":"Delete a SCIM user","tags":["SCIM"],"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"If-Match","in":"header","schema":{"type":"string"}}],"responses":{"204":{"description":"SCIM user deleted"},"401":{"description":"Unauthorized"},"404":{"description":"SCIM user not found","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}},"412":{"description":"If-Match precondition failed","content":{"application/scim+json":{"schema":{"type":"object","properties":{"schemas":{"type":"array","items":{"type":"string"},"contains":{"const":"urn:ietf:params:scim:api:messages:2.0:Error"}},"status":{"type":"string"},"detail":{"type":"string"},"scimType":{"type":"string"}},"required":["schemas","status","detail"]}}}}},"security":[{"scimBearerAuth":[]}],"x-strata-workspace":"required","x-strata-middleware":["csrf-exempt","scim"]}}} as const;
-  constructor(private readonly baseUrl = "/") {}
+// Generated by `strata openapi:generate --sdk`. Do not edit.
 
-  private async request(path: string, init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await globalThis.fetch(`${this.baseUrl.replace(/\/+$/, "")}${path}`, init);
-  }
+export type SuccessStatus = 200 | 201 | 202 | 203 | 204 | 205 | 206;
 
-  async getUser(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/user", { ...init, method: "GET" });
-  }
+export type ErrorStatus = 300 | 301 | 302 | 303 | 304 | 305 | 307 | 308 | 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409 | 410 | 411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 421 | 422 | 423 | 424 | 425 | 426 | 428 | 429 | 431 | 451 | 500 | 501 | 502 | 503 | 504 | 505 | 506 | 507 | 508 | 510 | 511 | 520 | 521 | 522 | 523 | 524 | 525 | 526 | 527 | 530;
 
-  async postV1AuthConfirmPassword(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "password": string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/confirm-password";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthCredentials(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "password"?: string; "revoke"?: string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/credentials";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async getV1AuthCsrf(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/v1/auth/csrf", { ...init, method: "GET" });
-  }
-
-  async patchV1AuthEmail(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: ({ "current_password": string; "email": string }) & ({ "email"?: string }); contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/email";
-    const { body, contentType, ...requestInit } = init;
-    const method = "PATCH";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthForgotPassword(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "email": string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/forgot-password";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthLogin(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "email": string; "password": string; "mfa_code"?: string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/login";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthLogout(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/v1/auth/logout", { ...init, method: "POST" });
-  }
-
-  async getV1AuthMe(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/v1/auth/me", { ...init, method: "GET" });
-  }
-
-  async getV1AuthMfa(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/v1/auth/mfa", { ...init, method: "GET" });
-  }
-
-  async postV1AuthMfa(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "secret": string; "proof": string; "code": string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/mfa";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthMfaManagement(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: ({ "action": string; "code": string }) & ({ "action"?: "regenerate" | "disable" }); contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/mfa/management";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async patchV1AuthPassword(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "current_password": string; "password": string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/password";
-    const { body, contentType, ...requestInit } = init;
-    const method = "PATCH";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthRegister(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "name": string; "email": string; "password": string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/register";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthResetPassword(init: globalThis.Omit<globalThis.RequestInit, "body"> & { operationQuery: { "token": string; "workspace": number; "email": string; "expires": number; "signature": string } } & ({ body: { "password": string }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/api/v1/auth/reset-password";
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "token") && init.operationQuery?.["token"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: token");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "workspace") && init.operationQuery?.["workspace"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: workspace");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "email") && init.operationQuery?.["email"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: email");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "expires") && init.operationQuery?.["expires"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: expires");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "signature") && init.operationQuery?.["signature"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: signature");
-    const query = new globalThis.URLSearchParams();
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "token") && init.operationQuery?.["token"] !== undefined) query.set("token", globalThis.String(init.operationQuery?.["token"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "workspace") && init.operationQuery?.["workspace"] !== undefined) query.set("workspace", globalThis.String(init.operationQuery?.["workspace"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "email") && init.operationQuery?.["email"] !== undefined) query.set("email", globalThis.String(init.operationQuery?.["email"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "expires") && init.operationQuery?.["expires"] !== undefined) query.set("expires", globalThis.String(init.operationQuery?.["expires"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "signature") && init.operationQuery?.["signature"] !== undefined) query.set("signature", globalThis.String(init.operationQuery?.["signature"]));
-    if (query.size) path += '?' + query.toString();
-    const { operationQuery: _operationQuery, body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthTokens(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: ({ "email": string; "password": string; "mfa_code"?: string; "token_name"?: string; "abilities"?: unknown; "expires_in_days"?: unknown }) & ({ "abilities"?: (string)[]; "expires_in_days"?: number }); contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/auth/tokens";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async postV1AuthVerificationNotification(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/v1/auth/verification-notification", { ...init, method: "POST" });
-  }
-
-  async postV1AuthVerifyEmail(init: globalThis.RequestInit & { operationQuery: { "token": string; "workspace": number; "expires": number; "signature": string } }): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/api/v1/auth/verify-email";
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "token") && init.operationQuery?.["token"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: token");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "workspace") && init.operationQuery?.["workspace"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: workspace");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "expires") && init.operationQuery?.["expires"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: expires");
-    if (!(init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "signature") && init.operationQuery?.["signature"] !== undefined)) throw new globalThis.TypeError("Required operation query parameter: signature");
-    const query = new globalThis.URLSearchParams();
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "token") && init.operationQuery?.["token"] !== undefined) query.set("token", globalThis.String(init.operationQuery?.["token"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "workspace") && init.operationQuery?.["workspace"] !== undefined) query.set("workspace", globalThis.String(init.operationQuery?.["workspace"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "expires") && init.operationQuery?.["expires"] !== undefined) query.set("expires", globalThis.String(init.operationQuery?.["expires"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "signature") && init.operationQuery?.["signature"] !== undefined) query.set("signature", globalThis.String(init.operationQuery?.["signature"]));
-    if (query.size) path += '?' + query.toString();
-    const { operationQuery: _operationQuery, ...requestInit } = init;
-    return await this.request(path, { ...requestInit, headers, method: "POST" });
-  }
-
-  async postV1AuthWorkspaceInvitation(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/api/v1/auth/workspace-invitation", { ...init, method: "POST" });
-  }
-
-  async postV1WorkspaceMemberships(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "action": "invite" | "remove" | "suspend" | "resume"; "userId": number } | { "action": "role"; "userId": number; "role": "admin" | "member" }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/api/v1/workspace/memberships";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async getAuthSaml(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/auth/saml", { ...init, method: "GET" });
-  }
-
-  async postAuthSamlAcs(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "SAMLResponse": string; "RelayState": string }; contentType?: "application/x-www-form-urlencoded" } | { body: globalThis.FormData; contentType: "multipart/form-data" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/auth/saml/acs";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/x-www-form-urlencoded" || contentType === undefined)) {
-      headers.set("Content-Type", "application/x-www-form-urlencoded");
-      if (!init.body || typeof init.body !== "object" || globalThis.Array.isArray(init.body)) {
-        throw new globalThis.TypeError("Expected an object for the URL-encoded body");
-      }
-      const form = new globalThis.URLSearchParams();
-      for (const [name, value] of globalThis.Object.entries(init.body)) {
-        if (value === undefined) continue;
-        if (value !== null && typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
-          throw new globalThis.TypeError("Expected a scalar value in URL-encoded body field " + name);
-        }
-        form.append(name, globalThis.String(value));
-      }
-      return await this.request(path, { ...requestInit, headers, method, body: form });
-    }
-    if (init.body !== undefined && (contentType === "multipart/form-data")) {
-      headers.delete("Content-Type");
-      return await this.request(path, { ...requestInit, headers, method, body: init.body });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async getAuthSamlMetadata(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/auth/saml/metadata", { ...init, method: "GET" });
-  }
-
-  async getHealth(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/health", { ...init, method: "GET" });
-  }
-
-  async getLive(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/live", { ...init, method: "GET" });
-  }
-
-  async getMetrics(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/metrics", { ...init, method: "GET" });
-  }
-
-  async getReady(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/ready", { ...init, method: "GET" });
-  }
-
-  async getScimV2(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/scim/v2", { ...init, method: "GET" });
-  }
-
-  async getScimV2ResourceTypes(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/scim/v2/ResourceTypes", { ...init, method: "GET" });
-  }
-
-  async getScimV2ResourceTypesId(init: globalThis.RequestInit & { operationPath: { "id": string } }): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/ResourceTypes/{id}";
-    if (!(init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined)) throw new globalThis.TypeError("Required operation path parameter: id");
-    if (init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined) path = path.replaceAll("{id}", globalThis.encodeURIComponent(globalThis.String(init.operationPath?.["id"])));
-    const { operationPath: _operationPath, ...requestInit } = init;
-    return await this.request(path, { ...requestInit, headers, method: "GET" });
-  }
-
-  async getScimV2Schemas(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/scim/v2/Schemas", { ...init, method: "GET" });
-  }
-
-  async getScimV2SchemasId(init: globalThis.RequestInit & { operationPath: { "id": string } }): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/Schemas/{id}";
-    if (!(init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined)) throw new globalThis.TypeError("Required operation path parameter: id");
-    if (init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined) path = path.replaceAll("{id}", globalThis.encodeURIComponent(globalThis.String(init.operationPath?.["id"])));
-    const { operationPath: _operationPath, ...requestInit } = init;
-    return await this.request(path, { ...requestInit, headers, method: "GET" });
-  }
-
-  async getScimV2ServiceProviderConfig(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {
-    return await this.request("/scim/v2/ServiceProviderConfig", { ...init, method: "GET" });
-  }
-
-  async getScimV2Users(init: globalThis.RequestInit & { operationQuery?: { "filter"?: string; "startIndex"?: number; "count"?: number } } = {}): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/Users";
-    const query = new globalThis.URLSearchParams();
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "filter") && init.operationQuery?.["filter"] !== undefined) query.set("filter", globalThis.String(init.operationQuery?.["filter"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "startIndex") && init.operationQuery?.["startIndex"] !== undefined) query.set("startIndex", globalThis.String(init.operationQuery?.["startIndex"]));
-    if (init.operationQuery && globalThis.Object.prototype.hasOwnProperty.call(init.operationQuery, "count") && init.operationQuery?.["count"] !== undefined) query.set("count", globalThis.String(init.operationQuery?.["count"]));
-    if (query.size) path += '?' + query.toString();
-    const { operationQuery: _operationQuery, ...requestInit } = init;
-    return await this.request(path, { ...requestInit, headers, method: "GET" });
-  }
-
-  async postScimV2Users(init: globalThis.Omit<globalThis.RequestInit, "body"> & ({ body: { "userName": string; "externalId"?: string; "name"?: { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName"?: string; "active"?: boolean; "emails"?: ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[] }; contentType: "application/scim+json" } | { body: { "userName": string; "externalId"?: string; "name"?: { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName"?: string; "active"?: boolean; "emails"?: ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[] }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    const path = "/scim/v2/Users";
-    const { body, contentType, ...requestInit } = init;
-    const method = "POST";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/scim+json")) {
-      headers.set("Content-Type", "application/scim+json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async getScimV2UsersId(init: globalThis.RequestInit & { operationHeaders?: { "If-None-Match"?: string }; operationPath: { "id": string } }): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/Users/{id}";
-    if (!(init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined)) throw new globalThis.TypeError("Required operation path parameter: id");
-    if (init.operationHeaders && globalThis.Object.prototype.hasOwnProperty.call(init.operationHeaders, "If-None-Match") && init.operationHeaders?.["If-None-Match"] !== undefined) headers.set("If-None-Match", globalThis.String(init.operationHeaders?.["If-None-Match"]));
-    if (init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined) path = path.replaceAll("{id}", globalThis.encodeURIComponent(globalThis.String(init.operationPath?.["id"])));
-    const { operationHeaders: _operationHeaders, operationPath: _operationPath, ...requestInit } = init;
-    return await this.request(path, { ...requestInit, headers, method: "GET" });
-  }
-
-  async putScimV2UsersId(init: globalThis.Omit<globalThis.RequestInit, "body"> & { operationHeaders?: { "If-Match"?: string }; operationPath: { "id": string } } & ({ body: { "userName": string; "externalId"?: string; "name"?: { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName"?: string; "active"?: boolean; "emails"?: ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[] }; contentType: "application/scim+json" } | { body: { "userName": string; "externalId"?: string; "name"?: { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName"?: string; "active"?: boolean; "emails"?: ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[] }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/Users/{id}";
-    if (!(init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined)) throw new globalThis.TypeError("Required operation path parameter: id");
-    if (init.operationHeaders && globalThis.Object.prototype.hasOwnProperty.call(init.operationHeaders, "If-Match") && init.operationHeaders?.["If-Match"] !== undefined) headers.set("If-Match", globalThis.String(init.operationHeaders?.["If-Match"]));
-    if (init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined) path = path.replaceAll("{id}", globalThis.encodeURIComponent(globalThis.String(init.operationPath?.["id"])));
-    const { operationHeaders: _operationHeaders, operationPath: _operationPath, body, contentType, ...requestInit } = init;
-    const method = "PUT";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/scim+json")) {
-      headers.set("Content-Type", "application/scim+json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async patchScimV2UsersId(init: globalThis.Omit<globalThis.RequestInit, "body"> & { operationHeaders?: { "If-Match"?: string }; operationPath: { "id": string } } & ({ body: { "schemas": (string)[]; "Operations": ({ "op": "add" | "replace" | "remove"; "path"?: string; "value"?: unknown })[] }; contentType: "application/scim+json" } | { body: { "schemas": (string)[]; "Operations": ({ "op": "add" | "replace" | "remove"; "path"?: string; "value"?: unknown })[] }; contentType?: "application/json" })): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/Users/{id}";
-    if (!(init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined)) throw new globalThis.TypeError("Required operation path parameter: id");
-    if (init.operationHeaders && globalThis.Object.prototype.hasOwnProperty.call(init.operationHeaders, "If-Match") && init.operationHeaders?.["If-Match"] !== undefined) headers.set("If-Match", globalThis.String(init.operationHeaders?.["If-Match"]));
-    if (init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined) path = path.replaceAll("{id}", globalThis.encodeURIComponent(globalThis.String(init.operationPath?.["id"])));
-    const { operationHeaders: _operationHeaders, operationPath: _operationPath, body, contentType, ...requestInit } = init;
-    const method = "PATCH";
-    if (body === undefined) throw new globalThis.TypeError("Required operation body");
-    if (init.body !== undefined && (contentType === "application/scim+json")) {
-      headers.set("Content-Type", "application/scim+json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    if (init.body !== undefined && (contentType === "application/json" || contentType === undefined)) {
-      headers.set("Content-Type", "application/json");
-      return await this.request(path, { ...requestInit, headers, method, body: globalThis.JSON.stringify(init.body) });
-    }
-    return await this.request(path, { ...requestInit, headers, method: method });
-  }
-
-  async deleteScimV2UsersId(init: globalThis.RequestInit & { operationHeaders?: { "If-Match"?: string }; operationPath: { "id": string } }): globalThis.Promise<globalThis.Response> {
-    const headers = new globalThis.Headers(init.headers);
-    let path = "/scim/v2/Users/{id}";
-    if (!(init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined)) throw new globalThis.TypeError("Required operation path parameter: id");
-    if (init.operationHeaders && globalThis.Object.prototype.hasOwnProperty.call(init.operationHeaders, "If-Match") && init.operationHeaders?.["If-Match"] !== undefined) headers.set("If-Match", globalThis.String(init.operationHeaders?.["If-Match"]));
-    if (init.operationPath && globalThis.Object.prototype.hasOwnProperty.call(init.operationPath, "id") && init.operationPath?.["id"] !== undefined) path = path.replaceAll("{id}", globalThis.encodeURIComponent(globalThis.String(init.operationPath?.["id"])));
-    const { operationHeaders: _operationHeaders, operationPath: _operationPath, ...requestInit } = init;
-    return await this.request(path, { ...requestInit, headers, method: "DELETE" });
-  }
-
+export interface Success<Status extends number, Data> {
+	ok: true;
+	status: Status;
+	data: Data;
+	etag: string | undefined;
+	headers: globalThis.Headers;
+	/** The body is already read. Use `request` to read it yourself. */
+	response: globalThis.Response;
 }
+
+export interface Failure<Status extends number, Body = unknown> {
+	ok: false;
+	status: Status;
+	/** The server's `error`, `detail` or `message`, or `HTTP <status>`. */
+	error: string;
+	body: Body;
+	headers: globalThis.Headers;
+	response: globalThis.Response;
+}
+
+export type FieldErrors<Field extends string = never> = { [name: string]: string[] | undefined } & {
+	[Name in Field]?: string[];
+};
+
+export interface ValidationFailure<Body, Field extends string = never> extends Failure<422, Body> {
+	errors: FieldErrors<Field>;
+}
+
+/** A status the API document does not describe for the operation. */
+export type OtherFailure<Documented extends number> = Failure<Exclude<ErrorStatus, Documented>>;
+
+/** A successful or CSRF response the client cannot give the documented type. */
+export class UnexpectedResponseError extends Error {
+	readonly response: globalThis.Response;
+
+	constructor(message: string, response: globalThis.Response) {
+		super(message);
+		this.name = 'UnexpectedResponseError';
+		this.response = response;
+	}
+}
+
+export interface CallOptions<Headers = Record<string, string>> {
+	signal?: globalThis.AbortSignal;
+	headers?: Headers;
+}
+
+interface CommonClientOptions {
+	/** An http or https origin, optionally with a path prefix. Defaults to the page's origin. */
+	baseUrl?: string;
+	fetch?: (url: string, init: globalThis.RequestInit) => Promise<globalThis.Response>;
+	/** Sent with every request. */
+	headers?: Record<string, string>;
+	credentials?: globalThis.RequestCredentials;
+}
+
+interface TokenClientOptions extends CommonClientOptions {
+	/** Sent as a bearer credential. A function is called for every request. */
+	token?: string | (() => string | undefined | Promise<string | undefined>);
+	csrf?: false;
+}
+
+interface CookieClientOptions extends CommonClientOptions {
+	/** A cookie session: send its CSRF token on unsafe requests. */
+	csrf: true;
+	token?: never;
+}
+
+export type ClientOptions = TokenClientOptions | CookieClientOptions;
+
+export type ErrorResponse = { "error": string; "code"?: string; "details"?: { [key: string]: unknown } };
+
+export type User = { "userName": string; "externalId"?: string; "name": { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName": string; "active": boolean; "emails": ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[]; "id": string; "meta": { "resourceType": "User"; "location": string; "version": string; "created": string; "lastModified": string } };
+
+export type AuthConfirmPassword = { "ok": true } | { "confirmation": string; "expiresAt": string };
+
+export type AuthCredentials = { "devices"?: ({ [key: string]: unknown })[]; "tokens"?: ({ [key: string]: unknown })[] };
+
+export type AuthCsrf = { "token": string };
+
+export type AuthEmailUpdate = { "ok": true };
+
+export type AuthForgotPassword = { "ok": true };
+
+export type AuthLogin = { "ok": true };
+
+export type AuthLogout = { "ok": true };
+
+export type AuthMe = { "id": number; "name": string | null; "email": string | null; "platformRole": string; "abilities": (string)[]; "workspace": { "id": number; "slug": string; "role": string | null; "effectiveRole": string | null } };
+
+export type AuthMfaShow = { "mfaEnabled": boolean; "recoveryCodesRemaining": number; "secret": string; "otpauth": string; "setupToken": string };
+
+export type AuthMfaCreate = { "recoveryCodes": (string)[] };
+
+export type AuthMfaManagement = { "recoveryCodes": (string)[] };
+
+export type AuthPasswordUpdate = { "ok": true };
+
+export type AuthRegister = { "ok": true };
+
+export type AuthResetPassword = { "ok": true };
+
+export type AuthTokens = { "token": string; "expires_at": string };
+
+export type AuthVerificationNotification = { "ok": true };
+
+export type AuthVerifyEmail = { "ok": true };
+
+export type AuthWorkspaceInvitation = { "ok": true };
+
+export type WorkspaceInvitations = { "invitations": ({ "email": string; "role": "admin" | "member"; "invitedAt": string; "expiresAt": string })[] };
+
+export type WorkspaceMemberships = { "ok": true };
+
+export type Ready = { "status": "ready"; "checks"?: { [key: string]: unknown } };
+
+export type ScimV2UsersList = { "schemas": (string)[]; "startIndex": number; "totalResults": number; "itemsPerPage": number; "Resources": (User)[] };
+
+export type AuthMfaCreateInput = { "setupToken": string; "code": string };
+
+export type UserInput = { "userName": string; "externalId"?: string; "name"?: { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName"?: string; "active"?: boolean; "emails"?: ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[] };
+
+export type AuthEmailUpdateInput = ({ "current_password": string; "email": string }) & ({ "email"?: string });
+
+export type AuthPasswordUpdateInput = { "current_password": string; "password": string };
+
+export type V2UserInput = { "schemas": (string)[]; "Operations": ({ "op": "add" | "replace" | "remove"; "path"?: string; "value"?: unknown })[] };
+
+export type AuthConfirmPasswordInput = { "password": string };
+
+export type AuthCredentialsInput = { "password"?: string; "revoke"?: string };
+
+export type AuthForgotPasswordInput = { "email": string };
+
+export type AuthLoginInput = { "email": string; "password": string; "mfa_code"?: string };
+
+export type AuthMfaManagementInput = ({ "action": string; "code": string }) & ({ "action"?: "regenerate" | "disable" });
+
+export type AuthRegisterInput = { "name": string; "email": string; "password": string };
+
+export type AuthResetPasswordInput = { "password": string };
+
+export type AuthTokensInput = ({ "email": string; "password": string; "mfa_code"?: string; "token_name"?: string; "abilities"?: unknown; "expires_in_days"?: unknown }) & ({ "abilities"?: (string)[]; "expires_in_days"?: number });
+
+export type WorkspaceMembershipsInput = { "action": "invite"; "email": string; "role"?: "admin" | "member" } | { "action": "revoke"; "email": string } | { "action": "remove" | "suspend" | "resume"; "userId": number } | { "action": "role"; "userId": number; "role": "admin" | "member" };
+
+export type AuthSamlAcsInput = { "SAMLResponse": string; "RelayState": string };
+
+type $Request = (path: string, init?: globalThis.RequestInit) => Promise<globalThis.Response>;
+
+/** Backslashes, tabs and line breaks are rewritten by URL parsing and can change the host. */
+const $unsafeUrl = /[\\\t\r\n]/;
+
+function $createTransport(options: ClientOptions): $Request {
+	const base = (options.baseUrl ?? '').replace(/\/+$/, '');
+	if ($unsafeUrl.test(base) || /[?#]/.test(base)) {
+		throw new TypeError('baseUrl must be an origin with an optional path.');
+	}
+	const page = (globalThis as { location?: { href: string } }).location?.href;
+	const anchor = page ?? 'http://origin.invalid/';
+	const root = new globalThis.URL(base + '/', anchor);
+	// A base naming its own host; a bare path keeps the page's scheme.
+	const absolute = globalThis.URL.canParse(base) || base.startsWith('//');
+	if ((absolute && !/^https?:$/.test(root.protocol)) || root.username || root.password) {
+		throw new TypeError('baseUrl must be an http or https URL without a username or password.');
+	}
+
+	return async (path, init = {}) => {
+		// Anything else could send the credentials to another host or outside the base path.
+		const target = path.startsWith('/') && !$unsafeUrl.test(path) ? new globalThis.URL(base + path, anchor) : undefined;
+		if (!target || target.origin !== root.origin || !target.pathname.startsWith(root.pathname)) {
+			throw new TypeError('A request path must start with "/" and stay under the base URL.');
+		}
+		const headers = new globalThis.Headers(options.headers);
+		new globalThis.Headers(init.headers).forEach((value, name) => headers.set(name, value));
+		if (!headers.has('Authorization')) {
+			const token = typeof options.token === 'function' ? await options.token() : options.token;
+			if (token) headers.set('Authorization', 'Bearer ' + token);
+		}
+		const credentials = init.credentials ?? options.credentials;
+		// Called unbound: a custom fetch must not receive the options object.
+		const send = options.fetch ?? globalThis.fetch;
+		// A relative URL would be resolved again, against a <base href> the check did not use.
+		const url = page || absolute ? target.href : base + path;
+		return send(url, { ...init, headers, ...(credentials ? { credentials } : {}) });
+	};
+}
+
+function $withCsrf(send: $Request, tokenPath: string, header: string, mismatch: string): $Request {
+	let cached: Promise<string> | undefined;
+
+	const load = async (signal: globalThis.AbortSignal | null | undefined) => {
+		const response = await send(tokenPath, { redirect: 'error', ...(signal ? { signal } : {}) });
+		const body: unknown = await response.clone().json().catch(() => undefined);
+		if (!response.ok || !$isRecord(body) || typeof body.token !== 'string' || !body.token) {
+			throw new UnexpectedResponseError(
+				'The CSRF token endpoint ' + tokenPath + ' returned ' + response.status + ' without a JSON token.',
+				response,
+			);
+		}
+		return body.token;
+	};
+
+	const obtain = async (signal: globalThis.AbortSignal | null | undefined): Promise<{ pending: Promise<string>; token: string }> => {
+		const own = !cached;
+		const pending = (cached ??= load(signal));
+		try {
+			return { pending, token: await pending };
+		} catch (error) {
+			if (cached === pending) cached = undefined;
+			// The shared request may have been aborted by the caller that started it.
+			if (own || signal?.aborted) throw error;
+			return obtain(signal);
+		}
+	};
+
+	return async (path, init = {}) => {
+		const method = (init.method ?? 'GET').toUpperCase();
+		if (['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method) || new globalThis.Headers(init.headers).has(header)) {
+			return send(path, init);
+		}
+		const attempt = async () => {
+			const { pending, token } = await obtain(init.signal);
+			const headers = new globalThis.Headers(init.headers);
+			headers.set(header, token);
+			return { pending, response: await send(path, { ...init, headers }) };
+		};
+		const first = await attempt();
+		if (first.response.status !== 403) return first.response;
+		const body: unknown = await first.response.clone().json().catch(() => undefined);
+		if (!$isRecord(body) || body.code !== mismatch) return first.response;
+		if (cached === first.pending) cached = undefined;
+		// A stream cannot be sent twice.
+		return init.body instanceof globalThis.ReadableStream ? first.response : (await attempt()).response;
+	};
+}
+
+type $Kind = 'json' | 'page' | 'text' | 'blob' | 'stream' | '';
+
+interface $Payload {
+	body?: globalThis.BodyInit;
+	type?: string;
+}
+
+interface $Call {
+	method: string;
+	path: string;
+	options?: { signal?: globalThis.AbortSignal; headers?: object; ifMatch?: string | undefined } | undefined;
+	payload?: $Payload;
+	/** How to read each documented success status. Absent: any success is accepted. */
+	expect?: Readonly<Record<number, $Kind>>;
+}
+
+function $isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function $isJson(response: globalThis.Response): boolean {
+	const type = (response.headers.get('Content-Type') ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? '';
+	return type === 'application/json' || type.endsWith('+json');
+}
+
+async function $readBody(response: globalThis.Response, method: string, kind: $Kind): Promise<unknown> {
+	if (method === 'HEAD' || response.status === 204 || response.status === 205 || response.status === 304) {
+		return undefined;
+	}
+	if (kind === 'text') return response.text();
+	if (kind === 'blob') return response.blob();
+	if (kind === 'stream') return response.body;
+	if ($isJson(response)) {
+		const text = await response.text();
+		if (!text) return undefined;
+		try {
+			return JSON.parse(text) as unknown;
+		} catch {
+			if (response.ok) throw new UnexpectedResponseError('The response is not valid JSON.', response);
+			return text;
+		}
+	}
+	const type = response.headers.get('Content-Type')?.toLowerCase() ?? '';
+	if (type.startsWith('text/event-stream')) return response.body;
+	if (!type) return (await response.text()) || undefined;
+	return type.startsWith('text/') || type.includes('xml') ? response.text() : response.blob();
+}
+
+/** The same normalisation the framework applies to the details of a validation failure. */
+function $fieldErrors(details: unknown): Record<string, string[]> {
+	return Object.fromEntries(
+		Object.entries($isRecord(details) ? details : {}).flatMap(([field, messages]): [string, string[]][] => {
+			if (typeof messages === 'string') return [[field, [messages]]];
+			return Array.isArray(messages)
+				? [[field, messages.filter((message): message is string => typeof message === 'string')]]
+				: [];
+		}),
+	);
+}
+
+async function $call<Result>(request: $Request, input: $Call): Promise<Result> {
+	const { method, path, options, payload, expect } = input;
+	const headers = new globalThis.Headers();
+	for (const [name, value] of Object.entries(options?.headers ?? {})) {
+		if (value !== undefined) headers.set(name, String(value));
+	}
+	if (options?.ifMatch !== undefined) headers.set('If-Match', options.ifMatch);
+	if (payload?.type) headers.set('Content-Type', payload.type);
+	const response = await request(path, {
+		method,
+		headers,
+		redirect: 'error',
+		...(payload?.body === undefined ? {} : { body: payload.body }),
+		...(options?.signal ? { signal: options.signal } : {}),
+	});
+	const { status } = response;
+	const etag = response.headers.get('ETag') ?? undefined;
+	const unexpected = (problem: string) =>
+		new UnexpectedResponseError(method + ' ' + path + ' returned ' + problem + '.', response);
+	let result: unknown;
+	if (response.ok) {
+		const kind = expect ? expect[status] : '';
+		if (kind === undefined) throw unexpected('the undocumented status ' + status);
+		const json = kind === 'json' || kind === 'page';
+		if (json && !$isJson(response)) throw unexpected('a response that is not JSON');
+		let data = await $readBody(response, method, kind);
+		let page: { meta?: unknown } = {};
+		if (json && data === undefined) throw unexpected('an empty response');
+		if (kind === 'page') {
+			if (!$isRecord(data) || !Array.isArray(data.data) || !$isRecord(data.meta)) {
+				throw unexpected('a response that is not a page');
+			}
+			page = { meta: data.meta };
+			data = data.data;
+		}
+		result = { ok: true, status, data, ...page, etag, headers: response.headers, response };
+	} else {
+		const body = await $readBody(response, method, '');
+		const reason = $isRecord(body)
+			? [body.error, body.detail, body.message].find((value) => typeof value === 'string' && value !== '')
+			: undefined;
+		result = {
+			ok: false,
+			status,
+			error: reason ?? 'HTTP ' + status,
+			body,
+			...(status === 422 ? { errors: $fieldErrors($isRecord(body) ? body.details : undefined) } : {}),
+			headers: response.headers,
+			response,
+		};
+	}
+	return result as Result;
+}
+
+function $segment(value: string | number): string {
+	const text = String(value);
+	// These would address a different route.
+	if (text === '' || text === '.' || text === '..') {
+		throw new TypeError('Invalid path parameter: "' + text + '".');
+	}
+	return encodeURIComponent(text);
+}
+
+function $json(body: unknown, type = 'application/json'): $Payload {
+	return body === undefined ? {} : { body: JSON.stringify(body), type };
+}
+
+function $multipart(body: unknown): $Payload {
+	if (body === undefined) return {};
+	if (body instanceof globalThis.FormData) return { body };
+	if (!$isRecord(body)) throw new TypeError('Expected FormData or an object for the multipart body');
+	const data = new globalThis.FormData();
+	for (const [name, value] of Object.entries(body)) {
+		if (value === undefined) continue;
+		if (typeof value !== 'string' && !(value instanceof globalThis.Blob)) {
+			throw new TypeError('Expected a string or Blob in multipart field ' + name);
+		}
+		data.append(name, value);
+	}
+	return { body: data };
+}
+
+function $form(body: unknown, type: string): $Payload {
+	if (body === undefined) return {};
+	if (!$isRecord(body)) throw new TypeError('Expected an object for the URL-encoded body');
+	const encoded = new globalThis.URLSearchParams();
+	for (const [name, value] of Object.entries(body)) {
+		if (value === undefined) continue;
+		if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+			throw new TypeError('Expected a scalar value in URL-encoded body field ' + name);
+		}
+		encoded.append(name, String(value));
+	}
+	return { body: encoded.toString(), type };
+}
+
+type $QueryStyle = 'scalar' | 'repeat' | 'array' | 'properties' | 'object' | 'deepObject';
+
+function $query(values: object | undefined, parameters: ReadonlyArray<readonly [name: string, style: $QueryStyle, required: boolean]>): string {
+	const query: string[] = [];
+	const owners = new globalThis.Map<string, string>();
+	const component = (name: string, input: unknown) => {
+		if (input !== null && typeof input !== 'string' && typeof input !== 'number' && typeof input !== 'boolean') {
+			throw new TypeError('Expected a scalar value in query parameter ' + name);
+		}
+		return new globalThis.URLSearchParams([['', String(input)]]).toString().slice(1);
+	};
+	for (const [name, style] of parameters) {
+		if (style !== 'properties' && style !== 'deepObject') owners.set(component(name, name), name);
+	}
+	for (const [name, style, required] of parameters) {
+		if (!values || !Object.prototype.hasOwnProperty.call(values, name)) {
+			if (required) throw new TypeError('Required query parameter: ' + name);
+			continue;
+		}
+		const value: unknown = (values as Record<string, unknown>)[name];
+		if (value === undefined) continue;
+		const count = query.length;
+		const append = (key: string, encoded: string) => {
+			const encodedKey = component(name, key);
+			const owner = owners.get(encodedKey);
+			if (owner !== undefined && owner !== name) {
+				throw new TypeError('Query key ' + key + ' is shared by parameters ' + owner + ' and ' + name);
+			}
+			owners.set(encodedKey, name);
+			query.push(encodedKey + '=' + encoded);
+		};
+		if (style === 'scalar') {
+			append(name, component(name, value));
+		} else if (style === 'array' || style === 'repeat') {
+			if (!Array.isArray(value)) throw new TypeError('Expected an array in query parameter ' + name);
+			const items = Array.from(value as unknown[], (item) => component(name, item));
+			if (style === 'array') append(name, items.join(','));
+			else for (const item of items) append(name, item);
+		} else {
+			if (!$isRecord(value)) throw new TypeError('Expected an object in query parameter ' + name);
+			const entries = Object.entries(value).filter(([, entry]) => entry !== undefined);
+			if (style === 'object') {
+				append(name, entries.flatMap(([key, entry]) => [component(name, key), component(name, entry)]).join(','));
+			} else {
+				for (const [key, entry] of entries) {
+					append(style === 'deepObject' ? name + '[' + key + ']' : key, component(name, entry));
+				}
+			}
+		}
+		if (required && query.length === count) {
+			throw new TypeError('Required query parameter ' + name + ' must produce at least one query entry');
+		}
+	}
+	return query.length ? '?' + query.join('&') : '';
+}
+
+export function createClient(options: ClientOptions = {}) {
+	if (options.csrf && options.token !== undefined) {
+		throw new TypeError('Pass token for bearer requests or csrf for a cookie session, not both.');
+	}
+	if (options.csrf && new globalThis.Headers(options.headers).has('Authorization')) {
+		throw new TypeError('A cookie session takes no Authorization header: pass token instead of csrf for bearer requests.');
+	}
+	const transport = $createTransport(options);
+	const request = options.csrf ? $withCsrf(transport, "/api/v1/auth/csrf", "x-csrf-token", "csrf_token_mismatch") : transport;
+
+	return {
+		/** Send any request with the client's base URL, credentials and CSRF handling. */
+		request,
+		/** Read the current account */
+		async user(options?: CallOptions): Promise<Success<200, { "id": number; "name": string | null; "email": string | null; "platformRole": string; "abilities": (string)[]; "workspace": { "id": number; "slug": string; "role": string | null; "effectiveRole": string | null } }> | Failure<401> | OtherFailure<401>> {
+			return $call(request, { method: "GET", path: "/api/user", options, expect: { 200: "json" } });
+		},
+		async health(options?: CallOptions): Promise<Success<200, string> | Failure<503, string> | OtherFailure<503>> {
+			return $call(request, { method: "GET", path: "/health", options, expect: { 200: "text" } });
+		},
+		async live(options?: CallOptions): Promise<Success<200, string> | OtherFailure<never>> {
+			return $call(request, { method: "GET", path: "/live", options, expect: { 200: "text" } });
+		},
+		/** Scrape Prometheus metrics */
+		async metrics(options?: CallOptions): Promise<Success<200, string> | Failure<404> | OtherFailure<404>> {
+			return $call(request, { method: "GET", path: "/metrics", options, expect: { 200: "text" } });
+		},
+		async ready(options?: CallOptions): Promise<Success<200, Ready> | Failure<503, { "status": "not_ready"; "checks"?: { [key: string]: unknown } }> | OtherFailure<503>> {
+			return $call(request, { method: "GET", path: "/ready", options, expect: { 200: "json" } });
+		},
+		auth: {
+			/** Confirm the current account password */
+			async confirmPassword(body: AuthConfirmPasswordInput, options?: CallOptions): Promise<Success<200, AuthConfirmPassword> | ValidationFailure<ErrorResponse, "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/confirm-password", options, payload: $json(body), expect: { 200: "json" } });
+			},
+			/** List or revoke account credentials */
+			async credentials(body: AuthCredentialsInput, options?: CallOptions): Promise<Success<200, AuthCredentials> | ValidationFailure<ErrorResponse, "password" | "revoke"> | Failure<400 | 401 | 403 | 415 | 429> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/credentials", options, payload: $json(body), expect: { 200: "json" } });
+			},
+			/** Fetch a browser CSRF token */
+			async csrf(options?: CallOptions): Promise<Success<200, AuthCsrf> | OtherFailure<never>> {
+				return $call(request, { method: "GET", path: "/api/v1/auth/csrf", options, expect: { 200: "json" } });
+			},
+			/** Request a password reset */
+			async forgotPassword(body: AuthForgotPasswordInput, options?: CallOptions): Promise<Success<200, AuthForgotPassword> | ValidationFailure<ErrorResponse, "email"> | Failure<400 | 403 | 415 | 429> | OtherFailure<400 | 403 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/forgot-password", options, payload: $json(body), expect: { 200: "json" } });
+			},
+			/** Sign in with a browser session */
+			async login(body: AuthLoginInput, options?: CallOptions): Promise<Success<200, AuthLogin> | ValidationFailure<ErrorResponse, "email" | "password" | "mfa_code"> | Failure<400 | 401 | 403 | 415 | 429> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/login", options, payload: $json(body), expect: { 200: "json" } });
+			},
+			/** Sign out the current credential */
+			async logout(options?: CallOptions): Promise<Success<200, AuthLogout> | Failure<403> | OtherFailure<403>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/logout", options, expect: { 200: "json" } });
+			},
+			/** Read the current account */
+			async me(options?: CallOptions): Promise<Success<200, AuthMe> | Failure<401> | OtherFailure<401>> {
+				return $call(request, { method: "GET", path: "/api/v1/auth/me", options, expect: { 200: "json" } });
+			},
+			/** Register an account */
+			async register(body: AuthRegisterInput, options?: CallOptions): Promise<Success<201, AuthRegister> | ValidationFailure<ErrorResponse, "name" | "email" | "password"> | Failure<400 | 403 | 404 | 415 | 429> | OtherFailure<400 | 403 | 404 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/register", options, payload: $json(body), expect: { 201: "json" } });
+			},
+			/** Complete a password reset */
+			async resetPassword(body: AuthResetPasswordInput, options: CallOptions & { query: { "token": string; "workspace": number; "email": string; "expires": number; "signature": string } }): Promise<Success<200, AuthResetPassword> | ValidationFailure<ErrorResponse, "password"> | Failure<400 | 403 | 415 | 429> | OtherFailure<400 | 403 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/reset-password" + $query(options.query, [["token", "scalar", true], ["workspace", "scalar", true], ["email", "scalar", true], ["expires", "scalar", true], ["signature", "scalar", true]]), options, payload: $json(body), expect: { 200: "json" } });
+			},
+			/** Issue an API token */
+			async tokens(body: AuthTokensInput, options?: CallOptions): Promise<Success<200, AuthTokens> | ValidationFailure<ErrorResponse, "email" | "password" | "mfa_code" | "token_name" | "abilities" | "expires_in_days"> | Failure<400 | 401 | 403 | 415 | 429> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/tokens", options, payload: $json(body), expect: { 200: "json" } });
+			},
+			/** Request another verification link */
+			async verificationNotification(options?: CallOptions): Promise<Success<200, AuthVerificationNotification> | Failure<401 | 403 | 429 | 503> | OtherFailure<401 | 403 | 429 | 503>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/verification-notification", options, expect: { 200: "json" } });
+			},
+			/** Verify the account email */
+			async verifyEmail(options: CallOptions & { query: { "token": string; "workspace": number; "expires": number; "signature": string } }): Promise<Success<200, AuthVerifyEmail> | Failure<403> | OtherFailure<403>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/verify-email" + $query(options.query, [["token", "scalar", true], ["workspace", "scalar", true], ["expires", "scalar", true], ["signature", "scalar", true]]), options, expect: { 200: "json" } });
+			},
+			/** Accept a workspace invitation */
+			async workspaceInvitation(options?: CallOptions): Promise<Success<200, AuthWorkspaceInvitation> | Failure<401 | 403 | 404> | OtherFailure<401 | 403 | 404>> {
+				return $call(request, { method: "POST", path: "/api/v1/auth/workspace-invitation", options, expect: { 200: "json" } });
+			},
+			email: {
+				/** Change the account email */
+				async update(body: AuthEmailUpdateInput, options?: CallOptions): Promise<Success<200, AuthEmailUpdate> | ValidationFailure<ErrorResponse, "current_password" | "email"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
+					return $call(request, { method: "PATCH", path: "/api/v1/auth/email", options, payload: $json(body), expect: { 200: "json" } });
+				},
+			},
+			mfa: {
+				/** Read authenticator setup */
+				async show(options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaShow> | Failure<401 | 403 | 423> | OtherFailure<401 | 403 | 423>> {
+					return $call(request, { method: "GET", path: "/api/v1/auth/mfa", options, expect: { 200: "json" } });
+				},
+				/** Enroll an authenticator */
+				async create(body: AuthMfaCreateInput, options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaCreate> | ValidationFailure<ErrorResponse, "setupToken" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
+					return $call(request, { method: "POST", path: "/api/v1/auth/mfa", options, payload: $json(body), expect: { 200: "json" } });
+				},
+				/** Regenerate recovery codes or disable the authenticator */
+				async management(body: AuthMfaManagementInput, options?: CallOptions): Promise<Success<200, AuthMfaManagement> | ValidationFailure<ErrorResponse, "action" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
+					return $call(request, { method: "POST", path: "/api/v1/auth/mfa/management", options, payload: $json(body), expect: { 200: "json" } });
+				},
+			},
+			password: {
+				/** Change the account password */
+				async update(body: AuthPasswordUpdateInput, options?: CallOptions): Promise<Success<200, AuthPasswordUpdate> | ValidationFailure<ErrorResponse, "current_password" | "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
+					return $call(request, { method: "PATCH", path: "/api/v1/auth/password", options, payload: $json(body), expect: { 200: "json" } });
+				},
+			},
+			saml: {
+				/** Start SAML sign-in */
+				async show(options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<302 | 404 | 503> | OtherFailure<302 | 404 | 503>> {
+					return $call(request, { method: "GET", path: "/auth/saml", options });
+				},
+				/** Complete SAML sign-in */
+				async acs(...[body, options]: [body: AuthSamlAcsInput | globalThis.FormData, options?: CallOptions & { contentType?: "application/x-www-form-urlencoded" }] | [body: globalThis.FormData | { [name: string]: string | globalThis.Blob | undefined }, options: CallOptions & { contentType: "multipart/form-data" }]): Promise<Success<SuccessStatus, unknown> | Failure<302 | 400 | 403 | 404> | OtherFailure<302 | 400 | 403 | 404>> {
+					return $call(request, { method: "POST", path: "/auth/saml/acs", options, payload: options?.contentType === "multipart/form-data" || body instanceof globalThis.FormData ? $multipart(body) : $form(body, "application/x-www-form-urlencoded") });
+				},
+				/** Read SAML service provider metadata */
+				async metadata(options?: CallOptions): Promise<Success<200, string> | Failure<404> | OtherFailure<404>> {
+					return $call(request, { method: "GET", path: "/auth/saml/metadata", options, expect: { 200: "text" } });
+				},
+			},
+		},
+		workspace: {
+			/** List pending workspace invitations */
+			async invitations(options?: CallOptions): Promise<Success<200, WorkspaceInvitations> | Failure<401 | 403> | OtherFailure<401 | 403>> {
+				return $call(request, { method: "GET", path: "/api/v1/workspace/invitations", options, expect: { 200: "json" } });
+			},
+			/** Change a workspace membership */
+			async memberships(body: WorkspaceMembershipsInput, options?: CallOptions): Promise<Success<200, WorkspaceMemberships> | Success<202, unknown> | ValidationFailure<ErrorResponse, "action" | "email" | "role" | "userId"> | Failure<400 | 401 | 403 | 404 | 415 | 429> | OtherFailure<400 | 401 | 403 | 404 | 415 | 422 | 429>> {
+				return $call(request, { method: "POST", path: "/api/v1/workspace/memberships", options, payload: $json(body), expect: { 200: "json", 202: "" } });
+			},
+		},
+		scim: {
+			v2: {
+				async show(options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<401> | OtherFailure<401>> {
+					return $call(request, { method: "GET", path: "/scim/v2", options });
+				},
+				async serviceProviderConfig(options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<401> | OtherFailure<401>> {
+					return $call(request, { method: "GET", path: "/scim/v2/ServiceProviderConfig", options });
+				},
+				resourceTypes: {
+					async list(options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<401> | OtherFailure<401>> {
+						return $call(request, { method: "GET", path: "/scim/v2/ResourceTypes", options });
+					},
+					async show(id: string, options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<401> | OtherFailure<401>> {
+						return $call(request, { method: "GET", path: `/scim/v2/ResourceTypes/${$segment(id)}`, options });
+					},
+				},
+				schemas: {
+					async list(options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<401> | OtherFailure<401>> {
+						return $call(request, { method: "GET", path: "/scim/v2/Schemas", options });
+					},
+					async show(id: string, options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<401> | OtherFailure<401>> {
+						return $call(request, { method: "GET", path: `/scim/v2/Schemas/${$segment(id)}`, options });
+					},
+				},
+				users: {
+					/** List SCIM users */
+					async list(options?: CallOptions & { query?: { "filter"?: string; "startIndex"?: number; "count"?: number } }): Promise<Success<200, ScimV2UsersList> | Failure<400, { "schemas": (string)[]; "status": string; "detail": string; "scimType"?: string }> | Failure<401> | OtherFailure<400 | 401>> {
+						return $call(request, { method: "GET", path: "/scim/v2/Users" + $query(options?.query, [["filter", "scalar", false], ["startIndex", "scalar", false], ["count", "scalar", false]]), options, expect: { 200: "json" } });
+					},
+					/** Provision a SCIM user */
+					async create(body: UserInput, options?: CallOptions & { contentType?: "application/scim+json" | "application/json" }): Promise<Success<201, User> | Failure<400 | 409 | 415, { "schemas": (string)[]; "status": string; "detail": string; "scimType"?: string }> | Failure<401> | OtherFailure<400 | 401 | 409 | 415>> {
+						return $call(request, { method: "POST", path: "/scim/v2/Users", options, payload: options?.contentType === "application/scim+json" ? $json(body, "application/scim+json") : $json(body), expect: { 201: "json" } });
+					},
+					/** Read a SCIM user */
+					async show(id: string, options?: CallOptions<{ "If-None-Match"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, User> | Failure<304 | 401> | Failure<404, { "schemas": (string)[]; "status": string; "detail": string; "scimType"?: string }> | OtherFailure<304 | 401 | 404>> {
+						return $call(request, { method: "GET", path: `/scim/v2/Users/${$segment(id)}`, options, expect: { 200: "json" } });
+					},
+					/** Replace a SCIM user */
+					async replace(id: string, body: UserInput, options?: CallOptions & { ifMatch?: string } & { contentType?: "application/scim+json" | "application/json" }): Promise<Success<200, User> | Failure<400 | 404 | 409 | 412 | 415, { "schemas": (string)[]; "status": string; "detail": string; "scimType"?: string }> | Failure<401> | OtherFailure<400 | 401 | 404 | 409 | 412 | 415>> {
+						return $call(request, { method: "PUT", path: `/scim/v2/Users/${$segment(id)}`, options, payload: options?.contentType === "application/scim+json" ? $json(body, "application/scim+json") : $json(body), expect: { 200: "json" } });
+					},
+					/** Update a SCIM user */
+					async update(id: string, body: V2UserInput, options?: CallOptions & { ifMatch?: string } & { contentType?: "application/scim+json" | "application/json" }): Promise<Success<200, User> | Failure<400 | 404 | 409 | 412 | 415, { "schemas": (string)[]; "status": string; "detail": string; "scimType"?: string }> | Failure<401> | OtherFailure<400 | 401 | 404 | 409 | 412 | 415>> {
+						return $call(request, { method: "PATCH", path: `/scim/v2/Users/${$segment(id)}`, options, payload: options?.contentType === "application/scim+json" ? $json(body, "application/scim+json") : $json(body), expect: { 200: "json" } });
+					},
+					/** Delete a SCIM user */
+					async delete(id: string, options?: CallOptions & { ifMatch?: string }): Promise<Success<204, undefined> | Failure<401> | Failure<404 | 412, { "schemas": (string)[]; "status": string; "detail": string; "scimType"?: string }> | OtherFailure<401 | 404 | 412>> {
+						return $call(request, { method: "DELETE", path: `/scim/v2/Users/${$segment(id)}`, options, expect: { 204: "" } });
+					},
+				},
+			},
+		},
+	};
+}
+
+export type Client = ReturnType<typeof createClient>;

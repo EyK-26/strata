@@ -4,8 +4,6 @@ import { parseArgs } from 'node:util';
 
 import type { CommandBootstrappedApp, defineApp } from '@getstrata/bootstrap/application';
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
-import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
-import { CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { readRedisQueueSnapshot } from '@getstrata/core/queue/queueMetrics';
 import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
@@ -13,9 +11,10 @@ import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 import packageJson from '../../package.json' with { type: 'json' };
 import { withCommandCleanup } from '../commandCleanup.ts';
 import { printRoutes } from '../openapi.ts';
+import { isBootRefusal } from '../presentError.ts';
 import type { StrataAppConfig } from '../types.ts';
 
-import { applicationMigrations } from './migrate.ts';
+import { advisory, bootFailure, failed, renderChecks, runDoctorChecks } from './doctor.ts';
 
 export type Diagnostic =
 	| 'about'
@@ -29,7 +28,7 @@ export type Diagnostic =
 	| 'db:show'
 	| 'queue:monitor';
 
-type Runtime = CommandBootstrappedApp;
+export type Runtime = CommandBootstrappedApp;
 
 function output(value: unknown) {
 	console.log(JSON.stringify(value, null, 2));
@@ -62,19 +61,12 @@ ORDER BY c.relname`,
 	});
 }
 
-async function canReadModels(app: Runtime, tables: readonly string[]) {
-	return app.invoke({ kind: 'command' }, async ({ database }) => {
-		const [row] = await database.execute<{ readable: boolean }>({
-			text: `SELECT has_schema_privilege('public','USAGE') AND NOT EXISTS (
-SELECT 1 FROM unnest($1::text[]) t(name)
-LEFT JOIN pg_catalog.pg_class c ON c.relname=t.name AND c.relnamespace='public'::regnamespace
-WHERE c.oid IS NULL OR NOT has_table_privilege(c.oid,'SELECT')
-) AS readable`,
-			params: [tables],
-		});
+function redisSnapshot(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
+	const url = app.context.container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY);
 
-		return row?.readable === true;
-	});
+	const { queueKeys } = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: app.config.appKeyPrefix });
+
+	return readSnapshot(url ?? '', { queueKeys });
 }
 
 async function queue(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
@@ -84,11 +76,7 @@ async function queue(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) 
 		return { failed, transport: 'inline', unfinished: 0 };
 	}
 
-	const url = app.context.container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY);
-
-	const { queueKeys } = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: app.config.appKeyPrefix });
-
-	const snapshot = await readSnapshot(url ?? '', { queueKeys });
+	const snapshot = await redisSnapshot(app, readSnapshot);
 
 	return {
 		...snapshot,
@@ -97,63 +85,44 @@ async function queue(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) 
 	};
 }
 
-async function doctor(
-	app: Runtime,
-	project: StrataAppConfig,
-	env: EnvRecord,
-	tables: readonly string[],
-	readSnapshot: typeof readRedisQueueSnapshot,
-) {
-	const { container } = app.context;
+const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown error');
 
-	const health = await app.application.run((scope) => scope.resolve(HEALTH_PROBES_TOKEN));
+function doctorSummary<T extends object>(project: StrataAppConfig, inventory: T) {
+	return {
+		application: basename(project.root),
+		strata: packageJson.version,
+		bun: Bun.version,
+		...inventory,
+	};
+}
 
-	const services = await health.check();
-
-	const schema = await health.schema();
-
-	const migrations = await (
-		await applicationMigrations(project)
-	)
-		.status(env)
-		.catch(() => undefined);
-
-	const outstanding = migrations?.filter((row) => row.status !== 'up').length ?? null;
-
-	const permissions = await canReadModels(app, tables);
-
-	const store = container.resolve(CORE_STORAGE_TOKEN);
-
-	const storage = app.operations
-		? 'workspace-scoped'
-		: await store.exists('strata-doctor/read-probe', { signal: AbortSignal.timeout(2000) }).then(
-				() => true,
-				() => false,
-			);
-
-	const jobs = await queue(app, readSnapshot).catch(() => null);
-
-	const ready =
-		services.ready &&
-		schema &&
-		outstanding === 0 &&
-		permissions &&
-		storage !== false &&
-		jobs !== null;
+/** Print doctor's findings and set the exit code. */
+function printReport(
+	args: string[],
+	summary: ReturnType<typeof doctorSummary> & { config?: { production?: boolean } },
+	report: Awaited<ReturnType<typeof runDoctorChecks>>,
+): void {
+	const ready = report.checks.every(({ status }) => status !== 'failed');
 
 	if (!ready) {
 		process.exitCode = 1;
 	}
 
-	return {
-		ready,
-		services: services.checks,
-		schema,
-		outstanding,
-		readableModelTables: permissions,
-		storageRead: storage,
-		queue: jobs,
-	};
+	if (args.includes('--json')) {
+		output({
+			...summary,
+			productionSecrets: summary.config?.production ? 'validated' : 'skipped',
+			mail: 'configuration only',
+			ready,
+			...report,
+		});
+
+		return;
+	}
+
+	console.log(
+		`${ready ? 'Ready' : 'Not ready'}: ${summary.application} (Strata ${summary.strata}, Bun ${summary.bun})\n${renderChecks(report.checks)}`,
+	);
 }
 
 export async function runDiagnostic(
@@ -265,44 +234,89 @@ export async function runDiagnostic(
 			return output(model);
 		}
 
-		const summary = {
-			application: basename(project.root),
-			strata: packageJson.version,
-			bun: Bun.version,
+		const summary = doctorSummary(project, {
 			config,
 			routes: inventory.length,
 			models: models.length,
 			policies: policies.length,
 			events: events.length,
-		};
+		});
 
 		if (name === 'about') {
 			return output(summary);
 		}
 
 		stage = 'database, permissions and services';
-		const app = await entry.createApp({ mode: 'command', migrate: false, environment });
+		const tables = models.map((model) => model.table);
 
-		const report = await withCommandCleanup(
-			() =>
-				doctor(
-					app,
-					project,
-					environment,
-					models.map((model) => model.table),
-					readSnapshot,
+		let report: Awaited<ReturnType<typeof runDoctorChecks>>;
+
+		let app: Runtime;
+
+		try {
+			app = await entry.createApp({ mode: 'command', migrate: false, environment });
+		} catch (error) {
+			return printReport(args, summary, {
+				checks: [bootFailure(error, environment)],
+				queue: { failed: null },
+			});
+		}
+
+		const booted = app;
+
+		try {
+			report = await runDoctorChecks(
+				app,
+				project,
+				environment,
+				tables,
+				app.queueCapabilities.controller ? () => redisSnapshot(booted, readSnapshot) : undefined,
+			);
+		} catch (error) {
+			report = {
+				checks: [
+					failed(
+						'doctor',
+						`The checks did not complete (${errorName(error)}).`,
+						'Run the command again with --verbose.',
+					),
+				],
+				queue: { failed: null },
+			};
+		}
+
+		try {
+			await app.context.dispose();
+		} catch (error) {
+			report.checks.push(
+				advisory(
+					failed(
+						'shutdown',
+						`The application did not shut down cleanly (${errorName(error)}).`,
+						'Start the server and stop it to read its shutdown error.',
+					),
 				),
-			() => app.context.dispose(),
-		);
+			);
+		}
 
-		output({
-			...summary,
-			productionSecrets: config.production ? 'validated' : 'skipped',
-			mail: 'configuration only',
-			...report,
-		});
-	} catch {
-		// Driver messages can contain URLs, SQL or values. Do not retain them even as verbose causes.
-		throw new Error(`${name} failed. Check ${stage}.`);
+		printReport(args, summary, report);
+	} catch (error) {
+		// Whatever stops doctor before its checks is still its report.
+		if (name === 'doctor') {
+			return printReport(args, doctorSummary(project, {}), {
+				checks: [bootFailure(error, env)],
+				queue: { failed: null },
+			});
+		}
+
+		if (isBootRefusal(error)) {
+			throw error;
+		}
+
+		// The message stays generic; the cause is printed only with --verbose.
+		throw new Error(
+			`${name} failed. Check ${stage}.`,
+			error instanceof Error && error.message ? { cause: error } : undefined,
+		);
 	}
 }

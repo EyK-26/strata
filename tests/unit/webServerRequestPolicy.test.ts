@@ -21,7 +21,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 
 	const user = { id: 1, role: 'admin', isActive: true, authVersion: 0 };
 
-	const credentialSource = 'bearer' as const;
+	const credentialSource = 'basic' as const;
 
 	container.set(CORE_AUTH_TOKEN, {
 		...establishedAuthReader,

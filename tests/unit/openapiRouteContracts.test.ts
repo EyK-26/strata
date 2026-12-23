@@ -1,10 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	generateOpenApiSpec,
-	renderOpenApiDocument,
-	renderTypeScriptSdk,
-} from '@getstrata/core/openapi/generator';
+import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
 
 const record = { parameter: 'id', action: 'view', etagEnabled: true };
@@ -153,30 +149,4 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 			default: { description: 'Negotiated' },
 		},
 	});
-});
-
-test('the TypeScript SDK preserves valid operation IDs and disambiguates reserved or duplicate names', () => {
-	const document = generateOpenApiSpec([
-		{ method: 'GET', path: '/api/v1/orders', middleware: [], openApi: { operationId: 'orders' } },
-		{ method: 'POST', path: '/api/v1/orders', middleware: [], openApi: { operationId: 'orders' } },
-		{ method: 'GET', path: '/api/v1/reports', middleware: [], openApi: { operationId: 'request' } },
-		{
-			method: 'GET',
-			path: '/api/v1/status',
-			middleware: [],
-			openApi: { operationId: 'not an identifier' },
-		},
-	]);
-
-	const generated = renderTypeScriptSdk(document, '/api/v1', 'Operations');
-
-	const json = renderOpenApiDocument(document);
-
-	expect(generated).toContain('async orders(');
-	expect(generated).toContain('async orders2(');
-	expect(generated).toContain('async request2(');
-	expect(generated).toContain('async getStatus(');
-	expect(generated).not.toContain('async not an identifier(');
-	expect(JSON.parse(json)).toEqual(document);
-	expect(json.endsWith('\n')).toBeTrue();
 });

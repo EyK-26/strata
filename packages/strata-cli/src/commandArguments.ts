@@ -134,7 +134,13 @@ function validateCommandArguments(
 		throw new Error(`${command} requires exactly one --force option to confirm deletion.`);
 	}
 
-	if (contract.confirmOutsideLocal && isProductionEnv(environment) && !args.includes('--force')) {
+	if (
+		contract.confirmOutsideLocal &&
+		isProductionEnv(environment) &&
+		// --test never needs confirmation: it is refused wherever this would ask for it.
+		!args.includes('--force') &&
+		!args.includes('--test')
+	) {
 		throw new Error(
 			`${command} changes the database schema in the ${effectiveAppEnv(environment)} environment; pass --force to confirm.`,
 		);

@@ -186,6 +186,20 @@ export function createTestFixtures(options: FixtureOptions) {
 
 				return Object.freeze({ id, email, password, code: () => secret && generateTotp(secret) });
 			},
+			/** Delete an account and the rows that cascade from it. */
+			async delete(id: number): Promise<void> {
+				if (!accounts) {
+					throw new Error('Account fixtures require defineApp.auth.accounts.');
+				}
+
+				const target = accounts.rls ? workspaceInvocation() : invoke;
+
+				await target(execution, ({ database }) =>
+					database.transaction((db) =>
+						db.execute({ text: 'DELETE FROM users WHERE id = $1', params: [id] }),
+					),
+				);
+			},
 		}),
 		outbox: Object.freeze({
 			/** Process currently due deliveries, including their committed listener work. */

@@ -12,6 +12,7 @@ import {
 } from './makeModel';
 import { policyScaffold } from './makePolicy';
 import { requestScaffold } from './makeRequest';
+import { renderResourceTest } from './renderResourceTest';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
 	assertUnreservedTableName,
@@ -62,7 +63,9 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 
 	assertUnreservedTableName(table, `${command} ${crud}`);
 
-	const tenancy = (await scaffoldChoices())?.tenancy;
+	const choices = await scaffoldChoices();
+
+	const tenancy = choices?.tenancy;
 
 	const rls = tenancy === 'rls';
 
@@ -134,27 +137,20 @@ export default class ${updateName} extends ${requestName} {}
 		{
 			label: 'Feature test',
 			segments: test,
-			content: `import {expect, test} from "bun:test";
-import ${requestName} from ${importPath(test, requestFile.segments)};
-import ${updateName} from ${importPath(test, update.segments)};
-import ${policyName} from ${importPath(test, policy.segments)};
-
-test("${route} writes reject empty names and discard client-supplied identity",()=>{
-  for (const request of [new ${requestName}(),new ${updateName}()]){
-    expect(()=>request.validatePayload({name:""})).toThrow();
-    expect(request.validatePayload({name:"Example",id:2,tenant_id:3})).toEqual({name:"Example"});
-  }
-});
-
-test("${route} guests cannot create records",async()=>{
-  expect(await new ${policyName}().create(null)).toBe(false);
-});
-`,
+			content: renderResourceTest({
+				route,
+				policyName,
+				createApp: importPath(test, ['src', 'bootstrap', 'createApp.ts']),
+				policy: importPath(test, policy.segments),
+				rls,
+				cookies: choices?.views === true,
+			}),
 		},
 		{
 			label: 'Resource module',
 			segments: manifest,
 			content: `import type {AppModule} from "@getstrata/bootstrap/contracts";
+import {resourceAbilities} from "@getstrata/core/http/resources";
 import {${model.name} as ResourceModel} from ${importPath(manifest, model.segments)};
 import ${policyName} from ${importPath(manifest, policy.segments)};
 import {${routeName}} from ${importPath(manifest, routes)};
@@ -162,6 +158,8 @@ import {${routeName}} from ${importPath(manifest, routes)};
 export default {
   name: "resource-${route}",
   models: [ResourceModel],
+  // Members may be issued API tokens with these abilities; ${policyName} decides who may act.
+  abilities: {member: resourceAbilities("${route}")},
   policies: {"${route}": new ${policyName}()},
   routes: ${routeName},
 } satisfies AppModule;
@@ -245,7 +243,7 @@ export function ${routeName}({ apiPrefix = "", kernel }: ModuleRouteContext) {
 	}
 
 	console.log(
-		`${manifest.join('/')} registers ${model.name}, ${policyName} and ${routeName}. The policy denies every action until you implement it.`,
+		`${manifest.join('/')} registers ${model.name}, ${policyName} and ${routeName}, and grants members the API token abilities ${route}:list, :view, :create, :update and :delete. The policy denies every action until you implement it.`,
 	);
 	console.log('Review the generated schema before bun strata migrate.');
 }

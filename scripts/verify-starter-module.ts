@@ -659,7 +659,10 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			});
 
 			assert.equal(stale.status, 403, await stale.clone().text());
-			assert.deepEqual(await stale.json(), { error: 'Invalid or missing CSRF token.' });
+			assert.deepEqual(await stale.json(), {
+				error: 'Invalid or missing CSRF token.',
+				code: 'csrf_token_mismatch',
+			});
 		}
 
 		const created = await call(apiBase, 'POST', { name: 'Created through scoped API' });

@@ -55,10 +55,10 @@ function errorResponse(
 
 	if (jsonErrorRenderer && request) {
 		try {
-			const { status, message, details } = mappedError;
+			const { status, message, details, code } = mappedError;
 
 			return Response.json(
-				jsonErrorRenderer(Object.freeze({ status, message, details }), request),
+				jsonErrorRenderer(Object.freeze({ status, message, details, code }), request),
 				init,
 			);
 		} catch (renderError) {
@@ -70,6 +70,7 @@ function errorResponse(
 	return Response.json(
 		{
 			error: mappedError.message,
+			...(mappedError.code === undefined ? {} : { code: mappedError.code }),
 			...(mappedError.details === undefined ? {} : { details: mappedError.details }),
 		},
 		init,

@@ -248,12 +248,6 @@ test('route declaration checks workspace and verified integration policies befor
 
 	const verify = mock(async () => 1);
 
-	expect(() => kernel.route(handle, { workspace: 'unknown' } as never)).toThrow(
-		'Invalid route workspace policy.',
-	);
-	expect(() => kernel.route(handle, { workspace: 'account' })).toThrow(
-		'Workspace account routes require identity-only database access.',
-	);
 	expect(() => kernel.route(handle, { verifiedTenant: 1 } as never)).toThrow(
 		'Verified tenant routes require a resolver function.',
 	);

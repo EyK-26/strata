@@ -82,6 +82,7 @@ function fixture(
 		registration?: boolean;
 		required?: boolean;
 		providerAvailable?: boolean;
+		passwordless?: boolean;
 	} = {},
 ) {
 	const config = {
@@ -127,6 +128,7 @@ function fixture(
 		config,
 		csrf: features.cookie ? csrf : undefined,
 		accounts: {
+			emailIdentifier: (email: string) => `lookup:${email}`,
 			directory: () => ({
 				findByIdOrThrow: async (id: number) => ({
 					id,
@@ -134,6 +136,7 @@ function fixture(
 					role: 'member',
 					is_active: true,
 					auth_version: 1,
+					password: features.passwordless ? '' : 'stored-hash',
 				}),
 			}),
 		},
@@ -147,9 +150,10 @@ function fixture(
 				recoveryCodesRemaining: 0,
 				secret: 'fixture',
 				otpauth: 'fixture',
-				proof: 'fixture',
+				setupToken: 'fixture',
 			}),
 			rotateBrowserCsrf,
+			discardMfaProposal: () => 'proposal=; Max-Age=0',
 			...workflows,
 		} as AccountFlows,
 	};
@@ -459,9 +463,9 @@ test('JSON account contracts use the request declarations selected by the contro
 	});
 	expect(cookie.credentials.schema).not.toHaveProperty('required');
 	expect(bearer.credentials.schema).toMatchObject({ required: ['password'] });
-	expect(cookie.enrollMfa.schema).toMatchObject({ required: ['secret', 'proof', 'code'] });
+	expect(cookie.enrollMfa.schema).toMatchObject({ required: ['setupToken', 'code'] });
 	expect(bearer.enrollMfa.schema).toMatchObject({
-		required: ['secret', 'proof', 'code', 'password'],
+		required: ['setupToken', 'code'],
 	});
 	expect(cookie.manageMfa.schema).toMatchObject({
 		allOf: [
@@ -496,9 +500,9 @@ test('JSON account actions preserve exact password proofs and normalize other fo
 			return { status: 'changed' };
 		},
 		enrollMfa: async (_ports, _request, _user, input) => {
-			expect(input).toEqual({ password, secret: 'secret', proof: 'proof', code: '123456' });
+			expect(input).toEqual({ setupToken: 'setup', code: '123456' });
 
-			return { status: 'invalid-code', otpauth: '' };
+			return { status: 'invalid-setup' };
 		},
 		manageMfa: async (_ports, _request, _user, input) => {
 			expect(input).toEqual({ password, action: 'regenerate', code: '123456' });
@@ -522,12 +526,7 @@ test('JSON account actions preserve exact password proofs and normalize other fo
 		).status,
 	).toBe(200);
 	expect(
-		(
-			await invoke(
-				api.enrollMfa,
-				json({ password, secret: ' secret ', proof: ' proof ', code: ' 123456 ' }),
-			)
-		).status,
+		(await invoke(api.enrollMfa, json({ setupToken: ' setup ', code: ' 123456 ' }))).status,
 	).toBe(422);
 	expect(
 		(await invoke(api.manageMfa, json({ password, action: ' regenerate ', code: ' 123456 ' })))
@@ -539,8 +538,7 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 	const request = () =>
 		json({
 			password: credentials.password,
-			secret: 'secret',
-			proof: 'proof',
+			setupToken: 'setup',
 			code: '123456',
 			action: 'regenerate',
 		});
@@ -561,6 +559,26 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 		}
 	}
 
+	// A client without a browser session receives the proof to send back as a header.
+	const expiresAt = new Date('2026-01-01T03:00:00Z');
+
+	const issued = await invoke(
+		fixture({
+			confirmPassword: outcome<'confirmPassword'>({
+				status: 'issued',
+				confirmation: 'proof',
+				expiresAt,
+			}),
+		}).api.confirmPassword,
+		request(),
+		'bearer',
+	);
+
+	expect(await issued.json()).toEqual({
+		confirmation: 'proof',
+		expiresAt: expiresAt.toISOString(),
+	});
+	expect(issued.headers.get('set-cookie')).toBeNull();
 	await expect(
 		invoke(
 			fixture({ confirmPassword: outcome<'confirmPassword'>({ status: 'changed' }) }).api
@@ -569,19 +587,35 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 		),
 	).rejects.toBeInstanceOf(ConflictError);
 	expect(await (await invoke(fixture().api.showMfaSetup, page())).json()).toMatchObject({
-		proof: 'fixture',
+		setupToken: 'fixture',
 		mfaEnabled: false,
 	});
+	const proposal = await invoke(
+		fixture({
+			beginMfaEnrollment: async () => ({
+				mfaEnabled: false,
+				recoveryCodesRemaining: 0,
+				secret: 'fixture',
+				otpauth: 'fixture',
+				setupToken: 'fixture',
+				setCookie: 'proposal=held',
+			}),
+		}).api.showMfaSetup,
+		page(),
+	);
+
+	expect(proposal.headers.getSetCookie()).toContain('proposal=held');
+	expect(await proposal.json()).not.toHaveProperty('setCookie');
 	for (const [result, status] of [
 		[refused, 429],
 		[{ status: 'unconfirmed' }, 403],
 		[{ status: 'already-enrolled' }, 409],
-		[{ status: 'invalid-code', otpauth: '' }, 422],
+		[{ status: 'invalid-code' }, 422],
+		[{ status: 'invalid-setup' }, 422],
 		[
 			{
 				status: 'enrolled',
 				recoveryCodes: ['test-recovery'],
-				otpauth: '',
 				setCookie: sessionCookie,
 				token: 'new-token',
 				expiresAt: new Date('2027-01-01'),
@@ -592,13 +626,10 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 		for (const cookie of [true, false]) {
 			const { api } = fixture(
 				{
-					enrollMfa: async (_p, _r, _u, input) => {
-						expect(input.password).toBe(cookie ? undefined : credentials.password);
-
+					enrollMfa: async () => {
 						if (result.status === 'enrolled' && cookie) {
 							return {
 								status: 'enrolled',
-								otpauth: result.otpauth,
 								recoveryCodes: result.recoveryCodes,
 								setCookie: sessionCookie,
 							};
@@ -649,27 +680,53 @@ test('API MFA actions preserve proofs, denial statuses, recovery codes and crede
 
 test('workspace account actions map successful and missing changes', async () => {
 	for (const changed of [true, false]) {
-		const db = {
-			afterCommit() {},
-			execute: async ({ text }: { text: string }) =>
-				text.startsWith('SELECT') ? [{ role: 'owner' }] : changed ? [{ user_id: 9 }] : [],
-		} as unknown as BusinessRequestPorts['database'];
+		const commands: unknown[] = [];
 
-		const { api } = fixture({ acceptWorkspaceInvitation: async () => changed });
+		const { api } = fixture({
+			acceptWorkspaceInvitation: async () => changed,
+			changeWorkspaceMembership: async (_ports: unknown, _actor: unknown, command: unknown) => {
+				commands.push(command);
 
+				return changed;
+			},
+		});
+
+		expect(
+			(await invoke(api.changeWorkspaceMember, json({ action: 'resume', userId: 9 }))).status,
+		).toBe(changed ? 200 : 404);
+		expect((await invoke(api.acceptWorkspaceInvitation, page())).status).toBe(changed ? 200 : 404);
+		// An invitation answers 202 whether or not there was anything to mail.
 		expect(
 			(
 				await invoke(
 					api.changeWorkspaceMember,
-					json({ action: 'invite', userId: 9 }),
-					'session',
-					user,
-					{ ...ports, database: db },
+					json({ action: 'invite', email: 'new@example.test' }),
 				)
 			).status,
-		).toBe(changed ? 200 : 404);
-		expect((await invoke(api.acceptWorkspaceInvitation, page())).status).toBe(changed ? 200 : 404);
+		).toBe(202);
+		expect(commands).toEqual([
+			{ action: 'resume', userId: 9 },
+			{ action: 'invite', email: 'new@example.test', role: 'member' },
+		]);
 	}
+});
+
+test('the pending invitations are answered privately', async () => {
+	const invitations = [
+		{
+			email: 'new@example.test',
+			role: 'member' as const,
+			invitedAt: '2026-01-01T00:00:00.000Z',
+			expiresAt: '2026-01-08T00:00:00.000Z',
+		},
+	];
+
+	const { api } = fixture({ workspaceInvitations: async () => invitations });
+
+	const response = await invoke(api.listWorkspaceInvitations, page());
+
+	expect(response.headers.get('cache-control')).toContain('no-store');
+	expect(await response.json()).toEqual({ invitations });
 });
 
 test('required SSO on a host without a matching provider gives guidance and no local fallback', async () => {
@@ -928,7 +985,7 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 	});
 	expect(await (await invoke(web.showMfaSetup, page())).json()).toMatchObject({
 		name: 'mfa-setup',
-		data: { proof: 'fixture' },
+		data: { setupToken: 'fixture' },
 	});
 	expect(
 		(await invoke(web.confirmPassword, request(), 'guest', null)).headers.get('location'),
@@ -939,8 +996,9 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 	for (const [result, status] of [
 		[refused, 429],
 		[{ status: 'changed' }, 302],
-		[{ status: 'incorrect' }, 200],
+		[{ status: 'incorrect' }, 422],
 		[{ status: 'confirmed', setCookie: 'confirm=valid' }, 302],
+		[{ status: 'issued', confirmation: 'proof', expiresAt: new Date(0) }, 302],
 	] as const) {
 		const answer = await invoke(
 			fixture({ confirmPassword: outcome<'confirmPassword'>(result) }).web.confirmPassword,
@@ -948,6 +1006,11 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 		);
 
 		expect(answer.status).toBe(status);
+
+		// A page has nowhere to keep a header proof, so its holder signs in instead.
+		if (result.status === 'issued') {
+			expect(answer.headers.get('location')).toBe('/login');
+		}
 
 		if (result.status === 'confirmed') {
 			expect(answer.headers.get('location')).toBe('/account/mfa');
@@ -959,17 +1022,17 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 		[refused, 429],
 		[{ status: 'unconfirmed' }, 302],
 		[{ status: 'already-enrolled' }, 302],
-		[{ status: 'invalid-code', otpauth: '' }, 200],
+		[{ status: 'invalid-code' }, 422],
+		[{ status: 'invalid-setup' }, 422],
 		[
 			{
 				status: 'enrolled',
 				recoveryCodes: ['test-recovery'],
-				otpauth: '',
 				setCookie: sessionCookie,
 			},
 			200,
 		],
-		[{ status: 'enrolled', recoveryCodes: ['test-recovery'], otpauth: '' }, 200],
+		[{ status: 'enrolled', recoveryCodes: ['test-recovery'] }, 200],
 	] as const) {
 		const { web, csrfRotations } = fixture({ enrollMfa: outcome<'enrollMfa'>(result) });
 
@@ -985,4 +1048,117 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 			expect(csrfRotations).toHaveLength('setCookie' in result ? 1 : 0);
 		}
 	}
+});
+
+test('browser MFA pages keep their proposal cookie and answer refused input with 422', async () => {
+	const proposals: Array<Request | undefined> = [];
+
+	const { web } = fixture(
+		{
+			beginMfaEnrollment: async (_ports, _user, request) => {
+				proposals.push(request);
+
+				return {
+					setCookie: 'proposal=one',
+					mfaEnabled: false,
+					recoveryCodesRemaining: 0,
+					secret: 'fixture',
+					otpauth: 'fixture',
+					setupToken: 'fixture',
+				};
+			},
+			enrollMfa: async (_ports, _request, _user, input) => ({
+				status: input.setupToken === 'fixture' ? 'invalid-code' : 'invalid-setup',
+			}),
+			confirmPassword: outcome<'confirmPassword'>({ status: 'incorrect' }),
+			completeMfaChallenge: outcome<'completeMfaChallenge'>({ status: 'invalid-code' }),
+		},
+		{ cookie: true },
+	);
+
+	const setupPage = page('/account/mfa');
+
+	const shown = await invoke(web.showMfaSetup, setupPage);
+
+	expect(shown.status).toBe(200);
+	expect(shown.headers.getSetCookie()).toEqual(['proposal=one']);
+	expect(await shown.text()).not.toContain('proposal=one');
+	expect(proposals).toEqual([setupPage]);
+
+	const wrong = await invoke(
+		web.enrollMfa,
+		form({ code: '000000', setupToken: 'fixture' }, '/account/mfa'),
+	);
+
+	expect(wrong.status).toBe(422);
+	expect(await wrong.json()).toMatchObject({
+		name: 'mfa-setup',
+		data: {
+			secret: 'fixture',
+			errors: { code: 'Could not confirm that code. Check the current code and try again.' },
+		},
+	});
+
+	// A lapsed setup says that a new code must be scanned.
+	const lapsed = await invoke(
+		web.enrollMfa,
+		form({ code: '000000', setupToken: 'old' }, '/account/mfa'),
+	);
+
+	expect(lapsed.status).toBe(422);
+	expect(await lapsed.json()).toMatchObject({
+		data: {
+			errors: { code: 'This setup expired. Scan the new code below and enter the code it shows.' },
+		},
+	});
+
+	const cancelled = await invoke(web.enrollMfa, form({ cancel: '1' }, '/account/mfa'));
+
+	expect(cancelled.status).toBe(302);
+	expect(cancelled.headers.get('location')).toBe('/');
+	expect(cancelled.headers.getSetCookie()).toEqual(['proposal=; Max-Age=0']);
+
+	for (const [action, path] of [
+		[web.confirmPassword, '/confirm-password'],
+		[web.completeMfaChallenge, '/login/mfa'],
+	] as const) {
+		expect((await invoke(action, form({ password: 'wrong', code: '1' }, path))).status).toBe(422);
+	}
+});
+
+test('password confirmation offers an account without a password its provider, never a dead field', async () => {
+	for (const passwordless of [true, false]) {
+		const { web } = fixture(
+			{ confirmPassword: outcome<'confirmPassword'>({ status: 'incorrect' }) },
+			{ cookie: true, passwordless },
+		);
+
+		for (const [action, request, status] of [
+			[web.showPasswordConfirmation, page('/confirm-password'), 200],
+			[web.confirmPassword, form({ password: 'guess' }, '/confirm-password'), 422],
+		] as const) {
+			const response = await invoke(action, request);
+
+			expect(response.status).toBe(status);
+			const { data } = (await response.json()) as { data: Record<string, unknown> };
+
+			expect(data.passwordless).toBe(passwordless ? true : undefined);
+			expect(data.oidcLogin).toBe(passwordless ? true : undefined);
+		}
+	}
+});
+
+test('a refused web sign-in re-renders the form with 422', async () => {
+	const { web } = fixture(
+		{ signInBrowser: outcome<'signInBrowser'>({ status: 'denied' }) },
+		{ cookie: true },
+	);
+
+	const response = await invoke(web.login, form(credentials, '/login'), 'guest', null);
+
+	expect(response.status).toBe(422);
+	expect(await response.json()).toMatchObject({
+		name: 'login',
+		data: { errors: { email: 'These credentials do not match our records.' } },
+	});
 });

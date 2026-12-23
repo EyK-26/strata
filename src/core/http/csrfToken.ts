@@ -11,6 +11,9 @@ const CSRF_COOKIE = 'strata_csrf';
 
 const CSRF_HEADER = 'x-csrf-token';
 
+/** The `code` of the JSON refusal for a missing or stale token. Clients fetch a new one. */
+const CSRF_MISMATCH_CODE = 'csrf_token_mismatch';
+
 const CSRF_TTL_MS = 60 * 60 * 1000;
 
 const CSRF_REFRESH_AGE_MS = 45 * 60 * 1000;
@@ -159,6 +162,7 @@ export type { CsrfTokenOptions };
 export {
 	CSRF_COOKIE,
 	CSRF_HEADER,
+	CSRF_MISMATCH_CODE,
 	createCsrfTokenCookie,
 	csrfCookieName,
 	csrfTokenOptionsFromEnvironment,

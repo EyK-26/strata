@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, describe, expect, jest, mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { BadRequestError } from '@getstrata/core/errors/http';
@@ -508,10 +508,14 @@ describe('safeFetch lifecycle', () => {
 
 	test('real Bun transport cancels a stalled body after receiving headers', async () => {
 		globalThis.fetch = originalFetch;
+		const disconnected = Promise.withResolvers<void>();
+
 		const server = Bun.serve({
 			hostname: '127.0.0.1',
 			port: 0,
-			fetch() {
+			fetch(request) {
+				request.signal.addEventListener('abort', () => disconnected.resolve());
+
 				return new Response(
 					new ReadableStream({
 						start(controller) {
@@ -522,6 +526,8 @@ describe('safeFetch lifecycle', () => {
 			},
 		});
 
+		// Only the deadline runs on this clock: the headers arrive whenever the transport delivers.
+		jest.useFakeTimers();
 		try {
 			const response = await safeFetch(
 				`http://127.0.0.1:${server.port}/`,
@@ -529,8 +535,15 @@ describe('safeFetch lifecycle', () => {
 				{ allowPrivate: true, allowHttp: true, resolveDns: false, timeoutMs: 40 },
 			);
 
-			await expect(response.json()).rejects.toMatchObject({ name: 'TimeoutError' });
+			const body = response.json();
+
+			jest.advanceTimersByTime(40);
+
+			await expect(body).rejects.toMatchObject({ name: 'TimeoutError' });
+			// The server sees the connection go: the transport gave the body up.
+			await disconnected.promise;
 		} finally {
+			jest.useRealTimers();
 			await server.stop(true);
 		}
 	});

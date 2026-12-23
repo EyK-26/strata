@@ -1,3 +1,7 @@
+/**
+ * Pins every file and byte the starter renders for eight profiles. Regenerate the fixture with
+ * UPDATE_STARTER_RENDERING=1 and review the diff.
+ */
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
@@ -16,6 +20,11 @@ import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const repoRoot = join(import.meta.dir, '../../..');
+
+const fixturePath = join(
+	repoRoot,
+	'tests/fixtures/scaffolds/starter-rendering-canonical.sha256.json',
+);
 
 const eslint = new ESLint({ cwd: repoRoot, fix: false });
 
@@ -52,7 +61,9 @@ function withoutStarterVersion(relative: string, contents: Buffer): Buffer {
 	return Buffer.from(text);
 }
 
-for (const { name, args, files: expected } of baselines) {
+for (const baseline of baselines) {
+	const { name, args } = baseline;
+
 	test(`starter rendering matches the canonical file inventory and every byte: ${name}`, async () => {
 		const layers = fixtureLayers(parseFixtureArgs(args));
 
@@ -154,7 +165,15 @@ for (const { name, args, files: expected } of baselines) {
 
 			await visit(directory);
 			expect(lintDiagnostics).toEqual([]);
-			expect(actual).toEqual(expected);
+
+			if (process.env.UPDATE_STARTER_RENDERING === '1') {
+				// Directory order varies between file systems; the fixture's does not.
+				Reflect.set(baseline, 'files', Object.fromEntries(Object.entries(actual).sort()));
+				await Bun.write(fixturePath, `${JSON.stringify(baselines, null, '\t')}\n`);
+				expect(Bun.spawnSync([process.execPath, 'fmt', fixturePath]).exitCode).toBe(0);
+			}
+
+			expect(actual).toEqual(baseline.files);
 			expect(lintedFiles).toBeGreaterThan(0);
 		} finally {
 			await rm(root, { recursive: true, force: true });

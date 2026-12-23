@@ -4,6 +4,7 @@ import {
 	modelFieldKind,
 	modelTable,
 } from '@getstrata/core/database/model';
+import { resourceAbilities } from '@getstrata/core/http/resources';
 import {
 	type ResourceActions,
 	type ResourceRouteMap,
@@ -14,7 +15,7 @@ import {
 import { assertHttpHandler, type ComposedRouteHandler } from '#strata-http-route';
 
 import type { HttpKernel } from './httpKernel';
-import type { HttpRouteOptions } from './httpRoutePolicy';
+import { assertRouteAbilities, type HttpRouteOptions } from './httpRoutePolicy';
 import type { BusinessRequestPorts, BusinessRouteHandler } from './persistenceContracts';
 
 type MemberRequest = RouteRequest<{ id: string }>;
@@ -28,6 +29,7 @@ const actionOptionNames = [
 	'request',
 	'signed',
 	'throttle',
+	'tokenAbility',
 ] as const;
 
 type ActionOptions<T extends Request> = Pick<
@@ -74,6 +76,12 @@ type ScalarModelKey<R> = {
 interface ModelResourceOptions<C extends AnyModelClass, A extends ModelResourceActions> {
 	readonly model: C;
 	readonly policy: string;
+	/**
+	 * Names the token abilities of the actions (`resourceAbilities`); defaults to the policy
+	 * name. `false` refuses API tokens. An action's own `ability` or `tokenAbility` replaces
+	 * its derived one. API surface only: web resources never accept tokens by convention.
+	 */
+	readonly abilities?: string | false;
 	readonly auth?: 'required' | 'verified';
 	readonly surface?: 'web' | 'api';
 	/** A declared scalar column with a unique value in the resource's scope. Defaults to the primary key. */
@@ -113,7 +121,7 @@ function modelResourceRoutes<C extends AnyModelClass, A extends ModelResourceAct
 	path: string,
 	options: ModelResourceOptions<C, A>,
 ) {
-	const { model, policy, auth = 'required', surface = 'api' } = options;
+	const { model, policy, auth = 'required', surface = 'api', abilities = policy } = options;
 
 	const actions = { ...options.actions };
 
@@ -126,6 +134,21 @@ function modelResourceRoutes<C extends AnyModelClass, A extends ModelResourceAct
 	if (auth !== 'required' && auth !== 'verified') {
 		throw new TypeError('Model resources require authenticated routes.');
 	}
+
+	if (abilities !== false && (typeof abilities !== 'string' || !abilities.trim())) {
+		throw new TypeError('Resource abilities are a name, or false to refuse API tokens.');
+	}
+
+	const [listing, viewing, creating, updating, deleting] =
+		surface === 'api' && abilities !== false ? resourceAbilities(abilities) : [];
+
+	const tokenAccess = (
+		route: ActionOptions<Request> | ActionOptions<MemberRequest>,
+		name?: string,
+	) =>
+		name === undefined || route.ability !== undefined || route.tokenAbility !== undefined
+			? {}
+			: { tokenAbility: name };
 
 	for (const [name, action] of Object.entries(actions)) {
 		if (
@@ -140,14 +163,17 @@ function modelResourceRoutes<C extends AnyModelClass, A extends ModelResourceAct
 		handler: BusinessRouteHandler | undefined,
 		settings: true | ActionOptions<Request>,
 		action: 'viewAny' | 'create',
+		ability: string | undefined,
 	) => {
 		assertHttpHandler(handler);
 		const route = settings === true ? {} : settings;
 
 		assertActionOptions(route);
+		assertRouteAbilities(route, `${path} (${action})`);
 
 		return kernel.route(handler.bind(controller), {
 			...route,
+			...tokenAccess(route, ability),
 			auth,
 			surface,
 			policy: { resource: policy, action },
@@ -162,11 +188,13 @@ function modelResourceRoutes<C extends AnyModelClass, A extends ModelResourceAct
 		handler: MemberHandler<C['prototype']> | undefined,
 		settings: true | MemberOptions,
 		action: 'view' | 'update' | 'delete',
+		ability: string | undefined,
 	) => {
 		assertHttpHandler(handler);
 		const { conceal, etag, requireIfMatch, ...route } = settings === true ? {} : settings;
 
 		assertActionOptions(route);
+		assertRouteAbilities(route, `${path} (${action})`);
 
 		const kind = modelFieldKind(model, column);
 
@@ -185,7 +213,7 @@ function modelResourceRoutes<C extends AnyModelClass, A extends ModelResourceAct
 
 		const authorization = { resource: policy, action, conceal, etag, requireIfMatch };
 
-		const routeOptions = { ...route, auth, surface };
+		const routeOptions = { ...route, ...tokenAccess(route, ability), auth, surface };
 
 		const bound = handler.bind(controller);
 
@@ -198,13 +226,13 @@ function modelResourceRoutes<C extends AnyModelClass, A extends ModelResourceAct
 
 	// The native route builder receives exactly the actions declared at each of these keys.
 	return resourceRoutes(path, {
-		...(index && { index: collection(controller.index, index, 'viewAny') }),
-		...(create && { create: collection(controller.create, create, 'create') }),
-		...(store && { store: collection(controller.store, store, 'create') }),
-		...(show && { show: member(controller.show, show, 'view') }),
-		...(edit && { edit: member(controller.edit, edit, 'update') }),
-		...(update && { update: member(controller.update, update, 'update') }),
-		...(destroy && { destroy: member(controller.destroy, destroy, 'delete') }),
+		...(index && { index: collection(controller.index, index, 'viewAny', listing) }),
+		...(create && { create: collection(controller.create, create, 'create', creating) }),
+		...(store && { store: collection(controller.store, store, 'create', creating) }),
+		...(show && { show: member(controller.show, show, 'view', viewing) }),
+		...(edit && { edit: member(controller.edit, edit, 'update', updating) }),
+		...(update && { update: member(controller.update, update, 'update', updating) }),
+		...(destroy && { destroy: member(controller.destroy, destroy, 'delete', deleting) }),
 	});
 }
 

@@ -166,7 +166,7 @@ test('model resources share authorization, query and controller scope across ten
 												isActive: true,
 												abilities: id === 1 ? ['tasks:index'] : [],
 											},
-											'bearer',
+											'session',
 										)
 									: absentAuth;
 							},

@@ -1,10 +1,21 @@
+import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { AUTH_ONE_TIME_PURPOSES, revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import { hashPassword, verifyAccountPassword } from '@getstrata/core/auth/password';
 import { isUniqueConstraintError } from '@getstrata/core/database/errors';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
+import { appLogger } from '@getstrata/core/logging/logger';
+import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import { emailRule, required, stringRule, validateObject } from '@getstrata/core/validation/rules';
 
-import { acceptWorkspaceInvite } from '../membershipService';
+import {
+	acceptWorkspaceInvite,
+	changeWorkspaceMember,
+	discardWorkspaceInvitation,
+	listWorkspaceInvitations,
+	releaseInvitationMail,
+	WORKSPACE_INVITATION_DAYS,
+	type WorkspaceCommand,
+} from '../membershipService';
 
 import {
 	type createAccountAccess,
@@ -48,9 +59,9 @@ const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 ]);
 
 export function createAccountProfile(
-	context: Pick<AccountFlowContext, 'mail' | 'workspace'> &
-		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier'> &
-		AccountSettings<'enterpriseSsoRequired' | 'registrationEnabled'>,
+	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace'> &
+		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier' | 'revealEmail'> &
+		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
 	{
 		user: User,
 		oneTimeToken: OneTimeToken,
@@ -94,6 +105,17 @@ export function createAccountProfile(
 
 			return result;
 		});
+	}
+
+	/** The address of an invitation the running keys can still read and match, else nothing. */
+	function invitedAddress(invitation: { emailLookup: string; storedEmail: string }) {
+		try {
+			const email = accounts.revealEmail(invitation.storedEmail);
+
+			return accounts.emailIdentifier(email) === invitation.emailLookup ? email : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	return {
@@ -231,9 +253,9 @@ export function createAccountProfile(
 			const { id, message, issued } = registration;
 
 			if (message) {
-				await deferAuthEffect(ports, () =>
-					deliverAccountMail(context.mail, message, 'Registration verification'),
-				);
+				await deferAuthEffect(ports, async () => {
+					await deliverAccountMail(context.mail, message, 'Registration verification');
+				});
 			}
 
 			return options.outcome === 'detailed'
@@ -327,9 +349,9 @@ export function createAccountProfile(
 								{ id: String(record.id) },
 							);
 
-							await deferAuthEffect(child, () =>
-								deliverAccountMail(context.mail, message, 'Email change verification'),
-							);
+							await deferAuthEffect(child, async () => {
+								await deliverAccountMail(context.mail, message, 'Email change verification');
+							});
 						}
 
 						identity.recordSuccess(child, 'account-email-change', 'password');
@@ -347,6 +369,108 @@ export function createAccountProfile(
 
 				return { status: 'duplicate' } as const;
 			}
+		},
+
+		/**
+		 * A membership change by a workspace administrator. An invitation is answered alike
+		 * whether or not the address has an account, and is mailed either way once the change
+		 * commits; a failed delivery is logged, the invitation stands and inviting again sends.
+		 */
+		async changeWorkspaceMembership(
+			ports: AccountRequestPorts,
+			actor: AuthUser,
+			command: WorkspaceCommand,
+		) {
+			if (command.action !== 'invite') {
+				return changeWorkspaceMember(
+					ports.database,
+					actor,
+					command.action === 'revoke'
+						? { action: command.action, emailLookup: accounts.emailIdentifier(command.email) }
+						: command,
+				);
+			}
+
+			const address = command.email.trim().toLowerCase();
+
+			const emailLookup = accounts.emailIdentifier(address);
+
+			const mailDue = await changeWorkspaceMember(ports.database, actor, {
+				action: command.action,
+				role: command.role,
+				emailLookup,
+				storedEmail: accounts.emailColumns(address).email,
+			});
+
+			if (mailDue) {
+				const origin = new URL(config.appUrl);
+
+				if (ports.established.workspaceHostname) {
+					origin.hostname = ports.established.workspaceHostname;
+				}
+
+				const subject = 'You have been invited to a workspace';
+
+				const tenantId = ports.established.tenant.id;
+
+				await deferAuthEffect(ports, async () => {
+					const delivered = await deliverAccountMail(
+						context.mail,
+						{
+							to: address,
+							subject,
+							body: `${subject}\n\nYou can join the workspace "${ports.established.tenant.slug}". Sign in or register with this address, verify it and accept the invitation within ${WORKSPACE_INVITATION_DAYS} days.\n\n${origin.origin}\n`,
+						},
+						'Workspace invitation',
+					);
+
+					if (delivered) {
+						return;
+					}
+
+					try {
+						await context.runInTenant(tenantId, (database) =>
+							releaseInvitationMail(database, emailLookup),
+						);
+					} catch (error) {
+						// The claim lapses with its window; the invitation is already recorded.
+						appLogger.error('Workspace invitation mail claim not released', {
+							codes: transportErrorCodes(error),
+						});
+					}
+				});
+			}
+
+			return true;
+		},
+
+		/** The workspace's pending invitations, with the invited addresses. */
+		async workspaceInvitations(ports: AccountRequestPorts, actor: AuthUser) {
+			const invitations = await listWorkspaceInvitations(ports.database, actor);
+
+			const listed = [];
+
+			for (const invitation of invitations) {
+				const { emailLookup, storedEmail, role, invitedAt, expiresAt } = invitation;
+
+				const email = invitedAddress(invitation);
+
+				// A retired key or a changed lookup leaves a row no address can revoke.
+				if (email === undefined) {
+					await discardWorkspaceInvitation(ports.database, { emailLookup, storedEmail });
+					appLogger.warn('Unreadable workspace invitation removed');
+					continue;
+				}
+
+				listed.push({
+					email,
+					role,
+					invitedAt: new Date(invitedAt).toISOString(),
+					expiresAt: new Date(expiresAt).toISOString(),
+				});
+			}
+
+			return listed;
 		},
 
 		/** A verified account can accept its invitation on the workspace's selected host. */

@@ -254,6 +254,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/scheduler/schedule`
 - `@getstrata/core/security/oauthState`
 - `@getstrata/core/security/publicReads`
+- `@getstrata/core/security/purposeKey`
 - `@getstrata/core/security/recoveryCodes`
 - `@getstrata/core/security/safeFetch`
 - `@getstrata/core/security/safePath`

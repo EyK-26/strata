@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { cliCommands } from '../../../packages/strata-cli/src/commandDefinitions';
 import { runTool } from '../../../packages/strata-cli/src/commands/tools';
@@ -168,33 +167,4 @@ test('test --database validates the target before spawning and retains the Bun e
 	} finally {
 		process.exitCode = exitCode ?? 0;
 	}
-});
-
-test('tinker exposes scoped helpers and disposes the boot when the operator exits', async () => {
-	await using fixtureApp = await fixture(true);
-
-	const { app, trace } = fixtureApp;
-
-	const input = new PassThrough();
-
-	const output = new PassThrough();
-
-	let transcript = '';
-
-	output.on('data', (chunk) => {
-		transcript += chunk;
-
-		if (String(chunk) === 'strata> ') {
-			process.nextTick(() =>
-				input.write(
-					transcript === 'strata> '
-						? "app.config.name + ':' + typeof withWorkspace + ':' + typeof withDatabase\n"
-						: '.exit\n',
-				),
-			);
-		}
-	});
-	await runTool('tinker', app, [], env, undefined, { input, output, terminal: false });
-	expect(transcript).toContain('release:function:function');
-	expect(await trace()).toBe('|disposed');
 });

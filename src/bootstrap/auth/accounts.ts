@@ -51,7 +51,7 @@ import {
 	createAccountFlows,
 	type PendingMfaProof,
 } from './accountFlows';
-import type { PasswordResetDispatcher } from './accountWorkflows';
+import type { PasswordResetDispatcher, TenantRunner } from './accountWorkflows';
 import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
 import { createScimHandler } from './scim';
@@ -70,6 +70,8 @@ export type AccountServicesOptions = Omit<
 	readonly mail: MailSender;
 	/** Runs the account work of a password reset request after the response. */
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** Runs account work in a workspace once the request's transaction has ended. */
+	readonly runInTenant: TenantRunner;
 	/** The modules' workspace grants, added to the configuration's `workspaceGrants`. */
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
 	/** The modules' platform `admin` grants, refused with `workspaceGrants`, where they reach no one. */
@@ -322,7 +324,7 @@ export function createAccountServices(
 		throw new TypeError('Account models must match the configured guards.');
 	}
 
-	const { mail, dispatchPasswordReset } = options;
+	const { mail, dispatchPasswordReset, runInTenant } = options;
 
 	if (typeof mail?.send !== 'function') {
 		throw new TypeError('Account services require the application mail sender.');
@@ -330,6 +332,10 @@ export function createAccountServices(
 
 	if (typeof dispatchPasswordReset !== 'function') {
 		throw new TypeError('Account services require password reset dispatch.');
+	}
+
+	if (typeof runInTenant !== 'function') {
+		throw new TypeError('Account services require a tenant runner.');
 	}
 
 	const { env, events, snapshot, config } = runtime(options, authConfig);
@@ -461,6 +467,7 @@ export function createAccountServices(
 		events,
 		mail,
 		dispatchPasswordReset,
+		runInTenant,
 		credentialAdmission,
 		mfaSecrets,
 		accounts: store,

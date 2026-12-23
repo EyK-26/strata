@@ -2,8 +2,10 @@ import { join, resolve } from 'node:path';
 
 import {
 	createPasswordResetDispatcher,
+	createTenantRunner,
 	type PasswordResetDispatcher,
 	passwordResetMaxPending,
+	type TenantRunner,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import type {
 	AppRouteDeclarations,
@@ -276,6 +278,8 @@ export interface HttpBootstrappedApp extends BootstrappedAppFields, AbsentExcept
 export interface CommandBootstrappedApp
 	extends BootstrappedAppFields, AbsentExcept<'outboxOperations' | 'operations'> {
 	readonly mode: 'command';
+	/** Every registered model: the application's, its modules' and those of the boot options. */
+	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** The schedules declared by this application's modules, in module order. */
 	readonly moduleSchedules: readonly NonNullable<AppModule['schedule']>[];
 	/** Failed delivery inspection and replay. */
@@ -337,6 +341,8 @@ export type ApplicationAuthOptions = Omit<
 	readonly signatureSecret?: string;
 	readonly resolveTenant?: MetadataPorts['tenant'];
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** Runs account work in a workspace once the request's transaction has ended. */
+	readonly runInTenant: TenantRunner;
 	/** The application's mail sender, also bound to `CORE_MAIL_TOKEN`. */
 	readonly mail: MailSender;
 	/**
@@ -588,7 +594,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const loadAppModules = moduleDiscovery.load;
 
-	const { commands: migrations, migrateFromBoot } = composeMigrationCommands({
+	const {
+		commands: migrations,
+		migrateFromBoot,
+		loadMigrations,
+	} = composeMigrationCommands({
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
 		allowMissingDirectory: definition.migrations?.directory === undefined,
 		tenancy: definition.tenancy,
@@ -774,6 +784,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			credentialAdmission: http.credentialAdmission,
 			resolveTenant: requestTenantResolver,
 			dispatchPasswordReset: passwordResets,
+			runInTenant: createTenantRunner(run),
 			mail: drivers.mail,
 		});
 
@@ -798,7 +809,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				options.mode === 'http',
 			);
 
-			expectedMigrations = migrationInventoryCheck(inventory);
+			// Other modes read the migration files only if asked whether the schema is ready.
+			expectedMigrations =
+				options.mode === 'http'
+					? migrationInventoryCheck(inventory)
+					: async (database) => migrationInventoryCheck(await loadMigrations())(database);
 			hasFileMigrations = inventory.length > 0;
 
 			if (privileged) {
@@ -815,6 +830,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			},
 			modules.flatMap((module) => module.listeners ?? []),
 		);
+
+		const registeredModels = Object.freeze([...models, ...(options.persistence?.models ?? [])]);
 
 		const catalog =
 			definition.automaticModelCacheInvalidation === false
@@ -1137,10 +1154,23 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											actor: { kind: 'system', policy: 'http.schema-health' },
 											signal,
 										},
-										async ({ database }) =>
-											(await expectedMigrations(database)) &&
-											((await inspectTenantSchema?.(database))?.length ?? 0) === 0 &&
-											(definition.health ? await definition.health(database) : true),
+										async ({ database }) => {
+											if (!(await expectedMigrations(database))) {
+												return 'The recorded migrations differ from the deployed migration files.';
+											}
+
+											const problems = (await inspectTenantSchema?.(database)) ?? [];
+
+											if (problems.length) {
+												return `Tenant isolation is incomplete: ${problems.map(({ name, reason }) => `${name} ${reason}`).join('; ')}.`;
+											}
+
+											if (definition.health && !(await definition.health(database))) {
+												return 'The health check of defineApp returned false.';
+											}
+
+											return true;
+										},
 									);
 								},
 							}),
@@ -1163,7 +1193,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									: { main: dbOptions },
 								isolated,
 								preparation: [outbox.token],
-								models: [...models, ...(options.persistence?.models ?? [])],
+								models: registeredModels,
 								modelEffects: [
 									...catalog.flatMap((declaration) => declaration.modelEffects),
 									...(options.persistence?.modelEffects ?? []),
@@ -1221,6 +1251,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				...(fields.mode === 'command'
 					? {
 							...fields,
+							models: registeredModels,
 							moduleSchedules: Object.freeze(
 								modules.flatMap((module) =>
 									module.schedule ? [module.schedule.bind(module)] : [],

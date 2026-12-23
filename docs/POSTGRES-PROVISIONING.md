@@ -78,6 +78,9 @@ Keep the operations login outside the runtime role's membership graph.
    | Initial admin                | `INSERT` and `SELECT (id)` on `initial_admin_provisioning`, `SELECT, INSERT` on `users`, `USAGE` on `users_id_seq`, and `SELECT, INSERT, UPDATE` on `workspace_memberships` |
    | Account encryption rotation  | `SELECT, INSERT, UPDATE` on `strata_encryption_rotation`, `SELECT (id, email, email_lookup, mfa_secret)` and `UPDATE (email, mfa_secret)` on `users`                        |
 
+   `bun strata doctor` warns, and stays ready, while the login lacks a failed-job grant. Every
+   command that is refused names the object and the login.
+
    Grants for commands run once or on demand can be assigned only when needed.
    Grant feature-specific object access after creating or recreating a table;
    avoid broad default DML grants across all application tables. The local Compose

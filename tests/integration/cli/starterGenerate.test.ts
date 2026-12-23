@@ -368,7 +368,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 			const environment = {
 				APP_ENV: 'development',
-				NODE_ENV: 'production',
+				NODE_ENV: 'development',
 				PATH: process.env.PATH,
 				DATABASE_URL: developmentUrl,
 				APP_DATABASE_URL: devRuntime.href,
@@ -419,6 +419,14 @@ for (const tenancy of ['none', 'rls'] as const) {
 				await development.unsafe("INSERT INTO isolation_sentinel VALUES ('keep')");
 
 				const args = ['node_modules/.bin/strata', 'migrate', '--test'];
+
+				// A process that declares production never takes --test.
+				const production = await run(args, { NODE_ENV: 'production' });
+
+				expect(production.exitCode).toBe(1);
+				expect(production.output).toContain('--test is refused');
+				expect(await Bun.file(trace).exists()).toBe(false);
+				await verifyDevelopment();
 
 				const denied = await run(args, {
 					TEST_DATABASE_URL: devRuntime.href.replace('localhost:', '127.0.0.1:'),
@@ -1391,13 +1399,13 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('kernel.route(controller.enrollMfa,');
 		expect(auth).not.toMatch(/pendingMfa|revokeUserSessions|events\.record\(/);
 		expect(auth).toContain(
-			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
+			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
 		);
 		expect(auth).toMatch(
-			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true \}\)/,
+			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true, identity: true \}\)/,
 		);
 		expect(auth).toContain(
-			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true, workspace: "account" })',
+			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true })',
 		);
 		expect(auth).toContain('kernel.route(controller.verifyEmail,');
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
@@ -1438,23 +1446,23 @@ describe('create-strata generate', () => {
 		// Account, token and one-time token rows are written by the package workflows.
 		expect(auth).not.toMatch(/\.model\((?:User|ApiToken|AuthOneTimeToken)\)/);
 		expect(auth).toContain('kernel.route(controller.loginWithToken,');
-		expect(auth).toContain('identity: true, workspace: "account"');
+		expect(auth).toContain('identity: true');
 		expect(auth).toContain('kernel.route(controller.register,');
 		expect(auth).toContain('body: accountRequestContracts.register');
 		expect(auth).toContain('body: accountRequestContracts.login');
 		expect(auth).toContain('extends AccountApiController');
 		expect(auth).toContain('extends AccountWebController');
 		expect(auth).toContain(
-			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
+			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
 		);
 		expect(auth).toMatch(
-			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true \}\)/,
+			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true, identity: true \}\)/,
 		);
 		expect(auth).toContain(
-			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true, workspace: "account" })',
+			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true })',
 		);
 		expect(auth).toMatch(
-			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: \["\/reset-password"\], identity: true, workspace: "account", openApi: \{\s*summary: "Complete a password reset"/,
+			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: \["\/reset-password"\], identity: true, openApi: \{\s*summary: "Complete a password reset"/,
 		);
 		expect(auth).not.toContain('isValidEmail');
 		expect(auth).not.toContain('hasFreshPasswordConfirmation');
@@ -1536,7 +1544,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('body: accountRequestContracts.token');
 		expect(auth).toContain('extends AccountApiController');
 		expect(auth).toMatch(
-			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true, workspace: "account", openApi: \{\s*summary: "Complete a password reset"/,
+			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true, openApi: \{\s*summary: "Complete a password reset"/,
 		);
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
 	});
@@ -2370,7 +2378,7 @@ export default probeModule;
 				expect(authModule).toContain('onThrottled: controller.registrationThrottled');
 				expect(authModule).not.toContain('renderHtmx');
 				expect(authModule).toContain(
-					'GET: kernel.route(sso.startOidc, { openApi: { summary: "Start OIDC sign-in", responses:',
+					'GET: kernel.route(sso.startOidc, { identity: true, openApi: { summary: "Start OIDC sign-in", responses:',
 				);
 				expect(authModule).toContain(
 					'GET: kernel.route(sso.completeOidc, { identity: true, openApi: { summary: "Complete OIDC sign-in",',
@@ -4096,7 +4104,7 @@ export default probeModule;
 					}),
 				});
 
-				expect(invalidLogin.status).toBe(200);
+				expect(invalidLogin.status).toBe(422);
 				const invalidHtml = await invalidLogin.text();
 
 				expect(invalidHtml).toContain('These credentials do not match our records.');
@@ -4330,37 +4338,38 @@ export default probeModule;
 
 				const url = `${origin}/api/v1/auth/mfa`;
 
-				const setup = await fetch(url, { headers });
-
-				expect(setup.status).toBe(200);
-				const { secret, proof } = (await setup.json()) as { secret: string; proof: string };
-
-				expect(proof).toBeTruthy();
-
-				const unexpectedConfirm = await fetch(`${origin}/api/v1/auth/confirm-password`, {
+				// The setup secret is handed out only after the password is confirmed.
+				expect((await fetch(url, { headers })).status).toBe(423);
+				const confirmation = await fetch(`${origin}/api/v1/auth/confirm-password`, {
 					method: 'POST',
 					headers,
 					body: JSON.stringify({ password }),
 				});
 
-				expect(unexpectedConfirm.status).toBe(404);
-				const wrongEnrollmentPassword = await fetch(url, {
-					method: 'POST',
-					headers,
-					body: JSON.stringify({
-						secret,
-						proof,
-						code: generateTotp(secret),
-						password: 'wrong-password',
-					}),
-				});
+				expect(confirmation.status).toBe(200);
+				const proven = {
+					...headers,
+					'x-password-confirmation': ((await confirmation.json()) as { confirmation: string })
+						.confirmation,
+				};
 
-				expect(wrongEnrollmentPassword.status).toBe(403);
-				const enrolled = await fetch(url, {
-					method: 'POST',
-					headers,
-					body: JSON.stringify({ secret, proof, code: generateTotp(secret), password }),
-				});
+				const setup = await fetch(url, { headers: proven });
+
+				expect(setup.status).toBe(200);
+				const { secret, setupToken } = (await setup.json()) as {
+					secret: string;
+					setupToken: string;
+				};
+
+				const enroll = (requestHeaders: Record<string, string>) =>
+					fetch(url, {
+						method: 'POST',
+						headers: requestHeaders,
+						body: JSON.stringify({ setupToken, code: generateTotp(secret) }),
+					});
+
+				expect((await enroll(headers)).status).toBe(423);
+				const enrolled = await enroll(proven);
 
 				expect(enrolled.status).toBe(200);
 				const { recoveryCodes } = (await enrolled.json()) as { recoveryCodes: string[] };

@@ -3,7 +3,14 @@ import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
 import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { TransactionSession } from '@getstrata/core/database/session';
-import { ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
+import { ForbiddenError, HttpError, ValidationError } from '@getstrata/core/errors/http';
+import {
+	emailRule,
+	maxLength,
+	required,
+	stringRule,
+	validateObject,
+} from '@getstrata/core/validation/rules';
 
 import type { MetadataPorts } from './persistenceContracts';
 
@@ -76,7 +83,7 @@ export async function requireWorkspaceRole(
 	return role;
 }
 
-const membershipActions = ['invite', 'remove', 'suspend', 'resume'] as const;
+const memberActions = ['remove', 'suspend', 'resume'] as const;
 
 const assignableRoles = ['admin', 'member'] as const;
 
@@ -86,11 +93,40 @@ const userIdSchema = Object.freeze({
 	maximum: Number.MAX_SAFE_INTEGER,
 });
 
+const inviteeRules = { email: [required(), stringRule(), maxLength(254), emailRule()] } as const;
+
+const invitationActions = ['invite', 'revoke'] as const;
+
+/** How long a workspace invitation can be accepted. */
+export const WORKSPACE_INVITATION_DAYS = 7;
+
+/** The window in which one address is mailed at most once. */
+export const WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS = 3600;
+
+/** The addresses one workspace can mail within the window. */
+export const WORKSPACE_INVITATION_MAIL_LIMIT = 50;
+
+const emailSchema = Object.freeze({ type: 'string', format: 'email', maxLength: 254 });
+
 export const workspaceChangeSchema = {
 	oneOf: [
 		{
 			type: 'object',
-			properties: { action: { enum: [...membershipActions] }, userId: userIdSchema },
+			properties: {
+				action: { const: 'invite' },
+				email: emailSchema,
+				role: { enum: [...assignableRoles] },
+			},
+			required: ['action', 'email'],
+		},
+		{
+			type: 'object',
+			properties: { action: { const: 'revoke' }, email: emailSchema },
+			required: ['action', 'email'],
+		},
+		{
+			type: 'object',
+			properties: { action: { enum: [...memberActions] }, userId: userIdSchema },
 			required: ['action', 'userId'],
 		},
 		{
@@ -105,13 +141,49 @@ export const workspaceChangeSchema = {
 	],
 };
 
+type AssignableRole = (typeof assignableRoles)[number];
+
+/**
+ * A change to the workspace. Invitations name the account's email lookup, never its id;
+ * `storedEmail` is the address as accounts store it, kept so administrators can list it.
+ */
 type WorkspaceChange =
-	| { action: 'invite'; userId: number }
-	| { action: 'role'; userId: number; role: (typeof assignableRoles)[number] }
-	| { action: Exclude<(typeof membershipActions)[number], 'invite'>; userId: number };
+	| { action: 'invite'; emailLookup: string; storedEmail: string; role: AssignableRole }
+	| { action: 'revoke'; emailLookup: string }
+	| { action: 'role'; userId: number; role: AssignableRole }
+	| { action: (typeof memberActions)[number]; userId: number };
+
+/** What an administrator asks for. The transport turns an email into its lookup. */
+export type WorkspaceCommand =
+	| { action: 'invite'; email: string; role: AssignableRole }
+	| { action: 'revoke'; email: string }
+	| Extract<WorkspaceChange, { userId: number }>;
 
 /** Validate a workspace administration command at the transport boundary. */
-export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
+export function parseWorkspaceChange(payload: unknown): WorkspaceCommand {
+	const invitation =
+		payload && typeof payload === 'object' && 'action' in payload
+			? invitationActions.find((value) => value === payload.action)
+			: undefined;
+
+	if (invitation) {
+		const { email } = validateObject(payload, inviteeRules);
+
+		if (invitation === 'revoke') {
+			return { action: invitation, email };
+		}
+
+		const requested = payload && typeof payload === 'object' && 'role' in payload;
+
+		const role = requested ? assignableRoles.find((value) => value === payload.role) : 'member';
+
+		if (!role) {
+			throw new ValidationError('The membership action is invalid.');
+		}
+
+		return { action: invitation, email, role };
+	}
+
 	if (!payload || typeof payload !== 'object' || !('action' in payload) || !('userId' in payload)) {
 		throw new ValidationError('A membership action and user id are required.');
 	}
@@ -126,7 +198,7 @@ export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
 		throw new ValidationError('The user id must be a positive integer.');
 	}
 
-	const memberAction = membershipActions.find((value) => value === action);
+	const memberAction = memberActions.find((value) => value === action);
 
 	if (memberAction) {
 		return { action: memberAction, userId };
@@ -143,8 +215,146 @@ export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
 	throw new ValidationError('The membership action is invalid.');
 }
 
+async function requireWorkspaceManager(db: TransactionSession, actor: AuthUser) {
+	const role = await requireWorkspaceRole(db, actor, 'admin');
+
+	if (actor.tokenId !== undefined && !actor.abilities?.includes('workspace:manage')) {
+		throw new ForbiddenError('Workspace management ability required.');
+	}
+
+	return role;
+}
+
+/**
+ * Expired invitations and lapsed mail claims are removed by the operations that meet them;
+ * nothing is scheduled.
+ */
+async function purgeExpiredInvitations(db: TransactionSession, tenantId: number | null = null) {
+	await db.execute({
+		text: `DELETE FROM workspace_invitations
+			WHERE tenant_id = COALESCE($1::integer, app_current_tenant_id())
+				AND expires_at <= clock_timestamp()`,
+		params: [tenantId],
+	});
+
+	await db.execute({
+		text: `DELETE FROM workspace_invitation_mail
+			WHERE tenant_id = COALESCE($1::integer, app_current_tenant_id())
+				AND sent_at <= clock_timestamp() - make_interval(secs => $2)`,
+		params: [tenantId, WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
+	});
+}
+
+/**
+ * Claims the invitation mail of an address: false when it was mailed within the window. The
+ * claim outlives a revoked invitation, so inviting again cannot send more mail.
+ */
+async function claimInvitationMail(db: TransactionSession, emailLookup: string) {
+	// Serializes the invitations of one workspace, so concurrent requests cannot pass the limit.
+	await db.execute({
+		text: `SELECT pg_advisory_xact_lock(hashtext('workspace_invitations'), app_current_tenant_id())`,
+		params: [],
+	});
+
+	const sent = await db.execute<{ email_lookup: string }>({
+		text: `SELECT email_lookup FROM workspace_invitation_mail
+			WHERE tenant_id = app_current_tenant_id()`,
+		params: [],
+	});
+
+	if (sent.some((row) => row.email_lookup === emailLookup)) {
+		return false;
+	}
+
+	if (sent.length >= WORKSPACE_INVITATION_MAIL_LIMIT) {
+		throw new HttpError(429, 'Too many workspace invitations. Try again later.');
+	}
+
+	await db.execute({
+		text: `INSERT INTO workspace_invitation_mail (tenant_id, email_lookup, sent_at)
+			VALUES (app_current_tenant_id(), $1, clock_timestamp())`,
+		params: [emailLookup],
+	});
+
+	return true;
+}
+
+/** Gives back the mail claim of an address whose invitation email was not handed over. */
+export async function releaseInvitationMail(db: TransactionSession, emailLookup: string) {
+	await db.execute({
+		text: `DELETE FROM workspace_invitation_mail
+			WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1`,
+		params: [emailLookup],
+	});
+}
+
+/** The pending invitations of the current workspace, for its administrators and owners. */
+export async function listWorkspaceInvitations(
+	db: SelectedSession,
+	actor: AuthUser,
+): Promise<
+	{
+		emailLookup: string;
+		storedEmail: string;
+		role: AssignableRole;
+		invitedAt: Date;
+		expiresAt: Date;
+	}[]
+> {
+	if (!('afterCommit' in db)) {
+		return db.transaction((transaction) => listWorkspaceInvitations(transaction, actor));
+	}
+
+	await requireWorkspaceManager(db, actor);
+	await purgeExpiredInvitations(db);
+
+	const rows = await db.execute<{
+		email_lookup: string;
+		email: string;
+		role: AssignableRole;
+		created_at: Date;
+		expires_at: Date;
+	}>({
+		text: `SELECT email_lookup, email, role, created_at, expires_at FROM workspace_invitations
+			WHERE tenant_id = app_current_tenant_id()
+			ORDER BY created_at, email_lookup`,
+		params: [],
+	});
+
+	return rows.map((row) => ({
+		emailLookup: row.email_lookup,
+		storedEmail: row.email,
+		role: row.role,
+		invitedAt: row.created_at,
+		expiresAt: row.expires_at,
+	}));
+}
+
+/**
+ * Removes a listed invitation that the running keys can no longer use. The stored value is
+ * matched too, so an invitation recorded again in the meantime stays.
+ */
+export async function discardWorkspaceInvitation(
+	db: SelectedSession,
+	invitation: { readonly emailLookup: string; readonly storedEmail: string },
+) {
+	await db.execute({
+		text: `DELETE FROM workspace_invitations
+			WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1 AND email = $2`,
+		params: [invitation.emailLookup, invitation.storedEmail],
+	});
+}
+
 /** Only an owner can grant or withdraw administrator rights. Owner transfer
- * is a separate operation. Repeating an invitation never restores access. */
+ * is a separate operation.
+ *
+ * An invitation is recorded by email lookup whether or not an account exists, so the
+ * result says nothing about accounts. Repeating it never restores a suspended member.
+ * Removing a member voids the earlier invitations that account could accept; an
+ * invitation to another address of the same person stands until it is revoked.
+ *
+ * Resolves to false when a change applied to nothing. For an invitation, which is always
+ * recorded, it resolves to whether the address is due an invitation email. */
 export async function changeWorkspaceMember(
 	db: SelectedSession,
 	actor: AuthUser,
@@ -156,25 +366,57 @@ export async function changeWorkspaceMember(
 		);
 	}
 
-	const role = await requireWorkspaceRole(db, actor, 'admin');
+	const role = await requireWorkspaceManager(db, actor);
 
-	if (actor.tokenId !== undefined && !actor.abilities?.includes('workspace:manage')) {
-		throw new ForbiddenError('Workspace management ability required.');
+	if (change.action === 'invite') {
+		if (change.role === 'admin' && role !== 'owner') {
+			throw new ForbiddenError('Workspace change is not permitted.');
+		}
+
+		await purgeExpiredInvitations(db);
+
+		const mailDue = await claimInvitationMail(db, change.emailLookup);
+
+		const recorded = await db.execute({
+			text: `INSERT INTO workspace_invitations
+					(tenant_id, email_lookup, email, role, created_at, expires_at)
+				VALUES (app_current_tenant_id(), $1, $2, $3, clock_timestamp(),
+					clock_timestamp() + make_interval(days => $4))
+				ON CONFLICT (tenant_id, email_lookup)
+				DO UPDATE SET email = EXCLUDED.email, role = EXCLUDED.role,
+					created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
+					WHERE workspace_invitations.role = 'member' OR $5 = 'owner'
+				RETURNING email_lookup`,
+			params: [
+				change.emailLookup,
+				change.storedEmail,
+				change.role,
+				WORKSPACE_INVITATION_DAYS,
+				role,
+			],
+		});
+
+		if (recorded.length !== 1) {
+			throw new ForbiddenError('Workspace change is not permitted.');
+		}
+
+		return mailDue;
+	}
+
+	if (change.action === 'revoke') {
+		const revoked = await db.execute({
+			text: `DELETE FROM workspace_invitations
+				WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1
+					AND (role = 'member' OR $2 = 'owner')
+				RETURNING email_lookup`,
+			params: [change.emailLookup, role],
+		});
+
+		return revoked.length === 1;
 	}
 
 	if (resolveUserId(actor) === change.userId || (change.action === 'role' && role !== 'owner')) {
 		throw new ForbiddenError('Workspace change is not permitted.');
-	}
-
-	if (change.action === 'invite') {
-		const rows = await db.execute({
-			text: `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-				VALUES (app_current_tenant_id(), $1, 'member', 'invited')
-				ON CONFLICT DO NOTHING RETURNING user_id`,
-			params: [change.userId],
-		});
-
-		return rows.length === 1;
 	}
 
 	const target = `tenant_id = app_current_tenant_id() AND user_id = $1
@@ -207,6 +449,15 @@ export async function changeWorkspaceMember(
 
 	const rows = await db.execute({ text: `${text} RETURNING user_id`, params });
 
+	if (change.action === 'remove' && rows.length === 1) {
+		await db.execute({
+			text: `INSERT INTO workspace_removals (tenant_id, user_id, removed_at)
+				VALUES (app_current_tenant_id(), $1, clock_timestamp())
+				ON CONFLICT (tenant_id, user_id) DO UPDATE SET removed_at = EXCLUDED.removed_at`,
+			params: [change.userId],
+		});
+	}
+
 	return rows.length === 1;
 }
 
@@ -220,14 +471,67 @@ export async function acceptWorkspaceInvite(
 		throw new ForbiddenError('Verify your account before joining a workspace.');
 	}
 
-	const rows = await db.execute({
-		text: `UPDATE workspace_memberships SET status = 'active'
-			WHERE tenant_id = COALESCE($2, app_current_tenant_id()) AND user_id = $1 AND status = 'invited'
+	if (!('afterCommit' in db)) {
+		return db.transaction((transaction): Promise<boolean> =>
+			acceptWorkspaceInvite(transaction, user, tenantId),
+		);
+	}
+
+	const params = [resolveUserId(user), tenantId ?? null];
+
+	await purgeExpiredInvitations(db, tenantId ?? null);
+
+	// An invitation recorded for this account's own email, newer than any removal. One statement
+	// consumes it and creates the membership, so a revocation either precedes both or finds
+	// nothing. An active or suspended membership is left alone: PostgreSQL refuses, not skips, a
+	// conflicting row the identity policy may not update.
+	const invited = await db.execute({
+		text: `WITH consumed AS (
+				DELETE FROM workspace_invitations i USING users u
+				WHERE u.id = $1 AND u.email_lookup = i.email_lookup
+					AND i.tenant_id = COALESCE($2, app_current_tenant_id())
+					AND i.expires_at > clock_timestamp()
+					AND NOT EXISTS (
+						SELECT 1 FROM workspace_removals r
+						WHERE r.tenant_id = i.tenant_id AND r.user_id = u.id AND r.removed_at >= i.created_at
+					)
+					AND NOT EXISTS (
+						SELECT 1 FROM workspace_memberships m
+						WHERE m.tenant_id = i.tenant_id AND m.user_id = u.id AND m.status <> 'invited'
+					)
+				RETURNING i.tenant_id, i.role
+			)
+			INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+			SELECT tenant_id, $1, role, 'active' FROM consumed
+			ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active'
+				WHERE workspace_memberships.status = 'invited'
 			RETURNING user_id`,
-		params: [resolveUserId(user), tenantId ?? null],
+		params,
 	});
 
-	return rows.length === 1;
+	// A registration or single sign-on can also leave the account's own membership pending.
+	const rows = invited.length
+		? invited
+		: await db.execute({
+				text: `UPDATE workspace_memberships SET status = 'active'
+					WHERE tenant_id = COALESCE($2, app_current_tenant_id()) AND user_id = $1
+						AND status = 'invited'
+					RETURNING user_id`,
+				params,
+			});
+
+	if (rows.length !== 1) {
+		return false;
+	}
+
+	await db.execute({
+		text: `DELETE FROM workspace_invitations
+			WHERE tenant_id = COALESCE($2, app_current_tenant_id())
+				AND email_lookup = (SELECT email_lookup FROM users WHERE id = $1)`,
+		params,
+	});
+
+	return true;
 }
 
 /** Explicit application grants, independent of the platform administrator role. */

@@ -117,7 +117,7 @@ function createOpenApiGenerateCommand(
 	return createOpenApiCommand(
 		bootstrap,
 		config,
-		async (spec, count, { apiPrefix, sdkClassName }) => {
+		async (spec, count, { apiPrefix }) => {
 			const jsonPath = join(process.cwd(), 'docs/openapi.json');
 
 			const contents = await formatOpenApiDocument(spec);
@@ -126,7 +126,7 @@ function createOpenApiGenerateCommand(
 
 			if (withSdk) {
 				await mkdir(dirname(sdkPath), { recursive: true });
-				await writeFile(sdkPath, renderTypeScriptSdk(spec, apiPrefix, sdkClassName), 'utf8');
+				await writeFile(sdkPath, renderTypeScriptSdk(spec, apiPrefix), 'utf8');
 			}
 
 			await writeFile(jsonPath, contents, 'utf8');
@@ -152,7 +152,7 @@ function createOpenApiCheckCommand(
 	return createOpenApiCommand(
 		bootstrap,
 		config,
-		async (spec, count, { apiPrefix, sdkClassName }) => {
+		async (spec, count, { apiPrefix }) => {
 			const jsonPath = join(process.cwd(), 'docs/openapi.json');
 
 			const generated: unknown = JSON.parse(renderOpenApiDocument(spec));
@@ -193,7 +193,7 @@ function createOpenApiCheckCommand(
 					}
 				}
 
-				if (installedSdk !== renderTypeScriptSdk(spec, apiPrefix, sdkClassName)) {
+				if (installedSdk !== renderTypeScriptSdk(spec, apiPrefix)) {
 					console.error(`${sdkPath} is missing or differs from the generated SDK.`);
 					console.error('Run `bun strata openapi:generate --sdk` and commit the SDK.');
 

@@ -56,6 +56,7 @@ const options: AccountServicesOptions = {
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: () => ['read'],
 	mail,
+	runInTenant: async () => {},
 	dispatchPasswordReset: () => {},
 };
 
@@ -675,6 +676,10 @@ test('account mail goes through the application sender, never a driver built fro
 			),
 		).toThrow('Account services require password reset dispatch.');
 	}
+
+	expect(() =>
+		createAccountServices({ ...options, runInTenant: undefined as never }, config, accounts),
+	).toThrow('Account services require a tenant runner.');
 
 	for (const missing of [undefined, null, {}, { send: 'not a function' }]) {
 		expect(() =>

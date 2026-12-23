@@ -45,10 +45,15 @@ const REDIS_CONFIGURATION_FAILURES = new Set([
 	'ERR_REDIS_TLS_UPGRADE_FAILED',
 ]);
 
+/** A boot refusal words what to fix itself; the code marks it for the CLI. */
+function refusal(message: string): Error {
+	return Object.assign(new Error(message), { code: 'STRATA_BOOT_REFUSAL' });
+}
+
 function unsupported(found: string): Error {
 	const { major, minor } = MINIMUM_REDIS_VERSION;
 
-	return new Error(
+	return refusal(
 		`The Redis server behind REDIS_URL is ${found}; Strata requires Redis ${major}.${minor} or newer.`,
 	);
 }
@@ -98,7 +103,7 @@ async function assertRedisServerVersion(
 		const codes = transportErrorCodes(error);
 
 		if (codes.some((code) => REDIS_CONFIGURATION_FAILURES.has(code))) {
-			throw new Error(
+			throw refusal(
 				`Redis rejected REDIS_URL configuration (${codes.join(', ')}). Review the Redis credentials, database and TLS mode.`,
 			);
 		}

@@ -10,7 +10,6 @@ import {
 	appUserAgent,
 	otelServiceName,
 	requireConfiguredSecret,
-	sdkClientClassName,
 	siemEventType,
 	smtpEhloHost,
 	webhookSignatureHeader,
@@ -71,11 +70,10 @@ describe('appKeyPrefix', () => {
 		expect(appDisplayName(env)).toBe('Forum');
 	});
 
-	test('resolves app URL, env, API prefix, and SDK class from caller input', () => {
+	test('resolves app URL, env and API prefix from caller input', () => {
 		expect(appEnv({ NODE_ENV: 'test' })).toBe('test');
 		expect(appUrl({})).toBe('http://localhost:3000');
 		expect(apiPrefix({})).toBe('/api/v1');
-		expect(sdkClientClassName({})).toBe('StrataClient');
 
 		const env = {
 			APP_ENV: 'production',
@@ -87,9 +85,6 @@ describe('appKeyPrefix', () => {
 		expect(appEnv(env)).toBe('production');
 		expect(appUrl(env)).toBe('https://forum.test');
 		expect(apiPrefix(env)).toBe('/api/v2');
-		expect(sdkClientClassName(env)).toBe('ForumClient');
-		expect(sdkClientClassName({ ...env, APP_SDK_CLASS: 'ForumApi' })).toBe('ForumApi');
-		expect(sdkClientClassName({ APP_SDK_CLASS: '123Bad', APP_NAME: '!!!' })).toBe('AppClient');
 		expect(apiPrefix({ API_PREFIX: '///' })).toBe('/api/v1');
 	});
 

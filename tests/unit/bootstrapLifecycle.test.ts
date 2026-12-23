@@ -23,6 +23,7 @@ test('an already-aborted health waiter cannot expose healthy probe metadata', as
 			return { ready: true, checks: { database: 'ok' } };
 		},
 		schema: async () => true,
+		schemaReport: async () => ({ ok: true }),
 		extra: async () => ({ privateProbe: 'must not escape' }),
 		stop() {},
 		drain: async () => {},

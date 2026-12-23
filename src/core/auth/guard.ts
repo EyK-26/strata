@@ -15,7 +15,7 @@ import { timingSafeCompareString } from '../security/timingSafeCompare';
 
 import { isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';
-import { currentAuthUser, currentCredentialSource } from './authContext';
+import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
 import {
 	authenticateGuard,
 	authenticateGuards,
@@ -291,7 +291,7 @@ class AuthManager {
 				throw new TypeError('Invalid role abilities.');
 			}
 
-			const scoped = credentialSource === 'bearer' || user.tokenId !== undefined;
+			const scoped = isTokenCredential(user, credentialSource);
 
 			const claimed =
 				user.abilities === undefined && user.tokenId !== undefined ? [] : user.abilities;

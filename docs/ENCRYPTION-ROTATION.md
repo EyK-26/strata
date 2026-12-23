@@ -46,6 +46,8 @@ directory without it refuses to boot while email encryption is on.
    stay done and a new pass skips current rows.
 3. Start the processes again with the flag set.
 
+Turning field encryption on voids pending workspace invitations; invite those addresses again.
+
 Rows written before step 2 are not found by email while the flag is on, which is why writers
 stop first. Turning the flag off again is not supported once addresses are encrypted: plaintext
 lookups no longer match the keyed values, so sign-in by email stops finding those accounts.
@@ -61,7 +63,7 @@ Email lookup normalizes with trim/lowercase and uses HMAC-SHA256 with the separa
 
 ## Encryption-key rotation
 
-Generate a new encryption key under a new ID, retain all keys needed for existing records/backups, and deploy that retained map to every HTTP process, worker and command before making the new ID active. Keep lookupKey unchanged. A process holding the retained map reads records under either key ID, so nothing is rewritten automatically; the rotation command below re-encrypts under the active key. Rollback must retain every key ID already written. Retiring a key requires an inventory of live records, soft-deleted records, backups and exports; changing configuration alone cannot prove it is safe.
+Generate a new encryption key under a new ID, retain all keys needed for existing records/backups, and deploy that retained map to every HTTP process, worker and command before making the new ID active. Keep lookupKey unchanged. A process holding the retained map reads records under either key ID, so nothing is rewritten automatically; the rotation command below re-encrypts under the active key. `encryption:rotate` does not re-encrypt pending workspace invitation addresses: keep the previous key for seven days after rotating, or revoke pending invitations first. Listing removes an invitation whose address no retained key reads. Rollback must retain every key ID already written. Retiring a key requires an inventory of live records, soft-deleted records, backups and exports; changing configuration alone cannot prove it is safe.
 
 ## Explicit maintenance tooling
 

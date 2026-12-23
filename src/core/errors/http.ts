@@ -25,12 +25,15 @@ function defaultHttpMessage(status: number): string {
 class HttpError extends Error {
 	readonly status: number;
 	readonly details?: unknown;
+	/** A stable machine-readable reason, for clients that act on a specific refusal. */
+	readonly code?: string;
 
-	constructor(status: number, message: string, details?: unknown) {
+	constructor(status: number, message: string, details?: unknown, code?: string) {
 		super(message);
 		this.name = new.target.name;
 		this.status = status;
 		this.details = details;
+		this.code = code;
 	}
 }
 
@@ -65,8 +68,8 @@ class ValidationError extends HttpError {
 }
 
 class ForbiddenError extends HttpError {
-	constructor(message: string = defaultHttpMessage(403), details?: unknown) {
-		super(403, message, details);
+	constructor(message: string = defaultHttpMessage(403), details?: unknown, code?: string) {
+		super(403, message, details, code);
 	}
 }
 

@@ -365,9 +365,9 @@ export function createAccountMail(
 							{ id: String(id) },
 						);
 
-						await deferAuthEffect(child, () =>
-							deliverAccountMail(context.mail, message, 'Verification resend'),
-						);
+						await deferAuthEffect(child, async () => {
+							await deliverAccountMail(context.mail, message, 'Verification resend');
+						});
 					},
 				});
 

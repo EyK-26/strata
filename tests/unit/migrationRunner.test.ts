@@ -794,12 +794,17 @@ test('migration status and writes detect changed migration source', async () => 
 		expect(await getMigrationStatus(db, changed)).toEqual([
 			{ name: '0001_fixture', status: 'changed', batch: 1 },
 		]);
-		await expect(migrateDatabase(db, changed)).rejects.toMatchObject({
-			cause: { message: expect.stringContaining('has changed') },
-		});
-		await expect(rollbackDatabase(db, changed)).rejects.toMatchObject({
-			cause: { message: expect.stringContaining('has changed') },
-		});
+		const refusal =
+			'The file of applied migration 0001_fixture has changed. Restore it and add a new migration';
+
+		// Nothing ran, so the refusal is not reported as a failure "during up".
+		await expect(migrateDatabase(db, changed)).rejects.toThrow(new Error(`${refusal}.`));
+		await expect(rollbackDatabase(db, changed)).rejects.toThrow(new Error(`${refusal}.`));
+		for (const run of [migrateDatabase, rollbackDatabase]) {
+			await expect(run(db, changed, { resetHint: 'reset it' })).rejects.toThrow(
+				new Error(`${refusal}, or reset it.`),
+			);
+		}
 
 		await Bun.write(file, valid.replace('0001_fixture', 'different'));
 		await expect(loadMigrationsFromDirectory(dir)).rejects.toThrow('matching its filename');

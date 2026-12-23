@@ -6,7 +6,7 @@ import type { WebErrorView } from '../view/webErrorView';
 
 /** Return the JSON body for a framework error; response status and headers remain owned. */
 type JsonErrorRenderer = (
-	error: Readonly<Pick<HttpError, 'status' | 'message' | 'details'>>,
+	error: Readonly<Pick<HttpError, 'status' | 'message' | 'details' | 'code'>>,
 	request: Request,
 ) => unknown;
 
@@ -44,6 +44,8 @@ type RequestMeta = {
 			effectiveRole: OrganizationMemberRole | null;
 		};
 		expiredSession?: { readonly name: string; readonly expiredHeader: string };
+		/** The request was refused because the account is not yet a member of the workspace. */
+		membershipRequired?: boolean;
 	};
 	/** API error contracts take precedence over client content negotiation. */
 	errorFormat?: 'json' | 'web';

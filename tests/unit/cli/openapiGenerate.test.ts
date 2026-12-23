@@ -155,11 +155,10 @@ describe('createOpenApiGenerateCommand', () => {
 					{
 						appName: 'Inventory',
 						apiPrefix: '/api/v1',
-						sdkClassName: 'InventoryClient',
 					},
 					true,
 				)();
-				expect(await readFile(sdkPath, 'utf8')).toContain('export class InventoryClient');
+				expect(await readFile(sdkPath, 'utf8')).toContain('export function createClient');
 				expect(output.logs).toContain('TypeScript SDK written to sdk/typescript/client.ts.');
 			} finally {
 				output.restore();

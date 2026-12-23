@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
 import { type CredentialSource, runWithAuthContext } from '@getstrata/core/auth/authContext';
 import {
 	clearPasswordConfirmCookie,
 	createPasswordConfirmCookie,
+	createPasswordConfirmToken,
 	DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS,
 	hasFreshPasswordConfirmation,
 	PASSWORD_CONFIRM_COOKIE,
@@ -43,8 +44,6 @@ describe('passwordConfirmCookie', () => {
 
 		const basic = `Basic ${btoa('user@example.test:some-password')}`;
 
-		const otherBasic = `Basic ${btoa('user@example.test:new-password')}`;
-
 		const make = (source: CredentialSource, input: Request) =>
 			selected(
 				source,
@@ -54,34 +53,101 @@ describe('passwordConfirmCookie', () => {
 		const fresh = (source: CredentialSource, input: Request) =>
 			selected(source, () => hasFreshPasswordConfirmation(input, 42, 3, options));
 
-		const tokenProof = make('bearer', request(bearer));
-
-		expect(tokenProof).not.toContain('first-private-token');
-		expect(fresh('bearer', request('bearer first-private-token', tokenProof))).toBe(true);
-		expect(fresh('bearer', request(nextBearer, browser, tokenProof))).toBe(false);
-		expect(fresh('bearer', request(bearer, nextBrowser, tokenProof))).toBe(true);
-		expect(fresh('bearer', request('', browser, tokenProof))).toBe(false);
-		expect(fresh('session', request(bearer, browser, tokenProof))).toBe(false);
-		expect(fresh('bearer', request(bearer, '__Host-confirmed=v2.42.invalid.3.signature'))).toBe(
-			false,
-		);
-		expect(() =>
-			selected('bearer', () => createPasswordConfirmCookie(42, -1, options, request(bearer))),
-		).toThrow('Invalid authentication version');
-
 		const sessionProof = make('session', request(bearer, browser));
 
 		expect(fresh('session', request(nextBearer, browser, sessionProof))).toBe(true);
 		expect(fresh('session', request(bearer, nextBrowser, sessionProof))).toBe(false);
-		expect(fresh('bearer', request(bearer, browser, sessionProof))).toBe(false);
 		expect(fresh('guest', request(bearer, browser, sessionProof))).toBe(false);
+		// Token and Basic clients never confirm by cookie.
+		expect(fresh('bearer', request(bearer, browser, sessionProof))).toBe(false);
+		expect(fresh('basic', request(basic, browser, sessionProof))).toBe(false);
+		expect(() =>
+			selected('session', () => createPasswordConfirmCookie(42, -1, options, request('', browser))),
+		).toThrow('Invalid authentication version');
+	});
 
-		const basicProof = make('basic', request(basic, browser));
+	test('token and Basic proofs travel in a header, bound to the credential', () => {
+		const options = {
+			cookieName: 'confirmed',
+			production: true,
+			ttlSeconds: 100,
+			secret: 'fixture-confirmation-secret',
+			apiTokenScheme: 'Token',
+		};
 
-		expect(fresh('basic', request(basic, basicProof))).toBe(true);
-		expect(fresh('basic', request(otherBasic, browser, basicProof))).toBe(false);
-		expect(fresh('basic', request('', browser, basicProof))).toBe(false);
-		expect(fresh('bearer', request(bearer, browser, basicProof))).toBe(false);
+		const request = (authorization: string, proof?: string, header = 'X-Password-Confirmation') =>
+			new Request('https://example.test/confirm-password', {
+				headers: { authorization, ...(proof === undefined ? {} : { [header]: proof }) },
+			});
+
+		const as = <Result>(
+			source: CredentialSource,
+			tokenId: number | undefined,
+			work: () => Result,
+		) =>
+			runWithAuthContext(
+				{ isActive: true, id: 42, authVersion: 3, ...(tokenId ? { tokenId } : {}) },
+				source,
+				work,
+			);
+
+		const issue = (source: CredentialSource, tokenId: number | undefined, authorization: string) =>
+			as(source, tokenId, () => createPasswordConfirmToken(42, 3, options, request(authorization)));
+
+		const fresh = (
+			source: CredentialSource,
+			tokenId: number | undefined,
+			input: Request,
+			version = 3,
+		) => as(source, tokenId, () => hasFreshPasswordConfirmation(input, 42, version, options));
+
+		const basic = `Basic ${btoa('user@example.test:some-password')}`;
+
+		for (const [source, tokenId, authorization, other, otherTokenId] of [
+			['bearer', 7, 'Bearer first', 'Bearer second', 8],
+			['bearer', undefined, 'Bearer a.b.c', 'Bearer d.e.f', undefined],
+			['bearer', undefined, 'Token custom', 'Token changed', undefined],
+			['basic', undefined, basic, `Basic ${btoa('user@example.test:new')}`, undefined],
+		] as const) {
+			const { confirmation, expiresAt } = issue(source, tokenId, authorization);
+
+			expect(confirmation).not.toContain(authorization.split(' ')[1] ?? '');
+			expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 99_000);
+			expect(fresh(source, tokenId, request(authorization, confirmation))).toBe(true);
+			expect(fresh(source, otherTokenId, request(other, confirmation))).toBe(false);
+			expect(fresh(source, tokenId, request(authorization))).toBe(false);
+			expect(fresh(source, tokenId, request(authorization, confirmation, 'X-Confirmation'))).toBe(
+				false,
+			);
+			expect(fresh(source, tokenId, request(authorization, confirmation), 4)).toBe(false);
+			// The same value as a cookie confirms nothing.
+			expect(
+				fresh(
+					source,
+					tokenId,
+					new Request('https://example.test/', {
+						headers: { authorization, cookie: `__Host-confirmed=${confirmation}` },
+					}),
+				),
+			).toBe(false);
+
+			try {
+				setSystemTime(new Date(expiresAt.getTime() + 1));
+				expect(fresh(source, tokenId, request(authorization, confirmation))).toBe(false);
+			} finally {
+				setSystemTime();
+			}
+		}
+
+		for (const [source, authorization] of [
+			['basic', 'Basic '],
+			['bearer', ''],
+		] as const) {
+			expect(() => issue(source, undefined, authorization)).toThrow(
+				'requires an Authorization credential',
+			);
+			expect(fresh(source, undefined, request(authorization, 'v2.42.1.3.signature'))).toBe(false);
+		}
 	});
 
 	for (const production of [false, true]) {

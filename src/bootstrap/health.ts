@@ -11,6 +11,13 @@ import type { AppDependencies } from './contracts';
 
 type CheckStatus = 'ok' | 'error' | 'skipped';
 
+/** One run of the schema check: why it is not ready, or what it threw. */
+interface SchemaReport {
+	readonly ok: boolean;
+	readonly reason?: string;
+	readonly error?: unknown;
+}
+
 type ExtraFields =
 	| Record<string, unknown>
 	| ((signal: AbortSignal) => Record<string, unknown> | Promise<Record<string, unknown>>);
@@ -32,7 +39,8 @@ interface HealthProbeOptions {
 	readonly redisClient?: HealthRedisClient;
 	/** Optional owned adapter factory; called once, not once per probe. */
 	readonly createRedisClient?: (url: string) => HealthRedisClient;
-	readonly schemaCheck?: (signal: AbortSignal) => boolean | Promise<boolean>;
+	/** `true` when the schema is ready; `false` or the reason it is not. */
+	readonly schemaCheck?: (signal: AbortSignal) => boolean | string | Promise<boolean | string>;
 	readonly extra?: ExtraFields;
 	readonly timeoutMs?: number;
 	readonly intervalMs?: number;
@@ -45,6 +53,8 @@ interface HealthProbeRuntime {
 	available(): boolean;
 	check(): Promise<DependencyChecks>;
 	schema(): Promise<boolean>;
+	/** The run `schema()` answers from, with what an operator needs to act on it. */
+	schemaReport(): Promise<SchemaReport>;
 	extra(): Promise<Record<string, unknown>>;
 	stop(): void;
 	drain(): Promise<void>;
@@ -276,8 +286,18 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 	);
 
 	const schema = boundedProbe(
-		async (signal) => (options.schemaCheck ? await options.schemaCheck(signal) : true),
-		false,
+		async (signal): Promise<SchemaReport> => {
+			try {
+				const result = (await options.schemaCheck?.(signal)) ?? true;
+
+				return result === true
+					? { ok: true }
+					: { ok: false, reason: result || 'The schema check reports not ready.' };
+			} catch (error) {
+				return { ok: false, error };
+			}
+		},
+		{ ok: false, reason: 'The schema check did not finish.' },
 		timeoutMs,
 		intervalMs,
 	);
@@ -324,7 +344,11 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 		hasSchema: options.schemaCheck !== undefined,
 		available,
 		check: () => (available() ? dependencies.read() : Promise.resolve(failed)),
-		schema: () => (available() ? schema.read() : Promise.resolve(false)),
+		schema: async () => available() && (await schema.read()).ok,
+		schemaReport: () =>
+			available()
+				? schema.read()
+				: Promise.resolve({ ok: false, reason: 'The application is not available.' }),
 		extra: () => (available() ? extra.read() : Promise.resolve({})),
 		stop,
 		drain,
@@ -557,6 +581,7 @@ export type {
 	HealthProbeOptions,
 	HealthProbeRuntime,
 	HealthRedisClient,
+	SchemaReport,
 };
 export {
 	checkDatabase,

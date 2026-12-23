@@ -522,18 +522,6 @@ class HttpKernel {
 
 		const identity = captured.identity ? (['identifier'] as const) : identityModes(handler);
 
-		if (captured.workspace !== undefined && captured.workspace !== 'account') {
-			throw new TypeError('Invalid route workspace policy.');
-		}
-
-		const workspaceAccount =
-			captured.workspace === 'account' ||
-			(this.handlers.has(handler) && readHttpRoutePolicy(handler)?.includes('workspace:account'));
-
-		if (workspaceAccount && !identity) {
-			throw new TypeError('Workspace account routes require identity-only database access.');
-		}
-
 		const scim =
 			captured.scim === undefined ? scimMiddleware(handler) : Object.freeze([...captured.scim]);
 
@@ -554,6 +542,7 @@ class HttpKernel {
 				captured.auth ||
 				captured.admin ||
 				captured.ability ||
+				captured.tokenAbility ||
 				captured.policy ||
 				captured.allowAnonymous ||
 				(captured.verifiedTenant && captured.csrf !== 'exempt'))
@@ -579,7 +568,9 @@ class HttpKernel {
 		const serveRead = read && withMiddleware(...compiled.chain)(read);
 
 		const routePersistence = Object.freeze({
-			workspaceAccount,
+			// Account routes reach account data alone, so they need no workspace membership.
+			workspaceAccount: identity !== undefined,
+			guestRedirect: compiled.guest,
 			admitApiTokens: !compiled.labels.includes('token:denied'),
 		});
 
@@ -612,7 +603,7 @@ class HttpKernel {
 			verifiedTenant,
 		);
 
-		recordHttpRoutePolicy<T>(route, compiled.labels);
+		recordHttpRoutePolicy<T>(route, compiled.labels, compiled.guest);
 		recordRouteContract(route, compiled.labels, this.routeServices.http, captured.openApi, handler);
 		this.handlers.add(route);
 
@@ -655,6 +646,16 @@ class HttpKernel {
 
 		return Promise.resolve(
 			this.route(handler, { surface: format === 'web' ? 'web' : 'api' })(request),
+		);
+	}
+
+	/** Render the page no route serves for its visitor, so a signed-in visitor stays signed in. */
+	runMissingPage<T extends Request>(
+		request: T,
+		handler: (request: T) => Response | Promise<Response>,
+	): Promise<Response> {
+		return Promise.resolve(
+			this.route((visited: T) => handler(visited), { surface: 'web', identity: true })(request),
 		);
 	}
 

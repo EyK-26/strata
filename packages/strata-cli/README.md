@@ -32,7 +32,7 @@ For a complete feature, use `bun strata make:model Product -a` or `bun strata ma
 
 - `bun strata test [filter] [--coverage]` delegates to Bun. `--database` validates isolated `TEST_*` settings before launch. The child still inherits the original environment, including `DATABASE_URL`. Select the disposable database through `testEnvironment` as the generated tests do. Apply test migrations separately with `bun strata migrate --test`.
 - `bun strata db:seed` runs the development seed entry. `bun strata db:seed Catalog` runs `src/db/seeders/CatalogSeeder.ts` alone. In RLS apps add `--tenant 42` to select a workspace transaction for a named seeder.
-- `bun strata tinker` starts an application shell. Try `await withDatabase(db => typeof db.model)` or `await withWorkspace('42', async tx => typeof tx.model)`. The command scope closes on `.exit`. These three commands refuse production environments.
+- `bun strata tinker` runs TypeScript in the booted application, with every registered model in scope: `await Product.query().count()`. It reads a prompt, piped input or `--execute "<code>"`; `help()` lists the names in scope. See [Run code with tinker](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#run-code-with-tinker). These three commands refuse production environments.
 - `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. The HTTP server started by `defineApp` loads the marker on boot and polls once per second. Liveness remains available.
 
 ## Inspect an application
@@ -46,7 +46,7 @@ bun strata policy:list
 bun strata event:list
 ```
 
-`bun strata doctor` adds live database and Redis checks, migration status, model table readability and queue checks. It applies the boot environment's secrets and mail configuration checks without sending mail. It probes storage with a read only when files are not workspace-scoped. It exits unsuccessfully on a failed check. Production secret validation requires the actual deployment environment.
+`bun strata doctor` adds live database, Redis and schema checks, migration status, model table readability, storage, queue and failed-job table checks. It fails exactly for what the server's `/ready` fails for (database, Redis, schema) and for a missing database grant the application needs, such as reading a model's table. Everything else is at most a warning, with exit code 0. Each check prints the reason and how to fix it when not `ok`, failures first. `--json` prints `ready`, `checks` (`name`, `status` of `ok`, `warning` or `failed`, `readiness` for those `/ready` covers, and `reason` and `fix` when not `ok`) and the queue counts. It applies the boot environment's secrets and mail configuration checks without sending mail. It probes storage with a read only when files are not workspace-scoped. Production secret validation requires the actual deployment environment.
 
 `bun strata db:show` lists public tables readable by the runtime role. `bun strata db:table products` adds column metadata, indexes and constraints. Neither command reads application records. `bun strata queue:monitor --max 100` shows shared Redis Streams counts per priority, plus the failed-job count. It exits unsuccessfully when unfinished jobs across priorities exceed 100. Omit `--max` to inspect without a threshold.
 

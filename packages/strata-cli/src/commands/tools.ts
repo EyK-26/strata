@@ -1,6 +1,5 @@
 import { linkSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { ReplOptions } from 'node:repl';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -15,6 +14,7 @@ import type { StrataAppConfig } from '../types.ts';
 
 import type { Diagnostic } from './diagnostics.ts';
 import { seedEntry } from './migrate.ts';
+import type { TinkerStreams } from './tinker.ts';
 
 export type Tool = Diagnostic | 'down' | 'up' | 'tinker' | 'db:seed' | 'test';
 
@@ -129,7 +129,7 @@ export async function runTool(
 	args: string[],
 	env: EnvRecord,
 	launch = spawnBun,
-	shell: ReplOptions = {},
+	shell: TinkerStreams = {},
 ) {
 	if (name === 'down' || name === 'up') {
 		return maintenance(app.root, name === 'down', args);
@@ -149,37 +149,23 @@ export async function runTool(
 		return seed(app, args, env);
 	}
 
-	if (name === 'test') {
-		if (args.includes('--database')) {
-			const { testEnvironment } = await import('@getstrata/bootstrap/testing');
+	if (name === 'tinker') {
+		const { runTinker } = await import('./tinker.ts');
 
-			if (!testEnvironment(env, { rls: (await scaffoldChoices(app.root))?.tenancy === 'rls' })) {
-				throw new Error('Configure TEST_DATABASE_URL and, for RLS, TEST_OPERATIONS_DATABASE_URL.');
-			}
-		}
-
-		const code = await launch(app, ['test', ...args.filter((arg) => arg !== '--database')]);
-
-		if (code !== 0) {
-			process.exitCode = code;
-		}
-
-		return;
+		return runTinker(app, args, shell);
 	}
 
-	const { start } = await import('node:repl');
+	if (args.includes('--database')) {
+		const { testEnvironment } = await import('@getstrata/bootstrap/testing');
 
-	await runApplicationCommand(
-		app,
-		{
-			description: 'Local application shell',
-			async run({ app, withWorkspace, withDatabase }) {
-				const repl = start({ prompt: 'strata> ', ...shell });
+		if (!testEnvironment(env, { rls: (await scaffoldChoices(app.root))?.tenancy === 'rls' })) {
+			throw new Error('Configure TEST_DATABASE_URL and, for RLS, TEST_OPERATIONS_DATABASE_URL.');
+		}
+	}
 
-				Object.assign(repl.context, { app, withDatabase, withWorkspace });
-				await new Promise<void>((resolve) => repl.once('exit', resolve));
-			},
-		},
-		{ args: {}, options: {} },
-	);
+	const code = await launch(app, ['test', ...args.filter((arg) => arg !== '--database')]);
+
+	if (code !== 0) {
+		process.exitCode = code;
+	}
 }

@@ -121,7 +121,10 @@ describe('buildModuleRoutes', () => {
 			);
 
 			expect(blocked.status).toBe(403);
-			expect(await blocked.json()).toEqual({ error: 'Invalid or missing CSRF token.' });
+			expect(await blocked.json()).toEqual({
+				error: 'Invalid or missing CSRF token.',
+				code: 'csrf_token_mismatch',
+			});
 
 			const issued = await runWithRequestMeta({ ipAddress: null, userAgent: null }, async () =>
 				csrfGet(new Request('http://example.test/api/v1/auth/csrf')),

@@ -67,7 +67,7 @@ type ScaffoldDefinition = CommandContract & {
 };
 
 const ROLLBACK_USAGE =
-	'[--force] [--step <count>]\nOutside local, development and test environments, --force confirms the rollback.';
+	'[--force] [--test] [--step <count>]\nOutside local, development and test environments, --force confirms the rollback.';
 
 function tool(
 	name: Tool,
@@ -92,7 +92,10 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{ name: 'help', description: 'List available commands', mode: 'help' },
 	tool('about', 'Show application, Strata and Bun details'),
 	tool('config:show', 'Show non-sensitive settings and resolved drivers'),
-	tool('doctor', 'Check application configuration, registrations and dependencies'),
+	tool('doctor', 'Check application configuration, registrations and dependencies', {
+		usage: '[--json]',
+		flags: ['--json'],
+	}),
 	tool('event:list', 'List registered listeners and durable events'),
 	tool('policy:list', 'List registered policy resources'),
 	tool('model:show', 'Show a registered model’s table, key and columns', {
@@ -136,7 +139,11 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			maxPositionals: 1,
 		},
 	),
-	tool('tinker', 'Open a local application shell with database and workspace helpers'),
+	tool('tinker', 'Run code in the booted application: a prompt, piped input or --execute', {
+		usage: '[--execute <code>]',
+		values: ['--execute'],
+		inline: ['--execute'],
+	}),
 	{
 		name: 'dev',
 		description:
@@ -196,8 +203,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{
 		name: 'migrate:status',
 		description: 'List applied, pending, changed and missing migrations',
-		usage: '[--json] [--check]',
-		flags: ['--json', '--check'],
+		usage: '[--json] [--check] [--test]',
+		flags: ['--json', '--check', '--test'],
 		mode: 'cli',
 		entry: 'application',
 		handler:
@@ -212,7 +219,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		description:
 			'Roll back the most recent migration batch; requires --force outside local and test',
 		usage: ROLLBACK_USAGE,
-		flags: ['--force'],
+		flags: ['--force', '--test'],
 		values: ['--step'],
 		confirmOutsideLocal: true,
 		mode: 'cli',
@@ -226,10 +233,11 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'migrate:fresh',
-		description: 'Development/test only: reset and migrate the database; supports --seed',
-		usage: '[--seed]',
-		flags: ['--seed'],
-		optionHint: 'migrate:fresh supports only --seed.',
+		description:
+			'Development/test only: reset and migrate the database; --seed also seeds; --test targets the TEST_* databases',
+		usage: '[--seed] [--test]',
+		flags: ['--seed', '--test'],
+		optionHint: 'migrate:fresh supports only --seed and --test.',
 		mode: 'cli',
 		entry: 'application',
 		handler:

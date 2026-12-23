@@ -195,6 +195,7 @@ const CORE_SUBPATHS = [
 	'scheduler/osCron',
 	'security/oauthState',
 	'security/publicReads',
+	'security/purposeKey',
 	'security/recoveryCodes',
 	'security/safeFetch',
 	'security/safePath',

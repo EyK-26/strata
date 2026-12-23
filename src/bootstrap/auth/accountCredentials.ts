@@ -3,7 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { verifyAccountPassword, verifyPassword } from '@getstrata/core/auth/password';
 import {
 	createPasswordConfirmCookie,
+	createPasswordConfirmToken,
 	hasFreshPasswordConfirmation,
+	usesHeaderConfirmation,
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { hashApiToken, readApiToken } from '@getstrata/core/auth/tokenHash';
 import { ValidationError } from '@getstrata/core/errors/http';
@@ -89,6 +91,8 @@ export function createAccountCredentials(
 
 	return {
 		createApiToken,
+		/** Whether this application has the model and lifetime `createApiToken` needs. */
+		issuesApiTokens: Boolean(ApiToken) && config.tokenExpiryDays !== null,
 		tokenGrants,
 		methods: {
 			/**
@@ -105,6 +109,7 @@ export function createAccountCredentials(
 				| { readonly status: 'changed' }
 				| { readonly status: 'incorrect' }
 				| { readonly status: 'confirmed'; readonly setCookie: string }
+				| { readonly status: 'issued'; readonly confirmation: string; readonly expiresAt: Date }
 			> {
 				return identity.withAccount(ports, Number(user.id), async (record, child) => {
 					if (!record?.is_active || record.auth_version !== user.authVersion) {
@@ -127,15 +132,16 @@ export function createAccountCredentials(
 
 					await deferAuthEffect(child, refund);
 
-					return {
-						status: 'confirmed',
-						setCookie: createPasswordConfirmCookie(
-							Number(user.id),
-							record.auth_version,
-							config.passwordConfirmation,
-							request,
-						),
-					} as const;
+					const proof = [
+						Number(user.id),
+						record.auth_version,
+						config.passwordConfirmation,
+						request,
+					] as const;
+
+					return usesHeaderConfirmation()
+						? ({ status: 'issued', ...createPasswordConfirmToken(...proof) } as const)
+						: ({ status: 'confirmed', setCookie: createPasswordConfirmCookie(...proof) } as const);
 				});
 			},
 

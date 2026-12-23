@@ -135,9 +135,15 @@ identifier predicates on those queries.
 The approved host selects a workspace. Business routes require an active
 membership there, and tokens with workspace abilities only carry those
 abilities on the issuing workspace. Sessions and recovery secrets belong to
-the shared identity. Explicit `workspace: "account"` routes admit a signed-in
-identity for account operations independently of active membership and must
-declare `identity: true` to limit the available database policies.
+the shared identity.
+
+Account routes declare `identity: true`. They admit a signed-in identity without
+an active membership and reach account data alone. Guest routes
+(`auth: 'guest'`) need no membership either, because they serve only anonymous
+visitors. Every other route requires an active membership. A signed-in account
+without one is a normal state: it can sign out, confirm its password, manage MFA
+and accept an invitation, and pages that need membership answer 403 with the
+signed-in layout.
 
 Each `workspace_memberships` row records one user, one tenant, a role
 (`member`, `admin` or `owner`) and a status (`invited`, `active` or
@@ -175,14 +181,56 @@ Inside a trusted tenant transaction, use the helpers from
 `@getstrata/bootstrap/membershipService`. Call `changeWorkspaceMember` with
 the authenticated actor and the desired action. An owner may change another
 member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
-account in the invited workspace's transaction. Resolve the invitation
-from an authorized account flow before entering the destination workspace.
+account under its identified-account policy, as the generated accept route does.
 
 The generated API accepts membership changes on `POST /api/v1/workspace/memberships`
-with `workspace:manage`. Send `{ action, userId }` and, for the `role` action,
-`role: "member" | "admin"`. Supported actions include `invite`, `role`,
-`suspend`, `resume` and `remove`. A verified account accepts an invitation
-from the selected host through `POST /api/v1/auth/workspace-invitation`.
+with `workspace:manage`.
+
+- `{ "action": "invite", "email", "role"? }` records an invitation for that email.
+  The role is `member` unless an owner asks for `admin`. The answer is always 202
+  with the same body, whether or not an account exists and whether or not the email
+  was invited before, so it discloses nothing about accounts. Only an owner can
+  replace a pending `admin` invitation; others get 403.
+- `{ "action": "revoke", "email" }` withdraws a pending invitation.
+- `{ action, userId }` changes a member: `suspend`, `resume`, `remove` or `role`
+  (with `role: "member" | "admin"`).
+
+`GET /api/v1/workspace/invitations`, also with `workspace:manage`, lists the pending
+invitations as `{ invitations: [{ email, role, invitedAt, expiresAt }] }`.
+
+An invitation expires after seven days. Expired invitations are removed when the
+workspace next invites or lists, and when the address accepts.
+
+Every invitation is emailed to the address, whether or not it has an account. The
+message names the workspace and asks the recipient to sign in or register with that
+address and accept. It is sent after the invitation commits, without a queue of its
+own. One address is mailed at most once an hour, also after a revocation, and a
+workspace can mail 50 addresses an hour; further new addresses get 429. When the mail
+driver refuses the message, the failure is logged, the answer stays 202, the
+invitation stands and the address's hourly slot is released, so inviting it again
+sends at once. A queued mail driver accepts the message and handles later failures
+itself.
+
+To join, the invited account signs in on the workspace's host, or registers there
+first, fetches a new CSRF token from `GET /api/v1/auth/csrf` (cookie sessions),
+verifies its email and calls `POST /api/v1/auth/workspace-invitation`. The call
+accepts only an invitation for the account's own current email and answers 404
+otherwise. An invitation does not restore a suspended member. Removing a member voids
+the invitations that account could accept which were recorded before the removal. That
+follows the account, not the person, so when you remove a member also revoke any
+invitation to another address of theirs. Accepting consumes the invitation and creates
+the membership in one statement, so a revocation that commits first wins.
+
+The workspace stores invitations by email lookup (`workspace_invitations`), never
+by account, so inviting reads nothing about accounts in other workspaces. The address
+is kept too, stored the way account emails are (encrypted when field encryption is on). The
+account's own identity operation matches the invitation under row-level security.
+Turning field encryption on and rotating the lookup key void pending invitations.
+`encryption:rotate` does not re-encrypt pending invitation addresses: after rotating,
+keep the previous key for the seven days an invitation lasts, or revoke pending
+invitations first. Listing removes an invitation whose address the current keys cannot
+read or match; invite that address again.
+
 `GET /api/v1/auth/me` shows the platform role, workspace membership role,
 effective workspace role and the current credential's abilities.
 
@@ -244,11 +292,19 @@ await runWorkspaceAction(
 		role: 'admin',
 		ability: 'workspace:manage',
 	},
-	(tx, actor) => changeWorkspaceMember(tx, actor, { action: 'invite', userId }),
+	(tx, actor) =>
+		changeWorkspaceMember(tx, actor, {
+			action: 'invite',
+			emailLookup: services.accounts.emailIdentifier(email),
+			storedEmail: services.accounts.emailColumns(email).email,
+			role: 'member',
+		}),
 );
 ```
 
-Here `workspace` is the same `createWorkspacePolicy` instance used for HTTP.
+The helper records the invitation and returns whether the address is due an email. It
+sends nothing: only the membership route emails invitations. Here `services` is the
+application's account services and `workspace` is the same `createWorkspacePolicy` instance used for HTTP.
 The helper owns the tenant transaction and locks the live account, optional
 token and membership through the write. Use an ordinary job context so the helper can open a short scoped transaction.
 

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,7 @@ import type {
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
+import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { createIdentityQueue } from '@getstrata/core/queue/createAppQueue';
 import { Job, type JobContext } from '@getstrata/core/queue/job';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
@@ -97,6 +98,8 @@ async function accountEmails(
 async function withApp(
 	tenancy: 'none' | 'rls',
 	verify: (app: string, admin: SQL) => Promise<void>,
+	frontend: 'react' | 'api' = 'react',
+	features: readonly string[] = [],
 ) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-mfa-enroll-'));
 
@@ -111,11 +114,12 @@ async function withApp(
 	try {
 		const flags = parseFixtureArgs([
 			'app',
-			'--frontend=react',
+			`--frontend=${frontend}`,
 			`--tenancy=${tenancy}`,
 			'--api-tokens',
 			'--mfa',
 			'--email-verification',
+			...features,
 			'--yes',
 		]);
 
@@ -139,7 +143,7 @@ async function withApp(
 		Object.assign(process.env, {
 			APP_ENV: 'local',
 			APP_KEY_PREFIX: name,
-			FRONTEND_MODE: 'react',
+			FRONTEND_MODE: frontend,
 			AUTH_DEV_HEADERS: 'false',
 			TENANCY_DRIVER: tenancy,
 			TENANT_DEV_HEADERS: tenancy === 'rls' ? 'true' : 'false',
@@ -302,24 +306,24 @@ async function client(
 		expect(page.status).toBe(200);
 		const html = await page.text();
 
-		const secret = html.match(/name="secret" value="([^"]+)"/)?.[1];
+		const secret = html.match(/Setup key: <code>([^<]+)<\/code>/)?.[1];
 
-		const proof = html.match(/name="proof" value="([^"]+)"/)?.[1];
+		const setupToken = html.match(/name="setupToken" value="([^"]+)"/)?.[1];
 
-		if (!secret || !proof) {
+		if (!secret || !setupToken) {
 			throw new Error('Missing MFA setup proposal');
 		}
 
-		return { secret, proof: proof.replaceAll('&amp;', '&') };
+		return { secret, setupToken };
 	};
 
 	const submit = (
-		{ secret, proof }: Awaited<ReturnType<typeof setup>>,
+		{ secret, setupToken }: Awaited<ReturnType<typeof setup>>,
 		options?: { destination?: string; signal?: AbortSignal },
 	) =>
 		request(
 			'/account/mfa',
-			new URLSearchParams({ secret, proof, code: generateTotp(secret), _token: csrfToken() }),
+			new URLSearchParams({ setupToken, code: generateTotp(secret), _token: csrfToken() }),
 			options,
 		);
 
@@ -535,16 +539,16 @@ test.skipIf(!adminSource || !runtimeSource)(
 				).toBe(committed.get('mfa_recovery_codes'));
 				const fresh = await client(origin, 'mfa@example.test', password, undeliveredCodes);
 
+				expect((await fresh.confirm()).status).toBe(302);
 				const enrolledPage = await fresh.request('/account/mfa');
 
 				expect(enrolledPage.status).toBe(200);
 				const enrolledHtml = await enrolledPage.text();
 
 				expect(enrolledHtml).toContain('<h2>Authenticator enabled</h2>');
-				expect(enrolledHtml).not.toContain('name="proof"');
+				expect(enrolledHtml).not.toContain('name="setupToken"');
 				expect(enrolledHtml).not.toContain('<h2>Recovery codes</h2>');
 
-				expect((await fresh.confirm()).status).toBe(302);
 				const reenroll = await fresh.submit(proposal);
 
 				expect(reenroll.status).toBe(302);
@@ -585,6 +589,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(await other.statuses()).toEqual([200, 200]);
 				const renewed = await client(origin, 'mfa@example.test', password, codes);
 
+				expect((await renewed.confirm()).status).toBe(302);
 				expect((await renewed.request('/account/mfa')).status).toBe(200);
 				expect(await renewed.statuses()).toEqual([200, 200]);
 			} finally {
@@ -1155,7 +1160,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 							{ ...ports, actor: input, tenant },
 							policy,
 							{ ...requirement, ability },
-							async (tx, user) => changeWorkspaceMember(tx, user, { action: 'invite', userId: 2 }),
+							async (tx, user) =>
+								changeWorkspaceMember(tx, user, {
+									action: 'invite',
+									emailLookup: guest.email_lookup,
+									storedEmail: guest.email_lookup,
+									role: 'member',
+								}),
 						),
 					);
 
@@ -1178,6 +1189,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				);
 				const scoped = { kind: 'principal' as const, claims: { ...claims, tokenId: 1 } };
 
+				// Recorded again, but the address was already mailed within the window.
 				expect(await command(scoped)).toBe(false);
 				await db.unsafe('DELETE FROM api_tokens');
 				await expect(command(scoped)).rejects.toThrow('Token no longer authorizes');
@@ -1191,3 +1203,563 @@ test.skipIf(!adminSource || !runtimeSource)(
 		}),
 	30000,
 );
+
+test.skipIf(!adminSource || !runtimeSource)(
+	'generated RLS invitations reveal no account and admit only the invited email',
+	async () =>
+		withApp('rls', async (app, db) => {
+			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+			const emailColumns = await accountEmails(app);
+
+			const { value: boot } = await bootOnFreePort(async (port) =>
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
+			);
+
+			const sent: MailMessage[] = [];
+
+			let outage = false;
+
+			// The application's own copy of the framework owns the token.
+			const { CORE_MAIL_TOKEN } = await import(
+				Bun.resolveSync('@getstrata/core/contracts/serviceTokens', app)
+			);
+
+			const delivery = spyOn<{ send(message: MailMessage): Promise<void> }, 'send'>(
+				boot.context.container.resolve(CORE_MAIL_TOKEN),
+				'send',
+			);
+
+			delivery.mockImplementation(async (message: MailMessage) => {
+				if (outage) {
+					throw new Error('relay unavailable');
+				}
+
+				sent.push(message);
+			});
+
+			try {
+				const origin = `http://127.0.0.1:${boot.server?.port}`;
+
+				const password = 'InviteFixture!42';
+
+				const hashed = await hashPassword(password);
+
+				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
+				const account = async (name: string, home = 1, verified = true) => {
+					const columns = emailColumns(`${name}@example.test`);
+
+					const [row] = await db.unsafe(
+						'INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id) VALUES($1,$2,$3,$4,false,CASE WHEN $5 THEN now() END,$6) RETURNING id',
+						[name, columns.email, columns.email_lookup, hashed, verified, home],
+					);
+
+					return Number(row.id);
+				};
+
+				const visitor = async (name: string) => {
+					let { cookie, headers } = await jsonCsrfHeaders(origin);
+
+					const post = async (path: string, body: object) => {
+						const response = await fetch(`${origin}${path}`, {
+							method: 'POST',
+							headers: { ...headers, cookie, 'x-tenant-id': '1' },
+							body: JSON.stringify(body),
+						});
+
+						cookie = mergeCookies(response, cookie);
+
+						return { status: response.status, body: await response.json() };
+					};
+
+					expect(
+						(await post('/api/v1/auth/login', { email: `${name}@example.test`, password })).status,
+					).toBe(200);
+					({ cookie, headers } = await jsonCsrfHeaders(origin, cookie));
+
+					return {
+						list: async () => {
+							const response = await fetch(`${origin}/api/v1/workspace/invitations`, {
+								headers: { cookie, 'x-tenant-id': '1' },
+							});
+
+							const body = (await response.json()) as {
+								invitations: {
+									email: string;
+									role: string;
+									invitedAt: string;
+									expiresAt: string;
+								}[];
+							};
+
+							return { status: response.status, body };
+						},
+						accept: () => post('/api/v1/auth/workspace-invitation', {}),
+						command: (body: object) => post('/api/v1/workspace/memberships', body),
+					};
+				};
+
+				const joined = async (name: string, role: string, assured: boolean) => {
+					const id = await account(name);
+
+					await db.unsafe("INSERT INTO workspace_memberships VALUES (1,$1,$2,'active')", [
+						id,
+						role,
+					]);
+					const session = await visitor(name);
+
+					await db.unsafe('UPDATE users SET mfa_enabled=$1 WHERE id=$2', [assured, id]);
+
+					return { id, ...session };
+				};
+
+				const owner = await joined('owner', 'owner', true);
+
+				const admin = await joined('admin', 'admin', true);
+
+				const lax = await joined('lax', 'admin', false);
+
+				const member = await joined('member', 'member', true);
+
+				const invitations = async () =>
+					Number((await db.unsafe('SELECT count(*) AS total FROM workspace_invitations'))[0].total);
+
+				const memberships = (id: number) =>
+					db.unsafe('SELECT tenant_id, role, status FROM workspace_memberships WHERE user_id=$1', [
+						id,
+					]);
+
+				const invite = (name: string, role?: string) => ({
+					action: 'invite',
+					email: ` ${name.toUpperCase()}@Example.test `,
+					...(role ? { role } : {}),
+				});
+
+				for (const refused of [member, lax]) {
+					expect((await refused.command(invite('known'))).status).toBe(403);
+				}
+
+				expect((await admin.command(invite('known', 'admin'))).status).toBe(403);
+				expect(await invitations()).toBe(0);
+
+				const knownId = await account('known');
+
+				const awayId = await account('away', 2);
+
+				const unknown = await owner.command(invite('late'));
+
+				const known = await owner.command(invite('known'));
+
+				expect(known).toEqual({ status: 202, body: { ok: true } });
+				expect(unknown).toEqual(known);
+				expect(await owner.command(invite('known'))).toEqual(known);
+				expect(await owner.command(invite('away', 'admin'))).toEqual(known);
+				expect(await invitations()).toBe(3);
+
+				// Every new address is mailed, with or without an account, and only once.
+				expect(sent.map((message) => message.to)).toEqual([
+					'late@example.test',
+					'known@example.test',
+					'away@example.test',
+				]);
+				expect(sent[0]?.body).toContain('the workspace "');
+				expect(sent[0]?.body).toContain('Sign in or register with this address');
+
+				const listed = await admin.list();
+
+				expect(listed.status).toBe(200);
+				expect(listed.body.invitations.map((row) => [row.email, row.role])).toEqual([
+					['late@example.test', 'member'],
+					['known@example.test', 'member'],
+					['away@example.test', 'admin'],
+				]);
+
+				const first = listed.body.invitations[0];
+
+				if (!first) {
+					throw new Error('Expected a listed invitation.');
+				}
+
+				expect(Date.parse(first.expiresAt) - Date.parse(first.invitedAt)).toBeWithin(
+					7 * 86_400_000 - 1000,
+					7 * 86_400_000 + 1000,
+				);
+				expect((await member.list()).status).toBe(403);
+
+				// The stored address is encrypted like the account emails.
+				const stored = await db.unsafe('SELECT email FROM workspace_invitations');
+
+				expect(stored.map((row: { email: string }) => row.email.startsWith('enc:'))).toEqual([
+					true,
+					true,
+					true,
+				]);
+
+				// An administrator cannot replace, and so cannot then revoke, an owner's admin grant.
+				expect((await admin.command(invite('away'))).status).toBe(403);
+				expect((await admin.command({ action: 'revoke', email: 'away@example.test' })).status).toBe(
+					404,
+				);
+				expect(
+					await db.unsafe(
+						"SELECT count(*)::int AS n FROM workspace_invitations WHERE role='admin'",
+					),
+				).toEqual([{ n: 1 }]);
+
+				const none = { status: 404, body: { error: 'No pending workspace invitation.' } };
+
+				await account('stranger');
+				expect(await (await visitor('stranger')).accept()).toEqual(none);
+
+				const invitee = await visitor('known');
+
+				expect((await invitee.accept()).status).toBe(200);
+				expect(await memberships(knownId)).toEqual([
+					{ tenant_id: 1, role: 'member', status: 'active' },
+				]);
+				expect(await invitee.accept()).toEqual(none);
+				expect((await (await visitor('away')).accept()).status).toBe(200);
+				expect(await memberships(awayId)).toEqual([
+					{ tenant_id: 1, role: 'admin', status: 'active' },
+				]);
+
+				// An account registered after its invitation can accept it too.
+				await account('late');
+				expect((await (await visitor('late')).accept()).status).toBe(200);
+				expect(await invitations()).toBe(0);
+
+				const revokedId = await account('revoked');
+
+				await owner.command(invite('revoked'));
+				const revoke = { action: 'revoke', email: 'revoked@example.test' };
+
+				expect((await member.command(revoke)).status).toBe(403);
+				expect((await admin.command(revoke)).status).toBe(200);
+				expect((await admin.command(revoke)).status).toBe(404);
+				expect(await (await visitor('revoked')).accept()).toEqual(none);
+				expect(await memberships(revokedId)).toEqual([]);
+
+				// Revoking and inviting again within the window sends nothing more.
+				const mailed = () => sent.filter((message) => message.to === 'revoked@example.test').length;
+
+				await owner.command(invite('revoked'));
+				expect(mailed()).toBe(1);
+				await db.unsafe(
+					"UPDATE workspace_invitation_mail SET sent_at = now() - interval '2 hours'",
+				);
+				await owner.command(invite('revoked'));
+				expect(mailed()).toBe(2);
+
+				// A failed delivery leaves the invitation in place and the answer unchanged.
+				outage = true;
+				expect(await owner.command(invite('unreached'))).toEqual(known);
+				outage = false;
+				expect((await owner.list()).body.invitations.map((row) => row.email)).toContain(
+					'unreached@example.test',
+				);
+
+				// The address was not mailed, so inviting it again sends at once.
+				const unreached = () =>
+					sent.filter((message) => message.to === 'unreached@example.test').length;
+
+				expect(unreached()).toBe(0);
+				expect(await owner.command(invite('unreached'))).toEqual(known);
+				expect(unreached()).toBe(1);
+
+				// An expired invitation admits no one and is removed by the next operation.
+				const staleId = await account('stale');
+
+				await owner.command(invite('stale'));
+				const stale = await visitor('stale');
+
+				await db.unsafe(
+					"UPDATE workspace_invitations SET expires_at = now() - interval '1 second'",
+				);
+				expect(await stale.accept()).toEqual(none);
+				expect(await memberships(staleId)).toEqual([]);
+				expect((await owner.list()).body).toEqual({ invitations: [] });
+				expect(await invitations()).toBe(0);
+
+				// One workspace mails a bounded number of addresses in a window.
+				await db.unsafe(`INSERT INTO workspace_invitation_mail
+					SELECT 1, 'filler-' || n, now() FROM generate_series(1, 50) n
+					ON CONFLICT DO NOTHING`);
+				expect((await owner.command(invite('one-too-many'))).status).toBe(429);
+				expect(await invitations()).toBe(0);
+				expect(await owner.command(invite('stale'))).toEqual(known);
+				await db.unsafe('DELETE FROM workspace_invitation_mail');
+
+				// A row whose address no configured key reads does not fail the list.
+				await owner.command(invite('unreadable'));
+				await db.unsafe(
+					"UPDATE workspace_invitations SET email = 'enc:v2:retired:AAAA' WHERE created_at = (SELECT max(created_at) FROM workspace_invitations)",
+				);
+
+				const readable = await owner.list();
+
+				expect(readable.status).toBe(200);
+				expect(readable.body.invitations.map((row) => row.email)).toEqual(['stale@example.test']);
+				expect(await invitations()).toBe(1);
+				await db.unsafe('DELETE FROM workspace_invitation_mail');
+
+				// Listing removes the claims whose window has passed, without another invitation.
+				const claims = async () =>
+					Number(
+						(await db.unsafe('SELECT count(*) AS total FROM workspace_invitation_mail'))[0].total,
+					);
+
+				await owner.command(invite('lapsing'));
+				expect(await claims()).toBe(1);
+				await db.unsafe(
+					"UPDATE workspace_invitation_mail SET sent_at = now() - interval '2 hours'",
+				);
+				expect((await owner.list()).status).toBe(200);
+				expect(await claims()).toBe(0);
+
+				// Removing a member voids an invitation recorded while they still belonged.
+				await owner.command(invite('known'));
+				expect((await owner.command({ action: 'remove', userId: knownId })).status).toBe(200);
+				expect(await invitee.accept()).toEqual(none);
+				await owner.command(invite('known'));
+				expect((await invitee.accept()).status).toBe(200);
+
+				await owner.command({ action: 'suspend', userId: knownId });
+				await owner.command(invite('known'));
+				expect(await invitee.accept()).toEqual(none);
+				expect(await memberships(knownId)).toEqual([
+					{ tenant_id: 1, role: 'member', status: 'suspended' },
+				]);
+
+				// The invitation names an address: another address no longer matches.
+				const movedId = await account('moved');
+
+				await owner.command(invite('moved'));
+				const moved = emailColumns('elsewhere@example.test');
+
+				await db.unsafe('UPDATE users SET email=$1, email_lookup=$2 WHERE id=$3', [
+					moved.email,
+					moved.email_lookup,
+					movedId,
+				]);
+				expect(await (await visitor('elsewhere')).accept()).toEqual(none);
+
+				await account('unverified', 1, false);
+				await owner.command(invite('unverified'));
+				expect((await (await visitor('unverified')).accept()).status).toBe(403);
+			} finally {
+				await boot.context.dispose();
+			}
+		}),
+	60000,
+);
+
+for (const frontend of ['react', 'api'] as const) {
+	test.skipIf(!adminSource || !runtimeSource)(
+		`generated ${frontend} MFA setup asks for confirmation and keeps one secret`,
+		async () =>
+			withApp(
+				'none',
+				async (app, db) => {
+					Object.assign(process.env, {
+						FEATURE_OAUTH: 'true',
+						GITHUB_CLIENT_ID: 'fixture-client',
+						GITHUB_CLIENT_SECRET: 'fixture-client-secret',
+					});
+					const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+					const emailColumns = await accountEmails(app);
+
+					const { value: boot } = await bootOnFreePort(async (port) =>
+						bootstrapApp({
+							migrate: true,
+							mode: 'http',
+							server: { port, native: { hostname: '127.0.0.1' } },
+						}),
+					);
+
+					try {
+						const origin = `http://127.0.0.1:${boot.server?.port}`;
+
+						const password = 'SetupFixture!42';
+
+						const columns = emailColumns('setup@example.test');
+
+						await db.unsafe(
+							'INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at) VALUES($1,$2,$3,$4,false,now())',
+							['Setup', columns.email, columns.email_lookup, await hashPassword(password)],
+						);
+						let cookie = '';
+
+						let token = '';
+
+						let confirmation = '';
+
+						const send = async (path: string, body?: object | URLSearchParams) => {
+							const form = body instanceof URLSearchParams;
+
+							const csrf = csrfCookieValue(cookie);
+
+							const response = await fetch(`${origin}${path}`, {
+								method: body === undefined ? 'GET' : 'POST',
+								redirect: 'manual',
+								headers: {
+									origin,
+									cookie,
+									accept: form ? 'text/html' : 'application/json',
+									...(body && !form ? { 'content-type': 'application/json' } : {}),
+									...(csrf ? { 'x-csrf-token': csrf } : {}),
+									...(token ? { authorization: `Bearer ${token}` } : {}),
+									...(confirmation ? { 'x-password-confirmation': confirmation } : {}),
+								},
+								body: form ? body : body && JSON.stringify(body),
+							});
+
+							// A token client keeps no cookies.
+							if (!token) {
+								cookie = mergeCookies(response, cookie);
+							}
+
+							return response;
+						};
+
+						const credentials = { email: 'setup@example.test', password };
+
+						if (frontend === 'react') {
+							({ cookie } = await jsonCsrfHeaders(origin));
+							expect((await send('/api/v1/auth/login', credentials)).status).toBe(200);
+						} else {
+							// A bearer-only app signs in at the login path.
+							const response = await send('/api/v1/auth/login', credentials);
+
+							expect(response.status).toBe(200);
+							const issued = (await response.json()) as { token: string };
+
+							token = issued.token;
+						}
+
+						const api = async () => {
+							const response = await send('/api/v1/auth/mfa');
+
+							expect(response.status).toBe(200);
+
+							return ((await response.json()) as { secret: string }).secret;
+						};
+
+						expect((await send('/api/v1/auth/mfa')).status).toBe(423);
+						const confirmed = await send('/api/v1/auth/confirm-password', { password });
+
+						expect(confirmed.status).toBe(200);
+
+						if (frontend === 'api') {
+							confirmation = ((await confirmed.json()) as { confirmation: string }).confirmation;
+							expect(await api()).toBeTruthy();
+
+							return;
+						}
+
+						const offered = await api();
+
+						expect(await api()).toBe(offered);
+
+						const scanned = async (response: Response) => {
+							const html = await response.text();
+
+							return {
+								html,
+								secret: html.match(/Setup key: <code>([^<]+)<\/code>/)?.[1] ?? '',
+								setupToken: html.match(/name="setupToken" value="([^"]+)"/)?.[1] ?? '',
+							};
+						};
+
+						const shown = await scanned(await send('/account/mfa'));
+
+						expect(shown.secret).toBe(offered);
+
+						const mistype = () =>
+							send(
+								'/account/mfa',
+								new URLSearchParams({
+									setupToken: shown.setupToken,
+									code: 'abcdef',
+									_token: csrfCookieValue(cookie) ?? '',
+								}),
+							);
+
+						const wrong = await mistype();
+
+						expect(wrong.status).toBe(422);
+						const retried = await scanned(wrong);
+
+						expect(retried.secret).toBe(offered);
+						expect(retried.html).toContain('Check the current code and try again.');
+
+						try {
+							setSystemTime(new Date(Date.now() + 11 * 60_000));
+							const late = await mistype();
+
+							expect(late.status).toBe(422);
+							const renewed = await scanned(late);
+
+							expect(renewed.secret).not.toBe(offered);
+							expect(renewed.html).toContain('This setup expired. Scan the new code below');
+						} finally {
+							setSystemTime();
+						}
+
+						await db.unsafe("UPDATE users SET password=''");
+						const provider = await (await send('/confirm-password')).text();
+
+						expect(provider).toContain('This account has no password.');
+						expect(provider).not.toContain('type="password"');
+						expect(provider).toContain('href="/auth/github"');
+
+						// Without a confirmation, signing in with the provider again is what confirms,
+						// also while still signed in.
+						cookie = cookie
+							.split('; ')
+							.filter((pair) => !pair.split('=')[0]?.includes('password_confirmed'))
+							.join('; ');
+						expect((await send('/account/mfa')).status).toBe(423);
+						const { GitHubOAuthProvider } = await import(
+							Bun.resolveSync('@getstrata/core/auth/oauth/providers', app)
+						);
+
+						const exchange = spyOn<
+							{ exchangeCode(): Promise<Record<string, string>> },
+							'exchangeCode'
+						>(GitHubOAuthProvider.prototype, 'exchangeCode').mockResolvedValue({
+							provider: 'github',
+							providerUserId: '1',
+							email: credentials.email,
+							name: 'Setup',
+						});
+
+						try {
+							const started = await send('/auth/github');
+
+							expect(started.status).toBe(302);
+							const state = new URL(started.headers.get('location') ?? '').searchParams.get(
+								'state',
+							);
+
+							expect((await send(`/auth/github/callback?code=ok&state=${state}`)).status).toBe(302);
+						} finally {
+							exchange.mockRestore();
+						}
+
+						expect((await send('/account/mfa')).status).toBe(200);
+					} finally {
+						await boot.context.dispose();
+					}
+				},
+				frontend,
+				// Single sign-on is what creates accounts without a password.
+				frontend === 'react' ? ['--oauth-github'] : [],
+			),
+		60000,
+	);
+}

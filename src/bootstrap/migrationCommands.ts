@@ -158,6 +158,17 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		);
 	}
 
+	/** Production databases are never reset, so no command is offered there. */
+	function resetHint(environment: Environment): string | undefined {
+		if (isProductionEnv(environment)) {
+			return undefined;
+		}
+
+		return selectedTestDatabase(environment)
+			? 'reset the test database with `bun strata migrate:fresh --test`'
+			: 'reset a development database with `bun strata migrate:fresh`';
+	}
+
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
 	async function initializeWorkspace(
@@ -230,6 +241,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			true,
 			async (db) => {
 				const applied = await migrateDatabase(db, await loadInventory(), {
+					resetHint: resetHint(environment),
 					onMigration: (name) => log(`Migrating ${name}...`),
 					validate: validator(environment, selected.url),
 				});
@@ -278,6 +290,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 			return withDatabase(environment, false, async (db) =>
 				rollbackDatabase(db, await load(), {
+					resetHint: resetHint(environment),
 					onMigration: (name) => log(`Rolling back ${name}...`),
 					onRolledBack: (name) => log(`Rolled back ${name}.`),
 					step: controls.step,
@@ -351,7 +364,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		return inspectInventory ? loadInventory() : [];
 	}
 
-	return { commands, migrateFromBoot };
+	return { commands, migrateFromBoot, loadMigrations: load };
 }
 
 function createMigrationCommands(options: MigrationCommandOptions): MigrationCommands {

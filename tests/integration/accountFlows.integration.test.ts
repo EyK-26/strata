@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
+import { createHmac } from 'node:crypto';
 
 import {
 	parseLoginCredentials,
@@ -21,7 +22,7 @@ import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import { encodeBase32, generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -115,6 +116,7 @@ const options: AccountServicesOptions = {
 		return undefined;
 	},
 	mail: { send: async (message) => void mails.push(message) },
+	runInTenant: async () => {},
 	dispatchPasswordReset: (tenantId, work) => {
 		dispatched.push(
 			invoke(
@@ -608,14 +610,47 @@ test('GitHub login provisions, claims unverified accounts and honours MFA', asyn
 		flows.completeSsoLogin(ports, request(), profile(fresh), 'github'),
 	);
 
-	expect(provisioned.status).toBe('signed-in');
-	const [created] = await admin.unsafe<{ tenant_id: number; email_verified_at: Date | null }[]>(
-		'SELECT tenant_id, email_verified_at FROM users WHERE email_lookup=$1',
-		[lookup(fresh)],
+	if (provisioned.status !== 'signed-in') {
+		throw new Error('Expected the provider sign-in to create the account.');
+	}
+
+	// The provider proved the identity, so the sign-in confirms: there is no password to ask for.
+	expect(provisioned.response.headers.getSetCookie().join('\n')).toContain(
+		'strata_password_confirmed',
 	);
+	const [created] = await admin.unsafe<
+		{ tenant_id: number; email_verified_at: Date | null; password: string }[]
+	>('SELECT tenant_id, email_verified_at, password FROM users WHERE email_lookup=$1', [
+		lookup(fresh),
+	]);
 
 	expect(created?.tenant_id).toBe(1);
 	expect(created?.email_verified_at).not.toBeNull();
+	expect(created?.password).toBe('');
+
+	// Password sign-in and password confirmation both refuse an account without a password.
+	const [federated] = await admin.unsafe<{ id: number }[]>(
+		'SELECT id FROM users WHERE email_lookup=$1',
+		[lookup(fresh)],
+	);
+
+	for (const attempt of ['', password]) {
+		expect(
+			await run((ports) => flows.signIn(ports, request(), { email: fresh, password: attempt })),
+		).toEqual({ status: 'denied', error: 'invalid_credentials' });
+		expect(
+			(
+				await run((ports) =>
+					flows.confirmPassword(
+						ports,
+						request(),
+						{ id: federated?.id ?? 0, authVersion: 0 },
+						attempt,
+					),
+				)
+			).status,
+		).toBe('incorrect');
+	}
 
 	// A provisioning write that fails for any reason but uniqueness propagates.
 	await expect(
@@ -654,7 +689,8 @@ test('GitHub login provisions, claims unverified accounts and honours MFA', asyn
 	expect(claimed.status).toBe('signed-in');
 	const after = await userRow(unverified.id);
 
-	expect(after.password).not.toBe(before.password);
+	expect(before.password).not.toBe('');
+	expect(after.password).toBe('');
 	expect(after.mfa_enabled).toBe(false);
 	expect(after.mfa_secret).toBeNull();
 	expect(Number(after.auth_version)).toBe(Number(before.auth_version) + 1);
@@ -756,6 +792,12 @@ test('enterprise SSO follows its immutable binding and preserves local account o
 	);
 
 	expect([...stored]).toEqual([{ password: '' }]);
+	// Having no password, the account is confirmed by the provider sign-in itself.
+	const again = await login(fresh, 'new-account');
+
+	expect('response' in again && again.response?.headers.getSetCookie().join()).toContain(
+		'password_confirmed=v2.',
+	);
 	expect(
 		await admin.unsafe('SELECT id FROM users WHERE email_lookup = $1', [lookup(renamed)]),
 	).toHaveLength(0);
@@ -1144,10 +1186,63 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 	).toEqual({ status: 'accepted' });
 	expect(mails).toHaveLength(1);
 
-	const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal));
+	const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal, request()));
 
 	expect(proposal.otpauth).toContain(encodeURIComponent(unverified.email));
-	expect((await run((ports) => flows.beginMfaEnrollment(ports, null))).otpauth).toContain('user');
+	// A browser page keeps its proposal across reloads; the cookie never carries the secret.
+	const browse = (cookie?: string, account = principal) =>
+		run((ports) =>
+			flows.beginMfaEnrollment(
+				ports,
+				account,
+				request('/account/mfa', cookie ? { headers: { cookie } } : undefined),
+			),
+		);
+
+	const first = await browse();
+
+	const proposalHeader = 'setCookie' in first ? String(first.setCookie) : '';
+
+	const proposalCookie = cookieOf(proposalHeader);
+
+	expect(proposalHeader).toContain('HttpOnly; SameSite=Lax; Max-Age=600');
+	expect(proposalHeader).not.toContain(first.secret);
+	expect((await browse(proposalCookie)).secret).toBe(first.secret);
+	expect((await browse()).secret).not.toBe(first.secret);
+
+	// The secret comes from a key derived for this purpose, not from the signing secret itself.
+	const [name, value = ''] = proposalCookie.split('=');
+
+	const [expiresAt, nonce, signature] = value.split('.');
+
+	const rawKeyed = createHmac('sha256', secret)
+		.update(`mfa-secret:${unverified.id}.0.${expiresAt}.${nonce}`)
+		.digest()
+		.subarray(0, 20);
+
+	expect(value).toBe(first.setupToken);
+	expect(first.secret).not.toBe(encodeBase32(rawKeyed));
+
+	for (const altered of [`${Number(expiresAt) + 60_000}.${nonce}.${signature}`, 'garbage']) {
+		expect((await browse(`${name}=${altered}`)).secret).not.toBe(first.secret);
+	}
+
+	const other = await createUser();
+
+	expect((await browse(proposalCookie, { id: other.id, authVersion: 0 })).secret).not.toBe(
+		first.secret,
+	);
+
+	try {
+		setSystemTime(new Date(Number(expiresAt) + 1));
+		expect((await browse(proposalCookie)).secret).not.toBe(first.secret);
+	} finally {
+		setSystemTime();
+	}
+
+	expect(flows.discardMfaProposal()).toContain(
+		`${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+	);
 
 	const signed = await run((ports) =>
 		flows.signIn(ports, request(), { email: unverified.email, password }),
@@ -1177,50 +1272,87 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 			headers: { cookie: `${sessionCookie}; ${cookieOf(confirmed.setCookie)}` },
 		});
 
-	admission.refuse = true;
-	expect(
-		(
-			await run((ports) =>
-				flows.enrollMfa(ports, enrollmentRequest(), principal, { ...proposal, code: '1' }),
-			)
-		).status,
-	).toBe('refused');
-	admission.refuse = false;
-	expect(
-		await run((ports) =>
-			flows.enrollMfa(ports, enrollmentRequest(), principal, {
-				...proposal,
-				secret: ' ',
-				code: '123456',
+	const enroll = (input: { setupToken?: string; code: string }, account = principal) =>
+		run((ports) =>
+			flows.enrollMfa(ports, enrollmentRequest(), account, {
+				setupToken: proposal.setupToken,
+				...input,
 			}),
-		),
-	).toEqual({ status: 'invalid-code', otpauth: '' });
+		);
 
-	// Without the session guard, the password and a bearer token prove the request.
-	for (const proof of [
-		{ principal, password },
-		{ principal: { ...principal, tokenId: 1 }, password: 'wrong' },
-	]) {
-		expect(
-			await run((ports) =>
-				tokenServices.workflows.enrollMfa(ports, request(), proof.principal, {
-					...proposal,
-					code: generateTotp(proposal.secret),
-					password: proof.password,
-				}),
+	admission.refuse = true;
+	expect((await enroll({ code: '1' })).status).toBe('refused');
+	admission.refuse = false;
+
+	// Only an unexpired token this server issued for this account and epoch names a setup.
+	const otherSetup = await run((ports) =>
+		flows.beginMfaEnrollment(ports, { id: other.id, authVersion: 0 }, request()),
+	);
+
+	const forged = `${proposal.setupToken.slice(0, -1)}${proposal.setupToken.endsWith('A') ? 'B' : 'A'}`;
+
+	for (const setupToken of [' ', forged, otherSetup.setupToken]) {
+		expect(await enroll({ setupToken, code: '123456' })).toEqual({ status: 'invalid-setup' });
+	}
+
+	try {
+		setSystemTime(new Date(Number(proposal.setupToken.split('.')[0]) + 1));
+		expect(await enroll({ code: generateTotp(proposal.secret) })).toEqual({
+			status: 'invalid-setup',
+		});
+	} finally {
+		setSystemTime();
+	}
+
+	expect(await enroll({ code: 'abcdef' })).toEqual({ status: 'invalid-code' });
+
+	// Without the session guard the proof travels in a header, bound to the credential.
+	const tokenPrincipal = { ...principal, tokenId: 1 };
+
+	const issued = await runWithAuthContext({ ...tokenPrincipal, isActive: true }, 'bearer', () =>
+		run((ports) =>
+			tokenServices.workflows.confirmPassword(
+				ports,
+				request('/', { headers: { authorization: 'Bearer fixture' } }),
+				tokenPrincipal,
+				password,
 			),
-		).toEqual({ status: 'unconfirmed' });
+		),
+	);
+
+	if (issued.status !== 'issued') {
+		throw new Error('Expected a header confirmation');
+	}
+
+	const confirmedToken = () =>
+		request('/', {
+			headers: {
+				authorization: 'Bearer fixture',
+				'x-password-confirmation': issued.confirmation,
+			},
+		});
+
+	const tokenEnroll = (tokenId: number, input: Request) =>
+		runWithAuthContext({ ...principal, tokenId, isActive: true }, 'bearer', () =>
+			run((ports) =>
+				tokenServices.workflows.enrollMfa(
+					ports,
+					input,
+					{ ...principal, tokenId },
+					{ setupToken: proposal.setupToken, code: generateTotp(proposal.secret) },
+				),
+			),
+		);
+
+	for (const [tokenId, input] of [
+		[1, request()],
+		[2, confirmedToken()],
+	] as const) {
+		expect(await tokenEnroll(tokenId, input)).toEqual({ status: 'unconfirmed' });
 	}
 
 	await expect(
-		run((ports) =>
-			flows.enrollMfa(
-				ports,
-				request(),
-				{ ...principal, authVersion: 5 },
-				{ secret: proposal.secret, code: generateTotp(proposal.secret) },
-			),
-		),
+		enroll({ code: generateTotp(proposal.secret) }, { ...principal, authVersion: 5 }),
 	).rejects.toThrow('MFA configuration changed');
 
 	// A concurrent change between the read and the guarded write is a conflict too.
@@ -1231,31 +1363,15 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 		`CREATE TRIGGER skip_mfa_write BEFORE UPDATE OF mfa_secret ON users FOR EACH ROW WHEN (OLD.id=${unverified.id}) EXECUTE FUNCTION skip_mfa_write()`,
 	);
 	try {
-		await expect(
-			run((ports) =>
-				flows.enrollMfa(ports, enrollmentRequest(), principal, {
-					...proposal,
-					code: generateTotp(proposal.secret),
-				}),
-			),
-		).rejects.toThrow('MFA configuration changed');
+		await expect(enroll({ code: generateTotp(proposal.secret) })).rejects.toThrow(
+			'MFA configuration changed',
+		);
 	} finally {
 		await admin.unsafe('DROP TRIGGER skip_mfa_write ON users');
 		await admin.unsafe('DROP FUNCTION skip_mfa_write()');
 	}
 
-	const bearer = await run((ports) =>
-		tokenServices.workflows.enrollMfa(
-			ports,
-			request(),
-			{ ...principal, tokenId: 1 },
-			{
-				...proposal,
-				code: generateTotp(proposal.secret),
-				password,
-			},
-		),
-	);
+	const bearer = await tokenEnroll(1, confirmedToken());
 
 	if (bearer.status !== 'enrolled') {
 		throw new Error('Expected enrollment');
@@ -1872,14 +1988,15 @@ test('workspace SSO policy admits only the selected enterprise session, includin
 			throw new Error('Expected an authenticated connection-scoped browser session.');
 		}
 
-		const enrollment = await run((ports) => secured.beginMfaEnrollment(ports, initial.user));
+		const enrollment = await run((ports) =>
+			secured.beginMfaEnrollment(ports, initial.user, request()),
+		);
 
 		const replaced = await run((ports) =>
 			runWithAuthContext(initial.user, 'session', () =>
 				secured.enrollMfa(ports, initialRequest, initial.user, {
-					secret: enrollment.secret,
+					setupToken: enrollment.setupToken,
 					code: generateTotp(enrollment.secret),
-					proof: enrollment.proof,
 				}),
 			),
 		);

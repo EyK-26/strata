@@ -191,6 +191,7 @@ export type { AuthUser, CredentialSource } from '../core/auth/authContext.ts';
 export {
 	currentAuthUser,
 	currentCredentialSource,
+	isTokenCredential,
 	runWithAuthContext,
 	runWithAuthUser,
 } from '../core/auth/authContext.ts';
@@ -537,6 +538,7 @@ export {
 	JsonResource,
 	paginatedResourceSchema,
 	ResourceCollection,
+	resourceAbilities,
 	serializeDate,
 	toPaginatedResourceCollection,
 	toResourceCollection,
@@ -679,7 +681,7 @@ export type {
 	QueueDispatcher,
 	QueuePriority,
 } from '../core/queue/index.ts';
-export { defineJob, Job } from '../core/queue/index.ts';
+export { defineJob, Job, snapshotQueuePayload } from '../core/queue/index.ts';
 export { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '../core/queue/jobRegistry.ts';
 export {
 	createFailedJobService,

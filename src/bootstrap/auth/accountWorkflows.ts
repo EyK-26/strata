@@ -11,6 +11,7 @@ import type {
 	PersistenceInvocation,
 } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import type { TransactionSession } from '@getstrata/core/database/session';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
 import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
 import type { Logger } from '@getstrata/core/logging/logger';
@@ -410,6 +411,24 @@ export type PasswordResetDispatcher = (
 	tenantId: number,
 	work: (ports: ExecutionPersistence) => Promise<void>,
 ) => void;
+
+/** Account work that must run in a workspace after the request's transaction has ended. */
+export type TenantRunner = (
+	tenantId: number,
+	work: (database: TransactionSession) => Promise<void>,
+) => Promise<void>;
+
+export function createTenantRunner(invoke: PersistenceInvocation): TenantRunner {
+	return (tenantId, work) =>
+		invoke(
+			{
+				kind: 'command',
+				tenant: { id: tenantId },
+				actor: { kind: 'system', policy: 'auth.invitation-mail' },
+			},
+			(ports) => ports.policy.run(ports.database, { kind: 'tenant', tenantId }, work),
+		);
+}
 
 /** Process-local reset dispatch observations for the metrics endpoint. */
 export interface PasswordResetDispatchSnapshot {

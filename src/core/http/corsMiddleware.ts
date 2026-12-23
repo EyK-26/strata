@@ -61,6 +61,7 @@ function resolveCorsConfig(options: CorsOptions = {}): CorsConfig {
 			'If-Match',
 			'If-None-Match',
 			'X-CSRF-Token',
+			'X-Password-Confirmation',
 			...extraHeaders,
 		].filter(
 			(name, index, names) =>

@@ -36,8 +36,8 @@ that declare `token: "identity"`. These routes may require an authenticated
 account, such as `GET /api/v1/auth/me`. A protected application action declares
 a named `ability` and applies its resource policy. The token must contain that
 ability, the account must still hold it, and its policy must still allow the
-action. Routes with neither declaration refuse opaque API tokens. OpenAPI
-records this contract under `x-strata-token-access`. RLS scopes tokens with
+action. Routes with neither declaration refuse every bearer credential, API tokens
+and JWTs alike. OpenAPI records this contract under `x-strata-token-access`. RLS scopes tokens with
 abilities to the workspace that issued them. An identity-only token works
 across approved hosts on identity routes, with zero workspace abilities.
 
@@ -136,8 +136,9 @@ store (directory, email columns and the locked-account protocol), built from the
 with the required token pepper: a missing or blank `TOKEN_HASH_PEPPER` fails at composition.
 `defineAccountDirectory` requires `oneTimeTokenModel` (the model of `auth_one_time_tokens`)
 and declares the optional schema the workflows use: `mfa`, `tenantColumn` and `passkeys`.
-`options.mail` (the application's mail sender) and `options.dispatchPasswordReset` are
-required; `defineApp` passes both.
+`options.mail` (the application's mail sender), `options.dispatchPasswordReset` and
+`options.runInTenant` (account work in a workspace after a request's transaction) are
+required; `defineApp` passes all three.
 
 `services.workflows` holds the account flows: password, token and browser sign-in, the MFA
 challenge, browser SSO completion, registration, password reset, email verification, MFA
@@ -195,7 +196,7 @@ Cookie sessions need CSRF on POST, PUT, PATCH, and DELETE. HTML forms send `_tok
 
 In a cookie app, anonymous and session writes use CSRF. Fetch `GET /api/v1/auth/csrf` before calling `POST /api/v1/auth/login` or, in a combined app, requesting an opaque token through `POST /api/v1/auth/tokens`. The GET sets the HttpOnly CSRF cookie and returns the token in JSON. Send it as `X-CSRF-Token` or as `_token` in a form. Successful session sign-in, session logout and browser MFA enrollment rotate the cookie. Fetch a fresh token before the next JSON write. JavaScript reads the JSON token because the cookie is HttpOnly.
 
-CORS allowlists `X-CSRF-Token`. When it reflects a specific origin it also sends `Access-Control-Allow-Credentials`. The CSRF cookie uses `SameSite=Lax`. After the token check, the middleware requires an `Origin` that matches the request URL's origin. In production it also accepts the configured `APP_URL` origin for TLS termination. Setting `CSRF_TARGET_ORIGIN` limits admission to that origin and requires a matching `Host`. `GET /login` and `GET /api/v1/auth/csrf` do not require `Origin`. Cross-site clients can use opaque bearer tokens for routes that admit them.
+CORS allowlists `X-CSRF-Token` and `X-Password-Confirmation`. When it reflects a specific origin it also sends `Access-Control-Allow-Credentials`. The CSRF cookie uses `SameSite=Lax`. After the token check, the middleware requires an `Origin` that matches the request URL's origin. In production it also accepts the configured `APP_URL` origin for TLS termination. Setting `CSRF_TARGET_ORIGIN` limits admission to that origin and requires a matching `Host`. `GET /login` and `GET /api/v1/auth/csrf` do not require `Origin`. Cross-site clients can use opaque bearer tokens for routes that admit them.
 
 For an external webhook that authenticates its own requests, declare the
 exemption on that route, for example
@@ -217,7 +218,7 @@ Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not t
 
 ### Route abilities, resource policies and administrators
 
-JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to require authentication and an ability. The default route surface is `api`.
+JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to require authentication and an ability. The default route surface is `api`. `ability` is required of every credential, so a session user needs it from their role. `tokenAbility` is required of bearer and API tokens only; `kernel.resource` uses it for its [conventional abilities](BUILDING-APPS.md#resource-abilities).
 
 A `Policy` decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
 
@@ -330,7 +331,9 @@ Declare requirements through `kernel.route(handler, options)`. React starters wi
 - When email verification is enabled, `{ surface: "web", auth: "verified" }` sends signed-in HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
 - An unsigned `GET /email/verify` renders the verification page. Opening the signed browser link with GET consumes the one-time token. A browser already signed in to the verified account continues to `/` with a confirmation message. An anonymous browser or a browser signed in to another account goes to `/login`. Verification leaves the browser's session and identity as they were. JSON clients submit the signed query to `POST /api/v1/auth/verify-email`, with CSRF in a cookie-enabled app. Token consumption and the account update are atomic. A database or observer failure leaves the original link retryable. An invalid, expired or reused token cannot verify the account again.
 - Password reset updates the hash, advances `users.auth_version` (and sets `users.session_valid_after`), deletes `sessions` rows, and deletes `api_tokens` for that user. JWTs and signed or database cookie sessions issued under the previous epoch are refused. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply.
-- Sensitive HTML actions can require a fresh password-confirm cookie with `{ surface: "web", auth: "verified", passwordConfirm: true }`. MFA enroll requires that cookie.
+- Sensitive actions require a fresh password confirmation with `passwordConfirm: true`, for example `{ surface: "web", auth: "verified", passwordConfirm: true }`. Browser sessions confirm with a cookie. A client that authenticates with a header sends `X-Password-Confirmation` instead, on routes that admit its credential. In a React app with `--api-tokens`, `confirm-password` and the MFA routes refuse API tokens, so there the header serves HTTP Basic clients; an API-only app accepts it from API tokens and Basic. MFA enrollment requires confirmation. The browser page `GET /account/mfa` asks for it before showing the QR code, and then shows the same setup secret on reloads and after a mistyped code until you enroll, cancel or ten minutes pass. A refused code or password answers 422 on the form. An account without a password (single sign-on only) confirms by signing in again with its provider. The proof is signed with a key derived from the app's signing secret (`SIGNED_URL_SECRET`, else `SESSION_SECRET` or `OAUTH_STATE_SECRET`).
+
+The account cookies are the session cookie, `<APP_KEY_PREFIX>_csrf`, `<APP_KEY_PREFIX>_mfa_pending` (a password sign-in awaiting its second factor), `<APP_KEY_PREFIX>_password_confirmed` and `<APP_KEY_PREFIX>_password_confirmed_mfa_setup`, the ten-minute setup cookie, which holds the `setupToken`. All take the `__Host-` prefix in production.
 
 SAML start issues one HttpOnly cookie per browser flow. Its name is `saml_state_<RelayState>` in development and `__Host-saml_state_<RelayState>` in production. The short RelayState identifies the flow. ACS checks the cookie proof against it using a dedicated SAML signing key before verifying the assertion. The cookie uses `SameSite=None; Secure` for cross-site IdP POSTs, so browser SAML login requires HTTPS even in development. ACS clears the matching flow cookie on success or rejection when the state identifies a flow. Replay stores assertion IDs in `auth_saml_assertions` by default (SQL unique insert). Tests may use an in-memory store. Both drop IDs after one hour. ACS requires each matching bearer confirmation to expire within that hour, including the five-second clock allowance. ACS also checks `profile.issuer` against `SAML_IDP_ISSUER`. By default both the assertion and the response must be signed. For an IdP that signs only assertions, set `SAML_WANT_RESPONSE_SIGNED=false`. For one that signs only responses, set `SAML_WANT_ASSERTION_SIGNED=false`. At least one signature is mandatory in every environment. `SAML_IDP_ISSUER` is required. JIT is skipped when `FEATURE_REGISTRATION=false`. New users and SAML JIT use the established tenant from the explicit request ports. If the account already has MFA enrolled, ACS redirects to `/login/mfa` instead of creating a session.
 
@@ -354,7 +357,7 @@ Results use weak Request keys rather than a credential/global-user cache. Changi
 
 ## MFA setup concurrency and unreceived responses
 
-The setup proposal expires after ten minutes and binds the proposed secret to the account and its current credential epoch. Enrollment checks the proof and current TOTP under the account lock. An already-enrolled account receives a status summary. Submitting a new enrollment for that account returns a conflict. An account change that invalidates the epoch also causes a conflict before recovery codes are shown.
+The setup proposal expires after ten minutes and binds the proposed secret to the account and its current credential epoch. Enrollment checks the `setupToken` and current TOTP under the account lock. An already-enrolled account receives a status summary. Submitting a new enrollment for that account returns a conflict. An account change that invalidates the epoch also causes a conflict before recovery codes are shown.
 
 Enrollment records the accepted TOTP step, stores protected MFA data and revokes older credentials in one transaction. If that transaction fails, the previous account state and credentials remain usable. Only the successful response shows plaintext recovery codes. If the response is lost, sign in with a fresh code from the configured authenticator, confirm the account, then use the MFA management endpoint to regenerate recovery codes. A later setup GET only reports the remaining count. If the authenticator and recovery codes are both unavailable, use the application's account recovery procedure. [MFA management](#json-cookie-account-lifecycle)
 
@@ -441,13 +444,13 @@ The account store's `runWithLockedAuthUser` reloads the account under identified
 
 OIDC and SAML sign in the account already bound to the workspace, trusted provider and stable subject. Just-in-time registration creates a new account only when the email is available. To attach an existing account, verify both identities before creating an administrative link. [Enterprise integration settings](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration)
 
-The GitHub integration uses its verified primary address. When it claims an unverified local account, it replaces the previous password and revokes sessions, API tokens, one-time tokens, passkeys and MFA. The claim is recorded as `auth.account-claim`.
+The GitHub integration uses its verified primary address. When it claims an unverified local account, it removes the previous password and revokes sessions, API tokens, one-time tokens, passkeys and MFA. The claim is recorded as `auth.account-claim`.
 
 ### SCIM suspension and reactivation
 
 The SCIM service accepts boolean `active` and Entra's `"True"` and `"False"` strings on create, PUT and PATCH. Omitted status retains the current value on updates. Each actual transition advances the epoch and revokes stored credentials atomically, including API tokens the account issued in other workspaces. Changing the selected login email clears address verification and revokes credentials as well. Reactivation allows fresh credentials. A deleted SCIM resource remains a reserved inactive account for retention and ownership purposes. [SCIM provisioning](INTEGRATIONS.md#scim-20-feature_scimtrue)
 
-`@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The account workflows delegate to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. A password confirmation always carries the account epoch: `createPasswordConfirmCookie(id, authVersion, options)` requires a non-negative safe integer and writes the one format `v2.<id>.<confirmedAt>.<authVersion>.<signature>`. The official confirmation middleware matches it against the admitted principal's epoch, so an old confirmation cannot authorize a fresh post-reactivation session. A cookie without an epoch, with a stale one or in any other format is not a confirmation: the user confirms the password again. The HMAC is bound to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
+`@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The account workflows delegate to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. A password confirmation always carries the account epoch: `createPasswordConfirmCookie(id, authVersion, options)` requires a non-negative safe integer and writes the one format `v2.<id>.<confirmedAt>.<authVersion>.<signature>`; `createPasswordConfirmToken` signs the same format for the `X-Password-Confirmation` header. The official confirmation middleware matches it against the admitted principal's epoch, so an old confirmation cannot authorize a fresh post-reactivation session. A cookie without an epoch, with a stale one or in any other format is not a confirmation: the user confirms the password again. The HMAC is bound to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
 
 Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. The starter binds password confirmation to the credential the guard authenticated. A fresh browser session or a different API token requires a fresh confirmation. Successful browser sign-in, including a separate MFA challenge, redirects to the sanitized path saved when authentication was required and clears that destination.
 
@@ -474,17 +477,37 @@ workspace host is retained in the mail URL and the signature
 binds the selected workspace. An unverified account can resend verification
 through `POST /api/v1/auth/verification-notification`.
 
-With MFA selected, a verified account can request a proposed `{ secret, otpauth, proof }`
-from `GET /api/v1/auth/mfa`. In a cookie app, use the browser session. Confirm
-the current password with `POST /api/v1/auth/confirm-password` and retain the
-session-bound confirmation cookie. A completed passwordless enterprise sign-in
-can already supply that confirmation. Submit `{ secret, proof, code }` to
-`POST /api/v1/auth/mfa` with the same session and confirmation cookies and
-the current CSRF token. A bearer-only app uses the current token and includes
-`password` in the body. Enrollment revokes older credentials and returns
-one-time recovery codes and a replacement session or identity-only token.
-Fetch a fresh CSRF token after browser enrollment. For a scoped opaque token,
-sign in again with a fresh MFA proof and request the needed abilities.
+With MFA selected, a verified account first confirms its current password with
+`POST /api/v1/auth/confirm-password`. How the proof travels depends on the credential:
+
+| Credential                   | Confirmation                                        | Setup requests                                              |
+| ---------------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
+| Browser session              | A session-bound cookie.                             | Return the cookies and the CSRF token.                      |
+| API token, JWT or HTTP Basic | `{ confirmation, expiresAt }` in the response body. | Send `X-Password-Confirmation: <confirmation>`. No cookies. |
+| No session or API tokens     | As above, for a JWT or Basic client.                | `POST` answers 409 `mfa_enrollment_unavailable`.            |
+
+A React app with `--api-tokens` refuses API tokens on these routes, so only Basic clients use
+the header there.
+
+A proof names the account, its credential epoch and the credential that confirmed:
+the session, the API token, or the exact JWT or Basic credentials. Another credential
+of the same account confirms for itself. It lasts `PASSWORD_CONFIRM_TIMEOUT` seconds
+(10800 by default). Routes declared with `passwordConfirm: true` follow the same rule
+and answer 423 without a proof.
+
+An account created by GitHub, OIDC or SAML sign-in, or claimed by GitHub sign-in, has no
+password. Password sign-in and password confirmation refuse it, and signing in through its
+provider issues the confirmation cookie. The confirmation page links to the provider. A
+password reset by email sets a password.
+
+`GET /api/v1/auth/mfa` then returns `{ secret, otpauth, setupToken }`. Submit
+`{ code, setupToken }` to `POST /api/v1/auth/mfa`. The `setupToken` lasts ten minutes
+and holds an expiry, a nonce and a signature, never the secret. A browser that returns
+the setup cookie gets the same proposal on reload; a token client keeps the
+`setupToken` it received. Enrollment revokes older credentials and returns one-time
+recovery codes and a replacement session or identity-only token. Fetch a fresh CSRF
+token after browser enrollment. For a scoped opaque token, sign in again with a fresh
+MFA proof and request the needed abilities.
 
 An enrolled account's setup response shows its MFA status and number of
 remaining recovery codes. Use `POST /api/v1/auth/mfa/management` with

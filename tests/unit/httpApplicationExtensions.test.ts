@@ -44,10 +44,10 @@ function fixture(
 					const credential = request.headers.get('authorization');
 
 					return credential === 'Token valid'
-						? authenticatedAuth(principal, 'bearer')
+						? authenticatedAuth(principal, 'basic')
 						: credential === null
 							? absentAuth
-							: invalidAuth('bearer');
+							: invalidAuth('basic');
 				},
 				memberships: async () => [],
 				userTenantId: async () => 1,

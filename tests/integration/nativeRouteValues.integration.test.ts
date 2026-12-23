@@ -91,7 +91,10 @@ describe('native route values at the framework server boundary', () => {
 			const rejected = await fetch(new URL('/partial', server.url), { method: 'POST' });
 
 			expect(rejected.status).toBe(403);
-			expect(await rejected.json()).toEqual({ error: 'Invalid or missing CSRF token.' });
+			expect(await rejected.json()).toEqual({
+				error: 'Invalid or missing CSRF token.',
+				code: 'csrf_token_mismatch',
+			});
 			const read = await fetch(new URL('/partial', server.url));
 
 			expect(await read.text()).toBe('read');

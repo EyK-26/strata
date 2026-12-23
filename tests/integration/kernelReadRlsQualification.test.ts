@@ -64,7 +64,7 @@ test('RLS read and ordinary routes each establish metadata and one PostgreSQL te
 					metadata: Object.assign(
 						() => ({
 							authenticate: async () =>
-								authenticatedAuth({ id: 21, isActive: true, authVersion: 0 }, 'bearer'),
+								authenticatedAuth({ id: 21, isActive: true, authVersion: 0 }, 'basic'),
 							memberships: async () => [],
 							userTenantId: async () => 6,
 							tenant: async (id: number) => ({ id, slug: 'fixture' }),

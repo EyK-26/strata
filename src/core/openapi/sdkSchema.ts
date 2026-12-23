@@ -11,12 +11,25 @@ export function sdkProperty(name: string, type: string, required: boolean): stri
 	return `${key}${required ? '' : '?'}: ${type}${inherited}`;
 }
 
-/** Render the structural input type of a JSON Schema. Validation constraints stay in OpenAPI. */
+/** The exported type aliases a schema can be written as instead of its structure. */
+export interface SdkTypeNames {
+	readonly reference: (reference: string) => string | undefined;
+	readonly schema: (schema: unknown) => string | undefined;
+}
+
+/** Render the structural type of a JSON Schema. Validation constraints stay in OpenAPI. */
 export function sdkSchemaType(
 	schema: unknown,
-	components: Readonly<Record<string, unknown>> = {},
+	components: Readonly<Record<string, unknown>>,
+	names: SdkTypeNames,
 	ancestors: ReadonlySet<unknown> = new Set(),
 ): string {
+	const alias = names.schema(schema);
+
+	if (alias) {
+		return alias;
+	}
+
 	if (schema === false) {
 		return 'never';
 	}
@@ -27,12 +40,20 @@ export function sdkSchemaType(
 
 	const next = new Set(ancestors).add(schema);
 
-	const render = (value: unknown) => sdkSchemaType(value, components, next);
+	const render = (value: unknown) => sdkSchemaType(value, components, names, next);
 
 	const parts: string[] = [];
 
-	if (isLocalSchemaReference(schema.$ref)) {
-		parts.push(render(resolveLocalSchemaReference(schema.$ref, components)));
+	if (typeof schema.$ref === 'string') {
+		const target = isLocalSchemaReference(schema.$ref)
+			? resolveLocalSchemaReference(schema.$ref, components)
+			: undefined;
+
+		if (target === undefined) {
+			throw new Error(`$ref ${JSON.stringify(schema.$ref)} is not a schema in components.schemas.`);
+		}
+
+		parts.push(names.reference(schema.$ref) ?? render(target));
 	}
 
 	if (isScalar(schema.const)) {
@@ -60,15 +81,34 @@ export function sdkSchemaType(
 
 		const required = Array.isArray(schema.required) ? schema.required : [];
 
-		const fields = Object.entries(properties).map(([name, value]) =>
-			sdkProperty(name, render(value), required.includes(name)),
-		);
+		const entries = Object.entries(properties).map(([name, value]) => ({
+			name,
+			type: render(value),
+			required: required.includes(name),
+		}));
 
-		if (!fields.length && schema.additionalProperties !== false) {
-			return `{ [key: string]: ${render(schema.additionalProperties)} }`;
+		const fields = entries.map((entry) => sdkProperty(entry.name, entry.type, entry.required));
+
+		const extra = schema.additionalProperties;
+
+		if (!fields.length) {
+			return extra === false ? '{ [key: string]: never }' : `{ [key: string]: ${render(extra)} }`;
 		}
 
-		return fields.length ? `{ ${fields.join('; ')} }` : '{ [key: string]: never }';
+		if (extra !== undefined && extra !== false) {
+			// TypeScript requires the index type to cover every declared property.
+			const types = [render(extra), ...entries.map((entry) => entry.type)];
+
+			const open =
+				types.includes('unknown') ||
+				entries.some((entry) => !entry.required && Object.hasOwn(Object.prototype, entry.name));
+
+			fields.push(
+				`[key: string]: ${open ? 'unknown' : [...new Set([...types, 'undefined'])].map((type) => `(${type})`).join(' | ')}`,
+			);
+		}
+
+		return `{ ${fields.join('; ')} }`;
 	};
 
 	const array = () => `(${render(schema.items)})[]`;
@@ -129,6 +169,23 @@ export function resolveLocalSchemaReference(
 		.replace(/~0/g, '~');
 
 	return Object.hasOwn(components, key) ? components[key] : undefined;
+}
+
+/** Follow `$ref`s into components.schemas to the schema they name. */
+export function dereferenceSchema(
+	schema: unknown,
+	components: Readonly<Record<string, unknown>>,
+): unknown {
+	const seen = new Set<unknown>();
+
+	let current = schema;
+
+	while (isRecord(current) && isLocalSchemaReference(current.$ref) && !seen.has(current)) {
+		seen.add(current);
+		current = resolveLocalSchemaReference(current.$ref, components);
+	}
+
+	return current;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

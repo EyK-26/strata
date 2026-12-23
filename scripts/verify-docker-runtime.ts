@@ -256,7 +256,7 @@ try {
 		APP_NAME: 'Strata acceptance',
 		APP_KEY_PREFIX: `docker_${id}`,
 		APP_URL: 'https://docker-acceptance.example.test',
-		API_PREFIX: '/api',
+		API_PREFIX: '/api/v1',
 		PORT: '3000',
 		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: 'rls',

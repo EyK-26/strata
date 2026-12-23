@@ -1,0 +1,178 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { SQL } from 'bun';
+
+import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
+import {
+	layersFromFlags,
+	parseCreateStrataArgs,
+} from '../../packages/strata-starter/src/parseArgs';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
+import { encryptionKeyring } from './encryptionKeyring';
+import { createIsolatedPostgres } from './isolatedPostgres';
+
+const repository = resolve(import.meta.dir, '../..');
+
+/** The generated `.env.example` assignments; values are single-line, optionally quoted. */
+function dotenvValues(source: string): Record<string, string> {
+	const values: Record<string, string> = {};
+
+	for (const [, key, value] of source.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)) {
+		values[key ?? ''] = value?.replace(/^(["'])(.*)\1$/, '$2') ?? '';
+	}
+
+	return values;
+}
+
+/** A tsconfig resolving `@getstrata/*` to this repository's sources from any directory. */
+async function sourceTsconfig(directory: string): Promise<string> {
+	const config = JSON.parse(await readFile(join(repository, 'tsconfig.json'), 'utf8'));
+
+	const paths: Record<string, string[]> = config.compilerOptions.paths;
+
+	for (const [alias, targets] of Object.entries(paths)) {
+		paths[alias] = targets.map((target) => resolve(repository, target));
+	}
+
+	const path = join(directory, 'source-tsconfig.json');
+
+	await writeFile(path, JSON.stringify(config));
+
+	return path;
+}
+
+/**
+ * A generated RLS API application on its own migrated PostgreSQL database, with a runtime login
+ * and an operations login holding only the workspace lookup, driven through the real CLI.
+ */
+async function createGeneratedCliApp() {
+	const database = await createIsolatedPostgres('generated_cli');
+
+	const parent = await mkdtemp(join(tmpdir(), 'strata-generated-cli-'));
+
+	const directory = join(parent, 'app');
+
+	const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 18);
+
+	const roles = { runtime: `cli_runtime_${suffix}`, operations: `cli_operations_${suffix}` };
+
+	const passwords = { runtime: crypto.randomUUID(), operations: crypto.randomUUID() };
+
+	const loginUrl = (kind: 'runtime' | 'operations') => {
+		const url = new URL(database.url);
+
+		url.username = roles[kind];
+		url.password = passwords[kind];
+
+		return url.href;
+	};
+
+	const admin = async (...statements: string[]) => {
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+
+		try {
+			for (const statement of statements) {
+				await sql.unsafe(statement);
+			}
+		} finally {
+			await sql.close();
+		}
+	};
+
+	const close = async () => {
+		await admin(
+			`DROP OWNED BY ${roles.runtime}, ${roles.operations}`,
+			`DROP ROLE ${roles.runtime}, ${roles.operations}`,
+		);
+		await database.drop();
+		await rm(parent, { recursive: true, force: true });
+	};
+
+	await admin(
+		`CREATE ROLE ${roles.runtime} LOGIN PASSWORD '${passwords.runtime}'`,
+		`CREATE ROLE ${roles.operations} LOGIN PASSWORD '${passwords.operations}' BYPASSRLS NOINHERIT`,
+	);
+
+	generateProject({
+		projectName: 'cli-app',
+		targetDir: directory,
+		layers: layersFromFlags(
+			parseCreateStrataArgs(['cli-app', '--frontend=api', '--tenancy=rls', '--yes']),
+		),
+		templateRoot: resolveTemplateRoot(),
+	});
+
+	const tsconfig = await sourceTsconfig(parent);
+
+	const env: Record<string, string> = {
+		...dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')),
+		PATH: process.env.PATH ?? '',
+		APP_ENV: 'development',
+		DATABASE_URL: loginUrl('runtime'),
+		APP_DATABASE_URL: loginUrl('runtime'),
+		MIGRATION_DATABASE_URL: database.url,
+		OPERATIONS_DATABASE_URL: loginUrl('operations'),
+		REDIS_URL: process.env.REDIS_URL ?? '',
+		QUEUE_DRIVER: 'redis',
+		APP_KEY_PREFIX: `cli-${suffix}`,
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+	};
+
+	/** Run `bun strata <args>` in the application, with piped input. */
+	const strata = async (
+		args: string[],
+		options: { stdin?: string; env?: Record<string, string> } = {},
+	) => {
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				'--no-env-file',
+				`--tsconfig-override=${tsconfig}`,
+				join(repository, 'packages/strata-cli/cli.ts'),
+				...args,
+			],
+			{
+				cwd: directory,
+				env: { ...env, ...options.env },
+				stdin: new TextEncoder().encode(options.stdin ?? ''),
+				stdout: 'pipe',
+				stderr: 'pipe',
+			},
+		);
+
+		const [code, stdout, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+
+		return { code, stdout, stderr };
+	};
+
+	try {
+		const migrated = await strata(['migrate']);
+
+		if (migrated.code !== 0) {
+			throw new Error(`Generated application migration failed: ${migrated.stderr}`);
+		}
+
+		// Migrating a local database grants the operations login everything; keep only the lookup.
+		await admin(
+			`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roles.operations}`,
+			`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roles.operations}`,
+			`GRANT USAGE ON SCHEMA public TO ${roles.operations}`,
+			`GRANT SELECT (id, slug, status) ON public.tenant TO ${roles.operations}`,
+			"INSERT INTO tenant (slug) VALUES ('approved')",
+		);
+	} catch (error) {
+		await close();
+		throw error;
+	}
+
+	return { directory, env, roles, passwords, admin, strata, close };
+}
+
+export { createGeneratedCliApp };

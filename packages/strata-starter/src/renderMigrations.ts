@@ -304,9 +304,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
       AND u.tenant_id = workspace_memberships.tenant_id
       AND u.email_lookup = app_bypass_identifier()
     ))`,
-			`CREATE POLICY workspace_accept_invitation ON workspace_memberships FOR UPDATE
-    USING (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'invited')
-    WITH CHECK (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'active')`,
+			...workspaceInvitationSql(),
 		);
 
 		if (plan.decisions.token) {
@@ -327,6 +325,69 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	}
 
 	return statements;
+}
+
+/**
+ * Invitations name an email lookup, so the inviting workspace never reads other accounts.
+ * The invited account, under its own identifier, sees only invitations for its own email.
+ */
+function workspaceInvitationSql(): string[] {
+	const invitationMatches = `EXISTS (
+      SELECT 1 FROM workspace_invitations i
+      WHERE i.tenant_id = workspace_memberships.tenant_id AND i.role = workspace_memberships.role
+        AND i.expires_at > clock_timestamp()
+    )`;
+
+	const ownEmail = `email_lookup = (
+      SELECT u.email_lookup FROM users u WHERE u.id::text = app_bypass_identifier()
+    )`;
+
+	return [
+		`CREATE TABLE IF NOT EXISTS workspace_invitations (
+    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    email_lookup TEXT NOT NULL,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+    created_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (tenant_id, email_lookup)
+  )`,
+		`CREATE TABLE IF NOT EXISTS workspace_invitation_mail (
+    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    email_lookup TEXT NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (tenant_id, email_lookup)
+  )`,
+		`CREATE TABLE IF NOT EXISTS workspace_removals (
+    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    removed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (tenant_id, user_id)
+  )`,
+		"COMMENT ON CONSTRAINT workspace_removals_user_id_fkey ON workspace_removals IS 'strata:cross-domain'",
+		...['workspace_invitations', 'workspace_invitation_mail', 'workspace_removals'].flatMap(
+			(table) => [
+				`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+				`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+				`DROP POLICY IF EXISTS workspace_tenant ON ${table}`,
+				`CREATE POLICY workspace_tenant ON ${table}
+    USING (tenant_id = app_current_tenant_id())
+    WITH CHECK (tenant_id = app_current_tenant_id())`,
+			],
+		),
+		`CREATE POLICY workspace_invitee ON workspace_invitations FOR SELECT
+    USING (${ownEmail})`,
+		`CREATE POLICY workspace_invitee_consumes ON workspace_invitations FOR DELETE
+    USING (${ownEmail})`,
+		`CREATE POLICY workspace_account ON workspace_removals FOR SELECT
+    USING (user_id::text = app_bypass_identifier())`,
+		`CREATE POLICY workspace_accept_new_invitation ON workspace_memberships FOR INSERT
+    WITH CHECK (user_id::text = app_bypass_identifier() AND status = 'active' AND ${invitationMatches})`,
+		`CREATE POLICY workspace_accept_invitation ON workspace_memberships FOR UPDATE
+    USING (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'invited')
+    WITH CHECK (user_id::text = app_bypass_identifier() AND status = 'active'
+      AND (role = 'member' OR ${invitationMatches}))`,
+	];
 }
 
 const passkeyTables = ['auth_passkey_challenges', 'auth_passkeys'];
@@ -532,7 +593,12 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 	ordered.push('auth_one_time_tokens');
 
 	if (plan.decisions.rls) {
-		ordered.push('workspace_memberships');
+		ordered.push(
+			'workspace_invitations',
+			'workspace_invitation_mail',
+			'workspace_removals',
+			'workspace_memberships',
+		);
 	}
 
 	ordered.push('users');

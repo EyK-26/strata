@@ -10,10 +10,13 @@ import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../ru
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { isValidAuthVersion, matchesAuthVersion } from './accountState';
-import { currentCredentialSource } from './authContext';
+import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
 import { sessionBrowserCookieName } from './sessionCookie';
 
 const PASSWORD_CONFIRM_COOKIE = 'strata_password_confirmed';
+
+/** Where a token or Basic client sends the proof back. Such clients keep no cookies. */
+const PASSWORD_CONFIRM_HEADER = 'X-Password-Confirmation';
 
 const DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS = 3 * 60 * 60;
 
@@ -42,8 +45,8 @@ export function passwordConfirmOptionsFromEnvironment(
 		ttlSeconds: passwordConfirmTtlSeconds(env),
 		production: isProductionEnv(env),
 		secret: requireConfiguredSecret(
-			['SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-			'session-secret',
+			['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
+			'signed-url-secret',
 			env,
 		),
 	});
@@ -56,7 +59,7 @@ export interface PasswordConfirmReadOptions {
 	readonly ttlSeconds: number;
 	/** Safe HTML destination after confirming an interrupted non-GET action. */
 	readonly fallbackPath?: string;
-	/** When configured, bind a proof to the selected browser or Authorization credential. */
+	/** When configured, bind a browser proof to the session cookie it was made with. */
 	readonly sessionCookie?: Readonly<{ cookieName: string; production: boolean }>;
 	readonly apiTokenScheme?: string;
 }
@@ -90,25 +93,25 @@ function proofSignature(
 	);
 }
 
-function readConfirmingCredential(
-	request: Request | undefined,
-	options: PasswordConfirmReadOptions,
-): string | undefined {
-	if (!request || !options.sessionCookie) {
-		return undefined;
-	}
-
+/** A token or Basic credential: the client sends its proof in a header, not a cookie. */
+function usesHeaderConfirmation(): boolean {
 	const source = currentCredentialSource();
 
-	if (source === 'bearer') {
-		const token =
-			readBearerToken(request) ??
-			(options.apiTokenScheme && readBearerToken(request, options.apiTokenScheme));
+	return source === 'basic' || isTokenCredential(currentAuthUser(), source);
+}
 
-		return token ? JSON.stringify(['bearer', token]) : undefined;
+/** What a header proof is bound to: the API token, else the exact bearer or Basic credential. */
+function readHeaderCredential(
+	request: Request,
+	options: PasswordConfirmReadOptions,
+): string | undefined {
+	const tokenId = currentAuthUser()?.tokenId;
+
+	if (tokenId !== undefined) {
+		return JSON.stringify(['token', tokenId]);
 	}
 
-	if (source === 'basic') {
+	if (currentCredentialSource() === 'basic') {
 		const credentials = readBasicCredentials(request);
 
 		return credentials
@@ -116,7 +119,19 @@ function readConfirmingCredential(
 			: undefined;
 	}
 
-	if (source === 'guest') {
+	const token =
+		readBearerToken(request) ??
+		(options.apiTokenScheme && readBearerToken(request, options.apiTokenScheme));
+
+	return token ? JSON.stringify(['bearer', token]) : undefined;
+}
+
+/** The session a cookie proof is bound to; `undefined` when the request presents none. */
+function readSessionCredential(
+	request: Request | undefined,
+	options: PasswordConfirmReadOptions,
+): string | undefined {
+	if (!request || !options.sessionCookie || currentCredentialSource() === 'guest') {
 		return undefined;
 	}
 
@@ -138,29 +153,35 @@ function hasFreshPasswordConfirmation(
 	authVersion: number,
 	options: PasswordConfirmReadOptions,
 ): boolean {
-	const cookieValue = readRequestCookie(
-		request,
-		browserCookieName(options.cookieName, options.production === true),
-	);
+	const header = usesHeaderConfirmation();
 
-	if (!cookieValue) {
+	const proof = header
+		? request.headers.get(PASSWORD_CONFIRM_HEADER)?.trim()
+		: readRequestCookie(
+				request,
+				browserCookieName(options.cookieName, options.production === true),
+			);
+
+	if (!proof) {
 		return false;
 	}
 
-	const credential = readConfirmingCredential(request, options);
+	const credential = header
+		? readHeaderCredential(request, options)
+		: readSessionCredential(request, options);
 
-	if (options.sessionCookie && !credential) {
+	if (!credential && (header || options.sessionCookie)) {
 		return false;
 	}
 
-	const [format, userIdRaw, confirmedAtRaw, proofVersionRaw, cookieSignature, ...rest] =
-		cookieValue.split('.');
+	const [format, userIdRaw, confirmedAtRaw, proofVersionRaw, proofSignatureRaw, ...rest] =
+		proof.split('.');
 
 	const fields = [userIdRaw, confirmedAtRaw, proofVersionRaw];
 
 	if (
 		format !== 'v2' ||
-		!cookieSignature ||
+		!proofSignatureRaw ||
 		rest.length > 0 ||
 		fields.some(
 			(value) =>
@@ -196,7 +217,7 @@ function hasFreshPasswordConfirmation(
 		),
 	);
 
-	const actualBuffer = Buffer.from(cookieSignature);
+	const actualBuffer = Buffer.from(proofSignatureRaw);
 
 	if (expectedBuffer.length !== actualBuffer.length) {
 		return false;
@@ -205,29 +226,52 @@ function hasFreshPasswordConfirmation(
 	return timingSafeEqual(expectedBuffer, actualBuffer);
 }
 
+function signProof(
+	userId: number,
+	authVersion: number,
+	options: PasswordConfirmWriteOptions,
+	credential: string | undefined,
+): string {
+	if (!isValidAuthVersion(authVersion)) {
+		throw new Error('Invalid authentication version.');
+	}
+
+	const payload = proofPayload(userId, Date.now(), authVersion);
+
+	return `${payload}.${proofSignature(payload, options.secret, credential)}`;
+}
+
+/** The proof a token or Basic client returns in `X-Password-Confirmation`. */
+function createPasswordConfirmToken(
+	userId: number,
+	authVersion: number,
+	options: PasswordConfirmWriteOptions,
+	request: Request,
+): { confirmation: string; expiresAt: Date } {
+	const credential = readHeaderCredential(request, options);
+
+	if (!credential) {
+		throw new ForbiddenError('Password confirmation requires an Authorization credential.');
+	}
+
+	const expiresAt = new Date(Date.now() + options.ttlSeconds * 1000);
+
+	return { confirmation: signProof(userId, authVersion, options, credential), expiresAt };
+}
+
 function createPasswordConfirmCookie(
 	userId: number,
 	authVersion: number,
 	options: PasswordConfirmWriteOptions,
 	request?: Request,
 ): string {
-	if (!isValidAuthVersion(authVersion)) {
-		throw new Error('Invalid authentication version.');
-	}
-
-	const confirmedAt = Date.now();
-
-	const credential = readConfirmingCredential(request, options);
+	const credential = readSessionCredential(request, options);
 
 	if (options.sessionCookie && !credential) {
-		throw new ForbiddenError(
-			'Password confirmation requires a browser session or Authorization credential.',
-		);
+		throw new ForbiddenError('Password confirmation requires a browser session.');
 	}
 
-	const payload = proofPayload(userId, confirmedAt, authVersion);
-
-	const value = `${payload}.${proofSignature(payload, options.secret, credential)}`;
+	const value = signProof(userId, authVersion, options, credential);
 
 	const secure = options.production ? '; Secure' : '';
 
@@ -246,9 +290,12 @@ export {
 	passwordConfirmEnvSchema,
 	clearPasswordConfirmCookie,
 	createPasswordConfirmCookie,
+	createPasswordConfirmToken,
 	DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS,
 	hasFreshPasswordConfirmation,
 	PASSWORD_CONFIRM_COOKIE,
+	PASSWORD_CONFIRM_HEADER,
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
+	usesHeaderConfirmation,
 };

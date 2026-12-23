@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
+import { withIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
 
 const databases = ['postgres'] as const;
 
@@ -57,10 +58,15 @@ for (const database of databases) {
 		killAfterMs: 5000,
 	});
 
-	async function run(args: string[], expected = 0, migration = false): Promise<string> {
+	async function run(
+		args: string[],
+		expected = 0,
+		migration = false,
+		extra: Record<string, string> = {},
+	): Promise<string> {
 		const { output } = await supervisor.run([process.execPath, ...args], {
 			cwd: fixture.app,
-			env: { ...env, MIGRATION_DATABASE_URL: migration ? fixture.migrationUrl : '' },
+			env: { ...env, MIGRATION_DATABASE_URL: migration ? fixture.migrationUrl : '', ...extra },
 			expectCode: expected,
 			exitMessage: (text) => `${database}: ${args.join(' ')}\n${text}`,
 			failure: 'Installed model child exit/output collection failed.',
@@ -322,7 +328,27 @@ console.log('installed inflection contract passed');
 		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
 		assert.equal(await readFile(apiRegistry, 'utf8'), apiBefore);
-		assert.match(await run([cli, 'test', 'tests/feature/Shop/WidgetResource.test.ts']), /2 pass/);
+		// The generated HTTP test runs as written, against its own disposable database.
+		await withIsolatedPostgres(async (database) => {
+			const onTestDatabase = (url: string) => {
+				const target = new URL(url);
+
+				target.pathname = `/${database.name}`;
+
+				return target.href;
+			};
+
+			const testEnv = {
+				TEST_DATABASE_URL: onTestDatabase(fixture.runtimeUrl),
+				TEST_MIGRATION_DATABASE_URL: onTestDatabase(fixture.migrationUrl),
+			};
+
+			await run([cli, 'migrate', '--test'], 0, false, testEnv);
+			assert.match(
+				await run([cli, 'test', 'tests/feature/Shop/WidgetResource.test.ts'], 0, false, testEnv),
+				/1 pass/,
+			);
+		}, 'model_resource');
 		// Register the generated class so the application can bind its table metadata.
 		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
 
@@ -389,7 +415,7 @@ export default migration;
 		assert.match(await run([cli, 'db:show']), /shop_widgets/);
 		assert.match(await run([cli, 'db:table', 'shop_widgets']), /shop_widgets_pkey/);
 		assert.match(await run([cli, 'queue:monitor']), /unfinished/);
-		assert.match(await run([cli, 'doctor']), /"ready": true/);
+		assert.match(await run([cli, 'doctor', '--json']), /"ready": true/);
 
 		const stockModule = join(fixture.app, 'src/modules/stock-items');
 

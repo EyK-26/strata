@@ -91,13 +91,13 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 	await expect(run(commands, 'start', '--seed')).rejects.toThrow('start supports only --migrate.');
 	await expect(run(commands, 'run')).rejects.toThrow('run requires a file path.');
 	await expect(run(commands, 'migrate:fresh', '--force')).rejects.toThrow(
-		'migrate:fresh supports only --seed.',
+		'migrate:fresh supports only --seed and --test.',
 	);
 	await expect(run(commands, 'migrate:status', 'extra')).rejects.toThrow(
-		'migrate:status supports --json and --check.',
+		'migrate:status supports --json, --check and --test.',
 	);
 	await expect(run(commands, 'migrate:rollback', '--seed')).rejects.toThrow(
-		'migrate:rollback supports --force and --step <count>.',
+		'migrate:rollback supports --force, --test and --step <count>.',
 	);
 	await expect(run(commands, 'encryption:rotate', 'extra')).rejects.toThrow(
 		'Usage: bun strata encryption:rotate',

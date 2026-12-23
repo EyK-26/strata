@@ -317,7 +317,7 @@ test('eligible reads retain method, middleware, streaming and telemetry behavior
 test('both route declarations preserve owned scopes for presented credentials and custom identity', async () => {
 	const principal = { id: 21, isActive: true, authVersion: 0 };
 
-	const resolver = () => metadata(async () => authenticatedAuth(principal, 'bearer'));
+	const resolver = () => metadata(async () => authenticatedAuth(principal, 'basic'));
 
 	for (const strategy of ['presented credential', 'custom identity'] as const) {
 		const { kernel, invocations } = instrumentedKernel({

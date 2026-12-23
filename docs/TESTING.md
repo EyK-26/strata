@@ -17,6 +17,13 @@ bun run db:migrate:test
 bun test
 ```
 
+`bun run db:fresh:test` (`strata migrate:fresh --test`) drops the test schema and applies
+the current migrations again, for example after editing one that already ran. `--test`
+also works with `migrate:status` and `migrate:rollback`. All four need no `--force`, and refuse
+`--test` in a production or staging environment, which includes one where `APP_ENV` and
+`NODE_ENV` are both unset. The generated `.env` sets `APP_ENV=local`; in a job without it, set
+`APP_ENV=test`.
+
 A generated RLS app initializes workspace 1 when the database is empty. The smoke
 test checks `/ready` against the application's migration inventory and exercises
 its real authentication routes. A missing required test URL skips the generated
@@ -82,6 +89,18 @@ Create a fresh account when testing independent sign-ins in the same time step.
 `role: 'admin'` and `role: 'owner'`, boot with verification and MFA configured.
 The fixture saves the real account credentials and active workspace membership.
 The application's workspace policy and token abilities still gate each action.
+`fixtures.users.delete(account.id)` removes the account and the rows that cascade from it.
+
+A token calling a resource needs the action's ability; a session does not, and the
+policy decides for both. Request them at login:
+
+```ts
+const login = await client.postJson('/api/v1/auth/login', {
+	email: account.email,
+	password: account.password,
+	abilities: resourceAbilities('products'), // from @getstrata/core/http/resources
+});
+```
 
 Create another workspace with `await fixtures.workspaces.create()` and run work
 through the restricted runtime role with `fixtures.workspaces.run(id, work)`.
@@ -190,7 +209,30 @@ use `assertDatabaseCount(query, 2)`, `assertDatabaseMissing(query)`,
 `assertModelExists(Product, id)` and `assertModelMissing(Product, id)`.
 
 Create a fresh `fakeMail()`, `fakeQueue()`, `fakeEvents()` or `fakeStorage()` per test
-and inject its `driver` into the service under test. Use `assertSent(predicate)`,
-`assertPushed(job, payload)`, `assertDispatched(name, payload)` or `assertExists(path)`.
-These doubles check calls at the injected boundary. Use the real queue and outbox
-for transaction, retry and delivery tests. Use real storage for path policy tests.
+and inject its `driver` into the service under test.
+
+| Fake          | Assertions                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `fakeQueue`   | `assertPushed`, `assertNotPushed`, `assertPushedTimes`, `assertNothingPushed`                 |
+| `fakeEvents`  | `assertDispatched`, `assertNotDispatched`, `assertDispatchedTimes`, `assertNothingDispatched` |
+| `fakeMail`    | `assertSent`, `assertNotSent`, `assertSentTimes`, `assertNothingSent`                         |
+| `fakeStorage` | `assertExists`, `assertMissing`, `assertNothingStored`                                        |
+
+Queue assertions take the job class, which matches its instances and subclasses. The
+optional second argument of queue and event assertions is the expected payload, compared
+deeply, or a predicate:
+
+```ts
+const queue = fakeQueue();
+
+await completeTask(queue.driver, 7); // dispatches `new RecountTasksJob()`
+queue.assertPushed(RecountTasksJob, { projectId: 7 });
+queue.assertPushed(RecountTasksJob, (payload: { projectId: number }) => payload.projectId > 0);
+queue.assertPushedTimes(RecountTasksJob, 1);
+```
+
+`fakeQueue` rejects the payloads a real queue rejects, such as a `Date` or an `undefined`
+value. When a job was pushed with another payload, the failure lists what was recorded.
+`assertSent`, `assertNotSent` and `assertSentTimes` take a predicate over the recorded
+message first. These doubles check calls at the injected boundary. Use the real queue and
+outbox for transaction, retry and delivery tests. Use real storage for path policy tests.

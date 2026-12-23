@@ -143,6 +143,7 @@ function verifyTotp(secret: string, token: string, window = 1): boolean {
 }
 
 export {
+	encodeBase32,
 	buildOtpauthUrl,
 	findTotpStep,
 	generateTotp,

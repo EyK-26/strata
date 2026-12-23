@@ -330,68 +330,142 @@ cannot describe, such as scoped uniqueness. A custom `FormRequest` can expose
 its own static `schema` when its parser requires an explicit contract.
 
 `FormRequest` reads JSON. Use `WebFormRequest` from
-`@getstrata/core/http/webFormRequest` for HTML forms or JSON. Its optional
-`{ preserveRepeated: true }` retains repeated form fields as arrays. Validate their
-multiplicity explicitly. Validation does not authorize a row or replace `$fillable`.
+`@getstrata/core/http/webFormRequest` for HTML forms or JSON.
+`WebFormRequest.rules(...)` takes the same rules and reads the shape of each form
+field from them.
+
+### HTML forms
+
+- A field with `arrayRule()` receives every filled value as an array, including a
+  single one. The input may be named `tags` or `tags[]`. Blank entries are dropped,
+  and `required()` refuses an empty array.
+- A field with `booleanRule()` follows checkbox rules: absent means `false`, `on`,
+  `1` and `true` mean `true`, `0`, `false` and `off` mean `false`, and the last
+  submitted value wins.
+- Any other field receives its single value. Submitting it twice is a validation
+  error for that field.
+- A blank or whitespace-only input for a typed field, such as an email, enum or
+  number, counts as not filled in. A blank `stringRule()` input stays an empty
+  string.
+
+```tsx
+{/* archived: [optional(), booleanRule()] */}
+<input type="hidden" name="archived" value="0" />
+<input type="checkbox" name="archived" value="1" /> Archived
+
+{/* tags: [optional(), arrayRule(stringRule())] */}
+<select name="tags[]" multiple>
+  <option value="urgent">Urgent</option>
+  <option value="billing">Billing</option>
+</select>
+```
+
+The hidden input is optional, since an unchecked box already means `false`.
+
+A `WebFormRequest` subclass with its own `parse` method receives the last value of a
+repeated field and no files. Pass `{ preserveRepeated: true }` to the constructor to
+receive every field as an array, and check its length in `parse`. Validation does not
+authorize a row or replace `$fillable`.
 
 ## Generate the TypeScript SDK
 
 Run these commands from the application directory with the feature settings you deploy.
+Commit `docs/openapi.json` and `sdk/typescript/client.ts`.
 
 ```bash
 bun strata openapi:generate --sdk
 bun strata openapi:check --sdk
 ```
 
-Commit `docs/openapi.json` and `sdk/typescript/client.ts`. If `APP_NAME` is
-`Tasks` and `API_PREFIX` is `/api/v1`, the generated `TasksClient` calls the
-tasks route below as follows. Set `APP_SDK_CLASS` to choose another class name.
+The file has no dependencies and runs in browsers and Bun. Every operation returns a
+typed result, so a non-2xx response is a value to check, not an exception. A call rejects
+on network failures, aborts, redirects, invalid arguments, and with
+`UnexpectedResponseError` (it carries the `response`) when a success is not what the API
+document says: an undocumented status, or a documented JSON body that is not JSON.
 
 ```ts
-import { TasksClient } from './sdk/typescript/client.ts';
+import { createClient, type Project } from './sdk/typescript/client.ts';
 
-const client = new TasksClient('https://tasks.example.test');
-const response = await client.postTasks({
-	headers: { Authorization: `Bearer ${token}` },
-	body: { title: 'Review the purchase order' },
-});
+const api = createClient({ baseUrl: 'https://app.example', token: () => currentToken });
+
+const created = await api.projects.create({ name: 'Keyboard' });
+if (created.ok) {
+	created.data.id; // number
+} else if (created.status === 422) {
+	created.errors.name; // string[] | undefined
+} else {
+	created.status;
+	created.error;
+}
+
+const page = await api.projects.list({ query: { page: 2, per_page: 20 } });
+if (page.ok) {
+	page.data; // Project[]
+	page.meta.total;
+}
+
+const shown = await api.projects.show(7);
+if (shown.ok) {
+	const updated = await api.projects.update(7, { name: 'x' }, { ifMatch: shown.etag });
+	// The update changed the record, so only the new ETag matches it.
+	if (updated.ok) await api.projects.delete(7, { ifMatch: updated.etag });
+}
+
+const report = await api.request('/api/v1/reports/export'); // a plain fetch Response
 ```
 
-Pass documented path, query and header parameters in `operationPath`,
-`operationQuery` and `operationHeaders`. The client serializes typed JSON
-bodies and returns a fetch `Response`. Check its status before reading the
-response body.
+**Names.**
 
-For query parameters, the SDK supports scalars, arrays of scalars and flat
-objects with scalar properties or scalar dictionary values. Serialization
-follows each query parameter's OpenAPI metadata.
+- REST collections and members become `list`, `create`, `show`, `update` and `delete`
+  under their resource, nested as in the path (`api.projects.tasks.list(projectId)`).
+- A path that is neither is a function named by its last segment (`api.auth.login`,
+  `api.health()`) when it has one GET or POST operation and nothing below it. Otherwise it
+  is a namespace with a function per method (`api.auth.mfa.show`, `api.auth.mfa.create`).
+- The configured API prefix, with its version, is left out, as is a leading `api`. Every
+  other segment stays (`/api/v2/projects` beside an `/api/v1` prefix is `api.v2.projects`).
+- `openApi.operationId` renames the function. A dotted id is the whole client path
+  (`projects.show` is `api.projects.show`).
+- Generation fails, naming the operations, when two get the same name or a segment has no
+  letter or digit.
 
-| Metadata                                    | Value                         | Query string             |
-| ------------------------------------------- | ----------------------------- | ------------------------ |
-| Default `style: 'form'` and `explode: true` | `tags: ['red', 'blue']`       | `tags=red&tags=blue`     |
-| Default `style: 'form'` and `explode: true` | `filters: { color: 'red' }`   | `color=red`              |
-| `style: 'form'` and `explode: false`        | `tags: ['red,blue', 'green']` | `tags=red%2Cblue,green`  |
-| `style: 'form'` and `explode: false`        | `filters: { color: 'red' }`   | `filters=color,red`      |
-| `style: 'deepObject'` and `explode: true`   | `filters: { color: 'red' }`   | `filters%5Bcolor%5D=red` |
+**Arguments.** Path parameters come first, then the body, then an options object with
+`query`, `headers`, `signal`, `ifMatch` and `contentType`. Pass `ifMatch` wherever a route
+documents `If-Match`.
 
-Optional empty exploded arrays and objects emit no keys. A required parameter
-must produce at least one query entry, or the client rejects the call before
-sending it. Empty comma-delimited arrays and objects emit an empty value for
-the parameter name. Omitted values and undefined object properties are skipped.
-Explicit empty strings, zero and false are transmitted.
+**Results.** A success carries `data`, `status`, `etag` (when the response has one),
+`headers` and `response`. A paginated response puts its items in `data` and its pagination
+in `meta`. A failure carries `status`, `error` (the body's `error`, `detail` or `message`,
+otherwise `HTTP <status>`), `body` and `headers`; a 422 also has
+`errors: { [field]: string[] }`.
 
-Give query parameters distinct serialized keys. The client rejects requests
-when two parameters would use the same key, including collisions with a
-credential supplied through the query string. SDK generation reports the
-operation and parameter for unsupported contracts, such as nested query values,
-`spaceDelimited` or `pipeDelimited` styles, and `allowReserved: true`.
+**Types.** Components, resources, request bodies and other responses are exported
+(`Project`, `ProjectInput`, `AuthLoginInput`, `AuthMe`).
 
-For `application/x-www-form-urlencoded` request bodies, pass an object with
-declared scalar fields or a scalar-valued dictionary. The client skips
-undefined fields and form-encodes each remaining field. SDK generation
-rejects structured form fields and custom field encoding. For those contracts,
-set `x-strata-raw-body: true` on the media type and pass the body you encoded
-as a fetch `BodyInit`.
+**Client options.** `baseUrl` (an `http` or `https` origin with an optional path, without a
+username or password; the page's origin by default), `fetch`, `headers` and `credentials`.
+`request()` takes a path that stays under `baseUrl`.
+
+A client authenticates in one of two ways, and `createClient` refuses both at once:
+
+- **Token mode.** `token` (a string or function) is sent as a bearer credential:
+  `createClient({ baseUrl, token })`.
+- **Cookie mode.** A browser app with cookie sessions sets `csrf: true`: the client fetches
+  the CSRF token once, sends it on unsafe requests, and fetches it again when the server
+  answers with `code: "csrf_token_mismatch"`. The CSRF endpoint refuses bearer credentials,
+  so this mode takes no `token` and no `Authorization` entry in `headers`.
+
+**Other bodies.** A multipart body is `FormData` or a flat object of strings and Blobs. An
+`application/x-www-form-urlencoded` body is an object with scalar fields. When a route
+accepts several media types, `contentType` selects one. A media type marked
+`x-strata-raw-body: true` takes the `BodyInit` you encoded.
+
+**Query parameters** may be scalars, arrays of scalars, or flat objects with scalar values,
+serialized as their OpenAPI `style` and `explode` say. A call throws when two parameters
+would use the same query key.
+
+**Hand-written OpenAPI.** `$ref`s into `components` are followed. Generation fails, naming
+the operation, on other query shapes, on a `$ref` it cannot resolve, on a `default` or
+`4XX` response with a body, and on a component that only refers to itself.
 
 ## Write a controller and register routes
 
@@ -445,18 +519,9 @@ export function apiRoutes({ kernel }: ModuleRouteContext) {
 			controller: new TaskController(),
 			policy: 'tasks',
 			actions: {
-				index: {
-					ability: 'tasks:list',
-					openApi: { pagination: true, resource: taskResource },
-				},
-				store: {
-					ability: 'tasks:create',
-					openApi: { body: StoreTaskRequest, resource: taskResource, status: 201 },
-				},
-				show: {
-					ability: 'tasks:view',
-					openApi: { resource: taskResource },
-				},
+				index: { openApi: { pagination: true, resource: taskResource } },
+				store: { openApi: { body: StoreTaskRequest, resource: taskResource, status: 201 } },
+				show: { openApi: { resource: taskResource } },
 			},
 		}),
 	};
@@ -466,8 +531,45 @@ export function apiRoutes({ kernel }: ModuleRouteContext) {
 `kernel.resource` registers the actions you select. Use `show: true` to select
 an action with default route options. Each action requires authentication,
 and `auth: 'verified'` also requires a verified email. Use `surface: 'web'`
-for browser routes. Grant abilities explicitly in the app when an action
-declares one.
+for browser routes.
+
+### Resource abilities
+
+On the API surface, each action requires a token ability named after the policy:
+`tasks:list` (`index`), `tasks:view` (`show`), `tasks:create` (`create`, `store`),
+`tasks:update` (`edit`, `update`) and `tasks:delete` (`destroy`). The ability only
+limits bearer and API tokens; a session is limited by the policy alone, which
+decides for every credential. Say who may be issued such tokens in the module:
+
+```ts
+import { resourceAbilities } from '@getstrata/core/http/resources';
+
+export default {
+	name: 'tasks',
+	abilities: { member: resourceAbilities('tasks') },
+} satisfies AppModule;
+```
+
+`abilities: 'work-items'` on `kernel.resource` names the abilities differently. An
+action's own `ability` replaces the derived one and is required of sessions too;
+`tokenAbility` replaces it for tokens only. Both must be non-empty strings and also
+work on `kernel.route`. `route:list` shows them as `ability:` and `token-ability:`.
+
+A token credential is an API token or any bearer credential, including a JWT. A route
+with no ability and no `token: 'identity'` (any authenticated token) refuses every one
+of them with 403, as do
+`abilities: false` and web resources (`surface: 'web'`) whose actions declare none:
+
+```ts
+// Sessions only: API tokens and JWTs get 403, whatever abilities they hold.
+kernel.resource('/api/v1/payouts', {
+	model: Payout,
+	policy: 'payouts',
+	controller,
+	actions,
+	abilities: false,
+});
+```
 
 | Action    | Route                                   | Policy decision      |
 | --------- | --------------------------------------- | -------------------- |
@@ -489,7 +591,8 @@ uniqueness in your resource's database scope. The path parameter remains `:id`.
 
 Individual routes declared with `kernel.route` take their own `auth` options.
 Use `'guest'` for sign-in pages. For `'public-read'`, set
-`FEATURE_PUBLIC_READS=true` to admit anonymous reads. An account route that
+`FEATURE_PUBLIC_READS=true` to admit anonymous reads. An account route, which
+needs no workspace membership and reaches account data alone, or one that
 handles its own proof declares `identity: true`. Reserve `csrf: 'exempt'` for
 independently authenticated integrations such as signed provider callbacks.
 A module's `order` controls its relative assembly order.
@@ -697,6 +800,49 @@ acquires a resource or creates a child. A request that does neither and has no
 execution-scoped resource bindings needs no resource group. Cleanup waits for
 joined children before releasing their parent's handles. See
 [application ownership](APPLICATION-OWNERSHIP.md).
+
+## Run code with tinker
+
+`bun strata tinker` evaluates TypeScript in the booted application. Registered models are in scope
+by class name, beside `app`, `models`, `withDatabase`, `withWorkspace` and `help()`:
+
+```ts
+await User.query().count();
+await withWorkspace(1, () => Product.query().where({ id: 1 }).first());
+```
+
+`models` holds every registered model. A model whose name is already a global, such as `File`, is
+reached only as `models.File`, and a bare `defineModel` is named after its table; `help()` lists
+both. Nothing the session declares reaches the application's globals, and assigning an undeclared
+name (`x = 5`) keeps it for the session only.
+
+Each top-level statement runs in its own database scope. An expression is awaited and printed; a
+declaration stays in scope and its value is left alone, so `const q = User.query()` runs no query.
+`import` and `await import('./src/...')` resolve from the application root, and a statement may span
+lines while it is incomplete. A line starting with `.`, an operator or `else` continues a pasted
+statement. Input starting with `{` is an object when it reads as one (`{ a: 1 }`), and a block
+otherwise (`{ const a = 1 }`). An RLS application reads and writes tenant rows only inside `withWorkspace(id, ...)`.
+A failure prints the error and its causes and the session continues. Ctrl-C interrupts a running
+statement or discards the current input; `.exit` or Ctrl-D leaves. An interrupted statement stops
+waiting for a database connection, but a query the server is already running finishes there.
+
+For scripts, pipe a program or pass `--execute`. The whole program is parsed before any of it runs,
+function declarations are defined first, the other statements run in order, and the first failure
+ends the command with a non-zero exit code:
+
+```bash
+echo 'await User.query().count()' | bun strata tinker
+bun strata tinker --execute 'await User.query().count()'
+```
+
+tinker runs only in development and test environments.
+
+## Read a failed command
+
+When a command fails because of the database or Redis, it names the cause below its own message: a
+missing privilege with the object and login, a schema behind the application, a rejected login or
+an unreachable server. `--verbose` prints the error itself. `bun strata doctor` runs all checks at
+once.
 
 ## Continue
 

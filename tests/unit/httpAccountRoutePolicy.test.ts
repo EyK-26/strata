@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
+import * as membershipService from '@getstrata/bootstrap/membershipService';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { compileRouteMap, defineRoutes, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { FormRequest } from '@getstrata/core/http/formRequest';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { integerRange, required } from '@getstrata/core/validation/rules';
@@ -190,7 +192,6 @@ test('describes the request, response and actual credentials together at the rou
 			{
 				auth: 'required',
 				identity: true,
-				workspace: 'account',
 				token: 'identity',
 				openApi: { summary: 'Set the value', body: Input, resource, status: 201 },
 			},
@@ -328,7 +329,6 @@ test('an identity-only account request can report its membership without workspa
 	const show = routes.route((_request, { established }) => Response.json(established), {
 		auth: 'required',
 		identity: true,
-		workspace: 'account',
 		token: 'identity',
 	});
 
@@ -378,7 +378,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 
 			return Response.json(established);
 		},
-		{ auth: 'required', identity: true, workspace: 'account', token: 'identity' },
+		{ auth: 'required', identity: true, token: 'identity' },
 	);
 
 	const request = (tenantId: string) =>
@@ -461,4 +461,146 @@ test('nested verified routes deny anonymous and unverified callers before the ac
 		expect(response.status, await response.text()).toBe(status);
 		expect(handled).toBe(status === 200 ? 1 : 0);
 	}
+});
+
+test('identity and guest routes need no workspace membership, unlike other routes', async () => {
+	const routes = kernel({
+		tenancy: 'rls',
+		publicTenancy: { resolveTenantId: async () => 1 },
+		metadata: () => ({
+			...details,
+			authenticate: async () =>
+				authenticatedAuth({ id: 5, isActive: true, authVersion: 0 }, 'session'),
+			workspaceAbilities: () => [],
+			memberships: async () => [],
+		}),
+	});
+
+	const request = new Request('https://workspace.example.test/');
+
+	const account = routes.route((_request, { established }) => Response.json(established.auth), {
+		auth: 'required',
+		identity: true,
+	});
+
+	const admitted = await account(request);
+
+	expect(admitted.status).toBe(200);
+	expect(await admitted.json()).toMatchObject({ user: { role: 'member', abilities: [] } });
+
+	const ran: string[] = [];
+
+	const guest = routes.route(
+		() => {
+			ran.push('handler');
+
+			return new Response('form');
+		},
+		{
+			auth: 'guest',
+			surface: 'web',
+			middleware: [
+				async () => {
+					ran.push('middleware');
+
+					return new Response('served before any guest check');
+				},
+			],
+		},
+	);
+
+	// Nothing of a guest route runs for a signed-in visitor, also when it is composed again.
+	for (const route of [guest, routes.route(guest, { surface: 'web' })]) {
+		const redirected = await route(request);
+
+		expect(redirected.status).toBe(302);
+		expect(redirected.headers.get('location')).toBe('/email/verify');
+	}
+
+	expect(ran).toEqual([]);
+
+	const refusal = async (options: Parameters<typeof routes.route>[1]) => {
+		const presentation: { membershipRequired?: boolean } = {};
+
+		const meta = {
+			requestId: 'fixture',
+			ipAddress: null,
+			userAgent: null,
+			request,
+			presentation,
+		};
+
+		const response = await runWithRequestMeta(meta, () =>
+			routes.route(() => new Response('notes'), options)(request),
+		);
+
+		return { response, presentation };
+	};
+
+	expect((await refusal({ auth: 'required', identity: true })).presentation).not.toHaveProperty(
+		'membershipRequired',
+	);
+	const { response: refused, presentation } = await refusal({ auth: 'required' });
+
+	expect(presentation.membershipRequired).toBe(true);
+
+	expect(refused.status).toBe(403);
+	expect(await refused.json()).toEqual({
+		error:
+			'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
+	});
+
+	const missing = await routes.runMissingPage(request, async () =>
+		Response.json({ missing: true }, { status: 404 }),
+	);
+
+	expect(missing.status).toBe(404);
+});
+
+test('no exported means gives a business route identifier database access', async () => {
+	const routes = kernel({
+		tenancy: 'rls',
+		publicTenancy: { resolveTenantId: async () => 1 },
+		metadata: () => ({
+			...details,
+			authenticate: async () =>
+				authenticatedAuth({ id: 5, isActive: true, authVersion: 0 }, 'session'),
+			workspaceAbilities: () => [],
+			memberships: async () => [{ organization_id: 1, role: 'member' as const }],
+		}),
+	});
+
+	const refusals: string[] = [];
+
+	const route = routes.route(
+		async (_request, ports) => {
+			const attempts = [
+				ports.policy,
+				// Every export of the membership service that takes ports and hands some back.
+				...Object.entries(membershipService).flatMap(([name, value]) =>
+					typeof value === 'function' && /ports/i.test(name)
+						? [Reflect.apply(value, undefined, [ports]).policy]
+						: [],
+				),
+			];
+
+			for (const policy of attempts) {
+				await policy
+					.run(ports.database, { kind: 'identifier', identifier: 999 }, async () => 'admitted')
+					.then(
+						(value: unknown) => refusals.push(String(value)),
+						(error: Error) => refusals.push(error.message),
+					);
+			}
+
+			return new Response('ok');
+		},
+		{ auth: 'required' },
+	);
+
+	expect((await route(new Request('https://workspace.example.test/'))).status).toBe(200);
+	expect(refusals).toEqual([
+		'Business routes allow only their established tenant database policy.',
+	]);
+	expect(Object.keys(membershipService).filter((name) => /lookup/i.test(name))).toEqual([]);
 });
