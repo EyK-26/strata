@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, jest, mock, spyOn, test } from 'bun:test';
 
 /** One process, no Redis: what a caller passes when it runs a schedule alone. */
 const local = { coordination: 'single-runner', namespace: 'test:schedule' } as const;
@@ -422,39 +422,48 @@ test('successful renewals keep renewing until a long task completes', async () =
 
 	let renewals = 0;
 
-	let reachedTwo!: () => void;
+	let now = 0;
 
-	const twoRenewals = new Promise<void>((resolve) => {
-		reachedTwo = resolve;
-	});
+	jest.useFakeTimers();
+	const clock = spyOn(performance, 'now').mockImplementation(() => now);
 
-	const store = {
-		acquire: async () => true,
-		renew: async () => {
-			renewals += 1;
+	try {
+		const store = {
+			acquire: async () => true,
+			renew: async () => {
+				renewals++;
 
-			if (renewals === 2) {
-				reachedTwo();
+				return true;
+			},
+			complete: async () => true,
+			fail: async () => true,
+			release: async () => {},
+		};
+
+		const schedule = new Schedule().command('* * * * *', 'long', async ({ signal }) => {
+			// Work must remain owned beyond the original 100 ms lease, even on a busy host.
+			for (let tick = 1; tick <= 25; tick++) {
+				now += 5;
+				jest.advanceTimersByTime(5);
+				await Promise.resolve();
+				await Promise.resolve();
+				expect(renewals).toBe(tick);
+				expect(signal.aborted).toBe(false);
 			}
+		});
 
-			return true;
-		},
-		complete: async () => true,
-		fail: async () => true,
-		release: async () => {},
-	};
-
-	const schedule = new Schedule().command('* * * * *', 'long', async () => {
-		await twoRenewals;
-	});
-
-	expect(
-		await runDueScheduledTasks(schedule, new Date(), {
-			...local,
-			leaseStore: store,
-			leaseMs: 100,
-			renewalMs: 5,
-		}),
-	).toBe(1);
-	expect(renewals).toBeGreaterThanOrEqual(2);
+		expect(
+			await runDueScheduledTasks(schedule, new Date(), {
+				...local,
+				leaseStore: store,
+				leaseMs: 100,
+				renewalMs: 5,
+			}),
+		).toBe(1);
+		jest.advanceTimersByTime(100);
+		expect(renewals).toBe(25);
+	} finally {
+		clock.mockRestore();
+		jest.useRealTimers();
+	}
 });
