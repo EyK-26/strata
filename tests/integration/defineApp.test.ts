@@ -1735,6 +1735,15 @@ test('starter flow jobs bind each boot to its own publish-only outbox', async ()
 
 	expect(flows.using(producer.outbox)).toBe(work);
 	expect(flows.using(worker.outbox)).not.toBe(work);
+	const other = JobFlows.define(APPLICATION_OUTBOX, [Task]).using(producer.outbox);
+
+	await expect(
+		producer.invoke(envelope, ({ database }) =>
+			database.transaction((tx) =>
+				other.chain(tx, [other.step(Task, { message: 'wrong listener' })]),
+			),
+		),
+	).rejects.toThrow('registered flow listener');
 	const step = work.step(Task, { message: 'dispatched' });
 
 	const id = await producer.invoke(envelope, ({ database }) =>

@@ -94,6 +94,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Transactional, at-least-once workflows backed by the application's existing outbox. */
 export class JobFlows {
+	private declaration?: DurableListener;
 	private readonly jobs = new Map<string, JobClass>();
 	private readonly steps = new WeakSet<JobFlowStep>();
 	constructor(
@@ -126,6 +127,7 @@ export class JobFlows {
 
 			const flows = new JobFlows(() => publisher, jobs);
 
+			flows.declaration = delivery;
 			owned.set(publisher, flows);
 
 			return flows;
@@ -179,7 +181,7 @@ export class JobFlows {
 	): Promise<string | null> {
 		const outbox = this.resolve();
 
-		const tenantId = jobFlowScope(outbox, tx, listener, eventName);
+		const tenantId = jobFlowScope(outbox, tx, this.declaration ?? this.listener);
 
 		if (steps.length < 1 || steps.length > maxSteps) {
 			throw new Error('Supply 1 to 128 jobs.');
@@ -238,7 +240,7 @@ export class JobFlows {
 					ON d.event_id='flow.'||f.id::text||'.'||i::text
 					WHERE d.listener_name=$3 AND d.status='failed') AS failed
 				FROM strata_job_flow f WHERE id=$1 AND ${scope}`,
-			params: [id, jobFlowScope(this.resolve(), tx, listener, eventName), listener],
+			params: [id, jobFlowScope(this.resolve(), tx, this.declaration ?? this.listener), listener],
 		});
 
 		return row ?? null;
@@ -248,7 +250,7 @@ export class JobFlows {
 		const rows = await tx.execute({
 			text: `UPDATE strata_job_flow SET finished_at=now(), cancelled=true, plan=NULL, unique_key=NULL
 				WHERE id=$1 AND ${scope} AND finished_at IS NULL RETURNING id`,
-			params: [id, jobFlowScope(this.resolve(), tx, listener, eventName)],
+			params: [id, jobFlowScope(this.resolve(), tx, this.declaration ?? this.listener)],
 		});
 
 		return rows.length === 1;
@@ -275,7 +277,7 @@ export class JobFlows {
 			const tenant = currentTenant() ?? undefined;
 
 			await context.database.transaction(async (tx) => {
-				const tenantId = jobFlowScope(outbox, tx, listener, eventName);
+				const tenantId = jobFlowScope(outbox, tx, this.declaration ?? this.listener);
 
 				if (event.tenantId !== tenantId || (tenant?.id ?? null) !== tenantId) {
 					throw new Error('Flow tenant mismatch.');

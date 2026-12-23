@@ -72,6 +72,9 @@ function ownField(value: object, key: string): unknown {
 	return field.value;
 }
 
+/** Match private flow declarations after capturing the listener callback for this boot. */
+export const listenerSources = new WeakMap<DurableListener, object>();
+
 function listenerSnapshot(listeners: readonly DurableListener[]): readonly DurableListener[] {
 	if (!Array.isArray(listeners)) {
 		throw new TypeError('Durable listeners must be an array.');
@@ -121,7 +124,7 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 
 			const callback = handle;
 
-			return Object.freeze({
+			const captured = Object.freeze({
 				name,
 				event,
 				handle: (
@@ -130,6 +133,10 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 					execution: Parameters<DurableListener['handle']>[2],
 				): Promise<void> => callback.call(listener, event, context, execution),
 			});
+
+			listenerSources.set(captured, listener);
+
+			return captured;
 		}),
 	);
 }

@@ -7,7 +7,13 @@ import { OutboxContext } from './outboxContext';
 import { MAX_FAILED_OUTBOX_DELIVERIES, OutboxOperations } from './outboxOperations';
 import { OutboxPublisher, type PublishOptions } from './outboxPublisher';
 import { OutboxWorker } from './outboxWorker';
-import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } from './types';
+import { listenerSources } from './support';
+import type {
+	DurableListener,
+	FailedOutboxDelivery,
+	OutboxDeliverySnapshot,
+	SqlOutboxOptions,
+} from './types';
 
 export type FlowPublisher = Readonly<Pick<SqlOutbox, 'publish'>>;
 
@@ -17,12 +23,17 @@ const publishingContexts = new WeakMap<FlowPublisher, OutboxContext>();
 export function jobFlowScope(
 	publisher: FlowPublisher,
 	tx: TransactionSession,
-	listener: string,
-	event: string,
+	listener: DurableListener,
 ): number | null {
 	const context = publishingContexts.get(publisher);
 
-	if (!context || context.listeners.get(listener)?.event !== event) {
+	const registered = context?.listeners.get(listener.name);
+
+	if (
+		!context ||
+		!registered ||
+		(registered !== listener && listenerSources.get(registered) !== listener)
+	) {
 		throw new Error('Expected the application publisher and a registered flow listener.');
 	}
 
