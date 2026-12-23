@@ -250,6 +250,41 @@ Retirement aborts active local fills. A command always completes on the connecti
 
 If a Redis cache renewal detects that a different owner has taken over, the store aborts the loader and tries to read or claim again within the original wait deadline. A loader that finishes before that detection can return its value to its caller. The atomic publication check still refuses the write, so the value stays uncached and cannot replace a successor’s value. Treat loaders as repeatable reads and honor their cancellation signal.
 
+### Atomic locks and stale reads
+
+```ts
+const result = await cache.lock('price-import', 30_000, async ({ signal, assertOwnership }) => {
+	const rates = await fetchRates(signal);
+	await assertOwnership();
+	return saveRates(rates);
+});
+if (!result.acquired) return; // A peer owns the lease.
+
+const { value, refresh } = await cache.flexible('prices', [10_000, 60_000], loadPrices);
+if (refresh) trackRefresh(refresh);
+return value;
+```
+
+A lock is a nonblocking, automatically renewed lease. Choose 30 to 2,147,483,647 ms,
+comfortably longer than the Redis timeout and expected scheduling pauses. The array
+driver coordinates only the same cache instance. The Redis driver uses an independent
+`mutex:` key in the cache namespace, scoped like the entry, and checks its owner on
+renewal and release. A cache flush does not drop locks. Use Redis with eviction disabled.
+Uncertain ownership aborts the signal and rejects the lock operation. For external
+effects still use idempotent writes or transactional fencing, since lease expiration
+cannot stop code already running.
+
+Use a dedicated cache key and consistent policy for `flexible`. The two times are
+ages since publication, in milliseconds. Fresh reads return directly. A stale hit
+returns the existing value and elects one caller to refresh using normal fill
+coordination. A miss or expired entry waits for a loader. The elected caller also
+receives a `refresh` promise for observation and shutdown. Its failure leaves the
+stale entry available until expiry. An invalidate or intervening write fences the
+refresh. As with ordinary fills, success of the loader alone never guarantees publication.
+The execution-scoped cache joins pending work before shutdown. When using a standalone
+repository, track and drain outstanding refresh promises yourself and report failures.
+Use independent loaders that do not capture request or transaction state.
+
 ### Outbox delivery inspection and replay
 
 In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstrap/application`. Create an application-owned `ServiceToken<OutboxOperations>` and pass it as `outbox.operationsToken`. Resolve the token from the booted application's context in command mode. The capability belongs to that boot's outbox. The default `app.outbox` and publisher token expose `publish`.

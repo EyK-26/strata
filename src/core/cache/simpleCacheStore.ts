@@ -1,6 +1,6 @@
 import { notWellFormed } from './entryTags';
 import type SimpleCache from './simpleCache';
-import type { CacheStore } from './store';
+import type { CacheStore, LockWork, Refresh } from './store';
 
 /** Keys the Redis driver could not encode are refused here too, so drivers fail alike. */
 function keyError(key: unknown): RangeError | undefined {
@@ -10,6 +10,9 @@ function keyError(key: unknown): RangeError | undefined {
 class SimpleCacheStore implements CacheStore {
 	constructor(private readonly cache: SimpleCache) {}
 
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		return this.cache.lock(key, leaseMs, work);
+	}
 	get<T>(key: string): Promise<T | undefined> {
 		const invalid = keyError(key);
 
@@ -37,10 +40,13 @@ class SimpleCacheStore implements CacheStore {
 		loader: () => Promise<T>,
 		tags: string[],
 		ttlMs?: number | null,
+		refresh?: Refresh<T>,
 	): Promise<T> {
 		const invalid = keyError(key);
 
-		return invalid ? Promise.reject(invalid) : this.cache.getOrSetTagged(key, loader, tags, ttlMs);
+		return invalid
+			? Promise.reject(invalid)
+			: this.cache.getOrSetTagged(key, loader, tags, ttlMs, refresh);
 	}
 
 	async flushTags(tags: string[]): Promise<void> {

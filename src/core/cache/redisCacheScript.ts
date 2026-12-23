@@ -80,12 +80,15 @@ elseif r.op == 'set' then
   return response({written=true})
 elseif r.op == 'claim' then
   local value = read()
-  if value then return response({kind='value', payload=value.payload}) end
+  if value and (not r.staleMs or #value.tags~=#r.tags or redis.call('PTTL',data)>r.staleMs) then
+    return response({kind='value', payload=value.payload})
+  end
   local raw = redis.call('GET', lease)
   local tags, scopes = r.tags, r.scopes
   if raw then
     local previous = cjson.decode(raw)
     if current(previous) then
+      if value then return response({kind='value',payload=value.payload}) end
       if carries(previous.tags, tags) then return response({kind='wait'}) end
       local seen, merged = {}, {}
       for _, list in ipairs({previous.tags, tags}) do
@@ -107,7 +110,7 @@ elseif r.op == 'claim' then
   local time = redis.call('TIME')
   state.deadline = tonumber(time[1])*1000 + math.floor(tonumber(time[2])/1000) + r.fillTimeoutMs
   redis.call('SET', lease, cjson.encode(state), 'PX', r.leaseMs)
-  return response({kind='owner'})
+  return response({kind='owner',payload=value and value.payload})
 elseif r.op == 'renew' or r.op == 'publish' or r.op == 'release' then
   local raw = redis.call('GET', lease)
   if not raw then return response({owned=false}) end
