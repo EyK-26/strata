@@ -95,6 +95,8 @@ imports such as `@getstrata/core/database/model` over the root barrel.
 | Task                                 | Guide                                                                                    |
 | ------------------------------------ | ---------------------------------------------------------------------------------------- |
 | Generate an app or feature           | [Starter](docs/STARTER.md), [application workflow](docs/BUILDING-APPS.md)                |
+| Generate and test a resource         | [Generators](docs/GENERATORS.md), [testing](docs/TESTING.md)                             |
+| Inspect an application               | [CLI](packages/strata-cli/README.md), [runtime metrics](docs/RUNTIME-METRICS.md)         |
 | Models, relationships and migrations | [Database](docs/DATABASE.md), [ORM reference](docs/ORM-REFERENCE.md)                     |
 | Authentication and access control    | [Auth](docs/AUTH.md), [tenancy](docs/TENANCY.md), [initial admin](docs/INITIAL-ADMIN.md) |
 | Uploads, images and storage          | [Media](docs/MEDIA.md), [storage](docs/STORAGE.md)                                       |

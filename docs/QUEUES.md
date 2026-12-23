@@ -331,12 +331,14 @@ and `outbox:failed` for individual failures.
 
 For short database jobs, use the [SQL outbox](#recovering-failed-outbox-deliveries). Add
 `createJobFlowMigration('job_flows')` after the outbox migration and grant the runtime role
-`SELECT, INSERT, UPDATE` on `strata_job_flow`. This requires PostgreSQL 15 or later.
+`SELECT, INSERT, UPDATE` on `strata_job_flow`. Strata requires PostgreSQL 19 or later.
 Import `JobFlows` and the migration factory from `@getstrata/core/queue/publicQueue`.
 
 Register **only** job classes intended for this system listener. Use `defineJob` or
 zero-argument `Job` subclasses with a stable static `jobName`. Register the listener
-on both producer and worker, then run `outbox:work`. Each boot resolves its own
+on both producer and worker, then run `outbox:work`. Define the job registry once
+per application. Use that same declaration to bind the publisher. An unrelated
+declaration with the same listener name is rejected. Each boot resolves its own
 publish-only service.
 
 ```ts
