@@ -113,12 +113,6 @@ export default class ${updateName} extends ${requestName} {}
 
 	const routes = ['src', 'routes', ...groups, `${route}.ts`];
 
-	const json = rls ? 'privateJsonResponse' : 'jsonResponse';
-
-	const created = rls
-		? `privateJsonResponse(${presenterName}(record), { status: 201 })`
-		: `createdResponse(${presenterName}(record))`;
-
 	const entry = await moduleDirectory(`resource-${route}`);
 
 	if (existsSync(entry)) {
@@ -188,40 +182,30 @@ export const ${presenterName} = defineJsonResource<ResourceModel>()({
 		{
 			label: 'Controller',
 			segments: controller,
-			content: `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
-import { paginateResource } from "@getstrata/core/http/resources";
-import { ${rls ? 'noContentResponse, privateJsonResponse' : 'createdResponse, jsonResponse, noContentResponse'} } from "@getstrata/core/http/response";
-import type { RouteRequest } from "@getstrata/core/http/route";
-import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};
-import ${requestName} from ${importPath(controller, requestFile.segments)};
-import ${updateName} from ${importPath(controller, update.segments)};
-import { ${presenterName} } from ${importPath(controller, presenter)};
+			content: `import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};
+import type ${requestName} from ${importPath(controller, requestFile.segments)};
+import type ${updateName} from ${importPath(controller, update.segments)};
 
 export class ${controllerName} {
-  readonly index: BusinessRouteHandler = (request) =>
-    paginateResource(request, ResourceModel.query().orderBy({ id: "asc" }), ${presenterName}${rls ? ', { headers: { "Cache-Control": "private, no-store" } }' : ''});
+  index() {
+    return ResourceModel.query().orderBy({ id: "asc" });
+  }
 
-  readonly store: BusinessRouteHandler = async (request) => {
-    const values = await new ${requestName}().validate(request);
+  store(values: ReturnType<${requestName}["validatePayload"]>) {
+    return ResourceModel.create(values);
+  }
 
-    const record = await ResourceModel.create(values);
+  show(record: ResourceModel) {
+    return record;
+  }
 
-    return ${created};
-  };
+  update(values: ReturnType<${updateName}["validatePayload"]>, record: ResourceModel) {
+    return record.update(values);
+  }
 
-  readonly show = (_request: RouteRequest<{ id: string }>, record: ResourceModel) => ${json}(${presenterName}(record));
-
-  readonly update = async (request: RouteRequest<{ id: string }>, record: ResourceModel) => {
-    const values = await new ${updateName}().validate(request);
-
-    return ${json}(${presenterName}(await record.update(values)));
-  };
-
-  readonly destroy = async (_request: RouteRequest<{ id: string }>, record: ResourceModel) => {
+  async destroy(record: ResourceModel) {
     await record.delete();
-
-    return noContentResponse();
-  };
+  }
 }
 `,
 		},
@@ -229,6 +213,7 @@ export class ${controllerName} {
 			label: 'Routes',
 			segments: routes,
 			content: `import type { ModuleRouteContext } from "@getstrata/bootstrap/contracts";
+import { resourceController } from "@getstrata/core/http/resources";
 import { ${controllerName} } from ${importPath(routes, controller)};
 import ${requestName} from ${importPath(routes, requestFile.segments)};
 import ${updateName} from ${importPath(routes, update.segments)};
@@ -236,19 +221,17 @@ import { ${presenterName} } from ${importPath(routes, presenter)};
 import { ${model.name} as ResourceModel } from ${importPath(routes, model.segments)};
 
 export function ${routeName}({ apiPrefix = "", kernel }: ModuleRouteContext) {
-  const controller = new ${controllerName}();
+  const { controller, actions } = resourceController({
+    controller: new ${controllerName}(),
+    requests: { store: ${requestName}, update: ${updateName} },
+    resource: ${presenterName},
+  });
 
   return kernel.resource(apiPrefix + "/${route}", {
     model: ResourceModel,
     policy: "${route}",
     controller,
-    actions: {
-      index: { openApi: { pagination: true, resource: ${presenterName} } },
-      store: { openApi: { body: ${requestName}, resource: ${presenterName}, status: 201 } },
-      show: { etag: true, openApi: { resource: ${presenterName} } },
-      update: { openApi: { body: ${updateName}, resource: ${presenterName} } },
-      destroy: { openApi: { responses: { 204: { description: "Record deleted" } } } },
-    },
+    actions,
   });
 }
 `,

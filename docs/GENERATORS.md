@@ -295,3 +295,21 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    and cache to the permitted audience before returning filtered results.
    The detail route requires `products:view` and calls `view(user, product)` with
    the loaded model. A policy that does not define `viewAny` denies every list.
+
+## Generated resource controllers
+
+The generated route calls `resourceController` from `@getstrata/core/http/resources`
+with the controller, `requests: {store: StoreProductRequest, update: UpdateProductRequest}`
+and one `resource` presenter. It produces `controller` and `actions` for
+`kernel.resource`. The kernel still owns model binding, authorization, tenant scope
+and write preconditions. For example, override the generated list action with
+`actions: {...actions, index: {...actions.index, ability: 'products:list'}}`.
+Register the ability in the application's grants too.
+
+Return the scoped query from `index`, the model from `show`, `store` and `update`,
+and await deletion in `destroy`. Store and update receive validated values first.
+The adapter paginates, applies the presenter, returns 201 on creation and 204
+on deletion, and sets private cache headers. The same declarations drive OpenAPI.
+Use a field's `when(record)` predicate to omit it from the JSON unless the predicate
+returns true. Its reader is skipped and its property is optional in the schema.
+For other response formats use the explicit controller API.

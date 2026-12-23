@@ -61,15 +61,13 @@ test('grouped resource files agree on model, validation, projection and policy',
 		const controller = await readFile('src/http/controllers/Shop/ProductController.ts', 'utf8');
 
 		expect(controller).toContain(
-			'import StoreProductRequest from "../../requests/Shop/StoreProductRequest.ts"',
-		);
-		expect(controller).toContain(
-			'toProductResource } from "../../resources/Shop/ProductResource.ts"',
+			'import type StoreProductRequest from "../../requests/Shop/StoreProductRequest.ts"',
 		);
 		expect(controller).toContain('ResourceModel.query()');
-		expect(
-			controller.match(/request: RouteRequest<\{ id: string \}>,\s+record: ResourceModel/g),
-		).toHaveLength(3);
+		expect(controller).toContain('show(record: ResourceModel)');
+		expect(controller).toContain('destroy(record: ResourceModel)');
+		expect(controller).toContain('return record.update(values)');
+		expect(controller).not.toContain('validate(request)');
 		expect(controller).toContain('ResourceModel.create(values)');
 		expect(controller).not.toContain('database.model(');
 		expect(controller).toContain('.orderBy({ id: "asc" })');
@@ -83,8 +81,11 @@ test('grouped resource files agree on model, validation, projection and policy',
 
 		expect(routes).toContain('kernel.resource(apiPrefix + "/shop-products",');
 		expect(routes).toContain('policy: "shop-products"');
-		expect(routes).toMatch(/body: StoreProductRequest,\s+resource: toProductResource/);
-		expect(routes).toMatch(/body: UpdateProductRequest,\s+resource: toProductResource/);
+		expect(routes).toMatch(
+			/requests: \{ store: StoreProductRequest, update: UpdateProductRequest \}/,
+		);
+		expect(routes).toContain('resource: toProductResource');
+		expect(routes).toContain('resourceController({');
 	}));
 
 for (const link of [false, true]) {
@@ -129,9 +130,7 @@ test('resource scaffold keeps trusted RLS fields out of requests, mass assignmen
 		expect(await readFile('src/http/resources/ProductResource.ts', 'utf8')).not.toContain(
 			'tenant_id',
 		);
-		expect(await readFile('src/http/controllers/ProductController.ts', 'utf8')).toContain(
-			'"Cache-Control": "private, no-store"',
-		);
+		expect(await readFile('src/routes/products.ts', 'utf8')).toContain('resourceController({');
 	}));
 
 test('repeated CRUD flags fail before creating files', () =>

@@ -52,21 +52,17 @@ async function registerWidgetResource(app: string) {
 		replaceOnce(source, 'member: []', `member: ${JSON.stringify([readAbility, writeAbility])}`),
 	);
 	await edit(app, 'src/routes/widgets.ts', (source) => {
-		for (const [action, ability] of [
+		const securedActions = [
 			['index', readAbility],
 			['show', readAbility],
 			['store', writeAbility],
 			['update', writeAbility],
 			['destroy', writeAbility],
-		]) {
-			source = replaceOnce(
-				source,
-				`${action}: {`,
-				`${action}: { ability: ${JSON.stringify(ability)},`,
-			);
-		}
+		].map(
+			([action, ability]) => `${action}: {...actions.${action},ability:${JSON.stringify(ability)}}`,
+		);
 
-		return source;
+		return replaceOnce(source, '    actions,', `    actions: { ${securedActions.join(',')} },`);
 	});
 	await writeFile(
 		join(app, 'src/policies/WidgetPolicy.ts'),
