@@ -63,8 +63,12 @@ function maintenance(root: string, down: boolean, args: string[]) {
 async function seed(app: StrataAppConfig, args: string[], env: EnvRecord) {
 	const {
 		values: { tenant },
-		positionals: [name],
+		positionals: [name, ...extra],
 	} = parseArgs({ args, allowPositionals: true, options: { tenant: { type: 'string' } } });
+
+	if (extra.length || name === '') {
+		throw new Error('db:seed accepts one nonempty seeder name or no arguments.');
+	}
 
 	if (!name) {
 		if (tenant !== undefined) {

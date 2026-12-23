@@ -30,10 +30,10 @@ Use `bun strata make:model Product -mfsc` for a model with a migration, factory,
 
 For a complete feature, use `bun strata make:model Product -a` or `bun strata make:resource Product --crud`. The module registers its model, policy and routes on boot. Run `bun strata migrate`, then `bun strata test Product`.
 
-- `bun strata test [filter] [--coverage]` delegates to Bun. Add `--database` to require the same isolated test database settings the starter uses. Apply test migrations separately with `bun strata migrate --test`.
+- `bun strata test [filter] [--coverage]` delegates to Bun. `--database` validates isolated `TEST_*` settings before launch. The child still inherits the original environment, including `DATABASE_URL`. Select the disposable database through `testEnvironment` as the generated tests do. Apply test migrations separately with `bun strata migrate --test`.
 - `bun strata db:seed` runs the development seed entry. `bun strata db:seed Catalog` runs `src/db/seeders/CatalogSeeder.ts` alone. In RLS apps add `--tenant 42` to select a workspace transaction for a named seeder.
 - `bun strata tinker` starts an application shell. Try `await withDatabase(db => typeof db.model)` or `await withWorkspace('42', async tx => typeof tx.model)`. The command scope closes on `.exit`. These three commands refuse production environments.
-- `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. Custom applications must enable the maintenance middleware.
+- `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. The HTTP server started by `defineApp` loads the marker on boot and polls once per second. Liveness remains available.
 
 ## Inspect an application
 

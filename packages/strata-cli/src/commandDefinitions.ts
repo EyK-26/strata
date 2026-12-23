@@ -127,11 +127,15 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		inline: ['--tenant'],
 		maxPositionals: 1,
 	}),
-	tool('test', 'Run Bun tests, optionally requiring isolated database settings', {
-		usage: '[filter] [--database] [--coverage]',
-		flags: ['--coverage', '--database'],
-		maxPositionals: 1,
-	}),
+	tool(
+		'test',
+		'Run Bun tests. --database checks isolated settings without rewriting the child environment',
+		{
+			usage: '[filter] [--database] [--coverage]',
+			flags: ['--coverage', '--database'],
+			maxPositionals: 1,
+		},
+	),
 	tool('tinker', 'Open a local application shell with database and workspace helpers'),
 	{
 		name: 'dev',

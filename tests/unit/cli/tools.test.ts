@@ -111,6 +111,11 @@ test('seed uses the application entry by default and rejects unsafe named paths'
 
 	const { app, dir, trace } = fixtureApp;
 
+	await expect(runTool('db:seed', app, ['Sales/Demo', 'other'], env)).rejects.toThrow(
+		'one nonempty',
+	);
+	await expect(runTool('db:seed', app, [''], env)).rejects.toThrow('one nonempty');
+	await expect(trace()).rejects.toThrow('ENOENT');
 	await runTool('db:seed', app, [], env);
 	expect(await trace()).toBe('local');
 	await expect(runTool('db:seed', app, ['--tenant=7'], env)).rejects.toThrow('named');
