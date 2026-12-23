@@ -280,4 +280,5 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/validation`
 - `@getstrata/core/validation/rules`
 - `@getstrata/core/view`
+- `@getstrata/core/view/navigation`
 - `@getstrata/core/view/tokens`

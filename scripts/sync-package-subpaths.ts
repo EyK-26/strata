@@ -221,6 +221,7 @@ const CORE_SUBPATHS = [
 	'validation',
 	'validation/rules',
 	'view',
+	'view/navigation',
 	'view/tokens',
 ] as const;
 

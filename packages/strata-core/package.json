@@ -1074,6 +1074,11 @@
 			"import": "./dist/entries/view.js",
 			"default": "./dist/entries/view.js"
 		},
+		"./view/navigation": {
+			"types": "./dist/core/view/navigation.d.ts",
+			"import": "./dist/entries/view/navigation.js",
+			"default": "./dist/entries/view/navigation.js"
+		},
 		"./view/tokens": {
 			"types": "./dist/core/view/tokens.d.ts",
 			"import": "./dist/entries/view/tokens.js",
