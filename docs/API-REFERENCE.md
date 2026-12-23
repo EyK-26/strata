@@ -279,6 +279,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/tracing/tracingMiddleware`
 - `@getstrata/core/validation`
 - `@getstrata/core/validation/rules`
+- `@getstrata/core/validation/uploads`
 - `@getstrata/core/view`
 - `@getstrata/core/view/navigation`
 - `@getstrata/core/view/tokens`

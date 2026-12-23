@@ -1069,6 +1069,11 @@
 			"import": "./dist/entries/validation/rules.js",
 			"default": "./dist/entries/validation/rules.js"
 		},
+		"./validation/uploads": {
+			"types": "./dist/core/validation/uploads.d.ts",
+			"import": "./dist/entries/validation/uploads.js",
+			"default": "./dist/entries/validation/uploads.js"
+		},
 		"./view": {
 			"types": "./dist/core/view/index.d.ts",
 			"import": "./dist/entries/view.js",

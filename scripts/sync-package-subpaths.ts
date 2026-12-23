@@ -220,6 +220,7 @@ const CORE_SUBPATHS = [
 	'tracing/tracingMiddleware',
 	'validation',
 	'validation/rules',
+	'validation/uploads',
 	'view',
 	'view/navigation',
 	'view/tokens',

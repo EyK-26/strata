@@ -165,3 +165,22 @@ are not emulated. There is no additional image library or external service.
 Transforms intentionally decode bounded images in memory; concurrent workloads
 still need application-level scheduling. No production S3 qualification or
 end-to-end throughput/memory performance claim is implied by the contract tests.
+
+## File and image validation
+
+Import `fileRule` and `imageRule` from `@getstrata/core/validation/uploads`.
+These async validators accept a multipart Request or a File. Run them after
+authorization, outside the synchronous JSON rules. The multipart parser reads
+one file and enforces the byte limit before decoding. The type list narrows the
+framework allowlist. It does not enable unrecognized formats.
+
+```ts
+const document = fileRule({ types: ['application/pdf'], maxBytes: 2_000_000 });
+const avatar = imageRule({ maxWidth: 512, maxHeight: 512, maxBytes: 500_000 });
+```
+
+Use `await document(request, 'document')` for the validated file or
+`await avatar(request, 'avatar')` for a decoded and freshly encoded image.
+Persist its returned `body` and `contentType`. Set the upload route's request
+budget independently to allow the multipart framing. Use the streaming API
+for large files that do not need decoding.
