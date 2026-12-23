@@ -9,6 +9,32 @@ import { OutboxPublisher, type PublishOptions } from './outboxPublisher';
 import { OutboxWorker } from './outboxWorker';
 import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } from './types';
 
+export type FlowPublisher = Readonly<Pick<SqlOutbox, 'publish'>>;
+
+const publishingContexts = new WeakMap<FlowPublisher, OutboxContext>();
+
+/** Verify the original owner without handing operations capabilities to application jobs. */
+export function jobFlowScope(
+	publisher: FlowPublisher,
+	tx: TransactionSession,
+	listener: string,
+	event: string,
+): number | null {
+	const context = publishingContexts.get(publisher);
+
+	if (!context || context.listeners.get(listener)?.event !== event) {
+		throw new Error('Expected the application publisher and a registered flow listener.');
+	}
+
+	const tenantId = assertOwnedSession(context.owner, tx, true).tenant?.id ?? null;
+
+	if (tenantId === null ? context.coordinator !== context.owner : context.tenancy !== 'rls') {
+		throw new Error('Job flows require the configured application tenant scope.');
+	}
+
+	return tenantId;
+}
+
 /**
  * Opt-in SQL effects. Publishing writes only; workers execute listeners at least once.
  * One configuration shared by the publisher, the lease worker and the operator commands.
@@ -23,22 +49,19 @@ class SqlOutbox {
 		const context = new OutboxContext(options);
 
 		this.context = context;
+		publishingContexts.set(this, context);
 		this.publisher = new OutboxPublisher(context);
 		this.worker = new OutboxWorker(context);
 		this.operations = new OutboxOperations(context);
 	}
 
-	/** Only ordinary publisher transactions may execute flow jobs, never operations sessions. */
-	jobFlowScope(tx: TransactionSession): number | null {
-		const { owner, coordinator, tenancy } = this.context;
+	/** A detached publish-only capability for application providers and job flows. */
+	asPublisher(): FlowPublisher {
+		const publisher = Object.freeze({ publish: this.publish.bind(this) });
 
-		const tenantId = assertOwnedSession(owner, tx, true).tenant?.id ?? null;
+		publishingContexts.set(publisher, this.context);
 
-		if (tenantId === null ? coordinator !== owner : tenancy !== 'rls') {
-			throw new Error('Job flows require the configured application tenant scope.');
-		}
-
-		return tenantId;
+		return publisher;
 	}
 
 	hasListener(name: string, event?: string): boolean {

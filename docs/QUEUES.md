@@ -335,12 +335,19 @@ For short database jobs, use the [SQL outbox](#recovering-failed-outbox-deliveri
 Import `JobFlows` and the migration factory from `@getstrata/core/queue/publicQueue`.
 
 Register **only** job classes intended for this system listener. Use `defineJob` or
-zero-argument `Job` subclasses with a stable static `jobName`. Supply the application-owned
-outbox through a deferred accessor so its bindings can include `flows.listener`.
-Register the listener on both producer and worker. Run `outbox:work`.
+zero-argument `Job` subclasses with a stable static `jobName`. Register the listener
+on both producer and worker, then run `outbox:work`. Each boot resolves its own
+publish-only service.
 
 ```ts
-const flows = new JobFlows(() => outbox, [ImportInvoice, RecalculateTotals]);
+import { APPLICATION_OUTBOX } from '@getstrata/bootstrap/application';
+import { JobFlows } from '@getstrata/core/queue/publicQueue';
+
+const invoices = JobFlows.define(APPLICATION_OUTBOX, [ImportInvoice, RecalculateTotals]);
+// In defineApp, include invoices.listener in outbox.listeners.
+
+// In a module route factory, use the application's services.
+const flows = invoices.using(services.outbox);
 
 // In an application transaction
 const id = await flows.chain(
@@ -369,7 +376,10 @@ const batchId = await flows.batch(
   progress records according to your application's database retention policy.
 - Flow jobs use the outbox's retry policy, lease and system actor. RLS applications must
   dispatch from a tenant transaction. The worker resolves that tenant again and never
-  runs flow jobs in an operations session. Recheck business authority at execution.
+  runs flow jobs in an operations session. For non-RLS deployments use the same
+  application owner for publishing and delivery. A separately configured operations
+  owner in non-RLS mode makes unscoped flow admission fail.
+  Recheck business authority at execution.
   Use `context.flow.transaction` for step writes and `context.jobId` for external
   idempotency. A committed step survives redelivery without running again. Overlap
   middleware also holds a PostgreSQL lock through settlement between flow jobs.

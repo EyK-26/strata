@@ -1,7 +1,8 @@
+import type { ServiceToken } from '../contracts/token';
 import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import type { TransactionSession } from '../database/session';
-import type { SqlOutbox } from '../events/outbox/sqlOutbox';
+import { type FlowPublisher, jobFlowScope } from '../events/outbox/sqlOutbox';
 import type { DurableListener } from '../events/outbox/types';
 import { currentTenant } from '../tenant/tenantContext';
 
@@ -96,7 +97,7 @@ export class JobFlows {
 	private readonly jobs = new Map<string, JobClass>();
 	private readonly steps = new WeakSet<JobFlowStep>();
 	constructor(
-		private readonly resolve: () => SqlOutbox,
+		private readonly resolve: () => FlowPublisher,
 		classes: readonly JobClass[],
 	) {
 		for (const job of classes) {
@@ -108,6 +109,37 @@ export class JobFlows {
 
 			this.jobs.set(job.jobName, job);
 		}
+	}
+
+	/** Share one declaration across independent application and outbox worker boots. */
+	static define(token: ServiceToken<FlowPublisher>, classes: readonly JobClass[]) {
+		const jobs = Object.freeze([...classes]);
+
+		const owned = new WeakMap<FlowPublisher, JobFlows>();
+
+		function using(publisher: FlowPublisher): JobFlows {
+			const cached = owned.get(publisher);
+
+			if (cached) {
+				return cached;
+			}
+
+			const flows = new JobFlows(() => publisher, jobs);
+
+			owned.set(publisher, flows);
+
+			return flows;
+		}
+
+		const delivery = Object.freeze<DurableListener>({
+			name: listener,
+			event: eventName,
+			handle(event, context, execution) {
+				return using(context.services.resolve(token)).listener.handle(event, context, execution);
+			},
+		});
+
+		return Object.freeze({ listener: delivery, using });
 	}
 
 	step<P extends object>(job: JobClass<P>, payload: NoInfer<P>): JobFlowStep {
@@ -147,10 +179,10 @@ export class JobFlows {
 	): Promise<string | null> {
 		const outbox = this.resolve();
 
-		const tenantId = outbox.jobFlowScope(tx);
+		const tenantId = jobFlowScope(outbox, tx, listener, eventName);
 
-		if (!outbox.hasListener(listener, eventName) || steps.length < 1 || steps.length > maxSteps) {
-			throw new Error('Register the flow listener and supply 1 to 128 jobs.');
+		if (steps.length < 1 || steps.length > maxSteps) {
+			throw new Error('Supply 1 to 128 jobs.');
 		}
 
 		if (name !== undefined) {
@@ -206,7 +238,7 @@ export class JobFlows {
 					ON d.event_id='flow.'||f.id::text||'.'||i::text
 					WHERE d.listener_name=$3 AND d.status='failed') AS failed
 				FROM strata_job_flow f WHERE id=$1 AND ${scope}`,
-			params: [id, this.resolve().jobFlowScope(tx), listener],
+			params: [id, jobFlowScope(this.resolve(), tx, listener, eventName), listener],
 		});
 
 		return row ?? null;
@@ -216,7 +248,7 @@ export class JobFlows {
 		const rows = await tx.execute({
 			text: `UPDATE strata_job_flow SET finished_at=now(), cancelled=true, plan=NULL, unique_key=NULL
 				WHERE id=$1 AND ${scope} AND finished_at IS NULL RETURNING id`,
-			params: [id, this.resolve().jobFlowScope(tx)],
+			params: [id, jobFlowScope(this.resolve(), tx, listener, eventName)],
 		});
 
 		return rows.length === 1;
@@ -243,7 +275,7 @@ export class JobFlows {
 			const tenant = currentTenant() ?? undefined;
 
 			await context.database.transaction(async (tx) => {
-				const tenantId = outbox.jobFlowScope(tx);
+				const tenantId = jobFlowScope(outbox, tx, listener, eventName);
 
 				if (event.tenantId !== tenantId || (tenant?.id ?? null) !== tenantId) {
 					throw new Error('Flow tenant mismatch.');

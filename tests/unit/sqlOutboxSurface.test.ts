@@ -4,9 +4,9 @@ import { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from '@getstrata/core/events/
 
 /** Every public member of SqlOutbox; adding or removing one must update this list. */
 const PUBLIC_API = [
+	'asPublisher',
 	'getDelivery',
 	'hasListener',
-	'jobFlowScope',
 	'listFailed',
 	'processNext',
 	'publish',

@@ -969,12 +969,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 				coordinator = scope.resolve(outbox.token);
 
-				const publish = coordinator.publish;
-
-				publisher = Object.freeze({
-					publish: (...args: Parameters<SqlOutbox['publish']>) =>
-						publish.call(coordinator, ...args),
-				});
+				publisher = coordinator.asPublisher();
 
 				return [
 					{
