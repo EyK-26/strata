@@ -382,11 +382,6 @@ function buildProjectionQuery<TEntity extends object>(
 
 type IdentifierQuoting = Pick<SqlDialect, 'quoteIdentifier'>;
 
-/** Historical default for callers that validate without naming a dialect. */
-const DOUBLE_QUOTED_IDENTIFIERS: IdentifierQuoting = Object.freeze({
-	quoteIdentifier: (identifier: string) => `"${identifier}"`,
-});
-
 const safeProjectionPatterns = new WeakMap<IdentifierQuoting, RegExp>();
 
 function escapeRegExp(value: string): string {
@@ -427,10 +422,7 @@ function safeProjectionPattern(dialect: IdentifierQuoting): RegExp {
 }
 
 /** Validates a projection against `dialect` quoting; double-quoted identifiers when omitted. */
-function assertSafeProjectionExpression(
-	expression: string,
-	dialect: IdentifierQuoting = DOUBLE_QUOTED_IDENTIFIERS,
-): void {
+function assertSafeProjectionExpression(expression: string, dialect: IdentifierQuoting): void {
 	if (!safeProjectionPattern(dialect).test(expression.trim())) {
 		throw new Error(`Unsafe projection expression: ${expression}`);
 	}

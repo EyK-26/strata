@@ -84,24 +84,9 @@ async function load(
 		)) {
 			const exports = await importInfrastructure(file);
 
-			// Bun's existing CommonJS {default: class} shape remains supported.
-			const defaultValue = exports.default;
-
-			const legacy =
-				defaultValue && typeof defaultValue === 'object' && 'default' in defaultValue
-					? defaultValue.default
-					: defaultValue;
-
-			if (legacy !== undefined) {
-				validateClass(legacy, `${file}:default`);
-			}
-
 			let found = false;
 
-			for (const [name, value] of Object.entries({
-				...exports,
-				...(legacy === undefined ? {} : { default: legacy }),
-			})) {
+			for (const [name, value] of Object.entries(exports)) {
 				if (name !== 'default' && !(typeof value === 'function' && 'jobName' in value)) {
 					continue;
 				}

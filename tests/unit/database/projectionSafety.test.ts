@@ -51,10 +51,12 @@ describe('projection expression safety', () => {
 		}
 	});
 
-	test('defaults to PostgreSQL quoting when no dialect is supplied', () => {
-		expect(() => assertSafeProjectionExpression('SUM("invoices"."amount")')).not.toThrow();
-		expect(() => assertSafeProjectionExpression('SUM(`invoices`.`amount`)')).toThrow(
-			'Unsafe projection expression',
-		);
+	test('direct validation follows the supplied identifier quoting', () => {
+		expect(() =>
+			assertSafeProjectionExpression('SUM("invoices"."amount")', postgresDialect),
+		).not.toThrow();
+		expect(() =>
+			assertSafeProjectionExpression('SUM(`invoices`.`amount`)', postgresDialect),
+		).toThrow('Unsafe projection expression');
 	});
 });

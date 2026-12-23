@@ -56,17 +56,8 @@ function snapshot(value: unknown, location: string): ListenerDeclarations {
 	const services = fields.services?.value,
 		effects = fields.modelEffects?.value;
 
-	if (
-		!fields.services ||
-		!('value' in fields.services) ||
-		!Array.isArray(services) ||
-		!fields.modelEffects ||
-		!('value' in fields.modelEffects) ||
-		!Array.isArray(effects)
-	) {
-		throw new TypeError(
-			`Listener ${location} must export services and modelEffects declarations; registrar callbacks are no longer supported.`,
-		);
+	if (!Array.isArray(services) || !Array.isArray(effects)) {
+		throw new TypeError(`Listener ${location} must export services and modelEffects arrays.`);
 	}
 
 	return Object.freeze({
@@ -85,12 +76,7 @@ export async function discoverListeners(
 
 	const seen = new Set<object>();
 
-	const add = (input: unknown, location: string) => {
-		const value =
-			input && typeof input === 'object' && Object.getOwnPropertyDescriptor(input, 'default')?.value
-				? Object.getOwnPropertyDescriptor(input, 'default')?.value
-				: input;
-
+	const add = (value: unknown, location: string) => {
 		if (value && typeof value === 'object') {
 			if (seen.has(value)) {
 				return;

@@ -64,6 +64,8 @@ export function explicitCompilerContracts(session: DatabaseSession) {
 
 	const eager: '__strata_eager_row_number' = Query.EAGER_ROW_NUMBER;
 
+	Query.assertSafeProjectionExpression('COUNT(*)', dialect);
+	// @ts-expect-error Projection validation requires the compiler's identifier quoting.
 	Query.assertSafeProjectionExpression('COUNT(*)');
 	// @ts-expect-error Removed ambient SELECT signature has no compatibility overload.
 	Query.buildSelectQuery(table, { where: { id: 1 } });

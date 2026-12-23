@@ -194,7 +194,9 @@ test('listener discovery awaits TLA, copies immutable declarations, and rejects 
 		'cjs.js': 'module.exports={default:{services:[],modelEffects:[]}};',
 	});
 
-	expect(await discoverListeners({ directory: legacy })).toHaveLength(1);
+	await expect(discoverListeners({ directory: legacy })).rejects.toThrow(
+		'must export services and modelEffects arrays',
+	);
 	const registrar = await fixture({ 'callback.ts': 'export default ()=>{};' });
 
 	await expect(discoverListeners({ directory: registrar })).rejects.toThrow(

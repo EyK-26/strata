@@ -83,7 +83,7 @@ describe('discoverJobs', () => {
 		expect(jobRegistry.create('echo')?.constructor.name).toBe('EchoJob');
 	});
 
-	test('loads legacy CommonJS defaults and ignores explicitly excluded helper modules', async () => {
+	test('rejects wrapped defaults and ignores explicitly excluded helper modules', async () => {
 		const root = await tempDir();
 
 		const jobsDirectory = join(root, 'src', 'jobs');
@@ -98,7 +98,18 @@ describe('discoverJobs', () => {
 		process.chdir(root);
 		const { discoverJobs } = await import('../../src/bootstrap/discoverJobs');
 
-		expect(await discoverJobs(jobRegistry, { exclude: ['helper.ts'] })).toEqual(['from-js']);
+		await expect(discoverJobs(jobRegistry, { exclude: ['helper.ts'] })).rejects.toThrow(
+			'Invalid job',
+		);
+		expect(jobRegistry.has('from-js')).toBe(false);
+		await writeJob(
+			jobsDirectory,
+			'direct.js',
+			'export default class FromJs {static jobName="from-js";async handle(){}}',
+		);
+		expect(await discoverJobs(jobRegistry, { exclude: ['helper.ts', 'fromJs.js'] })).toEqual([
+			'from-js',
+		]);
 		expect(jobRegistry.create('from-js')?.constructor.name).toBe('FromJs');
 	});
 
