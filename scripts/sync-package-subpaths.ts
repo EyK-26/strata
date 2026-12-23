@@ -106,6 +106,7 @@ const CORE_SUBPATHS = [
 	'http/authMiddleware',
 	'http/authorizeMiddleware',
 	'http/bodySizeLimitMiddleware',
+	'http/client',
 	'http/clientIp',
 	'http/cookies',
 	'http/contentNegotiation',

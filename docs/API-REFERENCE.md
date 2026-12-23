@@ -166,6 +166,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/http/authMiddleware`
 - `@getstrata/core/http/authorizeMiddleware`
 - `@getstrata/core/http/bodySizeLimitMiddleware`
+- `@getstrata/core/http/client`
 - `@getstrata/core/http/clientIp`
 - `@getstrata/core/http/conditionalResponse`
 - `@getstrata/core/http/contentNegotiation`

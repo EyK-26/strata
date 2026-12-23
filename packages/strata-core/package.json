@@ -504,6 +504,11 @@
 			"import": "./dist/entries/http/bodySizeLimitMiddleware.js",
 			"default": "./dist/entries/http/bodySizeLimitMiddleware.js"
 		},
+		"./http/client": {
+			"types": "./dist/core/http/client.d.ts",
+			"import": "./dist/entries/http/client.js",
+			"default": "./dist/entries/http/client.js"
+		},
 		"./http/clientIp": {
 			"types": "./dist/core/http/clientIp.d.ts",
 			"import": "./dist/entries/http/clientIp.js",

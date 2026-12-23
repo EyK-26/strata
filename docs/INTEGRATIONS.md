@@ -366,3 +366,14 @@ The binding registers its factory in the supplied registry and rejects an occupi
 All selected channels and the plain payload are validated before enqueueing begins. Fan-out is sequential and **not atomic**. If the second enqueue rejects after the first succeeds, `NotificationEnqueueError.acceptedChannels` identifies the confirmed earlier acceptances and `failedChannel` identifies the rejected call; its original error is retained as a non-enumerable `cause`. A transport failure may leave even the rejected call accepted by Redis. Do not blindly retry the full fan-out: reconcile that uncertainty and use application idempotency before enqueueing a remaining subset through `delivery.enqueue(queue, channels, payload)`.
 
 Each channel still has at-least-once delivery. A crash after sending but before acknowledgement can repeat that channel, and repeated producer calls create new jobs. Use a stable business notification ID plus channel name for provider/database deduplication where needed; per-channel jobs isolate siblings but do not make external effects exactly once.
+
+## Outbound JSON client
+
+Use `httpClient('https://api.example.com').withHeaders({accept: 'application/json'}).retry(2)`
+from `@getstrata/core/http/client`. Pass a path and an optional cancellation signal to
+`get` or `delete`, or a path, JSON value and optional signal to `post`, `put` or `patch`.
+Each configuration produces an independent client. Read or cancel the returned Response.
+Credentials stay on the configured origin. The guarded transport checks DNS for each
+attempt and never follows redirects. Only GET retries 502, 503 or 504 without Retry-After,
+at most three total attempts under one deadline. Writes and transport errors propagate
+without replay. Use the existing outbound lifecycle context for cancellation.
