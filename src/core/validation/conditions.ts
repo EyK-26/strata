@@ -1,5 +1,14 @@
 import type { ValidationRule } from './rules';
 
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return (
+		value !== null &&
+		typeof value === 'object' &&
+		!Array.isArray(value) &&
+		(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+	);
+}
+
 type Condition = (payload: Readonly<Record<string, unknown>>) => boolean;
 
 function sibling(payload: Readonly<Record<string, unknown>>, field: string) {
@@ -65,7 +74,11 @@ export function distinct(key?: string): ValidationRule {
 		if (Array.isArray(value)) {
 			for (const item of value) {
 				const part: unknown =
-					key === undefined ? item : item && Object.hasOwn(item, key) ? item[key] : undefined;
+					key === undefined
+						? item
+						: isJsonObject(item)
+							? Object.getOwnPropertyDescriptor(item, key)?.value
+							: undefined;
 
 				if (
 					(typeof part !== 'string' && typeof part !== 'number' && typeof part !== 'boolean') ||

@@ -171,7 +171,8 @@ export function createPageNavigation(
 
 			render(page.props);
 
-			if (push) {
+			// Rendering can synchronously unmount this navigator or start another visit.
+			if (push && !request.signal.aborted) {
 				browser.history.pushState(null, '', target.href);
 			}
 		} catch {

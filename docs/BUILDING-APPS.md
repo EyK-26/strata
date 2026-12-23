@@ -724,14 +724,36 @@ type rule. `sometimes()` skips all checks and defaults only for an absent key.
 decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
 Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
 
+Normalize inputs used by sibling checks in `prepareForValidation`. For example,
+`enumRule` trims a string for its own output. Without preparation, `"business "`
+would produce `"business"` but skip a strict `requiredIf('type', 'business')`
+condition. Both the write and live validation routes must call `validate(request)`
+to run the preparation hook. The lower-level `validatePayload` parser expects
+an already prepared object.
+
 ```ts
 class StoreOrder extends FormRequest.rules({
+	type: [required(), enumRule(['business', 'person', 'internal'])],
 	company: [requiredIf('type', 'business'), stringRule()],
 	region: [requiredUnless('type', 'business'), stringRule()],
 	vat: [requiredWith('company'), stringRule()],
 	coupon: [prohibitedIf('type', 'internal'), stringRule()],
 	price: [sometimes(), required(), decimal(2)],
-}) {}
+}) {
+	protected override prepareForValidation(payload: unknown) {
+		if (
+			!payload ||
+			typeof payload !== 'object' ||
+			Array.isArray(payload) ||
+			!('type' in payload) ||
+			typeof payload.type !== 'string'
+		) {
+			return payload;
+		}
+
+		return { ...payload, type: payload.type.trim() };
+	}
+}
 ```
 
 For live feedback, mount `validationEndpoint(StoreOrder)` from

@@ -80,7 +80,10 @@ test('page responses negotiate private SSR and explicit controller props without
 	}
 });
 
-function browser(fetch: (href: string, init: RequestInit) => Promise<Response>) {
+function browser(
+	fetch: (href: string, init: RequestInit) => Promise<Response>,
+	onRender?: () => void,
+) {
 	const events: unknown[] = [];
 
 	const rendered = Promise.withResolvers<void>();
@@ -111,6 +114,7 @@ function browser(fetch: (href: string, init: RequestInit) => Promise<Response>) 
 	const nav = createPageNavigation(client, 'v1', {
 		product(props) {
 			events.push(['render', props]);
+			onRender?.();
 
 			if (events.length === 3) {
 				rendered.resolve();
@@ -201,6 +205,35 @@ test('out-of-order responses and failures after disposal cannot render or force 
 	nav.dispose();
 	await pending;
 	expect(events).toHaveLength(2);
+});
+
+test('synchronous renderer disposal or replacement prevents a stale history entry', async () => {
+	const disposed = browser(
+		async () => validResponse(),
+		() => disposed.nav.dispose(),
+	);
+
+	await disposed.nav.visit('/first');
+	expect(disposed.events).toEqual([['render', publicProps]]);
+	expect(disposed.listeners.size).toBe(0);
+
+	let next: Promise<void> | undefined;
+
+	const active = browser(
+		async () => validResponse(),
+		() => {
+			next ??= active.nav.visit('/second');
+		},
+	);
+
+	await active.nav.visit('/first');
+	await next;
+	expect(active.events).toEqual([
+		['render', publicProps],
+		['render', publicProps],
+		['push', null, 'https://strata.test/second'],
+	]);
+	active.nav.dispose();
 });
 
 test('redirects, HTML, stale assets, malformed or unknown pages, and transport failures restart the original document request', async () => {

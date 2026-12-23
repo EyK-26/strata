@@ -2,6 +2,8 @@ import { ValidationError } from '@getstrata/core/errors/http';
 
 import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
+import { isJsonObject } from './conditions';
+
 type RuleSchema = Exclude<OpenApiSchema, boolean>;
 
 const evaluateRule = Symbol('evaluateRule');
@@ -660,15 +662,6 @@ async function validateDatabaseRules<T>(data: T, rules: DatabaseRules<T>): Promi
 }
 
 /** A decoded JSON object (not an array or null): string keys to arbitrary JSON values. */
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-	return (
-		value !== null &&
-		typeof value === 'object' &&
-		!Array.isArray(value) &&
-		(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
-	);
-}
-
 function isValueRule(rule: ValidationRule): rule is ValueValidationRule<unknown, ValueKind> {
 	return 'valueKind' in rule && 'normalize' in rule && typeof rule.normalize === 'function';
 }

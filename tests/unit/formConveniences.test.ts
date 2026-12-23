@@ -8,6 +8,7 @@ import {
 	decimal,
 	different,
 	distinct,
+	enumRule,
 	message,
 	multipleOf,
 	prohibitedIf,
@@ -57,6 +58,48 @@ test('conditional rules use only explicitly submitted sibling values', () => {
 	expect(validateObject({ name: 'Ann' }, partial)).toEqual({ name: 'Ann' });
 });
 
+test('prepare sibling values before strict conditions when field rules normalize input', async () => {
+	class Order extends FormRequest.rules({
+		type: [required(), enumRule(['business', 'person'])],
+		company: [requiredIf('type', 'business'), stringRule()],
+	}) {
+		protected override prepareForValidation(payload: unknown) {
+			if (
+				!payload ||
+				typeof payload !== 'object' ||
+				Array.isArray(payload) ||
+				!('type' in payload) ||
+				typeof payload.type !== 'string'
+			) {
+				return payload;
+			}
+
+			return { ...payload, type: payload.type.trim() };
+		}
+	}
+
+	const request = (body: unknown) =>
+		new Request('https://example.test', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+
+	const order = new Order();
+
+	expect(enumRule(['business']).normalize('business ')).toBe('business');
+	expect(
+		requiredIf('type', 'business')('company', undefined, { type: 'business ' }),
+	).toBeUndefined();
+
+	await expect(order.validate(request({ type: 'business ' }))).rejects.toThrow();
+	expect(await order.validate(request({ type: 'business ', company: 'Desk' }))).toEqual({
+		type: 'business',
+		company: 'Desk',
+	});
+	await expect(order.validate(request([{ type: 'person' }]))).rejects.toThrow();
+});
+
 test('date, set, decimal and exact numeric step constraints', () => {
 	const valid = (rule: ValidationRule, value: unknown) =>
 		expect(rule('x', value, { date: '2024-02-29' })).toBeUndefined();
@@ -75,6 +118,15 @@ test('date, set, decimal and exact numeric step constraints', () => {
 	valid(distinct(), [1, 2, '1']);
 	valid(distinct('id'), [{ id: 1 }, { id: 2 }]);
 	invalid(distinct('id'), [{ id: 1 }, { id: 1 }], [{}]);
+	valid(distinct('id'), [Object.assign(Object.create(null), { id: 1 })]);
+	invalid(distinct('length'), ['x', 'yz'], [[], [1]], [null]);
+	invalid(distinct('id'), [
+		{
+			get id() {
+				throw new Error('Distinct must not invoke a getter.');
+			},
+		},
+	]);
 	invalid(distinct(), [{}], 1);
 	valid(multipleOf(0.1), 0.3);
 	valid(multipleOf(0.2), '0.4');
