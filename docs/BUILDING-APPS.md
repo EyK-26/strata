@@ -750,3 +750,37 @@ catalogs in order and returns the key for an unknown message. Escape output in H
 For uploads, use `validateUploadFile` with a bounded policy, then
 `transformImageContents` with the declared content type to decode and validate the
 actual image before persisting its normalized bytes.
+
+## Named routes and groups
+
+Define paths once. The same names supply URL parameters at compile time, controller
+registration at boot, and local 303 redirects. The URL helper rejects missing,
+unexpected and unsafe path segments. Use query parameters separately.
+
+```ts
+import { defineRoutes } from '@getstrata/bootstrap/routePlan';
+
+const staff = defineRoutes(
+	{
+		list: { method: 'GET', path: '/items' },
+		detail: { method: 'GET', path: '/items/:id' },
+	},
+	'/staff',
+);
+
+const routes = staff.group(
+	kernel,
+	{
+		list: controller.index,
+		detail: { handle: controller.detail, options: { ability: 'items:view' } },
+	},
+	{ auth: 'verified', middleware: [audit] },
+);
+
+const href = staff.url('detail', { id: 42 });
+const redirect = staff.redirect('list');
+```
+
+The example requires application-owned handlers, a kernel and audit middleware.
+Group defaults apply to all handlers. Continue to enforce record ownership through
+policies and the selected database scope. Use `kernel.resource` for standard model binding.
