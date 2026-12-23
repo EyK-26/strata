@@ -1,5 +1,6 @@
 import type { ServiceContainer } from '@getstrata/core/contracts/container';
 import { CORE_VIEW_RENDERER_TOKEN, type ViewRenderer } from '@getstrata/core/view';
+import { createPageResponder } from '@getstrata/core/view/navigation';
 
 function viewContract(container: ServiceContainer, renderer: ViewRenderer): void {
 	container.set(CORE_VIEW_RENDERER_TOKEN, renderer);
@@ -40,6 +41,19 @@ type AppPages = {
 
 function typedPagesContract(renderer: ViewRenderer): void {
 	const pages = renderer.withPages<AppPages>();
+
+	const respond = createPageResponder(pages, 'version');
+
+	const req = new Request('https://strata.test');
+
+	void respond(req, 'dashboard');
+	void respond(req, 'orders/show', { order: { id: '7' } });
+	// @ts-expect-error Opting in cannot bypass the declared page map.
+	void respond(req, 'orders/missing', {});
+	// @ts-expect-error Public page props retain their declared field types.
+	void respond(req, 'orders/show', { order: { id: 7 } });
+	// @ts-expect-error Required props stay mandatory.
+	void respond(req, 'orders/show');
 
 	void pages.render('orders/show', { order: { id: '7' } }, { status: 200 });
 	void pages.render('orders/empty');
