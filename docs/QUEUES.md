@@ -308,3 +308,21 @@ With tracing enabled, a Streams message or outbox event can carry the publishing
 Run `bun strata queue:failed` to see the recovery row, logical job ID and failure category. Correlate retries by logical job ID. Use the current row ID for `queue:retry`. Recovery rows can change across retries. Use opaque identifiers and keep job names and exception class names free of sensitive information. The worker reports the attempt, retry delay and recognized transport codes. Set `LOG_LEVEL=debug` for successful job durations. Keep raw SQL failure records restricted to trusted operators. They can contain exception text, stack traces and payload data.
 
 For a local application, run `bun strata queue:failed <id> --show-reason` with `APP_ENV=local` to display the first line of the stored exception for one recovery row. The command uses the application's existing queue recovery connection and requires a local, non-production boot. It limits the reason to 240 characters, replaces terminal control characters and omits the stack and job payload. Exception messages can contain sensitive data. Use the option only with a trusted local database and keep the output private.
+
+### Operations dashboard
+
+`readQueueDashboard(redisUrl, failedJobs, { queueKeys, worker })` from
+`@getstrata/core/queue/queueMetrics` combines the bounded Streams snapshot,
+the failed-job count and an optional local worker snapshot. Each source is
+sampled separately. The Redis read deadline does not cover the database query.
+Pass the worker transport owned by this process, or omit it in a web process.
+A missing worker is reported as `null`.
+
+`worker.snapshot()` also works while Redis is offline. It reports lifecycle flags,
+concurrency, active attempts, the number started, the time of the last successful
+poll in Unix milliseconds and Redis outages. Attempt counts include redeliveries.
+A busy worker with all slots occupied need not poll. Scrape each worker separately
+and do not treat the poll time alone as a liveness probe.
+
+Restrict this data to authorized operators. Use `queue:failed`, `queue:quarantined`
+and `outbox:failed` for individual failures.
