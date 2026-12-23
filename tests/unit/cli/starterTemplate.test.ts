@@ -16,9 +16,9 @@ describe('starter template CLI', () => {
 			dependencies: Record<string, string>;
 		};
 
-		expect(packageJson.dependencies['@getstrata/cli']).toBe('^16.0.0');
-		expect(packageJson.dependencies['@getstrata/core']).toBe('^16.0.0');
-		expect(packageJson.dependencies['@getstrata/bootstrap']).toBe('^16.0.0');
+		expect(packageJson.dependencies['@getstrata/cli']).toBe('^17.0.0');
+		expect(packageJson.dependencies['@getstrata/core']).toBe('^17.0.0');
+		expect(packageJson.dependencies['@getstrata/bootstrap']).toBe('^17.0.0');
 		expect(packageJson.scripts.dev).toBe('strata dev');
 		expect(packageJson.scripts.start).toBe('strata start');
 		expect(packageJson.scripts['db:migrate']).toBe('strata migrate');

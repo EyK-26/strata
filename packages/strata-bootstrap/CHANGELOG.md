@@ -1,5 +1,11 @@
 # @getstrata/bootstrap changelog
 
+## 17.0.0
+
+- Remove the starter upgrade commands and cross-major adoption. Capability installers now require a project and Strata dependencies on the current major.
+- Require existing migration history to record checksum and application_order columns. The runner no longer reconstructs execution order from filenames.
+- Use direct job and listener exports. Pass the SQL dialect explicitly to assertSafeProjectionExpression.
+
 ## 16.0.0
 
 - Generate complete CRUD modules with requests, policies, tests, factories and seeders. Group named routes with typed URLs and inherited access rules.
