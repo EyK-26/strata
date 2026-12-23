@@ -32,7 +32,7 @@ function isMigrationCommands(value: unknown): value is SchemaCommands {
 }
 
 /** The schema commands `defineApp` derives from the application's migrations. */
-async function applicationMigrations(app: StrataAppConfig): Promise<SchemaCommands> {
+export async function applicationMigrations(app: StrataAppConfig): Promise<SchemaCommands> {
 	const { path, module } = await importApplication(app);
 
 	const migrations: unknown = Reflect.get(module, 'migrations');
@@ -45,7 +45,9 @@ async function applicationMigrations(app: StrataAppConfig): Promise<SchemaComman
 }
 
 /** The development seed entry: strata.config.ts `seed`, or src/db/seed.ts. */
-async function seedEntry(app: StrataAppConfig): Promise<(environment: Environment) => unknown> {
+export async function seedEntry(
+	app: StrataAppConfig,
+): Promise<(environment: Environment) => unknown> {
 	const loaded: object | undefined = app.seed
 		? await import(pathToFileURL(app.seed).href)
 		: undefined;

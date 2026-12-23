@@ -28,6 +28,13 @@ Scaffolding creates model classes in `src/models`, controllers in `src/http/cont
 
 Use `bun strata make:model Product -mfsc` for a model with a migration, factory, seeder and controller. Add `--resource` for resource actions. Run `bun strata make:test ProductTest --unit` for a unit test. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) lists all commands, registration steps and output paths.
 
+For a complete feature, use `bun strata make:model Product -a` or `bun strata make:resource Product --crud`. The module registers its model, policy and routes on boot. Run `bun strata migrate`, then `bun strata test Product`.
+
+- `bun strata test [filter] [--coverage]` delegates to Bun. Add `--database` to require the same isolated test database settings the starter uses. Apply test migrations separately with `bun strata migrate --test`.
+- `bun strata db:seed` runs the development seed entry. `bun strata db:seed Catalog` runs `src/db/seeders/CatalogSeeder.ts` alone. In RLS apps add `--tenant 42` to select a workspace transaction for a named seeder.
+- `bun strata tinker` starts an application shell. Try `await withDatabase(db => typeof db.model)` or `await withWorkspace('42', async tx => typeof tx.model)`. The command scope closes on `.exit`. These three commands refuse production environments.
+- `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. Custom applications must enable the maintenance middleware.
+
 Controller actions are readonly arrow fields, so detached handlers retain their receiver. Construct a controller once with its stable services; each action receives the request and that request's ports, so the controller never retains request-scoped state. Validate bodies with `FormRequest` classes, and authorize loaded records with `securedBindRouteModel`.
 
 `strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.

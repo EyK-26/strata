@@ -53,7 +53,9 @@ test('strata.config.ts entries register the commands that need them', () => {
 	).toEqual([
 		'auth:provision-admin',
 		'auth:reset-mfa',
+		'db:seed',
 		'dev',
+		'down',
 		'encryption:rotate',
 		'env:init',
 		'migrate',
@@ -63,6 +65,9 @@ test('strata.config.ts entries register the commands that need them', () => {
 		'run',
 		'secrets:check',
 		'start',
+		'test',
+		'tinker',
+		'up',
 		'workspace:create',
 	]);
 });

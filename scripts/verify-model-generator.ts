@@ -322,7 +322,7 @@ console.log('installed inflection contract passed');
 		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
 		assert.equal(await readFile(apiRegistry, 'utf8'), apiBefore);
-		assert.match(await run(['test', 'tests/feature/Shop/WidgetResource.test.ts']), /2 pass/);
+		assert.match(await run([cli, 'test', 'tests/feature/Shop/WidgetResource.test.ts']), /2 pass/);
 		// Register the generated class so the application can bind its table metadata.
 		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
 
@@ -666,6 +666,7 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 			)}`,
 		);
 		assert.match(await run(['run', 'db:seed:demo']), /Created demo@example\.com\./);
+		await run([cli, 'db:seed', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';

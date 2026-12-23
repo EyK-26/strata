@@ -103,8 +103,10 @@ function migrationDirectory(): string {
 }
 
 /** Read the generated configuration without booting the application or its providers. */
-async function scaffoldChoices(): Promise<{ views?: boolean; tenancy?: string } | undefined> {
-	const path = join(process.cwd(), 'src', 'config', 'app.ts');
+async function scaffoldChoices(
+	root = process.cwd(),
+): Promise<{ views?: boolean; tenancy?: string } | undefined> {
+	const path = join(root, 'src', 'config', 'app.ts');
 
 	if (!(await Bun.file(path).exists())) {
 		return undefined;
