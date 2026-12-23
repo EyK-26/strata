@@ -22,15 +22,48 @@ function owner(port: number, native: { hostname: string } = { hostname: '127.0.0
 	});
 }
 
-async function unusedPort() {
-	const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+// Capture the actual port-zero listener. Reserving and releasing a port before
+// startup allowed another listener (even the test's own) to take it.
+function captureListener(beforeStop?: (server: Server<unknown>, force?: boolean) => Promise<void>) {
+	const serve = Bun.serve;
 
-	const port = reservation.port;
+	let server: Server<unknown> | undefined;
 
-	assert.ok(port);
-	await reservation.stop(true);
+	let restore: (() => void) | undefined;
 
-	return port;
+	const listen = spyOn(Bun, 'serve').mockImplementation((options) => {
+		listen.mockRestore();
+		const instance = serve(options);
+
+		server = instance;
+
+		if (beforeStop) {
+			const original = instance.stop.bind(instance);
+
+			const stop = spyOn(instance, 'stop').mockImplementation(async (force) => {
+				await beforeStop(instance, force);
+				await original(force);
+			});
+
+			restore = () => stop.mockRestore();
+		}
+
+		return instance;
+	});
+
+	return {
+		get server() {
+			assert.ok(server);
+
+			return server;
+		},
+
+		async close() {
+			listen.mockRestore();
+			restore?.();
+			await server?.stop(true);
+		},
+	};
 }
 
 function registrationFault(error: unknown) {
@@ -88,12 +121,16 @@ test('occupied native listen preserves original rejection and discharges only th
 });
 
 test('healthy owned HTTP acquisition closes its actual listener', async () => {
-	const port = await unusedPort();
+	const app = owner(0);
 
-	const app = owner(port);
+	const listener = captureListener();
 
 	try {
 		await app.start();
+		const port = listener.server.port;
+
+		assert.ok(port);
+
 		expect(await (await fetch(`http://127.0.0.1:${port}`)).text()).toBe('owned');
 		expect((await app.stop()).successful).toBe(true);
 		await expect(
@@ -108,6 +145,7 @@ test('healthy owned HTTP acquisition closes its actual listener', async () => {
 		await replacement.stop(true);
 	} finally {
 		await app.stop();
+		await listener.close();
 	}
 });
 
@@ -272,23 +310,9 @@ test('actual port coercion cannot spoof a proven native listen conflict', async 
 });
 
 test('post-acquisition registration failure waits for exact native close before cleaned outcome', async () => {
-	const port = await unusedPort();
-
 	const registrationError = new Error('registration failed');
 
-	const resource = webServerResource({ port, native: { hostname: '127.0.0.1' } });
-
-	// The same native server class as the resource, which runs in production mode without an env.
-	const reference = Bun.serve({
-		hostname: '127.0.0.1',
-		port: 0,
-		development: false,
-		fetch: () => new Response(),
-	});
-
-	const prototype = Object.getPrototypeOf(reference);
-
-	const original = reference.stop;
+	const resource = webServerResource({ port: 0, native: { hostname: '127.0.0.1' } });
 
 	let release!: () => void;
 
@@ -298,16 +322,9 @@ test('post-acquisition registration failure waits for exact native close before 
 
 	let closed: Server<unknown> | undefined;
 
-	const close = spyOn(prototype, 'stop').mockImplementation(async function (
-		this: Server<unknown>,
-		force?: boolean,
-	) {
-		if (this.port === port) {
-			closed = this;
-			await gate;
-		}
-
-		await original.call(this, force);
+	const listener = captureListener(async (server) => {
+		closed = server;
+		await gate;
 	});
 
 	const fault = registrationFault(registrationError);
@@ -322,64 +339,40 @@ test('post-acquisition registration failure waits for exact native close before 
 
 	try {
 		await Promise.resolve();
-		expect(closed?.port).toBe(port);
+		expect(closed).toBe(listener.server);
+		const port = listener.server.port;
+
+		assert.ok(port);
 		expect(settled).toBe(false);
 		release();
 		const outcome = await pending;
 
 		expect(outcome).toEqual({ ok: false, error: registrationError, disposition: 'cleaned' });
 		fault.mockRestore();
-		close.mockRestore();
+
 		const replacement = Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response() });
 
 		await replacement.stop(true);
 	} finally {
 		release();
-		await pending;
+		await Promise.allSettled([pending]);
 		fault.mockRestore();
-		close.mockRestore();
-		await closed?.stop(true);
-		await reference.stop(true);
+		await listener.close();
 	}
 });
 
 test('post-acquisition close failure keeps original and cleanup errors with unknown ownership', async () => {
-	const port = await unusedPort();
-
 	const registrationError = new Error('registration failed');
 
 	const cleanupError = new Error('native close failed');
 
-	// The same native server class as the resource, which runs in production mode without an env.
-	const reference = Bun.serve({
-		hostname: '127.0.0.1',
-		port: 0,
-		development: false,
-		fetch: () => new Response(),
-	});
-
-	const prototype = Object.getPrototypeOf(reference);
-
-	const original = reference.stop;
-
-	let acquired: Server<unknown> | undefined;
-
-	const close = spyOn(prototype, 'stop').mockImplementation(function (
-		this: Server<unknown>,
-		force?: boolean,
-	) {
-		if (this.port === port) {
-			acquired = this;
-
-			return Promise.reject(cleanupError);
-		}
-
-		return original.call(this, force);
+	const listener = captureListener(async () => {
+		throw cleanupError;
 	});
 
 	const fault = registrationFault(registrationError);
 
-	const app = owner(port);
+	const app = owner(0);
 
 	try {
 		const error = await thrown(() => app.start());
@@ -397,56 +390,32 @@ test('post-acquisition close failure keeps original and cleanup errors with unkn
 		expect(result.snapshot.errors.find((row) => row.kind === 'cleanup')?.error).toBe(cleanupError);
 	} finally {
 		fault.mockRestore();
-		close.mockRestore();
-		await acquired?.stop(true);
-		await reference.stop(true);
+		await listener.close();
 	}
 });
 
 test('a failed graceful native stop is reported by the drain phase, not as an unhandled rejection', async () => {
-	const port = await unusedPort();
-
 	const stopError = new Error('native graceful stop failed');
-
-	// The same native server class as the resource, which runs in production mode without an env.
-	const reference = Bun.serve({
-		hostname: '127.0.0.1',
-		port: 0,
-		development: false,
-		fetch: () => new Response(),
-	});
-
-	const prototype = Object.getPrototypeOf(reference);
-
-	const original = reference.stop;
 
 	let acquired: Server<unknown> | undefined;
 
-	const close = spyOn(prototype, 'stop').mockImplementation(function (
-		this: Server<unknown>,
-		force?: boolean,
-	) {
-		if (this.port === port && !force) {
-			acquired = this;
-
-			return Promise.reject(stopError);
+	const listener = captureListener(async (server, force) => {
+		if (!force) {
+			acquired = server;
+			throw stopError;
 		}
-
-		return original.call(this, force);
 	});
 
-	const app = owner(port);
+	const app = owner(0);
 
 	try {
 		await app.start();
 		const result = await app.stop();
 
-		expect(acquired?.port).toBe(port);
+		expect(acquired).toBe(listener.server);
 		expect(result.successful).toBe(false);
 		expect(result.snapshot.errors.map((row) => row.error)).toContain(stopError);
 	} finally {
-		close.mockRestore();
-		await acquired?.stop(true);
-		await reference.stop(true);
+		await listener.close();
 	}
 });
