@@ -88,6 +88,27 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 
 		const updated: Note = await Note.updateOrCreate({ body: 'draft' }, { pinned: true });
 
+		const summary = await Note.query()
+			.withSum('category', 'id')
+			.withAvg('category', 'id', 'average')
+			.withExists('category')
+			.withCount('category')
+			.sole();
+
+		const total: number | string | null = summary.get('category_sum_id');
+
+		const average: number | string | null = summary.toObject().average;
+
+		const present: boolean = summary.data.category_exists;
+
+		const count: number = summary.get('category_count');
+
+		// @ts-expect-error a related aggregate must select a declared field
+		Note.query().withSum('category', 'unknown_column');
+		// @ts-expect-error exact decimals can be returned as text
+		const unsafe: number | null = summary.get('average');
+
+		void [total, average, present, count, unsafe];
 		const counted = await Note.withCount('category', 'categories').first();
 
 		const categories: number | undefined = counted?.data.categories;

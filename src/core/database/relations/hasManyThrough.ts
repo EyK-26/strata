@@ -141,7 +141,7 @@ class HasManyThroughRelationQuery<
 
 		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, farTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.throughTable)} ON ${qualifyColumn(dialect, this.relation.throughTable, this.relation.secondLocalKey)} = ${qualifyColumn(dialect, farTable, this.relation.secondKey)}${liveThrough}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.throughTable, this.relation.firstKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: this.related.binding.table };
 	}
 
 	get(): Promise<RelatedRecord[]> {

@@ -137,7 +137,7 @@ class HasManyRelationQuery<
 
 		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, childTable)}${extra.joins} WHERE ${qualifyColumn(dialect, childTable, this.relation.foreignKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: this.related.binding.table };
 	}
 
 	private scopedQuery(): TableQuery<TChild, ChildKey> | null {

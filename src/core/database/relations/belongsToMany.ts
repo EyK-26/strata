@@ -196,7 +196,7 @@ class BelongsToManyRelationQuery<
 
 		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, relatedTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.pivotTable)} ON ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.relatedPivotKey)} = ${qualifyColumn(dialect, relatedTable, this.relation.relatedKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.foreignPivotKey)} = ${qualifyColumn(dialect, parentTable, this.relation.parentKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: this.related.binding.table };
 	}
 
 	private connection(): Session {

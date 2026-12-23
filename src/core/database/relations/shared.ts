@@ -111,7 +111,11 @@ type RelationKind =
 	| 'morphOne'
 	| 'morphTo';
 
-type ExistsClause = { sql: string; params: unknown[] };
+type ExistsClause = {
+	sql: string;
+	params: unknown[];
+	target?: { readonly name: string; readonly columns: readonly string[] };
+};
 
 /**
  * Claims a one-column filter built from a runtime key (a relation key column) and a key value

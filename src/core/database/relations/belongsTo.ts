@@ -145,7 +145,7 @@ class BelongsToRelationQuery<
 
 		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, relatedTable)}${extra.joins} WHERE ${qualifyColumn(dialect, relatedTable, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: this.related.binding.table };
 	}
 
 	get(): Promise<RelatedRecord | null> {

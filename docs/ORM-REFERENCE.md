@@ -292,6 +292,27 @@ Instance deletes and restores publish effects for affected rows. For writes with
 invalidation, clear affected cache tags after commit. Use a transactional outbox
 for durable delivery. See [application caching](BUILDING-APPS.md).
 
+### Relationship aggregates
+
+```ts
+const products = await Product.query()
+	.withCount('reviews')
+	.withAvg('reviews', 'rating')
+	.withSum('sales', 'amount', 'revenue')
+	.withExists('inventory')
+	.get();
+```
+
+These projections share one SQL request and respect related scopes. Read
+`reviews_count`, `reviews_avg_rating`, `revenue` and `inventory_exists` with
+`get`, `data` or `toObject()`. Each helper accepts an optional final alias.
+Each alias must be distinct from projected columns and eager loads and fit the
+PostgreSQL 63-byte identifier limit. Numeric projections require one target table
+and a declared numeric column. A sum or average with no non-null values is
+`null`; otherwise it is a number or exact decimal text. Counts are safe integers
+and existence flags are booleans. Casts on a numeric projection or flag are
+rejected. An existence flag also supports a polymorphic target.
+
 ## Batches and scopes
 
 ```ts

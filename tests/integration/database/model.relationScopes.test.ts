@@ -1138,3 +1138,53 @@ test('syncWithoutDetaching adds missing IDs without deleting or duplicating exis
 		expect(rows.map((row) => row.tag_id)).toEqual([1, 2, 3, 4]);
 	});
 });
+
+test('correlated aggregates retain scoped joins, exact decimals and aliases in one statement', async () => {
+	await withModels(async ({ database, Parent, Image, trace }) => {
+		await database.execute({ text: 'INSERT INTO scope_children VALUES (10,1,1,NULL)', params: [] });
+		const before = trace.calls;
+
+		const rows = await Parent.query()
+			.withCount('children')
+			.withSum('children', 'id')
+			.withAvg('children', 'id', 'mean')
+			.withExists('children')
+			.withExists('tags', 'has_tags')
+			.withSum('tags', 'id', 'pivot_sum')
+			.withSum('far', 'id', 'through_sum')
+			.withSum('images', 'id', 'morph_sum')
+			.where({ id: 1 })
+			.get();
+
+		expect(trace.calls - before).toBe(1);
+		expect(rows[0]?.get('children_count')).toBe(2);
+		expect(rows[0]?.data.children_sum_id).toBe(11);
+		expect(rows[0]?.get('mean')).toMatch(/^5\.50*$/);
+		expect(rows[0]?.get('children_exists')).toBe(true);
+		expect(rows[0]?.get('has_tags')).toBe(true);
+		expect(rows[0]?.get('pivot_sum')).toBe(1);
+		expect(rows[0]?.get('through_sum')).toBe(1);
+		expect(rows[0]?.get('morph_sum')).toBe(1);
+		const empty = await Parent.query()
+			.withAvg('children', 'id')
+			.withSum('children', 'id')
+			.withExists('children')
+			.findOrFail(4);
+
+		expect(empty.get('children_avg_id')).toBeNull();
+		expect(empty.get('children_sum_id')).toBeNull();
+		expect(empty.get('children_exists')).toBe(false);
+		expect(
+			(await Image.query().withExists('imageable').findOrFail(1)).get('imageable_exists'),
+		).toBe(true);
+		expect(() => Image.query().withAvg('imageable', 'id')).toThrow('target column');
+		expect(() => Parent.query().withSum('children', 'x' as never)).toThrow('target column');
+		expect(() => Parent.query().withSum('children', 'id', 'id')).toThrow('table columns');
+		expect(() =>
+			Parent.query().withAvg('children', 'id', 'value').withExists('tags', 'value'),
+		).toThrow('alias');
+		expect(() => Parent.query().withExists('tags', '__proto__')).toThrow('alias');
+		expect(() => Parent.query().withExists('tags', 'tags').with('tags')).toThrow('alias');
+		expect(() => Parent.query().with('tags').withExists('tags', 'tags')).toThrow('alias');
+	});
+});
