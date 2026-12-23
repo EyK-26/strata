@@ -11,7 +11,9 @@ import {
 } from './infrastructureDiscovery';
 import { assertModuleDeclarations } from './moduleComposition';
 
-type DiscoverModulesOptions = InfrastructureDiscoveryOptions<AppModule>;
+type DiscoverModulesOptions = InfrastructureDiscoveryOptions<AppModule> & {
+	readonly packages?: readonly AppModule[];
+};
 
 function validateModule(value: unknown, location: string): asserts value is AppModule {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -87,11 +89,11 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 		try {
 			folders = await readdir(directory, { withFileTypes: true });
 		} catch (error) {
-			if (isSystemError(error) && error.code === 'ENOENT') {
-				return Object.freeze([]);
+			if (!isSystemError(error) || error.code !== 'ENOENT') {
+				throw error;
 			}
 
-			throw error;
+			folders = [];
 		}
 		const excluded = new Set(options.exclude ?? []);
 
@@ -124,6 +126,10 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 		}
 	}
 
+	for (const [index, value] of (options.packages ?? []).entries()) {
+		entries.push({ value, location: `package module[${index}]` });
+	}
+
 	const names = new Map<string, string>();
 
 	const modules: AppModule[] = [];
@@ -152,6 +158,7 @@ function createModuleDiscovery(options: DiscoverModulesOptions) {
 
 	const source: DiscoverModulesOptions = Object.freeze({
 		...options,
+		packages: Object.freeze([...(infrastructureManifest({ manifest: options.packages }) ?? [])]),
 		directory: options.directory === undefined ? undefined : resolve(options.directory),
 		manifest: manifest === undefined ? undefined : Object.freeze([...manifest]),
 		exclude: options.exclude === undefined ? undefined : Object.freeze([...options.exclude]),

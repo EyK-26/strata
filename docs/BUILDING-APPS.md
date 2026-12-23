@@ -784,3 +784,12 @@ const redirect = staff.redirect('list');
 The example requires application-owned handlers, a kernel and audit middleware.
 Group defaults apply to all handlers. Continue to enforce record ownership through
 policies and the selected database scope. Use `kernel.resource` for standard model binding.
+
+## Installing a package module
+
+Import a trusted package's `AppModule` and pass `discovery: { packages: [billing] }`
+to `defineApp`. This preserves local module discovery. With an explicit `modules`
+manifest the packages follow that list. Modules share a priority order and duplicate
+names fail before registration. A package can expose a typed options factory that
+returns its module, including providers and policies. Strata never scans dependencies
+or runs unlisted package initialization code on your behalf.

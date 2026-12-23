@@ -467,6 +467,8 @@ export interface AppDefinition<
 	/** Explicit lists skip directory discovery, including when a list is empty. */
 	readonly discovery?: Readonly<{
 		modules?: readonly AppModule[];
+		/** Explicit package modules augment either the local directory or manifest. */
+		packages?: readonly AppModule[];
 		/** Omit these child directory names before loading any module code. */
 		excludeModules?: readonly string[];
 		jobs?: readonly JobManifestEntry[];
@@ -545,6 +547,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				input.discovery?.modules === undefined
 					? undefined
 					: Object.freeze([...input.discovery.modules]),
+			packages: Object.freeze([...(input.discovery?.packages ?? [])]),
 			excludeModules: Object.freeze([...(input.discovery?.excludeModules ?? [])]),
 			jobs:
 				input.discovery?.jobs === undefined ? undefined : Object.freeze([...input.discovery.jobs]),
@@ -578,6 +581,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	const moduleDiscovery = createModuleDiscovery({
 		directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
 		manifest: definition.discovery.modules,
+		packages: definition.discovery.packages,
 		exclude: definition.discovery.excludeModules,
 	});
 

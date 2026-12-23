@@ -91,3 +91,26 @@ describe('discoverModules', () => {
 		}
 	});
 });
+
+test('trusted package modules augment either discovery source with stable priority and collision checks', async () => {
+	const packages = [{ name: 'reports-addon', order: 6 }];
+
+	const discovery = createModuleDiscovery({ directory: FIXTURE_MODULES, packages });
+
+	const missing = createModuleDiscovery({ directory: join(FIXTURE_MODULES, 'missing'), packages });
+
+	const explicit = createModuleDiscovery({ manifest: [{ name: 'local', order: 6 }], packages });
+
+	packages.length = 0;
+	expect((await discovery.load()).map((m) => m.name)).toEqual([
+		'organization',
+		'reports-addon',
+		'pages',
+		'reports',
+	]);
+	expect((await explicit.load()).map((m) => m.name)).toEqual(['local', 'reports-addon']);
+	expect(await missing.load()).toEqual([{ name: 'reports-addon', order: 6 }]);
+	await expect(
+		ensureModulesLoaded({ directory: FIXTURE_MODULES, packages: [{ name: 'reports' }] }),
+	).rejects.toThrow('Duplicate module "reports"');
+});
