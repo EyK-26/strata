@@ -72,3 +72,10 @@ test('refuse ambiguous patterns before service startup', () => {
 		defineRoutes({ first: { path: '/:x', method: 'GET' }, second: { path: '/:y', method: 'GET' } }),
 	).toThrow('Duplicate');
 });
+
+test('group root uses the exact prefix without a trailing empty segment', () => {
+	const home = { home: { path: '/', method: 'GET' } } as const;
+
+	expect(defineRoutes(home, '/staff').url('home')).toBe('/staff');
+	expect(defineRoutes(home).url('home')).toBe('/');
+});

@@ -42,7 +42,7 @@ export function defineRoutes<const D extends Paths>(definitions: D, prefix = '')
 	const seen = new Set<string>();
 
 	for (const [name, { path: suffix, method }] of Object.entries(definitions)) {
-		const path = prefix + suffix;
+		const path = prefix && suffix === '/' ? prefix : prefix + suffix;
 
 		if (!name || !isRouteMethod(method) || !suffix.startsWith('/')) {
 			throw new Error('Invalid named route.');
