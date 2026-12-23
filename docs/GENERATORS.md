@@ -8,24 +8,28 @@ Run `bun strata help` in your application to list the installed commands. Each g
 bun strata make:resource Product --crud
 ```
 
-This creates a model, migration, controller, form request, JSON presenter, policy
-and route factory. The generated table has a numeric `id`, a `name` and
-timestamps. The API supports list, create, read, update and delete. The list is
-paginated in ascending `id` order. OpenAPI uses the same request and presenter
-definitions as the controller.
+`bun strata make:model Product -a` (or `--all`) generates the same bundle.
+Use the full model option alone with a name. The bundle includes a model,
+migration, factory, seeder, controller, separate create and update requests,
+JSON presenter, policy, route factory and tests. The generated default
+`src/modules/resource-products/index.ts` registers the model, policy and
+routes through module discovery at boot. `--crud --register` explicitly
+selects the same behavior. If you have replaced directory discovery with an
+explicit manifest, include this module in your manifest.
 
-1. Import `Product` from `./Product.ts` into `src/models/register.ts` and add it
-   to `modelDefinitions`.
-2. Import `ProductPolicy` from `./ProductPolicy.ts` into `src/policies/register.ts`
-   and add `products: new ProductPolicy()` to `definePolicies`. Implement the
-   collection and record authorization rules. Every action is denied by default.
-3. Import `createProductRoutes` from `./products.ts` into `src/routes/api.ts` and
-   add `{ name: "products", routes: createProductRoutes(context) }` to
-   `composeRouteMaps`. The collection uses the configured API prefix, for example
-   `/api/v1/products`. The detail routes use `/:id`.
-4. Review the schema and run `bun strata migrate`. The generated API requires
-   authentication. For scoped API tokens, declare the applicable `ability` on each
-   action and grant it through your application's ability configuration.
+1. Review the schema and run `bun strata migrate`. The generated table has a
+   numeric `id`, `name` and timestamps. The list is paginated in ascending `id`
+   order. The API supports create, read, update and delete. The collection
+   uses the configured API prefix such as `/api/v1/products`.
+2. Run `bun test tests/feature/ProductResource.test.ts` to check validation
+   and guest denial. Edit `ProductPolicy` to authorize individual actions.
+   The bundle denies access by default and grants no abilities. For scoped
+   API tokens, declare each action's `ability` and grant it through your
+   application's ability configuration.
+3. Customize `StoreProductRequest` and `UpdateProductRequest`. The update
+   request inherits the store rules until you choose different constraints.
+   OpenAPI uses the request and presenter definitions from the feature.
+   Import the seeder in `src/db/seed.ts` only when you want example data.
 
 Clients must include the detail route's current `ETag` as `If-Match` on updates
 and deletes. Update the validator if the presenter starts including data outside the

@@ -180,13 +180,41 @@ export class ${name} extends defineModel({
 	return { segments, content, label: 'Model', name };
 }
 
+function modelFactory(
+	classParts: string[],
+	key: string,
+	keyType: 'string' | 'number',
+	rls: boolean,
+	migration: boolean,
+	resource: boolean,
+) {
+	const className = classParts.join('');
+
+	const values = [
+		...(keyType === 'string' ? [`${key}: crypto.randomUUID()`] : []),
+		...(rls ? ['tenant_id: tenantId'] : []),
+		...((migration || resource) && key !== 'name' ? [`name: "${className} example"`] : []),
+		...(migration
+			? ['created_at: new Date().toISOString()', 'updated_at: new Date().toISOString()']
+			: []),
+	];
+
+	return factoryScaffold(classParts, undefined, {
+		values,
+		rls,
+		...(keyType === 'number' && { generatedKey: key }),
+	});
+}
+
 async function makeModelCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
 			'Usage: bun strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]',
 		);
 		console.log('Creates a model class in src/models; add fields and $fillable values as needed.');
-		console.log('-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.');
+		console.log(
+			'-a --all creates a registered CRUD feature. -m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.',
+		);
 		console.log(
 			'--resource creates a resource controller. Omit -m when reusing an existing migration or running make:migration separately.',
 		);
@@ -201,6 +229,16 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 	}
 
 	const parts = scaffoldNameParts(names[0], 'make:model');
+
+	if (args.includes('-a') || args.includes('--all')) {
+		if (args.length !== 2) {
+			throw new Error('Use -a or --all alone with the model name for registered CRUD.');
+		}
+
+		const { makeResourceCommand } = await import('./makeResource');
+
+		return makeResourceCommand(parts.join('/'), '--crud');
+	}
 
 	const options = modelOptions(args.filter((value) => value.startsWith('-')));
 
@@ -255,22 +293,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 	}
 
 	if (options.has('factory')) {
-		const values = [
-			...(keyType === 'string' ? [`${key}: crypto.randomUUID()`] : []),
-			...(rls ? ['tenant_id: tenantId'] : []),
-			...((migration || resource) && key !== 'name' ? [`name: "${className} example"`] : []),
-			...(migration
-				? ['created_at: new Date().toISOString()', 'updated_at: new Date().toISOString()']
-				: []),
-		];
-
-		files.push(
-			factoryScaffold(classParts, undefined, {
-				values,
-				rls,
-				...(keyType === 'number' && { generatedKey: key }),
-			}),
-		);
+		files.push(modelFactory(classParts, key, keyType, rls, migration, resource));
 	}
 
 	const name = parts.join('/');
@@ -319,4 +342,12 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { assertModelName, defaultModelTable, makeModelCommand, migrationScaffold, modelScaffold };
+export {
+	modelFactory,
+	modelSeeder,
+	assertModelName,
+	defaultModelTable,
+	makeModelCommand,
+	migrationScaffold,
+	modelScaffold,
+};

@@ -26,6 +26,7 @@ async function workspace(run: () => Promise<void>) {
 
 test('standalone resource maker still produces one presenter', () =>
 	workspace(async () => {
+		await makeResourceCommand('--help');
 		await makeResourceCommand('Product');
 		expect((await readdir('src', { recursive: true })).sort()).toEqual([
 			'http',
@@ -60,7 +61,7 @@ test('grouped resource files agree on model, validation, projection and policy',
 		const controller = await readFile('src/http/controllers/Shop/ProductController.ts', 'utf8');
 
 		expect(controller).toContain(
-			'import SaveProductRequest from "../../requests/Shop/SaveProductRequest.ts"',
+			'import StoreProductRequest from "../../requests/Shop/StoreProductRequest.ts"',
 		);
 		expect(controller).toContain(
 			'toProductResource } from "../../resources/Shop/ProductResource.ts"',
@@ -72,7 +73,7 @@ test('grouped resource files agree on model, validation, projection and policy',
 		expect(controller).toContain('ResourceModel.create(values)');
 		expect(controller).not.toContain('database.model(');
 		expect(controller).toContain('.orderBy({ id: "asc" })');
-		const request = await readFile('src/http/requests/Shop/SaveProductRequest.ts', 'utf8');
+		const request = await readFile('src/http/requests/Shop/StoreProductRequest.ts', 'utf8');
 
 		expect(request).toContain('name: [required(), stringRule(), minLength(1), maxLength(120)]');
 		const policy = await readFile('src/policies/Shop/ProductPolicy.ts', 'utf8');
@@ -82,7 +83,8 @@ test('grouped resource files agree on model, validation, projection and policy',
 
 		expect(routes).toContain('kernel.resource(apiPrefix + "/shop-products",');
 		expect(routes).toContain('policy: "shop-products"');
-		expect(routes).toContain('body: SaveProductRequest, resource: toProductResource');
+		expect(routes).toMatch(/body: StoreProductRequest,\s+resource: toProductResource/);
+		expect(routes).toMatch(/body: UpdateProductRequest,\s+resource: toProductResource/);
 	}));
 
 for (const link of [false, true]) {
@@ -121,7 +123,7 @@ test('resource scaffold keeps trusted RLS fields out of requests, mass assignmen
 
 		expect(model).toContain('tenant_id: field.number()');
 		expect(model).toContain('static $fillable = ["name"]');
-		expect(await readFile('src/http/requests/SaveProductRequest.ts', 'utf8')).not.toContain(
+		expect(await readFile('src/http/requests/StoreProductRequest.ts', 'utf8')).not.toContain(
 			'tenant_id',
 		);
 		expect(await readFile('src/http/resources/ProductResource.ts', 'utf8')).not.toContain(
@@ -138,4 +140,52 @@ test('repeated CRUD flags fail before creating files', () =>
 			'Specify --crud only once',
 		);
 		expect(await readdir('.')).toEqual([]);
+	}));
+
+test('model -a and resource --crud register the complete feature without editing application registries', () =>
+	workspace(async () => {
+		const { makeModelCommand } =
+			await import('../../../packages/strata-cli/src/scaffold/makeModel');
+
+		await writeFile('strata.config.ts', 'export default { modulesDirectory: "features" };');
+		await makeModelCommand('-a', 'Product');
+		await makeResourceCommand('Shop/Order', '--crud', '--register');
+		for (const [name, route, folder] of [
+			['Product', 'products', ''],
+			['Order', 'shop-orders', 'Shop/'],
+		] as const) {
+			const manifest = await readFile(`features/resource-${route}/index.ts`, 'utf8');
+
+			expect(manifest).toContain('models: [ResourceModel]');
+			expect(manifest).toContain(`new ${name}Policy()`);
+			expect(manifest).toContain(`routes: create${folder.replace('/', '')}${name}Routes`);
+			expect(manifest).not.toContain('abilities:');
+			for (const path of [
+				`src/db/factories/${folder}${name}Factory.ts`,
+				`src/db/seeders/${folder}${name}Seeder.ts`,
+				`src/http/requests/${folder}Update${name}Request.ts`,
+				`tests/feature/${folder}${name}Resource.test.ts`,
+			]) {
+				expect(await Bun.file(path).exists()).toBe(true);
+			}
+		}
+	}));
+
+test('CRUD registration detects prior module entrypoints and invalid combinations without partial output', () =>
+	workspace(async () => {
+		const { makeModelCommand } =
+			await import('../../../packages/strata-cli/src/scaffold/makeModel');
+
+		await expect(makeModelCommand('Product', '-a', '--table=other')).rejects.toThrow('alone');
+		await expect(makeResourceCommand('Product', '--register')).rejects.toThrow('requires --crud');
+		await expect(
+			makeResourceCommand('Product', '--crud', '--register', '--register'),
+		).rejects.toThrow('only once');
+		expect(await readdir('.')).toEqual([]);
+		await mkdir('src/modules/resource-products', { recursive: true });
+		await writeFile('src/modules/resource-products/index.js', 'export default {};');
+		const before = (await readdir('src', { recursive: true })).sort();
+
+		await expect(makeModelCommand('Product', '--all')).rejects.toThrow('already exists');
+		expect((await readdir('src', { recursive: true })).sort()).toEqual(before);
 	}));

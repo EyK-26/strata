@@ -1,11 +1,25 @@
+import { existsSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
 import { templateMaker } from './makeApplication';
-import { assertModelName, defaultModelTable, migrationScaffold, modelScaffold } from './makeModel';
+import {
+	assertModelName,
+	defaultModelTable,
+	migrationScaffold,
+	modelFactory,
+	modelScaffold,
+	modelSeeder,
+} from './makeModel';
 import { policyScaffold } from './makePolicy';
 import { requestScaffold } from './makeRequest';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
-import { assertUnreservedTableName, scaffoldChoices, toKebabCase, toPascalCase } from './utils';
+import {
+	assertUnreservedTableName,
+	moduleDirectory,
+	scaffoldChoices,
+	toKebabCase,
+	toPascalCase,
+} from './utils';
 
 const command = 'make:resource';
 
@@ -20,7 +34,7 @@ function importPath(from: string[], to: string[]): string {
 }
 
 async function makeResourceCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments(command, args, [crud]);
+	const parsed = scaffoldArguments(command, args, [crud, '--register']);
 
 	if (!parsed) {
 		return;
@@ -28,12 +42,16 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 
 	const [input] = parsed;
 
-	if (!args.includes(crud)) {
-		return (await templateMaker(command)())(...args);
+	if (new Set(args).size !== args.length) {
+		throw new Error('Specify --crud only once and --register only once.');
 	}
 
-	if (args.length > 2) {
-		throw new Error('Specify --crud only once.');
+	if (!args.includes(crud)) {
+		if (args.includes('--register')) {
+			throw new Error('--register requires --crud.');
+		}
+
+		return (await templateMaker(command)())(...args);
 	}
 
 	const parts = input.split('/');
@@ -62,7 +80,9 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 
 	const migration = migrationScaffold(table, 'id', 'number', tenancy, `${command} ${crud}`);
 
-	const requestName = `Save${leaf}Request`;
+	const requestName = `Store${leaf}Request`;
+
+	const updateName = `Update${leaf}Request`;
 
 	const controllerName = `${leaf}Controller`;
 
@@ -75,6 +95,15 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 	const route = toKebabCase(table);
 
 	const requestFile = requestScaffold(groups, requestName);
+
+	const update = {
+		label: 'Request',
+		segments: ['src', 'http', 'requests', ...groups, `${updateName}.ts`],
+		content: `import ${requestName} from "./${requestName}.ts";
+
+export default class ${updateName} extends ${requestName} {}
+`,
+	};
 
 	const policy = policyScaffold(groups, policyName);
 
@@ -90,11 +119,60 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 		? `privateJsonResponse(${presenterName}(record), { status: 201 })`
 		: `createdResponse(${presenterName}(record))`;
 
+	const entry = await moduleDirectory(`resource-${route}`);
+
+	if (existsSync(entry)) {
+		throw new Error(`Resource module already exists: ${entry}`);
+	}
+
+	const manifest = [...relative(process.cwd(), entry).split(sep), 'index.ts'];
+
+	const test = ['tests', 'feature', ...groups, `${leaf}Resource.test.ts`];
+
 	const files = [
 		model,
 		migration,
 		requestFile,
+		update,
 		policy,
+		modelFactory(classParts, 'id', 'number', rls, true, true),
+		modelSeeder(input, model.name, model.segments),
+		{
+			label: 'Feature test',
+			segments: test,
+			content: `import {expect, test} from "bun:test";
+import ${requestName} from ${importPath(test, requestFile.segments)};
+import ${updateName} from ${importPath(test, update.segments)};
+import ${policyName} from ${importPath(test, policy.segments)};
+
+test("${route} writes reject empty names and discard client-supplied identity",()=>{
+  for (const request of [new ${requestName}(),new ${updateName}()]){
+    expect(()=>request.validatePayload({name:""})).toThrow();
+    expect(request.validatePayload({name:"Example",id:2,tenant_id:3})).toEqual({name:"Example"});
+  }
+});
+
+test("${route} guests cannot create records",async()=>{
+  expect(await new ${policyName}().create(null)).toBe(false);
+});
+`,
+		},
+		{
+			label: 'Resource module',
+			segments: manifest,
+			content: `import type {AppModule} from "@getstrata/bootstrap/contracts";
+import {${model.name} as ResourceModel} from ${importPath(manifest, model.segments)};
+import ${policyName} from ${importPath(manifest, policy.segments)};
+import {${routeName}} from ${importPath(manifest, routes)};
+
+export default {
+  name: "resource-${route}",
+  models: [ResourceModel],
+  policies: {"${route}": new ${policyName}()},
+  routes: ${routeName},
+} satisfies AppModule;
+`,
+		},
 		{
 			label: 'Presenter',
 			segments: presenter,
@@ -116,6 +194,7 @@ import { ${rls ? 'noContentResponse, privateJsonResponse' : 'createdResponse, js
 import type { RouteRequest } from "@getstrata/core/http/route";
 import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};
 import ${requestName} from ${importPath(controller, requestFile.segments)};
+import ${updateName} from ${importPath(controller, update.segments)};
 import { ${presenterName} } from ${importPath(controller, presenter)};
 
 export class ${controllerName} {
@@ -133,7 +212,7 @@ export class ${controllerName} {
   readonly show = (_request: RouteRequest<{ id: string }>, record: ResourceModel) => ${json}(${presenterName}(record));
 
   readonly update = async (request: RouteRequest<{ id: string }>, record: ResourceModel) => {
-    const values = await new ${requestName}().validate(request);
+    const values = await new ${updateName}().validate(request);
 
     return ${json}(${presenterName}(await record.update(values)));
   };
@@ -152,6 +231,7 @@ export class ${controllerName} {
 			content: `import type { ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import { ${controllerName} } from ${importPath(routes, controller)};
 import ${requestName} from ${importPath(routes, requestFile.segments)};
+import ${updateName} from ${importPath(routes, update.segments)};
 import { ${presenterName} } from ${importPath(routes, presenter)};
 import { ${model.name} as ResourceModel } from ${importPath(routes, model.segments)};
 
@@ -166,7 +246,7 @@ export function ${routeName}({ apiPrefix = "", kernel }: ModuleRouteContext) {
       index: { openApi: { pagination: true, resource: ${presenterName} } },
       store: { openApi: { body: ${requestName}, resource: ${presenterName}, status: 201 } },
       show: { etag: true, openApi: { resource: ${presenterName} } },
-      update: { openApi: { body: ${requestName}, resource: ${presenterName} } },
+      update: { openApi: { body: ${updateName}, resource: ${presenterName} } },
       destroy: { openApi: { responses: { 204: { description: "Record deleted" } } } },
     },
   });
@@ -181,12 +261,8 @@ export function ${routeName}({ apiPrefix = "", kernel }: ModuleRouteContext) {
 		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
 	}
 
-	console.log(`Add ${model.name} to modelDefinitions in src/models/register.ts.`);
 	console.log(
-		`Add "${route}": new ${policyName}() to definePolicies in src/policies/register.ts. The policy denies every action until you implement it.`,
-	);
-	console.log(
-		`Import ${routeName} from ${importPath(['src', 'routes', 'api.ts'], routes)} in src/routes/api.ts. Pass { name: "${route}", routes: ${routeName}(context) } to composeRouteMaps.`,
+		`${manifest.join('/')} registers ${model.name}, ${policyName} and ${routeName}. The policy denies every action until you implement it.`,
 	);
 	console.log('Review the generated schema before bun strata migrate.');
 }

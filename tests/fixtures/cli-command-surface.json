@@ -392,7 +392,7 @@
 		},
 		"published make:model": {
 			"help": [
-				"Usage: bun strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]\n-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.\nModel class in src/models with optional -mfsc and --resource\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Usage: bun strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]\n-a --all creates a registered CRUD feature. -m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.\nModel class in src/models with optional -mfsc and --resource\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -546,7 +546,7 @@
 		},
 		"published make:resource": {
 			"help": [
-				"Usage: bun strata make:resource <Name|Group/Name> [--crud]\nJSON presenter, or complete model-backed API resource with --crud\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Usage: bun strata make:resource <Name|Group/Name> [--crud [--register]]\nJSON presenter, or complete model-backed API resource with --crud\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1454,7 +1454,7 @@
 		},
 		"reference make:model": {
 			"help": [
-				"Usage: bun strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]\n-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.\nModel class in src/models with optional -mfsc and --resource\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Usage: bun strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]\n-a --all creates a registered CRUD feature. -m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.\nModel class in src/models with optional -mfsc and --resource\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1608,7 +1608,7 @@
 		},
 		"reference make:resource": {
 			"help": [
-				"Usage: bun strata make:resource <Name|Group/Name> [--crud]\nJSON presenter, or complete model-backed API resource with --crud\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Usage: bun strata make:resource <Name|Group/Name> [--crud [--register]]\nJSON presenter, or complete model-backed API resource with --crud\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",

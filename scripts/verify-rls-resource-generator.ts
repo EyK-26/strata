@@ -46,19 +46,7 @@ async function registerWidgetResource(app: string) {
 		app,
 		'src/models/register.ts',
 		(source) =>
-			`import { Widget } from './Widget.ts';\nimport { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([Widget, SeededNote, ')}`,
-	);
-	await edit(
-		app,
-		'src/policies/register.ts',
-		(source) =>
-			`import WidgetPolicy from './WidgetPolicy.ts';\n${replaceOnce(source, 'definePolicies({})', 'definePolicies({ widgets: new WidgetPolicy() })')}`,
-	);
-	await edit(
-		app,
-		'src/routes/api.ts',
-		(source) =>
-			`import { createWidgetRoutes } from './widgets.ts';\n${replaceOnce(source, 'return composeRouteMaps(', 'return composeRouteMaps({ name: "widgets", routes: createWidgetRoutes(context) }, ')}`,
+			`import { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([SeededNote, ')}`,
 	);
 	await edit(app, 'src/config/auth.ts', (source) =>
 		replaceOnce(source, 'member: []', `member: ${JSON.stringify([readAbility, writeAbility])}`),
@@ -584,7 +572,7 @@ try {
 		}
 
 		assert.ok(origin, `Generated server did not start.\n${server.output}\n${server.error}`);
-		const ready = await expectStatus(supervisor.fetch(origin + '/ready'), 200);
+		const ready = await expectStatus(supervisor.fetch(`${origin}/ready`), 200);
 
 		assert.deepEqual(await ready.json(), { status: 'ready' });
 		await verifyHttp(origin, supervisor.fetch, primary, branch, auth, fixture.runtimeUrl);

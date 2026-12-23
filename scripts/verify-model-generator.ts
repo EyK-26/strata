@@ -322,32 +322,17 @@ console.log('installed inflection contract passed');
 		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
 		assert.equal(await readFile(apiRegistry, 'utf8'), apiBefore);
-		assert.equal(policyBefore.split('definePolicies({})').length, 2);
-		await writeFile(
-			policyRegistry,
-			`import WidgetPolicy from './Shop/WidgetPolicy.ts';\n${policyBefore.replace(
-				'definePolicies({})',
-				'definePolicies({ "shop-widgets": new WidgetPolicy() })',
-			)}`,
-		);
-		assert.equal(apiBefore.split('return composeRouteMaps(').length, 2);
-		await writeFile(
-			apiRegistry,
-			`import { createShopWidgetRoutes } from './Shop/shop-widgets.ts';\n${apiBefore.replace(
-				'return composeRouteMaps(',
-				'return composeRouteMaps({ name: "shop-widgets", routes: createShopWidgetRoutes(context) }, ',
-			)}`,
-		);
+		assert.match(await run(['test', 'tests/feature/Shop/WidgetResource.test.ts']), /2 pass/);
 		// Register the generated class so the application can bind its table metadata.
 		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
 
 		assert.equal(registerBefore.split(modelDeclaration).length, 2);
 		await writeFile(
 			registerPath,
-			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\nimport { ShopWidget } from './Shop/Widget.ts';\n` +
+			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\n` +
 				registerBefore.replace(
 					modelDeclaration,
-					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, ShopWidget, `,
+					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, `,
 				),
 		);
 		await run([cli, 'make:view', 'contacts/show']);
