@@ -23,19 +23,23 @@ function defineJsonResource<T>() {
 			schema: structuredClone(schema),
 		}));
 
+		const required = entries.filter(({ when }) => !when).map(({ name }) => name);
+
+		const conditional = required.length !== entries.length;
+
 		const schema: OpenApiSchema = {
 			type: 'object',
 			properties: Object.fromEntries(entries.map(({ name, schema }) => [name, schema])),
-			required: entries.filter(({ when }) => !when).map(({ name }) => name),
+			required,
 			additionalProperties: false,
 		};
 
 		// The snapshot has exactly one entry for each declared field and preserves its reader.
 		const serialize = (source: T) =>
 			Object.fromEntries(
-				entries
-					.filter(({ when }) => !when || when(source) === true)
-					.map(({ name, read }) => [name, read(source)]),
+				(conditional ? entries.filter(({ when }) => !when || when(source) === true) : entries).map(
+					({ name, read }) => [name, read(source)],
+				),
 			) as {
 				[Name in keyof Fields as 'when' extends keyof Fields[Name] ? never : Name]: ReturnType<
 					Fields[Name]['read']
