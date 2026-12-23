@@ -62,7 +62,6 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 	},
 	'route:list': {
 		load: async () => (await import('./commands/routeList.ts')).routeListCommand,
-		contract: { description: 'List registered HTTP routes' },
 	},
 	'openapi:generate': {
 		load: async () => (await import('./commands/openapiGenerate.ts')).openapiGenerateCommand,

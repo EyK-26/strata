@@ -35,7 +35,22 @@ For a complete feature, use `bun strata make:model Product -a` or `bun strata ma
 - `bun strata tinker` starts an application shell. Try `await withDatabase(db => typeof db.model)` or `await withWorkspace('42', async tx => typeof tx.model)`. The command scope closes on `.exit`. These three commands refuse production environments.
 - `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. Custom applications must enable the maintenance middleware.
 
-Controller actions are readonly arrow fields, so detached handlers retain their receiver. Construct a controller once with its stable services; each action receives the request and that request's ports, so the controller never retains request-scoped state. Validate bodies with `FormRequest` classes, and authorize loaded records with `securedBindRouteModel`.
+## Inspect an application
+
+`bun strata about` reports Bun and Strata versions, frontend, tenancy, drivers and registration counts. `bun strata config:show` prints only non-sensitive settings. These commands and the following inventories use the compiled application declarations without starting a server, connecting to services or invoking handlers.
+
+```bash
+bun strata route:list --path=admin --json
+bun strata model:show Product
+bun strata policy:list
+bun strata event:list
+```
+
+`bun strata doctor` adds live database and Redis checks, migration status, model table readability and queue checks. It applies the boot environment's secrets and mail configuration checks without sending mail. It probes storage with a read only when files are not workspace-scoped. It exits unsuccessfully on a failed check. Production secret validation requires the actual deployment environment.
+
+`bun strata db:show` lists public tables readable by the runtime role. `bun strata db:table products` adds column metadata, indexes and constraints. Neither command reads application records. `bun strata queue:monitor --max 100` shows shared Redis Streams counts per priority, plus the failed-job count. It exits unsuccessfully when unfinished jobs across priorities exceed 100. Omit `--max` to inspect without a threshold.
+
+`resourceController` binds generated CRUD methods to the controller and handles validation and serialization. For standalone controllers, keep detached handlers bound with arrow fields. Construct a controller once with its stable services and keep request-scoped state inside the action. Validate bodies with `FormRequest` classes, and authorize loaded records with `securedBindRouteModel`.
 
 `strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.
 

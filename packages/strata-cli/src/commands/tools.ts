@@ -13,9 +13,10 @@ import { scaffoldChoices } from '../scaffold/utils.ts';
 import { spawnBun } from '../spawnBun.ts';
 import type { StrataAppConfig } from '../types.ts';
 
+import type { Diagnostic } from './diagnostics.ts';
 import { seedEntry } from './migrate.ts';
 
-export type Tool = 'down' | 'up' | 'tinker' | 'db:seed' | 'test';
+export type Tool = Diagnostic | 'down' | 'up' | 'tinker' | 'db:seed' | 'test';
 
 function maintenance(root: string, down: boolean, args: string[]) {
 	const {
@@ -128,6 +129,12 @@ export async function runTool(
 ) {
 	if (name === 'down' || name === 'up') {
 		return maintenance(app.root, name === 'down', args);
+	}
+
+	if (name !== 'test' && name !== 'tinker' && name !== 'db:seed') {
+		const { runDiagnostic } = await import('./diagnostics.ts');
+
+		return runDiagnostic(name, app, args, env);
 	}
 
 	if (isProductionEnv(env)) {

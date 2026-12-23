@@ -464,6 +464,11 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 
 		await run([cli, 'migrate'], { ...operations, MIGRATION_DATABASE_URL: fixture.migrationUrl });
 
+		assert.match(await run([cli, 'doctor'], operations), /"ready": true/);
+		assert.match(
+			await run([cli, 'queue:monitor'], { ...operations, QUEUE_DRIVER: 'redis' }),
+			/"transport": "streams"/,
+		);
 		const workspace = await run([cli, 'workspace:create', slugs[1]], operations);
 
 		const id = Number(/Created workspace branch \(ID (\d+)\)/.exec(workspace)?.[1]);
@@ -500,6 +505,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 			),
 		);
 		await run(['src/db/seed-branch.ts'], operations);
+		await run([cli, 'db:seed', 'SeededNote', '--tenant', String(branch.id)], operations);
 		await writeFile(
 			join(fixture.app, 'src/scoped-fixtures.ts'),
 			`import assert from 'node:assert/strict';
@@ -517,6 +523,7 @@ try {
       ({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId }, work));
   const tenants = [${primary.id}, ${branch.id}];
   await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async (selected) => {
+    assert.equal(await SeededNote.count(), tenantId === ${branch.id} ? 1 : 0);
     await SeededNoteSeeder(selected);
     await SeededNoteSeeder(selected);
     const made = await createSeededNoteFactory(tenantId).create({ name: 'Workspace ' + tenantId });

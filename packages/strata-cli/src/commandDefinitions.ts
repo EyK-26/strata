@@ -90,6 +90,31 @@ function tool(
 
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{ name: 'help', description: 'List available commands', mode: 'help' },
+	tool('about', 'Show application, Strata and Bun details'),
+	tool('config:show', 'Show non-sensitive settings and resolved drivers'),
+	tool('doctor', 'Check application configuration, registrations and dependencies'),
+	tool('event:list', 'List registered listeners and durable events'),
+	tool('policy:list', 'List registered policy resources'),
+	tool('model:show', 'Show a registered model’s table, key and columns', {
+		usage: '<Model>',
+		maxPositionals: 1,
+	}),
+	tool('route:list', 'List registered HTTP routes', {
+		usage: '[--path <fragment>] [--json]',
+		values: ['--path'],
+		inline: ['--path'],
+		flags: ['--json'],
+	}),
+	tool('db:show', 'List public tables readable by the runtime role'),
+	tool('db:table', 'Inspect a public table’s columns, indexes and constraints', {
+		usage: '<table>',
+		maxPositionals: 1,
+	}),
+	tool('queue:monitor', 'Inspect shared queue depth and failures', {
+		usage: '[--max <unfinished>]',
+		values: ['--max'],
+		inline: ['--max'],
+	}),
 	tool('down', 'Enable maintenance mode on this application host', {
 		usage: '[--retry <seconds>]',
 		values: ['--retry'],

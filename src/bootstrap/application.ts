@@ -60,6 +60,7 @@ import {
 } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
+import { isModelClass, modelTable } from '@getstrata/core/database/model';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
@@ -178,6 +179,61 @@ export interface BootstrapOptions {
 }
 
 export type BootMode = 'http' | 'command' | 'worker' | 'outbox-worker';
+
+// Only declarations and resolved, non-sensitive settings go into the offline inventory.
+// Never forward an environment, credential, policy object, model constructor or event payload.
+export interface ApplicationInspection {
+	readonly policies: readonly string[];
+	readonly events: readonly string[];
+	readonly models: readonly {
+		name: string;
+		table: string;
+		primaryKey: string;
+		columns: readonly string[];
+	}[];
+	readonly config: {
+		readonly production: boolean;
+		readonly frontend: FrontendMode;
+		readonly tenancy: 'rls' | 'none';
+		readonly cache: string;
+		readonly queue: string;
+		readonly mail: string;
+		readonly storage: string;
+		readonly logLevel: string;
+		readonly port: number;
+	};
+}
+
+function applicationInspection(
+	models: NonNullable<DatabaseDefinition['models']>,
+	policies: Set<string>,
+	listeners: readonly ListenerDeclarations[],
+	durableListeners: readonly DurableListener[],
+	config: ApplicationInspection['config'],
+): ApplicationInspection {
+	return {
+		config,
+		models: models.map((model) => {
+			const {
+				name: table,
+				primaryKey,
+				columns,
+			} = isModelClass(model) ? modelTable(model) : model.table;
+
+			return {
+				name: String(Object.getOwnPropertyDescriptor(model, 'name')?.value),
+				table,
+				primaryKey,
+				columns,
+			};
+		}),
+		policies: [...policies].sort(),
+		events: [
+			...listeners.flatMap(({ services }) => services.map(({ token }) => serviceTokenName(token))),
+			...durableListeners.map(({ event, name }) => `${event} -> ${name} (outbox)`),
+		].sort(),
+	};
+}
 
 /** What every boot returns, whatever its mode. */
 export interface BootstrappedAppFields {
@@ -559,10 +615,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function bootApplication(
 		options: BootstrapOptions,
 		{
-			inspectRoutesOnly = false,
+			inspection,
 			environment = resolveBootEnvironment(definition, options.environment ?? process.env),
 		}: {
-			inspectRoutesOnly?: boolean;
+			inspection?: { details?: ApplicationInspection };
 			environment?: ReturnType<typeof resolveBootEnvironment>;
 		} = {},
 	): Promise<BootstrappedApp> {
@@ -723,7 +779,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		let hasFileMigrations = false;
 
 		// An unsupported Redis refuses the boot before any schema side effect.
-		if (!inspectRoutesOnly) {
+		if (!inspection) {
 			if (redisUrl) {
 				await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
 			}
@@ -793,15 +849,17 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			'Durable listener services are unavailable until the application registers its providers.',
 		);
 
+		const durableListeners = [
+			...definition.outbox.listeners,
+			...modules.flatMap((module) => module.durableListeners ?? []),
+		];
+
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
 			operations: isolated && { connection: isolated.connection, invoke: operations },
 			connection: 'main',
 			tenancy: definition.tenancy,
-			listeners: [
-				...definition.outbox.listeners,
-				...modules.flatMap((module) => module.durableListeners ?? []),
-			],
+			listeners: durableListeners,
 			maxAttempts: definition.outbox.maxAttempts,
 			retryDelayMs: definition.outbox.retryDelayMs,
 			services: listenerServices.services,
@@ -989,6 +1047,26 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									registry.register(name, policy);
 								}
 							}
+
+							if (inspection) {
+								inspection.details = applicationInspection(
+									models,
+									registered,
+									listenerDeclarations,
+									durableListeners,
+									{
+										production,
+										frontend: frontendMode,
+										tenancy: definition.tenancy,
+										cache: serviceConfig.cacheOptions.driver,
+										queue: retryPolicy.driver,
+										mail: definition.mail ? 'custom' : env.MAIL_DRIVER === 'smtp' ? 'smtp' : 'log',
+										storage: definition.storage ? 'custom' : serviceConfig.storageConfig.driver,
+										logLevel: config.logLevel,
+										port: config.port,
+									},
+								);
+							}
 						},
 					},
 					...(definition.contextServices.length
@@ -1066,7 +1144,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									);
 								},
 							}),
-							...(inspectRoutesOnly
+							...(inspection
 								? []
 								: createDatabaseReadinessBindings(
 										'main',
@@ -1176,13 +1254,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function inspectRoutes(environment: NonNullable<BootstrapOptions['environment']>) {
 		const snapshot = Object.freeze({ ...environment });
 
-		const app = await bootApplication(
-			{ mode: 'command', environment: snapshot },
-			{ inspectRoutesOnly: true },
-		);
+		const inspection: { details?: ApplicationInspection } = {};
+
+		const app = await bootApplication({ mode: 'command', environment: snapshot }, { inspection });
 
 		try {
-			return { inventory: getRouteInventory(app.routes) };
+			return { inventory: getRouteInventory(app.routes), details: inspection.details };
 		} finally {
 			await app.context.dispose();
 		}

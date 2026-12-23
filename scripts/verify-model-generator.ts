@@ -376,6 +376,21 @@ export default migration;
 `,
 		);
 		await run([cli, 'migrate'], 0, true);
+		const inventory = JSON.parse(await run([cli, 'route:list', '--path=shop-widgets', '--json']));
+
+		assert.ok(
+			inventory.some(
+				({ path, method }: { path: string; method: string }) =>
+					path === '/api/v1/shop-widgets' && method === 'POST',
+			),
+		);
+		assert.match(await run([cli, 'policy:list']), /shop-widgets/);
+		assert.match(await run([cli, 'model:show', 'ShopWidget']), /shop_widgets/);
+		assert.match(await run([cli, 'db:show']), /shop_widgets/);
+		assert.match(await run([cli, 'db:table', 'shop_widgets']), /shop_widgets_pkey/);
+		assert.match(await run([cli, 'queue:monitor']), /unfinished/);
+		assert.match(await run([cli, 'doctor']), /"ready": true/);
+
 		const stockModule = join(fixture.app, 'src/modules/stock-items');
 
 		await mkdir(stockModule, { recursive: true });

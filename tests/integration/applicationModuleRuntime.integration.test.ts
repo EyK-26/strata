@@ -8,6 +8,7 @@ import {
 	defineApp,
 } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
 import { createAppSchedule } from '@getstrata/bootstrap/schedule';
 import { createMailRecorder, runTestSchedule, testEnvironment } from '@getstrata/bootstrap/testing';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
@@ -239,10 +240,14 @@ test('route inspection compiles the inventory and disposes its context without r
 			},
 			discovery: {
 				jobs: [],
-				listeners: [],
+				listeners: [defineEventListener('receipt.sent', async () => {})],
 				modules: [
 					{
 						name: 'receipts',
+						models: [User],
+						durableListeners: [
+							{ name: 'send-mail', event: 'receipt.created', handle: async () => {} },
+						],
 						routes: ({ apiPrefix }) => ({
 							[`${apiPrefix}/receipts`]: {
 								GET: () => {
@@ -267,7 +272,7 @@ test('route inspection compiles the inventory and disposes its context without r
 		}),
 	);
 
-	const { inventory } = await app.inspectRoutes({
+	const { inventory, details } = await app.inspectRoutes({
 		APP_ENV: 'test',
 		APP_DATABASE_URL: UNOPENED_POSTGRES.url,
 		API_PREFIX: '/stage/v2',
@@ -275,6 +280,13 @@ test('route inspection compiles the inventory and disposes its context without r
 		OTEL_SDK_DISABLED: 'true',
 	});
 
+	expect(details?.models[0]).toMatchObject({ name: 'User', table: 'users', primaryKey: 'id' });
+	expect(details?.events).toEqual([
+		'receipt.created -> send-mail (outbox)',
+		'receipt.sent.listener',
+	]);
+	expect(details?.config).toMatchObject({ tenancy: 'none', frontend: 'api', production: false });
+	expect(JSON.stringify(details)).not.toContain('127.0.0.1');
 	expect(
 		inventory
 			.filter(({ path }) => path.endsWith('/receipts'))
