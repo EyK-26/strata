@@ -264,8 +264,8 @@ class ModelQuery<
 	/** Apply a synchronous query constraint when its input is truthy. */
 	when<V>(
 		value: V,
-		apply: (query: this, value: NonNullable<V>) => void,
-		otherwise?: (query: this) => void,
+		apply: (query: this, value: NonNullable<V>) => this | undefined,
+		otherwise?: (query: this) => this | undefined,
 	): this {
 		if (value) {
 			assertSynchronous(apply(this, value));
@@ -521,7 +521,9 @@ class ModelQuery<
 
 	withWhereHas<Name extends ModelRelationName<TModel>>(
 		name: Name,
-		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
+		constrain?: (
+			query: ModelRelationFor<TModel, Name>,
+		) => ModelRelationFor<TModel, Name> | undefined,
 	): this;
 	withWhereHas(name: string, constrain?: (query: never) => void): this {
 		return this.constrainExists(name, constrain, false, true);

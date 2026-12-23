@@ -1358,6 +1358,7 @@ test('async constraints fail before any query is sent', async () => {
 		const before = trace.calls;
 
 		expect(() =>
+			// @ts-expect-error Async filters cannot safely modify a synchronous builder.
 			Parent.query().when(true, async (query) => {
 				await Promise.resolve();
 				query.where({ id: 1 });
@@ -1367,12 +1368,14 @@ test('async constraints fail before any query is sent', async () => {
 			Parent.query().when(
 				false,
 				() => {},
+				// @ts-expect-error Fallback filters have the same synchronous contract.
 				async () => {
 					throw new Error('ignored rejection');
 				},
 			),
 		).toThrow('synchronous');
 		expect(() =>
+			// @ts-expect-error A deferred relation predicate could broaden a query.
 			Parent.query().withWhereHas('children', async (q) => {
 				await Promise.resolve();
 				q.where({ id: 1 });
