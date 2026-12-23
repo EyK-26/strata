@@ -37,20 +37,15 @@ export default defineAuth({
 function renderAuthProvider(plan: StarterFeaturePlan): string {
 	const d = plan.decisions;
 
-	return `import { createAccountServices } from "@getstrata/bootstrap/auth/accounts";
-import type { ApplicationAuthOptions } from "@getstrata/bootstrap/application";
-import { createServiceToken } from "@getstrata/core/contracts/token";
+	return `import { accountProvider } from "@getstrata/bootstrap/auth/accounts";
 import authConfig${d.tenantUsers ? ', { workspaceGrants }' : ''} from "../config/auth.ts";
 import { accounts } from "./authDirectory.ts";
 
-// The selected guards shape the services: a capability the configuration selects is present.
-export function createStarterAuthServices(options: ApplicationAuthOptions) {
-  return createAccountServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''}${d.htmlAuth && d.mfa ? ' passwordConfirmFallbackPath: "/account/mfa",' : ''} }, accounts);
-}
+export const auth = accountProvider(accounts, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''}${d.htmlAuth && d.mfa ? ' passwordConfirmFallbackPath: "/account/mfa",' : ''} });
 
-export type StarterAuthServices = ReturnType<typeof createStarterAuthServices>;
+export const STARTER_AUTH_SERVICES = auth.token;
 
-export const STARTER_AUTH_SERVICES = createServiceToken<StarterAuthServices>("starter.auth.services");
+export type StarterAuthServices = ReturnType<typeof auth.create>;
 `;
 }
 

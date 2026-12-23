@@ -8,7 +8,7 @@ own project. Models describe attributes; migrations describe the database schema
 
 Start with the [generator guide](GENERATORS.md). For a resource with a model,
 factory, seeder, migration and controller, run
-`bun strata make:model Product -mfsc --resource`. Review the generated validation,
+`bun strata make:model Product -a`. Review the generated validation,
 response fields, migration and access policies before exposing the routes.
 
 | Task                   | Application code                                                                                       | When to extend the framework                                              |

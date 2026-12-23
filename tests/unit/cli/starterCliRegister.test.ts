@@ -155,9 +155,7 @@ describe('generated src/cli/register.ts', () => {
 		await expect(access(join(app, 'src/cli/encryptionRotation.ts'))).rejects.toThrow();
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(createApp).toContain(
-			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true, initialAdmin: true }',
-		);
+		expect(createApp).toContain('auth: { ...auth, initialAdmin: true }');
 		expect(createApp).toContain('accountCommands,');
 		expect(
 			await readFile(join(app, 'src/db/migrations/0004_initial_admin_provisioning.ts'), 'utf8'),
@@ -170,9 +168,8 @@ describe('generated src/cli/register.ts', () => {
 		);
 
 		expect(plan.decisions.initialAdmin).toBe(false);
-		expect(renderCreateAppTs(plan)).toContain(
-			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true, session: false },',
-		);
+		expect(renderCreateAppTs(plan)).toContain('  auth,');
+		expect(renderCreateAppTs(plan)).not.toContain('initialAdmin');
 	});
 
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {

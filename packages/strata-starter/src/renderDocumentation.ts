@@ -206,9 +206,9 @@ ${accountSetup(plan)}
 
 ## Adding a route
 
-For a complete CRUD API, run \`bun strata make:resource Product --crud\`. Follow the printed registration steps and implement the policy before enabling access. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
+For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The generated module registers the model, policy and routes at boot. Include it explicitly if you use a module manifest. Review the migration and implement the policy before enabling access. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
 
-For individual files, use the commands below. Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and declare readonly arrow-field actions. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
+For individual files, use the commands below. Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and expose actions through the resource controller adapter. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
 
 \`\`\`sh
 bun strata make:model Product -mfs
@@ -359,7 +359,7 @@ ${renderSupportingToolsReadme(projectName, plan)}
 - \`src/config/app.ts\`: stack and feature defaults. Environment variables override them. For custom settings, declare an \`environmentSchema\` in \`defineApp\` and add keys to \`.env.example\`. Run \`bun strata env:init\` and \`bun strata secrets:check\`. See the [application settings guide](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#application-settings).
 - \`src/bootstrap/createApp.ts\`: application services and the route entry point. Optional \`src/modules/\` packages add feature composition.
 
-Run \`bun strata make:resource Product --crud\` for a model, migration, validated controller, resource presenter and policy. Register the emitted files as instructed. The policy denies access until you define its rules. Use \`bun strata make:controller Catalog --resource\` for action stubs when your own domain service handles persistence, or add \`--model=Product\` to generate actions for an existing model.
+Run \`bun strata make:resource Product --crud\` for a model, migration, validated controller, resource presenter and policy. The generated module registers its files at boot. If you use an explicit manifest, include the module there. The policy denies access until you define its rules. Use \`bun strata make:controller Catalog --resource\` for action stubs when your own domain service handles persistence, or add \`--model=Product\` to generate actions for an existing model.
 
 Use the model class inside registered business routes. Declare the foreign key in the migration and model before adding the relationship method \`category() { return this.belongsTo(Category, "category_id"); }\`. Register both classes in \`src/models/register.ts\`.
 

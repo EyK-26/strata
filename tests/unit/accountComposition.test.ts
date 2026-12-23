@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 
 import {
+	accountProvider,
 	type AccountServicesOptions,
 	createAccountServices,
 	createGuestServices,
@@ -948,4 +949,42 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 	phases.length = 0;
 	await expect(make(guest.metadata)(request(), handle, undefined, true)).rejects.toThrow('SCIM');
 	expect(phases).toEqual(['metadata']);
+});
+
+test('account provider preserves the selected credentials and creates fresh app-owned services', () => {
+	const { accounts } = fixture(false);
+
+	const provider = accountProvider(accounts, config);
+
+	expect(provider.session).toBe(false);
+	expect(provider.signedUrls).toBe(true);
+	expect(provider.accounts).toBe(accounts);
+	const first = provider.create(options);
+
+	expect(first.config.tokenEnabled).toBe(true);
+	expect(first.config.sessionEnabled).toBe(false);
+	expect(provider.create(options)).not.toBe(first);
+	expect(
+		accountProvider(accounts, { ...config, cookie: true, guards: ['api', 'session'] }).session,
+	).toBe(true);
+});
+
+test('caller mutation cannot change the auth provider guard or grant lists', () => {
+	const { accounts } = fixture(false);
+
+	const guards: Array<'api' | 'session'> = ['api'];
+
+	const grants = { owner: ['owner:read'], admin: ['admin:read'], member: ['member:read'] };
+
+	const provider = accountProvider(accounts, { ...config, guards, workspaceGrants: grants });
+
+	guards.push('session');
+	grants.member.push('extra:write');
+	grants.admin.length = 0;
+	const services = provider.create(options);
+
+	expect(provider.session).toBe(false);
+	expect(services.workspace.abilities('member')).toEqual(['read', 'member:read']);
+	expect(services.workspace.abilities('admin')).toContain('admin:read');
+	expect(services.workspace.credentialCeiling()).not.toContain('extra:write');
 });

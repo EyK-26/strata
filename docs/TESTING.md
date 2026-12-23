@@ -172,7 +172,9 @@ registered handler directly when you need to omit transport behavior.
 ## Fluent assertions and per-application fakes
 
 ```ts
-import { assertDatabaseHas, assertResponse, fakeMail } from '@getstrata/bootstrap/testing';
+import { assertDatabaseHas, assertResponse } from '@getstrata/bootstrap/testing';
+
+import { Product } from '../src/models/Product';
 
 const response = await assertResponse(client.postJson('/api/v1/products', { name: 'Book' }));
 response.assertCreated().assertJsonPath('name', 'Book');

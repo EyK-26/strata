@@ -28,12 +28,10 @@ bun run db:migrate
 bun run dev
 ```
 
-To add a resource, run `bun strata make:model Product -mfs` followed by
-`bun strata make:controller ProductController --resource --model Product`.
-Review the migration and register the model, policy and routes as described
-in the [generator guide](docs/GENERATORS.md). Use the generated request and
-resource in your [HTTP contract](docs/BUILDING-APPS.md) so validation, response
-fields and client types stay in sync.
+Run `bun strata make:resource Product --crud` to generate a registered CRUD module.
+Review the migration and implement the policy before enabling access. See the
+[generator guide](docs/GENERATORS.md) and [HTTP contracts](docs/BUILDING-APPS.md)
+for validation, response fields and client types.
 
 Generated modules deny access until your application grants the required abilities
 and implements the action policies. See [module authorization](docs/GENERATORS.md)

@@ -60,8 +60,7 @@ import { resolve } from "node:path";
 import config from "../config/app.ts";
 import paths from "../../strata.config.ts";
 import { databaseOptions } from "./database.ts";
-import { createStarterAuthServices, STARTER_AUTH_SERVICES } from "./auth.ts";
-import { accounts } from "./authDirectory.ts";
+import { auth } from "./auth.ts";
 import { modelDefinitions } from "../models/register.ts";
 import { apiRoutes } from "../routes/api.ts";
 import { webRoutes } from "../routes/web.ts";
@@ -84,7 +83,7 @@ const {
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
-  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true${plan.decisions.cookie ? '' : ', session: false'}${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
+  ${plan.decisions.initialAdmin ? 'auth: { ...auth, initialAdmin: true },' : 'auth,'}
   models: modelDefinitions,
   policies,
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
