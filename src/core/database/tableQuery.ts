@@ -392,10 +392,30 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	}
 
 	withSubqueryCount(alias: string, sql: string, params: readonly unknown[] = []): this {
+		return this.withSubqueryAggregate(alias, sql, params);
+	}
+
+	withSubqueryAggregate(
+		alias: string,
+		sql: string,
+		params: readonly unknown[],
+		result?: 'numeric' | 'boolean',
+	): this {
 		const table = this.#binding.table;
 
 		if (table.columns.some((column) => column === alias)) {
 			throw new TypeError('Count aliases cannot replace table columns.');
+		}
+
+		if (
+			typeof alias !== 'string' ||
+			!alias ||
+			Buffer.byteLength(alias) > 63 ||
+			alias === '__proto__' ||
+			this.eagerLoads.some((load) => load.alias === alias) ||
+			this.queryOptions.select?.some((column) => column.as === alias)
+		) {
+			throw new TypeError('Invalid or conflicting aggregate alias.');
 		}
 
 		const existing =
@@ -408,7 +428,10 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 
 		this.queryOptions = {
 			...this.queryOptions,
-			select: [...existing, { kind: 'subqueryCount', sql, params, as: alias }],
+			select: [
+				...existing,
+				{ kind: 'subqueryCount', sql, params, as: alias, ...(result && { result }) },
+			],
 		};
 
 		return this;
@@ -471,7 +494,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -498,7 +521,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(parentTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.foreignKey,
@@ -528,7 +551,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -557,7 +580,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(childTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -598,7 +621,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 				plan.hydrateMorphTo(rows, result, as, bindings, state, byType),
 		});
 
-		this.eagerLoads.push(eagerLoad(snapshotQueryPlan(relation), plans));
+		this.setEagerLoad(eagerLoad(snapshotQueryPlan(relation), plans));
 
 		return this;
 	}
@@ -628,7 +651,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(relatedTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.parentKey,
@@ -657,7 +680,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		this.assertEagerAlias(as);
 		const related = this.relatedBinding(farTable);
 
-		this.eagerLoads.push(
+		this.setEagerLoad(
 			keyedEagerLoad(
 				as,
 				(current) => current.localKey,
@@ -1371,8 +1394,23 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		);
 	}
 
+	/** Each alias has exactly one loader. Replacing a plan cannot race a previous loader. */
+	private setEagerLoad(load: EagerLoad<TEntity, PrimaryKey>): void {
+		const index = this.eagerLoads.findIndex((existing) => existing.alias === load.alias);
+
+		if (index < 0) {
+			this.eagerLoads.push(load);
+		} else {
+			this.eagerLoads[index] = load;
+		}
+	}
+
 	private assertEagerAlias(alias: string): void {
-		if (alias === '__proto__' || this.#binding.table.columns.some((column) => column === alias)) {
+		if (
+			alias === '__proto__' ||
+			this.queryOptions.select?.some((column) => column.as === alias) ||
+			this.#binding.table.columns.some((column) => column === alias)
+		) {
 			throw new TypeError(`Eager load alias "${alias}" conflicts with a row property.`);
 		}
 	}

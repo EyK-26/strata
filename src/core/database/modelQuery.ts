@@ -24,10 +24,11 @@ import type {
 	ModelRelationInput,
 	ModelRelationName,
 } from './modelRelationTypes.ts';
-import { resolveSoftDeleteColumn } from './query.ts';
+import { qualifyColumn, resolveSoftDeleteColumn } from './query.ts';
+import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import type { AnyRelationQuery } from './relationQuery.ts';
+import { type AnyRelationQuery, BelongsToRelationQuery } from './relationQuery.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -41,6 +42,7 @@ import { type SelectedFields, snapshotTableQuery, TableQuery } from './tableQuer
 import type {
 	ModelWhere,
 	ModelWriteValues,
+	NumericAggregateValue,
 	QueryLockOptions,
 	QueryOptions,
 	QueryWhere,
@@ -85,17 +87,22 @@ type ModelAttributes<TModel> = TModel extends { toObject(): infer TRecord extend
 
 type ModelIdentifier<TModel> = TModel extends { readonly id: infer TKey } ? TKey : unknown;
 
-type WithModelCount<TModel, TCount extends string> = {
-	readonly data: Readonly<Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>>;
-	toObject(): Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>;
-	get<K extends keyof (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>)>(
+type WithAggregates<TModel, Values extends object> = {
+	readonly data: Readonly<ModelAttributes<TModel> & Values>;
+	toObject(): ModelAttributes<TModel> & Values;
+	get<K extends keyof (ModelAttributes<TModel> & Values)>(
 		key: K,
-	): (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>)[K];
+	): (ModelAttributes<TModel> & Values)[K];
 } & TModel;
 
-type ModelQueryResult<TModel, TCounts extends string = never> = [TCounts] extends [never]
+type ModelQueryResult<TModel, TCounts extends string = never, Values extends object = object> = [
+	TCounts | keyof Values,
+] extends [never]
 	? TModel
-	: WithModelCount<TModel, TCounts>;
+	: WithAggregates<TModel, Values & Record<TCounts, number>>;
+
+type RelatedColumn<M, N extends string> =
+	ModelRelationFor<M, N> extends { where(where: infer W): unknown } ? keyof W & string : string;
 
 /**
  * Filters on the primary key, whose column name is only known at runtime. The identifier is
@@ -140,15 +147,33 @@ class ModelProjection<
 
 type RawModelQuery = TableQuery<Record<string, unknown>, 'id'>;
 
-let tablePlan: <M extends object, C extends string>(query: ModelQuery<M, C>) => RawModelQuery;
+let tablePlan: <M extends object, C extends string, V extends object>(
+	query: ModelQuery<M, C, V>,
+) => RawModelQuery;
 
-let snapshotModelQuery: <M extends object, C extends string>(
-	query: ModelQuery<M, C>,
-) => ModelQuery<M, C>;
+function assertSynchronous(result: unknown): void {
+	// Relation builders are themselves thenable. Do not trigger an implicit load.
+	if (result instanceof Promise) {
+		void result.catch(() => {});
+		throw new TypeError('Model query constraints must be synchronous.');
+	}
+}
 
-class ModelQuery<TModel extends object = AnyModel, TCounts extends string = never> {
-	private readonly eager: Array<{ name: string; path: string; relationQuery: AnyRelationQuery }> =
-		[];
+let snapshotModelQuery: <M extends object, C extends string, V extends object>(
+	query: ModelQuery<M, C, V>,
+) => ModelQuery<M, C, V>;
+
+class ModelQuery<
+	TModel extends object = AnyModel,
+	TCounts extends string = never,
+	Values extends object = object,
+> {
+	private readonly eager: Array<{
+		name: string;
+		paths: string[];
+		relationQuery: AnyRelationQuery;
+		constrained?: boolean;
+	}> = [];
 
 	readonly #query: RawModelQuery;
 	constructor(
@@ -162,24 +187,31 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		tablePlan = (query) => query.#query;
 		snapshotModelQuery = (query) => query.snapshot();
 	}
-	private snapshot(): ModelQuery<TModel, TCounts> {
+	private snapshot(): ModelQuery<TModel, TCounts, Values> {
 		getBindingPorts(modelStatics(this.modelClass).binding).assertActive();
-		const plan = new ModelQuery<TModel, TCounts>(this.modelClass, snapshotTableQuery(this.#query));
+		const plan = new ModelQuery<TModel, TCounts, Values>(
+			this.modelClass,
+			snapshotTableQuery(this.#query),
+		);
 
 		plan.eager.push(
-			...this.eager.map((item) => ({ ...item, relationQuery: item.relationQuery.snapshot() })),
+			...this.eager.map((item) => ({
+				...item,
+				paths: [...item.paths],
+				relationQuery: item.relationQuery.snapshot(),
+			})),
 		);
 
 		return plan;
 	}
 
-	private terminal<V>(work: (plan: ModelQuery<TModel, TCounts>) => Promise<V>): Promise<V>;
+	private terminal<V>(work: (plan: ModelQuery<TModel, TCounts, Values>) => Promise<V>): Promise<V>;
 	private terminal<V, A>(
-		work: (plan: ModelQuery<TModel, TCounts>, input: A) => Promise<V>,
+		work: (plan: ModelQuery<TModel, TCounts, Values>, input: A) => Promise<V>,
 		input: A,
 	): Promise<V>;
 	private terminal<V, A>(
-		work: (plan: ModelQuery<TModel, TCounts>, input: A | undefined) => Promise<V>,
+		work: (plan: ModelQuery<TModel, TCounts, Values>, input: A | undefined) => Promise<V>,
 		input?: A,
 	): Promise<V> {
 		const facade = modelStatics(this.modelClass);
@@ -190,7 +222,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			getBindingPorts(facade.binding).assertActive,
 		);
 
-		let plan: ModelQuery<TModel, TCounts>;
+		let plan: ModelQuery<TModel, TCounts, Values>;
 
 		let captured: A | undefined;
 
@@ -213,10 +245,32 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		for (const path of flattenRelationNames(relations)) {
 			const name = path.split('.')[0] ?? path;
 
+			const existing = this.eager.find((item) => item.name === name);
+
+			if (existing) {
+				existing.paths.push(path);
+				continue;
+			}
+
 			const relationQuery = this.relationQuery(dummy, name).snapshot();
 
 			relationQuery.applyEagerLoad(this.#query, name);
-			this.eager.push({ name, path, relationQuery });
+			this.eager.push({ name, paths: [path], relationQuery });
+		}
+
+		return this;
+	}
+
+	/** Apply a synchronous query constraint when its input is truthy. */
+	when<V>(
+		value: V,
+		apply: (query: this, value: NonNullable<V>) => this | undefined,
+		otherwise?: (query: this) => this | undefined,
+	): this {
+		if (value) {
+			assertSynchronous(apply(this, value));
+		} else {
+			assertSynchronous(otherwise?.(this));
 		}
 
 		return this;
@@ -277,7 +331,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		// Raw selected columns become the model's declared (hydrated) attribute types here.
 		const hydrate = (
-			plan: ModelQuery<TModel, TCounts>,
+			plan: ModelQuery<TModel, TCounts, Values>,
 			row: Record<string, unknown>,
 		): Pick<ModelAttributes<TModel>, K> =>
 			applyCasts(row, modelStatics(plan.modelClass).$casts, 'hydrate') as Pick<
@@ -357,6 +411,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
+	orderByDesc(column: keyof ModelAttributes<TModel> & string): this {
+		return this.orderBy({ column, direction: 'desc' });
+	}
+
 	limit(limit: number): this {
 		this.#query.limit(limit);
 
@@ -424,7 +482,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	paginate(options: { page: number; perPage: number }): Promise<{
-		data: ModelQueryResult<TModel, TCounts>[];
+		data: ModelQueryResult<TModel, TCounts, Values>[];
 		meta: Awaited<ReturnType<TableQuery<Record<string, unknown>, 'id'>['paginate']>>['meta'];
 	}> {
 		return this.terminal(async (plan, captured) => {
@@ -459,6 +517,49 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): this;
 	whereHas(name: string, constrain?: (query: never) => void): this {
 		return this.constrainExists(name, constrain, false);
+	}
+
+	withWhereHas<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		constrain?: (
+			query: ModelRelationFor<TModel, Name>,
+		) => ModelRelationFor<TModel, Name> | undefined,
+	): this;
+	withWhereHas(name: string, constrain?: (query: never) => void): this {
+		return this.constrainExists(name, constrain, false, true);
+	}
+
+	whereRelation<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		condition: ModelRelationFor<TModel, Name> extends { where(where: infer W): unknown }
+			? W
+			: never,
+	): this;
+	whereRelation(name: string, condition: unknown): this {
+		return this.constrainExists(
+			name,
+			(query: AnyRelationQuery) => {
+				Reflect.apply(query.where, query, [condition]);
+			},
+			false,
+		);
+	}
+
+	whereBelongsTo<R extends object, K extends keyof R & string>(
+		owner: Model<R, K>,
+		name: ModelRelationName<TModel>,
+	): this {
+		return this.constrainExists(
+			name,
+			(query: AnyRelationQuery) => {
+				if (!(query instanceof BelongsToRelationQuery)) {
+					throw new TypeError('Expected a belongsTo relation.');
+				}
+
+				query.forOwner(owner);
+			},
+			false,
+		);
 	}
 
 	has(name: ModelRelationName<TModel>): this {
@@ -696,7 +797,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		}
 	}
 
-	get(): Promise<ModelQueryResult<TModel, TCounts>[]> {
+	get(): Promise<ModelQueryResult<TModel, TCounts, Values>[]> {
 		return this.terminal(async (plan) => {
 			const eager = [...plan.eager];
 
@@ -710,7 +811,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	chunk(
 		count: number,
 		callback: (
-			rows: ModelQueryResult<TModel, TCounts>[],
+			rows: ModelQueryResult<TModel, TCounts, Values>[],
 			// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
@@ -728,7 +829,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	chunkById(
 		count: number,
 		callback: (
-			rows: ModelQueryResult<TModel, TCounts>[],
+			rows: ModelQueryResult<TModel, TCounts, Values>[],
 			// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
@@ -743,7 +844,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		);
 	}
 
-	lazy(count = 1000): AsyncGenerator<ModelQueryResult<TModel, TCounts>> {
+	lazy(count = 1000): AsyncGenerator<ModelQueryResult<TModel, TCounts, Values>> {
 		const plan = this.snapshot();
 
 		const rows = plan.#query.lazy(count);
@@ -786,7 +887,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	private async hydrateRows(
 		rows: readonly Record<string, unknown>[],
 		eager = [...this.eager],
-	): Promise<ModelQueryResult<TModel, TCounts>[]> {
+	): Promise<ModelQueryResult<TModel, TCounts, Values>[]> {
 		const statics = modelStatics(this.modelClass);
 
 		const ports = getBindingPorts(statics.binding);
@@ -801,10 +902,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		const nestedRoots = new Set<string>();
 
-		for (const { name, path } of eager) {
-			if (path.includes('.')) {
-				nested.push(path);
-				nestedRoots.add(name);
+		for (const { name, paths } of eager) {
+			for (const path of paths) {
+				if (path.includes('.')) {
+					nested.push(path);
+					nestedRoots.add(name);
+				}
 			}
 		}
 
@@ -850,10 +953,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		// Existential recovery: modelClass is erased to `object`, and TModel/TCounts are fixed by
 		// whoever created this query for that class and added each withCount alias to its select.
-		return models as unknown as ModelQueryResult<TModel, TCounts>[];
+		return models as unknown as ModelQueryResult<TModel, TCounts, Values>[];
 	}
 
-	first(): Promise<ModelQueryResult<TModel, TCounts> | null> {
+	first(): Promise<ModelQueryResult<TModel, TCounts, Values> | null> {
 		return this.terminal(async (plan) => {
 			const row = await delegateOrmTerminal(
 				plan.#query,
@@ -868,6 +971,36 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const [model] = await plan.hydrateRows([row]);
 
 			return model ?? null;
+		});
+	}
+
+	async firstOr<F>(
+		fallback: () => F | Promise<F>,
+	): Promise<ModelQueryResult<TModel, TCounts, Values> | F> {
+		return (await this.first()) ?? fallback();
+	}
+
+	/** At most two rows are needed to distinguish zero, one and several matches. */
+	sole(): Promise<ModelQueryResult<TModel, TCounts, Values>> {
+		return this.terminal(async (plan) => {
+			plan.limit(capQueryLimit(plan.#query.getOptions().limit, 2));
+			const rows = await delegateOrmTerminal(
+				plan.#query,
+				plan.#query.get,
+				TableQuery.prototype.get,
+			);
+
+			if (rows.length > 1) {
+				throw new RangeError('Expected one record, found multiple.');
+			}
+
+			const [model] = await plan.hydrateRows(rows);
+
+			if (!model) {
+				throw new RecordNotFoundError('Sole record not found.');
+			}
+
+			return model;
 		});
 	}
 
@@ -919,7 +1052,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		});
 	}
 
-	find(id: ModelIdentifier<TModel>): Promise<ModelQueryResult<TModel, TCounts> | null> {
+	find(id: ModelIdentifier<TModel>): Promise<ModelQueryResult<TModel, TCounts, Values> | null> {
 		return this.terminal(async (plan, captured) => {
 			const primaryKey = modelStatics(plan.modelClass).binding.table.primaryKey;
 
@@ -934,7 +1067,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	findOrFail(
 		id: ModelIdentifier<TModel>,
 		errorFactory?: (id: unknown) => Error,
-	): Promise<ModelQueryResult<TModel, TCounts>> {
+	): Promise<ModelQueryResult<TModel, TCounts, Values>> {
 		return this.terminal(
 			async (plan, captured) => {
 				const model = await delegateOrmTerminal(
@@ -961,16 +1094,47 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	// biome-ignore lint/suspicious/noThenProperty: ModelQuery is thenable so `await User.where(...)` loads models.
 	then(
-		onfulfilled?: ((value: ModelQueryResult<TModel, TCounts>[]) => unknown) | null,
+		onfulfilled?: ((value: ModelQueryResult<TModel, TCounts, Values>[]) => unknown) | null,
 		onrejected?: ((reason: unknown) => unknown) | null,
 	): Promise<unknown> {
 		return this.get().then(onfulfilled ?? undefined, onrejected ?? undefined);
 	}
 
+	withSum<
+		Name extends ModelRelationName<TModel>,
+		Column extends RelatedColumn<TModel, Name>,
+		Alias extends string = `${Name}_sum_${Column}`,
+	>(
+		name: Name,
+		column: Column,
+		alias?: Alias,
+	): ModelQuery<TModel, TCounts, Values & Record<Alias, NumericAggregateValue | null>>;
+	withSum(name: string, column: string, alias = `${name}_sum_${column}`): object {
+		return this.aggregate(name, alias, 'SUM', column);
+	}
+	withAvg<
+		Name extends ModelRelationName<TModel>,
+		Column extends RelatedColumn<TModel, Name>,
+		Alias extends string = `${Name}_avg_${Column}`,
+	>(
+		name: Name,
+		column: Column,
+		alias?: Alias,
+	): ModelQuery<TModel, TCounts, Values & Record<Alias, NumericAggregateValue | null>>;
+	withAvg(name: string, column: string, alias = `${name}_avg_${column}`): object {
+		return this.aggregate(name, alias, 'AVG', column);
+	}
+	withExists<Name extends ModelRelationName<TModel>, Alias extends string = `${Name}_exists`>(
+		name: Name,
+		alias?: Alias,
+	): ModelQuery<TModel, TCounts, Values & Record<Alias, boolean>>;
+	withExists(name: string, alias = `${name}_exists`): object {
+		return this.aggregate(name, alias, 'EXISTS');
+	}
 	withCount<TName extends ModelRelationName<TModel>, TAlias extends string = `${TName}_count`>(
 		name: TName,
 		alias?: TAlias,
-	): ModelQuery<TModel, TCounts | TAlias>;
+	): ModelQuery<TModel, TCounts | TAlias, Values>;
 	withCount(name: string, alias = `${name}_count`): this {
 		const statics = modelStatics(this.modelClass);
 
@@ -978,6 +1142,20 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		if (cast === 'bool' || cast === 'boolean' || cast === 'date' || cast === 'datetime') {
 			throw new TypeError('withCount aliases must retain their numeric representation.');
+		}
+
+		return this.aggregate(name, alias, 'COUNT');
+	}
+	private aggregate(
+		name: string,
+		alias: string,
+		operation: 'COUNT' | 'AVG' | 'SUM' | 'EXISTS',
+		column?: string,
+	): this {
+		const statics = modelStatics(this.modelClass);
+
+		if (operation !== 'COUNT' && statics.$casts?.[alias]) {
+			throw new TypeError('Aggregate aliases cannot use model casts.');
 		}
 
 		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
@@ -988,10 +1166,38 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			throw new Error(`Cannot count relation ${name}: unexpected subquery shape.`);
 		}
 
-		this.#query.withSubqueryCount(
+		if (operation === 'EXISTS') {
+			this.#query.withSubqueryAggregate(
+				alias,
+				`SELECT EXISTS (${exists.sql})`,
+				exists.params,
+				'boolean',
+			);
+
+			return this;
+		}
+
+		const tail = exists.sql.slice('SELECT 1 '.length);
+
+		if (operation === 'COUNT') {
+			this.#query.withSubqueryCount(alias, `SELECT COUNT(*) ${tail}`, exists.params);
+
+			return this;
+		}
+
+		if (!column || !exists.target?.columns.includes(column)) {
+			throw new TypeError(
+				'A relation aggregate requires a declared target column on a single table.',
+			);
+		}
+
+		const qualified = qualifyColumn(statics.binding.dialect, exists.target.name, column);
+
+		this.#query.withSubqueryAggregate(
 			alias,
-			`SELECT COUNT(*) ${exists.sql.slice('SELECT 1 '.length)}`,
+			`SELECT ${operation}(${qualified}) ${tail}`,
 			exists.params,
+			'numeric',
 		);
 
 		return this;
@@ -1006,16 +1212,36 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		name: string,
 		constrain: ((query: never) => void) | undefined,
 		not: boolean,
+		eager = false,
 	): this {
 		const statics = modelStatics(this.modelClass);
 
 		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
 		if (constrain) {
-			Reflect.apply(constrain, undefined, [relationQuery]);
+			assertSynchronous(Reflect.apply(constrain, undefined, [relationQuery]));
 		}
 
 		const exists = relationQuery.toExistsClause(statics.binding.table.name);
+
+		if (eager) {
+			const existing = this.eager.find((item) => item.name === name);
+
+			if (existing?.constrained) {
+				throw new TypeError(`Eager relation ${name} is already constrained by withWhereHas.`);
+			}
+
+			const prepared = relationQuery.snapshot();
+
+			prepared.applyEagerLoad(this.#query, name);
+
+			if (existing) {
+				existing.relationQuery = prepared;
+				existing.constrained = true;
+			} else {
+				this.eager.push({ name, paths: [], relationQuery: prepared, constrained: true });
+			}
+		}
 
 		return not
 			? this.whereNotExists(exists.sql, exists.params)

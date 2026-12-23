@@ -295,6 +295,24 @@ class Factory<
 		return records;
 	}
 
+	/** One record per override, irrespective of count(). */
+	makeMany(records: readonly Partial<TRecord>[]): TRecord[] {
+		return records.map((row) => this.makeOne(row));
+	}
+
+	/** Keep callback, sequence and relation ordering identical to individual create calls. */
+	async createMany(records: readonly Partial<TRecord>[]): Promise<Created[]> {
+		const created: Created[] = [];
+
+		const captured = records.map((record) => ({ ...record }));
+
+		for (const row of captured) {
+			created.push(await this.createOne(row));
+		}
+
+		return created;
+	}
+
 	private makeOne(overrides: Partial<TRecord> = {}): TRecord {
 		let record = { ...this.instance.behavior.definition() };
 

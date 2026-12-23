@@ -15,6 +15,7 @@ import {
 import { runCommand } from './commands/run.ts';
 import { secretsCheckCommand } from './commands/secretsCheck.ts';
 import { startCommand } from './commands/start.ts';
+import type { Tool } from './commands/tools.ts';
 import { envInitCommand } from './environmentFile.ts';
 import { SCAFFOLD_DEFINITIONS } from './scaffold/definitions.ts';
 import { templateMaker } from './scaffold/makeApplication.ts';
@@ -68,8 +69,74 @@ type ScaffoldDefinition = CommandContract & {
 const ROLLBACK_USAGE =
 	'[--force] [--step <count>]\nOutside local, development and test environments, --force confirms the rollback.';
 
+function tool(
+	name: Tool,
+	description: string,
+	contract: Omit<CommandContract, 'description'> = {},
+): CommandDefinition {
+	return {
+		name,
+		description,
+		...contract,
+		mode: 'cli',
+		entry: 'application',
+		handler: (app) => async () => {
+			const { runTool } = await import('./commands/tools.ts');
+
+			return (...args) => runTool(name, app, args, process.env);
+		},
+	};
+}
+
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{ name: 'help', description: 'List available commands', mode: 'help' },
+	tool('about', 'Show application, Strata and Bun details'),
+	tool('config:show', 'Show non-sensitive settings and resolved drivers'),
+	tool('doctor', 'Check application configuration, registrations and dependencies'),
+	tool('event:list', 'List registered listeners and durable events'),
+	tool('policy:list', 'List registered policy resources'),
+	tool('model:show', 'Show a registered model’s table, key and columns', {
+		usage: '<Model>',
+		maxPositionals: 1,
+	}),
+	tool('route:list', 'List registered HTTP routes', {
+		usage: '[--path <fragment>] [--json]',
+		values: ['--path'],
+		inline: ['--path'],
+		flags: ['--json'],
+	}),
+	tool('db:show', 'List public tables readable by the runtime role'),
+	tool('db:table', 'Inspect a public table’s columns, indexes and constraints', {
+		usage: '<table>',
+		maxPositionals: 1,
+	}),
+	tool('queue:monitor', 'Inspect shared queue depth and failures', {
+		usage: '[--max <unfinished>]',
+		values: ['--max'],
+		inline: ['--max'],
+	}),
+	tool('down', 'Enable maintenance mode on this application host', {
+		usage: '[--retry <seconds>]',
+		values: ['--retry'],
+		inline: ['--retry'],
+	}),
+	tool('up', 'Disable maintenance mode on this application host'),
+	tool('db:seed', 'Run the development seed or a named seeder', {
+		usage: '[Group/Name] [--tenant <id>]',
+		values: ['--tenant'],
+		inline: ['--tenant'],
+		maxPositionals: 1,
+	}),
+	tool(
+		'test',
+		'Run Bun tests. --database checks isolated settings without rewriting the child environment',
+		{
+			usage: '[filter] [--database] [--coverage]',
+			flags: ['--coverage', '--database'],
+			maxPositionals: 1,
+		},
+	),
+	tool('tinker', 'Open a local application shell with database and workspace helpers'),
 	{
 		name: 'dev',
 		description:

@@ -355,8 +355,8 @@ async function main(): Promise<void> {
 		await writeFile(
 			join(consumer, 'src/requests.ts'),
 			`
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { arrayRule, integerRule, objectRule, required, stringRule } from '@getstrata/core/validation/rules';
+import { FormRequest } from '@getstrata/core/http';
+import { arrayRule, integerRule, objectRule, required, stringRule } from '@getstrata/core/validation';
 
 export const Edit = FormRequest.rules({ sku: [required(), stringRule()] });
 export class Checkout extends FormRequest.rules({

@@ -859,3 +859,20 @@ describe('semantic neutral layers', () => {
 		).toBe(true);
 	});
 });
+
+test('query diagnostics is a private async context leaf, never an ambient configuration dependency', () => {
+	const file = 'src/core/database/queryDiagnostics.ts';
+
+	expect(inspectModule(file, 'import { AsyncLocalStorage } from "node:async_hooks";')).toEqual([]);
+	expect(
+		inspectModule(file, 'import { manager } from "./manager";').some(
+			(issue) => issue.rule === 'dependency',
+		),
+	).toBe(true);
+	expect(
+		inspectModule(
+			'src/core/database/querySelect.ts',
+			'import { recordDatabaseQuery } from "./queryDiagnostics";',
+		).some((issue) => issue.rule === 'dependency'),
+	).toBe(true);
+});

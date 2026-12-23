@@ -20,6 +20,7 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import { CORE_CONFIG_TOKEN, CSRF_TARGET_ORIGIN_CONFIG_KEY } from './config';
 import type { AppDependencies } from './contracts';
+import { inspectionMiddleware } from './localInspector';
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 
@@ -115,6 +116,7 @@ function resolveHttpResponseSettings(
 	const configuredCsrfMiddleware = createCsrfMiddleware(csrf);
 
 	return {
+		inspector: production ? undefined : http?.extensions?.inspector,
 		renderError: http?.extensions?.renderError,
 		production: http?.production ?? true,
 		emailVerificationRequired,
@@ -166,6 +168,7 @@ function createHttpResponseMiddleware(
 				? dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN)
 				: undefined,
 		),
+		...(settings.inspector ? [inspectionMiddleware(settings.inspector)] : []),
 		createRequestLoggingMiddleware(
 			dependencies.container.has(CORE_LOGGER_TOKEN)
 				? dependencies.container.resolve(CORE_LOGGER_TOKEN)

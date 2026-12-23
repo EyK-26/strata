@@ -8,7 +8,7 @@ own project. Models describe attributes; migrations describe the database schema
 
 Start with the [generator guide](GENERATORS.md). For a resource with a model,
 factory, seeder, migration and controller, run
-`bun strata make:model Product -mfsc --resource`. Review the generated validation,
+`bun strata make:model Product -a`. Review the generated validation,
 response fields, migration and access policies before exposing the routes.
 
 | Task                   | Application code                                                                                       | When to extend the framework                                              |
@@ -714,3 +714,169 @@ Use [the application testing helpers](TESTING.md) to boot your real composition 
 in-process requests with isolated cookie jars, explicit CSRF and real bearer credentials.
 Generated React SSR and API presets include a small HTTP example. Supply a dedicated test
 database explicitly and always await application shutdown.
+
+## Conditional input and live validation
+
+Import the following rules from `@getstrata/core/validation/rules`. Sibling checks use
+the original, explicitly supplied values and strict equality. Pair a condition with a
+type rule. `sometimes()` skips all checks and defaults only for an absent key.
+`decimal(2)` preserves two decimal places as a string. `multipleOf(0.05)` works on
+decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
+Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
+
+Normalize inputs used by sibling checks in `prepareForValidation`. For example,
+`enumRule` trims a string for its own output. Without preparation, `"business "`
+would produce `"business"` but skip a strict `requiredIf('type', 'business')`
+condition. Both the write and live validation routes must call `validate(request)`
+to run the preparation hook. The lower-level `validatePayload` parser expects
+an already prepared object.
+
+```ts
+class StoreOrder extends FormRequest.rules({
+	type: [required(), enumRule(['business', 'person', 'internal'])],
+	company: [requiredIf('type', 'business'), stringRule()],
+	region: [requiredUnless('type', 'business'), stringRule()],
+	vat: [requiredWith('company'), stringRule()],
+	coupon: [prohibitedIf('type', 'internal'), stringRule()],
+	price: [sometimes(), required(), decimal(2)],
+}) {
+	protected override prepareForValidation(payload: unknown) {
+		if (
+			!payload ||
+			typeof payload !== 'object' ||
+			Array.isArray(payload) ||
+			!('type' in payload) ||
+			typeof payload.type !== 'string'
+		) {
+			return payload;
+		}
+
+		return { ...payload, type: payload.type.trim() };
+	}
+}
+```
+
+For live feedback, mount `validationEndpoint(StoreOrder)` from
+`@getstrata/core/http/formRequest` on a separate POST route with the same
+authorization, request limits, CSRF and throttling as the write. A valid request
+returns 204. Invalid input uses the usual 422 response. No write handler runs.
+Both routes call `authorize`, `prepareForValidation(payload, request)`, the parser,
+database checks and `afterValidation(values, request)` in order. Keep hooks
+side-effect free. The actual write must still validate and enforce database constraints.
+
+Use `createTranslator({ en, fr }, 'en')` with application-owned translation files
+containing flat message dictionaries. Select a locale for each request and pass
+`message(required(), translate(locale)('required', { field: 'name' }))` to the rule
+set. The translator replaces `:field`, tries the region, language and fallback
+catalogs in order and returns the key for an unknown message. Escape output in HTML.
+For uploads, use `validateUploadFile` with a bounded policy, then
+`transformImageContents` with the declared content type to decode and validate the
+actual image before persisting its normalized bytes.
+
+## Named routes and groups
+
+Define paths once. The same names supply URL parameters at compile time, controller
+registration at boot, and local 303 redirects. The URL helper rejects missing,
+unexpected and unsafe path segments. Use query parameters separately.
+
+```ts
+import { defineRoutes } from '@getstrata/bootstrap/routePlan';
+
+const staff = defineRoutes(
+	{
+		list: { method: 'GET', path: '/items' },
+		detail: { method: 'GET', path: '/items/:id' },
+	},
+	'/staff',
+);
+
+const routes = staff.group(
+	kernel,
+	{
+		list: controller.index,
+		detail: { handle: controller.detail, options: { ability: 'items:view' } },
+	},
+	{ auth: 'verified', middleware: [audit] },
+);
+
+const href = staff.url('detail', { id: 42 });
+const redirect = staff.redirect('list');
+```
+
+The example requires application-owned handlers, a kernel and audit middleware.
+Group defaults apply to all handlers. Continue to enforce record ownership through
+policies and the selected database scope. Use `kernel.resource` for standard model binding.
+
+### Nesting route groups
+
+Use a `routes` object when several endpoints share a path or access rule. Each
+group adds a name segment. Its optional `prefix` adds path segments, including
+parameters. For example, inside a module's `routes({ kernel, apiPrefix })` hook:
+
+```ts
+const api = defineRoutes(
+	{
+		projects: {
+			prefix: '/projects/:project',
+			options: { auth: 'required', middleware: [audit] },
+			routes: {
+				show: { method: 'GET', path: '/' },
+				tasks: {
+					prefix: '/tasks',
+					options: { auth: 'verified' },
+					routes: { show: { method: 'GET', path: '/:task' } },
+				},
+			},
+		},
+	},
+	apiPrefix,
+);
+
+const href = api.url('projects.tasks.show', { project: 7, task: 42 });
+// With the default API prefix, href is /api/v1/projects/7/tasks/42.
+
+return api.group(kernel, {
+	'projects.show': projects.show,
+	'projects.tasks.show': tasks.show,
+});
+```
+
+A leaf at `/` uses the exact group path. Omit `prefix` to share a name and
+options without changing the URL. Keep extracted route trees `as const` so
+TypeScript can infer the parameters from every level.
+
+Pass controller actions directly or use `{ handle, options }` for endpoint
+settings such as request validation and OpenAPI. The group calls `kernel.route`
+once per endpoint. Custom middleware enters in order from group defaults to
+outer group, inner group and endpoint, then unwinds in reverse.
+
+Groups can share `auth`, `surface`, `admin`, `ability` and `middleware`. Set
+`surface: 'web'` for browser routes. A child can strengthen `required` to
+`verified`. Conflicting access rules, duplicate names and repeated parameter
+names within a path fail at registration.
+
+## Installing a package module
+
+Import a trusted package's `AppModule` and pass `discovery: { packages: [billing] }`
+to `defineApp`. This preserves local module discovery. With an explicit `modules`
+manifest the packages follow that list. Modules share a priority order and duplicate
+names fail before registration. A package can expose a typed options factory that
+returns its module, including providers and policies. Strata never scans dependencies
+or runs unlisted package initialization code on your behalf.
+
+## Feature decisions
+
+Use a typed rollout policy independent of access control.
+
+```ts
+import { defineFeatures } from '@getstrata/core/config/features';
+
+const flags = defineFeatures<{ workspace: number }>()({
+	newEditor: ({ workspace }) => workspace === 12,
+});
+const enabled = await flags.for({ workspace: 12 }).active('newEditor');
+```
+
+Create one scope with `flags.for(context)` per request. Concurrent checks share
+one decision per key within that scope, including a failed decision. Use
+`all('one', 'two')` to combine checks. Keep policy authorization separate.

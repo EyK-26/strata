@@ -2,6 +2,8 @@ import { ValidationError } from '@getstrata/core/errors/http';
 
 import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
+import { isJsonObject } from './conditions';
+
 type RuleSchema = Exclude<OpenApiSchema, boolean>;
 
 const evaluateRule = Symbol('evaluateRule');
@@ -95,13 +97,47 @@ type FieldValue<TRules extends readonly ValidationRule[]> =
 			: RuleValue<FirstValueRule<TRules, 'integer'>>
 		: RuleValue<FirstValueRule<TRules, 'enum'>>;
 
+type Sometimes = ValidationRule & { readonly sometimes: true };
+
+function sometimes(): Sometimes {
+	return Object.assign(() => undefined, { sometimes: true as const });
+}
+
+function decimal(min: number, max = min): ValueValidationRule<string, 'string'> {
+	if (
+		!Number.isSafeInteger(min) ||
+		!Number.isSafeInteger(max) ||
+		min < 0 ||
+		max < min ||
+		max > 1000
+	) {
+		throw new RangeError('Expected 0 to 1000 decimal places.');
+	}
+
+	const fraction =
+		min === 0 ? (max === 0 ? '' : `(?:[.][0-9]{1,${max}})?`) : `[.][0-9]{${min},${max}}`;
+
+	const pattern = `^[+-]?[0-9]+${fraction}$`;
+
+	const expression = new RegExp(pattern);
+
+	return parsedRule(
+		'string',
+		'a decimal string',
+		(value) => (typeof value === 'string' && expression.test(value) ? value : undefined),
+		{ type: 'string', pattern },
+	);
+}
+
 type RequiredFields<TSchema extends ValidationSchema> = {
-	[TField in keyof TSchema]: Extract<
-		RulesFor<TSchema[TField]>[number],
-		RequiredValidationRule | DefaultedValidationRule<unknown>
-	> extends never
-		? never
-		: TField;
+	[TField in keyof TSchema]: Extract<RulesFor<TSchema[TField]>[number], Sometimes> extends never
+		? Extract<
+				RulesFor<TSchema[TField]>[number],
+				RequiredValidationRule | DefaultedValidationRule<unknown>
+			> extends never
+			? never
+			: TField
+		: never;
 }[keyof TSchema];
 
 type ValidatedObject<TSchema extends ValidationSchema> = {
@@ -626,15 +662,6 @@ async function validateDatabaseRules<T>(data: T, rules: DatabaseRules<T>): Promi
 }
 
 /** A decoded JSON object (not an array or null): string keys to arbitrary JSON values. */
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-	return (
-		value !== null &&
-		typeof value === 'object' &&
-		!Array.isArray(value) &&
-		(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
-	);
-}
-
 function isValueRule(rule: ValidationRule): rule is ValueValidationRule<unknown, ValueKind> {
 	return 'valueKind' in rule && 'normalize' in rule && typeof rule.normalize === 'function';
 }
@@ -655,6 +682,10 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 		const rules = 'rules' in definition ? definition.rules : definition;
 
 		const label = 'rules' in definition ? definition.label : field;
+
+		if (!Object.hasOwn(payload, field) && rules.some((rule) => 'sometimes' in rule)) {
+			continue;
+		}
 
 		const supplied = Object.hasOwn(payload, field) ? payload[field] : undefined;
 
@@ -797,7 +828,11 @@ function validationObjectSchema(schema: ValidationSchema): RuleSchema {
 
 		const fallback = rules.find((rule) => 'defaultValue' in rule);
 
-		if (!fallback && rules.some((rule) => 'required' in rule && rule.required === true)) {
+		if (
+			!fallback &&
+			!rules.some((rule) => 'sometimes' in rule) &&
+			rules.some((rule) => 'required' in rule && rule.required === true)
+		) {
 			requiredFields.push(field);
 		}
 
@@ -831,6 +866,8 @@ export {
 	booleanRule,
 	confirmed,
 	dateRule,
+	decimal,
+	sometimes,
 	emailRule,
 	enumRule,
 	exists,
@@ -852,3 +889,17 @@ export {
 	validateObject,
 	validationObjectSchema,
 };
+
+export {
+	after,
+	before,
+	different,
+	distinct,
+	multipleOf,
+	prohibitedIf,
+	requiredIf,
+	requiredUnless,
+	requiredWith,
+	same,
+} from './conditions';
+export { createTranslator } from './translator';

@@ -46,39 +46,23 @@ async function registerWidgetResource(app: string) {
 		app,
 		'src/models/register.ts',
 		(source) =>
-			`import { Widget } from './Widget.ts';\nimport { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([Widget, SeededNote, ')}`,
-	);
-	await edit(
-		app,
-		'src/policies/register.ts',
-		(source) =>
-			`import WidgetPolicy from './WidgetPolicy.ts';\n${replaceOnce(source, 'definePolicies({})', 'definePolicies({ widgets: new WidgetPolicy() })')}`,
-	);
-	await edit(
-		app,
-		'src/routes/api.ts',
-		(source) =>
-			`import { createWidgetRoutes } from './widgets.ts';\n${replaceOnce(source, 'return composeRouteMaps(', 'return composeRouteMaps({ name: "widgets", routes: createWidgetRoutes(context) }, ')}`,
+			`import { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([SeededNote, ')}`,
 	);
 	await edit(app, 'src/config/auth.ts', (source) =>
 		replaceOnce(source, 'member: []', `member: ${JSON.stringify([readAbility, writeAbility])}`),
 	);
 	await edit(app, 'src/routes/widgets.ts', (source) => {
-		for (const [action, ability] of [
+		const securedActions = [
 			['index', readAbility],
 			['show', readAbility],
 			['store', writeAbility],
 			['update', writeAbility],
 			['destroy', writeAbility],
-		]) {
-			source = replaceOnce(
-				source,
-				`${action}: {`,
-				`${action}: { ability: ${JSON.stringify(ability)},`,
-			);
-		}
+		].map(
+			([action, ability]) => `${action}: {...actions.${action},ability:${JSON.stringify(ability)}}`,
+		);
 
-		return source;
+		return replaceOnce(source, '    actions,', `    actions: { ${securedActions.join(',')} },`);
 	});
 	await writeFile(
 		join(app, 'src/policies/WidgetPolicy.ts'),
@@ -480,6 +464,11 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 
 		await run([cli, 'migrate'], { ...operations, MIGRATION_DATABASE_URL: fixture.migrationUrl });
 
+		assert.match(await run([cli, 'doctor'], operations), /"ready": true/);
+		assert.match(
+			await run([cli, 'queue:monitor'], { ...operations, QUEUE_DRIVER: 'redis' }),
+			/"transport": "streams"/,
+		);
 		const workspace = await run([cli, 'workspace:create', slugs[1]], operations);
 
 		const id = Number(/Created workspace branch \(ID (\d+)\)/.exec(workspace)?.[1]);
@@ -516,6 +505,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 			),
 		);
 		await run(['src/db/seed-branch.ts'], operations);
+		await run([cli, 'db:seed', 'SeededNote', '--tenant', String(branch.id)], operations);
 		await writeFile(
 			join(fixture.app, 'src/scoped-fixtures.ts'),
 			`import assert from 'node:assert/strict';
@@ -533,6 +523,7 @@ try {
       ({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId }, work));
   const tenants = [${primary.id}, ${branch.id}];
   await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async (selected) => {
+    assert.equal(await SeededNote.count(), tenantId === ${branch.id} ? 1 : 0);
     await SeededNoteSeeder(selected);
     await SeededNoteSeeder(selected);
     const made = await createSeededNoteFactory(tenantId).create({ name: 'Workspace ' + tenantId });
@@ -584,7 +575,7 @@ try {
 		}
 
 		assert.ok(origin, `Generated server did not start.\n${server.output}\n${server.error}`);
-		const ready = await expectStatus(supervisor.fetch(origin + '/ready'), 200);
+		const ready = await expectStatus(supervisor.fetch(`${origin}/ready`), 200);
 
 		assert.deepEqual(await ready.json(), { status: 'ready' });
 		await verifyHttp(origin, supervisor.fetch, primary, branch, auth, fixture.runtimeUrl);

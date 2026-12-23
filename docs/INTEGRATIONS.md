@@ -250,6 +250,41 @@ Retirement aborts active local fills. A command always completes on the connecti
 
 If a Redis cache renewal detects that a different owner has taken over, the store aborts the loader and tries to read or claim again within the original wait deadline. A loader that finishes before that detection can return its value to its caller. The atomic publication check still refuses the write, so the value stays uncached and cannot replace a successor’s value. Treat loaders as repeatable reads and honor their cancellation signal.
 
+### Atomic locks and stale reads
+
+```ts
+const result = await cache.lock('price-import', 30_000, async ({ signal, assertOwnership }) => {
+	const rates = await fetchRates(signal);
+	await assertOwnership();
+	return saveRates(rates);
+});
+if (!result.acquired) return; // A peer owns the lease.
+
+const { value, refresh } = await cache.flexible('prices', [10_000, 60_000], loadPrices);
+if (refresh) trackRefresh(refresh);
+return value;
+```
+
+A lock is a nonblocking, automatically renewed lease. Choose 30 to 2,147,483,647 ms,
+comfortably longer than the Redis timeout and expected scheduling pauses. The array
+driver coordinates only the same cache instance. The Redis driver uses an independent
+`mutex:` key in the cache namespace, scoped like the entry, and checks its owner on
+renewal and release. A cache flush does not drop locks. Use Redis with eviction disabled.
+Uncertain ownership aborts the signal and rejects the lock operation. For external
+effects still use idempotent writes or transactional fencing, since lease expiration
+cannot stop code already running.
+
+Use a dedicated cache key and consistent policy for `flexible`. The two times are
+ages since publication, in milliseconds. Fresh reads return directly. A stale hit
+returns the existing value and elects one caller to refresh using normal fill
+coordination. A miss or expired entry waits for a loader. The elected caller also
+receives a `refresh` promise for observation and shutdown. Its failure leaves the
+stale entry available until expiry. An invalidate or intervening write fences the
+refresh. As with ordinary fills, success of the loader alone never guarantees publication.
+The execution-scoped cache joins pending work before shutdown. When using a standalone
+repository, track and drain outstanding refresh promises yourself and report failures.
+Use independent loaders that do not capture request or transaction state.
+
 ### Outbox delivery inspection and replay
 
 In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstrap/application`. Create an application-owned `ServiceToken<OutboxOperations>` and pass it as `outbox.operationsToken`. Resolve the token from the booted application's context in command mode. The capability belongs to that boot's outbox. The default `app.outbox` and publisher token expose `publish`.
@@ -331,3 +366,30 @@ The binding registers its factory in the supplied registry and rejects an occupi
 All selected channels and the plain payload are validated before enqueueing begins. Fan-out is sequential and **not atomic**. If the second enqueue rejects after the first succeeds, `NotificationEnqueueError.acceptedChannels` identifies the confirmed earlier acceptances and `failedChannel` identifies the rejected call; its original error is retained as a non-enumerable `cause`. A transport failure may leave even the rejected call accepted by Redis. Do not blindly retry the full fan-out: reconcile that uncertainty and use application idempotency before enqueueing a remaining subset through `delivery.enqueue(queue, channels, payload)`.
 
 Each channel still has at-least-once delivery. A crash after sending but before acknowledgement can repeat that channel, and repeated producer calls create new jobs. Use a stable business notification ID plus channel name for provider/database deduplication where needed; per-channel jobs isolate siblings but do not make external effects exactly once.
+
+## Outbound JSON client
+
+Use `httpClient('https://api.example.com').withHeaders({accept: 'application/json'}).retry(2)`
+from `@getstrata/core/http/client`. Pass a path and an optional cancellation signal to
+`get` or `delete`, or a path, JSON value and optional signal to `post`, `put` or `patch`.
+Each configuration produces an independent client. Read or cancel the returned Response.
+Credentials stay on the configured origin. The guarded transport checks DNS for each
+attempt and never follows redirects. Only GET retries 502, 503 or 504 without Retry-After,
+at most three total attempts under one deadline. Writes and transport errors propagate
+without replay. Use the existing outbound lifecycle context for cancellation.
+
+## Private broadcasts
+
+`privateBroadcast<Event>({ origin, authorize })` from `@getstrata/core/events/broadcast`
+uses Bun's local WebSocket topics. Supply the exact browser origin, mount
+`hub.upgrade` on a dedicated authenticated GET route, and pass `hub.websocket` to
+the server's native options. Use `BroadcastSocketData` for its socket type.
+The authorizer must verify membership and return a server-selected
+`{ tenant, channel, revoked }` or null. Use an AbortSignal tied to logout, loss
+of access and a bounded session lifetime. The request signal alone is insufficient.
+Do not use a client-supplied tenant as proof of membership.
+
+Call `hub.publish(server, { tenant, channel }, event)` after commit. This is
+process-local, read-only fanout of JSON up to 64 KiB. Arrange cross-worker delivery
+through a trusted external broker if needed. Do not send secrets or rely on reliable
+delivery. Client messages close the connection.

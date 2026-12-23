@@ -5,7 +5,9 @@ import { getBindingPorts, type Session } from '#strata-orm-internal';
 /** Helpers and types shared by every relation query. */
 import { Model } from '../model.ts';
 import { acceptRelationRecord, getModelBinding } from '../modelAccess.ts';
-import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
+import { buildJoinClause, buildQueryWhereClause, quoteIdentifier } from '../query.ts';
+import { buildReturningColumns } from '../queryClauses';
+import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertDefinedWhere } from '../queryWhere.ts';
 import type { SqlDialect } from '../sqlDialects';
@@ -111,7 +113,11 @@ type RelationKind =
 	| 'morphOne'
 	| 'morphTo';
 
-type ExistsClause = { sql: string; params: unknown[] };
+type ExistsClause = {
+	sql: string;
+	params: unknown[];
+	target?: { readonly name: string; readonly columns: readonly string[] };
+};
 
 /**
  * Claims a one-column filter built from a runtime key (a relation key column) and a key value
@@ -147,7 +153,13 @@ function thenGet<T>(
 	onfulfilled?: ((value: T) => unknown) | null,
 	onrejected?: ((reason: unknown) => unknown) | null,
 ): Promise<unknown> {
-	return get().then(onfulfilled ?? undefined, onrejected ?? undefined);
+	const result = implicitLoadBlocked()
+		? Promise.reject<T>(
+				new Error('Implicit relation loading disabled. Use with() or an explicit get().'),
+			)
+		: get();
+
+	return result.then(onfulfilled ?? undefined, onrejected ?? undefined);
 }
 
 /**
@@ -230,6 +242,10 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 ) {
 	const compiled = relatedOptions(model, filters, options);
 
+	if (reservedTables.length > 1 && reservedTables[0] === reservedTables[1]) {
+		throw new TypeError('The pivot or through table cannot shadow the outer relation table.');
+	}
+
 	if (compiled.joins?.some((join) => reservedTables.includes(join.table))) {
 		throw new Error(
 			'A related model scope joins a reserved relation table; use an explicitly aliased correlated predicate instead.',
@@ -244,11 +260,37 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 		parameters,
 	);
 
+	const table = model.binding.table;
+
+	const source = quoteIdentifier(dialect, table.name);
+
+	const joins = buildJoinClause(dialect, compiled.joins);
+
+	if (reservedTables.includes(table.name)) {
+		// Qualify the correlation against an aliased derived table. Keeping joins and
+		// filters inside preserves scope SQL, including explicitly qualified references.
+		// A relation can reserve the outer table plus at most one pivot or bridge.
+		const name =
+			['strata_related', 'strata_related_'].find(
+				(candidate) => !reservedTables.includes(candidate),
+			) ?? 'strata_related__';
+
+		return {
+			source: `(SELECT ${buildReturningColumns(dialect, table)} FROM ${source}${joins}${extra.clause}) AS ${quoteIdentifier(dialect, name)}`,
+			target: { name, columns: table.columns },
+			sql: '',
+			joins: '',
+			params: extra.params,
+		};
+	}
+
 	const predicate = extra.clause.replace(/^ WHERE /, '');
 
 	return {
 		sql: predicate ? ` AND (${predicate})` : '',
-		joins: buildJoinClause(dialect, compiled.joins),
+		joins,
+		source,
+		target: table,
 		params: extra.params,
 	};
 }
@@ -260,7 +302,7 @@ type AnyRelationQuery = {
 	hydrateEager(row: Record<string, unknown>, alias: string, forNestedLoading?: boolean): unknown;
 	get(): Promise<unknown>;
 	toExistsClause(parentTable: string): ExistsClause;
-	where?(where: Record<string, unknown>): unknown;
+	where(where: Record<string, unknown>): unknown;
 	then?: (
 		onfulfilled?: ((value: unknown) => unknown) | null,
 		onrejected?: ((reason: unknown) => unknown) | null,

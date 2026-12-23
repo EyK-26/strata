@@ -7,7 +7,7 @@ import {
 	type PaginatedResult,
 } from '../pagination/index.ts';
 
-import { safeAggregateCount } from './aggregateValues';
+import { numericAggregateValue, safeAggregateCount } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
@@ -202,8 +202,14 @@ export async function findAllRows<
 			rows.map((row) => {
 				const projected: Record<string, unknown> = row;
 
-				for (const { as } of counts) {
-					projected[as] = safeAggregateCount(projected[as]);
+				for (const { as, result } of counts) {
+					if (result === 'numeric') {
+						if (projected[as] !== null) {
+							projected[as] = numericAggregateValue(projected[as]);
+						}
+					} else if (result !== 'boolean') {
+						projected[as] = safeAggregateCount(projected[as]);
+					}
 				}
 
 				return hydrateRow(binding, row, relationWindow?.ownerAlias);

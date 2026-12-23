@@ -175,7 +175,20 @@ ${controller}`,
 		},
 		api: {
 			name: 'webhookApiRoutes',
-			source: `function webhookApiRoutes({ dependencies, kernel, services }: ModuleRouteContext): AppRouteDeclarations {
+			source: `const webhookRoutes = defineRoutes({
+  list: { method: "GET", path: "/" },
+  store: { method: "POST", path: "/" },
+  subscription: {
+    prefix: "/:id",
+    routes: {
+      remove: { method: "DELETE", path: "/" },
+      deliveries: { method: "GET", path: "/deliveries" },
+      test: { method: "POST", path: "/test" },
+    },
+  },
+}, "/api/v1/webhooks");
+
+function webhookApiRoutes({ dependencies, kernel, services }: ModuleRouteContext): AppRouteMap {
   const webhooks = dependencies.container.resolve(APPLICATION_WEBHOOKS);
 
   if (!webhooks.enabled) {
@@ -200,46 +213,38 @@ ${controller}`,
     },
   };
 
-  return {
-    "/api/v1/webhooks": {
-      GET: kernel.route(${list}, { ...policy, openApi: {
-        summary: "List webhook subscriptions",
-        parameters: [{ name: "after", in: "query", schema: identifier, description: "List subscriptions after this identifier." }],
-        responses: { 200: { description: "Webhook subscriptions", content: { "application/json": { schema: { type: "array", items: subscription } } } }, 400: invalid },
-      } }),
-      POST: kernel.route(${store}, { ...policy, openApi: {
-        summary: "Create a webhook subscription",
-        requestBody: { required: true, content: { "application/json": { schema: webhooks.subscriptionInputSchema } } },
-        responses: {
-          201: { description: "Subscription and one-time signing secret", content: { "application/json": { schema: { allOf: [
-            subscription,
-            { type: "object", properties: { signingSecret: { type: "string" } }, required: ["signingSecret"] },
-          ] } } } },
-          400: { description: "Invalid subscription" },
-        },
-      } }),
-    },
-    "/api/v1/webhooks/:id": {
-      DELETE: kernel.route(${remove}, { ...policy, openApi: {
-        summary: "Remove a webhook subscription", parameters: [id],
-        responses: { 204: { description: "Subscription removed" }, 400: invalid, 404: missing },
-      } }),
-    },
-    "/api/v1/webhooks/:id/deliveries": {
-      GET: kernel.route(${diagnostics}, { ...policy, openApi: {
-        summary: "Read delivery attempts", parameters: [id],
-        responses: { 200: { description: "Latest delivery attempts", content: { "application/json": { schema: { type: "array", items: { type: "object" } } } } }, 400: invalid },
-      } }),
-    },
-    "/api/v1/webhooks/:id/test": {
-      POST: kernel.route(${test}, { ...policy, openApi: {
-        summary: "Queue a test delivery", parameters: [id],
-        responses: { 202: { description: "Test accepted", content: { "application/json": { schema: {
-          type: "object", properties: { accepted: { const: true } }, required: ["accepted"],
-        } } } }, 400: invalid, 404: missing },
-      } }),
-    },
-  };
+  return webhookRoutes.group(kernel, {
+    list: { handle: ${list}, options: { openApi: {
+      summary: "List webhook subscriptions",
+      parameters: [{ name: "after", in: "query", schema: identifier, description: "List subscriptions after this identifier." }],
+      responses: { 200: { description: "Webhook subscriptions", content: { "application/json": { schema: { type: "array", items: subscription } } } }, 400: invalid },
+    } } },
+    store: { handle: ${store}, options: { openApi: {
+      summary: "Create a webhook subscription",
+      requestBody: { required: true, content: { "application/json": { schema: webhooks.subscriptionInputSchema } } },
+      responses: {
+        201: { description: "Subscription and one-time signing secret", content: { "application/json": { schema: { allOf: [
+          subscription,
+          { type: "object", properties: { signingSecret: { type: "string" } }, required: ["signingSecret"] },
+        ] } } } },
+        400: { description: "Invalid subscription" },
+      },
+    } } },
+    "subscription.remove": { handle: ${remove}, options: { openApi: {
+      summary: "Remove a webhook subscription", parameters: [id],
+      responses: { 204: { description: "Subscription removed" }, 400: invalid, 404: missing },
+    } } },
+    "subscription.deliveries": { handle: ${diagnostics}, options: { openApi: {
+      summary: "Read delivery attempts", parameters: [id],
+      responses: { 200: { description: "Latest delivery attempts", content: { "application/json": { schema: { type: "array", items: { type: "object" } } } } }, 400: invalid },
+    } } },
+    "subscription.test": { handle: ${test}, options: { openApi: {
+      summary: "Queue a test delivery", parameters: [id],
+      responses: { 202: { description: "Test accepted", content: { "application/json": { schema: {
+        type: "object", properties: { accepted: { const: true } }, required: ["accepted"],
+      } } } }, 400: invalid, 404: missing },
+    } } },
+  }, policy);
 }`,
 		},
 	};

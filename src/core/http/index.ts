@@ -34,7 +34,7 @@ export {
 	isEtagEnabled,
 	notModifiedResponse,
 } from './etag';
-export { FormRequest, QueryFormRequest } from './formRequest';
+export { FormRequest, QueryFormRequest, validationEndpoint } from './formRequest';
 export type { Middleware, RouteHandler } from './middleware';
 export {
 	applyMiddlewareToRoutes,
@@ -50,7 +50,17 @@ export {
 	parsePaginationQuery,
 } from './pagination';
 export { createRequireAuthMiddleware } from './requireAuthMiddleware';
-export { serializeDate, toPaginatedResourceCollection, toResourceCollection } from './resources';
+export {
+	defineJsonResource,
+	JsonResource,
+	ResourceCollection,
+	paginateResource,
+	resourceController,
+	whenLoaded,
+	serializeDate,
+	toPaginatedResourceCollection,
+	toResourceCollection,
+} from './resources';
 export {
 	createdResponse,
 	errorResponse,

@@ -42,7 +42,9 @@ import {
 	deleteModel,
 	forceDeleteModel,
 	incrementModel,
+	persistedModelKey,
 	refreshModel,
+	replicateModel,
 	restoreModel,
 	saveModel,
 } from './modelPersistence.ts';
@@ -71,6 +73,12 @@ import type {
 	RelatedRef,
 } from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
+import {
+	detectNPlusOne,
+	expectsDatabaseQueryCount,
+	preventLazyLoading,
+	withQueryMetrics,
+} from './queryDiagnostics';
 import { assertWriteData, escapeLike, op } from './queryExpression.ts';
 import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
@@ -118,6 +126,10 @@ type ClassBinding<C extends AnyModelClass> = BoundModel<
 
 /** Select an existing execution-owned session, for the duration of a callback. */
 export const DB = Object.freeze({
+	detectNPlusOne,
+	expectsDatabaseQueryCount,
+	preventLazyLoading,
+	withQueryMetrics,
 	run<T>(session: DatabaseSession | TransactionSession, work: () => T | Promise<T>): Promise<T> {
 		return runSelectedModelSession(session, work);
 	},
@@ -283,6 +295,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	#attributes: TEntity;
 	#originalAttributes: Partial<TEntity>;
+	#lastWrite: readonly string[] | undefined;
 	#exists: boolean;
 	#loadedRelations: Record<string, unknown> = {};
 	#hiddenOverrides: Set<string>;
@@ -353,6 +366,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 		const original = this.#originalAttributes;
 
+		const lastWrite = this.#lastWrite;
+
 		const loaded = this.#loadedRelations;
 
 		const value = modelFacade(this).hydrateAttributes(record)[key];
@@ -367,42 +382,59 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			}
 
 			this.#originalAttributes = original;
+			this.#lastWrite = lastWrite;
 			this.#loadedRelations = loaded;
 
 			return undefined;
 		});
 		this.#attributes[key] = value;
 		this.#originalAttributes = { ...original, [key]: value };
+		this.#lastWrite = [key];
 		// A column may back several independently named or constrained relations.
 		this.#loadedRelations = {};
 	}
 
-	#acceptPersistedAttributes(record: TEntity): void {
-		const original = this.#originalAttributes;
+	#acceptPersistedAttributes(record: TEntity, columns?: readonly string[]): void {
+		const ports = getBindingPorts(this.#binding);
 
-		const beforeWrite = snapshotAttributes<Partial<TEntity>>(this.#attributes);
+		let written: Partial<TEntity>;
 
-		const existed = this.#exists;
+		if (ports.transactional) {
+			const original = this.#originalAttributes;
 
-		let written = beforeWrite;
+			const lastWrite = this.#lastWrite;
 
-		// Admission precedes hydration and acceptance. Restoration touches only native
-		// base state: subclass methods, casts and observers never run in finalization.
-		getBindingPorts(this.#binding).registerRestore(() => {
-			this.#attributes = {
-				...beforeWrite,
-				...changedAttributes(this.#attributes, written),
-			} as TEntity;
-			this.#originalAttributes = original;
-			this.#exists = existed;
+			const beforeWrite = snapshotAttributes<Partial<TEntity>>(this.#attributes);
 
-			return undefined;
-		});
+			const existed = this.#exists;
+
+			written = beforeWrite;
+
+			// Admission precedes hydration and acceptance. Restoration touches only native
+			// base state: subclass methods, casts and observers never run in finalization.
+			ports.registerRestore(() => {
+				this.#attributes = {
+					...beforeWrite,
+					...changedAttributes(this.#attributes, written),
+				} as TEntity;
+				this.#originalAttributes = original;
+				this.#lastWrite = lastWrite;
+				this.#exists = existed;
+
+				return undefined;
+			});
+		} else {
+			// A root session has no rollback history. Preserve admission before hydration
+			// without cloning a prior row and retaining a callback that can never run.
+			ports.assertActive();
+		}
+
 		const hydrated = modelFacade(this).hydrateAttributes(record);
 
 		written = snapshotAttributes<Partial<TEntity>>(hydrated);
 		this.#attributes = hydrated;
 		this.#originalAttributes = written;
+		this.#lastWrite = columns ?? Object.keys(record);
 		this.#exists = true;
 	}
 
@@ -423,7 +455,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 				this.#exists = false;
 			},
 			original: () => this.#originalAttributes,
-			accept: (record) => this.#acceptPersistedAttributes(record),
+			accept: (record, columns) => this.#acceptPersistedAttributes(record, columns),
 			relations: () => this.#loadedRelations,
 		};
 	}
@@ -574,10 +606,67 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		);
 	}
 
+	/** Compare pending edits with the persisted snapshot, including nested values. */
+	isDirty(...columns: (keyof TEntity & string)[]): boolean {
+		const dirty = this.#exists
+			? changedAttributes(this.#attributes, this.#originalAttributes)
+			: this.#attributes;
+
+		return columns.length
+			? columns.some((key) => Object.hasOwn(dirty, key))
+			: Object.keys(dirty).length > 0;
+	}
+
+	/** Inspect the last accepted write without retaining previous values. */
+	wasChanged(...columns: (keyof TEntity & string)[]): boolean {
+		const written = this.#lastWrite ?? [];
+
+		return columns.length ? columns.some((key) => written.includes(key)) : written.length > 0;
+	}
+
+	/** Fetch a separate instance under the current binding and scopes. */
+	fresh(): Promise<this | null>;
+	async fresh(): Promise<Model<TEntity, PrimaryKey> | null> {
+		getBindingPorts(this.#binding).assertActive();
+
+		return this.#exists ? modelFacade(this).find(persistedModelKey(this.#port())) : null;
+	}
+
+	/** Copy assignable public columns into a new unsaved model in the same binding. */
+	replicate(...except: (keyof TEntity & string)[]): this;
+	replicate(...except: (keyof TEntity & string)[]): Model<TEntity, PrimaryKey> {
+		return replicateModel(this, this.#attributes, this.#hiddenOverrides, except);
+	}
+
+	/** Timestamp a clean, persisted model without accidentally flushing pending edits. */
+	touch(): Promise<this> {
+		return this.#mutateSnapshot(undefined, (attributes) => {
+			const port = this.#port();
+
+			const id = persistedModelKey(port);
+
+			if (
+				!modelFacade(this).$timestamps ||
+				!this.#binding.table.columns.some((column) => column === 'updated_at')
+			) {
+				throw new Error('touch requires timestamps and an updated_at column.');
+			}
+
+			if (this.isDirty()) {
+				throw new Error('Save or discard pending edits before calling touch.');
+			}
+
+			this.#attributes = attributes;
+
+			return saveModel(this, port, id, true);
+		});
+	}
+
 	/** Reload the scoped row, discard local edits and invalidate loaded relations. */
 	refresh(): Promise<this> {
 		return this.#mutateSnapshot(undefined, async () => {
 			await refreshModel(this, this.#port());
+			this.#lastWrite = undefined;
 
 			const previous = this.#loadedRelations;
 
@@ -979,6 +1068,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	load(...names: ModelRelationInput<this>[]): Promise<this> {
 		return loadRelations(this, this.#port(), names);
+	}
+
+	loadMissing(...names: ModelRelationInput<this>[]): Promise<this> {
+		return loadRelations(this, this.#port(), names, true);
 	}
 
 	loaded<Name extends ModelRelationName<this>>(

@@ -225,3 +225,5 @@ export type { MetricsRuntime, MetricsRuntimeOptions } from './metricsRuntime';
 export { createMetricsRuntime } from './metricsRuntime';
 export type { MetricsRoutesOptions };
 export { createMetricsRoutes };
+
+export { createLocalInspector, type LocalInspector } from './localInspector';

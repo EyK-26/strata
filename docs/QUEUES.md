@@ -42,6 +42,24 @@ Import `QueueJobTenantError` from `@getstrata/core` or
 `@getstrata/core/queue/jobTenantError` and inspect its `permanent` flag to
 distinguish an unusable tenant from a resolver failure subject to retry.
 
+## Job middleware
+
+A job class or `defineJob` can declare an ordered list of middleware from `@getstrata/core/queue/job`.
+For example, construct these gates using your application cache and throttle store.
+
+```ts
+const middleware = [
+	withoutOverlapping(cache, ({ payload }) => `invoice:${payload.invoiceId}`, 30_000),
+	rateLimited(throttle, 'billing', { key: 'exports', maxAttempts: 20, decaySeconds: 60 }),
+];
+```
+
+The runner scopes keys to the resolved tenant. Use shared Redis stores for coordination across workers.
+Each middleware must await `next()` exactly once. An overlapping attempt, a refused quota or an
+unavailable store fails the attempt and uses ordinary backoff and retry limits. Configure those
+limits for your quota window. Observe `context.signal` in the handler for cancellation and lease
+loss. Always make external effects idempotent, including when a process stalls past its lease.
+
 ## Worker concurrency
 
 Set `QUEUE_CONCURRENCY` to an integer from 1 to 256. Each process runs one job at a time by default. A single poller reserves work in priority order, and each active slot has its own consumer identity. Allow database capacity for each concurrent handler. Increasing concurrency means jobs can finish in a different order from their admission order.
@@ -290,3 +308,81 @@ With tracing enabled, a Streams message or outbox event can carry the publishing
 Run `bun strata queue:failed` to see the recovery row, logical job ID and failure category. Correlate retries by logical job ID. Use the current row ID for `queue:retry`. Recovery rows can change across retries. Use opaque identifiers and keep job names and exception class names free of sensitive information. The worker reports the attempt, retry delay and recognized transport codes. Set `LOG_LEVEL=debug` for successful job durations. Keep raw SQL failure records restricted to trusted operators. They can contain exception text, stack traces and payload data.
 
 For a local application, run `bun strata queue:failed <id> --show-reason` with `APP_ENV=local` to display the first line of the stored exception for one recovery row. The command uses the application's existing queue recovery connection and requires a local, non-production boot. It limits the reason to 240 characters, replaces terminal control characters and omits the stack and job payload. Exception messages can contain sensitive data. Use the option only with a trusted local database and keep the output private.
+
+### Operations dashboard
+
+`readQueueDashboard(redisUrl, failedJobs, { queueKeys, worker })` from
+`@getstrata/core/queue/queueMetrics` combines the bounded Streams snapshot,
+the failed-job count and an optional local worker snapshot. Each source is
+sampled separately. The Redis read deadline does not cover the database query.
+Pass the worker transport owned by this process, or omit it in a web process.
+A missing worker is reported as `null`.
+
+`worker.snapshot()` also works while Redis is offline. It reports lifecycle flags,
+concurrency, active attempts, the number started, the time of the last successful
+poll in Unix milliseconds and Redis outages. Attempt counts include redeliveries.
+A busy worker with all slots occupied need not poll. Scrape each worker separately
+and do not treat the poll time alone as a liveness probe.
+
+Restrict this data to authorized operators. Use `queue:failed`, `queue:quarantined`
+and `outbox:failed` for individual failures.
+
+## Durable chains, batches and unique jobs
+
+For short database jobs, use the [SQL outbox](#recovering-failed-outbox-deliveries). Add
+`createJobFlowMigration('job_flows')` after the outbox migration and grant the runtime role
+`SELECT, INSERT, UPDATE` on `strata_job_flow`. Strata requires PostgreSQL 19 or later.
+Import `JobFlows` and the migration factory from `@getstrata/core/queue/publicQueue`.
+
+Register **only** job classes intended for this system listener. Use `defineJob` or
+zero-argument `Job` subclasses with a stable static `jobName`. Register the listener
+on both producer and worker, then run `outbox:work`. Define the job registry once
+per application. Use that same declaration to bind the publisher. An unrelated
+declaration with the same listener name is rejected. Each boot resolves its own
+publish-only service.
+
+```ts
+import { APPLICATION_OUTBOX } from '@getstrata/bootstrap/application';
+import { JobFlows } from '@getstrata/core/queue/publicQueue';
+
+const invoices = JobFlows.define(APPLICATION_OUTBOX, [ImportInvoice, RecalculateTotals]);
+// In defineApp, include invoices.listener in outbox.listeners.
+
+// In a module route factory, use the application's services.
+const flows = invoices.using(services.outbox);
+
+// In an application transaction
+const id = await flows.chain(
+	tx,
+	[flows.step(ImportInvoice, { invoiceId }), flows.step(RecalculateTotals, { invoiceId })],
+	{ name: 'Invoice import', unique: `invoice:${invoiceId}` },
+);
+
+const batchId = await flows.batch(
+	tx,
+	invoiceIds.map((invoiceId) => flows.step(RecalculateTotals, { invoiceId })),
+);
+```
+
+- A chain publishes the next step only when its predecessor succeeds. A batch makes
+  all steps independently eligible at commit. Run multiple outbox workers for parallelism.
+  Each plan takes 1 to 128 steps and at most 256 KiB of serialized data.
+- `flows.unique(tx, key, JobClass, payload)` schedules one job. All three methods return
+  the flow ID, or `null` if an active flow in the same tenant already holds that key.
+  A rollback discards the admission and its key.
+- Read `await flows.status(tx, id)` for totals, completed and failed counts, cancellation
+  and completion. Failed steps retain uniqueness for operator replay via `outbox:replay`.
+  `await flows.cancel(tx, id)` releases the key, skips pending work and rolls back an
+  active step if cancellation wins the race to commit. Existing external effects cannot
+  be undone. Completion and cancellation erase the plan and key. Retain the remaining
+  progress records according to your application's database retention policy.
+- Flow jobs use the outbox's retry policy, lease and system actor. RLS applications must
+  dispatch from a tenant transaction. The worker resolves that tenant again and never
+  runs flow jobs in an operations session. For non-RLS deployments use the same
+  application owner for publishing and delivery. A separately configured operations
+  owner in non-RLS mode makes unscoped flow admission fail.
+  Recheck business authority at execution.
+  Use `context.flow.transaction` for step writes and `context.jobId` for external
+  idempotency. A committed step survives redelivery without running again. Overlap
+  middleware also holds a PostgreSQL lock through settlement between flow jobs.
+  Use a single delivery path for work requiring this guarantee.

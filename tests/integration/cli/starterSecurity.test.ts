@@ -175,7 +175,7 @@ describe('starter security flows', () => {
 		expect(handlers).toContain('workspaceProfile: true');
 		expect(handlers).not.toContain('authServices.config.registrationEnabled');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'createAccountServices(options,',
+			'accountProvider(accounts,',
 		);
 		expect(await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8')).toContain(
 			'auth_one_time_tokens',

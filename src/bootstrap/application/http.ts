@@ -30,6 +30,7 @@ import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { recordRouteContract } from '../routeContract';
 
 import type { ApplicationConfig } from './config';
+import { maintenanceResource } from './maintenance';
 
 interface HttpAssemblyOptions {
 	env: NonNullable<BootstrapOptions['environment']>;
@@ -188,9 +189,12 @@ export function createHttpAssembly({
 	const transport: TransportDefinition = {
 		name: 'starter.http',
 		async setup(scope) {
+			const maintenance = await scope.acquire(maintenanceResource(root));
+
 			// Provider boot assembles routes before any transport setup.
 			server = await scope.acquire(
 				webServerResource({
+					maintenance,
 					logger,
 					port: serverOptions?.port ?? config.port,
 					requestDeadlineMs: serverOptions?.requestDeadlineMs,

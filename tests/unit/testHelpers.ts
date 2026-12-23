@@ -54,6 +54,11 @@ function createMockDatabaseConnection(
 
 function createMockCache(overrides: Partial<CacheLike> = {}): CacheLike {
 	return {
+		lock: async (_key, _leaseMs, work) => ({
+			acquired: true,
+			value: await work({ signal: new AbortController().signal, assertOwnership: async () => {} }),
+		}),
+		flexible: async (_key, _window, loader) => ({ value: await loader() }),
 		get: async () => undefined,
 		put: async () => undefined,
 		forever: async () => undefined,

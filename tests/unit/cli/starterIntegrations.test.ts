@@ -270,8 +270,12 @@ describe('create-strata integration extras', () => {
 		expect(dispatcher).toContain('name: "webhook.publish"');
 		expect(dispatcher).toContain('{ id: event.id }');
 		expect(registry).toContain('[webhookListener]');
-		expect(routes).toContain('/api/v1/webhooks/:id/deliveries');
-		expect(routes).toContain('/api/v1/webhooks/:id/test');
+		expect(routes).toContain('const webhookRoutes = defineRoutes(');
+		expect(routes).toContain('"/api/v1/webhooks"');
+		expect(routes).toContain('prefix: "/:id"');
+		expect(routes).toContain('"subscription.deliveries"');
+		expect(routes).toContain('"subscription.test"');
+		expect(routes).toContain('webhookRoutes.group(kernel,');
 		expect(migration).toContain('table.text("payload")');
 		expect(migration).toContain('schema.dropIfEmpty("webhook_deliveries", context)');
 		expect(migration).not.toContain('"tenant_id"');

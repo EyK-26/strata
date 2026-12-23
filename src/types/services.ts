@@ -1,4 +1,12 @@
+import type { LockResult, LockWork } from '../core/cache/store';
+
 interface CacheLike {
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>): Promise<LockResult<T>>;
+	flexible<T>(
+		key: string,
+		window: readonly [number, number],
+		loader: (signal?: AbortSignal) => Promise<T>,
+	): Promise<{ value: T; refresh?: Promise<T> }>;
 	put<T>(key: string, value: T, ttlMs?: number): Promise<void>;
 	forever<T>(key: string, value: T): Promise<void>;
 	get<T>(key: string): Promise<T | undefined>;

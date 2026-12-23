@@ -14,8 +14,9 @@ import {
 	invalidationTags,
 } from './entryTags';
 import { resolveCacheTtl } from './expiration';
+import { withCacheLock } from './lock';
 import { CACHE_SCRIPT } from './redisCacheScript.ts';
-import type { CacheStore } from './store';
+import type { CacheStore, LockWork, Refresh } from './store';
 
 type RedisCacheOptions = {
 	commandTimeoutMs?: number;
@@ -173,6 +174,36 @@ class RedisCacheStore implements CacheStore {
 		});
 	}
 
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		const lockScript = `
+ if ARGV[1]=='claim' then
+ return redis.call('SET',KEYS[1],ARGV[2],'NX','PX',ARGV[3]) and 1 or 0
+ end
+ if redis.call('GET',KEYS[1])~=ARGV[2] then return 0 end
+ if ARGV[1]=='renew' then return redis.call('PEXPIRE',KEYS[1],ARGV[3]) end
+ return redis.call('DEL',KEYS[1])`;
+
+		return withCacheLock(
+			(op, name, token, ms) =>
+				this.channel.run(async (client) => {
+					const id = new Bun.CryptoHasher('sha256').update(name).digest('hex');
+
+					return (
+						(await client.send('EVAL', [
+							lockScript,
+							'1',
+							`${this.base}mutex:${id}`,
+							op,
+							token,
+							String(ms),
+						])) === 1
+					);
+				}),
+			key,
+			leaseMs,
+			work,
+		);
+	}
 	close(): void {
 		this.closed = true;
 		this.closing.abort(new Error('Redis cache store is closed.'));
@@ -209,6 +240,7 @@ class RedisCacheStore implements CacheStore {
 		loader: (signal?: AbortSignal) => Promise<T>,
 		tags: string[],
 		ttlMs?: number | null,
+		refresh?: Refresh<T>,
 	): Promise<T> {
 		let owner = crypto.randomUUID();
 
@@ -216,6 +248,7 @@ class RedisCacheStore implements CacheStore {
 
 		while (!this.closed) {
 			const claim = await this.execute('claim', key, {
+				staleMs: refresh?.staleMs,
 				owner,
 				tags,
 				ttlMs: resolveCacheTtl(ttlMs, this.ttlMs),
@@ -226,7 +259,23 @@ class RedisCacheStore implements CacheStore {
 			}
 
 			if (claim.kind === 'owner') {
-				const filled = await this.fill(key, owner, loader, ttlMs);
+				const pending = this.fill(key, owner, loader, ttlMs);
+
+				if (refresh && claim.payload !== undefined) {
+					refresh.schedule(
+						pending.then((filled) => {
+							if (!filled) {
+								throw new Error('Cache refresh lost its lease.');
+							}
+
+							return filled.value;
+						}),
+					);
+
+					return JSON.parse(claim.payload);
+				}
+
+				const filled = await pending;
 
 				if (filled) {
 					return filled.value;

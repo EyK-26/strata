@@ -183,8 +183,6 @@ class BelongsToManyRelationQuery<
 	toExistsClause(parentTable: string): ExistsClause {
 		const dialect = relationBinding(this.parent).dialect;
 
-		const relatedTable = this.related.binding.table.name;
-
 		const extra = relatedConditions(
 			dialect,
 			this.related,
@@ -194,9 +192,9 @@ class BelongsToManyRelationQuery<
 			[parentTable, this.relation.pivotTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, relatedTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.pivotTable)} ON ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.relatedPivotKey)} = ${qualifyColumn(dialect, relatedTable, this.relation.relatedKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.foreignPivotKey)} = ${qualifyColumn(dialect, parentTable, this.relation.parentKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} INNER JOIN ${quoteIdentifier(dialect, this.relation.pivotTable)} ON ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.relatedPivotKey)} = ${qualifyColumn(dialect, extra.target.name, this.relation.relatedKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.foreignPivotKey)} = ${qualifyColumn(dialect, parentTable, this.relation.parentKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: extra.target };
 	}
 
 	private connection(): Session {
@@ -512,7 +510,13 @@ class BelongsToManyRelationQuery<
 		);
 	}
 
+	syncWithoutDetaching(ids: readonly unknown[]): Promise<void> {
+		return this.syncMemberships(ids, false);
+	}
 	sync(ids: readonly unknown[]): Promise<void> {
+		return this.syncMemberships(ids, true);
+	}
+	private syncMemberships(ids: readonly unknown[], detach: boolean): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
@@ -547,7 +551,7 @@ class BelongsToManyRelationQuery<
 
 						const added = [...desired.values()].filter((id) => !present.has(pivotIdKey(id)));
 
-						if (removed.length > 0) {
+						if (detach && removed.length > 0) {
 							await plan.deletePivotRows(connection, removed);
 						}
 
@@ -579,7 +583,7 @@ class BelongsToManyRelationQuery<
 
 					const removed = current.filter((id) => !retained.has(pivotIdKey(id)));
 
-					if (removed.length > 0) {
+					if (detach && removed.length > 0) {
 						await plan.deletePivotRows(connection, removed);
 					}
 				});

@@ -41,7 +41,9 @@ import {
 	type QueueDispatcher,
 } from '@getstrata/core/queue';
 import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
+import { defineJob } from '@getstrata/core/queue/job';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
+import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import type { FailedJobRecord } from '@getstrata/core/queue/types';
 import { defineProvider } from '@getstrata/core/runtime/application';
@@ -59,6 +61,7 @@ import { RedisClient, SQL } from 'bun';
 import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 import {
 	type AppDefinition,
+	APPLICATION_OUTBOX,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
 	buildApplicationRoutes,
@@ -1691,6 +1694,96 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		}
 
 		expect(delivered).toEqual([expected]);
+	} finally {
+		await worker.outboxWorker.stop();
+		await polling;
+	}
+});
+
+test('starter flow jobs bind each boot to its own publish-only outbox', async () => {
+	const entered = Promise.withResolvers<string>();
+
+	const Task = defineJob({
+		name: 'fixture.flow.task',
+		dependencies: {},
+		handle({ message }: { message: string }) {
+			entered.resolve(message);
+		},
+	});
+
+	const flows = JobFlows.define(APPLICATION_OUTBOX, [Task]);
+
+	const { app, database } = await fixture({ outbox: { listeners: [flows.listener] } });
+
+	await createOutboxTables(database);
+	const sql = connect(database);
+
+	await createJobFlowMigration('flows').up(sql);
+	const onConstructed: NonNullable<BootstrapOptions['onConstructed']> = (owner) => {
+		owners.push(owner);
+	};
+
+	const producer = await app.createApp({ onConstructed });
+
+	const worker = await app.bootstrapApp({ mode: 'outbox-worker', migrate: false, onConstructed });
+
+	expect(Object.keys(producer.outbox)).toEqual(['publish']);
+	expect(Object.keys(worker.outbox)).toEqual(['publish']);
+	const envelope = { kind: 'command', actor: { kind: 'system', policy: 'fixture' } } as const;
+
+	const work = flows.using(producer.outbox);
+
+	expect(flows.using(producer.outbox)).toBe(work);
+	expect(flows.using(worker.outbox)).not.toBe(work);
+	const other = JobFlows.define(APPLICATION_OUTBOX, [Task]).using(producer.outbox);
+
+	await expect(
+		producer.invoke(envelope, ({ database }) =>
+			database.transaction((tx) =>
+				other.chain(tx, [other.step(Task, { message: 'wrong listener' })]),
+			),
+		),
+	).rejects.toThrow('registered flow listener');
+	const step = work.step(Task, { message: 'dispatched' });
+
+	const id = await producer.invoke(envelope, ({ database }) =>
+		database.transaction((tx) => work.chain(tx, [step])),
+	);
+
+	ok(id);
+	await expect(
+		worker.invoke(envelope, ({ database }) => database.transaction((tx) => work.status(tx, id))),
+	).rejects.toThrow();
+	const fake = flows.using({ publish: producer.outbox.publish });
+
+	await expect(
+		producer.invoke(envelope, ({ database }) => database.transaction((tx) => fake.status(tx, id))),
+	).rejects.toThrow();
+	const polling = worker.outboxWorker.start();
+
+	try {
+		expect(await bounded(entered.promise, 'flow worker')).toBe('dispatched');
+		// Stop only after the worker commits progress and acknowledges the delivery.
+		const deadline = Date.now() + 3000;
+
+		const completed = async () =>
+			(
+				await sql.unsafe<{ status: string }[]>(
+					'SELECT status FROM strata_outbox_delivery WHERE event_id=$1',
+					[`flow.${id}.0`],
+				)
+			)[0]?.status === 'completed';
+
+		while (!(await completed()) && Date.now() < deadline) {
+			await Bun.sleep(10);
+		}
+
+		expect(await completed()).toBe(true);
+		expect(
+			await producer.invoke(envelope, ({ database }) =>
+				database.transaction((tx) => work.status(tx, id)),
+			),
+		).toMatchObject({ finished: true, completed: 1 });
 	} finally {
 		await worker.outboxWorker.stop();
 		await polling;

@@ -41,3 +41,4 @@ export { compileRouteMap, composeRouteMaps, getRouteInventory };
 
 export type { RouteRequestPolicy } from './requestPolicy';
 export { withRouteRequestPolicy } from './requestPolicy';
+export { defineRoutes } from './namedRoutes';

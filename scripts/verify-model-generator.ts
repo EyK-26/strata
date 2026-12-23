@@ -322,32 +322,17 @@ console.log('installed inflection contract passed');
 		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
 		assert.equal(await readFile(apiRegistry, 'utf8'), apiBefore);
-		assert.equal(policyBefore.split('definePolicies({})').length, 2);
-		await writeFile(
-			policyRegistry,
-			`import WidgetPolicy from './Shop/WidgetPolicy.ts';\n${policyBefore.replace(
-				'definePolicies({})',
-				'definePolicies({ "shop-widgets": new WidgetPolicy() })',
-			)}`,
-		);
-		assert.equal(apiBefore.split('return composeRouteMaps(').length, 2);
-		await writeFile(
-			apiRegistry,
-			`import { createShopWidgetRoutes } from './Shop/shop-widgets.ts';\n${apiBefore.replace(
-				'return composeRouteMaps(',
-				'return composeRouteMaps({ name: "shop-widgets", routes: createShopWidgetRoutes(context) }, ',
-			)}`,
-		);
+		assert.match(await run([cli, 'test', 'tests/feature/Shop/WidgetResource.test.ts']), /2 pass/);
 		// Register the generated class so the application can bind its table metadata.
 		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
 
 		assert.equal(registerBefore.split(modelDeclaration).length, 2);
 		await writeFile(
 			registerPath,
-			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\nimport { ShopWidget } from './Shop/Widget.ts';\n` +
+			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\n` +
 				registerBefore.replace(
 					modelDeclaration,
-					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, ShopWidget, `,
+					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, `,
 				),
 		);
 		await run([cli, 'make:view', 'contacts/show']);
@@ -391,6 +376,21 @@ export default migration;
 `,
 		);
 		await run([cli, 'migrate'], 0, true);
+		const inventory = JSON.parse(await run([cli, 'route:list', '--path=shop-widgets', '--json']));
+
+		assert.ok(
+			inventory.some(
+				({ path, method }: { path: string; method: string }) =>
+					path === '/api/v1/shop-widgets' && method === 'POST',
+			),
+		);
+		assert.match(await run([cli, 'policy:list']), /shop-widgets/);
+		assert.match(await run([cli, 'model:show', 'ShopWidget']), /shop_widgets/);
+		assert.match(await run([cli, 'db:show']), /shop_widgets/);
+		assert.match(await run([cli, 'db:table', 'shop_widgets']), /shop_widgets_pkey/);
+		assert.match(await run([cli, 'queue:monitor']), /unfinished/);
+		assert.match(await run([cli, 'doctor']), /"ready": true/);
+
 		const stockModule = join(fixture.app, 'src/modules/stock-items');
 
 		await mkdir(stockModule, { recursive: true });
@@ -681,6 +681,7 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 			)}`,
 		);
 		assert.match(await run(['run', 'db:seed:demo']), /Created demo@example\.com\./);
+		await run([cli, 'db:seed', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';

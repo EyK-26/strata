@@ -44,6 +44,7 @@ export type {
 export {
 	BelongsToManyRelationQuery,
 	BelongsToRelationQuery,
+	DB,
 	defineModel,
 	field,
 	HasManyRelationQuery,

@@ -1,12 +1,42 @@
 import type { CacheLike } from '../../types/services';
 import type { ExecutionOperations } from '../contracts/executionOperations';
 
-import type { CacheStore } from './store';
+import type { CacheStore, LockWork } from './store';
 import TaggedCache from './taggedCache';
 
 class CacheRepository {
 	constructor(private readonly store: CacheStore) {}
 
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		return this.store.lock(key, leaseMs, work);
+	}
+
+	async flexible<T>(
+		key: string,
+		[freshMs, expiresMs]: readonly [number, number],
+		loader: (signal?: AbortSignal) => Promise<T>,
+	) {
+		if (
+			!Number.isSafeInteger(freshMs) ||
+			freshMs < 0 ||
+			!Number.isSafeInteger(expiresMs) ||
+			expiresMs <= freshMs
+		) {
+			throw new RangeError('Expected 0 <= freshMs < expiresMs.');
+		}
+
+		let refresh: Promise<T> | undefined;
+
+		const value = await this.store.getOrSetTagged(key, loader, [], expiresMs, {
+			staleMs: expiresMs - freshMs,
+			schedule(pending) {
+				refresh = pending;
+				void pending.catch(() => {});
+			},
+		});
+
+		return { value, refresh };
+	}
 	async close(): Promise<void> {
 		await this.store.close?.();
 	}
@@ -80,6 +110,24 @@ function createGuardedCache(backend: CacheRepository, operations: ExecutionOpera
 	const flush: CacheLike['flush'] = () => operations.operation(() => backend.flush());
 
 	return Object.freeze({
+		lock: <T>(key: string, leaseMs: number, work: LockWork<T>) =>
+			operations.operation(() =>
+				backend.lock(key, leaseMs, (ctx) => operations.operation(() => work(ctx))),
+			),
+		flexible: <T>(
+			key: string,
+			intervals: readonly [number, number],
+			loader: (signal?: AbortSignal) => Promise<T>,
+		) =>
+			operations.operation(async () => {
+				const hit = await backend.flexible(key, intervals, (signal) =>
+					operations.operation(() => loader(signal)),
+				);
+
+				const pending = hit.refresh;
+
+				return { value: hit.value, refresh: pending && operations.operation(() => pending) };
+			}),
 		put: <T>(key: string, value: T, ttlMs?: number) =>
 			operations.operation(() => backend.put(key, value, ttlMs)),
 		forever: <T>(key: string, value: T) => operations.operation(() => backend.forever(key, value)),

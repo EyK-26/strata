@@ -1,6 +1,9 @@
 import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
 import type { HandlerDependencies, HandlerServices } from '@getstrata/core/contracts/services';
 
+import type { JobMiddleware } from './jobMiddleware';
+
+export { type JobMiddleware, rateLimited, withoutOverlapping } from './jobMiddleware';
 import type { ExecutionContext } from '../contracts/application';
 
 /**
@@ -16,6 +19,12 @@ type QueuePriority = 'high' | 'default' | 'low';
  * replay.
  */
 interface JobAttemptContext {
+	/** A durable flow's zero-based step and its database unit of work. */
+	readonly flow?: {
+		readonly id: string;
+		readonly index: number;
+		readonly transaction: import('../database/session').TransactionSession;
+	};
 	/** Verified execution identity supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
 	/**
@@ -77,6 +86,7 @@ abstract class Job<TPayload extends object = object> {
 	readonly backoffMs?: number;
 	readonly priority?: QueuePriority;
 	readonly tenantScope?: JobTenantScope;
+	readonly middleware?: readonly JobMiddleware[];
 
 	abstract handle(
 		payload: TPayload,
@@ -92,6 +102,7 @@ interface JobDefinition<P extends object, D extends HandlerDependencies> {
 	readonly backoffMs?: number;
 	readonly priority?: QueuePriority;
 	readonly tenantScope?: JobTenantScope;
+	readonly middleware?: readonly JobMiddleware[];
 	readonly handle: (
 		payload: P,
 		context: JobAttemptContext,
@@ -111,6 +122,8 @@ function defineJob<P extends object, const D extends HandlerDependencies>(
 		throw new TypeError('Job definitions require a nonempty name and a handler.');
 	}
 
+	const middleware = definition.middleware && Object.freeze([...definition.middleware]);
+
 	const { resolve } = compileHandlerDependencies(definition.dependencies);
 
 	return class extends Job<P> {
@@ -119,6 +132,7 @@ function defineJob<P extends object, const D extends HandlerDependencies>(
 		override readonly backoffMs = backoffMs;
 		override readonly priority = priority;
 		override readonly tenantScope = tenantScope;
+		override readonly middleware = middleware;
 
 		override async handle(payload: P, context?: JobContext, execution?: ExecutionContext) {
 			if (!context) {

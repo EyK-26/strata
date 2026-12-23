@@ -389,3 +389,80 @@ describe('Model relationships', () => {
 		});
 	});
 });
+
+test('touch and fresh preserve scopes, reject pending edits and only timestamp a persisted row', async () => {
+	const connection = new FakeConnection();
+
+	await withArticles(connection, async ({ ScopedModelClass }) => {
+		const row = {
+			id: 1,
+			title: 'persisted',
+			body: 'body',
+			meta: null,
+			published: true,
+			created_at: new Date(0),
+			updated_at: new Date(0),
+		};
+
+		const pending = ScopedModelClass.newRecord({ title: 'new' });
+
+		await expect(pending.touch()).rejects.toThrow('persisted');
+		const article = ScopedModelClass.hydrate(row);
+
+		article.set('title', 'unsaved');
+		await expect(article.touch()).rejects.toThrow('pending');
+		expect(connection.calls).toHaveLength(0);
+		article.set('title', 'persisted');
+		connection.queue([{ ...row, updated_at: new Date(1) }]);
+		expect(await article.touch()).toBe(article);
+		expect(article.wasChanged('updated_at')).toBeTrue();
+		expect(article.get('updated_at').getTime()).toBe(1);
+		expect(connection.calls[0]?.query).toContain(
+			'SET "updated_at" = $1 WHERE "id" = $2 AND ("articles"."published" = $3)',
+		);
+		expect(connection.calls[0]?.params).toEqual([expect.any(Date), 1, true]);
+		connection.queue([]);
+		expect(await article.fresh()).toBeNull();
+		expect(connection.calls[1]?.query).toContain('"published" =');
+	});
+});
+
+test('unobserved root updates keep pending JSON independent and skip SQL on a clean save', async () => {
+	const connection = new FakeConnection();
+
+	await withArticles(connection, async ({ ModelClass }) => {
+		const row = {
+			id: 1,
+			title: 'persisted',
+			body: 'body',
+			meta: null,
+			published: true,
+			created_at: new Date(0),
+			updated_at: new Date(0),
+		};
+
+		const article = ModelClass.hydrate(row);
+
+		const replacement = { tags: ['b'] };
+
+		connection.queue([{ ...row, meta: JSON.stringify(replacement), updated_at: new Date(1) }]);
+		const saving = article.update({ meta: replacement });
+
+		replacement.tags.push('late');
+		await saving;
+		expect(connection.calls[0]?.params).toContain('{"tags":["b"]}');
+		expect(article.get('meta')).toEqual({ tags: ['b'] });
+		expect(article.isDirty()).toBeFalse();
+		expect(article.wasChanged('meta')).toBeTrue();
+		expect(article.wasChanged('updated_at')).toBeTrue();
+		await article.save();
+		expect(connection.calls).toHaveLength(1);
+		const meta = article.get('meta');
+
+		if (meta) {
+			meta.extra = 'pending';
+		}
+
+		expect(article.isDirty('meta')).toBeTrue();
+	});
+});

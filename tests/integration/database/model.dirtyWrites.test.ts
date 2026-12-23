@@ -448,3 +448,63 @@ describe('changed-field model writes', () => {
 		});
 	});
 });
+
+test('dirty attributes, scoped fresh and replication are independent of persistence and do not clone hashes', async () => {
+	await withDirty(async ({ Item, writes }) => {
+		const item = await Item.findOrFail(1);
+
+		expect(item.isDirty()).toBeFalse();
+		expect(item.wasChanged()).toBeFalse();
+		item.get('meta').tags.push('b');
+		item.set('id', 99);
+		expect(item.isDirty('title', 'meta')).toBeTrue();
+		expect(item.isDirty('qty')).toBeFalse();
+		const current = await item.fresh();
+
+		expect(current?.id).toBe(1);
+		expect(current?.get('meta').tags).toEqual(['a']);
+		expect(item.id).toBe(99);
+		const clone = item.replicate('qty');
+
+		expect(clone.$exists).toBeFalse();
+		expect(clone.toObject()).not.toHaveProperty('id');
+		expect(clone.toObject()).not.toHaveProperty('password');
+		expect(clone.toObject()).not.toHaveProperty('qty');
+		expect(await clone.fresh()).toBeNull();
+		expect(clone.isDirty('title')).toBeTrue();
+		clone.get('meta').tags.push('c');
+		expect(item.get('meta').tags).toEqual(['a', 'b']);
+		item.set('id', 1);
+		await item.save();
+		expect(item.isDirty()).toBeFalse();
+		expect(item.wasChanged('qty', 'meta')).toBeTrue();
+		expect(item.wasChanged('title')).toBeFalse();
+		item.set('title', 'pending');
+		expect(item.wasChanged('title')).toBeFalse();
+		await item.refresh();
+		expect(item.wasChanged()).toBeFalse();
+		expect(item.isDirty()).toBeFalse();
+		await expect(item.touch()).rejects.toThrow('timestamps');
+		expect(writes).toHaveLength(1);
+		await item.increment('qty', 3);
+		expect(item.get('qty')).toBe(13);
+		expect(item.wasChanged('qty')).toBeTrue();
+		expect(item.wasChanged('meta')).toBeFalse();
+	});
+});
+test('roll back both dirty and previous write tracking after a failed transaction', async () => {
+	await withDirty(async ({ Item, db }) => {
+		let item = await Item.findOrFail(1);
+
+		await expect(
+			db.transaction(async (tx) => {
+				item = tx.model(definition).bind(item);
+				await item.update({ title: 'rollback' });
+				expect(item.wasChanged('title')).toBeTrue();
+				throw new Error('transaction rollback');
+			}),
+		).rejects.toThrow('transaction rollback');
+		expect(item.wasChanged()).toBeFalse();
+		expect(item.isDirty('title')).toBeTrue();
+	});
+});

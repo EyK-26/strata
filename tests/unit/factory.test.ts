@@ -729,3 +729,53 @@ test('createFactory keeps selected persistence explicit and isolated', async () 
 		'persist',
 	);
 });
+
+test('makeMany and createMany apply one override per row and preserve ordered lifecycle hooks', async () => {
+	const events: string[] = [];
+
+	const factory = Factory.from(
+		defineFactory<{ name: string; id: number }>({
+			construct: () => ({
+				definition: () => ({ name: 'item', id: 0 }),
+				async persist(values) {
+					events.push(`persist:${values.id}`);
+
+					if (values.id === 5) {
+						throw new Error('row rejected');
+					}
+
+					return { name: values.name ?? 'item', id: values.id ?? 0 };
+				},
+			}),
+		}),
+	)
+		.count(4)
+		.sequence({ id: 1 }, { id: 2 })
+		.afterMaking((row) => {
+			events.push(`made:${row.id}`);
+		})
+		.afterCreating((row) => {
+			events.push(`created:${row.id}`);
+		});
+
+	expect(factory.makeMany([{ name: 'one' }, { name: 'two' }])).toEqual([
+		{ name: 'one', id: 1 },
+		{ name: 'two', id: 2 },
+	]);
+	expect(events).toEqual(['made:1', 'made:2']);
+	events.length = 0;
+	const rows = [{ name: 'first' }, { name: 'second' }];
+
+	const pending = factory.createMany(rows);
+
+	rows[1] = { name: 'changed' };
+	expect(await pending).toEqual([
+		{ name: 'first', id: 1 },
+		{ name: 'second', id: 2 },
+	]);
+	expect(events).toEqual(['made:1', 'persist:1', 'created:1', 'made:2', 'persist:2', 'created:2']);
+	events.length = 0;
+	expect(await factory.createMany([])).toEqual([]);
+	await expect(factory.createMany([{ id: 5 }, { id: 6 }])).rejects.toThrow('row rejected');
+	expect(events).toEqual(['made:5', 'persist:5']);
+});

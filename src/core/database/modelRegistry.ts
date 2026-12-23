@@ -572,6 +572,7 @@ function createBoundRegistryFactory(
 					app: prepared.app,
 					pool: authority.pool,
 					branch: authority.branch,
+					transactional,
 					tenant,
 					onSession(selected) {
 						return definition

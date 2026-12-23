@@ -78,6 +78,8 @@ export interface BeforeAuthenticationRequest {
 }
 
 export interface ApplicationHttpExtensions {
+	/** Local, bounded timings only. The application must keep its own inspector handle. */
+	readonly inspector?: import('./localInspector').LocalInspector;
 	/** Observe request metadata or throw an HTTP error before authentication. */
 	readonly beforeAuthentication?: (request: BeforeAuthenticationRequest) => void | Promise<void>;
 	/** Customize the JSON body of framework HTTP errors. */

@@ -38,7 +38,7 @@ for (const tenancy of ['none', 'rls']) {
 			expect(model.split('static $fillable = ')[1]?.split(' as const;')[0]).not.toContain(
 				'mfa_last_totp_step',
 			);
-			expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
+			expect(renderAuthProvider(plan)).toContain('accountProvider(accounts,');
 			expect(renderAuthProvider(plan)).not.toContain('createPersistentAuthManager');
 
 			// The workflows consume TOTP steps; the directory selects the step column.

@@ -1,6 +1,6 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphManyRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
@@ -113,8 +113,6 @@ class MorphManyRelationQuery<
 	toExistsClause(parentTable: string): ExistsClause {
 		const dialect = relationBinding(this.parent).dialect;
 
-		const childTable = this.related.binding.table.name;
-
 		const extra = relatedConditions(
 			dialect,
 			this.related,
@@ -127,9 +125,9 @@ class MorphManyRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, childTable)}${extra.joins} WHERE ${qualifyColumn(dialect, childTable, this.relation.morphIdKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.morphIdKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: extra.target };
 	}
 
 	private scopedQuery(): TableQuery<TChild, ChildKey> | null {

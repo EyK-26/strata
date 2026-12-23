@@ -92,6 +92,22 @@ class HasOneRelationQuery<
 		return this;
 	}
 
+	latestOfMany(column?: keyof TChild & string): this {
+		return this.oneOfMany(column, 'desc');
+	}
+	oldestOfMany(column?: keyof TChild & string): this {
+		return this.oneOfMany(column, 'asc');
+	}
+	private oneOfMany(column: (keyof TChild & string) | undefined, direction: 'desc' | 'asc'): this {
+		const primary = this.related.binding.table.primaryKey;
+
+		const key = { column: primary, direction };
+
+		return this.orderBy(
+			column !== undefined && column !== primary ? [{ column, direction }, key] : [key],
+		);
+	}
+
 	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		this.inner.snapshot().applyEagerLoad(query, alias);
 	}

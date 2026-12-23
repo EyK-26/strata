@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 
 import {
 	compileRouteMap,
@@ -211,3 +211,35 @@ function createOpenApiCheckCommand(
 
 export type { AppBootstrap, AppCleanup };
 export { createOpenApiCheckCommand, createOpenApiGenerateCommand, registerAppOpenApiRoutes };
+
+/** Share the compiled route inventory with OpenAPI without printing schemas, cookies or examples. */
+export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) {
+	const {
+		values: { path = '', json },
+	} = parseArgs({ args, options: { path: { type: 'string' }, json: { type: 'boolean' } } });
+
+	const selected = routes
+		.filter((route) => route.path.includes(path))
+		.map(({ method, path, middleware, implicitHead }) => ({
+			method,
+			path,
+			middleware,
+			implicitHead,
+		}));
+
+	if (json) {
+		console.log(JSON.stringify(selected));
+
+		return;
+	}
+
+	if (!selected.length) {
+		console.log('No routes registered.');
+	}
+
+	for (const route of selected) {
+		const middleware = route.middleware.length ? ` [${route.middleware.join(', ')}]` : '';
+
+		console.log(`${route.method.padEnd(7)} ${route.path}${middleware}`);
+	}
+}

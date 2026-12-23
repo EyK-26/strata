@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import type { CacheStore } from '@getstrata/core/cache/store';
-import { resolveTenantCacheScope } from '@getstrata/core/cache/tenantCacheScope';
+import { resolveTenantCacheScope, runInCacheScope } from '@getstrata/core/cache/tenantCacheScope';
 import { runWithTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 
 import { DEFAULT_CACHE_NAMESPACE } from '../../src/core/cache/redisCacheStore';
@@ -286,3 +287,143 @@ describe('cache partitions stay isolated under generated operations', () => {
 test('the default cache namespace selects the per-entry stored format', () => {
 	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v5:');
 });
+for (const driver of ['array', 'redis'] as const) {
+	(driver === 'array' || redisUrl ? test : test.skip)(
+		`${driver} scoped lock, stale refresh and ownership fencing`,
+		async () => {
+			const options = { driver, ttlMs: 1000, redisUrl, namespace: `flex-${crypto.randomUUID()}:` };
+
+			const cache = new CacheRepository(createCacheStore(options));
+
+			const peer = driver === 'redis' ? new CacheRepository(createCacheStore(options)) : cache;
+
+			const held = async () => 'done';
+
+			try {
+				await cache.put('tenant:1:orders', 'independent');
+				await runInCacheScope('tenant:1', async () => {
+					expect(
+						await cache.lock('orders', 5000, async ({ signal, assertOwnership }) => {
+							expect(signal.aborted).toBeFalse();
+							await assertOwnership();
+							await cache.put('orders', 'ordinary');
+							await cache.flush();
+							expect(await peer.lock('orders', 5000, held)).toEqual({ acquired: false });
+							expect(
+								await runInCacheScope('tenant:2', () => peer.lock('orders', 5000, held)),
+							).toEqual({ acquired: true, value: 'done' });
+
+							return 42;
+						}),
+					).toEqual({ acquired: true, value: 42 });
+					await expect(
+						cache.lock('orders', 5000, async () => {
+							throw Error('handler');
+						}),
+					).rejects.toThrow('handler');
+					expect(await peer.lock('orders', 5000, held)).toEqual({ acquired: true, value: 'done' });
+				});
+				expect(await cache.get('tenant:1:orders')).toBe('independent');
+				for (const size of [4063, 4064]) {
+					expect((await cache.lock('W'.repeat(size), 5000, held)).acquired).toBeTrue();
+				}
+
+				await expect(cache.lock('W'.repeat(4065), 5000, held)).rejects.toThrow();
+				for (const ms of [0, -5, 2 ** 31]) {
+					await expect(cache.lock('ok', ms, held)).rejects.toThrow();
+				}
+
+				const window = [50000, 120000] as const;
+
+				let loads = 0;
+
+				const loader = async () => ++loads;
+
+				for (const invalid of [
+					[-1, 2],
+					[5, 5],
+					[2, 1],
+					[0.2, 2],
+				] as const) {
+					await expect(cache.flexible('fresh', invalid, loader)).rejects.toThrow();
+				}
+
+				expect((await cache.flexible('fresh', window, loader)).value).toBe(1);
+				expect((await peer.flexible('fresh', window, loader)).value).toBe(1);
+				expect(loads).toBe(1);
+				for (const fence of [false, true]) {
+					const pending = Promise.withResolvers<number>();
+
+					await cache.put('orders', 11, 30000);
+					const stale = await cache.flexible('orders', window, async () => pending.promise);
+
+					expect(stale.value).toBe(11);
+					expect(stale.refresh).toBeDefined();
+					const waiting = await peer.flexible('orders', window, loader);
+
+					expect(waiting.value).toBe(11);
+					expect(waiting.refresh).toBeUndefined();
+
+					if (fence) {
+						await peer.put('orders', 40);
+					}
+
+					pending.resolve(26);
+					await stale.refresh;
+					expect(await cache.get('orders')).toBe(fence ? 40 : 26);
+				}
+
+				await cache.put('orders', 14, 30000);
+				const failure = await cache.flexible('orders', window, async () => {
+					throw Error('refresh error');
+				});
+
+				await expect(failure.refresh).rejects.toThrow('refresh error');
+				expect(await cache.get('orders')).toBe(14);
+			} finally {
+				await cache.flush();
+				await cache.close();
+
+				if (peer !== cache) {
+					await peer.close();
+				}
+			}
+		},
+	);
+}
+
+(redisUrl ? test : test.skip)(
+	'invalidating a redis stale refresh aborts its loader when the next renewal confirms loss',
+	async () => {
+		const cache = new CacheRepository(
+			createCacheStore({
+				driver: 'redis',
+				redisUrl,
+				namespace: `flex-loss-${crypto.randomUUID()}:`,
+				ttlMs: 5000,
+				redis: { leaseMs: 1500 },
+			}),
+		);
+
+		try {
+			await cache.put('old', 5);
+			const entered = Promise.withResolvers<void>();
+
+			const stale = await cache.flexible('old', [5000, 60000], async (signal) => {
+				entered.resolve();
+				await new Promise<void>((resolve) =>
+					signal?.addEventListener('abort', () => resolve(), { once: true }),
+				);
+
+				return 6;
+			});
+
+			await entered.promise;
+			await cache.forget('old');
+			await expect(stale.refresh).rejects.toThrow('lost its lease');
+			expect(await cache.get('old')).toBeUndefined();
+		} finally {
+			await cache.close();
+		}
+	},
+);

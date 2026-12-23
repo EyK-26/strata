@@ -917,7 +917,7 @@ describe('create-strata generate', () => {
 		expect(appConfig.metrics).toBe(false);
 		const authProvider = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authProvider).toContain('createAccountServices(options,');
+		expect(authProvider).toContain('accountProvider(accounts,');
 		expect(authProvider).not.toContain('AUTH_DEV_HEADERS === "false"');
 		expect(readme).not.toContain('GET /metrics');
 
@@ -1059,7 +1059,7 @@ describe('create-strata generate', () => {
 
 		expect(auth).not.toContain('createCookieSessionAuthManager');
 		expect(auth).not.toContain('createPersistentAuthManager');
-		expect(auth).toContain('createAccountServices(options, { ...authConfig');
+		expect(auth).toContain('accountProvider(accounts, { ...authConfig');
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain(
 			'guards: ["api","session"]',
 		);
@@ -1240,7 +1240,7 @@ describe('create-strata generate', () => {
 		expect(authModule).not.toContain('INTO api_tokens');
 		const authServices = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authServices).toContain('createAccountServices(options, { ...authConfig');
+		expect(authServices).toContain('accountProvider(accounts, { ...authConfig');
 		expect(authServices).toContain('workspaceGrants,');
 		expect(authServices).not.toContain('createPersistentAuthManager');
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
@@ -1465,9 +1465,7 @@ describe('create-strata generate', () => {
 
 		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(composition).toContain(
-			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts',
-		);
+		expect(composition).toContain('import { auth } from "./auth.ts";');
 
 		const directory = await readFile(join(app, 'src/bootstrap/authDirectory.ts'), 'utf8');
 

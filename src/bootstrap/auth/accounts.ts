@@ -14,6 +14,7 @@ import {
 	createSqlSamlRequestCache,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
@@ -535,3 +536,38 @@ export {
 	type AccountRecord,
 	type AccountPersistence,
 } from './accountDirectory';
+
+/** One binding owns both the guard choice and the services used by HTTP and account commands. */
+export function accountProvider<const C extends AccountConfig>(
+	accounts: AccountDirectoryDefinition,
+	configuration: C,
+): Readonly<{
+	accounts: AccountDirectoryDefinition;
+	token: ServiceToken<AccountServices<C>>;
+	session: boolean;
+	signedUrls: boolean;
+	create: (options: AccountServicesOptions) => AccountServices<C>;
+}> {
+	const grants = configuration.workspaceGrants;
+
+	const config = Object.freeze({
+		...configuration,
+		guards: Object.freeze([...configuration.guards]),
+		workspaceGrants:
+			grants &&
+			Object.freeze({
+				owner: Object.freeze([...grants.owner]),
+				admin: Object.freeze([...grants.admin]),
+				member: Object.freeze([...grants.member]),
+			}),
+	});
+
+	return Object.freeze({
+		accounts,
+		token: createServiceToken<AccountServices<C>>('starter.auth.services'),
+		session: config.cookie,
+		signedUrls: config.signedUrls,
+		create: (options: AccountServicesOptions) =>
+			createAccountServices<C>(options, config, accounts),
+	});
+}

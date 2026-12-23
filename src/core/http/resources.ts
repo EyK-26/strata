@@ -10,28 +10,44 @@ import {
 type JsonResourceField<T> = Readonly<{
 	schema: OpenApiSchema;
 	read: (source: T) => OpenApiJson;
+	when?: (source: T) => boolean;
 }>;
 
 /** Declare the serialized fields and their wire schemas together, without exposing model data. */
 function defineJsonResource<T>() {
 	return <Fields extends Record<string, JsonResourceField<T>>>(fields: Fields) => {
-		const entries = Object.entries(fields).map(([name, { read, schema }]) => ({
+		const entries = Object.entries(fields).map(([name, { read, schema, when }]) => ({
 			name,
+			when,
 			read,
 			schema: structuredClone(schema),
 		}));
 
+		const required = entries.filter(({ when }) => !when).map(({ name }) => name);
+
+		const conditional = required.length !== entries.length;
+
 		const schema: OpenApiSchema = {
 			type: 'object',
 			properties: Object.fromEntries(entries.map(({ name, schema }) => [name, schema])),
-			required: entries.map(({ name }) => name),
+			required,
 			additionalProperties: false,
 		};
 
 		// The snapshot has exactly one entry for each declared field and preserves its reader.
 		const serialize = (source: T) =>
-			Object.fromEntries(entries.map(({ name, read }) => [name, read(source)])) as {
-				[Name in keyof Fields]: ReturnType<Fields[Name]['read']>;
+			Object.fromEntries(
+				(conditional ? entries.filter(({ when }) => !when || when(source) === true) : entries).map(
+					({ name, read }) => [name, read(source)],
+				),
+			) as {
+				[Name in keyof Fields as 'when' extends keyof Fields[Name] ? never : Name]: ReturnType<
+					Fields[Name]['read']
+				>;
+			} & {
+				[Name in keyof Fields as 'when' extends keyof Fields[Name] ? Name : never]?: ReturnType<
+					Fields[Name]['read']
+				>;
 			};
 
 		const resource = Object.assign(serialize, { schema });
@@ -250,3 +266,5 @@ export {
 	toResourceCollection,
 	whenLoaded,
 };
+
+export { resourceController } from './resourceController';

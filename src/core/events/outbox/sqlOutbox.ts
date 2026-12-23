@@ -1,3 +1,5 @@
+import { assertOwnedSession } from '#strata-orm-internal';
+
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 
@@ -5,7 +7,44 @@ import { OutboxContext } from './outboxContext';
 import { MAX_FAILED_OUTBOX_DELIVERIES, OutboxOperations } from './outboxOperations';
 import { OutboxPublisher, type PublishOptions } from './outboxPublisher';
 import { OutboxWorker } from './outboxWorker';
-import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } from './types';
+import { listenerSources } from './support';
+import type {
+	DurableListener,
+	FailedOutboxDelivery,
+	OutboxDeliverySnapshot,
+	SqlOutboxOptions,
+} from './types';
+
+export type FlowPublisher = Readonly<Pick<SqlOutbox, 'publish'>>;
+
+const publishingContexts = new WeakMap<FlowPublisher, OutboxContext>();
+
+/** Verify the original owner without handing operations capabilities to application jobs. */
+export function jobFlowScope(
+	publisher: FlowPublisher,
+	tx: TransactionSession,
+	listener: DurableListener,
+): number | null {
+	const context = publishingContexts.get(publisher);
+
+	const registered = context?.listeners.get(listener.name);
+
+	if (
+		!context ||
+		!registered ||
+		(registered !== listener && listenerSources.get(registered) !== listener)
+	) {
+		throw new Error('Expected the application publisher and a registered flow listener.');
+	}
+
+	const tenantId = assertOwnedSession(context.owner, tx, true).tenant?.id ?? null;
+
+	if (tenantId === null ? context.coordinator !== context.owner : context.tenancy !== 'rls') {
+		throw new Error('Job flows require the configured application tenant scope.');
+	}
+
+	return tenantId;
+}
 
 /**
  * Opt-in SQL effects. Publishing writes only; workers execute listeners at least once.
@@ -14,14 +53,26 @@ import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } f
 class SqlOutbox {
 	private readonly publisher: OutboxPublisher;
 	private readonly worker: OutboxWorker;
+	private readonly context: OutboxContext;
 	private readonly operations: OutboxOperations;
 
 	constructor(options: SqlOutboxOptions) {
 		const context = new OutboxContext(options);
 
+		this.context = context;
+		publishingContexts.set(this, context);
 		this.publisher = new OutboxPublisher(context);
 		this.worker = new OutboxWorker(context);
 		this.operations = new OutboxOperations(context);
+	}
+
+	/** A detached publish-only capability for application providers and job flows. */
+	asPublisher(): FlowPublisher {
+		const publisher = Object.freeze({ publish: this.publish.bind(this) });
+
+		publishingContexts.set(publisher, this.context);
+
+		return publisher;
 	}
 
 	hasListener(name: string, event?: string): boolean {

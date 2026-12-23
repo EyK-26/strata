@@ -271,7 +271,12 @@ function loadRelations<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 	Self extends Model<TEntity, PrimaryKey>,
->(owner: Self, port: ModelPort<TEntity, PrimaryKey>, names: RelationNameInput[]): Promise<Self> {
+>(
+	owner: Self,
+	port: ModelPort<TEntity, PrimaryKey>,
+	names: RelationNameInput[],
+	missingOnly = false,
+): Promise<Self> {
 	let plan: Array<{ name: string; query: AnyRelationQuery }>;
 
 	try {
@@ -293,7 +298,7 @@ function loadRelations<
 				// Erasure: the owner's row and key types are invariant in Model, so no generic
 				// owner is assignable to the erased loading surface it implements.
 				await loadNested(owner as LoadableModel, name, query);
-			} else {
+			} else if (!missingOnly || port.relations()[name] === undefined) {
 				port.relations()[name] = await query.get();
 			}
 		}

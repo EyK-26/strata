@@ -1,4 +1,20 @@
+export type CacheLockContext = {
+	readonly signal: AbortSignal;
+	assertOwnership(): Promise<void>;
+};
+
+export type LockResult<T> =
+	{ readonly acquired: false } | { readonly acquired: true; readonly value: T };
+
+export type LockWork<T> = (context: CacheLockContext) => Promise<T>;
+
+export interface Refresh<T> {
+	readonly staleMs: number;
+	schedule(refresh: Promise<T>): void;
+}
+
 interface CacheStore {
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>): Promise<LockResult<T>>;
 	close?(): void | Promise<void>;
 	get<T>(key: string): Promise<T | undefined>;
 	/**
@@ -21,6 +37,7 @@ interface CacheStore {
 		loader: (signal?: AbortSignal) => Promise<T>,
 		tags: string[],
 		ttlMs?: number | null,
+		refresh?: Refresh<T>,
 	): Promise<T>;
 	/** Generation invalidations acknowledge completion rather than count removed entries. */
 	flushTags(tags: string[]): Promise<void>;

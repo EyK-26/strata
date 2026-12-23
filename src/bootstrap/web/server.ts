@@ -53,6 +53,7 @@ type RequestInterception = Response | void;
 
 export interface WebServerOptions<T = unknown> {
 	port: number;
+	readonly maintenance?: { readonly retryAfter?: number };
 	logger?: LogWriter;
 	/** Default time to produce response headers. Defaults to 9 seconds. */
 	requestDeadlineMs?: number | false;
@@ -553,6 +554,15 @@ function openWebServer<T>(
 		// application callbacks or middleware can interpret invalid transport metadata.
 		if (!URL.canParse(request.url)) {
 			return edgeErrorResponse(request, 400, 'Bad Request');
+		}
+
+		const retryAfter = options.maintenance?.retryAfter;
+
+		if (retryAfter !== undefined && new URL(request.url).pathname !== '/live') {
+			return edgeErrorResponse(request, 503, 'Service Unavailable', {
+				'Retry-After': String(retryAfter),
+				'Cache-Control': 'no-store',
+			});
 		}
 	};
 

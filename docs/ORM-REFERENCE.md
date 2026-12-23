@@ -29,19 +29,25 @@ You can also select a registered class explicitly with `database.model(Note)`
 or `tx.model(Note)`. Models and query builders stay bound to the session that
 created them. The table below describes the full bound model and instance API.
 
-| Operation                                                        | Contract                                                                                                                 |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                                                     |
-| `create(values, guarded?)`                                       | Save one model and return it. The optional second argument supplies trusted non-fillable values, such as a workspace ID. |
-| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                                                 |
-| `model.fill(values)`                                             | Apply mass assignment without writing.                                                                                   |
-| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                                            |
-| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                                                   |
-| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                                                     |
-| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key.                          |
-| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                                                   |
-| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.                               |
-| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.                                |
+| Operation                                                        | Contract                                                                                                                                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                                                                                                                 |
+| `create(values, guarded?)`                                       | Save one model and return it. The optional second argument supplies trusted non-fillable values, such as a workspace ID.                                                             |
+| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                                                                                                             |
+| `model.fill(values)`                                             | Apply mass assignment without writing.                                                                                                                                               |
+| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                                                                                                        |
+| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                                                                                                               |
+| `model.fresh()`                                                  | Resolve a new instance by persisted key under the same scopes. Local edits are untouched. Returns null for a new or missing record.                                                  |
+| `model.isDirty(...columns)`                                      | Compare pending values with their persisted snapshots, including nested edits. New records have only pending values.                                                                 |
+| `model.wasChanged(...columns)`                                   | Check the last accepted write on this instance. Insert records all returned columns. Update records the model write payload. Refresh clears this history and rollback restores it.   |
+| `model.replicate(...except)`                                     | Make an unsaved copy of assignable public columns in the same session, excluding key, timestamps, `tenant_id`, soft-delete marker, hidden fields, hashed casts and named exceptions. |
+| `model.touch()`                                                  | Write `updated_at` on a clean, persisted model with timestamps enabled. Applies scopes, update observers and write hooks. Save or discard pending edits first.                       |
+| `model.loadMissing(...relations)`                                | Load only missing relations, including nested paths. Existing constrained and empty results stay cached.                                                                             |
+| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                                                                                                                 |
+| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key.                                                                                      |
+| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                                                                                                               |
+| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.                                                                                           |
+| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.                                                                                            |
 
 Use `Note.all()` to read the scoped collection and `Note.firstWhere(filter)` for a
 single match. For ordering, bounds, locks or soft-delete visibility, start a
@@ -85,6 +91,36 @@ For a dynamic relation declaration you can provide the expected type as
 count under `comments_count`. Supply a second argument to rename the attribute.
 
 ## Query builder
+
+Use `when(value, apply, otherwise?)` to apply a synchronous constraint if a value
+is truthy. Both callbacks receive the builder. The first also receives the value.
+`orderByDesc('id')` replaces the order just like `orderBy({ id: 'desc' })`.
+
+```ts
+const products = await Product.query()
+	.when(categoryId, (query, id) => query.where({ category_id: id }))
+	.withWhereHas('reviews', (reviews) => reviews.where({ published: true }))
+	.orderByDesc('id')
+	.get();
+```
+
+`firstOr(() => fallback)` calls the fallback only on a miss. `sole()` reads up to
+two rows from the selected window and requires exactly one. Zero matches raise
+`RecordNotFoundError`; multiple matches raise `RangeError`.
+
+`whereRelation('reviews', { published: true })` filters owners by a related record.
+`withWhereHas` applies one constraint to both the existence check and eager load.
+Additional `with('reviews.author')` paths share that constrained load in either
+order. A second `withWhereHas` on the same relation is ambiguous and throws.
+Use synchronous callbacks for `when` and relation predicates. Resolve async inputs
+before building the query. Discard a builder after a rejected callback.
+Self-relation predicates and aggregates
+use a separate SQL alias to keep inner scopes and outer identifiers distinct.
+Use a separate pivot or bridge table for many-to-many and through relations.
+`whereBelongsTo(category, 'category')` requires a persisted related model in the
+same session. These filters respect related model scopes and soft deletion.
+On `hasOne`, use `latestOfMany(column?)` or `oldestOfMany(column?)`. The related
+primary key serves as both the default sort and a deterministic tie breaker.
 
 Obtain a builder with `Note.query()`. Add filters before a
 terminal operation. Builders are mutable; use separate builders for separate
@@ -269,6 +305,27 @@ Instance deletes and restores publish effects for affected rows. For writes with
 invalidation, clear affected cache tags after commit. Use a transactional outbox
 for durable delivery. See [application caching](BUILDING-APPS.md).
 
+### Relationship aggregates
+
+```ts
+const products = await Product.query()
+	.withCount('reviews')
+	.withAvg('reviews', 'rating')
+	.withSum('sales', 'amount', 'revenue')
+	.withExists('inventory')
+	.get();
+```
+
+These projections share one SQL request and respect related scopes. Read
+`reviews_count`, `reviews_avg_rating`, `revenue` and `inventory_exists` with
+`get`, `data` or `toObject()`. Each helper accepts an optional final alias.
+Each alias must be distinct from projected columns and eager loads and fit the
+PostgreSQL 63-byte identifier limit. Numeric projections require one target table
+and a declared numeric column. A sum or average with no non-null values is
+`null`; otherwise it is a number or exact decimal text. Counts are safe integers
+and existence flags are booleans. Casts on a numeric projection or flag are
+rejected. An existence flag also supports a polymorphic target.
+
 ## Batches and scopes
 
 ```ts
@@ -363,8 +420,8 @@ loads. On a persisted model, await `associate(parent)` or `dissociate()` to writ
 the foreign key immediately. These targeted updates preserve pending edits,
 invalidate loaded relations and skip model timestamps and observers.
 Many-to-many writes include `attach(ids)`, `detach(ids?)`, `toggle(ids)`,
-`sync(ids)` and `withPivotValues(values)` for extra
-pivot write columns. `sync` replaces this parent’s memberships; use `attach` to add memberships.
+`sync(ids)`, `syncWithoutDetaching(ids)` and `withPivotValues(values)` for extra
+pivot write columns. `sync` replaces this parent’s memberships; use `syncWithoutDetaching` to add only missing memberships and keep others.
 `detach()` removes this parent's pivot rows; it does not
 delete related records. Declare pivot uniqueness/foreign keys in a migration.
 Relation writes and application authorization are separate concerns.
@@ -442,8 +499,36 @@ persistence preserves explicitly supplied keys, including zero.
 
 Builders support `state(valuesOrFunction)`, `sequence(...items)`, `afterMaking`,
 `afterCreating`, `for(parent, foreignKey?)` and `has(childFactory, foreignKey?)`.
+Use `makeMany([{ title: 'A' }, { title: 'B' }])` or `createMany(records)`
+when each row has its own overrides. The input length replaces `count()`.
+Creation runs each full callback and child lifecycle in order and stops on
+the first failure. Wrap persistence in a transaction for all-or-nothing writes.
+
 With a model parent, an omitted foreign key uses the parent table convention.
 The parent key comes from the model's declared primary key, including custom
 keys. Supply the exact child column name for a custom foreign key such as
 `product_sku`. Plain records require an `id` value and an explicit foreign key.
 Keep parent and child writes in the same `DB.transaction` for atomicity.
+
+## Query diagnostics for development and tests
+
+```ts
+const products = await DB.expectsDatabaseQueryCount(2, () => Product.query().with('reviews').get());
+await DB.detectNPlusOne(() => renderProducts(products));
+await DB.preventLazyLoading(() => renderProducts(products));
+```
+
+All three callbacks are asynchronous-context local, nest independently, and
+return the callback result. Counts include application SQL sent through Strata
+sessions, including transactions and savepoints, excluding transaction control.
+Only a successful callback triggers an assertion. Original exceptions propagate.
+A failing diagnostic does not undo committed writes. Use these in tests or
+during development, outside user-facing write paths.
+
+`detectNPlusOne(work, threshold = 3)` flags a repeated SELECT statement shape
+within the callback. It tracks the first 1,024 distinct SELECT texts during the callback
+without inspecting parameter values or printing SQL. Intentional repeats can also trigger it; different SQL
+shapes and queries outside Strata sessions may escape detection.
+`preventLazyLoading` refuses implicit loads such as `await product.reviews()`.
+Properties never issue queries. Explicit `.get()` or `.load()` remain available.
+Prefer `.with('reviews')` for batches and `product.loaded('reviews')` in views.

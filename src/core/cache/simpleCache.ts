@@ -1,5 +1,7 @@
 import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags, invalidationTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
+import { withCacheLock } from './lock';
+import type { LockWork, Refresh } from './store';
 
 type CacheEntry<T> = {
 	value: T;
@@ -25,6 +27,39 @@ function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): v
 }
 
 class SimpleCache {
+	private readonly locks = new Map<string, { token: string; expires: number }>();
+	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		return withCacheLock(
+			async (action, name, token, ms) => {
+				const now = performance.now();
+
+				const record = this.locks.get(name);
+
+				const active = record && record.expires > now;
+
+				if (
+					action === 'claim'
+						? active
+						: !record || record.token !== token || (action === 'renew' && !active)
+				) {
+					return false;
+				}
+
+				if (action === 'release') {
+					this.locks.delete(name);
+
+					return Boolean(active);
+				} else {
+					this.locks.set(name, { token, expires: now + ms });
+				}
+
+				return true;
+			},
+			key,
+			leaseMs,
+			work,
+		);
+	}
 	private readonly cache = new Map<string, CacheEntry<unknown>>();
 	private readonly inflight = new Map<string, Fill>();
 	private invalidationEpoch = 0n;
@@ -65,6 +100,7 @@ class SimpleCache {
 		loader: () => Promise<T>,
 		tags: string[],
 		ttlMs?: number | null,
+		refresh?: Refresh<T>,
 	): Promise<T> {
 		resolveCacheTtl(ttlMs, this.ttlMs);
 		const requested = entryTags(tags);
@@ -73,7 +109,15 @@ class SimpleCache {
 
 		const cachedEntry = this.getFreshEntry<T>(key);
 
-		if (cachedEntry && carriesTags(cachedEntry.tags, requested)) {
+		const hit = cachedEntry && carriesTags(cachedEntry.tags, requested);
+
+		if (
+			hit &&
+			(!refresh ||
+				cachedEntry.tags.size !== requested.length ||
+				cachedEntry.expiresAt - Date.now() > refresh.staleMs ||
+				this.inflight.has(key))
+		) {
 			return cachedEntry.value;
 		}
 
@@ -115,6 +159,12 @@ class SimpleCache {
 
 		this.inflight.set(key, { promise, tags: fillTags, epoch: this.invalidationEpoch });
 		this.reindex(key);
+
+		if (hit && refresh) {
+			refresh.schedule(promise);
+
+			return cachedEntry.value;
+		}
 
 		return promise;
 	}

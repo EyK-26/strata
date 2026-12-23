@@ -1,6 +1,6 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphToRelation } from '../relationships.ts';
 import { TableQuery } from '../tableQuery.ts';
@@ -134,7 +134,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 
 			const extra = relatedConditions(dialect, related, this.extraWhere, {}, params, [parentTable]);
 
-			return `(${qualifyColumn(dialect, parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${quoteIdentifier(dialect, table.name)}${extra.joins} WHERE ${qualifyColumn(dialect, table.name, table.primaryKey)} = ${qualifyColumn(dialect, parentTable, this.relation.morphIdKey)}${extra.sql}))`;
+			return `(${qualifyColumn(dialect, parentTable, this.relation.morphTypeKey)} = ${discriminator} AND EXISTS (SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, table.primaryKey)} = ${qualifyColumn(dialect, parentTable, this.relation.morphIdKey)}${extra.sql}))`;
 		});
 
 		return {

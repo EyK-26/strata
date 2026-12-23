@@ -5,7 +5,7 @@ import {
 	CACHE_TAG_MAX_BYTES,
 	notWellFormed,
 } from './entryTags';
-import type { CacheStore } from './store';
+import type { CacheStore, LockWork, Refresh } from './store';
 
 /** The partition for the current call, or null for the application-wide cache. */
 type CacheScopeResolver = () => string | null;
@@ -37,6 +37,21 @@ class ScopedCacheStore implements CacheStore {
 		return scope;
 	}
 
+	async lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		const invalid = invalidInput(key);
+
+		if (invalid) {
+			throw invalid;
+		}
+
+		if (!key || typeof key !== 'string') {
+			throw new TypeError('Expected a nonempty lock name.');
+		}
+
+		const scope = this.scope();
+
+		return this.inner.lock(scope === null ? globalKey(key) : scopedKey(scope, key), leaseMs, work);
+	}
 	close(): void | Promise<void> {
 		return this.inner.close?.();
 	}
@@ -100,6 +115,7 @@ class ScopedCacheStore implements CacheStore {
 		loader: (signal?: AbortSignal) => Promise<T>,
 		tags: string[],
 		ttlMs?: number | null,
+		refresh?: Refresh<T>,
 	): Promise<T> {
 		const invalid = invalidInput(key, tags);
 
@@ -110,7 +126,7 @@ class ScopedCacheStore implements CacheStore {
 		const scope = this.scope();
 
 		if (scope === null) {
-			return this.inner.getOrSetTagged(globalKey(key), loader, globalTags(tags), ttlMs);
+			return this.inner.getOrSetTagged(globalKey(key), loader, globalTags(tags), ttlMs, refresh);
 		}
 
 		const overflow = this.tagCapacityError(tags);
@@ -119,7 +135,13 @@ class ScopedCacheStore implements CacheStore {
 			return Promise.reject(overflow);
 		}
 
-		return this.inner.getOrSetTagged(scopedKey(scope, key), loader, memberTags(scope, tags), ttlMs);
+		return this.inner.getOrSetTagged(
+			scopedKey(scope, key),
+			loader,
+			memberTags(scope, tags),
+			ttlMs,
+			refresh,
+		);
 	}
 
 	/** Within a scope, flushes that partition; without one, the tags in every partition. */

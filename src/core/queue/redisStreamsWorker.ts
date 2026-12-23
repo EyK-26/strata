@@ -62,6 +62,8 @@ class RedisStreamsWorker {
 	private runFailed = false;
 	private redisUnavailable = false;
 	private outageCount = 0;
+	private attemptsStarted = 0;
+	private lastPollAtMs: number | null = null;
 	private lastOutageWarning?: number;
 	private reportedOutage = false;
 	private readonly active = new Set<AbortController>();
@@ -83,6 +85,19 @@ class RedisStreamsWorker {
 	}
 	requestStop(): void {
 		this.stopping = true;
+	}
+	snapshot() {
+		return Object.freeze({
+			running: this.running,
+			pollingOnce: this.processing,
+			stopping: this.stopping,
+			closed: this.closed,
+			concurrency: this.concurrency,
+			active: this.active.size,
+			attemptsStarted: this.attemptsStarted,
+			lastPollAtMs: this.lastPollAtMs,
+			...this.connectionMetrics(),
+		});
 	}
 	isRunning(): boolean {
 		return this.running;
@@ -196,6 +211,7 @@ class RedisStreamsWorker {
 				this.visibilityMs,
 			);
 
+			this.lastPollAtMs = Date.now();
 			this.reportConnectionRecovery();
 
 			this.queueKeys.forEach((key, index) => {
@@ -310,6 +326,7 @@ class RedisStreamsWorker {
 		const controller = new AbortController();
 
 		this.active.add(controller);
+		this.attemptsStarted++;
 		let acknowledge = false;
 
 		let quarantine: QueueQuarantineReason | undefined;

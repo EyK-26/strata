@@ -259,6 +259,11 @@
 			"import": "./dist/entries/config/envSchema.js",
 			"default": "./dist/entries/config/envSchema.js"
 		},
+		"./config/features": {
+			"types": "./dist/core/config/features.d.ts",
+			"import": "./dist/entries/config/features.js",
+			"default": "./dist/entries/config/features.js"
+		},
 		"./config/applicationConfig": {
 			"types": "./dist/core/config/applicationConfig.d.ts",
 			"import": "./dist/entries/config/applicationConfig.js",
@@ -479,6 +484,11 @@
 			"import": "./dist/entries/events.js",
 			"default": "./dist/entries/events.js"
 		},
+		"./events/broadcast": {
+			"types": "./dist/core/events/broadcast.d.ts",
+			"import": "./dist/entries/events/broadcast.js",
+			"default": "./dist/entries/events/broadcast.js"
+		},
 		"./events/outbox": {
 			"types": "./dist/core/events/outbox/index.d.ts",
 			"import": "./dist/entries/events/outbox.js",
@@ -503,6 +513,11 @@
 			"types": "./dist/core/http/bodySizeLimitMiddleware.d.ts",
 			"import": "./dist/entries/http/bodySizeLimitMiddleware.js",
 			"default": "./dist/entries/http/bodySizeLimitMiddleware.js"
+		},
+		"./http/client": {
+			"types": "./dist/core/http/client.d.ts",
+			"import": "./dist/entries/http/client.js",
+			"default": "./dist/entries/http/client.js"
 		},
 		"./http/clientIp": {
 			"types": "./dist/core/http/clientIp.d.ts",
@@ -1044,15 +1059,31 @@
 			"import": "./dist/entries/tracing/tracingMiddleware.js",
 			"default": "./dist/entries/tracing/tracingMiddleware.js"
 		},
+		"./validation": {
+			"types": "./dist/core/validation/index.d.ts",
+			"import": "./dist/entries/validation.js",
+			"default": "./dist/entries/validation.js"
+		},
 		"./validation/rules": {
 			"types": "./dist/core/validation/rules.d.ts",
 			"import": "./dist/entries/validation/rules.js",
 			"default": "./dist/entries/validation/rules.js"
 		},
+		"./validation/uploads": {
+			"types": "./dist/core/validation/uploads.d.ts",
+			"import": "./dist/entries/validation/uploads.js",
+			"default": "./dist/entries/validation/uploads.js"
+		},
 		"./view": {
 			"types": "./dist/core/view/index.d.ts",
 			"import": "./dist/entries/view.js",
 			"default": "./dist/entries/view.js"
+		},
+		"./view/navigation": {
+			"types": "./dist/core/view/navigation.d.ts",
+			"browser": "./dist/browser/navigation.js",
+			"import": "./dist/entries/view/navigation.js",
+			"default": "./dist/entries/view/navigation.js"
 		},
 		"./view/tokens": {
 			"types": "./dist/core/view/tokens.d.ts",

@@ -2,9 +2,12 @@ import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import type { Model } from '../model.ts';
+import { getModelBinding, inspectModelState } from '../modelAccess.ts';
+import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';
+import { keyWhere } from '../tablePorts.ts';
 import { TableQuery } from '../tableQuery.ts';
 import { updateRowById } from '../tableWrites.ts';
 import type { QueryOptions, QueryWhere, UpdateValues } from '../types.ts';
@@ -114,10 +117,20 @@ class BelongsToRelationQuery<
 			: value;
 	}
 
+	forOwner<R extends object, K extends keyof R & string>(owner: Model<R, K>): this {
+		if (!Object.is(getModelBinding(owner), this.related.binding) || !owner.$exists) {
+			throw new TypeError('Expected a persisted owner bound to this relation and session.');
+		}
+
+		const key = this.relation.ownerKey;
+
+		const id = Reflect.get(inspectModelState(owner).original, key);
+
+		return this.where(keyWhere({ [key]: requireRelationKey(id) }));
+	}
+
 	toExistsClause(parentTable: string): ExistsClause {
 		const dialect = relationBinding(this.parent).dialect;
-
-		const relatedTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -128,9 +141,9 @@ class BelongsToRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, relatedTable)}${extra.joins} WHERE ${qualifyColumn(dialect, relatedTable, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
 
-		return { sql, params: extra.params };
+		return { sql, params: extra.params, target: extra.target };
 	}
 
 	get(): Promise<RelatedRecord | null> {

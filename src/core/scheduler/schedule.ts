@@ -450,3 +450,28 @@ export {
 	schedulerCoordination,
 	schedulerEnvSchema,
 };
+
+function wallTime(time: string) {
+	if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+		throw new RangeError('Expected scheduler wall time in HH:mm format.');
+	}
+
+	return `${Number(time.slice(3))} ${Number(time.slice(0, 2))}`;
+}
+
+/** Calendar expressions usable with command, task and forEachTenant. */
+export const every = Object.freeze({
+	minutes(step: number) {
+		if (60 % bounded(step, 1, 59, 'minute interval') !== 0) {
+			throw new RangeError('A minute interval must divide one hour evenly.');
+		}
+
+		return `*/${step} * * * *`;
+	},
+	hourAt: (minute: number) => `${bounded(minute, 0, 59, 'minute')} * * * *`,
+	dayAt: (time: string) => `${wallTime(time)} * * *`,
+	weekdayAt: (time: string) => `${wallTime(time)} * * 1-5`,
+	weekOn: (weekday: number, time: string) =>
+		`${wallTime(time)} * * ${bounded(weekday, 0, 6, 'weekday')}`,
+	monthOn: (day: number, time: string) => `${wallTime(time)} ${bounded(day, 1, 31, 'day')} * *`,
+});

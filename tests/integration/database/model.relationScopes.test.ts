@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
-import { Model, op } from '@getstrata/core/database/model';
+import { DB, Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -68,7 +68,14 @@ const images = defineTable<I, 'id'>({
 	softDeletes: true,
 });
 
-class ChildEntity extends Model<C, 'id'> {}
+class ChildEntity extends Model<C, 'id'> {
+	peers() {
+		return this.hasMany(ChildDefinition, 'parent_id');
+	}
+	owner() {
+		return this.belongsTo(ChildDefinition, 'parent_id');
+	}
+}
 
 class TagEntity extends Model<T, 'id'> {}
 
@@ -83,6 +90,12 @@ class ImageEntity extends Model<I, 'id'> {
 }
 
 class ParentEntity extends Model<P, 'id'> {
+	shadowPivot() {
+		return this.belongsToMany(ChildDefinition, 'scope_parents', 'id', 'child_id');
+	}
+	selfChildren() {
+		return this.hasMany(ParentDefinition, 'child_id');
+	}
 	unrelated() {
 		return { kind: 'hasMany', get: () => [] };
 	}
@@ -91,6 +104,12 @@ class ParentEntity extends Model<P, 'id'> {
 	}
 	children() {
 		return this.hasMany(ChildDefinition, 'parent_id');
+	}
+	newest() {
+		return this.hasOne(ChildDefinition, 'parent_id').latestOfMany('active');
+	}
+	oldest() {
+		return this.hasOne(ChildDefinition, 'parent_id').oldestOfMany();
 	}
 	firstChild() {
 		return this.hasOne(ChildDefinition, 'parent_id');
@@ -1045,5 +1064,365 @@ test('association rollback preserves a later unsaved foreign-key edit for a rebo
 		expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
 		await Parent.bind(parent).save();
 		expect((await Parent.findOrFail(1)).get('child_id')).toBe(4);
+	});
+});
+
+test('conditional filters, descending order, firstOr and sole observe scopes and bounded reads', async () => {
+	await withModels(async ({ Child, trace }) => {
+		const q = Child.query()
+			.when(
+				false,
+				() => {
+					throw new Error('unexpected apply');
+				},
+				(query) => query.where({ active: 1 }),
+			)
+			.when(1, (query, n) => query.where({ parent_id: n }));
+
+		expect((await q.sole()).id).toBe(1);
+		expect(
+			await q.firstOr(() => {
+				throw new Error('unexpected fallback');
+			}),
+		).toBeInstanceOf(ChildEntity);
+		expect(
+			await Child.query()
+				.where({ id: 5 })
+				.firstOr(() => 42),
+		).toBe(42);
+		await expect(Child.query().where({ id: 5 }).sole()).rejects.toThrow('not found');
+		await expect(Child.query().sole()).rejects.toThrow('multiple');
+		expect(trace.sqlLog.at(-1)).toMatch(/LIMIT 2/);
+		expect((await Child.query().orderByDesc('id').limit(1).sole()).id).toBe(9);
+	});
+});
+test('withWhereHas filters matching owners and eagerly loads the same scoped subset', async () => {
+	await withModels(async ({ Parent, Child, trace }) => {
+		let calls = 0;
+
+		const q = Parent.query().withWhereHas('children', (query) => {
+			calls++;
+			query.where({ id: 1 });
+		});
+
+		const before = trace.calls;
+
+		const [owner] = await q.get();
+
+		expect(trace.calls - before).toBe(2);
+		expect(calls).toBe(1);
+		expect(owner?.loaded<{ id: number }[]>('children')?.map((item) => item.id)).toEqual([1]);
+		expect(await Parent.query().whereRelation('children', { id: 2 }).count()).toBe(0);
+		expect(await Parent.query().whereRelation('children', { id: 3 }).count()).toBe(1);
+		const child = await Child.findOrFail(1);
+
+		expect((await Parent.query().whereBelongsTo(child, 'child').sole()).id).toBe(1);
+		expect(() => Parent.query().whereBelongsTo(child, 'children')).toThrow('belongsTo');
+		expect(() => Parent.query().whereBelongsTo(Child.newRecord({ id: 1 }), 'child')).toThrow(
+			'persisted',
+		);
+	});
+});
+test('ordered one-of-many eager loads use a stable primary key tie-breaker', async () => {
+	await withModels(async ({ database, Parent }) => {
+		await database.execute({
+			text: 'INSERT INTO scope_children VALUES (10,1,1,NULL),(11,1,1,NULL),(12,1,0,NULL)',
+			params: [],
+		});
+		const first = await Parent.query().with('newest', 'oldest').findOrFail(1);
+
+		expect(first.loaded<{ id: number }>('newest')?.id).toBe(11);
+		expect(first.loaded<{ id: number }>('oldest')?.id).toBe(1);
+		expect((await first.firstChild().latestOfMany().get())?.id).toBe(11);
+		expect((await first.firstChild().oldestOfMany('active').get())?.id).toBe(1);
+	});
+});
+test('syncWithoutDetaching adds missing IDs without deleting or duplicating existing memberships', async () => {
+	await withModels(async ({ database, Parent }) => {
+		const parent = await Parent.findOrFail(1);
+
+		await parent.tags().syncWithoutDetaching([1, 4, 4]);
+		await parent.tags().syncWithoutDetaching(['4']);
+		const rows = await database.execute<{ tag_id: number }>({
+			text: 'SELECT tag_id FROM scope_pivot WHERE parent_id=1 ORDER BY tag_id',
+			params: [],
+		});
+
+		expect(rows.map((row) => row.tag_id)).toEqual([1, 2, 3, 4]);
+	});
+});
+
+test('correlated aggregates retain scoped joins, exact decimals and aliases in one statement', async () => {
+	await withModels(async ({ database, Parent, Image, trace }) => {
+		await database.execute({ text: 'INSERT INTO scope_children VALUES (10,1,1,NULL)', params: [] });
+		const before = trace.calls;
+
+		const rows = await Parent.query()
+			.withCount('children')
+			.withSum('children', 'id')
+			.withAvg('children', 'id', 'mean')
+			.withExists('children')
+			.withExists('tags', 'has_tags')
+			.withSum('tags', 'id', 'pivot_sum')
+			.withSum('far', 'id', 'through_sum')
+			.withSum('images', 'id', 'morph_sum')
+			.where({ id: 1 })
+			.get();
+
+		expect(trace.calls - before).toBe(1);
+		expect(rows[0]?.get('children_count')).toBe(2);
+		expect(rows[0]?.data.children_sum_id).toBe(11);
+		expect(rows[0]?.get('mean')).toMatch(/^5\.50*$/);
+		expect(rows[0]?.get('children_exists')).toBe(true);
+		expect(rows[0]?.get('has_tags')).toBe(true);
+		expect(rows[0]?.get('pivot_sum')).toBe(1);
+		expect(rows[0]?.get('through_sum')).toBe(1);
+		expect(rows[0]?.get('morph_sum')).toBe(1);
+		const empty = await Parent.query()
+			.withAvg('children', 'id')
+			.withSum('children', 'id')
+			.withExists('children')
+			.findOrFail(4);
+
+		expect(empty.get('children_avg_id')).toBeNull();
+		expect(empty.get('children_sum_id')).toBeNull();
+		expect(empty.get('children_exists')).toBe(false);
+		expect(
+			(await Image.query().withExists('imageable').findOrFail(1)).get('imageable_exists'),
+		).toBe(true);
+		expect(() => Image.query().withAvg('imageable', 'id')).toThrow('target column');
+		expect(() => Parent.query().withSum('children', 'x' as never)).toThrow('target column');
+		expect(() => Parent.query().withSum('children', 'id', 'id')).toThrow('table columns');
+		expect(() =>
+			Parent.query().withAvg('children', 'id', 'value').withExists('tags', 'value'),
+		).toThrow('alias');
+		expect(() => Parent.query().withExists('tags', '__proto__')).toThrow('alias');
+		expect(() => Parent.query().withExists('tags', 'tags').with('tags')).toThrow('alias');
+		expect(() => Parent.query().with('tags').withExists('tags', 'tags')).toThrow('alias');
+	});
+});
+
+test('query metrics time root, transaction and failed statements while isolating siblings', async () => {
+	await withModels(async ({ database, Parent }) => {
+		const [observed, empty] = await Promise.all([
+			DB.withQueryMetrics(async (snapshot) => {
+				await Parent.findOrFail(1);
+				await database.transaction((tx) => tx.model(ParentDefinition).findOrFail(2));
+				await expect(database.execute({ text: 'SELECT 1 / 0', params: [] })).rejects.toThrow();
+
+				return snapshot();
+			}),
+			DB.withQueryMetrics(async (snapshot) => {
+				await Promise.resolve();
+
+				return snapshot();
+			}),
+		]);
+
+		expect(empty).toEqual({ count: 0, durationMs: 0 });
+		expect(observed.count).toBe(3);
+		expect(observed.durationMs).toBeGreaterThan(0);
+		expect(Object.keys(observed).sort()).toEqual(['count', 'durationMs']);
+	});
+});
+test('query budgets are async-local across sibling tasks and aggregate nested transactions and execution', async () => {
+	await withModels(async ({ database, Parent }) => {
+		const [a, b] = await Promise.all([
+			DB.expectsDatabaseQueryCount(1, () => Parent.findOrFail(1)),
+			DB.expectsDatabaseQueryCount(3, async () => {
+				await DB.expectsDatabaseQueryCount(1, () => Parent.findOrFail(2));
+				await database.transaction(async (tx) => {
+					await tx.model(ParentDefinition).findOrFail(1);
+					await tx.transaction(async (child) => {
+						await child.model(ParentDefinition).findOrFail(2);
+					});
+				});
+
+				return 42;
+			}),
+		]);
+
+		expect(a.id).toBe(1);
+		expect(b).toBe(42);
+		await expect(DB.expectsDatabaseQueryCount(0, () => Parent.findOrFail(1))).rejects.toThrow(
+			'received 1',
+		);
+		await expect(DB.expectsDatabaseQueryCount(-1, () => Parent.findOrFail(1))).rejects.toThrow(
+			'count',
+		);
+		await expect(DB.expectsDatabaseQueryCount(0, () => Parent.findOrFail(0))).rejects.toThrow(
+			'not found',
+		);
+	});
+});
+test('N+1 detection sees repeated parameterized queries but accepts set loads; lazy guard scopes implicit awaits only', async () => {
+	await withModels(async ({ Parent }) => {
+		const owners = await Parent.query().get();
+
+		await expect(
+			DB.detectNPlusOne(async () => {
+				for (const owner of owners) {
+					await owner.children().get();
+				}
+			}),
+		).rejects.toThrow('N+1');
+		const batch = await DB.detectNPlusOne(() => Parent.query().with('children').get());
+
+		expect(batch.length).toBe(4);
+		await expect(DB.detectNPlusOne(() => Parent.query().get(), 1)).rejects.toThrow('threshold');
+		const first = await Parent.findOrFail(1);
+
+		await expect(DB.preventLazyLoading(async () => await first.children())).rejects.toThrow(
+			'Implicit',
+		);
+		expect((await DB.preventLazyLoading(() => first.children().get())).length).toBe(1);
+		expect((await first.children()).length).toBe(1);
+	});
+});
+
+test('loadMissing preserves constrained results, empty relations and existing parents during nested traversal', async () => {
+	await withModels(async ({ Parent }) => {
+		const parent = await Parent.findOrFail(1);
+
+		await DB.expectsDatabaseQueryCount(2, () =>
+			parent.loadMissing('children', 'rejected', 'children'),
+		);
+		const children = parent.loaded('children');
+
+		expect(children?.map((row) => row.id)).toContain(1);
+		expect(parent.loaded('rejected')).toEqual([]);
+		await DB.expectsDatabaseQueryCount(0, () => parent.loadMissing(['children', 'rejected']));
+		expect(parent.loaded('children')).toBe(children);
+		const empty = await Parent.findOrFail(3);
+
+		await empty.loadMissing('firstChild');
+		await DB.expectsDatabaseQueryCount(0, () => empty.loadMissing('firstChild'));
+		await parent.loadMissing('images.imageable');
+		await DB.expectsDatabaseQueryCount(0, () => parent.loadMissing('images.imageable'));
+	});
+});
+
+test('same-root eager paths resolve once and preserve constrained subsets in both call orders', async () => {
+	await withModels(async ({ database, Parent, trace }) => {
+		await database.execute({ text: 'INSERT INTO scope_children VALUES (10,1,1,NULL)', params: [] });
+		await database.execute({
+			text: "INSERT INTO scope_images VALUES (11,'parents',1,1,NULL)",
+			params: [],
+		});
+		for (const nestedFirst of [true, false]) {
+			const owner = Parent.query();
+
+			if (nestedFirst) {
+				owner.with('children');
+			}
+
+			owner.withWhereHas('children', (q) => q.where({ id: 1 }));
+
+			if (!nestedFirst) {
+				owner.with('children');
+			}
+
+			const before = trace.calls;
+
+			const [result] = await owner.get();
+
+			expect(trace.calls - before).toBe(2);
+			expect(result?.loaded('children')?.map((child) => child.id)).toEqual([1]);
+			const imagesQuery = Parent.query();
+
+			if (nestedFirst) {
+				imagesQuery.with('images.imageable');
+			}
+
+			imagesQuery.withWhereHas('images', (q) => q.where({ id: 1 }));
+
+			if (!nestedFirst) {
+				imagesQuery.with('images.imageable');
+			}
+
+			const nestedBefore = trace.calls;
+
+			const [nested] = await imagesQuery.get();
+
+			expect(trace.calls - nestedBefore).toBe(3);
+			const images = nested?.loaded<ImageEntity[]>('images');
+
+			expect(images?.map((image) => image.id)).toEqual([1]);
+			expect(images?.[0]?.loaded('imageable')).toEqual({ id: 1, child_id: 1 });
+			expect(() => imagesQuery.withWhereHas('images')).toThrow('already constrained');
+		}
+	});
+});
+test('async constraints fail before any query is sent', async () => {
+	await withModels(async ({ Parent, trace }) => {
+		const before = trace.calls;
+
+		expect(() =>
+			// @ts-expect-error Async filters cannot safely modify a synchronous builder.
+			Parent.query().when(true, async (query) => {
+				await Promise.resolve();
+				query.where({ id: 1 });
+			}),
+		).toThrow('synchronous');
+		expect(() =>
+			Parent.query().when(
+				false,
+				() => {},
+				// @ts-expect-error Fallback filters have the same synchronous contract.
+				async () => {
+					throw new Error('ignored rejection');
+				},
+			),
+		).toThrow('synchronous');
+		expect(() =>
+			// @ts-expect-error A deferred relation predicate could broaden a query.
+			Parent.query().withWhereHas('children', async (q) => {
+				await Promise.resolve();
+				q.where({ id: 1 });
+			}),
+		).toThrow('synchronous');
+		expect(trace.calls).toBe(before);
+	});
+});
+
+test('self-relation predicates and aggregates correlate the outer identifier and retain scoped inner filters', async () => {
+	await withModels(async ({ database, Parent, Child }) => {
+		expect(() => Parent.query().whereHas('shadowPivot')).toThrow('shadow');
+		const results = await Parent.query().withExists('selfChildren').orderBy({ id: 'asc' }).get();
+
+		expect(results.map((row) => row.data.selfChildren_exists)).toEqual([true, true, true, false]);
+		await database.execute({
+			text: "INSERT INTO scope_children VALUES (10,1,1,NULL),(11,1,1,'gone')",
+			params: [],
+		});
+		const rows = await Child.query()
+			.withSum('peers', 'id')
+			.withCount('peers')
+			.withAvg('peers', 'id')
+			.withExists('peers')
+			.orderBy({ id: 'asc' })
+			.get();
+
+		expect(rows.map((row) => [row.id, row.data.peers_count, row.data.peers_exists])).toEqual([
+			[1, 2, true],
+			[3, 0, false],
+			[9, 0, false],
+			[10, 0, false],
+		]);
+		expect(Number(rows[0]?.data.peers_sum_id)).toBe(11);
+		expect(Number(rows[0]?.data.peers_avg_id)).toBe(5.5);
+		expect(rows[1]?.data.peers_avg_id).toBeNull();
+		const owners = await Child.query()
+			.withWhereHas('peers', (q) => q.where({ id: 10 }))
+			.where({ active: 1 })
+			.get();
+
+		expect(owners.map((row) => row.id)).toEqual([1]);
+		expect(owners[0]?.loaded('peers')?.map((item) => item.id)).toEqual([10]);
+		expect(
+			(await Child.query().whereRelation('owner', { id: 1 }).orderBy({ id: 'asc' }).get()).map(
+				(row) => row.id,
+			),
+		).toEqual([1, 10]);
 	});
 });

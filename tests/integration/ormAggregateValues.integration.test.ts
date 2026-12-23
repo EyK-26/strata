@@ -167,6 +167,9 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect(await entries.clone().where({ parent_id: 99 }).count()).toBe(0);
 
 			for (const definition of incompatibleCounts) {
+				expect(() =>
+					database.model(definition).query().withAvg('children', 'quantity', 'label'),
+				).toThrow('Aggregate aliases cannot use model casts');
 				expect(() => database.model(definition).query().withCount('children', 'label')).toThrow(
 					'withCount aliases must retain their numeric representation.',
 				);
@@ -174,6 +177,16 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 
 			const ParentModel = database.model(parentDefinition);
 
+			const precise = await ParentModel.query()
+				.withSum('children', 'total')
+				.withAvg('children', 'big_value')
+				.withExists('children')
+				.findOrFail(1);
+
+			expect(precise.get('children_sum_total')).toBe('0.300000000000000003');
+			expect(precise.get('children_avg_big_value')).toBe(
+				await entries.clone().where({ parent_id: 1 }).avg('big_value'),
+			);
 			const rows = await ParentModel.query().orderBy({ column: 'id' }).withCount('children').get();
 
 			expect(rows.map((row) => row.get('children_count'))).toEqual([2, 1, 0]);

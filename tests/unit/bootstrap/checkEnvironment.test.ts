@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
+import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
@@ -574,4 +575,13 @@ test('a stateless application refuses an auth factory that enables a session gua
 			},
 		}),
 	).rejects.toThrow('Expected auth services without a session guard.');
+});
+
+test('application preflight rejects a local inspector on a production boot before any resources open', () => {
+	const http = { inspector: createLocalInspector() };
+
+	const app = defineApp(definition({ http }));
+
+	Reflect.deleteProperty(http, 'inspector');
+	expect(() => app.checkEnvironment(PRODUCTION)).toThrow('Local inspection');
 });

@@ -7,6 +7,7 @@ import {
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
 import type { QueueServices } from './queueServices';
+import type { QueueWorkerTransport } from './queueWorkerTransport';
 import {
 	readStreamQueueDepth,
 	STREAM_GROUP,
@@ -391,3 +392,22 @@ export type {
 export { createFailedJobMetricsCollector, renderFailedJobMetrics } from './failedJobMetrics';
 export type { QueuePrioritySnapshot, RedisQueueSnapshot, RedisQueueSnapshotOptions };
 export { INFLIGHT_SAMPLE_LIMIT, readRedisQueueSnapshot, renderRedisQueueMetrics };
+
+/** Operations-only dashboard data. Redis, failure storage and worker snapshots are sampled independently. */
+export async function readQueueDashboard(
+	redisUrl: string,
+	failedJobs: Pick<QueueServices, 'countForMetrics'>,
+	options: RedisQueueSnapshotOptions & { worker?: Pick<QueueWorkerTransport, 'snapshot'> } = {},
+) {
+	const [snapshot, failedCount] = await Promise.all([
+		readRedisQueueSnapshot(redisUrl, options),
+		failedJobs.countForMetrics(),
+	]);
+
+	return {
+		...snapshot,
+		failedCount,
+		worker: options.worker?.snapshot() ?? null,
+		observedAtMs: Date.now(),
+	};
+}

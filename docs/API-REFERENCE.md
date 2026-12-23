@@ -118,6 +118,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/cache/tokens`
 - `@getstrata/core/config/applicationConfig`
 - `@getstrata/core/config/envSchema`
+- `@getstrata/core/config/features`
 - `@getstrata/core/contracts/application`
 - `@getstrata/core/contracts/authUserDirectory`
 - `@getstrata/core/contracts/container`
@@ -161,11 +162,13 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/database/whereBuilder`
 - `@getstrata/core/errors/http`
 - `@getstrata/core/events`
+- `@getstrata/core/events/broadcast`
 - `@getstrata/core/events/outbox`
 - `@getstrata/core/http`
 - `@getstrata/core/http/authMiddleware`
 - `@getstrata/core/http/authorizeMiddleware`
 - `@getstrata/core/http/bodySizeLimitMiddleware`
+- `@getstrata/core/http/client`
 - `@getstrata/core/http/clientIp`
 - `@getstrata/core/http/conditionalResponse`
 - `@getstrata/core/http/contentNegotiation`
@@ -274,6 +277,9 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/tenant/tenantMiddleware`
 - `@getstrata/core/tracing/traceContext`
 - `@getstrata/core/tracing/tracingMiddleware`
+- `@getstrata/core/validation`
 - `@getstrata/core/validation/rules`
+- `@getstrata/core/validation/uploads`
 - `@getstrata/core/view`
+- `@getstrata/core/view/navigation`
 - `@getstrata/core/view/tokens`

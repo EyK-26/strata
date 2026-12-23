@@ -282,3 +282,53 @@ starter omits React dependencies and the browser session secret.
 Generated configuration keeps local database defaults in `src/config/app.ts`; database commands reuse that configuration. Tenancy is selected there rather than through `TENANCY_DRIVER` in `.env`. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings and then enable `FEATURE_SAML=true`.
 
 Use `bun run format` or `bun run format:check` with the generated Bun version. The CLI formats the new project before creating `.env`. Capability installers format temporary copies of the templates to check for local edits. They never run the formatter on your working tree. Direct template rendering remains deterministic and starts no formatter. `.editorconfig` fixes basic whitespace locally. `strata.layers.json` records generation choices and `.strata/generator.json` records the inventory version, CLI formatter and generated paths.
+
+### Optional React page navigation
+
+The default starter needs no browser bundle. For an interactive section, serve
+your own browser entry built with `bun build resources/js/client.tsx --target=browser`
+and load it from your layout under its existing content security policy.
+The browser target selects the `browser` export of `@getstrata/core/view/navigation`.
+Other bundlers must honor this export condition for client builds. Server imports
+still require Bun. Use the same asset version on both sides and change it when deploying new assets.
+
+In a controller, authorize the read and prepare an explicit public projection
+before choosing the response. The page name and props retain the types declared
+through `withPages`.
+
+```ts
+import { createPageResponder } from '@getstrata/core/view/navigation';
+
+const pages = this.views.withPages<{ 'orders/show': { reference: string } }>();
+const respond = createPageResponder(pages, 'assets-42');
+return respond(request, 'orders/show', { reference: order.reference });
+```
+
+A direct visit renders HTML through the existing view engine. A page visit
+returns only the supplied JSON props, page name and asset version. Shared
+layout resolution is skipped for JSON. Never put authorization in the layout
+or pass an entire model, secrets or server-only props. Both responses use
+`private, no-store` and vary by page negotiation and fetch site.
+
+In your browser entry, use an existing React root and an explicit page map.
+Check application-specific props before rendering.
+
+```tsx
+import { createPageNavigation } from '@getstrata/core/view/navigation';
+
+const pages = createPageNavigation(window, 'assets-42', {
+	'orders/show'({ reference }) {
+		if (typeof reference !== 'string') throw new TypeError('Expected an order reference.');
+		root.render(<Order reference={reference} />);
+	},
+});
+```
+
+Keep real links. For an ordinary unmodified click on an opted-in link, call
+`event.preventDefault()` and `void pages.visit(event.currentTarget.href)`.
+Leave modified clicks, downloads, anchors, external links, forms and sign-in
+flows to the browser. The client issues same-origin GET requests and aborts
+superseded visits. Back and forward refetch the URL without putting props in
+history. Redirects, unknown pages, malformed responses, rendering callback
+errors and asset version conflicts (HTTP 409) fall back to a document visit.
+Call `pages.dispose()` when unmounting the navigation root.

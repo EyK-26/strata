@@ -29,6 +29,7 @@ import type {
 	TransactionOptions,
 } from './driverPorts';
 import type { AttachedSession, BoundRegistry, SessionAuthority } from './modelRegistry';
+import { recordDatabaseQuery } from './queryDiagnostics';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 import { assertBusinessTransactionSql, transactionBeginSql } from './transactionSql';
@@ -379,9 +380,15 @@ class TransactionRuntime {
 							throw mapped;
 						};
 
+						const finish = recordDatabaseQuery(statement.text);
+
 						try {
-							return Promise.resolve(branch.raw.execute<Row>(statement)).catch(failed);
+							const result = Promise.resolve(branch.raw.execute<Row>(statement)).catch(failed);
+
+							return finish ? result.finally(finish) : result;
 						} catch (error) {
+							finish?.();
+
 							return failed(error);
 						}
 					});

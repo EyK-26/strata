@@ -332,6 +332,7 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 				throw new Error('queue:work boot did not configure its worker transport');
 			}
 
+			expect(transport.snapshot()?.running).toBe(false);
 			expect(transport.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
 			const running = transport.start();
 
@@ -342,6 +343,7 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 			expect(Object.isFrozen(transport.connectionMetrics())).toBe(true);
 			expect((await application.application.stop()).successful).toBe(true);
 			await running;
+			expect(transport.snapshot()?.closed).toBe(true);
 			expect(transport.connectionMetrics()).toEqual({ outages: 1, unavailable: true });
 		} finally {
 			peer.stop(true);

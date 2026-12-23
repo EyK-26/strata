@@ -8,6 +8,7 @@ import { markFrameworkAuthority } from '../contracts/handlerScope';
 import type { SqlStatement, TransactionOptions } from './driverPorts';
 import type { DatabaseManager } from './manager';
 import { createBoundRegistryFactory, type PreparedRegistry } from './modelRegistry';
+import { recordDatabaseQuery } from './queryDiagnostics';
 import type { DatabaseSession } from './session';
 import {
 	snapshotStatement,
@@ -119,13 +120,18 @@ function createDatabaseSession(
 
 					return operations.operation(() => {
 						assertActive();
+						const finish = recordDatabaseQuery(statement.text);
+
 						try {
-							return Promise.resolve(
+							const result = Promise.resolve(
 								pool.execute<Row>(statement, { signal: context.signal }),
 							).catch((error: unknown) => {
 								throw mapDatabaseError(error);
 							});
+
+							return finish ? result.finally(finish) : result;
 						} catch (error) {
+							finish?.();
 							throw mapDatabaseError(error);
 						}
 					});

@@ -108,7 +108,13 @@ type QuerySelectItem =
 	| { kind: 'textColumn'; table: string; column: string; as: string }
 	| { kind: 'column'; table: string; column: string; as?: string }
 	| { kind: 'literalText'; value: string; as: string }
-	| { kind: 'subqueryCount'; sql: string; params: readonly unknown[]; as: string }
+	| {
+			kind: 'subqueryCount';
+			result?: 'numeric' | 'boolean';
+			sql: string;
+			params: readonly unknown[];
+			as: string;
+	  }
 	| { kind: 'tsRank'; table: string; column: string; query: string; as: string; config?: string };
 
 type QueryLockOptions = {
