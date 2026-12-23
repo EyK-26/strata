@@ -168,3 +168,27 @@ client and stop that application through `app.application.stop()` yourself.
 Use native HTTP tests for WebSockets, native static bundles, proxy behavior
 and socket-specific behavior. `routeHandler(routes, path, method)` calls one
 registered handler directly when you need to omit transport behavior.
+
+## Fluent assertions and per-application fakes
+
+```ts
+import { assertDatabaseHas, assertResponse, fakeMail } from '@getstrata/bootstrap/testing';
+
+const response = await assertResponse(client.postJson('/api/v1/products', { name: 'Book' }));
+response.assertCreated().assertJsonPath('name', 'Book');
+await assertDatabaseHas(Product.query().where({ name: 'Book' }));
+```
+
+Use a client authenticated through the normal cookie or token flow. The assertion
+helper consumes the response body once. It also checks redirects, exact JSON,
+status codes and validation keys such as `items.0.name`. Database assertions
+accept scoped queries and model lookups. Select the workspace first. For example
+use `assertDatabaseCount(query, 2)`, `assertDatabaseMissing(query)`,
+`assertDatabaseEmpty(query)`, `assertSoftDeleted(query)` or
+`assertModelExists(Product, id)` and `assertModelMissing(Product, id)`.
+
+Create a fresh `fakeMail()`, `fakeQueue()`, `fakeEvents()` or `fakeStorage()` per test
+and inject its `driver` into the service under test. Use `assertSent(predicate)`,
+`assertPushed(job, payload)`, `assertDispatched(name, payload)` or `assertExists(path)`.
+These doubles check calls at the injected boundary. Use the real queue and outbox
+for transaction, retry and delivery tests. Use real storage for path policy tests.

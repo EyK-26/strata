@@ -94,3 +94,15 @@ export async function resetTestDatabase(
 
 	await migrations.fresh(Object.freeze({ ...selected, MIGRATION_DATABASE_URL: migration }));
 }
+
+export {
+	assertResponse,
+	assertDatabaseCount,
+	assertDatabaseEmpty,
+	assertDatabaseHas,
+	assertDatabaseMissing,
+	assertModelExists,
+	assertModelMissing,
+	assertSoftDeleted,
+} from './testing/assertions';
+export { fakeEvents, fakeMail, fakeQueue, fakeStorage } from './testing/fakes';
