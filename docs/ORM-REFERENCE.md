@@ -492,6 +492,11 @@ persistence preserves explicitly supplied keys, including zero.
 
 Builders support `state(valuesOrFunction)`, `sequence(...items)`, `afterMaking`,
 `afterCreating`, `for(parent, foreignKey?)` and `has(childFactory, foreignKey?)`.
+Use `makeMany([{ title: 'A' }, { title: 'B' }])` or `createMany(records)`
+when each row has its own overrides. The input length replaces `count()`.
+Creation runs each full callback and child lifecycle in order and stops on
+the first failure. Wrap persistence in a transaction for all-or-nothing writes.
+
 With a model parent, an omitted foreign key uses the parent table convention.
 The parent key comes from the model's declared primary key, including custom
 keys. Supply the exact child column name for a custom foreign key such as

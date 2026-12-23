@@ -127,6 +127,13 @@ export function checkGeneratedTypes() {
 
 	const attributes: Attributes = factory.make();
 
+	const many: Attributes[] = factory.makeMany([{ title: 'draft' }]);
+
+	const batch: Promise<Article[]> = factory.createMany([{ title: 'published' }]);
+
+	// @ts-expect-error Batch overrides use the same validated attribute keys as make.
+	factory.makeMany([{ missing: true }]);
+
 	const created: Promise<Article> = factory.create();
 
 	const counted: Promise<Article[]> = factory.count(2).state({ title: 'Example' }).create();
@@ -155,5 +162,5 @@ export function checkGeneratedTypes() {
 	attributes.get('title');
 	// @ts-expect-error Factory relationships use a declared child column name.
 	factory.has(factory, 'related');
-	void [created, counted, inferredModel];
+	void [many, batch, created, counted, inferredModel];
 }
