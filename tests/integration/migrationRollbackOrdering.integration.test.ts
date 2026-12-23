@@ -107,7 +107,7 @@ test('ordinary rollback reverses a batch with mixed transaction modes and tied t
 		}
 	}, 'migration_rollback_ord'));
 
-test('read-only status preserves legacy history and a writer upgrades its order', () =>
+test('status, migrate and rollback refuse to invent missing application order', () =>
 	withIsolatedPostgres(async ({ url }) => {
 		const db = new SQL({ ...postgresUrlOptions(url), max: 1 });
 
@@ -125,34 +125,23 @@ test('read-only status preserves legacy history and a writer upgrades its order'
 				);
 				INSERT INTO framework_migrations (name, batch) VALUES ('003_later', 1), ('001_base', 1)
 			`);
-			await db.unsafe('SET default_transaction_read_only = on');
-			expect(await getMigrationStatus(db, definitions)).toEqual([
-				{ name: '001_base', status: 'up', batch: 1 },
-				{ name: '002_early', status: 'pending', batch: null },
-				{ name: '003_later', status: 'up', batch: 1 },
-			]);
-			await db.unsafe('SET default_transaction_read_only = off');
-			expect(await migrateDatabase(db, definitions)).toBe(1);
-			expect(
-				await db.unsafe('SELECT name, batch FROM framework_migrations ORDER BY application_order'),
-			).toEqual([
-				{ name: '001_base', batch: 1 },
-				{ name: '003_later', batch: 1 },
-				{ name: '002_early', batch: 2 },
-			]);
-			const rolledBack: string[] = [];
+			const snapshot = async () =>
+				Array.from(await db.unsafe('SELECT * FROM framework_migrations ORDER BY name'));
 
-			expect(
-				await rollbackDatabase(db, definitions, {
-					step: 3,
-					onRolledBack: (name) => rolledBack.push(name),
-				}),
-			).toBe(3);
-			expect(rolledBack).toEqual(['002_early', '003_later', '001_base']);
+			const initial = await snapshot();
+
+			const error = /Incomplete framework_migrations.*application_order/;
+
+			await db.unsafe('SET default_transaction_read_only = on');
+			await expect(getMigrationStatus(db, definitions)).rejects.toThrow(error);
+			await db.unsafe('SET default_transaction_read_only = off');
+			await expect(migrateDatabase(db, definitions)).rejects.toThrow(error);
+			await expect(rollbackDatabase(db, definitions)).rejects.toThrow(error);
+			expect(await snapshot()).toEqual(initial);
 		} finally {
 			await db.close();
 		}
-	}, 'migration_legacy_order'));
+	}, 'migration_missing_order'));
 
 test(
 	'CLI preview and apply reject drift before a backfill and rollback follows recorded order',
