@@ -2,7 +2,7 @@
 /** Build every core entry in one graph so classes, brands and execution carriers have one owner. */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import { packageRuntime, runtimeGuardBanner } from './runtime-guard';
 import { renderSubpathEntry } from './subpath-entry';
@@ -103,6 +103,12 @@ export async function buildCorePackage(
 			const specifier = key === '.' ? '@getstrata/core' : '@getstrata/core/' + subpath;
 
 			aliases.set(specifier, source);
+
+			if (key === './view/navigation' && entry.browser) {
+				// The guard below re-exports the same compiled module the browser receives.
+				continue;
+			}
+
 			const definitions = join(repository, 'src/core/database/definitions.ts');
 
 			const input =
@@ -197,6 +203,22 @@ export async function buildCorePackage(
 			if (!browser.success) {
 				throw new AggregateError(browser.logs, 'Browser navigation build failed.');
 			}
+
+			const entry = join(packageDirectory, navigation.import);
+
+			const specifier = relative(
+				dirname(entry),
+				join(packageDirectory, navigation.browser),
+			).replaceAll('\\', '/');
+
+			await mkdir(dirname(entry), { recursive: true });
+			await writeFile(
+				entry,
+				runtimeGuardBanner(runtime.name, runtime.bun) +
+					'\nexport * from ' +
+					JSON.stringify(specifier) +
+					';\n',
+			);
 		}
 
 		for (const [path, declaration] of declarations) {
