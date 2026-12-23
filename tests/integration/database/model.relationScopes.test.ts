@@ -1243,3 +1243,25 @@ test('N+1 detection sees repeated parameterized queries but accepts set loads; l
 		expect((await first.children()).length).toBe(1);
 	});
 });
+
+test('loadMissing preserves constrained results, empty relations and existing parents during nested traversal', async () => {
+	await withModels(async ({ Parent }) => {
+		const parent = await Parent.findOrFail(1);
+
+		await DB.expectsDatabaseQueryCount(2, () =>
+			parent.loadMissing('children', 'rejected', 'children'),
+		);
+		const children = parent.loaded('children');
+
+		expect(children?.map((row) => row.id)).toContain(1);
+		expect(parent.loaded('rejected')).toEqual([]);
+		await DB.expectsDatabaseQueryCount(0, () => parent.loadMissing(['children', 'rejected']));
+		expect(parent.loaded('children')).toBe(children);
+		const empty = await Parent.findOrFail(3);
+
+		await empty.loadMissing('firstChild');
+		await DB.expectsDatabaseQueryCount(0, () => empty.loadMissing('firstChild'));
+		await parent.loadMissing('images.imageable');
+		await DB.expectsDatabaseQueryCount(0, () => parent.loadMissing('images.imageable'));
+	});
+});

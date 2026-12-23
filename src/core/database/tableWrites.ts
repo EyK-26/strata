@@ -276,6 +276,7 @@ export async function updateRowById<
 	binding: TableBinding<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 	changes: UpdateValues<TEntity, PrimaryKey>,
+	scope?: QueryOptions<TEntity>,
 ): Promise<TEntity | null> {
 	const dialect = binding.dialect;
 
@@ -284,7 +285,7 @@ export async function updateRowById<
 
 	return await getBindingPorts(binding).mutation('updated', (mutating) =>
 		withDatabaseErrorHandling(async () => {
-			const statement = buildUpdateQuery(dialect, binding.table, id, changes);
+			const statement = buildUpdateQuery(dialect, binding.table, id, changes, scope);
 
 			const [record] = await mutating.session.execute<TEntity>(statement);
 
@@ -307,8 +308,9 @@ export async function updateRowByIdOrThrow<
 	id: TEntity[PrimaryKey],
 	changes: UpdateValues<TEntity, PrimaryKey>,
 	errorFactory: ErrorFactory<TEntity[PrimaryKey]> | undefined,
+	scope?: QueryOptions<TEntity>,
 ): Promise<TEntity> {
-	const record = await updateRowById(binding, id, changes);
+	const record = await updateRowById(binding, id, changes, scope);
 
 	if (record) {
 		return record;

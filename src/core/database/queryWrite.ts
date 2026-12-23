@@ -224,11 +224,7 @@ function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TE
 
 	const returningColumns = buildReturningColumns(dialect, table);
 
-	assertWriteOptions(scope);
-
-	const { clause } = buildQueryWhereClause(dialect, table, scope, scope.whereNodes ?? [], params);
-
-	const scopeSuffix = clause ? ` AND (${clause.slice(' WHERE '.length)})` : '';
+	const scopeSuffix = scopedKeySuffix(dialect, table, scope, params);
 
 	return {
 		text: `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${assignments.join(', ')} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${primaryKeyPlaceholder}${scopeSuffix}${returningSuffix(dialect, returningColumns)}`,
@@ -236,11 +232,25 @@ function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TE
 	};
 }
 
+function scopedKeySuffix<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	dialect: SqlDialect,
+	table: TableDefinition<TEntity, PrimaryKey>,
+	scope: QueryOptions<TEntity>,
+	params: unknown[],
+): string {
+	assertWriteOptions(scope);
+
+	const { clause } = buildQueryWhereClause(dialect, table, scope, scope.whereNodes ?? [], params);
+
+	return clause ? ` AND (${clause.slice(' WHERE '.length)})` : '';
+}
+
 function buildUpdateQuery<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	dialect: SqlDialect,
 	table: TableDefinition<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 	changes: UpdateValues<TEntity, PrimaryKey>,
+	scope?: QueryOptions<TEntity>,
 ): { text: string; params: unknown[] } {
 	const entries = getDefinedColumnEntries(table, changes, {
 		exclude: [table.primaryKey],
@@ -267,7 +277,11 @@ function buildUpdateQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 
 	appendSoftDeleteScope(dialect, table, {}, scopeClauses);
 
-	const scopeSuffix = scopeClauses.length > 0 ? ` AND ${scopeClauses.join(' AND ')}` : '';
+	const scopeSuffix = scope
+		? scopedKeySuffix(dialect, table, scope, params)
+		: scopeClauses.length > 0
+			? ` AND ${scopeClauses.join(' AND ')}`
+			: '';
 
 	return {
 		text: `UPDATE ${quoteIdentifier(dialect, table.name)} SET ${setClause} WHERE ${quoteIdentifier(dialect, table.primaryKey)} = ${primaryKeyPlaceholder}${scopeSuffix}${returningSuffix(dialect, returningColumns)}`,

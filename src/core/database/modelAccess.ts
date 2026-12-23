@@ -32,7 +32,7 @@ interface ModelPort<TEntity extends object, PrimaryKey extends keyof TEntity & s
 	exists(): boolean;
 	markDeleted(): void;
 	original(): Partial<TEntity>;
-	accept(record: TEntity): void;
+	accept(record: TEntity, columns?: readonly string[]): void;
 	/** The live loaded-relations record. */
 	relations(): Record<string, unknown>;
 }

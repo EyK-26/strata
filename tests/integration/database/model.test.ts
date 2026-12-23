@@ -389,3 +389,40 @@ describe('Model relationships', () => {
 		});
 	});
 });
+
+test('touch and fresh preserve scopes, reject pending edits and only timestamp a persisted row', async () => {
+	const connection = new FakeConnection();
+
+	await withArticles(connection, async ({ ScopedModelClass }) => {
+		const row = {
+			id: 1,
+			title: 'persisted',
+			body: 'body',
+			meta: null,
+			published: true,
+			created_at: new Date(0),
+			updated_at: new Date(0),
+		};
+
+		const pending = ScopedModelClass.newRecord({ title: 'new' });
+
+		await expect(pending.touch()).rejects.toThrow('persisted');
+		const article = ScopedModelClass.hydrate(row);
+
+		article.set('title', 'unsaved');
+		await expect(article.touch()).rejects.toThrow('pending');
+		expect(connection.calls).toHaveLength(0);
+		article.set('title', 'persisted');
+		connection.queue([{ ...row, updated_at: new Date(1) }]);
+		expect(await article.touch()).toBe(article);
+		expect(article.wasChanged('updated_at')).toBeTrue();
+		expect(article.get('updated_at').getTime()).toBe(1);
+		expect(connection.calls[0]?.query).toContain(
+			'SET "updated_at" = $1 WHERE "id" = $2 AND ("articles"."published" = $3)',
+		);
+		expect(connection.calls[0]?.params).toEqual([expect.any(Date), 1, true]);
+		connection.queue([]);
+		expect(await article.fresh()).toBeNull();
+		expect(connection.calls[1]?.query).toContain('"published" =');
+	});
+});

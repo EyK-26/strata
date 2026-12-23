@@ -161,6 +161,7 @@ async function saveModel<
 	entity: Self,
 	port: ModelPort<TEntity, PrimaryKey>,
 	targetId: TEntity[PrimaryKey],
+	touch = false,
 ): Promise<Self> {
 	getBindingPorts(port.binding).assertMutation(port.exists() ? 'updated' : 'created');
 	const ModelClass = modelFacade(entity);
@@ -182,7 +183,7 @@ async function saveModel<
 	if (updating) {
 		const dirty = changedAttributes(port.attributes(), port.original());
 
-		if (Object.keys(dirty).length === 0) {
+		if (!touch && Object.keys(dirty).length === 0) {
 			await runObservers(entity, 'saved');
 
 			return entity;
@@ -197,9 +198,15 @@ async function saveModel<
 			ModelClass.$casts,
 		);
 
-		const record = await updateRowByIdOrThrow(port.binding, targetId, changes, undefined);
+		const record = await updateRowByIdOrThrow(
+			port.binding,
+			targetId,
+			changes,
+			undefined,
+			touch ? ModelClass.scopeQuery().getOptions() : undefined,
+		);
 
-		port.accept(record);
+		port.accept(record, Object.keys(changes));
 		await runObservers(entity, 'updated');
 		await runObservers(entity, 'saved');
 
@@ -305,7 +312,7 @@ async function restoreModel<
 		return null;
 	}
 
-	port.accept(record);
+	port.accept(record, [resolveSoftDeleteColumn(port.binding.table) ?? 'deleted_at']);
 	await runObservers(entity, 'restored');
 
 	return entity;
@@ -444,6 +451,43 @@ async function prepareModelUpdate<R extends object, K extends keyof R & string>(
 	return writePayload<R>(changes, facade.$casts);
 }
 
+function replicateModel<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	entity: Model<TEntity, PrimaryKey>,
+	values: TEntity,
+	hidden: ReadonlySet<string>,
+	except: readonly string[],
+) {
+	const facade = modelFacade(entity);
+
+	const table = facade.binding.table;
+
+	const omit = new Set([
+		table.primaryKey,
+		'created_at',
+		'updated_at',
+		'tenant_id',
+		resolveSoftDeleteColumn(table),
+		...(facade.$hidden ?? []),
+		...hidden,
+		...except,
+	]);
+
+	const attributes: Partial<TEntity> = Object.create(null);
+
+	for (const column of table.columns) {
+		if (
+			!omit.has(column) &&
+			(!facade.$visible || facade.$visible.includes(column)) &&
+			facade.$casts[column] !== 'hashed' &&
+			Object.hasOwn(values, column)
+		) {
+			attributes[column] = values[column];
+		}
+	}
+
+	return facade.newRecord({}).fill(snapshotAttributes(attributes));
+}
+
 function persistedModelKey<R extends object, K extends keyof R & string>(
 	port: ModelPort<R, K>,
 ): R[K] {
@@ -533,7 +577,7 @@ async function incrementModel<
 		return record;
 	});
 
-	port.accept(record);
+	port.accept(record, [column, ...Object.keys(extras)]);
 	await runObservers(entity, 'updated');
 	await runObservers(entity, 'saved');
 
@@ -541,6 +585,8 @@ async function incrementModel<
 }
 
 export {
+	replicateModel,
+	persistedModelKey,
 	createOwnedModel,
 	deleteModel,
 	forceDeleteModel,

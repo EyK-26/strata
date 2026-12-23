@@ -29,19 +29,25 @@ You can also select a registered class explicitly with `database.model(Note)`
 or `tx.model(Note)`. Models and query builders stay bound to the session that
 created them. The table below describes the full bound model and instance API.
 
-| Operation                                                        | Contract                                                                                                                 |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                                                     |
-| `create(values, guarded?)`                                       | Save one model and return it. The optional second argument supplies trusted non-fillable values, such as a workspace ID. |
-| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                                                 |
-| `model.fill(values)`                                             | Apply mass assignment without writing.                                                                                   |
-| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                                            |
-| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                                                   |
-| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                                                     |
-| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key.                          |
-| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                                                   |
-| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.                               |
-| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.                                |
+| Operation                                                        | Contract                                                                                                                                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                                                                                                                 |
+| `create(values, guarded?)`                                       | Save one model and return it. The optional second argument supplies trusted non-fillable values, such as a workspace ID.                                                             |
+| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                                                                                                             |
+| `model.fill(values)`                                             | Apply mass assignment without writing.                                                                                                                                               |
+| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                                                                                                        |
+| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                                                                                                               |
+| `model.fresh()`                                                  | Resolve a new instance by persisted key under the same scopes. Local edits are untouched. Returns null for a new or missing record.                                                  |
+| `model.isDirty(...columns)`                                      | Compare pending values with their persisted snapshots, including nested edits. New records have only pending values.                                                                 |
+| `model.wasChanged(...columns)`                                   | Check the last accepted write on this instance. Insert records all returned columns. Update records the model write payload. Refresh clears this history and rollback restores it.   |
+| `model.replicate(...except)`                                     | Make an unsaved copy of assignable public columns in the same session, excluding key, timestamps, `tenant_id`, soft-delete marker, hidden fields, hashed casts and named exceptions. |
+| `model.touch()`                                                  | Write `updated_at` on a clean, persisted model with timestamps enabled. Applies scopes, update observers and write hooks. Save or discard pending edits first.                       |
+| `model.loadMissing(...relations)`                                | Load only missing relations, including nested paths. Existing constrained and empty results stay cached.                                                                             |
+| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                                                                                                                 |
+| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key.                                                                                      |
+| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                                                                                                               |
+| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.                                                                                           |
+| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.                                                                                            |
 
 Use `Note.all()` to read the scoped collection and `Note.firstWhere(filter)` for a
 single match. For ordering, bounds, locks or soft-delete visibility, start a
