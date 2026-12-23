@@ -352,6 +352,13 @@ ${plan.decisions.rls ? 'On an empty local database, `db:migrate` creates the def
 ${renderSupportingToolsReadme(projectName, plan)}
 ## Develop
 
+Use \`bun strata doctor\` to check your configured services. For a first resource,
+run \`bun strata make:model Product -a\`, review the migration and policy, then
+run \`bun strata migrate\` and \`bun strata route:list --path=products\`.
+Run \`bun strata test\` for the generated tests. The optional \`--database\`
+flag checks isolated test settings before launch. Database tests must still
+use the test environment helper to select a disposable database.
+
 - \`src/routes/web.ts\` and \`src/routes/api.ts\`: browser and API routes with their middleware.
 - \`src/http/controllers/\` and \`src/http/requests/\`: named HTTP actions and request validation.
 - \`src/models/\`: model classes extending \`defineModel(...)\`; register them in \`src/models/register.ts\`.
@@ -359,7 +366,7 @@ ${renderSupportingToolsReadme(projectName, plan)}
 - \`src/config/app.ts\`: stack and feature defaults. Environment variables override them. For custom settings, declare an \`environmentSchema\` in \`defineApp\` and add keys to \`.env.example\`. Run \`bun strata env:init\` and \`bun strata secrets:check\`. See the [application settings guide](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#application-settings).
 - \`src/bootstrap/createApp.ts\`: application services and the route entry point. Optional \`src/modules/\` packages add feature composition.
 
-Run \`bun strata make:resource Product --crud\` for a model, migration, validated controller, resource presenter and policy. The generated module registers its files at boot. If you use an explicit manifest, include the module there. The policy denies access until you define its rules. Use \`bun strata make:controller Catalog --resource\` for action stubs when your own domain service handles persistence, or add \`--model=Product\` to generate actions for an existing model.
+The equivalent \`bun strata make:resource Product --crud\` includes a model, migration, validated controller, resource presenter and policy. The generated module registers its files at boot. If you use an explicit manifest, include the module there. The policy denies access until you define its rules. Use \`bun strata make:controller Catalog --resource\` for action stubs when your own domain service handles persistence, or add \`--model=Product\` to generate actions for an existing model.
 
 Use the model class inside registered business routes. Declare the foreign key in the migration and model before adding the relationship method \`category() { return this.belongsTo(Category, "category_id"); }\`. Register both classes in \`src/models/register.ts\`.
 

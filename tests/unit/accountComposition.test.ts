@@ -988,3 +988,18 @@ test('caller mutation cannot change the auth provider guard or grant lists', () 
 	expect(services.workspace.abilities('admin')).toContain('admin:read');
 	expect(services.workspace.credentialCeiling()).not.toContain('extra:write');
 });
+
+test('mutating the original guard list cannot remove the configured bearer mechanism', async () => {
+	const { accounts, ports } = fixture(false);
+
+	const guards: Array<'api' | 'session'> = ['api'];
+
+	const provider = accountProvider(accounts, { ...config, guards });
+
+	guards.length = 0;
+	const request = new Request('https://app.example.test/', {
+		headers: { authorization: 'Bearer opaque' },
+	});
+
+	expect((await provider.create(options).metadata(ports).authenticate(request)).user?.id).toBe(7);
+});
