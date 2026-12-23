@@ -42,7 +42,8 @@ type RelationValue<V, M> = V extends RelatedRecord[] ? M[] : V extends RelatedRe
 
 type RelationQueryShape = { get(): Promise<RelatedRecord | RelatedRecord[] | null> };
 
-type BuilderMethod = 'where' | 'orderBy' | 'limit' | 'withPivotValues' | 'snapshot';
+type BuilderMethod =
+	'where' | 'orderBy' | 'limit' | 'withPivotValues' | 'latestOfMany' | 'oldestOfMany' | 'snapshot';
 
 type ModelMethod = 'get' | 'first' | 'create' | 'createMany' | 'save';
 

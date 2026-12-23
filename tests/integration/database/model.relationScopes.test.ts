@@ -92,6 +92,12 @@ class ParentEntity extends Model<P, 'id'> {
 	children() {
 		return this.hasMany(ChildDefinition, 'parent_id');
 	}
+	newest() {
+		return this.hasOne(ChildDefinition, 'parent_id').latestOfMany('active');
+	}
+	oldest() {
+		return this.hasOne(ChildDefinition, 'parent_id').oldestOfMany();
+	}
 	firstChild() {
 		return this.hasOne(ChildDefinition, 'parent_id');
 	}
@@ -1045,5 +1051,90 @@ test('association rollback preserves a later unsaved foreign-key edit for a rebo
 		expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
 		await Parent.bind(parent).save();
 		expect((await Parent.findOrFail(1)).get('child_id')).toBe(4);
+	});
+});
+
+test('conditional filters, descending order, firstOr and sole observe scopes and bounded reads', async () => {
+	await withModels(async ({ Child, trace }) => {
+		const q = Child.query()
+			.when(
+				false,
+				() => {
+					throw new Error('unexpected apply');
+				},
+				(query) => query.where({ active: 1 }),
+			)
+			.when(1, (query, n) => query.where({ parent_id: n }));
+
+		expect((await q.sole()).id).toBe(1);
+		expect(
+			await q.firstOr(() => {
+				throw new Error('unexpected fallback');
+			}),
+		).toBeInstanceOf(ChildEntity);
+		expect(
+			await Child.query()
+				.where({ id: 5 })
+				.firstOr(() => 42),
+		).toBe(42);
+		await expect(Child.query().where({ id: 5 }).sole()).rejects.toThrow('not found');
+		await expect(Child.query().sole()).rejects.toThrow('multiple');
+		expect(trace.sqlLog.at(-1)).toMatch(/LIMIT 2/);
+		expect((await Child.query().orderByDesc('id').limit(1).sole()).id).toBe(9);
+	});
+});
+test('withWhereHas filters matching owners and eagerly loads the same scoped subset', async () => {
+	await withModels(async ({ Parent, Child, trace }) => {
+		let calls = 0;
+
+		const q = Parent.query().withWhereHas('children', (query) => {
+			calls++;
+			query.where({ id: 1 });
+		});
+
+		const before = trace.calls;
+
+		const [owner] = await q.get();
+
+		expect(trace.calls - before).toBe(2);
+		expect(calls).toBe(1);
+		expect(owner?.loaded<{ id: number }[]>('children')?.map((item) => item.id)).toEqual([1]);
+		expect(await Parent.query().whereRelation('children', { id: 2 }).count()).toBe(0);
+		expect(await Parent.query().whereRelation('children', { id: 3 }).count()).toBe(1);
+		const child = await Child.findOrFail(1);
+
+		expect((await Parent.query().whereBelongsTo(child, 'child').sole()).id).toBe(1);
+		expect(() => Parent.query().whereBelongsTo(child, 'children')).toThrow('belongsTo');
+		expect(() => Parent.query().whereBelongsTo(Child.newRecord({ id: 1 }), 'child')).toThrow(
+			'persisted',
+		);
+	});
+});
+test('ordered one-of-many eager loads use a stable primary key tie-breaker', async () => {
+	await withModels(async ({ database, Parent }) => {
+		await database.execute({
+			text: 'INSERT INTO scope_children VALUES (10,1,1,NULL),(11,1,1,NULL),(12,1,0,NULL)',
+			params: [],
+		});
+		const first = await Parent.query().with('newest', 'oldest').findOrFail(1);
+
+		expect(first.loaded<{ id: number }>('newest')?.id).toBe(11);
+		expect(first.loaded<{ id: number }>('oldest')?.id).toBe(1);
+		expect((await first.firstChild().latestOfMany().get())?.id).toBe(11);
+		expect((await first.firstChild().oldestOfMany('active').get())?.id).toBe(1);
+	});
+});
+test('syncWithoutDetaching adds missing IDs without deleting or duplicating existing memberships', async () => {
+	await withModels(async ({ database, Parent }) => {
+		const parent = await Parent.findOrFail(1);
+
+		await parent.tags().syncWithoutDetaching([1, 4, 4]);
+		await parent.tags().syncWithoutDetaching(['4']);
+		const rows = await database.execute<{ tag_id: number }>({
+			text: 'SELECT tag_id FROM scope_pivot WHERE parent_id=1 ORDER BY tag_id',
+			params: [],
+		});
+
+		expect(rows.map((row) => row.tag_id)).toEqual([1, 2, 3, 4]);
 	});
 });

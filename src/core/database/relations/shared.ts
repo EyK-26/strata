@@ -260,7 +260,7 @@ type AnyRelationQuery = {
 	hydrateEager(row: Record<string, unknown>, alias: string, forNestedLoading?: boolean): unknown;
 	get(): Promise<unknown>;
 	toExistsClause(parentTable: string): ExistsClause;
-	where?(where: Record<string, unknown>): unknown;
+	where(where: Record<string, unknown>): unknown;
 	then?: (
 		onfulfilled?: ((value: unknown) => unknown) | null,
 		onrejected?: ((reason: unknown) => unknown) | null,

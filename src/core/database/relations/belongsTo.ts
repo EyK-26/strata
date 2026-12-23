@@ -2,9 +2,12 @@ import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts } from '#strata-orm-internal';
 
+import type { Model } from '../model.ts';
+import { getModelBinding, inspectModelState } from '../modelAccess.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';
+import { keyWhere } from '../tablePorts.ts';
 import { TableQuery } from '../tableQuery.ts';
 import { updateRowById } from '../tableWrites.ts';
 import type { QueryOptions, QueryWhere, UpdateValues } from '../types.ts';
@@ -112,6 +115,18 @@ class BelongsToRelationQuery<
 		return typeof value === 'object' && value !== null
 			? this.related.newFromTrustedRecord(value)
 			: value;
+	}
+
+	forOwner<R extends object, K extends keyof R & string>(owner: Model<R, K>): this {
+		if (!Object.is(getModelBinding(owner), this.related.binding) || !owner.$exists) {
+			throw new TypeError('Expected a persisted owner bound to this relation and session.');
+		}
+
+		const key = this.relation.ownerKey;
+
+		const id = Reflect.get(inspectModelState(owner).original, key);
+
+		return this.where(keyWhere({ [key]: requireRelationKey(id) }));
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {

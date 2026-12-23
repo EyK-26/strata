@@ -86,6 +86,29 @@ count under `comments_count`. Supply a second argument to rename the attribute.
 
 ## Query builder
 
+Use `when(value, apply, otherwise?)` to apply a synchronous constraint if a value
+is truthy. Both callbacks receive the builder. The first also receives the value.
+`orderByDesc('id')` replaces the order just like `orderBy({ id: 'desc' })`.
+
+```ts
+const products = await Product.query()
+	.when(categoryId, (query, id) => query.where({ category_id: id }))
+	.withWhereHas('reviews', (reviews) => reviews.where({ published: true }))
+	.orderByDesc('id')
+	.get();
+```
+
+`firstOr(() => fallback)` calls the fallback only on a miss. `sole()` reads up to
+two rows from the selected window and requires exactly one. Zero matches raise
+`RecordNotFoundError`; multiple matches raise `RangeError`.
+
+`whereRelation('reviews', { published: true })` filters owners by a related record.
+`withWhereHas` applies one constraint to both the existence check and eager load.
+`whereBelongsTo(category, 'category')` requires a persisted related model in the
+same session. These filters respect related model scopes and soft deletion.
+On `hasOne`, use `latestOfMany(column?)` or `oldestOfMany(column?)`. The related
+primary key serves as both the default sort and a deterministic tie breaker.
+
 Obtain a builder with `Note.query()`. Add filters before a
 terminal operation. Builders are mutable; use separate builders for separate
 plans. Each terminal captures its inputs when called.
@@ -363,8 +386,8 @@ loads. On a persisted model, await `associate(parent)` or `dissociate()` to writ
 the foreign key immediately. These targeted updates preserve pending edits,
 invalidate loaded relations and skip model timestamps and observers.
 Many-to-many writes include `attach(ids)`, `detach(ids?)`, `toggle(ids)`,
-`sync(ids)` and `withPivotValues(values)` for extra
-pivot write columns. `sync` replaces this parent’s memberships; use `attach` to add memberships.
+`sync(ids)`, `syncWithoutDetaching(ids)` and `withPivotValues(values)` for extra
+pivot write columns. `sync` replaces this parent’s memberships; use `syncWithoutDetaching` to add only missing memberships and keep others.
 `detach()` removes this parent's pivot rows; it does not
 delete related records. Declare pivot uniqueness/foreign keys in a migration.
 Relation writes and application authorization are separate concerns.

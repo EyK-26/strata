@@ -25,9 +25,10 @@ import type {
 	ModelRelationName,
 } from './modelRelationTypes.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
+import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import type { AnyRelationQuery } from './relationQuery.ts';
+import { type AnyRelationQuery, BelongsToRelationQuery } from './relationQuery.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -222,6 +223,21 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
+	/** Apply a synchronous query constraint when its input is truthy. */
+	when<V>(
+		value: V,
+		apply: (query: this, value: NonNullable<V>) => void,
+		otherwise?: (query: this) => void,
+	): this {
+		if (value) {
+			apply(this, value);
+		} else {
+			otherwise?.(this);
+		}
+
+		return this;
+	}
+
 	where(input: ModelWhereInput<ModelAttributes<TModel>>): this {
 		this.#query.where(erasedWhere(input));
 
@@ -357,6 +373,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
+	orderByDesc(column: keyof ModelAttributes<TModel> & string): this {
+		return this.orderBy({ column, direction: 'desc' });
+	}
+
 	limit(limit: number): this {
 		this.#query.limit(limit);
 
@@ -459,6 +479,47 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): this;
 	whereHas(name: string, constrain?: (query: never) => void): this {
 		return this.constrainExists(name, constrain, false);
+	}
+
+	withWhereHas<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
+	): this;
+	withWhereHas(name: string, constrain?: (query: never) => void): this {
+		return this.constrainExists(name, constrain, false, true);
+	}
+
+	whereRelation<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		condition: ModelRelationFor<TModel, Name> extends { where(where: infer W): unknown }
+			? W
+			: never,
+	): this;
+	whereRelation(name: string, condition: unknown): this {
+		return this.constrainExists(
+			name,
+			(query: AnyRelationQuery) => {
+				Reflect.apply(query.where, query, [condition]);
+			},
+			false,
+		);
+	}
+
+	whereBelongsTo<R extends object, K extends keyof R & string>(
+		owner: Model<R, K>,
+		name: ModelRelationName<TModel>,
+	): this {
+		return this.constrainExists(
+			name,
+			(query: AnyRelationQuery) => {
+				if (!(query instanceof BelongsToRelationQuery)) {
+					throw new TypeError('Expected a belongsTo relation.');
+				}
+
+				query.forOwner(owner);
+			},
+			false,
+		);
 	}
 
 	has(name: ModelRelationName<TModel>): this {
@@ -871,6 +932,34 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		});
 	}
 
+	async firstOr<F>(fallback: () => F | Promise<F>): Promise<ModelQueryResult<TModel, TCounts> | F> {
+		return (await this.first()) ?? fallback();
+	}
+
+	/** At most two rows are needed to distinguish zero, one and several matches. */
+	sole(): Promise<ModelQueryResult<TModel, TCounts>> {
+		return this.terminal(async (plan) => {
+			plan.limit(capQueryLimit(plan.#query.getOptions().limit, 2));
+			const rows = await delegateOrmTerminal(
+				plan.#query,
+				plan.#query.get,
+				TableQuery.prototype.get,
+			);
+
+			if (rows.length > 1) {
+				throw new RangeError('Expected one record, found multiple.');
+			}
+
+			const [model] = await plan.hydrateRows(rows);
+
+			if (!model) {
+				throw new RecordNotFoundError('Sole record not found.');
+			}
+
+			return model;
+		});
+	}
+
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
 			return delegateOrmTerminal(plan.#query, plan.#query.count, TableQuery.prototype.count);
@@ -1006,6 +1095,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		name: string,
 		constrain: ((query: never) => void) | undefined,
 		not: boolean,
+		eager = false,
 	): this {
 		const statics = modelStatics(this.modelClass);
 
@@ -1016,6 +1106,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		}
 
 		const exists = relationQuery.toExistsClause(statics.binding.table.name);
+
+		if (eager) {
+			const prepared = relationQuery.snapshot();
+
+			prepared.applyEagerLoad(this.#query, name);
+			this.eager.push({ name, path: name, relationQuery: prepared });
+		}
 
 		return not
 			? this.whereNotExists(exists.sql, exists.params)

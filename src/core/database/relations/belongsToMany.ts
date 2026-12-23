@@ -512,7 +512,13 @@ class BelongsToManyRelationQuery<
 		);
 	}
 
+	syncWithoutDetaching(ids: readonly unknown[]): Promise<void> {
+		return this.syncMemberships(ids, false);
+	}
 	sync(ids: readonly unknown[]): Promise<void> {
+		return this.syncMemberships(ids, true);
+	}
+	private syncMemberships(ids: readonly unknown[], detach: boolean): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
@@ -547,7 +553,7 @@ class BelongsToManyRelationQuery<
 
 						const added = [...desired.values()].filter((id) => !present.has(pivotIdKey(id)));
 
-						if (removed.length > 0) {
+						if (detach && removed.length > 0) {
 							await plan.deletePivotRows(connection, removed);
 						}
 
@@ -579,7 +585,7 @@ class BelongsToManyRelationQuery<
 
 					const removed = current.filter((id) => !retained.has(pivotIdKey(id)));
 
-					if (removed.length > 0) {
+					if (detach && removed.length > 0) {
 						await plan.deletePivotRows(connection, removed);
 					}
 				});
