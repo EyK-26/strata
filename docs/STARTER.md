@@ -72,9 +72,9 @@ prevent an initial administrator from completing setup.
 ## Add capabilities to a generated app
 
 Run the command you need from the project directory. Start with a clean working
-tree and use the generator for your recorded installer baseline. If you have
-already upgraded the framework dependencies to a new major, follow
-[the adoption procedure below](#maintaining-a-generated-application) first.
+tree. Use the same major version for the generator, core, bootstrap and CLI.
+The installer reads the generator version from `.strata/generator.json` and
+accepts stable exact, caret and tilde dependency ranges in that major.
 
 ```sh
 bunx create-strata install:api
@@ -206,7 +206,7 @@ the model directly. Larger features can use
   of production demo seeding. See [initial admin](INITIAL-ADMIN.md).
 - File migrations live in `src/db/migrations/`; migration history is separate from
   application data. Do not modify already applied migrations.
-- Apply new schema migrations using the [upgrade procedure](UPGRADING.md).
+- Run `bun run db:migrate` to apply pending migrations.
 - Run Redis jobs with `queue:work` and SQL durable listeners with `outbox:work` in
   separate processes using the same application configuration. HTTP startup does not
   start these workers. See [queues](QUEUES.md) and [scheduling](SCHEDULER.md).
@@ -216,43 +216,7 @@ the model directly. Larger features can use
 Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
 
-## Maintaining a generated application
-
-Update the CLI, bootstrap and core together. Check the resolved versions in
-`bun.lock` and commit it with `package.json`. Installers accept stable exact,
-caret and tilde requirements in the major of the app's installer baseline.
-
-A maintained app that has upgraded its dependencies can adopt the target
-starter for future capability installs. Pin `target_release` to the exact
-generator release and run these commands from the app root.
-
-```sh
-bunx create-strata@"$target_release" upgrade:plan
-bunx create-strata@"$target_release" upgrade:diff
-```
-
-Run the reference generation command from the plan. Review the differences and
-merge needed changes by hand. Adoption checks the generated files that currently
-available capability installers would change. Those files must match the target
-reference and belong to the recorded inventory. The `package.json` check only
-requires compatible dependencies. Paths the installers would create must be free.
-For example, the 12.0.1 React starter with RLS moving to 14.0.0 required
-reconciling both `README.md` and `AGENTS.md` with the target reference.
-Save your edits and reapply them after installation. Review the new field
-helper in `resources/js/Layouts/App.tsx` and the password hints in
-`Register.tsx` and `ResetPassword.tsx` together. The installer cannot
-update these application views on your behalf.
-Review dependency additions and keep historical migrations as recorded.
-
-```sh
-bunx create-strata@"$target_release" upgrade:adopt --apply
-bunx create-strata@"$target_release" install:api
-```
-
-Adoption records `adoptedStarter` alongside the original `starter` in
-`.strata/generator.json`. It writes only the inventory and retains its file list.
-Review and commit the inventory. See the [upgrade guide](UPGRADING.md) for
-qualifying migrations and moving prototypes generated before 10.0.0.
+## Test databases
 
 Check `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` and, with RLS,
 `TEST_OPERATIONS_DATABASE_URL` in your environment and CI. The generated test

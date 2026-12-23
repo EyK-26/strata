@@ -66,13 +66,12 @@ const rows = await db.execute(statement);
 
 This replaces calls such as `buildSelectQuery(notesTable, options)`. The compiler
 uses the supplied descriptor throughout nested conditions and relation queries;
-it never selects a connection or reads an ambient dialect. Existing argument
-order after the dialect, SQL validation and parameter ordering are unchanged.
-`parseQualifiedColumn`, `resolveSoftDeleteColumn` and
-`assertSafeProjectionExpression` remain independent of dialect and keep their
-existing signatures. Table and model queries select their dialect through the owned
-session. An explicit compiler remains a SQL-description API; it does not acquire
-a connection or confer execution authority.
+it never selects a connection or reads an ambient dialect.
+`parseQualifiedColumn` and `resolveSoftDeleteColumn` are independent of dialect.
+Pass the dialect as the second argument to `assertSafeProjectionExpression` so it
+validates the same identifier quoting the compiler uses. Table and
+model queries use the dialect of their session. Compiling a query does not
+acquire a connection or confer execution authority.
 
 ## Transaction work and outcomes
 

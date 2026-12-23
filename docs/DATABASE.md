@@ -414,11 +414,9 @@ The setting applies to rollback too.
 `migrate:rollback` undoes the latest batch by default. Use `--step <count>` to
 select the most recently applied migrations, across batch boundaries when
 needed. Each down runs in reverse application order, including for files added
-between previously applied filenames. New history rows carry an explicit
-application sequence. The first writing migration command upgrades older
-history in batch and filename order, the ordering recorded by the old runner.
-Within legacy batches the exact application order is unavailable. Restore
-missing or changed migration files before rolling them back. Consecutive
+between previously applied filenames. Strata records the application order in
+`framework_migrations.application_order`. Restore missing or changed migration
+files before rolling them back. Consecutive
 transactional downs share a transaction, so a failed rollback guard leaves that
 segment applied. A nontransactional migration runs on its own.
 
@@ -516,8 +514,8 @@ Use UTC timestamps consistently; `timestamptz` columns store instants and read b
 as `Date`. Use explicit domain conversion and JSON encoding.
 
 For advanced construction, import `defineModel` from
-`@getstrata/core/database/model`. See the [public API catalog](API-REFERENCE.md)
-and [upgrade guide](UPGRADING.md). Explicit native clients own their cleanup.
+`@getstrata/core/database/model`. See the [public API catalog](API-REFERENCE.md).
+Explicit native clients own their cleanup.
 
 ## Factories
 

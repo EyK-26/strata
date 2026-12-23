@@ -4,13 +4,6 @@ Laravel-inspired application structure and developer experience, built for
 TypeScript and Bun. Strata combines named models, controllers, requests, policies,
 migrations and jobs with Bun's native HTTP, SQL, file, image and build capabilities.
 
-## Upgrading an application
-
-Strata 10.0.0 is the first maintained baseline. For an older prototype, start
-with a fresh app and database and port your code and data. Historical npm
-messages pointing to 9.x predate this policy. Follow the [upgrade guide](docs/UPGRADING.md)
-for the supported versions, database steps and read-only starter comparison.
-
 ## Create an application
 
 Install [Bun](https://bun.sh). The framework repository and its Docker stages use
@@ -85,7 +78,7 @@ Register the class in `src/models/register.ts` and create its table with a migra
 In a business handler, `await Note.findOrFail(id)` selects the current session.
 Use `Note.where({ body: 'draft' }).get()` for a collection. In a tenant application
 the workspace policy selects the transaction first. See the [database guide](docs/DATABASE.md)
-for explicit session selection and [upgrading](docs/UPGRADING.md) for breaking changes.
+for explicit session selection.
 
 Start with [building an application](docs/BUILDING-APPS.md). Prefer focused package
 imports such as `@getstrata/core/database/model` over the root barrel.
@@ -119,7 +112,7 @@ Package version: **16.0.0** (this checkout; publication is tracked on npm).
 | `create-strata`        | Convenient generator entrypoint for `bunx`                       |
 
 The five packages use one coordinated version. See their changelogs for the next
-release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions. See [upgrading](docs/UPGRADING.md) for the application, package and schema version contracts.
+release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions.
 Installing an update does not rewrite an existing application's generated files.
 
 Published libraries use caret ranges for runtime dependencies and peers, starting

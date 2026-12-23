@@ -48,9 +48,6 @@ opaque bearer tokens. Pass --yes to accept defaults without the wizard.
 The target must be new or an empty directory (\`.\` scaffolds into the current one).
 
 Inside a generated project:
-  bunx create-strata upgrade:plan   Print a command for a matching reference starter
-  bunx create-strata upgrade:diff   Compare starter files without modifying the app
-  bunx create-strata upgrade:adopt --apply   Record a reviewed installer baseline
   bunx create-strata install:passkeys    Add optional passkeys
   bunx create-strata install:api     Add external API tokens
   bunx create-strata install:oidc    Add OpenID Connect to React
@@ -174,10 +171,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			}
 
 			seen.set(key, flag);
-		}
-
-		if (arg === '--apply') {
-			throw new Error('Use --apply only with upgrade:adopt, after reviewing upgrade:diff.');
 		}
 
 		if (arg === '--version') {
@@ -327,6 +320,10 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 
 		if (arg.startsWith('-')) {
 			throw new Error(`Unknown option ${arg}. Pass --help to list flags.`);
+		}
+
+		if (/^[a-z][\w-]+:[\w-]+$/i.test(arg)) {
+			throw new Error(`Unknown command ${arg}. Pass --help to list commands.`);
 		}
 
 		positional.push(arg);

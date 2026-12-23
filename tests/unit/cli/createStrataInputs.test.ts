@@ -591,134 +591,48 @@ test('unattended generation requires consent and validates conflicting options b
 	expect(existsSync(join(root, 'app/misspelling'))).toBe(false);
 });
 
-test('upgrade planning rejects ambiguous inventory, incompatible layers and nested projects', async () => {
+test('retired commands cannot generate a project or modify an existing one', async () => {
 	const root = await tempDir();
 
 	const app = join(root, 'sample');
 
 	generateInto(app, ['--yes', '--frontend=api', '--no-docker']);
-	const path = join(app, 'strata.layers.json');
-
 	const inventory = join(app, '.strata/generator.json');
 
-	const choices = JSON.parse(await readFile(path, 'utf8'));
-
-	const output = spyOn(console, 'log').mockImplementation(() => {});
+	const before = await readFile(inventory, 'utf8');
 
 	const error = spyOn(console, 'error').mockImplementation(() => {});
 
-	const plan = () => runCreateStrata(['upgrade:plan'], app);
+	const output = spyOn(console, 'log').mockImplementation(() => {});
 
 	try {
-		expect(await runCreateStrata(['accidental', '--yes'], app)).toBe(1);
-		expect(existsSync(join(app, 'accidental'))).toBe(false);
-		expect(await runCreateStrata(['upgrade:plan', '--force'], app)).toBe(1);
-		expect(await plan()).toBe(0);
-		expect(output.mock.calls.at(-1)?.[0]).toContain('--no-docker');
-		const historical = JSON.stringify({ version: 1, emittedArtifacts: ['src/app.ts'] });
+		expect(await runCreateStrata(['--help'], app)).toBe(0);
+		const help = output.mock.calls.flat().join(' ');
 
-		await writeFile(inventory, historical);
-		expect(await plan()).toBe(1);
-		expect(error.mock.calls.flat().join(' ')).toContain(
-			'pre-10 prototype, start with a fresh project and database',
-		);
-		expect(await readFile(inventory, 'utf8')).toBe(historical);
-		await writeFile(inventory, JSON.stringify({ version: 1, starter: '^10.0.0' }));
-		expect(await plan()).toBe(1);
-		await writeFile(inventory, JSON.stringify({ version: 1, starter: '9.0.0' }));
-		expect(await plan()).toBe(0);
-		expect(output.mock.calls.at(-2)?.[0]).toContain('fresh project');
-		output.mockClear();
-		for (const invalid of [
-			{},
-			{ ...choices, name: '../other' },
-			{ ...choices, layers: { ...choices.layers, auth: 'cookie' } },
-		]) {
-			await writeFile(path, JSON.stringify(invalid));
-			expect(await plan()).toBe(1);
-			expect(output).not.toHaveBeenCalled();
+		expect(help).toContain('install:api');
+		expect(help).not.toContain('upgrade:');
+		expect(await runCreateStrata(['--version'], app)).toBe(0);
+		expect(output.mock.calls.at(-1)?.[0]).toMatch(/^create-strata \d+\.\d+\.\d+$/);
+		expect(() => parseCreateStrataArgs(['project', '--apply'])).toThrow('Unknown option');
+		for (const command of ['upgrade:plan', 'upgrade:diff', 'upgrade:adopt']) {
+			expect(await runCreateStrata([command], root)).toBe(1);
+			expect(error.mock.calls.at(-1)?.[0]).toContain(`Unknown command ${command}`);
+			expect(await runCreateStrata([command, '--yes'], root)).toBe(1);
+			expect(
+				await runCreateStrata(command === 'upgrade:adopt' ? [command, '--apply'] : [command], app),
+			).toBe(1);
+			expect(error.mock.calls.at(-1)?.[0]).toContain(`Unknown command ${command}`);
 		}
 
-		expect(error.mock.calls.flat().join(' ')).toContain('cannot be reproduced');
+		expect(await runCreateStrata(['accidental', '--yes'], app)).toBe(1);
+		expect(error.mock.calls.at(-1)?.[0]).toContain('already a Strata project');
+		expect(existsSync(join(app, 'accidental'))).toBe(false);
+		expect(readdirSync(root)).toEqual(['sample']);
+		expect(await readFile(inventory, 'utf8')).toBe(before);
 	} finally {
 		output.mockRestore();
 		error.mockRestore();
 	}
-});
-
-test('upgrade:plan prints an exact reference command without touching the app', async () => {
-	const root = await tempDir();
-
-	const app = join(root, 'sample');
-
-	const cli = join(repoRoot, 'packages/strata-starter/cli.ts');
-
-	generateInto(app, [
-		'--yes',
-		'--frontend=react',
-		'--api-tokens',
-		'--tenancy=rls',
-		'--queue=redis',
-		'--mail=smtp',
-		'--docker-services=postgres,adminer',
-		'--registration',
-		'--passkeys',
-		'--oidc',
-		'--scim',
-		'--ci=github',
-	]);
-
-	const layersPath = join(app, 'strata.layers.json');
-
-	const inventoryPath = join(app, '.strata/generator.json');
-
-	const originalLayers = await readFile(layersPath, 'utf8');
-
-	const originalInventory = await readFile(inventoryPath, 'utf8');
-
-	const launch = (...args: string[]) =>
-		Bun.spawnSync([process.execPath, cli, ...args], { cwd: app });
-
-	expect(await runCreateStrata(['upgrade:plan'], app)).toBe(0);
-	const plan = launch('upgrade:plan');
-
-	const preview = launch('upgrade:diff');
-
-	expect(preview.exitCode).toBe(0);
-	expect(preview.stdout.toString()).not.toContain('.env\n');
-	expect(launch('upgrade:diff', '--force').exitCode).toBe(1);
-
-	expect(plan.exitCode).toBe(0);
-	expect(readdirSync(root)).toEqual(['sample']);
-	expect(await readFile(layersPath, 'utf8')).toBe(originalLayers);
-	expect(await readFile(inventoryPath, 'utf8')).toBe(originalInventory);
-	expect(existsSync(join(app, '.env'))).toBe(false);
-
-	const command = plan.stdout.toString().trim().split('\n').at(-1)?.split(' ') ?? [];
-
-	const [runner, generator, target = '', ...flags] = command;
-
-	expect(runner).toBe('bunx');
-	expect(generator).toBe(`create-strata@${JSON.parse(originalInventory).starter}`);
-	expect(target).toMatch(/^\.\.\/strata-reference-\d+\.\d+\.\d+\/sample$/);
-	expect(launch(target, ...flags).exitCode).toBe(0);
-	expect(await readFile(join(app, target, 'strata.layers.json'), 'utf8')).toBe(originalLayers);
-
-	await writeFile(
-		inventoryPath,
-		JSON.stringify({ ...JSON.parse(originalInventory), starter: '9.0.0' }),
-	);
-	const prototype = launch('upgrade:plan');
-
-	expect(prototype.exitCode).toBe(0);
-	expect(prototype.stdout.toString()).toContain('Start with a fresh project and database.');
-
-	const incompatible = JSON.parse(originalLayers);
-
-	incompatible.layers.tenancy = 'column';
-	await writeFile(layersPath, JSON.stringify(incompatible));
-
-	expect(launch('upgrade:plan').stderr.toString()).toContain('Invalid starter tenancy.');
 });
 
 test('the wizard applies an explicit Docker subset after choosing its queue and cache', async () => {
@@ -756,54 +670,6 @@ test('the wizard applies an explicit Docker subset after choosing its queue and 
 		redis: true,
 		mailpit: false,
 	});
-});
-
-test('upgrade:diff compares the target inventory without exposing local content or following links', async () => {
-	const root = await tempDir();
-
-	const app = join(root, 'shop');
-
-	const run = (...args: string[]) =>
-		Bun.spawnSync([process.execPath, join(repoRoot, 'packages/strata-starter/cli.ts'), ...args], {
-			cwd: app,
-		});
-
-	generateProject(
-		{
-			projectName: 'shop',
-			targetDir: app,
-			templateRoot: resolveTemplateRoot(),
-			layers: layersFromFlags(parseCreateStrataArgs(['--yes'])),
-		},
-		'bun',
-	);
-	expect(run('upgrade:diff').stdout.toString().trim()).toBe('No starter file differences.');
-	const readme = join(app, 'README.md');
-
-	const inventory = join(app, '.strata/generator.json');
-
-	const previous = JSON.parse(await readFile(inventory, 'utf8'));
-
-	previous.emittedArtifacts.push('src/old.ts', '../private');
-	await writeFile(inventory, JSON.stringify(previous));
-	await writeFile(readme, 'private work');
-	await rm(join(app, 'AGENTS.md'));
-	const output = spyOn(console, 'log').mockImplementation(() => {});
-
-	try {
-		expect(await runCreateStrata(['upgrade:diff'], app)).toBe(0);
-		const report = output.mock.calls.flat().join('\n');
-
-		expect(report).toContain('changed README.md');
-		expect(report).toContain('missing AGENTS.md');
-		expect(report).toContain('previous only "src/old.ts"');
-		expect(report).not.toContain('private work');
-	} finally {
-		output.mockRestore();
-	}
-	expect(await readFile(readme, 'utf8')).toBe('private work');
-	symlinkSync(readme, join(app, 'AGENTS.md'));
-	expect(run('upgrade:diff').exitCode).toBe(1);
 });
 
 test('Docker instructions distinguish external Redis from a generated service', async () => {

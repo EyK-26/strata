@@ -6,15 +6,15 @@ import {
 	type ListenerDeclarations,
 } from '@getstrata/bootstrap/discoverListeners';
 
-const legacyMessage = (location: string) =>
-	`Listener ${location} must export services and modelEffects declarations; registrar callbacks are no longer supported.`;
+const declarationError = (location: string) =>
+	`Listener ${location} must export services and modelEffects arrays.`;
 
 describe('discoverListeners manifest validation', () => {
 	test('rejects legacy registrar-callback listener objects', async () => {
 		const legacy = { register: () => undefined } as unknown as ListenerDeclarations;
 
 		await expect(discoverListeners({ manifest: [legacy] })).rejects.toThrow(
-			new TypeError(legacyMessage('manifest[0]')),
+			new TypeError(declarationError('manifest[0]')),
 		);
 	});
 
@@ -22,17 +22,19 @@ describe('discoverListeners manifest validation', () => {
 		const valid = defineEventListener('fixture.event', () => {});
 
 		const accessor = Object.defineProperty({ modelEffects: [] }, 'services', {
-			get: () => [],
+			get: () => {
+				throw new Error('Accessors must not run');
+			},
 			enumerable: true,
 		}) as unknown as ListenerDeclarations;
 
 		const nonArray = { services: [], modelEffects: {} } as unknown as ListenerDeclarations;
 
 		await expect(discoverListeners({ manifest: [valid, accessor] })).rejects.toThrow(
-			new TypeError(legacyMessage('manifest[1]')),
+			new TypeError(declarationError('manifest[1]')),
 		);
 		await expect(discoverListeners({ manifest: [valid, nonArray] })).rejects.toThrow(
-			new TypeError(legacyMessage('manifest[1]')),
+			new TypeError(declarationError('manifest[1]')),
 		);
 		expect(await discoverListeners({ manifest: [valid] })).toHaveLength(1);
 	});
