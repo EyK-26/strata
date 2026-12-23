@@ -5,7 +5,8 @@ import { getBindingPorts, type Session } from '#strata-orm-internal';
 /** Helpers and types shared by every relation query. */
 import { Model } from '../model.ts';
 import { acceptRelationRecord, getModelBinding } from '../modelAccess.ts';
-import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
+import { buildJoinClause, buildQueryWhereClause, quoteIdentifier } from '../query.ts';
+import { buildReturningColumns } from '../queryClauses';
 import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertDefinedWhere } from '../queryWhere.ts';
@@ -241,11 +242,8 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 ) {
 	const compiled = relatedOptions(model, filters, options);
 
-	if (
-		reservedTables.includes(model.binding.table.name) ||
-		new Set(reservedTables).size !== reservedTables.length
-	) {
-		throw new TypeError('A self-referential relation predicate requires explicit table aliases.');
+	if (reservedTables.length > 1 && reservedTables[0] === reservedTables[1]) {
+		throw new TypeError('The pivot or through table cannot shadow the outer relation table.');
 	}
 
 	if (compiled.joins?.some((join) => reservedTables.includes(join.table))) {
@@ -262,11 +260,37 @@ function relatedConditions<T extends object, K extends keyof T & string>(
 		parameters,
 	);
 
+	const table = model.binding.table;
+
+	const source = quoteIdentifier(dialect, table.name);
+
+	const joins = buildJoinClause(dialect, compiled.joins);
+
+	if (reservedTables.includes(table.name)) {
+		// Qualify the correlation against an aliased derived table. Keeping joins and
+		// filters inside preserves scope SQL, including explicitly qualified references.
+		// A relation can reserve the outer table plus at most one pivot or bridge.
+		const name =
+			['strata_related', 'strata_related_'].find(
+				(candidate) => !reservedTables.includes(candidate),
+			) ?? 'strata_related__';
+
+		return {
+			source: `(SELECT ${buildReturningColumns(dialect, table)} FROM ${source}${joins}${extra.clause}) AS ${quoteIdentifier(dialect, name)}`,
+			target: { name, columns: table.columns },
+			sql: '',
+			joins: '',
+			params: extra.params,
+		};
+	}
+
 	const predicate = extra.clause.replace(/^ WHERE /, '');
 
 	return {
 		sql: predicate ? ` AND (${predicate})` : '',
-		joins: buildJoinClause(dialect, compiled.joins),
+		joins,
+		source,
+		target: table,
 		params: extra.params,
 	};
 }

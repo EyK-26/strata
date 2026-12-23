@@ -183,8 +183,6 @@ class BelongsToManyRelationQuery<
 	toExistsClause(parentTable: string): ExistsClause {
 		const dialect = relationBinding(this.parent).dialect;
 
-		const relatedTable = this.related.binding.table.name;
-
 		const extra = relatedConditions(
 			dialect,
 			this.related,
@@ -194,9 +192,9 @@ class BelongsToManyRelationQuery<
 			[parentTable, this.relation.pivotTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, relatedTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.pivotTable)} ON ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.relatedPivotKey)} = ${qualifyColumn(dialect, relatedTable, this.relation.relatedKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.foreignPivotKey)} = ${qualifyColumn(dialect, parentTable, this.relation.parentKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source} INNER JOIN ${quoteIdentifier(dialect, this.relation.pivotTable)} ON ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.relatedPivotKey)} = ${qualifyColumn(dialect, extra.target.name, this.relation.relatedKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.pivotTable, this.relation.foreignPivotKey)} = ${qualifyColumn(dialect, parentTable, this.relation.parentKey)}${extra.sql}`;
 
-		return { sql, params: extra.params, target: this.related.binding.table };
+		return { sql, params: extra.params, target: extra.target };
 	}
 
 	private connection(): Session {

@@ -113,8 +113,9 @@ two rows from the selected window and requires exactly one. Zero matches raise
 Additional `with('reviews.author')` paths share that constrained load in either
 order. A second `withWhereHas` on the same relation is ambiguous and throws.
 Use synchronous callbacks for `when` and relation predicates. Resolve async inputs
-before building the query. Correlated predicates and aggregates on self-relations
-need explicit table aliases and are rejected by the convenience methods.
+before building the query. Self-relation predicates and aggregates
+use a separate SQL alias to keep inner scopes and outer identifiers distinct.
+Use a separate pivot or bridge table for many-to-many and through relations.
 `whereBelongsTo(category, 'category')` requires a persisted related model in the
 same session. These filters respect related model scopes and soft deletion.
 On `hasOne`, use `latestOfMany(column?)` or `oldestOfMany(column?)`. The related

@@ -68,7 +68,14 @@ const images = defineTable<I, 'id'>({
 	softDeletes: true,
 });
 
-class ChildEntity extends Model<C, 'id'> {}
+class ChildEntity extends Model<C, 'id'> {
+	peers() {
+		return this.hasMany(ChildDefinition, 'parent_id');
+	}
+	owner() {
+		return this.belongsTo(ChildDefinition, 'parent_id');
+	}
+}
 
 class TagEntity extends Model<T, 'id'> {}
 
@@ -83,6 +90,9 @@ class ImageEntity extends Model<I, 'id'> {
 }
 
 class ParentEntity extends Model<P, 'id'> {
+	shadowPivot() {
+		return this.belongsToMany(ChildDefinition, 'scope_parents', 'id', 'child_id');
+	}
 	selfChildren() {
 		return this.hasMany(ParentDefinition, 'child_id');
 	}
@@ -1343,12 +1353,10 @@ test('same-root eager paths resolve once and preserve constrained subsets in bot
 		}
 	});
 });
-test('ambiguous self predicates and async constraints fail before any query is sent', async () => {
+test('async constraints fail before any query is sent', async () => {
 	await withModels(async ({ Parent, trace }) => {
 		const before = trace.calls;
 
-		expect(() => Parent.query().whereHas('selfChildren')).toThrow('self');
-		expect(() => Parent.query().withExists('selfChildren')).toThrow('self');
 		expect(() =>
 			Parent.query().when(true, async (query) => {
 				await Promise.resolve();
@@ -1371,5 +1379,47 @@ test('ambiguous self predicates and async constraints fail before any query is s
 			}),
 		).toThrow('synchronous');
 		expect(trace.calls).toBe(before);
+	});
+});
+
+test('self-relation predicates and aggregates correlate the outer identifier and retain scoped inner filters', async () => {
+	await withModels(async ({ database, Parent, Child }) => {
+		expect(() => Parent.query().whereHas('shadowPivot')).toThrow('shadow');
+		const results = await Parent.query().withExists('selfChildren').orderBy({ id: 'asc' }).get();
+
+		expect(results.map((row) => row.data.selfChildren_exists)).toEqual([true, true, true, false]);
+		await database.execute({
+			text: "INSERT INTO scope_children VALUES (10,1,1,NULL),(11,1,1,'gone')",
+			params: [],
+		});
+		const rows = await Child.query()
+			.withSum('peers', 'id')
+			.withCount('peers')
+			.withAvg('peers', 'id')
+			.withExists('peers')
+			.orderBy({ id: 'asc' })
+			.get();
+
+		expect(rows.map((row) => [row.id, row.data.peers_count, row.data.peers_exists])).toEqual([
+			[1, 2, true],
+			[3, 0, false],
+			[9, 0, false],
+			[10, 0, false],
+		]);
+		expect(Number(rows[0]?.data.peers_sum_id)).toBe(11);
+		expect(Number(rows[0]?.data.peers_avg_id)).toBe(5.5);
+		expect(rows[1]?.data.peers_avg_id).toBeNull();
+		const owners = await Child.query()
+			.withWhereHas('peers', (q) => q.where({ id: 10 }))
+			.where({ active: 1 })
+			.get();
+
+		expect(owners.map((row) => row.id)).toEqual([1]);
+		expect(owners[0]?.loaded('peers')?.map((item) => item.id)).toEqual([10]);
+		expect(
+			(await Child.query().whereRelation('owner', { id: 1 }).orderBy({ id: 'asc' }).get()).map(
+				(row) => row.id,
+			),
+		).toEqual([1, 10]);
 	});
 });

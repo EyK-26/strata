@@ -4,7 +4,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 
 import type { Model } from '../model.ts';
 import { getModelBinding, inspectModelState } from '../modelAccess.ts';
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';
 import { keyWhere } from '../tablePorts.ts';
@@ -132,8 +132,6 @@ class BelongsToRelationQuery<
 	toExistsClause(parentTable: string): ExistsClause {
 		const dialect = relationBinding(this.parent).dialect;
 
-		const relatedTable = this.related.binding.table.name;
-
 		const extra = relatedConditions(
 			dialect,
 			this.related,
@@ -143,9 +141,9 @@ class BelongsToRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, relatedTable)}${extra.joins} WHERE ${qualifyColumn(dialect, relatedTable, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.ownerKey)} = ${qualifyColumn(dialect, parentTable, this.relation.foreignKey)}${extra.sql}`;
 
-		return { sql, params: extra.params, target: this.related.binding.table };
+		return { sql, params: extra.params, target: extra.target };
 	}
 
 	get(): Promise<RelatedRecord | null> {

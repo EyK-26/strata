@@ -1,7 +1,7 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
 import { getModelBinding, Model, saveRelatedModel } from '../model.ts';
-import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { qualifyColumn } from '../query.ts';
 import { capQueryLimit } from '../queryClauses.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasManyRelation } from '../relationships.ts';
@@ -124,8 +124,6 @@ class HasManyRelationQuery<
 	toExistsClause(parentTable: string): ExistsClause {
 		const dialect = relationBinding(this.parent).dialect;
 
-		const childTable = this.related.binding.table.name;
-
 		const extra = relatedConditions(
 			dialect,
 			this.related,
@@ -135,9 +133,9 @@ class HasManyRelationQuery<
 			[parentTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, childTable)}${extra.joins} WHERE ${qualifyColumn(dialect, childTable, this.relation.foreignKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+		const sql = `SELECT 1 FROM ${extra.source}${extra.joins} WHERE ${qualifyColumn(dialect, extra.target.name, this.relation.foreignKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
-		return { sql, params: extra.params, target: this.related.binding.table };
+		return { sql, params: extra.params, target: extra.target };
 	}
 
 	private scopedQuery(): TableQuery<TChild, ChildKey> | null {
