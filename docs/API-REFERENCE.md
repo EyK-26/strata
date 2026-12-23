@@ -118,6 +118,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/cache/tokens`
 - `@getstrata/core/config/applicationConfig`
 - `@getstrata/core/config/envSchema`
+- `@getstrata/core/config/features`
 - `@getstrata/core/contracts/application`
 - `@getstrata/core/contracts/authUserDirectory`
 - `@getstrata/core/contracts/container`

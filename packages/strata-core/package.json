@@ -259,6 +259,11 @@
 			"import": "./dist/entries/config/envSchema.js",
 			"default": "./dist/entries/config/envSchema.js"
 		},
+		"./config/features": {
+			"types": "./dist/core/config/features.d.ts",
+			"import": "./dist/entries/config/features.js",
+			"default": "./dist/entries/config/features.js"
+		},
 		"./config/applicationConfig": {
 			"types": "./dist/core/config/applicationConfig.d.ts",
 			"import": "./dist/entries/config/applicationConfig.js",

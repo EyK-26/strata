@@ -793,3 +793,20 @@ manifest the packages follow that list. Modules share a priority order and dupli
 names fail before registration. A package can expose a typed options factory that
 returns its module, including providers and policies. Strata never scans dependencies
 or runs unlisted package initialization code on your behalf.
+
+## Feature decisions
+
+Use a typed rollout policy independent of access control.
+
+```ts
+import { defineFeatures } from '@getstrata/core/config/features';
+
+const flags = defineFeatures<{ workspace: number }>()({
+	newEditor: ({ workspace }) => workspace === 12,
+});
+const enabled = await flags.for({ workspace: 12 }).active('newEditor');
+```
+
+Create one scope with `flags.for(context)` per request. Concurrent checks share
+one decision per key within that scope, including a failed decision. Use
+`all('one', 'two')` to combine checks. Keep policy authorization separate.
