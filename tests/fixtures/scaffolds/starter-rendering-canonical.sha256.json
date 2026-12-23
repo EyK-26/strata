@@ -205,7 +205,7 @@
 			"src/models/register.ts": "85ba56c7c1e62be2c3b70ebecefcd13b0f23a5122648ddad707e2f425e12214e",
 			"src/outbox/registry.ts": "91d34a342f04e28c7bf86a269a4b15e86ca3f966f651af403ff6e4c7d7085553",
 			"src/policies/register.ts": "85069b642fe0025efbd423f3c0aeefd005b7f89909fb8a5b8aed78ebdb7ff667",
-			"src/routes/api.ts": "43af197e14a597cbdfbba5b5e957761a6a3e88490670dcffc1559fe2e660d7e8",
+			"src/routes/api.ts": "ab1314d2f30066095c6ae7dd03d697eaad38df025e70416aa01a3d78e3b1161e",
 			"src/routes/web.ts": "ae9f7bc49de7e8a277c783eb5bd9e7ea4f7a9bd6029c87b3f7c6ab715c86d328",
 			"src/webhooks/dispatchWebhook.ts": "d96e163a938af04ec923b8f8ccda63f226d20ee803180cefaf75ce185065c827",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",

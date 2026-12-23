@@ -80,7 +80,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 
 		files[`routes/${kind}.ts`] =
 			`import type { ${declared ? 'AppRouteDeclarations, ' : ''}AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
-import { ${kind === 'api' && plan.decisions.scim ? 'compileRouteMap, ' : ''}composeRouteMaps } from "@getstrata/bootstrap/routePlan";
+import { ${kind === 'api' && plan.decisions.scim ? 'compileRouteMap, ' : ''}composeRouteMaps${kind === 'api' && plan.layers.extras.webhooks ? ', defineRoutes' : ''} } from "@getstrata/bootstrap/routePlan";
 ${imports[kind].filter(Boolean).join('\n')}
 
 ${routes.map((route) => route.source).join('\n\n')}

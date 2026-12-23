@@ -85,6 +85,7 @@ const probe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
+import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
@@ -101,6 +102,19 @@ function missingTable(error:unknown,table:string):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ if(process.argv[2]==='present'){
+  const hooks=getRouteInventory(compileRouteMap(app.routes)).filter(r=>r.path.startsWith('/api/v1/webhooks')&&!r.implicitHead);
+  assert.deepEqual(hooks.map(r=>r.method+' '+r.path).sort(),${webhooks} ? [
+   'DELETE /api/v1/webhooks/:id','GET /api/v1/webhooks','GET /api/v1/webhooks/:id/deliveries',
+   'POST /api/v1/webhooks','POST /api/v1/webhooks/:id/test',
+  ] : []);
+  for(const hook of hooks){
+   assert.ok(hook.middleware.includes('authenticated'));
+   assert.ok(hook.middleware.includes('${tenancy === 'rls' ? 'ability:workspace:manage' : 'admin'}'));
+   assert.ok(hook.openApi?.summary);
+   if(hook.path.includes(':id'))assert.ok(hook.openApi.parameters?.some(p=>p.in==='path'&&p.name==='id'&&p.required));
+  }
+ }
  const [mainRole]=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.main-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));
  assert.deepEqual(mainRole,{rolsuper:false,rolbypassrls:false});
  const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
