@@ -3,6 +3,7 @@ import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/ht
 import { normalizeMimeType } from './mimeType';
 import { parseMultipartUploadStream } from './streamingUpload';
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
+import { assertUploadLimit } from './uploadLimit';
 import { DEFAULT_UPLOAD_POLICY, isAllowedMimeType, type UploadPolicy } from './uploads';
 
 interface ParsedUpload {
@@ -25,9 +26,7 @@ async function validateUploadFile(
 	fieldName = 'file',
 	policy: UploadPolicy = DEFAULT_UPLOAD_POLICY,
 ): Promise<ParsedUpload> {
-	if (!Number.isSafeInteger(policy.maxBytes) || policy.maxBytes <= 0) {
-		throw new RangeError('Upload limit must be a positive safe integer.');
-	}
+	assertUploadLimit(policy.maxBytes);
 
 	if (typeof policy.allowUnknownMime !== 'boolean') {
 		throw new TypeError('Upload allowUnknownMime must be a boolean.');

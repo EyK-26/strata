@@ -181,6 +181,6 @@ const avatar = imageRule({ maxWidth: 512, maxHeight: 512, maxBytes: 500_000 });
 
 Use `await document(request, 'document')` for the validated file or
 `await avatar(request, 'avatar')` for a decoded and freshly encoded image.
-Persist its returned `body` and `contentType`. Set the upload route's request
+Image dimensions are checked before encoding. The byte limit applies to both input and encoded output. Persist the returned `body` and `contentType`. Set the upload route's request
 budget independently to allow the multipart framing. Use the streaming API
 for large files that do not need decoding.

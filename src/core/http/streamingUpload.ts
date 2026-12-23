@@ -5,11 +5,10 @@ import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/ht
 import type { StreamingStorage } from '../storage/storage';
 
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
+import { assertUploadLimit, ENVELOPE_LIMIT } from './uploadLimit';
 import { DEFAULT_UPLOAD_POLICY, isAllowedMimeType, type UploadPolicy } from './uploads';
 
 const HEADER_LIMIT = 16 * 1024;
-
-const ENVELOPE_LIMIT = 64 * 1024;
 
 const CR = 0x0d;
 
@@ -370,13 +369,7 @@ async function parseMultipartUploadStream(
 	fieldName = 'file',
 	policy: UploadPolicy = DEFAULT_UPLOAD_POLICY,
 ): Promise<UploadedFile> {
-	if (
-		!Number.isSafeInteger(policy.maxBytes) ||
-		policy.maxBytes <= 0 ||
-		policy.maxBytes > Number.MAX_SAFE_INTEGER - ENVELOPE_LIMIT
-	) {
-		throw new RangeError('Upload limit must be a positive safe integer.');
-	}
+	assertUploadLimit(policy.maxBytes);
 
 	const maxBytes = policy.maxBytes;
 

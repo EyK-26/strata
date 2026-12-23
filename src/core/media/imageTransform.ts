@@ -18,6 +18,9 @@ const CONTENT_TYPES = {
 type ImageOutputFormat = 'jpeg' | 'png' | 'webp';
 
 interface ImageTransformOptions {
+	/** Optional input bounds checked before encoding, independently of target size. */
+	readonly maxInputWidth?: number;
+	readonly maxInputHeight?: number;
 	readonly width?: number;
 	readonly height?: number;
 	/** With both dimensions, preserve aspect ratio inside the box or stretch to fill it. */
@@ -110,6 +113,8 @@ function transformOptions(input: ImageTransformOptions): ImageTransformOptions {
 				'format',
 				'quality',
 				'withoutEnlargement',
+				'maxInputWidth',
+				'maxInputHeight',
 				'contentType',
 			].includes(key) ||
 			!descriptor ||
@@ -121,7 +126,25 @@ function transformOptions(input: ImageTransformOptions): ImageTransformOptions {
 		values[key] = descriptor.value;
 	}
 
-	const { width, height, fit, format, quality, withoutEnlargement, contentType } = values;
+	const {
+		width,
+		height,
+		fit,
+		format,
+		quality,
+		withoutEnlargement,
+		contentType,
+		maxInputWidth,
+		maxInputHeight,
+	} = values;
+
+	if (maxInputWidth !== undefined) {
+		dimension(maxInputWidth);
+	}
+
+	if (maxInputHeight !== undefined) {
+		dimension(maxInputHeight);
+	}
 
 	if (width !== undefined) {
 		dimension(width);
@@ -158,6 +181,8 @@ function transformOptions(input: ImageTransformOptions): ImageTransformOptions {
 	}
 
 	return {
+		maxInputWidth,
+		maxInputHeight,
 		width,
 		height,
 		fit,
@@ -225,6 +250,13 @@ async function transformImageContents(
 		metadata = await source.metadata();
 	} catch (error) {
 		throw imageFailure(error);
+	}
+
+	if (
+		(settings.maxInputWidth !== undefined && metadata.width > settings.maxInputWidth) ||
+		(settings.maxInputHeight !== undefined && metadata.height > settings.maxInputHeight)
+	) {
+		throw new RangeError('Image dimensions exceed the limit.');
 	}
 
 	const detected = inputFormat(metadata.format);

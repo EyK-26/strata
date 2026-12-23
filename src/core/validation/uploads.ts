@@ -1,5 +1,6 @@
 import { ValidationError } from '../errors/http';
 import { parseMultipartUpload, validateUploadFile } from '../http/parseMultipartUpload';
+import { assertUploadLimit } from '../http/uploadLimit';
 import { DEFAULT_MAX_UPLOAD_BYTES, isAllowedMimeType } from '../http/uploads';
 import { transformImageContents } from '../media/imageTransform';
 
@@ -26,9 +27,7 @@ export function fileRule({
 		throw new TypeError('Expected a non-empty list of allowed MIME types.');
 	}
 
-	if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-		throw new RangeError('Expected a positive safe byte limit.');
-	}
+	assertUploadLimit(maxBytes);
 
 	const policy = { maxBytes, allowUnknownMime: false };
 
@@ -48,7 +47,7 @@ export function fileRule({
 
 /** Decode the image under Bun's pixel ceiling. Return fresh encoded bytes, never the original container. */
 export function imageRule({
-	maxBytes,
+	maxBytes = DEFAULT_MAX_UPLOAD_BYTES,
 	maxWidth = 4096,
 	maxHeight = 4096,
 }: Limits & { maxWidth?: number; maxHeight?: number } = {}) {
@@ -64,14 +63,19 @@ export function imageRule({
 	return async (input: Request | File, field = 'image') => {
 		const file = await read(input, field);
 
-		const image = await transformImageContents(file.contents, { contentType: file.mimeType }).catch(
-			() => {
-				throw invalid(field, 'Invalid image.');
-			},
-		);
+		const image = await transformImageContents(file.contents, {
+			contentType: file.mimeType,
+			maxInputWidth: maxWidth,
+			maxInputHeight: maxHeight,
+		}).catch((error: unknown) => {
+			throw invalid(
+				field,
+				error instanceof RangeError ? 'Image dimensions exceed the limit.' : 'Invalid image.',
+			);
+		});
 
-		if (image.width > maxWidth || image.height > maxHeight) {
-			throw invalid(field, 'Image dimensions exceed the limit.');
+		if (image.body.byteLength > maxBytes) {
+			throw invalid(field, 'Encoded image exceeds the byte limit.');
 		}
 
 		return image;

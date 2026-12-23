@@ -47,3 +47,15 @@ test('image admission checks bytes and dimensions and returns only decoded and r
 		imageRule()(new File([bytes.slice(0, 16)], 'broken.png', { type: 'image/png' })),
 	).rejects.toBeInstanceOf(ValidationError);
 });
+
+test('byte limits leave room for multipart framing and also bound normalized output', async () => {
+	expect(() => fileRule({ types: ['text/plain'], maxBytes: Number.MAX_SAFE_INTEGER })).toThrow();
+	const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+
+	const file = new File([gif], 'pixel.gif', { type: 'image/gif' });
+
+	expect((await imageRule()(file)).body.byteLength).toBeGreaterThan(gif.length);
+	await expect(imageRule({ maxBytes: gif.length })(file)).rejects.toMatchObject({
+		details: { image: ['Encoded image exceeds the byte limit.'] },
+	});
+});
