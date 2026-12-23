@@ -40,6 +40,7 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly app: object;
 	readonly pool: object;
 	readonly branch: object;
+	readonly transactional: boolean;
 	readonly tenant: ExecutionTenantRef | undefined;
 	readonly onSession: (session: Session) => TableBinding<R, K>;
 	readonly hooks: ModelHooks<R, K> | undefined;

@@ -163,7 +163,11 @@ async function saveModel<
 	targetId: TEntity[PrimaryKey],
 	touch = false,
 ): Promise<Self> {
-	getBindingPorts(port.binding).assertMutation(port.exists() ? 'updated' : 'created');
+	const ports = getBindingPorts(port.binding);
+
+	ports.assertMutation(port.exists() ? 'updated' : 'created');
+	const observed = ports.observers.length > 0;
+
 	const ModelClass = modelFacade(entity);
 
 	const timestamps = ModelClass.$timestamps ?? true;
@@ -172,11 +176,11 @@ async function saveModel<
 
 	const updating = entity.$exists;
 
-	if ((await runObservers(entity, 'saving')) === false) {
+	if (observed && (await runObservers(entity, 'saving')) === false) {
 		return entity;
 	}
 
-	if ((await runObservers(entity, updating ? 'updating' : 'creating')) === false) {
+	if (observed && (await runObservers(entity, updating ? 'updating' : 'creating')) === false) {
 		return entity;
 	}
 
@@ -184,7 +188,9 @@ async function saveModel<
 		const dirty = changedAttributes(port.attributes(), port.original());
 
 		if (!touch && Object.keys(dirty).length === 0) {
-			await runObservers(entity, 'saved');
+			if (observed) {
+				await runObservers(entity, 'saved');
+			}
 
 			return entity;
 		}
@@ -207,8 +213,11 @@ async function saveModel<
 		);
 
 		port.accept(record, Object.keys(changes));
-		await runObservers(entity, 'updated');
-		await runObservers(entity, 'saved');
+
+		if (observed) {
+			await runObservers(entity, 'updated');
+			await runObservers(entity, 'saved');
+		}
 
 		return entity;
 	}
@@ -225,8 +234,11 @@ async function saveModel<
 	const record = await createRow(port.binding, payload);
 
 	port.accept(record);
-	await runObservers(entity, 'created');
-	await runObservers(entity, 'saved');
+
+	if (observed) {
+		await runObservers(entity, 'created');
+		await runObservers(entity, 'saved');
+	}
 
 	return entity;
 }

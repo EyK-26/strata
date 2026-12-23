@@ -395,29 +395,40 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	#acceptPersistedAttributes(record: TEntity, columns?: readonly string[]): void {
-		const original = this.#originalAttributes;
+		const ports = getBindingPorts(this.#binding);
 
-		const lastWrite = this.#lastWrite;
+		let written: Partial<TEntity>;
 
-		const beforeWrite = snapshotAttributes<Partial<TEntity>>(this.#attributes);
+		if (ports.transactional) {
+			const original = this.#originalAttributes;
 
-		const existed = this.#exists;
+			const lastWrite = this.#lastWrite;
 
-		let written = beforeWrite;
+			const beforeWrite = snapshotAttributes<Partial<TEntity>>(this.#attributes);
 
-		// Admission precedes hydration and acceptance. Restoration touches only native
-		// base state: subclass methods, casts and observers never run in finalization.
-		getBindingPorts(this.#binding).registerRestore(() => {
-			this.#attributes = {
-				...beforeWrite,
-				...changedAttributes(this.#attributes, written),
-			} as TEntity;
-			this.#originalAttributes = original;
-			this.#lastWrite = lastWrite;
-			this.#exists = existed;
+			const existed = this.#exists;
 
-			return undefined;
-		});
+			written = beforeWrite;
+
+			// Admission precedes hydration and acceptance. Restoration touches only native
+			// base state: subclass methods, casts and observers never run in finalization.
+			ports.registerRestore(() => {
+				this.#attributes = {
+					...beforeWrite,
+					...changedAttributes(this.#attributes, written),
+				} as TEntity;
+				this.#originalAttributes = original;
+				this.#lastWrite = lastWrite;
+				this.#exists = existed;
+
+				return undefined;
+			});
+		} else {
+			// A root session has no rollback history. Preserve admission before hydration
+			// without cloning a prior row and retaining a callback that can never run.
+			ports.assertActive();
+		}
+
 		const hydrated = modelFacade(this).hydrateAttributes(record);
 
 		written = snapshotAttributes<Partial<TEntity>>(hydrated);

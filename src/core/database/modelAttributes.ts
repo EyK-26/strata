@@ -31,13 +31,15 @@ function snapshotAttributes(values: object): LoadedAttributes {
 }
 
 function changedAttributes(values: object, original: object): LoadedAttributes {
-	const before = new Map<string, unknown>(Object.entries(original));
+	const changed: LoadedAttributes = Object.create(null);
 
-	return Object.fromEntries(
-		Object.entries(values).filter(
-			([key, value]) => !before.has(key) || !isDeepStrictEqual(value, before.get(key)),
-		),
-	);
+	for (const [key, value] of Object.entries(values)) {
+		if (!Object.hasOwn(original, key) || !isDeepStrictEqual(value, Reflect.get(original, key))) {
+			changed[key] = value;
+		}
+	}
+
+	return changed;
 }
 
 const BCRYPT_HASH_PATTERN =

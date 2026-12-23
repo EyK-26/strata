@@ -230,7 +230,12 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 			const hook = getBindingPorts(this.binding).dehydrate;
 
-			const written = hook ? await hook(snapshotAttributes(cast) as Readonly<Partial<R>>) : cast;
+			// Capture already owns every nested value. Only user hooks can retain one.
+			if (!hook) {
+				return cast;
+			}
+
+			const written = await hook(snapshotAttributes(cast) as Readonly<Partial<R>>);
 
 			return snapshotAttributes<LoadedAttributes>(written);
 		});
