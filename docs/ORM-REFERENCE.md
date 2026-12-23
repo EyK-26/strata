@@ -491,3 +491,26 @@ The parent key comes from the model's declared primary key, including custom
 keys. Supply the exact child column name for a custom foreign key such as
 `product_sku`. Plain records require an `id` value and an explicit foreign key.
 Keep parent and child writes in the same `DB.transaction` for atomicity.
+
+## Query diagnostics for development and tests
+
+```ts
+const products = await DB.expectsDatabaseQueryCount(2, () => Product.query().with('reviews').get());
+await DB.detectNPlusOne(() => renderProducts(products));
+await DB.preventLazyLoading(() => renderProducts(products));
+```
+
+All three callbacks are asynchronous-context local, nest independently, and
+return the callback result. Counts include application SQL sent through Strata
+sessions, including transactions and savepoints, excluding transaction control.
+Only a successful callback triggers an assertion. Original exceptions propagate.
+A failing diagnostic does not undo committed writes. Use these in tests or
+during development, outside user-facing write paths.
+
+`detectNPlusOne(work, threshold = 3)` flags a repeated SELECT statement shape
+within the callback. It tracks the first 1,024 distinct SELECT texts during the callback
+without inspecting parameter values or printing SQL. Intentional repeats can also trigger it; different SQL
+shapes and queries outside Strata sessions may escape detection.
+`preventLazyLoading` refuses implicit loads such as `await product.reviews()`.
+Properties never issue queries. Explicit `.get()` or `.load()` remain available.
+Prefer `.with('reviews')` for batches and `product.loaded('reviews')` in views.

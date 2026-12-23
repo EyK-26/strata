@@ -29,6 +29,7 @@ import type {
 	TransactionOptions,
 } from './driverPorts';
 import type { AttachedSession, BoundRegistry, SessionAuthority } from './modelRegistry';
+import { recordDatabaseQuery } from './queryDiagnostics';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 import { assertBusinessTransactionSql, transactionBeginSql } from './transactionSql';
@@ -380,6 +381,8 @@ class TransactionRuntime {
 						};
 
 						try {
+							recordDatabaseQuery(statement.text);
+
 							return Promise.resolve(branch.raw.execute<Row>(statement)).catch(failed);
 						} catch (error) {
 							return failed(error);

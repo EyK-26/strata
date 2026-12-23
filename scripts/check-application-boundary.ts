@@ -37,6 +37,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	persistenceBinding: ['database/bindings'],
 	poolManager: ['database/manager'],
 	sessionFactory: ['database/sessionFactory'],
+	queryDiagnostics: ['database/queryDiagnostics'],
 	transactionSession: ['database/transactionSession'],
 	persistenceTypesPort: ['database/session', 'database/driverPorts'],
 	sqlTypes: ['database/table', 'database/types', 'database/keyset'],
@@ -258,8 +259,15 @@ const layerDependencies: Readonly<
 		values: ['persistenceErrors', 'handlerScope'],
 		types: ['persistenceTypesPort', 'ormIdentity'],
 	},
+	queryDiagnostics: { values: [], types: [] },
 	sessionFactory: {
-		values: ['persistenceErrors', 'handlerScope', 'transactionSession', 'modelRegistry'],
+		values: [
+			'queryDiagnostics',
+			'persistenceErrors',
+			'handlerScope',
+			'transactionSession',
+			'modelRegistry',
+		],
 		types: [
 			'applicationTypes',
 			'executionOperationsToken',
@@ -269,7 +277,7 @@ const layerDependencies: Readonly<
 		],
 	},
 	transactionSession: {
-		values: ['transactionSql', 'persistenceErrors', 'ormIdentity'],
+		values: ['queryDiagnostics', 'transactionSql', 'persistenceErrors', 'ormIdentity'],
 		types: [
 			'applicationTypes',
 			'executionOperationsToken',
@@ -439,6 +447,7 @@ const layerDependencies: Readonly<
 	},
 	relations: {
 		values: [
+			'queryDiagnostics',
 			'tableOperations',
 			'ormIdentity',
 			'sqlCompiler',
@@ -462,6 +471,7 @@ const layerDependencies: Readonly<
 	databaseToken: { values: ['token'], types: ['poolManager', 'persistenceTypesPort'] },
 	modelClass: {
 		values: [
+			'queryDiagnostics',
 			'queryExpressions',
 			'ormDefinitions',
 			'ormIdentity',
@@ -750,6 +760,7 @@ function allows(file: string, edge: DependencyEdge): boolean {
 			RUNTIME_PATH,
 			PATH('runtime/modelScope'),
 			PATH('database/transactionSession'),
+			PATH('database/queryDiagnostics'),
 			PATH('database/ormInternal'),
 		].includes(file) &&
 		edge.path === 'node:async_hooks'

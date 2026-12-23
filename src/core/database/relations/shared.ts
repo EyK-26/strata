@@ -6,6 +6,7 @@ import { getBindingPorts, type Session } from '#strata-orm-internal';
 import { Model } from '../model.ts';
 import { acceptRelationRecord, getModelBinding } from '../modelAccess.ts';
 import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
+import { implicitLoadBlocked } from '../queryDiagnostics';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertDefinedWhere } from '../queryWhere.ts';
 import type { SqlDialect } from '../sqlDialects';
@@ -151,7 +152,13 @@ function thenGet<T>(
 	onfulfilled?: ((value: T) => unknown) | null,
 	onrejected?: ((reason: unknown) => unknown) | null,
 ): Promise<unknown> {
-	return get().then(onfulfilled ?? undefined, onrejected ?? undefined);
+	const result = implicitLoadBlocked()
+		? Promise.reject<T>(
+				new Error('Implicit relation loading disabled. Use with() or an explicit get().'),
+			)
+		: get();
+
+	return result.then(onfulfilled ?? undefined, onrejected ?? undefined);
 }
 
 /**

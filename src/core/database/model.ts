@@ -71,6 +71,7 @@ import type {
 	RelatedRef,
 } from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
+import { detectNPlusOne, expectsDatabaseQueryCount, preventLazyLoading } from './queryDiagnostics';
 import { assertWriteData, escapeLike, op } from './queryExpression.ts';
 import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
@@ -118,6 +119,9 @@ type ClassBinding<C extends AnyModelClass> = BoundModel<
 
 /** Select an existing execution-owned session, for the duration of a callback. */
 export const DB = Object.freeze({
+	detectNPlusOne,
+	expectsDatabaseQueryCount,
+	preventLazyLoading,
 	run<T>(session: DatabaseSession | TransactionSession, work: () => T | Promise<T>): Promise<T> {
 		return runSelectedModelSession(session, work);
 	},

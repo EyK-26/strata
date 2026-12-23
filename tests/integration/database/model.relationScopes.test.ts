@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
-import { Model, op } from '@getstrata/core/database/model';
+import { DB, Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -1186,5 +1186,60 @@ test('correlated aggregates retain scoped joins, exact decimals and aliases in o
 		expect(() => Parent.query().withExists('tags', '__proto__')).toThrow('alias');
 		expect(() => Parent.query().withExists('tags', 'tags').with('tags')).toThrow('alias');
 		expect(() => Parent.query().with('tags').withExists('tags', 'tags')).toThrow('alias');
+	});
+});
+
+test('query budgets are async-local across sibling tasks and aggregate nested transactions and execution', async () => {
+	await withModels(async ({ database, Parent }) => {
+		const [a, b] = await Promise.all([
+			DB.expectsDatabaseQueryCount(1, () => Parent.findOrFail(1)),
+			DB.expectsDatabaseQueryCount(3, async () => {
+				await DB.expectsDatabaseQueryCount(1, () => Parent.findOrFail(2));
+				await database.transaction(async (tx) => {
+					await tx.model(ParentDefinition).findOrFail(1);
+					await tx.transaction(async (child) => {
+						await child.model(ParentDefinition).findOrFail(2);
+					});
+				});
+
+				return 42;
+			}),
+		]);
+
+		expect(a.id).toBe(1);
+		expect(b).toBe(42);
+		await expect(DB.expectsDatabaseQueryCount(0, () => Parent.findOrFail(1))).rejects.toThrow(
+			'received 1',
+		);
+		await expect(DB.expectsDatabaseQueryCount(-1, () => Parent.findOrFail(1))).rejects.toThrow(
+			'count',
+		);
+		await expect(DB.expectsDatabaseQueryCount(0, () => Parent.findOrFail(0))).rejects.toThrow(
+			'not found',
+		);
+	});
+});
+test('N+1 detection sees repeated parameterized queries but accepts set loads; lazy guard scopes implicit awaits only', async () => {
+	await withModels(async ({ Parent }) => {
+		const owners = await Parent.query().get();
+
+		await expect(
+			DB.detectNPlusOne(async () => {
+				for (const owner of owners) {
+					await owner.children().get();
+				}
+			}),
+		).rejects.toThrow('N+1');
+		const batch = await DB.detectNPlusOne(() => Parent.query().with('children').get());
+
+		expect(batch.length).toBe(4);
+		await expect(DB.detectNPlusOne(() => Parent.query().get(), 1)).rejects.toThrow('threshold');
+		const first = await Parent.findOrFail(1);
+
+		await expect(DB.preventLazyLoading(async () => await first.children())).rejects.toThrow(
+			'Implicit',
+		);
+		expect((await DB.preventLazyLoading(() => first.children().get())).length).toBe(1);
+		expect((await first.children()).length).toBe(1);
 	});
 });
