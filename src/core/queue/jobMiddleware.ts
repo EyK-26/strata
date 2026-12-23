@@ -1,5 +1,4 @@
 import type { CacheLike } from '../../types/services';
-import type { ExecutionContext } from '../contracts/application';
 import type { ThrottleStore } from '../http/throttleMiddleware';
 
 import type { Job, JobContext } from './job';
@@ -85,12 +84,12 @@ export function runJobHandler(
 	job: Job,
 	payload: Record<string, unknown>,
 	context: JobContext,
-	execution?: ExecutionContext,
+	handle: (scope: JobContext) => Promise<void>,
 ): Promise<void> {
 	const middleware = job.middleware;
 
 	if (!middleware?.length) {
-		return job.handle(payload, context, execution);
+		return handle(context);
 	}
 
 	const steps = [...middleware];
@@ -99,7 +98,7 @@ export function runJobHandler(
 		scope.signal.throwIfAborted();
 
 		if (index === steps.length) {
-			return job.handle(payload, scope, execution);
+			return handle(scope);
 		}
 
 		const step = steps[index];

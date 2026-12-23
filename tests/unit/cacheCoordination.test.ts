@@ -69,3 +69,25 @@ test('guarded refresh and lock run as owned operations', async () => {
 	expect(await backend.get('order')).toBe(25);
 	await backend.close();
 });
+test('a concurrent release failure retains the original work error and both causes', async () => {
+	const work = Error('work');
+
+	const release = Error('release');
+
+	const result = withCacheLock(
+		async (action) => {
+			if (action === 'release') {
+				throw release;
+			}
+
+			return true;
+		},
+		'cache',
+		2000,
+		async () => {
+			throw work;
+		},
+	);
+
+	await expect(result).rejects.toMatchObject({ cause: work, errors: [work, release] });
+});

@@ -56,18 +56,28 @@ export async function withCacheLock<T>(
 
 	let value: T;
 
-	let released: boolean;
+	async function release() {
+		await heartbeat.stop();
+
+		return call('release');
+	}
 
 	try {
 		// A delayed acquisition reply may refer to a lease that has already expired.
 		await assertOwnership();
 		value = await work({ signal: abort.signal, assertOwnership });
-	} finally {
-		await heartbeat.stop();
-		released = await call('release');
+	} catch (error) {
+		try {
+			await release();
+		} catch (cleanup) {
+			throw new AggregateError([error, cleanup], 'Cache lock work and release failed.', {
+				cause: error,
+			});
+		}
+		throw error;
 	}
 
-	if (!released || !heartbeat.check()) {
+	if (!(await release()) || !heartbeat.check()) {
 		throw lost;
 	}
 

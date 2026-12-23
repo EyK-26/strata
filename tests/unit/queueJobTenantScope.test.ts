@@ -23,7 +23,11 @@ const root = { name: 'root' } as unknown as DatabaseSession;
 
 const scoped = { name: 'tenant-tx' } as unknown as TransactionSession;
 
-function harness(tenant?: ExecutionEnvelope['tenant'], withPolicy = true) {
+function harness(
+	tenant?: ExecutionEnvelope['tenant'],
+	withPolicy = true,
+	settle?: () => Promise<void>,
+) {
 	const scopes: unknown[] = [];
 
 	const failures: unknown[] = [];
@@ -33,7 +37,7 @@ function harness(tenant?: ExecutionEnvelope['tenant'], withPolicy = true) {
 			expect(selected).toBe(root);
 			scopes.push(scope);
 
-			return Promise.resolve(work(scoped));
+			return Promise.resolve(work(scoped)).finally(settle);
 		},
 	} as unknown as ScopedPolicy;
 
@@ -171,12 +175,13 @@ describe('job middleware', () => {
 				rateLimited(store, 'reports', { key: 'import', maxAttempts: 1, decaySeconds: 60 }),
 				async ({ context }, next) => {
 					order.push('enter');
-					expect(context.tenantDatabase).toBe(scoped);
+					expect(context.tenantDatabase).toBeUndefined();
 					await next();
 					order.push('leave');
 				},
 			],
-			handle() {
+			handle(_payload: { value: string }, ctx) {
+				expect(ctx.tenantDatabase).toBe(scoped);
 				order.push('report');
 			},
 		});
@@ -197,6 +202,42 @@ describe('job middleware', () => {
 		}
 	});
 
+	test('the overlap lock covers tenant transaction settlement after the handler returns', async () => {
+		const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 1000 }));
+
+		const entered = Promise.withResolvers<void>();
+
+		const release = Promise.withResolvers<void>();
+
+		class Edit extends ScopedReport {
+			override readonly middleware = [withoutOverlapping(cache, 'settle', 5000)];
+		}
+
+		const registry = registryWith(new Edit());
+
+		const owner = harness({ id: 1 }, true, async () => {
+			entered.resolve();
+			await release.promise;
+		});
+
+		const holder = runQueueJob(envelope, owner.failedJobs, registry);
+
+		const peer = harness({ id: 1 });
+
+		try {
+			await entered.promise;
+			await expect(runQueueJob(envelope, peer.failedJobs, registry)).rejects.toThrow('overlap');
+			expect(peer.scopes).toHaveLength(0);
+			release.resolve();
+			await holder;
+			await runQueueJob(envelope, peer.failedJobs, registry);
+			expect(peer.scopes).toHaveLength(1);
+		} finally {
+			release.resolve();
+			await holder;
+			await cache.close();
+		}
+	});
 	test('overlap excludes peers in one workspace even across physical retry IDs', async () => {
 		const cache = new CacheRepository(
 			createCacheStore({ driver: 'array', ttlMs: 1000, tenantScoped: false }),
