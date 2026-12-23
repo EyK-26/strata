@@ -9,6 +9,7 @@ export function httpClient(origin: string, options: ClientOptions = {}) {
 	const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
 
 	if (
+		!['https:', 'http:'].includes(base.protocol) ||
 		base.href !== `${base.origin}/` ||
 		!Number.isSafeInteger(timeoutMs) ||
 		timeoutMs < 1 ||

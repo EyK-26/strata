@@ -34,6 +34,7 @@ test('immutable client binds headers to an origin and retries only safe reads', 
 	try {
 		const origin = server.url.origin;
 
+		expect(() => httpClient('ftp://example.com')).toThrow();
 		expect(() => httpClient(origin + '/path')).toThrow();
 		expect(() => httpClient(origin, { timeoutMs: 0 })).toThrow();
 		const api = httpClient(origin, { allowHttp: true, allowPrivate: true });
