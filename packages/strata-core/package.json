@@ -484,6 +484,11 @@
 			"import": "./dist/entries/events.js",
 			"default": "./dist/entries/events.js"
 		},
+		"./events/broadcast": {
+			"types": "./dist/core/events/broadcast.d.ts",
+			"import": "./dist/entries/events/broadcast.js",
+			"default": "./dist/entries/events/broadcast.js"
+		},
 		"./events/outbox": {
 			"types": "./dist/core/events/outbox/index.d.ts",
 			"import": "./dist/entries/events/outbox.js",

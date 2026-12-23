@@ -377,3 +377,19 @@ Credentials stay on the configured origin. The guarded transport checks DNS for 
 attempt and never follows redirects. Only GET retries 502, 503 or 504 without Retry-After,
 at most three total attempts under one deadline. Writes and transport errors propagate
 without replay. Use the existing outbound lifecycle context for cancellation.
+
+## Private broadcasts
+
+`privateBroadcast<Event>({ origin, authorize })` from `@getstrata/core/events/broadcast`
+uses Bun's local WebSocket topics. Supply the exact browser origin, mount
+`hub.upgrade` on a dedicated authenticated GET route, and pass `hub.websocket` to
+the server's native options. Use `BroadcastSocketData` for its socket type.
+The authorizer must verify membership and return a server-selected
+`{ tenant, channel, revoked }` or null. Use an AbortSignal tied to logout, loss
+of access and a bounded session lifetime. The request signal alone is insufficient.
+Do not use a client-supplied tenant as proof of membership.
+
+Call `hub.publish(server, { tenant, channel }, event)` after commit. This is
+process-local, read-only fanout of JSON up to 64 KiB. Arrange cross-worker delivery
+through a trusted external broker if needed. Do not send secrets or rely on reliable
+delivery. Client messages close the connection.

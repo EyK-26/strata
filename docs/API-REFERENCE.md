@@ -162,6 +162,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/database/whereBuilder`
 - `@getstrata/core/errors/http`
 - `@getstrata/core/events`
+- `@getstrata/core/events/broadcast`
 - `@getstrata/core/events/outbox`
 - `@getstrata/core/http`
 - `@getstrata/core/http/authMiddleware`

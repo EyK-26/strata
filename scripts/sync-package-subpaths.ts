@@ -102,6 +102,7 @@ const CORE_SUBPATHS = [
 	'database/whereBuilder',
 	'errors/http',
 	'events',
+	'events/broadcast',
 	'events/outbox',
 	'http',
 	'http/authMiddleware',
