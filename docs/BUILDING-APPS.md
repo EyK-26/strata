@@ -714,3 +714,39 @@ Use [the application testing helpers](TESTING.md) to boot your real composition 
 in-process requests with isolated cookie jars, explicit CSRF and real bearer credentials.
 Generated React SSR and API presets include a small HTTP example. Supply a dedicated test
 database explicitly and always await application shutdown.
+
+## Conditional input and live validation
+
+Import the following rules from `@getstrata/core/validation/rules`. Sibling checks use
+the original, explicitly supplied values and strict equality. Pair a condition with a
+type rule. `sometimes()` skips all checks and defaults only for an absent key.
+`decimal(2)` preserves two decimal places as a string. `multipleOf(0.05)` works on
+decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
+Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
+
+```ts
+class StoreOrder extends FormRequest.rules({
+	company: [requiredIf('type', 'business'), stringRule()],
+	region: [requiredUnless('type', 'business'), stringRule()],
+	vat: [requiredWith('company'), stringRule()],
+	coupon: [prohibitedIf('type', 'internal'), stringRule()],
+	price: [sometimes(), required(), decimal(2)],
+}) {}
+```
+
+For live feedback, mount `validationEndpoint(StoreOrder)` from
+`@getstrata/core/http/formRequest` on a separate POST route with the same
+authorization, request limits, CSRF and throttling as the write. A valid request
+returns 204. Invalid input uses the usual 422 response. No write handler runs.
+Both routes call `authorize`, `prepareForValidation(payload, request)`, the parser,
+database checks and `afterValidation(values, request)` in order. Keep hooks
+side-effect free. The actual write must still validate and enforce database constraints.
+
+Use `createTranslator({ en, fr }, 'en')` with application-owned translation files
+containing flat message dictionaries. Select a locale for each request and pass
+`message(required(), translate(locale)('required', { field: 'name' }))` to the rule
+set. The translator replaces `:field`, tries the region, language and fallback
+catalogs in order and returns the key for an unknown message. Escape output in HTML.
+For uploads, use `validateUploadFile` with a bounded policy, then
+`transformImageContents` with the declared content type to decode and validate the
+actual image before persisting its normalized bytes.

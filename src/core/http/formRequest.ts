@@ -42,6 +42,12 @@ abstract class FormRequest<TOutput> {
 		};
 	}
 
+	protected prepareForValidation(payload: unknown, _request: Request): unknown {
+		return payload;
+	}
+
+	protected afterValidation(_values: TOutput, _request: Request): void | Promise<void> {}
+
 	authorize(_request: Request): boolean | Promise<boolean> {
 		return true;
 	}
@@ -69,13 +75,17 @@ abstract class FormRequest<TOutput> {
 			throw new ForbiddenError();
 		}
 
-		const payload = this.validatePayload(await this.readPayload(request));
+		const payload = this.validatePayload(
+			await this.prepareForValidation(await this.readPayload(request), request),
+		);
 
 		const rules = this.databaseRules(request);
 
 		if (rules) {
 			await validateDatabaseRules(payload, rules);
 		}
+
+		await this.afterValidation(payload, request);
 
 		return payload;
 	}
@@ -110,3 +120,12 @@ abstract class QueryFormRequest<TOutput> {
 
 export type { FormRequestClass, SchemaFormRequest };
 export { FormRequest, QueryFormRequest };
+
+/** Register as a separate authenticated, throttled POST action. Never invokes a write handler. */
+export function validationEndpoint(form: FormRequestClass) {
+	return async (request: Request) => {
+		await new form().validate(request);
+
+		return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+	};
+}
