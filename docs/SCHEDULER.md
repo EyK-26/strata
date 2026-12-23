@@ -10,6 +10,20 @@ The runner continues with later due tasks after an individual task fails. At the
 
 ## Application tasks
 
+Use the calendar helpers wherever a cron string is accepted. These compile to ordinary
+five-field expressions at registration and use the same lease and daylight saving rules.
+
+```ts
+import { every } from '@getstrata/core/scheduler/schedule';
+
+schedule.task(every.weekdayAt('09:15'), 'digest', sendDigest);
+schedule.forEachTenant(every.minutes(15), 'orders.expire', expireOrders);
+```
+
+Minute steps must divide 60 evenly and be shorter than an hour. Use `every.hourAt(0)`
+for hourly work. `every.dayAt('18:30')`, `every.weekOn(1, '08:00')` (0 is Sunday),
+and `every.monthOn(1, '08:00')` use local 24-hour time. A day absent in a month is skipped.
+
 Run `bun strata schedule:list` to see the registered expressions and next nominal runs without claiming any leases. Run `bun strata schedule:run` once per minute from the application directory, including in development when you want scheduled maintenance. The HTTP process does not start a scheduler.
 
 The starter defines `createSchedule` in `src/bootstrap/schedule.ts`. Register work there on the instance returned by `createAppSchedule`. Use `schedule.task` for application-wide work with the runtime database. RLS applications can use the dedicated operations connection to page through active workspaces. Each callback runs separately with the runtime role, a tenant transaction and a tenant-local cache scope.
