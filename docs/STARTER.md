@@ -288,7 +288,9 @@ Use `bun run format` or `bun run format:check` with the generated Bun version. T
 The default starter needs no browser bundle. For an interactive section, serve
 your own browser entry built with `bun build resources/js/client.tsx --target=browser`
 and load it from your layout under its existing content security policy.
-Use the same asset version on both sides and change it when deploying new assets.
+The browser target selects the `browser` export of `@getstrata/core/view/navigation`.
+Other bundlers must honor this export condition for client builds. Server imports
+still require Bun. Use the same asset version on both sides and change it when deploying new assets.
 
 In a controller, authorize the read and prepare an explicit public projection
 before choosing the response. The page name and props retain the types declared

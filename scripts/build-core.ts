@@ -8,7 +8,7 @@ import { packageRuntime, runtimeGuardBanner } from './runtime-guard';
 import { renderSubpathEntry } from './subpath-entry';
 
 interface CoreManifest {
-	exports: Record<string, { types: string; import: string; default: string }>;
+	exports: Record<string, { types: string; browser?: string; import: string; default: string }>;
 	imports: Record<string, { types: string; default: string }>;
 }
 
@@ -180,6 +180,23 @@ export async function buildCorePackage(
 
 		if (!result.success) {
 			throw new AggregateError(result.logs, 'Core package build failed.');
+		}
+
+		// Browser navigation is stateless and has no runtime dependencies on the server graph.
+		// Keep the regular entry guarded even when browser bundlers have an alternative.
+		const navigation = manifest.exports['./view/navigation'];
+
+		if (navigation?.browser) {
+			const browser = await Bun.build({
+				entrypoints: [sourceForTypes(repository, navigation.types)],
+				outdir: join(destination, 'browser'),
+				target: 'browser',
+				format: 'esm',
+			});
+
+			if (!browser.success) {
+				throw new AggregateError(browser.logs, 'Browser navigation build failed.');
+			}
 		}
 
 		for (const [path, declaration] of declarations) {

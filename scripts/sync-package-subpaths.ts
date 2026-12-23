@@ -314,13 +314,18 @@ function resolveBootstrapTypesPath(subpath: string): string {
 	return `./dist/bootstrap/${subpath}.d.ts`;
 }
 
+type PackageExports = Record<
+	string,
+	{ types: string; browser?: string; import: string; default: string }
+>;
+
 function buildExports(
 	packageName: 'core' | 'bootstrap',
 	subpaths: readonly string[],
-): Record<string, { types: string; import: string; default: string }> {
+): PackageExports {
 	const srcPrefix = packageName === 'core' ? 'core' : 'bootstrap';
 
-	const exports: Record<string, { types: string; import: string; default: string }> = {
+	const exports: PackageExports = {
 		'.': {
 			types: `./dist/${srcPrefix === 'core' ? 'framework/public-api' : 'bootstrap/public-api'}.d.ts`,
 			import: './dist/index.js',
@@ -332,6 +337,9 @@ function buildExports(
 		exports[`./${subpath}`] = {
 			types:
 				packageName === 'core' ? resolveCoreTypesPath(subpath) : resolveBootstrapTypesPath(subpath),
+			...(packageName === 'core' && subpath === 'view/navigation'
+				? { browser: './dist/browser/navigation.js' }
+				: {}),
 			import: `./dist/entries/${subpath}.js`,
 			default: `./dist/entries/${subpath}.js`,
 		};
@@ -340,10 +348,7 @@ function buildExports(
 	return exports;
 }
 
-async function updatePackageJson(
-	packageDir: string,
-	exports: Record<string, { types: string; import: string; default: string }>,
-): Promise<void> {
+async function updatePackageJson(packageDir: string, exports: PackageExports): Promise<void> {
 	const packageJsonPath = join(packageDir, 'package.json');
 
 	const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf8')) as {

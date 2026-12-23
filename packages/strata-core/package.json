@@ -1081,6 +1081,7 @@
 		},
 		"./view/navigation": {
 			"types": "./dist/core/view/navigation.d.ts",
+			"browser": "./dist/browser/navigation.js",
 			"import": "./dist/entries/view/navigation.js",
 			"default": "./dist/entries/view/navigation.js"
 		},
