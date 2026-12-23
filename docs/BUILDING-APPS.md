@@ -807,6 +807,54 @@ The example requires application-owned handlers, a kernel and audit middleware.
 Group defaults apply to all handlers. Continue to enforce record ownership through
 policies and the selected database scope. Use `kernel.resource` for standard model binding.
 
+### Nesting route groups
+
+Use a `routes` object when several endpoints share a path or access rule. Each
+group adds a name segment. Its optional `prefix` adds path segments, including
+parameters. For example, inside a module's `routes({ kernel, apiPrefix })` hook:
+
+```ts
+const api = defineRoutes(
+	{
+		projects: {
+			prefix: '/projects/:project',
+			options: { auth: 'required', middleware: [audit] },
+			routes: {
+				show: { method: 'GET', path: '/' },
+				tasks: {
+					prefix: '/tasks',
+					options: { auth: 'verified' },
+					routes: { show: { method: 'GET', path: '/:task' } },
+				},
+			},
+		},
+	},
+	apiPrefix,
+);
+
+const href = api.url('projects.tasks.show', { project: 7, task: 42 });
+// With the default API prefix, href is /api/v1/projects/7/tasks/42.
+
+return api.group(kernel, {
+	'projects.show': projects.show,
+	'projects.tasks.show': tasks.show,
+});
+```
+
+A leaf at `/` uses the exact group path. Omit `prefix` to share a name and
+options without changing the URL. Keep extracted route trees `as const` so
+TypeScript can infer the parameters from every level.
+
+Pass controller actions directly or use `{ handle, options }` for endpoint
+settings such as request validation and OpenAPI. The group calls `kernel.route`
+once per endpoint. Custom middleware enters in order from group defaults to
+outer group, inner group and endpoint, then unwinds in reverse.
+
+Groups can share `auth`, `surface`, `admin`, `ability` and `middleware`. Set
+`surface: 'web'` for browser routes. A child can strengthen `required` to
+`verified`. Conflicting access rules, duplicate names and repeated parameter
+names within a path fail at registration.
+
 ## Installing a package module
 
 Import a trusted package's `AppModule` and pass `discovery: { packages: [billing] }`

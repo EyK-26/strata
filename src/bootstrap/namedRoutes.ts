@@ -1,6 +1,7 @@
 import type { AppRouteDeclarations, AppRouteMethod } from '@getstrata/core/contracts/di';
 
 import type { HttpKernel, HttpRouteOptions } from './httpKernel';
+import { readHttpRoutePolicy } from './httpRoutePolicy';
 import type { BusinessRouteHandler } from './persistenceContracts';
 import { compileRoutePlan } from './routeCompiler';
 import { isRouteMethod } from './routeValues';
@@ -17,16 +18,102 @@ type Params<S extends string> = [Keys<S>] extends [never]
 	? []
 	: [values: Readonly<Record<Keys<S>, Value>>];
 
-type Definition = { readonly path: string; readonly method: AppRouteMethod };
+interface Definition {
+	readonly path: string;
+	readonly method: AppRouteMethod;
+	readonly options?: never;
+	readonly routes?: never;
+	readonly prefix?: never;
+}
 
-type Paths = Readonly<Record<string, Definition>>;
+type Defaults = Pick<HttpRouteOptions, 'auth' | 'surface' | 'middleware' | 'ability' | 'admin'>;
 
-type Endpoint =
-	| BusinessRouteHandler
-	| {
-			handle: BusinessRouteHandler;
-			options?: Omit<HttpRouteOptions, 'auth' | 'surface' | 'middleware'>;
-	  };
+interface Branch {
+	readonly method?: never;
+	readonly path?: never;
+	readonly prefix?: string;
+	readonly options?: Defaults;
+	readonly routes: Paths;
+}
+
+interface Paths {
+	readonly [name: string]: Definition | Branch;
+}
+
+type Catalog<
+	D extends Paths,
+	Name extends string = '',
+	Base extends string = '',
+> = string extends keyof D
+	? { name: string; path: string }
+	: {
+			[K in keyof D & (string | number)]: D[K] extends Definition
+				? { name: `${Name}${K}`; path: `${Base}${D[K]['path']}` }
+				: D[K] extends Branch
+					? Catalog<
+							D[K]['routes'],
+							`${Name}${K}.`,
+							`${Base}${D[K]['prefix'] extends string ? D[K]['prefix'] : ''}`
+						>
+					: never;
+		}[keyof D & (string | number)];
+
+type Templates<C extends { name: string; path: string }> = { [R in C as R['name']]: R['path'] };
+
+type Endpoint = BusinessRouteHandler | { handle: BusinessRouteHandler; options?: HttpRouteOptions };
+
+function defaults(options: Defaults = {}): Defaults {
+	const captured = { ...options };
+
+	for (const key of Object.keys(captured)) {
+		if (!['auth', 'surface', 'middleware', 'ability', 'admin'].includes(key)) {
+			throw new TypeError(`Unsupported group option "${key}".`);
+		}
+	}
+
+	return captured;
+}
+
+/** Compose once at registration. A nested group cannot replace its parent's access checks. */
+function inherit(parent: Defaults, child: HttpRouteOptions = {}): HttpRouteOptions {
+	if (
+		parent.auth !== undefined &&
+		child.auth !== undefined &&
+		parent.auth !== child.auth &&
+		!(parent.auth === 'required' && child.auth === 'verified')
+	) {
+		throw new TypeError('Conflicting route group authentication.');
+	}
+
+	for (const key of ['surface', 'ability', 'admin'] as const) {
+		if (parent[key] !== undefined && child[key] !== undefined && parent[key] !== child[key]) {
+			throw new TypeError(`Conflicting route group ${key}.`);
+		}
+	}
+
+	const auth = child.auth ?? parent.auth;
+
+	const admin = parent.admin ?? child.admin;
+
+	const ability = parent.ability ?? child.ability;
+
+	if (auth === 'guest' && (admin || ability !== undefined)) {
+		throw new TypeError('Guest routes cannot require administrator access or an ability.');
+	}
+
+	if (parent.auth === 'public-read' && child.allowAnonymous) {
+		throw new TypeError('Cannot override group public-read policy.');
+	}
+
+	return {
+		...child,
+		auth,
+		surface: parent.surface ?? child.surface,
+		ability,
+		admin,
+		middleware: [...(parent.middleware ?? []), ...(child.middleware ?? [])],
+	};
+}
 
 /** All templates are compiled once and shared by reverse routing and registration. */
 export function defineRoutes<const D extends Paths>(definitions: D, prefix = '') {
@@ -34,51 +121,97 @@ export function defineRoutes<const D extends Paths>(definitions: D, prefix = '')
 		throw new Error('Invalid route prefix.');
 	}
 
+	type PathsByName = Templates<Catalog<D>>;
+
+	type Names = string & keyof PathsByName;
+
+	type Args<N extends Names> = Params<PathsByName[N] & string>;
+
 	const plans = new Map<
 		string,
-		{ method: AppRouteMethod; path: string; parts: string[]; keys: Set<string> }
+		{ method: AppRouteMethod; path: string; parts: string[]; keys: Set<string>; options: Defaults }
 	>();
 
 	const seen = new Set<string>();
 
-	for (const [name, { path: suffix, method }] of Object.entries(definitions)) {
-		const path = prefix && suffix === '/' ? prefix : prefix + suffix;
+	const active = new Set<Paths>();
 
-		if (!name || !isRouteMethod(method) || !suffix.startsWith('/')) {
-			throw new Error('Invalid named route.');
+	function collect(tree: Paths, namespace: string, base: string, options: Defaults) {
+		if (active.has(tree)) {
+			throw new Error('Cyclic route group.');
 		}
 
-		const parts = path.slice(1).split('/');
+		active.add(tree);
+		for (const [key, node] of Object.entries(tree)) {
+			const name = namespace + key;
 
-		const keys = new Set<string>();
+			const branch = node.routes !== undefined;
 
-		for (const part of parts) {
-			if (path === '/') {
-				break;
+			if (!key || (!branch && plans.has(name))) {
+				throw new Error('Empty or duplicate route name.');
 			}
 
-			if (/^:[a-zA-Z_]\w*$/.test(part)) {
-				if (keys.has(part.slice(1))) {
-					throw new Error('Duplicate route parameter.');
+			const fields = branch ? ['prefix', 'options', 'routes'] : ['method', 'path'];
+
+			if (Object.keys(node).some((field) => !fields.includes(field))) {
+				throw new TypeError('Invalid named route declaration.');
+			}
+
+			if (branch) {
+				const part = node.prefix ?? '';
+
+				if (part !== '' && (!part.startsWith('/') || part.endsWith('/'))) {
+					throw new Error('Invalid route group prefix.');
 				}
 
-				keys.add(part.slice(1));
-			} else if (!/^[a-zA-Z0-9.~_-]+$/.test(part) || part === '.' || part === '..') {
-				throw new Error('Invalid route segment.');
+				collect(node.routes, `${name}.`, base + part, inherit(options, defaults(node.options)));
+				continue;
 			}
+
+			const { path: suffix, method } = node;
+
+			const path = base && suffix === '/' ? base : base + suffix;
+
+			if (!isRouteMethod(method) || !suffix.startsWith('/')) {
+				throw new Error('Invalid named route.');
+			}
+
+			const parts = path.slice(1).split('/');
+
+			const keys = new Set<string>();
+
+			for (const part of parts) {
+				if (path === '/') {
+					break;
+				}
+
+				if (/^:[a-zA-Z_]\w*$/.test(part)) {
+					if (keys.has(part.slice(1))) {
+						throw new Error('Duplicate route parameter.');
+					}
+
+					keys.add(part.slice(1));
+				} else if (!/^[a-zA-Z0-9.~_-]+$/.test(part) || part === '.' || part === '..') {
+					throw new Error('Invalid route segment.');
+				}
+			}
+
+			const shape = method + ' ' + path.replace(/:\w+/g, ':');
+
+			if (seen.has(shape)) {
+				throw new Error('Duplicate route.');
+			}
+
+			seen.add(shape);
+			plans.set(name, { path, method, parts, keys, options });
 		}
 
-		const shape = method + ' ' + path.replace(/:\w+/g, ':');
-
-		if (seen.has(shape)) {
-			throw new Error('Duplicate route.');
-		}
-
-		seen.add(shape);
-		plans.set(name, { path, method, parts, keys });
+		active.delete(tree);
 	}
 
-	function url<N extends keyof D & string>(name: N, ...args: Params<D[N]['path']>) {
+	collect(definitions, '', prefix, {});
+
+	function url<N extends Names>(name: N, ...args: Args<N>) {
 		const plan = plans.get(name);
 
 		if (!plan) {
@@ -119,28 +252,38 @@ export function defineRoutes<const D extends Paths>(definitions: D, prefix = '')
 		);
 	}
 
-	function redirect<N extends keyof D & string>(name: N, ...args: Params<D[N]['path']>) {
+	function redirect<N extends Names>(name: N, ...args: Args<N>) {
 		return new Response(null, { status: 303, headers: { Location: url(name, ...args) } });
 	}
 
 	function group(
 		kernel: HttpKernel,
-		endpoints: { [N in keyof D]: Endpoint },
-		defaults: Pick<HttpRouteOptions, 'auth' | 'surface' | 'middleware'> = {},
+		endpoints: Readonly<Record<Names, Endpoint>>,
+		root: Defaults = {},
 	) {
 		const routes: Record<string, Partial<Record<AppRouteMethod, BusinessRouteHandler>>> = {};
 
+		const bindings: Readonly<Record<string, Endpoint>> = endpoints;
+
+		const outer = defaults(root);
+
 		for (const [name, plan] of plans) {
-			const entry = Object.hasOwn(endpoints, name) ? endpoints[name] : undefined;
+			const entry = Object.hasOwn(bindings, name) ? bindings[name] : undefined;
 
 			if (!entry) {
 				throw new Error(`Missing handler for route "${name}".`);
 			}
 
-			const handler =
-				typeof entry === 'function'
-					? kernel.route(entry, defaults)
-					: kernel.route(entry.handle, { ...entry.options, ...defaults });
+			const { handle, options } =
+				typeof entry === 'function' ? { handle: entry, options: undefined } : entry;
+
+			if (readHttpRoutePolicy(handle)) {
+				throw new TypeError(`Pass an unwrapped handler for route "${name}".`);
+			}
+
+			const shared = inherit(outer, plan.options);
+
+			const handler = kernel.route(handle, options ? inherit(shared, { ...options }) : shared);
 
 			const methods = routes[plan.path] ?? {};
 
