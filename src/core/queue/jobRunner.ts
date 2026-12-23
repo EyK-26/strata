@@ -12,6 +12,7 @@ import { validTraceparent } from '../tracing/traceContext';
 
 import { type FailureStage, jobFailureReasons } from './failedJobService';
 import type { Job, JobContext } from './index';
+import { runJobHandler } from './jobMiddleware';
 import type { JobRegistry } from './jobRegistry';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
@@ -278,7 +279,7 @@ function handleAttempt(
 	execution: ExecutionContext | undefined,
 ): Promise<void> {
 	if (job.tenantScope !== 'database') {
-		return job.handle(envelope.payload, context, execution);
+		return runJobHandler(job, envelope.payload, context, execution);
 	}
 
 	const { withTenantDatabase, tenant, ...rest } = context;
@@ -296,7 +297,7 @@ function handleAttempt(
 	}
 
 	return withTenantDatabase((tenantDatabase) =>
-		job.handle(envelope.payload, { ...rest, tenant, tenantDatabase }, execution),
+		runJobHandler(job, envelope.payload, { ...rest, tenant, tenantDatabase }, execution),
 	);
 }
 

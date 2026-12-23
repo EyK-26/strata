@@ -42,6 +42,24 @@ Import `QueueJobTenantError` from `@getstrata/core` or
 `@getstrata/core/queue/jobTenantError` and inspect its `permanent` flag to
 distinguish an unusable tenant from a resolver failure subject to retry.
 
+## Job middleware
+
+A job class or `defineJob` can declare an ordered list of middleware from `@getstrata/core/queue/job`.
+For example, construct these gates using your application cache and throttle store.
+
+```ts
+const middleware = [
+	withoutOverlapping(cache, ({ payload }) => `invoice:${payload.invoiceId}`, 30_000),
+	rateLimited(throttle, 'billing', { key: 'exports', maxAttempts: 20, decaySeconds: 60 }),
+];
+```
+
+The runner scopes keys to the resolved tenant. Use shared Redis stores for coordination across workers.
+Each middleware must await `next()` exactly once. An overlapping attempt, a refused quota or an
+unavailable store fails the attempt and uses ordinary backoff and retry limits. Configure those
+limits for your quota window. Observe `context.signal` in the handler for cancellation and lease
+loss. Always make external effects idempotent, including when a process stalls past its lease.
+
 ## Worker concurrency
 
 Set `QUEUE_CONCURRENCY` to an integer from 1 to 256. Each process runs one job at a time by default. A single poller reserves work in priority order, and each active slot has its own consumer identity. Allow database capacity for each concurrent handler. Increasing concurrency means jobs can finish in a different order from their admission order.
