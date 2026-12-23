@@ -1044,6 +1044,11 @@
 			"import": "./dist/entries/tracing/tracingMiddleware.js",
 			"default": "./dist/entries/tracing/tracingMiddleware.js"
 		},
+		"./validation": {
+			"types": "./dist/core/validation/index.d.ts",
+			"import": "./dist/entries/validation.js",
+			"default": "./dist/entries/validation.js"
+		},
 		"./validation/rules": {
 			"types": "./dist/core/validation/rules.d.ts",
 			"import": "./dist/entries/validation/rules.js",

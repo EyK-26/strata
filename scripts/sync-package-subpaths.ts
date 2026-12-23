@@ -215,6 +215,7 @@ const CORE_SUBPATHS = [
 	'tenant/enableTenantRls',
 	'tracing/traceContext',
 	'tracing/tracingMiddleware',
+	'validation',
 	'validation/rules',
 	'view',
 	'view/tokens',
@@ -276,6 +277,7 @@ function resolveCoreTypesPath(subpath: string): string {
 		'http',
 		'notifications',
 		'queue',
+		'validation',
 		'view',
 		'pagination',
 	]);
