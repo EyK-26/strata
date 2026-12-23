@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { defineJsonResource, resourceController } from '@getstrata/core/http/resources';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { defineJsonResource, FormRequest, resourceController } from '@getstrata/core/http';
+import { required, stringRule } from '@getstrata/core/validation';
 
 test('one CRUD contract validates, paginates, excludes hidden readers and shares the public schema', async () => {
 	type Item = { name: string; internal?: boolean };
