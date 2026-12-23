@@ -42,8 +42,6 @@ Other choices may need more services; follow the generated README. Apps use mode
 
 The generated package.json includes the application-local `strata` CLI; `bun install` installs it. Run the generated `bun run` scripts or `bun strata <command>` from inside the app directory.
 
-From a generated app, `bunx create-strata@<target-release> upgrade:plan` prints a command to generate a matching reference starter in a separate directory. Follow the [upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) for application and database changes.
-
 `create-strata` and [`@getstrata/starter`](https://www.npmjs.com/package/@getstrata/starter) provide the same generator.
 
 See the [project README](https://github.com/EyK-26/strata/blob/main/README.md), [starter guide](https://github.com/EyK-26/strata/blob/main/docs/STARTER.md), [authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md), and [integration guide](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md).

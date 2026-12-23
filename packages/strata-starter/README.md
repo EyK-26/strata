@@ -20,8 +20,6 @@ For optional WebAuthn, use `--passkeys` on either frontend or run `bunx create-s
 
 From the project directory, `bunx create-strata@<major> install:api` adds external tokens to React, where `<major>` is the create-strata major recorded in `.strata/generator.json`; an installer from another major refuses to run. Use `install:oidc` or `install:saml` for browser sign-in and `install:scim` for provisioning. An installer adds the settings it introduces to `.env` with fresh local values and leaves existing lines alone. Review the diff, install dependencies and migrate.
 
-Run `bunx @getstrata/starter@<target-release> upgrade:plan` in the project directory to print a command that generates a matching reference starter in a separate directory. See the [upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) for application and database changes.
-
 ```bash
 bunx @getstrata/starter my-app --yes --frontend=react --docker
 ```

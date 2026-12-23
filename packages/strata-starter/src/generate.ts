@@ -11,7 +11,7 @@ import {
 } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import { adoptStarter, installCapability } from './installCapability.ts';
+import { installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
@@ -80,7 +80,6 @@ import {
 	webhookMigrationName,
 } from './renderWebhooks.ts';
 import type { GenerateOptions } from './types.ts';
-import { compareStarter, readUpgradePlan } from './upgradePlan.ts';
 import { STARTER_VERSION } from './version.ts';
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/i;
@@ -463,66 +462,6 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	try {
 		const [command] = argv;
 
-		if (command === 'upgrade:plan' || command === 'upgrade:diff' || command === 'upgrade:adopt') {
-			if (command === 'upgrade:adopt') {
-				if (argv.length !== 2 || argv[1] !== '--apply') {
-					throw new Error(
-						'Review upgrade:plan and upgrade:diff, then run upgrade:adopt --apply in the project directory.',
-					);
-				}
-			} else if (argv.length !== 1) {
-				throw new Error(`Run ${command} from the project directory without options.`);
-			}
-
-			const { projectName, sourceVersion, adoptedStarter, flags, prototype, layers } =
-				readUpgradePlan(cwd);
-
-			assertProjectName(projectName);
-
-			if (command === 'upgrade:adopt') {
-				const changed = adoptStarter(
-					cwd,
-					{ projectName, layers, templateRoot: resolveTemplateRoot() },
-					generateProject,
-				);
-
-				console.log(
-					changed
-						? `Recorded ${STARTER_VERSION} as the capability installer baseline in .strata/generator.json.`
-						: `The capability installer baseline is already ${STARTER_VERSION}.`,
-				);
-
-				return 0;
-			}
-
-			if (command === 'upgrade:diff') {
-				const changes = compareStarter(cwd, (targetDir) =>
-					generateProject(
-						{ projectName, targetDir, layers, templateRoot: resolveTemplateRoot() },
-						'bun',
-					),
-				);
-
-				console.log(changes.length ? changes.join('\n') : 'No starter file differences.');
-
-				return 0;
-			}
-
-			console.log(
-				`Generated with create-strata ${sourceVersion}. ${adoptedStarter ? `Capability installer baseline: ${adoptedStarter}. ` : ''}Reference starter: ${STARTER_VERSION}.`,
-			);
-			console.log(
-				prototype
-					? 'Start with a fresh project and database. Review the current account and MFA defaults before porting application code and data.'
-					: 'Generate a reference app in a scratch directory to review starter changes.',
-			);
-			console.log(
-				`bunx create-strata@${STARTER_VERSION} ../strata-reference-${STARTER_VERSION}/${projectName} ${flags.join(' ')}`,
-			);
-
-			return 0;
-		}
-
 		if (command?.startsWith('install:')) {
 			if (argv.length !== 1) {
 				throw new Error('Run the installer without options in the project directory.');
@@ -572,7 +511,7 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 
 		if (!explicitPath && existsSync(join(cwd, '.strata/generator.json'))) {
 			throw new Error(
-				'This directory is already a Strata project. Use upgrade:plan or install:*, or give an explicit path for a new app.',
+				'This directory is already a Strata project. Run a capability installer or give an explicit path for a new app.',
 			);
 		}
 
