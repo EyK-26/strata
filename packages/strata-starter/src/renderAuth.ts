@@ -1,54 +1,41 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
-function renderAuthDirectory(plan: StarterFeaturePlan): string {
-	const d = plan.decisions;
-
-	return `import { defineAccountDirectory, type AccountRecord } from "@getstrata/bootstrap/auth/accounts";
-import { User } from "../models/User.ts";
-import { AuthOneTimeToken } from "../models/AuthOneTimeToken.ts";
-${d.token ? 'import { ApiToken } from "../models/ApiToken.ts";' : ''}
-
-export type StarterAuthUserRecord = AccountRecord;
-
-// Read and write account emails through the account services (\`services.accounts\`), which
-// bind the application's field-encryption keyring and token pepper to this directory.
-export const accounts = defineAccountDirectory({
-  model: User,${d.token ? '\n  tokenModel: ApiToken,' : ''}
-  oneTimeTokenModel: AuthOneTimeToken,
-  rls: ${d.rls},
-  emailLookup: true,${d.mfa ? '\n  mfa: true,' : ''}${d.schemaTenants ? '\n  tenantColumn: true,' : ''}${plan.layers.passkeys ? '\n  passkeys: true,' : ''}
-});
-
-export const { withAuthIdentifier } = accounts;
-`;
-}
-
+/** The application's account capabilities: routes, services and models follow from them. */
 function renderAuthConfig(plan: StarterFeaturePlan): string {
 	const d = plan.decisions;
 
+	const settings = [
+		'model: User,',
+		`guards: ${JSON.stringify(d.authMechanisms)},`,
+		`registration: ${plan.layers.registration === true},`,
+		...(d.emailVerification ? [] : ['emailVerification: false,']),
+		...(d.mfa ? [] : ['mfa: false,']),
+		// Each flag is written out: `strata install` switches it on.
+		`passkeys: ${plan.layers.passkeys === true},`,
+		`github: ${d.github},`,
+		`oidc: ${d.oidc},`,
+		`saml: ${d.saml},`,
+		`scim: ${d.scim},`,
+		// Extra grants on top of ordinary application abilities. Platform roles never select these.
+		...(d.rls
+			? [
+					'workspaceGrants: {\n    owner: ["workspace:manage"],\n    admin: ["workspace:manage"],\n    member: [],\n  },',
+				]
+			: []),
+	];
+
 	return `import { defineAuth } from "@getstrata/bootstrap/auth/accounts";
-${d.saml ? 'import { readSamlEnvOptions } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}${d.tenantUsers ? 'import type { WorkspaceGrants } from "@getstrata/bootstrap/membershipService";\n\n// Extra grants on top of ordinary application abilities. Platform roles never select these.\nexport const workspaceGrants = {\n  owner: ["workspace:manage"],\n  admin: ["workspace:manage"],\n  member: [],\n} as const satisfies WorkspaceGrants;\n' : ''}
+import { User } from "../models/User.ts";
+
+/**
+ * What this application's accounts can do. A change here adds or removes the routes; pages
+ * under resources/js/Pages/Auth stay yours. Provider settings come from the environment.
+ */
 export default defineAuth({
-  guards: ${JSON.stringify(d.authMechanisms)},${d.github ? '\n  github: true,' : ''}${d.oidc ? '\n  oidc: true,' : ''}${d.saml ? '\n  saml: readSamlEnvOptions,' : ''}${d.scim ? '\n  scim: true,' : ''}
+  ${settings.join('\n  ')}
 });
 `;
 }
 
-function renderAuthProvider(plan: StarterFeaturePlan): string {
-	const d = plan.decisions;
-
-	return `import { accountProvider } from "@getstrata/bootstrap/auth/accounts";
-import authConfig${d.tenantUsers ? ', { workspaceGrants }' : ''} from "../config/auth.ts";
-import { accounts } from "./authDirectory.ts";
-
-export const auth = accountProvider(accounts, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''}${d.htmlAuth && d.mfa ? ' passwordConfirmFallbackPath: "/account/mfa",' : ''} });
-
-export const STARTER_AUTH_SERVICES = auth.token;
-
-export type StarterAuthServices = ReturnType<typeof auth.create>;
-`;
-}
-
-export { renderSiteModule } from './renderAuthFlows.ts';
 export { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
-export { renderAuthConfig, renderAuthDirectory, renderAuthProvider };
+export { renderAuthConfig };

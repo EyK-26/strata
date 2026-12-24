@@ -182,7 +182,6 @@ RLS app keeps it in `src/db/runtimeGrants.ts`:
 import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
 
 export const runtimeGrants: PostgresRuntimeGrants = {
-	initial_admin_provisioning: null,
 	stripe_customer_workspace: { privileges: ['SELECT'], forced: true },
 	stripe_webhook_event: { privileges: ['INSERT'], forced: true },
 	subscription: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },

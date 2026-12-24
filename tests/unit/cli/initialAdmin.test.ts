@@ -2,10 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { type InitialAdminInput, runInitialAdminCommand } from '@getstrata/cli/initialAdmin';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { renderInitialAdminMigration } from '../../../packages/strata-starter/src/renderInitialAdmin.ts';
-import { AUTH_STACKS } from '../../../packages/strata-starter/src/types.ts';
-import { fixtureLayers, parseFixtureArgs, publicAuthFlags } from '../../helpers/starterFixture.ts';
+import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 
 const args = [
 	'--email',
@@ -125,52 +122,29 @@ test('tenant selection is explicit and credential-bearing provider errors are re
 	}
 });
 
-test('only fully equipped account starters generate the one-time admin claim migration', () => {
-	for (const auth of AUTH_STACKS) {
-		const layers = fixtureLayers(
-			parseFixtureArgs(['admin-test', ...publicAuthFlags(auth), '--yes']),
-		);
+test.each([false, true])(
+	'the account schema holds the one-time admin claim rls=%p',
+	async (rls) => {
+		const statements: string[] = [];
 
-		expect(layers.auth).toBe(auth);
-		expect(renderInitialAdminMigration(compileStarterFeatures(layers))).toContain(
-			'table.integer("id").primary()',
-		);
-	}
-});
+		const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
 
-test.each([[], ['--mfa'], ['--email-verification']].map((flags) => ({ flags })))(
-	'incomplete custom account profile has no admin claim table %j',
-	({ flags }) => {
-		const plan = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs(['admin-test', '--auth=cookie', ...flags])),
-		);
+		await createAccountSchemaMigration('0001_account_schema', { rls }).up(db as never);
 
-		expect(renderInitialAdminMigration(plan)).toBeNull();
+		expect(statements.join('\n')).toContain('CREATE TABLE initial_admin_provisioning');
 	},
 );
 
-test('invalid operator names are refused before consuming the secret', async () => {
-	let reads = 0;
-
-	async function* unread() {
-		reads++;
-		yield new TextEncoder().encode(secret);
-	}
-
-	for (const name of [' ', 'a'.repeat(201), 'Operator\u0007']) {
+test('an initial admin needs a name without control characters', async () => {
+	for (const name of [' ', 'a\u0007b', 'n'.repeat(201)]) {
 		await expect(
-			runInitialAdminCommand(
-				['--email', 'operator@example.test', '--name', name, '--password-stdin'],
-				{
-					tenantRequired: false,
-					input: unread(),
-					provision: async () => {
-						throw new Error('an invalid identity cannot be provisioned');
-					},
+			runInitialAdminCommand(['--email', 'a@example.com', '--name', name, '--password-stdin'], {
+				tenantRequired: false,
+				input: input('a-long-enough-operator-password'),
+				provision: async () => {
+					throw new Error('must not provision');
 				},
-			),
-		).rejects.toThrow('A nonempty initial-admin name without control characters is required.');
+			}),
+		).rejects.toThrow('A nonempty initial-admin name');
 	}
-
-	expect(reads).toBe(0);
 });

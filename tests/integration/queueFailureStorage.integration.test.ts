@@ -1,16 +1,13 @@
 import { expect, test } from 'bun:test';
 
 import { queueFailedCommand } from '@getstrata/cli/queueFailed';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
 import { RedisStreamsWorker } from '@getstrata/core/queue/redisQueue';
 import { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { defaultLayers } from '../../packages/strata-starter/src/presets';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withQueuePersistence } from '../helpers/queuePersistence';
@@ -69,13 +66,7 @@ test('queue metrics count a bounded sample without reading failed-job payloads',
 });
 
 test('the starter schema indexes failed jobs by failure time', async () => {
-	const transpiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-		renderStarterSchemaMigration(compileStarterFeatures(defaultLayers())),
-	);
-
-	const { default: starter }: { default: Migration } = await import(
-		`data:text/javascript;base64,${Buffer.from(transpiled).toString('base64')}`
-	);
+	const starter = createAccountSchemaMigration('0001_account_schema');
 
 	await withIsolatedPostgres(async ({ url }) => {
 		const sql = new SQL(url);

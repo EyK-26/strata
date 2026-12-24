@@ -6,6 +6,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
+import { composeIntegrations } from '../../src/bootstrap/integrations/compose';
 import type { Migration } from '../../src/core/database/migrations/types';
 import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';
 
@@ -32,12 +33,13 @@ function fullStarterArgs(name: string, tenancy: Tenancy): string[] {
 	];
 }
 
-const coreSpecifier = /"@getstrata\/core\/([^"]+)"/g;
+const frameworkSpecifier = /"(@getstrata\/(?:core|bootstrap)\/[^"]+)"/g;
 
 /** Generated migration sources import the published package; resolve it to this checkout. */
 async function importMigration(file: string, root: string): Promise<Migration> {
-	const source = (await readFile(file, 'utf8')).replace(coreSpecifier, (_match, path: string) =>
-		JSON.stringify(import.meta.resolve(`@getstrata/core/${path}`)),
+	const source = (await readFile(file, 'utf8')).replace(
+		frameworkSpecifier,
+		(_match, specifier: string) => JSON.stringify(import.meta.resolve(specifier)),
 	);
 
 	const target = join(root, `${crypto.randomUUID()}.ts`);
@@ -49,12 +51,16 @@ async function importMigration(file: string, root: string): Promise<Migration> {
 }
 
 /** The runtime grants a generated RLS app declares (`src/db/runtimeGrants.ts`). */
+/** What `migrate` applies: the app's declarations over those of its integrations. */
 async function generatedRuntimeGrants(app: string): Promise<PostgresRuntimeGrants> {
 	const { runtimeGrants }: { runtimeGrants: PostgresRuntimeGrants } = await import(
 		join(app, 'src/db/runtimeGrants.ts')
 	);
 
-	return runtimeGrants;
+	return {
+		...composeIntegrations({ billing: true, webhooks: true }, 'rls').runtimeGrants,
+		...runtimeGrants,
+	};
 }
 
 /** Migrations rendered by a full-feature generated app, in their on-disk order. */

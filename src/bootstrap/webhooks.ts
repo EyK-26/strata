@@ -12,7 +12,7 @@ import { assertSafeOutboundUrl } from '@getstrata/core/security/safeUrl';
 import { webhookSignatureHeaderValue } from '@getstrata/core/security/webhookSignature';
 import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
 
-export const APPLICATION_WEBHOOKS = createServiceToken<OutboundWebhooks>('starter.webhook.options');
+export const APPLICATION_WEBHOOKS = createServiceToken<OutboundWebhooks>('application.webhooks');
 
 const EVENT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u;
 
@@ -92,11 +92,11 @@ export class OutboundWebhooks {
 	readonly #userAgent: string;
 	readonly #keyring: ReturnType<typeof resolveFieldEncryptionKeyring>;
 
-	constructor(env: Readonly<Record<string, string | undefined>>) {
+	constructor(env: Readonly<Record<string, string | undefined>>, enabled: boolean) {
 		this.#production = isProductionEnv(env);
 		this.#tenantScoped = env.TENANCY_DRIVER === 'rls';
 		this.allowPrivate = !this.#production && env.WEBHOOK_ALLOW_PRIVATE === 'true';
-		this.enabled = env.FEATURE_WEBHOOKS === 'true';
+		this.enabled = enabled;
 		this.signatureHeader = webhookSignatureHeader(env).toLowerCase();
 
 		if (this.enabled && !/^x-[a-z0-9._-]+$/u.test(this.signatureHeader)) {

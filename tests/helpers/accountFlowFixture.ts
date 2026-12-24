@@ -1,9 +1,8 @@
-import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
 import { defineModel, field } from '@getstrata/core/database/model';
 import type { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 
 import { fixtureLayers, parseFixtureArgs } from './starterFixture';
 
@@ -101,17 +100,12 @@ async function createAccountFlowSchema(admin: SQL) {
 		),
 	);
 
-	const [up = ''] = renderStarterSchemaMigration(plan).split('async down(db)');
-
-	for (const match of up.matchAll(/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g)) {
-		await admin.unsafe(JSON.parse(match[1] ?? '""'));
-	}
-
-	await createAccountStateMigration('0006_account_state', { sessions: true }).up({
+	await createAccountSchemaMigration('0001_account_schema', { rls: plan.decisions.rls }).up({
 		async unsafe<T>(statement: string, params: readonly unknown[] = []) {
 			return admin.unsafe<T[]>(statement, [...params]);
 		},
 	});
+
 	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
 }
 

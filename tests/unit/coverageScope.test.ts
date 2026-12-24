@@ -209,7 +209,7 @@ describe('published coverage scope', () => {
 
 		expect(publishedSourceFiles(cli, process.cwd())).toContain('packages/strata-cli/cli.ts');
 		expect(publishedSourceFiles(starter, process.cwd())).toContain(
-			'packages/strata-starter/src/auth/renderApiRoutes.ts',
+			'packages/strata-starter/src/renderAuth.ts',
 		);
 		expect(isPublishedSource('packages/strata-cli/src/example.tsx', cli)).toBe(true);
 		expect(isPublishedSource('packages/strata-cli/src/example.d.ts', cli)).toBe(false);

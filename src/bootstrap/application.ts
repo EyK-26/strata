@@ -37,7 +37,6 @@ import {
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
 import type { AuditExporter } from '@getstrata/core/audit/exportAuditLogs';
-import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { apiTokenScheme } from '@getstrata/core/auth/guard';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
@@ -108,7 +107,11 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
-import { resolveBootConfiguration, resolveBootEnvironment } from './application/configuration';
+import {
+	resolveBootConfiguration,
+	resolveBootEnvironment,
+	unmetCapabilities,
+} from './application/configuration';
 import { createApplicationContext, type InitializedAppContext } from './application/context';
 import {
 	type ApplicationDriverFactories,
@@ -131,11 +134,25 @@ import {
 	createApplicationServices,
 } from './application/services';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
+import type {
+	AccountCapabilityFlags,
+	AccountConfig,
+	AccountServices,
+	SwitchedConfig,
+} from './auth/accounts';
+import {
+	type AuthDefinition,
+	composeDefinedAccounts,
+	isAuthDefinition,
+} from './auth/definedAccounts';
 import type { MetadataAuthOptions } from './auth/metadataAuthManager';
+import { bootRefusal } from './bootRefusal';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
+import type { IntegrationSelection } from './integrations/compose';
+import { composeIntegrations } from './integrations/compose';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import { composeMigrationCommands, type MigrationCommands } from './migrationCommands';
 import { composeModuleModels } from './moduleComposition';
@@ -283,6 +300,8 @@ export interface HttpBootstrappedApp extends BootstrappedAppFields, AbsentExcept
 export interface CommandBootstrappedApp
 	extends BootstrappedAppFields, AbsentExcept<'outboxOperations' | 'operations'> {
 	readonly mode: 'command';
+	/** The settings and packages a selected capability lacks: an HTTP boot would refuse with this message. */
+	readonly unmetCapabilities: string | undefined;
 	/** Every registered model: the application's, its modules' and those of the boot options. */
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** The schedules declared by this application's modules, in module order. */
@@ -333,6 +352,8 @@ export interface ApplicationAuthServices {
 		readonly basicEnabled?: boolean;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
 		readonly scimTenantForToken?: (token: string) => number | null;
+		/** `false` when accounts need no verified address. */
+		readonly emailVerification?: boolean;
 		readonly passwordConfirmation: NonNullable<HttpPersistenceOptions['passwordConfirmation']>;
 	};
 }
@@ -355,11 +376,14 @@ export type ApplicationAuthOptions = Omit<
 	 * to the configuration's workspace grants; a custom factory must do the same or refuse them.
 	 */
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
+	readonly managerAbilities?: readonly string[];
 	/**
 	 * The modules' platform `admin` grants, by module. `createAccountServices` refuses them when
 	 * the application uses workspace grants, where no request carries the platform role's grants.
 	 */
 	readonly moduleAdminGrants?: ModuleAdminGrants;
+	/** Set on boots that serve no HTTP: a provider with missing settings is left unconnected. */
+	readonly deferProviderSettings?: boolean;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -374,9 +398,8 @@ export type OutboxCommandOperations = Readonly<
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
-export interface AppDefinition<
-	A extends ApplicationAuthServices,
-> extends ApplicationDriverFactories {
+export interface AppDefinition<A extends ApplicationAuthServices>
+	extends ApplicationDriverFactories, IntegrationSelection {
 	readonly root: string;
 	/** Opt into signed principal jobs. Only explicitly named system jobs may omit the signature. */
 	readonly queueIdentity?: ApplicationQueueIdentity;
@@ -403,8 +426,14 @@ export interface AppDefinition<
 		 * MFA: an administrator must complete both.
 		 */
 		readonly initialAdmin?: boolean;
+		/** SCIM is selected without tenancy, so the migrations must write its tables. */
+		readonly scimSchema?: boolean;
 		/** A route signs links and requires a configured signing key in production. */
 		readonly signedUrls?: boolean;
+		/** What the services turn on: preflight requires each capability's settings. */
+		readonly capabilities?:
+			| AccountCapabilityFlags
+			| ((environment: Readonly<Record<string, string | undefined>>) => AccountCapabilityFlags);
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** Application policies share the authorization gate with module policies. */
@@ -439,6 +468,7 @@ export interface AppDefinition<
 		/** A built-in migration will reconcile local operations grants on the resulting schema. */
 		beforeMigration?: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
+		runtimeGrants?: PostgresRuntimeGrants;
 	}) => Promise<unknown>;
 	readonly routes?: (
 		dependencies: import('./contracts').AppDependencies,
@@ -497,9 +527,77 @@ export interface AppDefinition<
 	) => readonly ServiceProvider[];
 }
 
-export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
+/** The auth configuration with what the application itself decides. */
+type WithApplicationSettings<D> = D & {
+	readonly serverViews: boolean;
+	readonly tenantTable: boolean;
+};
+
+type DefinedAccountServices<D> =
+	WithApplicationSettings<D> extends SwitchedConfig
+		? AccountServices<WithApplicationSettings<D>>
+		: AccountServices<AccountConfig>;
+
+export type DefinedAccountsAppDefinition = Omit<
+	AppDefinition<AccountServices<AccountConfig>>,
+	'auth' | 'models'
+> & {
+	readonly auth: AuthDefinition;
+	/** The application's own models; the users and account models are registered for it. */
+	readonly models?: AppDefinition<AccountServices<AccountConfig>>['models'];
+};
+
+function hasDefinedAccounts(
+	input: DefinedAccountsAppDefinition | AppDefinition<ApplicationAuthServices>,
+): input is DefinedAccountsAppDefinition {
+	return isAuthDefinition(input.auth);
+}
+
+export function defineApp<D extends object>(
+	input: DefinedAccountsAppDefinition & { readonly auth: D },
+): ReturnType<typeof composeApplication<AccountServices<AccountConfig>>> & {
+	/** The account directory `defineApp` built from the auth configuration. */
+	readonly accounts: AccountDirectoryDefinition;
+	/** Resolves the account services, typed by what the auth configuration selects. */
+	readonly accountServices: ServiceToken<DefinedAccountServices<D>>;
+};
+
+export function defineApp<A extends ApplicationAuthServices>(
+	input: AppDefinition<A>,
+): ReturnType<typeof composeApplication<A>>;
+
+export function defineApp(
+	input: DefinedAccountsAppDefinition | AppDefinition<ApplicationAuthServices>,
+) {
+	if (!hasDefinedAccounts(input)) {
+		return composeApplication(input);
+	}
+
+	const accounts = composeDefinedAccounts(input.auth, input);
+
+	const composed = composeApplication({
+		...input,
+		auth: accounts.auth,
+		models: accounts.models(input.models ?? []),
+		routes: accounts.routes(input.routes ?? buildApplicationRoutes),
+	});
+
+	return Object.freeze({
+		...composed,
+		accounts: accounts.auth.accounts,
+		accountServices: accounts.auth.token,
+	});
+}
+
+function composeApplication<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
 	if (!['none', 'rls'].includes(input.tenancy)) {
 		throw new TypeError('Application tenancy must be none or rls.');
+	}
+
+	if (typeof input.auth?.create !== 'function') {
+		throw bootRefusal(
+			'defineAuth: accounts need a users "model" (for example model: User) and a guard in "guards". Without accounts, give defineApp account services of your own.',
+		);
 	}
 
 	if (
@@ -578,6 +676,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		contextServices: Object.freeze([...(input.contextServices ?? [])]),
 	});
 
+	const integrations = composeIntegrations(definition, definition.tenancy);
+
+	// The application's own declarations win over the integrations' tables.
+	const runtimeGrants = Object.freeze({
+		...integrations.runtimeGrants,
+		...definition.migrations?.runtimeGrants,
+	});
+
 	const modelDefinitions = definition.models;
 
 	const activeTenantsOnly = definition.activeTenantsOnly === true;
@@ -607,10 +713,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
 		allowMissingDirectory: definition.migrations?.directory === undefined,
 		tenancy: definition.tenancy,
+		scim: definition.auth.scimSchema === true,
 		defaults: definition.defaults,
 		database: definition.database,
 		ensureDatabase: definition.ensureDatabase,
-		runtimeGrants: definition.migrations?.runtimeGrants,
+		runtimeGrants,
 		initializeLocalWorkspace: definition.migrations?.initializeLocalWorkspace,
 		migrate: definition.migrate,
 	});
@@ -657,7 +764,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			intendedUrl,
 			flash,
 			config,
-		} = resolveBootConfiguration(definition, environment, schema);
+		} = resolveBootConfiguration(definition, environment, schema, options.mode === 'http');
+
+		const unconfigured = unmetCapabilities(env, definition.auth.capabilities);
+
+		// Serving HTTP needs every provider. Migrations, operator commands and workers do not.
+		if (unconfigured && options.mode === 'http') {
+			throw bootRefusal(unconfigured);
+		}
 
 		if (options.testing && (production || !selectedTestDatabase(env))) {
 			throw new Error(
@@ -752,7 +866,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			renderJsonError: httpExtensions.renderError,
 			serverOptions: options.server,
 			healthProbes: () => healthProbes,
-			buildRoutes: (dependencies) => buildRoutes(dependencies, modules, { frontend: frontendMode }),
+			buildRoutes: (dependencies) =>
+				integrations.routes(
+					dependencies,
+					buildRoutes(dependencies, modules, { frontend: frontendMode }),
+				),
 			createMetrics: definition.metrics
 				? () => {
 						const { failedJobs, outbox, ...runtime } = options.runtimeMetrics ?? {};
@@ -785,6 +903,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			modules,
 			env,
 			production,
+			deferProviderSettings: options.mode !== 'http',
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
 			resolveTenant: requestTenantResolver,
@@ -823,7 +942,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			}
 		}
 
-		const inspectTenantSchema = createTenantSchemaCheck(env, definition.migrations?.runtimeGrants);
+		const inspectTenantSchema = createTenantSchemaCheck(env, runtimeGrants);
 
 		const listenerDeclarations = await discoverListeners(
 			{
@@ -874,6 +993,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		);
 
 		const durableListeners = [
+			...integrations.listeners,
 			...definition.outbox.listeners,
 			...modules.flatMap((module) => module.durableListeners ?? []),
 		];
@@ -929,7 +1049,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				intendedUrl,
 				flash,
 				features: {
-					emailVerificationRequired: isEmailVerificationRequired(env),
+					emailVerificationRequired: auth.config.emailVerification !== false,
 					viewsEnabled: isViewsMode(frontendMode),
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					sessionEnabled: auth.config.sessionEnabled,
@@ -999,7 +1119,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					},
 					...createApplicationProviders({
 						definition,
-						moduleJobs: modules.flatMap((module) => module.jobs ?? []),
+						moduleJobs: [...integrations.jobs, ...modules.flatMap((module) => module.jobs ?? [])],
 						env,
 						auth,
 						cache: scope.resolve(APPLICATION_CACHE),
@@ -1120,7 +1240,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					...definition.providers,
 					...(options.providers ?? []),
 					defineProvider({
-						name: 'starter.services',
+						name: 'application.services',
 						services: [
 							...(options.services ?? []),
 							...outbox.services,
@@ -1131,6 +1251,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								config: serviceConfig,
 								logging,
 								storage: drivers.storage,
+								billing: integrations.billing,
+								webhooks: integrations.webhooks,
 							}),
 							...createHealthProbeBindings({
 								invoke: run,
@@ -1253,6 +1375,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					? {
 							...fields,
 							models: registeredModels,
+							unmetCapabilities: unconfigured,
 							moduleSchedules: Object.freeze(
 								modules.flatMap((module) =>
 									module.schedule ? [module.schedule.bind(module)] : [],
@@ -1310,7 +1433,15 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	 * the boot would throw; prints the boot's production warnings.
 	 */
 	function checkEnvironment(environment: Readonly<Record<string, string | undefined>>): void {
-		resolveBootConfiguration(definition, resolveBootEnvironment(definition, environment), schema);
+		const resolved = resolveBootEnvironment(definition, environment);
+
+		resolveBootConfiguration(definition, resolved, schema, true);
+
+		const unconfigured = unmetCapabilities(resolved.env, definition.auth.capabilities);
+
+		if (unconfigured) {
+			throw bootRefusal(unconfigured);
+		}
 	}
 
 	/**
@@ -1326,6 +1457,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			definition,
 			resolveBootEnvironment(definition, environment),
 			schema,
+			false,
 		);
 
 		const models = Object.freeze([
@@ -1402,6 +1534,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		inspectRoutes,
 		migrations: Object.freeze({ ...migrations, readModels }),
 		accountCommands,
+		/** The account directory, for seeds and scripts that write accounts. */
+		accounts: definition.auth.accounts,
 	});
 }
 
@@ -1463,6 +1597,7 @@ function effectiveQueueCapabilities(
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
 export { APPLICATION_OUTBOX } from './moduleServices';
+export type { BillingOptions, StripeWebhookEvent } from './integrations/billing';
 export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';
 
 /** Register application routes alongside discovered modules, using the same middleware. */

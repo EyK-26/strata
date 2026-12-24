@@ -325,3 +325,19 @@ test('a type name cannot drive the terminal from a drift message', () => {
 
 	expect(driftLines(drift)[0]).toContain('the column is a\\u001b[2J\\u009b (');
 });
+
+test('a column the model leaves to the database is not reported as missing from it', () => {
+	const columns = [
+		{ name: 'id', base: 'integer', type: 'integer', nullable: false },
+		{ name: 'owner_tenant_id', base: 'integer', type: 'integer', nullable: false },
+	] as never;
+
+	const declared = shape([{ name: 'id', type: 'number', nullable: false }]);
+
+	expect(compareColumns(declared, columns).map(({ problem }) => problem)).toEqual([
+		'missing-field',
+	]);
+	expect(compareColumns({ ...declared, databaseColumns: ['owner_tenant_id'] }, columns)).toEqual(
+		[],
+	);
+});

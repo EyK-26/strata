@@ -17,7 +17,7 @@ const tenancy = process.argv[2];
 assert.ok(tenancy === 'rls');
 const material = await createSignedSamlResponse();
 
-const fixture = await createGeneratedSecurityApp(tenancy);
+const fixture = await createGeneratedSecurityApp(tenancy, ['--saml']);
 
 const prefix = `saml_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -63,11 +63,6 @@ try {
 			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
 			lookupKey: Buffer.alloc(32, 241).toString('hex'),
 		}),
-		FEATURE_OAUTH: 'false',
-		FEATURE_SAML: 'true',
-		FEATURE_SCIM: 'false',
-		FEATURE_MFA: 'true',
-		FEATURE_REGISTRATION: 'true',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -255,7 +250,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
+	const { accounts } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
 
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
 
@@ -440,62 +435,6 @@ try {
 
 	assert.equal(pending.status, 401);
 	await pending.text();
-	// A flag is exactly true or false: any other spelling stops boot instead of reading as off.
-	for (const flag of ['1', 'TRUE']) {
-		process.env.FEATURE_SAML = flag;
-		await assert.rejects(
-			bootstrapApp({ migrate: false, mode: 'http', server: { port: await availablePort() } }),
-			{ message: `Invalid environment:\n  FEATURE_SAML="${flag}": expected true or false` },
-		);
-	}
-
-	{
-		process.env.FEATURE_SAML = 'false';
-		// An admitted app retains its captured true flag; alternate boots capture the disabled value.
-		assert.equal((await fetch(`${origin}/auth/saml`, { redirect: 'manual' })).status, 302);
-		const alternatePort = await availablePort();
-
-		const alternateOrigin = `http://127.0.0.1:${alternatePort}`;
-
-		process.env.APP_URL = alternateOrigin;
-		process.env.SAML_ACS_URL = `${alternateOrigin}/auth/saml/acs`;
-		const disabled = await bootstrapApp({
-			migrate: false,
-			mode: 'http',
-			server: { port: alternatePort, native: { hostname: '127.0.0.1' } },
-		});
-
-		const scenarioFailures: unknown[] = [];
-
-		try {
-			assert.equal(
-				(await fetch(`${alternateOrigin}/auth/saml`, { redirect: 'manual' })).status,
-				404,
-			);
-			assert.equal(
-				(
-					await fetch(`${alternateOrigin}/auth/saml/acs`, {
-						method: 'POST',
-						headers: { 'content-type': 'application/x-www-form-urlencoded' },
-						body: new URLSearchParams({ SAMLResponse: signed.responseB64, RelayState: state }),
-					})
-				).status,
-				404,
-			);
-		} catch (error) {
-			scenarioFailures.push(error);
-		}
-		try {
-			assert.equal(
-				(await disabled.application.stop({ reason: 'SAML disabled scenario' })).successful,
-				true,
-			);
-		} catch (error) {
-			scenarioFailures.push(error);
-		}
-		throwFailures(scenarioFailures, 'Disabled SAML scenario and cleanup failed.');
-	}
-
 	const replayProbe = join(fixture.app, 'replay-probe.ts');
 
 	await Bun.write(
@@ -668,7 +607,6 @@ console.log("SAML_NATIVE_REPLAY_RESULT:"+outcome);
 	// Revoke a live session on the same host without changing the IdP, account or signing keys.
 	Object.assign(process.env, {
 		APP_URL: origin,
-		FEATURE_SAML: 'true',
 		SAML_ACS_URL: destination,
 		ENTERPRISE_SSO_SESSION_REVISION: '2',
 	});

@@ -9,17 +9,21 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const fixture = await createGeneratedSecurityApp('rls', [
-	'--frontend=react',
-	'--auth=cookie',
-	'--tenancy=rls',
-	'--cache=array',
-	'--queue=redis',
-	'--mail=log',
-	'--no-scim',
-	'--no-metrics',
-	'--docker-services=postgres',
-]);
+const fixture = await createGeneratedSecurityApp(
+	'rls',
+	[
+		'--frontend=react',
+		'--auth=cookie',
+		'--tenancy=rls',
+		'--cache=array',
+		'--queue=redis',
+		'--mail=log',
+		'--no-scim',
+		'--no-metrics',
+		'--docker-services=postgres',
+	],
+	{ assurance: false },
+);
 
 let admin: SQL | undefined;
 
@@ -49,12 +53,6 @@ const env = {
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'redis',
 	MAIL_DRIVER: 'log',
-	FEATURE_MFA: 'false',
-	FEATURE_EMAIL_VERIFICATION: 'false',
-	FEATURE_SCIM: 'false',
-	FEATURE_METRICS: 'false',
-	FEATURE_OAUTH: 'false',
-	FEATURE_SAML: 'false',
 	CSRF_TARGET_ORIGIN: undefined,
 	APP_URL: 'http://localhost:3000',
 	SESSION_SECRET: 'owned-grant-contract-session-secret-at-least-32-characters',

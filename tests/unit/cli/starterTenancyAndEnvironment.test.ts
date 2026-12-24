@@ -165,7 +165,6 @@ describe('starter tenancy and private environment contract', () => {
 			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
 			expect(sources).toEqual(sourceFiles(second));
 			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');
-			expect(sources['.strata/generator.json']).not.toContain('".env"');
 			const production = {
 				...env,
 				APP_ENV: 'production',
@@ -258,7 +257,8 @@ describe('starter tenancy and private environment contract', () => {
 		expect(env.CSRF_SECRET).toBeUndefined();
 		expect(env.SIGNED_URL_SECRET).toBeUndefined();
 		expect(env.JWT_SECRET).toBeUndefined();
-		expect(env.STRIPE_WEBHOOK_SECRET).toBe('whsec_change-me');
+		// Stripe issues it: the developer fills it in.
+		expect(env.STRIPE_WEBHOOK_SECRET).toBe('');
 		expect(env.GITHUB_CLIENT_SECRET).toBe('');
 		for (const key of [
 			'DATABASE_URL',
@@ -309,8 +309,6 @@ describe('starter tenancy and private environment contract', () => {
 			expect(encryptionKey).not.toBe(otherConfig.encryptionKeys.local);
 			expect(lookupKey).not.toBe(otherConfig.lookupKey);
 			expect(config.version).toBe(2);
-			// MFA is on unless FEATURE_MFA=false; the app's choice is a default in src/config/app.ts.
-			expect(env.FEATURE_MFA).toBeUndefined();
 			expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
 			const secrets = createMfaSecretCodec(env);
 
@@ -363,9 +361,9 @@ describe('starter tenancy and private environment contract', () => {
 
 		expect(env.KMS_ENCRYPTION_KEYRING).toBeUndefined();
 		expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
-		// MFA is on unless "false": an app without it says so in its config defaults, not .env.
+		// A key is required unless the application's auth config turns MFA off.
 		expect(() => createMfaSecretCodec(env)).toThrow('KMS_ENCRYPTION_KEYRING');
-		expect(() => createMfaSecretCodec({ FEATURE_MFA: 'false', ...env })).not.toThrow();
+		expect(() => createMfaSecretCodec(env, { required: false })).not.toThrow();
 	});
 
 	test('exclusive creation preserves an existing environment and symlink target', () => {

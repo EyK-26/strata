@@ -100,7 +100,7 @@ async function provisionInitialAdmin(
 		throw new InitialAdminRefusal('localOnly');
 	}
 
-	if (input.localMfa && (!accounts.schema.mfa || environment.FEATURE_MFA === 'false')) {
+	if (input.localMfa && !accounts.schema.mfa) {
 		throw new InitialAdminRefusal('disabledMfa');
 	}
 

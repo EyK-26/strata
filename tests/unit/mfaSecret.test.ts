@@ -7,11 +7,8 @@ import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
 describe('mfaSecret', () => {
 	test('requires a keyring for an enabled feature and never falls back to plaintext', () => {
-		expect(() => createMfaSecretCodec({ FEATURE_MFA: 'true' })).toThrow('KMS_ENCRYPTION_KEYRING');
-		// MFA is on unless FEATURE_MFA=false, so an unset or blank flag needs the keyring too.
 		expect(() => createMfaSecretCodec({})).toThrow('KMS_ENCRYPTION_KEYRING');
-		expect(() => createMfaSecretCodec({ FEATURE_MFA: ' ' })).toThrow('KMS_ENCRYPTION_KEYRING');
-		const codec = createMfaSecretCodec({ FEATURE_MFA: 'false' });
+		const codec = createMfaSecretCodec({}, { required: false });
 
 		expect(() => codec.protectMfaSecret('JBSWY3DPEHPK3PXP')).toThrow('KMS_ENCRYPTION_KEYRING');
 		expect(() => codec.revealMfaSecret('enc:v2:missing:value')).toThrow('KMS_ENCRYPTION_KEYRING');
@@ -19,7 +16,7 @@ describe('mfaSecret', () => {
 		expect(codec.revealMfaSecret(undefined)).toBeNull();
 		for (const APP_ENV of ['local', 'production']) {
 			expect(() =>
-				createMfaSecretCodec({ APP_ENV, FEATURE_MFA: 'false' }).revealMfaSecret('plain-secret'),
+				createMfaSecretCodec({ APP_ENV }, { required: false }).revealMfaSecret('plain-secret'),
 			).toThrow('must be encrypted');
 		}
 	});

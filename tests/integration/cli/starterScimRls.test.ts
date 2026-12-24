@@ -145,7 +145,6 @@ postgresAdminTest(
 				QUEUE_DRIVER: 'sync',
 				MAIL_DRIVER: 'log',
 				REDIS_URL: '',
-				FEATURE_SCIM: 'true',
 				SCIM_BEARER_TOKEN: '',
 				SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
 			});

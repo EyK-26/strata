@@ -3,28 +3,28 @@ import { expect, test } from 'bun:test';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import { defaultLayers } from '../../../packages/strata-starter/src/presets';
-import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations';
+import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../../helpers/nativePersistenceApplication';
 
-function failedJobSchema(): string {
-	const source = renderStarterSchemaMigration(compileStarterFeatures(defaultLayers()));
+async function failedJobSchema(): Promise<string> {
+	const statements: string[] = [];
 
-	const statement = [...source.matchAll(/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g)]
-		.map((match) => JSON.parse(match[1] ?? '""') as string)
-		.find((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS failed_job'));
+	const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
+
+	await createAccountSchemaMigration('0001_account_schema').up(db as never);
+
+	const statement = statements.find((sql) => sql.startsWith('CREATE TABLE failed_job'));
 
 	if (!statement) {
-		throw new Error('Generated migration omitted the failed-job table');
+		throw new Error('Account schema omitted the failed-job table');
 	}
 
 	return statement;
 }
 
-test('generated queue schema declares nullable text handoff alongside its JSONB payload', () => {
-	const statement = failedJobSchema();
+test('generated queue schema declares nullable text handoff alongside its JSONB payload', async () => {
+	const statement = await failedJobSchema();
 
 	expect(statement).toMatch(/\n\s+job_id TEXT NOT NULL,\n/);
 	expect(statement).toMatch(/\n\s+handoff TEXT,\n/);
@@ -54,7 +54,7 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 
 	try {
 		await fixture.run(async (database) => {
-			await database.execute({ text: failedJobSchema(), params: [] });
+			await database.execute({ text: await failedJobSchema(), params: [] });
 			await expect(
 				database.execute({
 					text: "INSERT INTO failed_job (job_name, payload, exception) VALUES ('anonymous', '{}', 'failure')",

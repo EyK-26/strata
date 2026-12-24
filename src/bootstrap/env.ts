@@ -24,25 +24,16 @@ import { rateLimitEnvSchema } from './rateLimit';
 
 /**
  * Flags take exactly `true` or `false`; any other value is a mistake. Unset, most are off.
- * `FEATURE_EMAIL_VERIFICATION`, `FEATURE_MFA` and `FEATURE_ETAG` are on unless `false`.
+ * `FEATURE_ETAG` is on unless `false`.
  */
 const FRAMEWORK_FLAGS = [
 	'APP_DEBUG',
 	'AUTH_DEV_HEADERS',
-	'FEATURE_API_TOKENS',
-	'FEATURE_BILLING',
-	'FEATURE_EMAIL_VERIFICATION',
 	'FEATURE_ETAG',
 	'FEATURE_FIELD_ENCRYPTION',
-	'FEATURE_MFA',
-	'FEATURE_OAUTH',
 	'FEATURE_PUBLIC_READS',
 	'ENTERPRISE_SSO_REQUIRED',
-	'FEATURE_REGISTRATION',
-	'FEATURE_SAML',
-	'FEATURE_SCIM',
 	'FEATURE_SIEM_EXPORT',
-	'FEATURE_WEBHOOKS',
 	'MAIL_ALLOW_LOG_IN_PRODUCTION',
 	'OIDC_ALLOW_PRIVATE',
 	'OIDC_TRUST_PROVIDER_EMAIL',

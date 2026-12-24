@@ -4,7 +4,6 @@ import {
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
 } from '@getstrata/core/auth/passwordConfirmCookie';
-import type { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
@@ -23,6 +22,8 @@ export interface AuthRuntimeOptions {
 	readonly oauthStateSecret?: string;
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
 	readonly apiTokenScheme?: string;
+	/** Leave a provider with missing settings unconnected instead of refusing. */
+	readonly deferProviderSettings?: boolean;
 }
 
 export interface AuthRuntimeFeatures {
@@ -34,8 +35,12 @@ export interface AuthRuntimeFeatures {
 	readonly signedUrls: boolean;
 	readonly github?: boolean;
 	readonly oidc?: boolean;
-	readonly saml?: typeof readSamlEnvOptions;
+	readonly saml?: boolean;
 	readonly scim?: boolean;
+	/** Public password registration and first-time federated provisioning. */
+	readonly registration?: boolean;
+	/** On unless `false`. */
+	readonly emailVerification?: boolean;
 	readonly passwordConfirmFallbackPath?: string;
 }
 
@@ -84,9 +89,9 @@ export function createAuthRuntimeConfig(
 
 	const oidc = features.oidc === true && features.cookie;
 
-	const saml = features.cookie ? features.saml : undefined;
+	const saml = features.cookie && features.saml === true;
 
-	const scim = features.scim === true && env.FEATURE_SCIM === 'true';
+	const scim = features.scim === true;
 
 	const oauth = Object.freeze({
 		secret:
@@ -102,6 +107,7 @@ export function createAuthRuntimeConfig(
 		oauth,
 		productionKeys,
 		features.tenantTable === true,
+		options.deferProviderSettings === true,
 	);
 
 	const sessionCookie = Object.freeze({
@@ -129,11 +135,19 @@ export function createAuthRuntimeConfig(
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',
-		registrationEnabled: env.FEATURE_REGISTRATION === 'true',
+		registrationEnabled: features.registration === true,
+		emailVerification: features.users && features.emailVerification !== false,
 		scimEnabled: scim,
+		/** The provisioning and sign-in providers this boot serves. */
+		providers: Object.freeze({
+			github: features.github === true && features.cookie,
+			oidc,
+			saml,
+			scim,
+		}),
 		redisUrl: env.REDIS_URL,
 		...enterprise,
-		oauthEnabled: Boolean(github || oidc) && env.FEATURE_OAUTH === 'true',
+		oauthEnabled: Boolean(github || oidc),
 		appName: env.APP_NAME ?? 'Strata',
 		appUrl,
 		github: Object.freeze({

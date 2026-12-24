@@ -114,3 +114,13 @@ test('SCIM rejects lossy IDs, empty entries, duplicate tenants and ambiguous cre
 		}),
 	).toThrow('ambiguous');
 });
+
+test('workspace 1 takes its token from one setting only', () => {
+	const env = { SCIM_BEARER_TOKEN: 'for-one', SCIM_TENANT_TOKENS: '1:also-for-one,2:for-two' };
+
+	expect(() => createScimTokenResolver(env)).toThrow('Workspace 1 has a token in both');
+
+	const resolve = createScimTokenResolver({ ...env, SCIM_TENANT_TOKENS: '2:for-two' });
+
+	expect([resolve('for-one'), resolve('for-two')]).toEqual([1, 2]);
+});

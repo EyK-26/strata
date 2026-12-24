@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import {
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
@@ -86,20 +87,20 @@ describe('create-strata integration extras', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
-
-		// The generation-time choice is an application default, so production keeps it.
-		expect(config).toContain('"FEATURE_OAUTH": "true"');
-		expect(env).not.toContain('FEATURE_OAUTH=');
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('github: true');
 		expect(env).toContain('GITHUB_REDIRECT_URI=http://localhost:3000/auth/github/callback');
 		expect(env).toMatch(/^OAUTH_STATE_SECRET=.*change-me/m);
-		const auth = await readAuthSources(app);
+		const routes = await generatedRouteInventory([
+			'--frontend=react',
+			'--auth=cookie',
+			'--oauth-github',
+		]);
 
-		expect(auth).toContain('"/auth/github"');
-		expect(auth).toContain('"/auth/github/callback"');
-		expect(auth).toContain(
-			'kernel.route(sso.completeGitHub, { identity: true, openApi: { summary: "Complete GitHub sign-in"',
-		);
+		expect(routes['/auth/github GET']).toBeDefined();
+		expect(routes['/auth/github/callback GET']).toMatchObject({
+			options: { identity: true },
+			openApi: { summary: 'Complete GitHub sign-in' },
+		});
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('/auth/github');
@@ -118,10 +119,8 @@ describe('create-strata integration extras', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		const appConfig = await readFile(join(app, 'src/config/app.ts'), 'utf8');
-
-		expect(appConfig).toContain('"FEATURE_OAUTH": "true"');
-		expect(env).toContain('OIDC_ISSUER=http://127.0.0.1:8080');
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('oidc: true');
+		expect(env).toContain('\nOIDC_ISSUER=\n');
 		expect(env).toContain('OIDC_REDIRECT_URI=http://localhost:3000/auth/oidc/callback');
 		expect(env.split('\n').some((line) => line.startsWith('OIDC_ALLOW_PRIVATE='))).toBe(false);
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
@@ -162,13 +161,13 @@ describe('create-strata integration extras', () => {
 			}
 		}
 
-		const auth = await readAuthSources(app);
+		const routes = await generatedRouteInventory(['--frontend=react', '--auth=cookie', '--oidc']);
 
-		expect(auth).toContain('"/auth/oidc"');
-		expect(auth).toContain('"/auth/oidc/callback"');
-		expect(auth).toContain(
-			'kernel.route(sso.completeOidc, { identity: true, openApi: { summary: "Complete OIDC sign-in"',
-		);
+		expect(routes['/auth/oidc GET']).toBeDefined();
+		expect(routes['/auth/oidc/callback GET']).toMatchObject({
+			options: { identity: true },
+			openApi: { summary: 'Complete OIDC sign-in' },
+		});
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('data.oidcLogin');
@@ -187,143 +186,49 @@ describe('create-strata integration extras', () => {
 		expect(layers.extras.oidc).toBe(false);
 	});
 
-	test('--billing writes the Stripe stub module and migration', async () => {
-		const root = await tempDir();
+	test.each([
+		['bill-app', ['--billing'], 'none', ['0004_billing_schema'], [true, false]],
+		['hook-app', ['--webhooks'], 'none', ['0004_webhooks_schema'], [false, true]],
+		[
+			'both-app',
+			['--tenancy=rls', '--webhooks', '--billing'],
+			'rls',
+			['0004_webhooks_schema', '0005_billing_schema'],
+			[true, true],
+		],
+	])(
+		'%s switches the integrations on and owns only their migrations',
+		async (name, flags, tenancy, migrations, [billing, webhooks]) => {
+			const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'bill-app',
-			'--frontend=api',
-			'--tenancy=rls',
-			'--billing',
-			'--yes',
-		]);
+			const app = generateFromArgs(root, [name, ...flags, '--yes']);
 
-		expect(existsSync(join(app, 'src/http/controllers/BillingController.ts'))).toBe(true);
-		expect(existsSync(join(app, 'src/db/migrations/0002_billing_schema.ts'))).toBe(true);
-		const billing =
-			(await readFile(join(app, 'src/http/controllers/BillingController.ts'), 'utf8')) +
-			(await readFile(join(app, 'src/routes/api.ts'), 'utf8'));
+			const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(billing).toContain('/billing/webhooks/stripe');
-		expect(billing).toContain('/api/v1/billing/subscription');
-		expect(billing).toContain('verifyStripeWebhookSignature');
-		expect(billing).toContain(
-			'kernel.route(controller.subscription, { auth: "required", openApi: {',
-		);
-		expect(billing).toContain(
-			'kernel.route(controller.stripeWebhook, { verifiedTenant: controller.verifyStripeTenant, csrf: "exempt", openApi: {',
-		);
-		expect(billing).not.toContain('withErrorHandling');
-		expect(billing).toContain('applyStripeWebhook');
-		expect(billing).not.toContain('runWithMigrationBypass(');
-		const hook = await readFile(join(app, 'src/billing/applyStripeWebhook.ts'), 'utf8');
+			expect(composition).toContain(`billing: ${billing},`);
+			expect(composition).toContain(`webhooks: ${webhooks},`);
 
-		expect(hook).toContain('async function applyStripeWebhook');
-		expect(hook).toContain('function readStripeEvent(body: string)');
-		expect(hook).toContain('INSERT INTO subscription');
-		expect(hook).not.toContain('tenant.plan');
-		expect(billing).toContain(
-			'INSERT INTO stripe_webhook_event (id, event_type, tenant_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1 AS recorded',
-		);
-		expect(billing).toContain('await applyStripeWebhook(event, { ...ports, database });');
-		expect(billing).toContain('identifier: subscription.customer');
-		expect(hook).toContain('BadRequestError("Invalid Stripe event.")');
-		const migration = await readFile(join(app, 'src/db/migrations/0002_billing_schema.ts'), 'utf8');
+			for (const migration of migrations) {
+				const source = await readFile(join(app, `src/db/migrations/${migration}.ts`), 'utf8');
 
-		expect(migration).toContain('stripe_webhook_event');
-		expect(migration).toContain('stripe_customer_id');
-		const env = await readFile(join(app, '.env.example'), 'utf8');
+				expect(source).toContain(`("${migration}", {\n  rls: ${tenancy === 'rls'},\n});`);
+			}
 
-		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
+			for (const owned of ['src/billing', 'src/webhooks', 'src/jobs', 'src/http/controllers']) {
+				expect(readdirSync(join(app, 'src')).includes(owned.slice(4))).toBe(false);
+			}
 
-		expect(config).toContain('"FEATURE_BILLING": "true"');
-		expect(env).not.toContain('FEATURE_BILLING=');
-		expect(env).toMatch(/^STRIPE_WEBHOOK_SECRET=.*change-me/m);
-		const api = await readFile(join(app, 'docs/API.md'), 'utf8');
+			const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(api).toContain('/billing/webhooks/stripe');
-		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
+			expect(/^STRIPE_WEBHOOK_SECRET=$/m.test(env)).toBe(billing === true);
 
-		expect(composition).toContain('defineApp({');
-		expect(existsSync(join(app, 'src/bootstrap/providers/queue.ts'))).toBe(false);
-	});
+			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-	test('--webhooks writes webhook.dispatch and an explicit event dispatcher', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['hook-app', '--webhooks', '--yes']);
-
-		const job = await readFile(join(app, 'src/jobs/dispatchOutboundWebhookJob.ts'), 'utf8');
-
-		expect(job).toContain('DispatchOutboundWebhookJob as default');
-		const dispatcher = await readFile(join(app, 'src/webhooks/dispatchWebhook.ts'), 'utf8');
-
-		const registry = await readFile(join(app, 'src/outbox/registry.ts'), 'utf8');
-
-		const routes = await readFile(join(app, 'src/routes/api.ts'), 'utf8');
-
-		const migration = await readFile(
-			join(app, 'src/db/migrations/0002_webhooks_schema.ts'),
-			'utf8',
-		);
-
-		expect(dispatcher).toContain('name: "webhook.publish"');
-		expect(dispatcher).toContain('{ id: event.id }');
-		expect(registry).toContain('[webhookListener]');
-		expect(routes).toContain('const webhookRoutes = defineRoutes(');
-		expect(routes).toContain('"/api/v1/webhooks"');
-		expect(routes).toContain('prefix: "/:id"');
-		expect(routes).toContain('"subscription.deliveries"');
-		expect(routes).toContain('"subscription.test"');
-		expect(routes).toContain('webhookRoutes.group(kernel,');
-		expect(migration).toContain('table.text("payload")');
-		expect(migration).toContain('schema.dropIfEmpty("webhook_deliveries", context)');
-		expect(migration).not.toContain('"tenant_id"');
-		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
-
-		expect(composition).toContain('defineApp({');
-		expect(dispatcher).not.toContain('setActiveApplicationContext');
-	});
-
-	test('postgres webhooks and billing use $1 placeholders', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, [
-			'pg-app',
-			'--tenancy=rls',
-			'--webhooks',
-			'--billing',
-			'--yes',
-		]);
-
-		const migration = await readFile(
-			join(app, 'src/db/migrations/0002_webhooks_schema.ts'),
-			'utf8',
-		);
-
-		expect(migration).toContain('constrainedToTenant("webhooks")');
-		expect(migration).toContain('schema.enableTenantRls("webhooks")');
-		expect(migration).toContain('schema.enableTenantRls("webhook_deliveries")');
-		const billing =
-			(await readFile(join(app, 'src/http/controllers/BillingController.ts'), 'utf8')) +
-			(await readFile(join(app, 'src/routes/api.ts'), 'utf8'));
-
-		expect(billing).toContain('tenant_id = $1');
-		const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-		expect(readme).toContain(
-			'verifies the Stripe signature before it resolves the linked workspace',
-		);
-	});
-
-	test('billing after webhooks uses 0003 for the billing migration', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['both-app', '--webhooks', '--billing', '--yes']);
-
-		expect(existsSync(join(app, 'src/db/migrations/0002_webhooks_schema.ts'))).toBe(true);
-		expect(existsSync(join(app, 'src/db/migrations/0003_billing_schema.ts'))).toBe(true);
-	});
+			expect(readme.includes('verifies the Stripe signature before it resolves')).toBe(
+				billing === true,
+			);
+		},
+	);
 });
 
 test('packaged webhook options retain production private-network restriction and owner snapshot', async () => {
@@ -363,19 +268,3 @@ test('packaged webhook options retain production private-network restriction and
 		}
 	}
 });
-
-async function readAuthSources(app: string): Promise<string> {
-	const paths = [
-		'src/http/controllers/AuthController.ts',
-		'src/routes/api.ts',
-		'src/routes/web.ts',
-	];
-
-	const web = join(app, 'src/http/controllers/AuthWebController.ts');
-
-	if (existsSync(web)) {
-		paths.push('src/http/controllers/AuthWebController.ts');
-	}
-
-	return (await Promise.all(paths.map((path) => readFile(join(app, path), 'utf8')))).join('\n');
-}

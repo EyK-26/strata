@@ -12,7 +12,7 @@ import {
 import { generateTotp } from '@getstrata/core/security/totp';
 
 import { createClient } from '../sdk/typescript/client.ts';
-import { accounts } from '../src/bootstrap/authDirectory.ts';
+import { accounts } from '../src/bootstrap/createApp.ts';
 import { bootstrapApp, type BootstrappedApp } from '../src/bootstrap/createApp.ts';
 import { OrderPlaced, publishOrderPlaced } from '../src/events/OrderPlaced.ts';
 import { receiptSchedule, registerReceipts } from '../src/modules/shop/index.ts';

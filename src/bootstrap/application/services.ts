@@ -61,6 +61,7 @@ import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
+import type { AccountCapabilityFlags } from '../auth/accounts';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
 	APP_API_PREFIX_CONFIG_KEY,
@@ -81,6 +82,8 @@ import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../
 import { createViewProvider } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
 
+import { selectedCapabilities } from './configuration';
+
 export { APPLICATION_WEBHOOKS } from '../webhooks';
 
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
@@ -88,21 +91,22 @@ import { createApplicationLogging, loggingEnvSchema } from './logging';
 import { createPolicyProvider } from './policy';
 import { createTracingProvider } from './tracing';
 
-export const APPLICATION_STORAGE = createServiceToken<StorageManager>('starter.storage');
+export const APPLICATION_STORAGE = createServiceToken<StorageManager>('application.storage');
 
-export const APPLICATION_CACHE = createServiceToken<CacheRepository>('starter.cache');
+export const APPLICATION_CACHE = createServiceToken<CacheRepository>('application.cache');
 
-export const APPLICATION_QUEUE = createServiceToken<ApplicationQueue>('starter.queue');
+export const APPLICATION_QUEUE = createServiceToken<ApplicationQueue>('application.queue');
 
-export const APPLICATION_QUEUE_SERVICES =
-	createServiceToken<QueueServices>('starter.queueServices');
+export const APPLICATION_QUEUE_SERVICES = createServiceToken<QueueServices>(
+	'application.queueServices',
+);
 
-export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>('starter.auditExporter');
+export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>(
+	'application.auditExporter',
+);
 
 export const APPLICATION_BILLING =
-	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>(
-		'starter.billing.options',
-	);
+	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>('application.billing');
 
 /** The settings the application services are built from, resolved once per boot. */
 export type ApplicationServiceConfig = Readonly<{
@@ -253,6 +257,9 @@ export function createApplicationServices(
 		logging?: ReturnType<typeof createApplicationLogging>;
 		/** The application's storage driver; the configured local or S3 driver when absent. */
 		storage?: StorageDriver;
+		/** Which integrations `defineApp` switched on. */
+		billing?: boolean;
+		webhooks?: boolean;
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
@@ -317,7 +324,7 @@ export function createApplicationServices(
 		valueService(
 			APPLICATION_BILLING,
 			Object.freeze({
-				enabled: env.FEATURE_BILLING === 'true',
+				enabled: options.billing === true,
 				stripeSecret: env.STRIPE_WEBHOOK_SECRET?.trim() ?? '',
 			}),
 		),
@@ -337,12 +344,12 @@ export function createApplicationServices(
 					jobContext: { cache, auditExport },
 				}),
 		}),
-		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env)),
+		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, options.webhooks === true)),
 		resourceService(APPLICATION_CACHE, {
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => ({
-				name: 'starter.cache',
+				name: 'application.cache',
 				open: () => ({ ok: true, value: new CacheRepository(createCacheStore(cacheOptions)) }),
 				close: (cache) => cache.close(),
 			}),
@@ -351,7 +358,7 @@ export function createApplicationServices(
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE_SERVICES, QUEUE_JOB_REGISTRY_TOKEN] as const,
 			create: (services, registry) => ({
-				name: 'starter.queue',
+				name: 'application.queue',
 				open: () => ({
 					ok: true,
 					value: createProductionQueue(driver, {
@@ -418,20 +425,20 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		},
 		createApplicationConfigProvider(appConfig, env, publicTenancy, serviceConfig),
 		{
-			name: 'starter.billing-config',
+			name: 'application.billingConfig',
 			register({ container }) {
 				container.set(APPLICATION_BILLING, billing);
 			},
 		},
 		{
-			name: 'starter.webhook-config',
+			name: 'application.webhookConfig',
 			register({ container }) {
 				container.set(APPLICATION_WEBHOOKS, webhooks);
 			},
 		},
 		createTracingProvider({ env }),
 		{
-			name: 'starter.cache',
+			name: 'application.cache',
 			register({ container, dependencies }) {
 				container.set(CORE_CACHE_TOKEN, cache);
 				dependencies.cache = cache;
@@ -444,7 +451,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 			},
 		},
 		{
-			name: 'starter.queue',
+			name: 'application.queue',
 			async register({ container }) {
 				container.set(CORE_QUEUE_TOKEN, queue.dispatcher);
 				container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.failedJobs);
@@ -494,13 +501,22 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 						},
 						extra: {
 							appName: env.APP_NAME?.trim() || 'Strata',
-							registrationEnabled: env.FEATURE_REGISTRATION === 'true',
+							...accountPageData(selectedCapabilities(env, definition.auth.capabilities)),
 						},
 					},
 				}),
 		createPolicyProvider(env),
 		createEventsProvider(events),
 	]);
+}
+
+/** What the account pages show: one set of pages renders every configuration. */
+function accountPageData(capabilities: AccountCapabilityFlags | undefined) {
+	return {
+		registrationEnabled: capabilities?.registration === true,
+		passkeysEnabled: capabilities?.passkeys === true,
+		mfaAvailable: capabilities?.mfa === true,
+	};
 }
 
 /** The application publishes the settings it built its resources from. */

@@ -114,9 +114,8 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										const cookie = auth.startsWith('cookie');
 
 										expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
-										expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(
-											auth.includes('token'),
-										);
+										// The token model is the framework's.
+										expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
 										expect(existsSync(join(app, 'frontend'))).toBe(false);
 										expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(
 											frontend === 'react',
@@ -124,18 +123,11 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
 											frontend === 'react' && cookie,
 										);
-										expect(envAssignments(env).FEATURE_MFA).toBeUndefined();
-										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION).toBeUndefined();
-										// The framework enforces both unless "false"; the config every
-										// environment reads, a container included, states the app's choice.
-										const { default: config } = await import(
-											join(app, `src/config/app.ts?matrix=${crypto.randomUUID()}`)
-										);
+										// The framework enforces both unless the auth config turns them off.
+										const authConfig = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
 
-										expect(config.defaults).toMatchObject({
-											FEATURE_MFA: String(extras),
-											FEATURE_EMAIL_VERIFICATION: String(extras),
-										});
+										expect(authConfig.includes('mfa: false')).toBe(!extras);
+										expect(authConfig.includes('emailVerification: false')).toBe(!extras);
 
 										// Parse representative generated source per distinct core/extras shape. Infrastructure cross-product still checks env/Compose consistency.
 										if (cache === 'array' && queue === 'sync' && mail === 'log') {

@@ -173,14 +173,8 @@ export function typeScriptSamples(markdown: string): string[] {
 	].map(([, , , body]) => body ?? '');
 }
 
-export const DISTINCT_EXPORTS: Readonly<Record<string, readonly string[]>> = {
-	// bootstrap/web/forms wraps the core parser and splits fields from files.
-	parseFormBody: ['@getstrata/core/http/parseFormBody', '@getstrata/bootstrap/web/forms'],
-};
-
 const IDENTITY_PROBE = `
 const specifiers = JSON.parse(process.argv[1]);
-const distinct = JSON.parse(process.argv[2]);
 const owners = new Map();
 const failures = [];
 for (const specifier of specifiers) {
@@ -203,9 +197,6 @@ for (const specifier of specifiers) {
 let checked = 0;
 for (const [name, identities] of owners) {
   checked += 1;
-  const ownerLists = [...identities.values()];
-  const allowed = distinct[name];
-  if (allowed && identities.size === allowed.length && allowed.every((owner) => ownerLists.some((users) => users.includes(owner)))) continue;
   if (identities.size > 1) failures.push(name + ' has ' + identities.size + ' identities: ' + [...identities.values()].map((users) => users.join(', ')).join(' | '));
 }
 console.log(JSON.stringify({ checked, failures }));
@@ -472,10 +463,7 @@ export class Checkout extends FormRequest.rules({
 			console.log(`${samples.length} docs samples compile against the packages.`);
 		}
 
-		const identity = await run(
-			['bun', '-e', IDENTITY_PROBE, JSON.stringify(specifiers), JSON.stringify(DISTINCT_EXPORTS)],
-			consumer,
-		);
+		const identity = await run(['bun', '-e', IDENTITY_PROBE, JSON.stringify(specifiers)], consumer);
 
 		const identityResult = JSON.parse(identity.output.trim().split('\n').at(-1) ?? '{}') as {
 			checked?: number;

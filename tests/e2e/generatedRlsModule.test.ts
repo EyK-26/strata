@@ -45,8 +45,6 @@ postgresAdminTest(
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 			MIGRATION_DATABASE_URL: '',
 			TOKEN_HASH_PEPPER: pepper,
-			FEATURE_MFA: 'true',
-			FEATURE_EMAIL_VERIFICATION: 'true',
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
 			SIGNED_URL_SECRET: 'owned-module-signing-secret-at-least-32-characters',

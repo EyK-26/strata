@@ -38,7 +38,6 @@ describe('bootstrap re-export modules', () => {
 		expect(publicApi.CORE_AUTH_TOKEN).toBe(CORE_AUTH_TOKEN);
 		expect(publicApi.Schedule).toBe(Schedule);
 		expect(publicApi.createWebServer).toBe(web.createWebServer);
-		expect(publicApi.parseFormBody).toBe(web.parseFormBody);
 		expect(publicApi.slugify).toBe(web.slugify);
 	});
 });

@@ -7,7 +7,6 @@ import {
 	createPasswordConfirmCookie,
 	passwordConfirmTtlSeconds,
 } from '@getstrata/core/auth/passwordConfirmCookie';
-import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { sessionTtlSeconds } from '@getstrata/core/auth/sessionCookie';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
@@ -17,24 +16,23 @@ import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExp
 const features = { users: true, cookie: false, token: true, jwt: true, signedUrls: false };
 
 test('public registration requires explicit opt-in', () => {
-	const config = (value?: string) =>
+	const config = (registration?: boolean) =>
 		createAuthRuntimeConfig(
 			{
-				environment: { FEATURE_REGISTRATION: value, TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+				environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
 				production: false,
 				jwtSecret: 'j'.repeat(40),
 			},
-			features,
+			{ ...features, registration },
 		);
 
 	expect(config().registrationEnabled).toBe(false);
-	expect(config('true').registrationEnabled).toBe(true);
+	expect(config(true).registrationEnabled).toBe(true);
 });
 
 test('auth runtime snapshots feature policy and resolves documented blank defaults', () => {
 	const environment = {
 		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
-		FEATURE_REGISTRATION: 'false',
 		JWT_TTL_SECONDS: ' ',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: ' ',
 	};
@@ -44,7 +42,6 @@ test('auth runtime snapshots feature policy and resolves documented blank defaul
 		features,
 	);
 
-	environment.FEATURE_REGISTRATION = 'true';
 	environment.TOKEN_HASH_PEPPER = 'changed-after-boot';
 	expect(config.tokenPepper).toBe('fixture-owned-pepper');
 	expect(config.registrationEnabled).toBe(false);
@@ -151,9 +148,6 @@ test('provider credentials are ignored until the provider is registered', () => 
 	const config = createAuthRuntimeConfig(
 		{
 			environment: {
-				FEATURE_OAUTH: 'true',
-				FEATURE_SAML: 'true',
-				FEATURE_SCIM: 'true',
 				OIDC_CLIENT_SECRET: 'unused',
 				GITHUB_CLIENT_SECRET: 'unused',
 				SCIM_TENANT_TOKENS: 'invalid',
@@ -181,10 +175,6 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 		APP_KEY_PREFIX: 'acme',
 		APP_NAME: 'Acme',
-		FEATURE_REGISTRATION: 'true',
-		FEATURE_SCIM: 'true',
-		FEATURE_SAML: 'true',
-		FEATURE_OAUTH: 'true',
 		OIDC_ALLOW_PRIVATE: 'true',
 		SAML_IDP_SSO_URL: 'https://idp.example.test/login',
 		SAML_IDP_CERT: 'certificate',
@@ -213,7 +203,7 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 			...features,
 			cookie: true,
 			signedUrls: true,
-			saml: readSamlEnvOptions,
+			saml: true,
 			oidc: true,
 			github: true,
 			scim: true,
@@ -348,9 +338,6 @@ test('a JWT app without JWT_SECRET names the variable to set', () => {
 
 const enterpriseEnvironment = {
 	TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
-	FEATURE_OAUTH: 'true',
-	FEATURE_SAML: 'true',
-	ENTERPRISE_SSO_WORKSPACE_ID: ' 7 ',
 	OIDC_ISSUER: 'https://idp.example.test',
 	OIDC_CLIENT_ID: 'oidc-id',
 	OIDC_CLIENT_SECRET: 'oidc-secret',
@@ -365,6 +352,7 @@ const enterpriseEnvironment = {
 function enterpriseRuntime(
 	environment: Record<string, string> = enterpriseEnvironment,
 	tenantTable = true,
+	selected: { readonly oidc?: boolean; readonly saml?: boolean } = {},
 ) {
 	return createAuthRuntimeConfig(
 		{
@@ -373,7 +361,7 @@ function enterpriseRuntime(
 			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
-		{ ...features, cookie: true, oidc: true, saml: readSamlEnvOptions, tenantTable },
+		{ ...features, cookie: true, oidc: true, saml: true, tenantTable, ...selected },
 	);
 }
 
@@ -384,32 +372,41 @@ test.each([
 		'none',
 		'OIDC_TOKEN_AUTH_METHOD must be client_secret_post or client_secret_basic.',
 	],
-	[
-		'ENTERPRISE_SSO_WORKSPACE_ID',
-		'0',
-		'ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.',
-	],
-	[
-		'ENTERPRISE_SSO_WORKSPACE_ID',
-		'1.5',
-		'ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.',
-	],
-	[
-		'ENTERPRISE_SSO_WORKSPACE_ID',
-		'9007199254740992',
-		'ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.',
-	],
 	['OIDC_REDIRECT_URI', 'http://localhost:3000/callback', 'Enterprise callbacks require HTTPS'],
 	['SAML_ACS_URL', 'https://saml.example.test/acs?test=1', 'Enterprise callbacks require HTTPS'],
 ])('enterprise configuration rejects unsupported %s=%s at startup', (field, value, message) => {
 	expect(() => enterpriseRuntime({ ...enterpriseEnvironment, [field]: value })).toThrow(message);
 });
 
-test('a single-tenant app cannot bind required SSO to an unreachable workspace', () => {
-	const required = { ...enterpriseEnvironment, ENTERPRISE_SSO_REQUIRED: 'true' };
+test('required SSO does not depend on the boot mode', () => {
+	const runtime = (environment: Record<string, string>, deferProviderSettings: boolean) =>
+		createAuthRuntimeConfig(
+			{
+				environment,
+				production: true,
+				jwtSecret: 'j'.repeat(40),
+				sessionSecret: 'session-secret-for-runtime-tests',
+				deferProviderSettings,
+			},
+			{ ...features, cookie: true, oidc: true, saml: true, tenantTable: true },
+		);
 
-	expect(() => enterpriseRuntime(required, false)).toThrow('require workspace tenancy');
-	const config = enterpriseRuntime({ ...required, ENTERPRISE_SSO_WORKSPACE_ID: '1' }, false);
+	const configured = { ...enterpriseEnvironment, ENTERPRISE_SSO_REQUIRED: 'true' };
+
+	for (const deferred of [false, true]) {
+		expect(runtime(configured, deferred).enterpriseSsoRequired(1)).toBe(true);
+	}
+
+	const bare = { TOKEN_HASH_PEPPER: 'fixture-owned-pepper', ENTERPRISE_SSO_REQUIRED: 'true' };
+
+	expect(runtime(bare, true).enterpriseSsoRequired(1)).toBe(true);
+});
+
+test('the flat settings are workspace 1, which an app without tenancy has', () => {
+	const config = enterpriseRuntime(
+		{ ...enterpriseEnvironment, ENTERPRISE_SSO_REQUIRED: 'true' },
+		false,
+	);
 
 	expect(config.enterpriseSsoRequired(1)).toBe(true);
 });
@@ -424,23 +421,21 @@ test('enterprise runtime binds login to the configured callback host and workspa
 	const config = enterpriseRuntime(environment);
 
 	environment.OIDC_REDIRECT_URI = 'https://replacement.example.test/callback';
-	environment.ENTERPRISE_SSO_WORKSPACE_ID = '8';
 
 	const oidc = new Request('https://oidc.example.test:8443/callback');
 
 	const saml = new Request('https://saml.example.test/acs');
 
-	expect(config.enterpriseWorkspaceId).toBe(7);
 	expect(config.oidc.idTokenAlgorithm).toBe('ES256');
 	expect(config.oidc.tokenAuthMethod).toBe('client_secret_basic');
-	expect(config.enterpriseLoginAllowed(oidc, 7, 'oidc')).toBe(true);
-	expect(config.enterpriseLoginAllowed(saml, 7, 'saml')).toBe(true);
-	expect(config.enterpriseLoginAllowed(saml, 7, 'oidc')).toBe(false);
-	expect(config.enterpriseLoginAllowed(oidc, 8, 'oidc')).toBe(false);
+	expect(config.enterpriseLoginAllowed(oidc, 1, 'oidc')).toBe(true);
+	expect(config.enterpriseLoginAllowed(saml, 1, 'saml')).toBe(true);
+	expect(config.enterpriseLoginAllowed(saml, 1, 'oidc')).toBe(false);
+	expect(config.enterpriseLoginAllowed(oidc, 2, 'oidc')).toBe(false);
 	expect(
-		config.enterpriseLoginAllowed(new Request('https://oidc.example.test/callback'), 7, 'oidc'),
+		config.enterpriseLoginAllowed(new Request('https://oidc.example.test/callback'), 1, 'oidc'),
 	).toBe(false);
-	expect(config.enterpriseLoginAllowed(new Request(environment.OIDC_REDIRECT_URI), 7, 'oidc')).toBe(
+	expect(config.enterpriseLoginAllowed(new Request(environment.OIDC_REDIRECT_URI), 1, 'oidc')).toBe(
 		false,
 	);
 
@@ -458,22 +453,18 @@ test('enterprise runtime binds login to the configured callback host and workspa
 
 	const requestMeta = { ipAddress: null, userAgent: null, forwardedHostTrusted: true };
 
-	expect(config.enterpriseLoginAllowed(forwarded, 7, 'oidc')).toBe(false);
-	expect(config.enterpriseLoginAllowed(direct, 7, 'saml')).toBe(true);
+	expect(config.enterpriseLoginAllowed(forwarded, 1, 'oidc')).toBe(false);
+	expect(config.enterpriseLoginAllowed(direct, 1, 'saml')).toBe(true);
 	await runWithRequestMeta(requestMeta, async () => {
-		expect(config.enterpriseLoginAllowed(forwarded, 7, 'oidc')).toBe(true);
-		expect(config.enterpriseLoginAllowed(direct, 7, 'saml')).toBe(false);
-		expect(config.enterpriseLoginAllowed(directWithoutForwarding, 7, 'saml')).toBe(true);
+		expect(config.enterpriseLoginAllowed(forwarded, 1, 'oidc')).toBe(true);
+		expect(config.enterpriseLoginAllowed(direct, 1, 'saml')).toBe(false);
+		expect(config.enterpriseLoginAllowed(directWithoutForwarding, 1, 'saml')).toBe(true);
 	});
 
-	const disabled = enterpriseRuntime({
-		...enterpriseEnvironment,
-		FEATURE_OAUTH: 'false',
-		FEATURE_SAML: 'false',
-	});
+	const disabled = enterpriseRuntime(enterpriseEnvironment, true, { oidc: false, saml: false });
 
-	expect(disabled.enterpriseLoginAllowed(oidc, 7, 'oidc')).toBe(false);
-	expect(disabled.enterpriseLoginAllowed(saml, 7, 'saml')).toBe(false);
+	expect(disabled.enterpriseLoginAllowed(oidc, 1, 'oidc')).toBe(false);
+	expect(disabled.enterpriseLoginAllowed(saml, 1, 'saml')).toBe(false);
 });
 
 test('enterprise-free runtime with no user accounts needs no token pepper', () => {
@@ -503,8 +494,7 @@ const workspaceSaml = {
 };
 
 const workspaceEnvironment = (settings: unknown, environment: Record<string, string> = {}) => ({
-	...enterpriseEnvironment,
-	FEATURE_SAML: 'false',
+	TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 	ENTERPRISE_SSO_WORKSPACES: JSON.stringify(settings),
 	...environment,
 });
@@ -523,7 +513,7 @@ test('workspace registry selects independent providers by workspace and trusted 
 					},
 				},
 			},
-			{ FEATURE_SAML: 'true' },
+			{},
 		),
 	);
 
@@ -572,7 +562,7 @@ test.each([
 	).toThrow('ENTERPRISE_SSO_WORKSPACES');
 });
 
-test('workspace registry refuses missing connections and mixing with the legacy required switch', () => {
+test('workspace registry refuses missing connections and a flat required switch without a connection', () => {
 	expect(() => enterpriseRuntime(workspaceEnvironment({ 7: { required: true } }))).toThrow(
 		'at least one enabled',
 	);
@@ -580,15 +570,13 @@ test('workspace registry refuses missing connections and mixing with the legacy 
 		enterpriseRuntime(
 			workspaceEnvironment({ 7: { oidc: workspaceOidc } }, { ENTERPRISE_SSO_REQUIRED: 'true' }),
 		),
-	).toThrow('Set required per workspace');
+	).toThrow('Workspace 1 requires at least one enabled');
 	expect(() =>
 		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }), false),
 	).toThrow('require workspace tenancy');
-	expect(() =>
-		enterpriseRuntime(
-			workspaceEnvironment({ 7: { oidc: workspaceOidc } }, { FEATURE_SAML: 'true' }),
-		),
-	).toThrow('requires an enabled workspace SAML connection');
+	expect(() => enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }, {}))).toThrow(
+		'requires an enabled workspace SAML connection',
+	);
 	expect(() =>
 		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: { OIDC_CLIENT_ID: 'team' } } })),
 	).toThrow('requires issuer');
@@ -626,7 +614,7 @@ test('production workspace authentication refuses unsafe provider URLs, placehol
 	).toThrow('replace the generated placeholder');
 
 	const samlRuntime = (saml: Record<string, string>) =>
-		enterpriseRuntime(workspaceEnvironment({ 9: { saml } }, { FEATURE_SAML: 'true' }));
+		enterpriseRuntime(workspaceEnvironment({ 9: { saml } }, {}));
 
 	expect(() =>
 		samlRuntime({
@@ -655,9 +643,9 @@ test('single-workspace session limits and revocation apply to both providers wit
 			mechanism === 'oidc' ? options.OIDC_REDIRECT_URI : options.SAML_ACS_URL,
 		);
 
-		const original = before.enterpriseConnection(request, 7, mechanism);
+		const original = before.enterpriseConnection(request, 1, mechanism);
 
-		const rotated = after.enterpriseConnection(request, 7, mechanism);
+		const rotated = after.enterpriseConnection(request, 1, mechanism);
 
 		if (!original || !rotated) {
 			throw new Error('Expected both enterprise providers.');
@@ -667,8 +655,8 @@ test('single-workspace session limits and revocation apply to both providers wit
 		expect(rotated.sessionMaxAgeSeconds).toBe(900);
 		expect(rotated.identityScope).toBe(original.identityScope);
 		expect(rotated.stateOptions.secret).not.toBe(original.stateOptions.secret);
-		expect(after.enterpriseSession(request, 7, original.sessionScope)).toBeUndefined();
-		expect(after.enterpriseSession(request, 7, rotated.sessionScope)?.mechanism).toBe(mechanism);
+		expect(after.enterpriseSession(request, 1, original.sessionScope)).toBeUndefined();
+		expect(after.enterpriseSession(request, 1, rotated.sessionScope)?.mechanism).toBe(mechanism);
 	}
 });
 
@@ -683,7 +671,7 @@ test('single-workspace session policy rejects invalid limits and ambiguous works
 
 		expect(() =>
 			enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }, { [name]: '2' })),
-		).toThrow('per workspace');
+		).toThrow('which has no OIDC_* or SAML_* connection');
 	}
 
 	expect(() =>
@@ -698,7 +686,7 @@ test('single-workspace session policy rejects invalid limits and ambiguous works
 				{
 					9: { saml: { ...workspaceSaml, SAML_DISABLE_REQUESTED_AUTHN_CONTEXT: 'yes' } },
 				},
-				{ FEATURE_SAML: 'true' },
+				{},
 			),
 		),
 	).toThrow('SAML_DISABLE_REQUESTED_AUTHN_CONTEXT');
@@ -708,7 +696,9 @@ test('workspace session revision and lifetime rotate browser state without orpha
 	const request = new Request('https://one.example.test/login');
 
 	const build = (settings: object) =>
-		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc, ...settings } }));
+		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc, ...settings } }), true, {
+			saml: false,
+		});
 
 	const original = build({}).enterpriseConnection(request, 7, 'oidc');
 
@@ -747,4 +737,56 @@ test('token-only apps confirm with their signing key and the configured lifetime
 
 	expect(config.passwordConfirmation.secret).toBe('signature-secret');
 	expect(config.passwordConfirmation.ttlSeconds).toBe(60);
+});
+
+test('a selected provider that no workspace maps is refused', () => {
+	expect(() => enterpriseRuntime(workspaceEnvironment({ 7: {} }))).toThrow(
+		'OIDC sign-in requires an enabled workspace OIDC connection.',
+	);
+});
+
+const mappedWorkspace = (hosts: string) => ({
+	oidc: {
+		OIDC_ISSUER: 'https://idp.example.test/two',
+		OIDC_CLIENT_ID: 'two',
+		OIDC_CLIENT_SECRET: 'two-secret',
+		OIDC_REDIRECT_URI: `https://${hosts}.example.test/callback`,
+	},
+});
+
+test('the workspace map adds workspaces beside workspace 1 of the flat settings', () => {
+	const config = enterpriseRuntime({
+		...enterpriseEnvironment,
+		ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 2: mappedWorkspace('two') }),
+	});
+
+	const request = (url: string) => new Request(url);
+
+	expect(
+		config.enterpriseLoginAllowed(request('https://oidc.example.test:8443/callback'), 1, 'oidc'),
+	).toBe(true);
+	expect(config.enterpriseLoginAllowed(request('https://saml.example.test/acs'), 1, 'saml')).toBe(
+		true,
+	);
+	expect(
+		config.enterpriseLoginAllowed(request('https://two.example.test/callback'), 2, 'oidc'),
+	).toBe(true);
+});
+
+test.each([
+	['its OIDC connection', {}],
+	['its required policy', { ENTERPRISE_SSO_REQUIRED: 'true' }],
+	['its session lifetime', { ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: '60' }],
+])('workspace 1 cannot be in the map and also have %s set flat', (_setting, extra) => {
+	const base =
+		Object.keys(extra).length === 0
+			? enterpriseEnvironment
+			: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper', ...extra };
+
+	expect(() =>
+		enterpriseRuntime({
+			...base,
+			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 1: mappedWorkspace('one') }),
+		}),
+	).toThrow('Workspace 1 is configured by both');
 });

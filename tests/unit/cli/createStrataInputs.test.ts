@@ -173,9 +173,6 @@ describe('existing target directories', () => {
 		await writeFile(join(app, '.git/HEAD'), 'ref: refs/heads/main\n');
 		generateInto(app);
 		expect(await readFile(join(app, '.git/HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
-		const inventory = JSON.parse(await readFile(join(app, '.strata/generator.json'), 'utf8'));
-
-		expect(inventory.emittedArtifacts.some((path: string) => path.startsWith('.git/'))).toBe(false);
 	});
 
 	test('a directory with content is refused and left untouched', async () => {
@@ -427,9 +424,6 @@ describe('generated README', () => {
 		expect(readme).toContain(
 			`Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL 19 or newer and, whenever \`REDIS_URL\` is set, Redis 8.12 or newer (boot refuses an older server); later patch, minor and major releases of each are accepted.`,
 		);
-		expect(readme).toContain(
-			'Packages in `package.json` use caret ranges on the majors this app was tested with (the Bun types follow the pinned Bun minor)',
-		);
 		expect(readme).not.toContain('are minimums with no upper bound');
 	});
 
@@ -597,7 +591,7 @@ test('help, version and a mistyped command leave an existing project unchanged',
 	const app = join(root, 'sample');
 
 	generateInto(app, ['--yes', '--frontend=api', '--no-docker']);
-	const inventory = join(app, '.strata/generator.json');
+	const inventory = join(app, 'package.json');
 
 	const before = await readFile(inventory, 'utf8');
 
@@ -607,7 +601,7 @@ test('help, version and a mistyped command leave an existing project unchanged',
 
 	try {
 		expect(await runCreateStrata(['--help'], app)).toBe(0);
-		expect(output.mock.calls.flat().join(' ')).toContain('install:api');
+		expect(output.mock.calls.flat().join(' ')).toContain('strata install');
 		expect(await runCreateStrata(['--version'], app)).toBe(0);
 		expect(output.mock.calls.at(-1)?.[0]).toMatch(/^create-strata \d+\.\d+\.\d+$/);
 		expect(() => parseCreateStrataArgs(['project', '--apply'])).toThrow('Unknown option');
@@ -676,7 +670,6 @@ test('Docker instructions distinguish external Redis from a generated service', 
 
 		expect(redis).toBe(services.includes('redis'));
 		expect(readme.includes('Set `REDIS_PASSWORD` on the Compose service')).toBe(redis);
-		expect(readme.includes('Set the Redis service password')).toBe(redis);
 		expect(readme.includes('an external Redis server')).toBe(!redis);
 	}
 });

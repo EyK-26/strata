@@ -368,7 +368,7 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 			production: true,
 			allowDevHeaders: false,
 			jwtSecret: secret,
-			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test', FEATURE_MFA: 'false' }),
+			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
 			hasSessionCredential: () => true,
 			readSession: () => {
 				session++;

@@ -466,8 +466,8 @@ describe('workspace commands and application fixtures', () => {
 		);
 		const disabled = createTestFixtures({
 			...(await fake.boot()),
-			environment: { ...environment, FEATURE_MFA: 'false' },
-			accounts: directory({ rls: false, mfa: true }),
+			environment,
+			accounts: directory({ rls: false, mfa: false }),
 			resolveTenant: async () => null,
 			outbox: { processNext: async () => false },
 		});
@@ -544,12 +544,11 @@ describe('workspace commands and application fixtures', () => {
 
 		const config = { environment, boot: fake.boot, accounts: directory({ rls: false, mfa: true }) };
 
-		await expect(
-			provisionInitialAdmin(
-				{ ...config, environment: { ...environment, FEATURE_MFA: 'false' } },
-				{ ...admin, localMfa: true },
-			),
-		).rejects.toThrow('active application MFA');
+		const withoutMfa = { ...config, accounts: directory({ rls: false, mfa: false }) };
+
+		await expect(provisionInitialAdmin(withoutMfa, { ...admin, localMfa: true })).rejects.toThrow(
+			'active application MFA',
+		);
 		async function* passwordInput() {
 			yield new TextEncoder().encode(admin.password);
 		}
@@ -560,11 +559,7 @@ describe('workspace commands and application fixtures', () => {
 				{
 					tenantRequired: false,
 					input: passwordInput(),
-					provision: (input) =>
-						provisionInitialAdmin(
-							{ ...config, environment: { ...environment, FEATURE_MFA: 'false' } },
-							input,
-						),
+					provision: (input) => provisionInitialAdmin(withoutMfa, input),
 				},
 			),
 		).rejects.toThrow('Pre-enrollment requires active application MFA.');

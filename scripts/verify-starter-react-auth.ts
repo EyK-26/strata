@@ -79,7 +79,6 @@ const env = {
 		lookupKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
 	}),
 	AUTH_DEV_HEADERS: 'true',
-	FEATURE_REGISTRATION: 'true',
 	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
 };

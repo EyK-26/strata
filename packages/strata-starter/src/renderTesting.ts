@@ -20,6 +20,7 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		'import { createApp } from "../src/bootstrap/createApp.ts";',
 		'',
 		`// Set TEST_DATABASE_URL${rls ? ' and TEST_OPERATIONS_DATABASE_URL' : ''} for a dedicated, migrated test database.`,
+		'',
 		`const environment = testEnvironment(process.env, { rls: ${rls}${redisOptions} });`,
 		'',
 		'test.skipIf(!environment)("application HTTP composition", async () => {',

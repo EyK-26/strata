@@ -1,6 +1,6 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
-const encryptionRotationMigrationName = '0014_encryption_rotation';
+const encryptionRotationMigrationName = '0003_encryption_rotation';
 
 /** The checkpoint table `strata encryption:rotate` resumes from. */
 function renderEncryptionRotationMigration(plan: StarterFeaturePlan): string {

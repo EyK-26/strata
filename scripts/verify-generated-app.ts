@@ -74,12 +74,12 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 	{
 		name: 'react-rls-token-passkeys-installed',
 		flags: ['--tenancy=rls', '--api-tokens'],
-		installers: ['install:passkeys'],
+		installers: ['passkeys'],
 	},
 	{
 		name: 'react-rls-installed',
 		flags: ['--frontend=react', '--tenancy=rls'],
-		installers: ['install:api', 'install:oidc', 'install:saml', 'install:scim'],
+		installers: ['api-tokens', 'oidc', 'saml', 'scim'],
 	},
 	{
 		name: 'api-rls-token',
@@ -273,6 +273,14 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		);
 	}
 
+	for (const name of testCase.installers ?? []) {
+		const result = await run(['bun', 'x', '--no-install', 'strata', 'install', name], appDir);
+
+		if (result.exitCode !== 0) {
+			failures.push(`${testCase.name}: strata install ${name} failed\n${result.output}`);
+		}
+	}
+
 	for (const [command, ...args] of [
 		['make:model', 'AuthoringProbe'],
 		['make:controller', 'AuthoringProbeController'],
@@ -305,12 +313,11 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 	] as const) {
 		const scaffold = await run(['bun', 'x', '--no-install', 'strata', command, ...args], appDir);
 
-		const manifest = await Bun.file(join(appDir, 'strata.layers.json')).json();
+		const settings = await Bun.file(join(appDir, 'src/config/app.ts')).text();
 
-		const tenantModule =
-			command === 'make:module' && (manifest.layers?.tenancy ?? manifest.tenancy) === 'rls';
+		const tenantModule = command === 'make:module' && /tenancy:\s*"rls"/.test(settings);
 
-		const frontend = manifest.layers?.frontend ?? manifest.frontend;
+		const frontend = /frontend:\s*"api"/.test(settings) ? 'api' : 'react';
 
 		if (command === 'make:view' && frontend === 'api') {
 			const page = join(appDir, 'resources/js/Pages/AuthoringProbe/Index.tsx');
@@ -417,14 +424,6 @@ try {
 		}
 
 		const appDir = join(workspace, testCase.name);
-
-		for (const command of testCase.installers ?? []) {
-			const result = await run(['bun', starterCli, command], appDir);
-
-			if (result.exitCode !== 0) {
-				throw new Error(`${testCase.name}: ${command} failed\n${result.output}`);
-			}
-		}
 
 		await useTarballs(appDir, tarballs);
 		await writeFile(

@@ -65,11 +65,8 @@ for (const [frontend, auth] of [
 
 		const artifacts = [...plan.artifacts, ...WORK_TRACKER_ARTIFACTS];
 
-		const manifest = JSON.parse(readFileSync(join(targetDir, '.strata/generator.json'), 'utf8'));
-
 		for (const artifact of artifacts) {
 			expect(existsSync(join(targetDir, artifact))).toBe(true);
-			expect(manifest.emittedArtifacts).toContain(artifact);
 		}
 
 		for (const artifact of artifacts.filter((path) => /\.tsx?$/.test(path))) {

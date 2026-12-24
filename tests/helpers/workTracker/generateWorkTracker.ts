@@ -168,15 +168,6 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 Open \`/work\` after signing in to the server app. See [the reference workflow](docs/WORK_TRACKER.md) for roles, API actions and the durable worker.
 `,
 	);
-
-	const manifestPath = join(targetDir, '.strata/generator.json');
-
-	const manifest: { emittedArtifacts: string[] } = JSON.parse(readFileSync(manifestPath, 'utf8'));
-
-	manifest.emittedArtifacts = [
-		...new Set([...manifest.emittedArtifacts, ...Object.keys(files)]),
-	].sort();
-	writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 /** Generate a starter application with the work-tracker reference domain. */

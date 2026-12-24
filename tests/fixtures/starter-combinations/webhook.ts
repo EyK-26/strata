@@ -7,12 +7,13 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
 import { RedisClient } from 'bun';
 
-const { APPLICATION_WEBHOOKS: STARTER_WEBHOOK_OPTIONS_TOKEN } =
-	await import('@getstrata/bootstrap/application');
+const {
+	APPLICATION_WEBHOOKS: STARTER_WEBHOOK_OPTIONS_TOKEN,
+	DispatchOutboundWebhookJob: Dispatch,
+} = await import('@getstrata/bootstrap/application');
 const { CORE_QUEUE_TOKEN } = await import('@getstrata/core/contracts/serviceTokens');
 const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
-const { default: Dispatch } = await import(resolve('src/jobs/dispatchOutboundWebhookJob.ts'));
 type Delivery = {
 	id: string;
 	event: string;
@@ -198,7 +199,7 @@ try {
 			.sort(),
 		['/matching', '/wildcard'],
 	);
-	// The generated README's route example: queue and options resolved at route composition.
+	// The guide's route example: queue and options resolved at route composition.
 	const orderRoute = Object.entries(app.routes).find(([path]) =>
 		path.endsWith('/qualification/orders'),
 	);

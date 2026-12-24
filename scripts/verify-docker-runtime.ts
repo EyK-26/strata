@@ -49,7 +49,10 @@ const [adminPassword, appPassword, session, pepper, metrics] = secrets as [
 const encryptionKey =
 	crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
 
+const scimToken = crypto.randomUUID() + crypto.randomUUID();
+
 secrets.push(ownerPassword, encryptionKey, redisPassword, operationsPassword);
+secrets.push(scimToken);
 const directory = await mkdtemp(join(tmpdir(), 'strata-docker-'));
 
 async function run(
@@ -276,14 +279,8 @@ try {
 			lookupKey: Buffer.alloc(32, 241).toString('hex'),
 		}),
 		METRICS_TOKEN: metrics,
-		FEATURE_METRICS: 'true',
-		FEATURE_MFA: 'true',
-		FEATURE_EMAIL_VERIFICATION: 'true',
-		FEATURE_SCIM: 'false',
-		FEATURE_SAML: 'false',
-		FEATURE_OAUTH: 'false',
-		FEATURE_BILLING: 'false',
-		FEATURE_REGISTRATION: 'true',
+		// The enterprise example selects SCIM, which production refuses to boot without a token for.
+		SCIM_BEARER_TOKEN: scimToken,
 	};
 
 	const envText = (values: Record<string, string>) =>

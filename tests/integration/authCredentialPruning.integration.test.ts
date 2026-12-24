@@ -7,24 +7,11 @@ import { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { exampleAppLayers } from '../../packages/strata-starter/src/presets';
-import {
-	renderAuthCredentialIndexesMigration,
-	renderStarterSchemaMigration,
-} from '../../packages/strata-starter/src/renderMigrations';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-
-async function runGeneratedMigration(sql: SQL, source: string, direction: 'up' | 'down') {
-	const [up = '', down = ''] = source.split('async down(db)');
-
-	for (const match of (direction === 'up' ? up : down).matchAll(
-		/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g,
-	)) {
-		await sql.unsafe(JSON.parse(match[1] ?? '""'));
-	}
-}
 
 const tables = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
 
@@ -54,12 +41,11 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 	try {
 		const plan = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
 
-		const schema = renderStarterSchemaMigration(plan);
+		const schema = createAccountSchemaMigration('0001_account_schema', {
+			rls: plan.decisions.rls,
+		});
 
-		const indexes = renderAuthCredentialIndexesMigration(plan);
-
-		await runGeneratedMigration(admin, schema, 'up');
-		await runGeneratedMigration(admin, indexes, 'up');
+		await schema.up(admin);
 
 		const readIndexes = () =>
 			admin.unsafe<Array<{ indexname: string; indexdef: string }>>(
@@ -178,7 +164,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(1);
 		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
 
-		await runGeneratedMigration(admin, indexes, 'down');
+		await schema.down(admin, { operation: 'fresh' });
 		const remainingIndexes = (await readIndexes()).map(({ indexname }) => indexname);
 
 		for (const table of tables) {

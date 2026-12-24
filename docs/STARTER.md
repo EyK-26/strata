@@ -29,16 +29,15 @@ the application, not a required global installation.
 With only `--yes`, defaults are server-rendered React, cookie authentication and no tenancy.
 Use `--api-tokens` to include tokens for external clients in a React application.
 Both app types always include MFA and email verification. Ordinary users can choose whether to enroll in MFA. Administrators must verify their email and enroll before accessing privileged operations. Use `--registration` to
-open public registration. At runtime, `FEATURE_REGISTRATION` controls signup.
+open public registration (`registration: true` in `src/config/auth.ts`).
 
 Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
 `MIGRATION_DATABASE_URL` to a PostgreSQL server you run. RLS applications also
 need a separate `OPERATIONS_DATABASE_URL`. On an empty development or test
 database, `bun strata migrate` or `bun strata migrate --test` creates workspace
-
-1. When deploying to production, create an approved workspace explicitly with
-   `bun strata workspace:create <slug>` and configure its host mapping. See
-   [tenancy](TENANCY.md) and [test database setup](TESTING.md).
+1 and no accounts. When deploying to production, create an approved workspace
+explicitly with `bun strata workspace:create <slug>` and configure its host
+mapping. See [tenancy](TENANCY.md) and [test database setup](TESTING.md).
 
 ## Layers
 
@@ -60,51 +59,49 @@ are available with either frontend. Consult
 
 ## Authentication ownership
 
-Choose guards and workspace grants in `src/config/auth.ts`. The app binds its
-`User` model and, when selected, `ApiToken` in `src/bootstrap/authDirectory.ts`.
-The bootstrap package owns credential lookup, row locking, scoped writes,
-guard assembly, encryption codecs and account HTTP handlers. Keep application
-permissions, route declarations and page layout in the app. See
-[customizing account routes](AUTH.md#customize-account-routes).
+`src/config/auth.ts` names the `User` model, the guards and each account
+capability; the framework serves the routes and owns the other account models,
+credential lookup, row locking, scoped writes, encryption codecs and HTTP
+handlers. The app keeps its pages, permissions and its own routes. See
+[authentication](AUTH.md#named-guards).
 Every generated app with accounts includes MFA and email verification, which an
 initial administrator needs to complete setup.
 
 ## Add capabilities to a generated app
 
-Run the command you need from the project directory. Start with a clean working
-tree. Use the same major version for the generator, core, bootstrap and CLI.
-The installer reads the generator version from `.strata/generator.json` and
-accepts stable exact, caret and tilde dependency ranges in that major.
+Run `bun strata install` in the project directory to see each capability and
+whether it is on. Add one by name:
 
 ```sh
-bunx create-strata install:api
-bunx create-strata install:passkeys
-bunx create-strata install:oidc
-bunx create-strata install:saml
-bunx create-strata install:scim
+bun strata install api-tokens
+bun strata install passkeys
+bun strata install github
+bun strata install oidc
+bun strata install saml
+bun strata install scim
+bun strata install billing
+bun strata install webhooks
 ```
 
-API-only apps already use tokens. OIDC and SAML require a React app with
-sessions. SCIM provisions accounts independently of sign-in. Review installed
-guards in `src/config/auth.ts` and changes to `.env.example`. Set the new
-values in your environment, then run `bun install`, `bun run db:migrate` and
-`bun run check`. Configure SAML before enabling `FEATURE_SAML`.
+The command does four things, and nothing else:
 
-Installers compare templates using `strata.layers.json` and the generator
-inventory. Keep these files in version control. The installer skips an already
-selected capability and preserves existing migrations and `.env` values. It
-adds missing settings for the new capability to an existing `.env`. If the file
-is missing, run `bun strata env:init` after installation. Resolve duplicate keys
-before retrying. If a target has conflicting edits, save the diff, restore its
-generated version, install, then reapply and review your changes. Updating
-package versions alone never rewrites generated files.
+- adds the optional package the capability loads, with `bun add`;
+- appends the settings it lacks to `.env.example` and to an existing `.env`,
+  never changing a line that is there;
+- switches the capability on: in `src/config/auth.ts`, or in
+  `src/bootstrap/createApp.ts` for `billing` and `webhooks`;
+- writes the migration for `billing` and `webhooks`, and for `scim` in an app
+  without tenancy (the workspace table SCIM needs).
 
-Installation checks the staging filesystem for hard links and renames before
-moving originals. Use a single writable filesystem for the project and its
-private staging area. If a concurrent change prevents rollback, keep `.strata/install-pending` private.
-Its `files.json` lists the paths in order, starting at index zero. Compare each
-numbered `.old` backup with the corresponding file and restore your changes before
-removing the pending directory and retrying. Backups can contain secrets.
+It then prints what is left: settings to fill in, and `bun strata migrate` when
+it wrote a migration. Running it again changes nothing. When `bun add` fails,
+nothing else changes. When the property in the file is not a plain
+literal, or is missing, the file is left alone and the command prints the line
+to add. `github`, `oidc` and `saml` sign in through the browser, so they need
+the React frontend and the `session` guard.
+
+You can also edit `src/config/auth.ts` by hand: a flag, its package and its
+settings are all a capability needs.
 
 ## Docker or local services
 
@@ -165,7 +162,7 @@ installed versions and current code remain authoritative.
 ```text
 src/
   models/                 Model classes; register.ts lists app models
-  http/controllers/       Selected auth, home and integration actions
+  http/controllers/       The home page and your actions
   http/requests/          Form requests when needed
   policies/               Resource policies when needed
   routes/api.ts           API routes and middleware
@@ -221,6 +218,21 @@ the model directly. Larger features can use
 Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
 
+### The account schema
+
+`src/db/migrations/0001_account_schema.ts` calls `createAccountSchemaMigration`
+with the tenancy the app was generated for (`rls`, and `scim` for SCIM without
+tenancy). The literal stays in the migration: a migration keeps its meaning when
+configuration changes. An application whose tenancy disagrees with it is refused
+by `migrate`, `doctor` and HTTP boot.
+
+The schema holds every account table, so a capability switched on in
+`src/config/auth.ts` needs no migration. The exception is SCIM in an app without
+tenancy generated without it: it has no workspace table. Add a migration
+`createScimSchemaMigration("<file name>")` from
+`@getstrata/bootstrap/auth/accountSchema` and declare `tenant_id: field.number()`
+on the users model.
+
 ## Test databases
 
 Check `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` and, with RLS,
@@ -248,9 +260,9 @@ tokens for writes.
 Choose `--frontend=api` for JSON endpoints with opaque bearer tokens. The API
 starter omits React dependencies and the browser session secret.
 
-Generated configuration keeps local database defaults in `src/config/app.ts`; database commands reuse that configuration. Tenancy is selected there rather than through `TENANCY_DRIVER` in `.env`. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings and then enable `FEATURE_SAML=true`.
+Generated configuration keeps local database defaults in `src/config/app.ts`; database commands reuse that configuration. Tenancy is selected there rather than through `TENANCY_DRIVER` in `.env`. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings.
 
-Use `bun run format` or `bun run format:check` with the generated Bun version. The CLI formats the new project before creating `.env`. Capability installers format temporary copies of the templates to check for local edits. They never run the formatter on your working tree. Direct template rendering remains deterministic and starts no formatter. `.editorconfig` fixes basic whitespace locally. `strata.layers.json` records generation choices and `.strata/generator.json` records the inventory version, CLI formatter and generated paths.
+Use `bun run format` or `bun run format:check` with the generated Bun version. The CLI formats the new project before creating `.env`. Direct template rendering remains deterministic and starts no formatter. `.editorconfig` fixes basic whitespace locally.
 
 ### Optional React page navigation
 

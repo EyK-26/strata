@@ -228,13 +228,6 @@ try {
 		MAIL_FROM: 'qualification@example.test',
 		MAIL_USERNAME: '',
 		MAIL_PASSWORD: '',
-		FEATURE_EMAIL_VERIFICATION: 'true',
-		FEATURE_MFA: 'true',
-		FEATURE_API_TOKENS: 'true',
-		FEATURE_REGISTRATION: 'true',
-		FEATURE_OAUTH: 'false',
-		FEATURE_SAML: 'false',
-		FEATURE_SCIM: 'false',
 		SESSION_SECRET: 'qualification-session-secret-at-least-32-characters',
 		TOKEN_HASH_PEPPER: 'qualification-token-pepper',
 		// Match the in-process server and CLI children even when the generated .env disables encryption.
@@ -326,7 +319,7 @@ try {
 	).User;
 
 	const AuthOneTimeToken: AuthoredModelClass<TokenFields, 'id', Model<TokenFields, 'id'>> = (
-		await import(join(fixture.app, 'src/models/AuthOneTimeToken.ts'))
+		await import(fixture.resolve('@getstrata/bootstrap/auth/accountModels'))
 	).AuthOneTimeToken;
 
 	const { createServiceToken } = (await import(
@@ -348,7 +341,7 @@ try {
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
 	const { accounts: accountDirectory } = await import(
-		join(fixture.app, 'src/bootstrap/authDirectory.ts')
+		join(fixture.app, 'src/bootstrap/createApp.ts')
 	);
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.

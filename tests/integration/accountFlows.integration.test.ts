@@ -81,9 +81,6 @@ const options: AccountServicesOptions = {
 		APP_ENV: 'test',
 		APP_URL: 'http://app.test',
 		TOKEN_HASH_PEPPER: secret,
-		FEATURE_REGISTRATION: 'true',
-		FEATURE_MFA: 'true',
-		FEATURE_OAUTH: 'true',
 		OIDC_ISSUER: 'https://directory.example.test',
 		OIDC_CLIENT_ID: 'fixture-client',
 		OIDC_CLIENT_SECRET: secret,
@@ -152,6 +149,7 @@ const browserConfig = {
 	tenantTable: true,
 	serverViews: true,
 	workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
+	registration: true,
 	oidc: true,
 } as const;
 
@@ -171,13 +169,14 @@ const tokenServices = createAccountServices(
 		guards: ['api'],
 		tenantTable: true,
 		serverViews: false,
+		registration: true,
 	},
 	directory,
 );
 
 // Session-only composition over a directory without tokens, MFA, tenants or passkeys.
 const sessionServices = createAccountServices(
-	{ ...options, environment: { ...options.environment, FEATURE_REGISTRATION: 'false' } },
+	options,
 	{
 		users: true,
 		cookie: true,
@@ -1787,6 +1786,10 @@ test('workspace SSO policy admits only the selected enterprise session, includin
 				...options,
 				environment: {
 					...options.environment,
+					// The map configures workspace 1 here, so the flat connection is unset.
+					OIDC_ISSUER: '',
+					OIDC_CLIENT_ID: '',
+					OIDC_CLIENT_SECRET: '',
 					ENTERPRISE_SSO_WORKSPACES: JSON.stringify({
 						1: {
 							required: true,

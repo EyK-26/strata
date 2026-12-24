@@ -37,8 +37,6 @@ test('installed generated modules enforce create policy and use their boot API p
 		DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		TOKEN_HASH_PEPPER: pepper,
-		FEATURE_MFA: 'true',
-		FEATURE_EMAIL_VERIFICATION: 'true',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		SESSION_SECRET: 'generated-module-session-secret-for-this-fixture',
 		SIGNED_URL_SECRET: 'generated-module-signed-secret-for-this-fixture',

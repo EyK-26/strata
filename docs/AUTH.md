@@ -83,7 +83,8 @@ commit, the account stays unverified and the application logs
 After mail service recovers, sign in and request a replacement link with
 `POST /api/v1/auth/verification-notification`.
 
-Public registration requires `--registration` or `FEATURE_REGISTRATION=true`.
+Public registration requires `registration: true` in `src/config/auth.ts`
+(`create-strata --registration`).
 For a starter with email verification and MFA, sign in after provisioning an
 administrator and request a link with `POST /api/v1/auth/verification-notification`.
 Verify the address before enrolling MFA. Administrator privileges require
@@ -113,9 +114,80 @@ password.
 
 ## Named guards
 
-Choose guards and workspace grants in `src/config/auth.ts`. Connect the app's
-models in `src/bootstrap/authDirectory.ts`. The generated `src/bootstrap/auth.ts`
-passes those choices to the bootstrap package, which assembles the guards.
+`src/config/auth.ts` names the users model, the guards and each account
+capability:
+
+```ts
+import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
+
+import { User } from '../models/User.ts';
+
+export default defineAuth({
+	model: User,
+	guards: ['session', 'api'],
+	registration: true,
+	passkeys: true,
+	oidc: true,
+});
+```
+
+| Setting             | Default       | When on                                                                                                                  |
+| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `model`             | required      | Your users model. Accounts need a model and at least one guard.                                                          |
+| `guards`            | `['session']` | `session` (browser accounts and pages), `api` (opaque tokens) and `jwt`.                                                 |
+| `registration`      | `false`       | Register routes answer. They are always mounted and answer 404 while off. Also creates accounts on first single sign-on. |
+| `emailVerification` | `true`        | Verification routes and the check behind `auth: 'verified'`.                                                             |
+| `mfa`               | `true`        | TOTP enrollment and challenge. The boot requires `KMS_ENCRYPTION_KEYRING`.                                               |
+| `passkeys`          | `false`       | Passkey routes and the browser script. Needs `@simplewebauthn/server`.                                                   |
+| `github`, `oidc`    | `false`       | The provider's start and callback routes. Need the `session` guard and React.                                            |
+| `saml`              | `false`       | The service provider, metadata and ACS routes. Also needs `@node-saml/node-saml`.                                        |
+| `scim`              | `false`       | `/scim/v2`.                                                                                                              |
+| `workspaceGrants`   | none          | Extra abilities per workspace membership role (RLS applications).                                                        |
+| `roleAbilities`     | framework     | The abilities of each platform role.                                                                                     |
+| `apiTokenScheme`    | `Bearer`      | The HTTP `Authorization` scheme of opaque API tokens.                                                                    |
+
+An unknown key, a flag that is not a boolean or an unknown guard stops the
+application where the configuration is read, naming the key and what it accepts.
+
+`defineApp({ auth })` registers the account models, assembles the guards and
+serves every selected route. The environment supplies secrets and provider
+settings; no framework variable switches a capability.
+
+### Switching a capability per environment
+
+`src/config/auth.ts` is code. `registration`, `github`, `oidc`, `saml` and `scim`
+also accept a function of the environment each boot receives, so one build can
+differ between deployments:
+
+```ts
+export default defineAuth({
+	model: User,
+	registration: (env) => env.ALLOW_REGISTRATION === 'true',
+});
+```
+
+Declare such a variable in your `.env.example`. `mfa`, `emailVerification` and
+`passkeys` shape the account schema and directory, so they are fixed values.
+
+### What a selected capability needs
+
+A capability that is on needs its settings: `GITHUB_CLIENT_ID` and
+`GITHUB_CLIENT_SECRET`; `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`;
+the five `SAML_*` connection settings; `SCIM_TENANT_TOKENS` or `SCIM_BEARER_TOKEN`
+(`ENTERPRISE_SSO_WORKSPACES` replaces the OIDC and SAML ones). Passkeys and SAML
+also need their optional package installed. A boot that serves HTTP (`strata dev`,
+`strata start`, the server entrypoint) and `secrets:check` refuse with one message
+naming every missing variable and `bun add` command per capability. Command boots
+(migrations, `route:list`, generators, `tinker`) and workers run without them, and
+`doctor` reports them as the failed `capabilities` check. In production those boots
+check the provider settings that are present and do not require the absent ones;
+the other production secret rules apply to every boot.
+
+Browser routes render the pages under `resources/js/Pages/Auth`, and the boot
+stops with the list of missing page files when a selected capability has none.
+
+`createApp` exports `accounts` (the account directory) and `accountServices`,
+the token that resolves the account services from the application container.
 `AuthManager` keeps a default guard and any extra named guards.
 
 For a custom guard, pass the capabilities it needs. `DatabaseTokenGuard`
@@ -146,23 +218,20 @@ the account lock, transactions, one-time tokens, security events and mail after 
 
 ### Customize account routes
 
-The bootstrap package also owns request parsing and response mapping.
-`AuthController` extends `AccountApiController` and the React starter's
-`AuthWebController` extends `AccountWebController`. The generated subclasses
-select the options for this app. `SingleSignOnController` handles provider
-callbacks for enabled sign-in integrations.
+The framework owns request parsing, response mapping and the account route
+tables.
 
 - Change a form in `resources/js/Pages/Auth`. Browser routes supply the
   namespaced renderer and private cache policy.
-- Change a route's admission rules in `src/routes/api.ts` or `src/routes/web.ts`.
-  Keep its account scope, validation, throttling and CSRF or signed-link
-  requirements when changing an action.
-- Add an app-specific action on the generated subclass and register it in the
-  matching route file. Use the existing workflow for credential operations.
+- Select capabilities in `src/config/auth.ts`. Account routes keep their
+  account scope, validation, throttling and CSRF or signed-link requirements.
+- Add an app-specific action in your own controller and register it in
+  `src/routes/api.ts` or `src/routes/web.ts`, on a path the framework does not
+  serve. Use the existing workflow for credential operations.
   Call the selected workspace's provider through its request-scoped resolver.
   See [enterprise sign-in](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration).
 
-The building blocks the starter's passkey controller composes
+The building blocks the framework's passkey routes compose
 (`withAccount`, `withPasswordAccount`, `authenticatePassword`, `checkSecondFactor`,
 `persistSecondFactor`, `startSession`, `createApiToken`, `recordSuccess`) are part of the
 same object.
@@ -201,7 +270,7 @@ exemption on that route, for example
 `kernel.route(handleWebhook, { surface: 'web', csrf: 'exempt' })`.
 Verify the signature over the raw request body and enforce the provider's
 replay checks before performing any work. The exemption bypasses CSRF only.
-Generated Stripe, SCIM and SAML callback routes declare their own exemptions.
+The framework's Stripe, SCIM and SAML callback routes declare their own exemptions.
 Matching a path does not disable CSRF. Never exempt cookie-authenticated actions.
 
 A missing CSRF token on an API route is JSON 403, not a 500.
@@ -333,7 +402,7 @@ Declare requirements through `kernel.route(handler, options)`. React starters wi
 
 The account cookies are the session cookie, `<APP_KEY_PREFIX>_csrf`, `<APP_KEY_PREFIX>_mfa_pending` (a password sign-in awaiting its second factor), `<APP_KEY_PREFIX>_password_confirmed` and `<APP_KEY_PREFIX>_password_confirmed_mfa_setup`, the ten-minute setup cookie, which holds the `setupToken`. All take the `__Host-` prefix in production.
 
-SAML start issues one HttpOnly cookie per browser flow. Its name is `saml_state_<RelayState>` in development and `__Host-saml_state_<RelayState>` in production. The short RelayState identifies the flow. ACS checks the cookie proof against it using a dedicated SAML signing key before verifying the assertion. The cookie uses `SameSite=None; Secure` for cross-site IdP POSTs, so browser SAML login requires HTTPS even in development. ACS clears the matching flow cookie on success or rejection when the state identifies a flow. Replay stores assertion IDs in `auth_saml_assertions` by default (SQL unique insert). Tests may use an in-memory store. Both drop IDs after one hour. ACS requires each matching bearer confirmation to expire within that hour, including the five-second clock allowance. ACS also checks `profile.issuer` against `SAML_IDP_ISSUER`. By default both the assertion and the response must be signed. For an IdP that signs only assertions, set `SAML_WANT_RESPONSE_SIGNED=false`. For one that signs only responses, set `SAML_WANT_ASSERTION_SIGNED=false`. At least one signature is mandatory in every environment. `SAML_IDP_ISSUER` is required. JIT is skipped when `FEATURE_REGISTRATION=false`. New users and SAML JIT use the established tenant from the explicit request ports. If the account already has MFA enrolled, ACS redirects to `/login/mfa` instead of creating a session.
+SAML start issues one HttpOnly cookie per browser flow. Its name is `saml_state_<RelayState>` in development and `__Host-saml_state_<RelayState>` in production. The short RelayState identifies the flow. ACS checks the cookie proof against it using a dedicated SAML signing key before verifying the assertion. The cookie uses `SameSite=None; Secure` for cross-site IdP POSTs, so browser SAML login requires HTTPS even in development. ACS clears the matching flow cookie on success or rejection when the state identifies a flow. Replay stores assertion IDs in `auth_saml_assertions` by default (SQL unique insert). Tests may use an in-memory store. Both drop IDs after one hour. ACS requires each matching bearer confirmation to expire within that hour, including the five-second clock allowance. ACS also checks `profile.issuer` against `SAML_IDP_ISSUER`. By default both the assertion and the response must be signed. For an IdP that signs only assertions, set `SAML_WANT_RESPONSE_SIGNED=false`. For one that signs only responses, set `SAML_WANT_ASSERTION_SIGNED=false`. At least one signature is mandatory in every environment. `SAML_IDP_ISSUER` is required. JIT is skipped unless `registration: true`. New users and SAML JIT use the established tenant from the explicit request ports. If the account already has MFA enrolled, ACS redirects to `/login/mfa` instead of creating a session.
 
 Browser state lasts ten minutes, validates canonical encodings and rejects issuance more than sixty seconds in the future. OIDC PKCE encrypts the bound state, nonce and verifier together with issuance/expiry timestamps under a separate purpose key and fresh nonce. Production issue/read/clear helpers use the same host-only cookie names; a cookie under the unprefixed name is ignored. Pass the returned RelayState and the same options used for issue and verification to `clearSamlStateCookie(relayState, options)`. Append the returned header only when defined. A malformed state cannot identify a cookie to clear. The encrypted state is the only PKCE format read.
 
@@ -376,7 +445,7 @@ with Secure in production. `SESSION_COOKIE_NAME` overrides the default
 
 ### Expired credential cleanup
 
-Generated migration `0008_auth_credential_indexes` adds indexes for user lookup and expiry on each stored credential table the app installs. The prune task below relies on them, so apply the migrations before running the schedule.
+The account schema migration adds indexes for user lookup and expiry on each stored credential table the app installs. The prune task below relies on them, so apply the migrations before running the schedule.
 
 Run `bun strata schedule:run` once per minute through your platform's scheduler (for example a cron entry or a scheduled container). The `auth-credential-prune` task is due every 15 minutes. Each run deletes at most 1,000 expired rows from each installed table of browser sessions, opaque API tokens and one-time auth tokens. Locked rows are left for a later run. A failed transaction leaves its rows eligible for retry, and tokens with no expiration are retained.
 
@@ -399,26 +468,34 @@ Use the components selected by your starter. Check these differences before adap
 
 ## Environment
 
-| Variable                        | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SESSION_SECRET`                | Required for React flash messages or cookie authentication. Use at least 32 characters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `JWT_SECRET`                    | HS256 key, 32+ characters. Never falls back to `SESSION_SECRET`; outside production an unset key is random per process                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `JWT_TTL_SECONDS`               | Default 3600                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `AUTH_DEV_HEADERS`              | `GuestGuard`: production (`isProductionEnv`, including staging) is always null. Local `AUTH_DEV_HEADERS=true` still reads request headers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Identity response headers       | Never set. `x-authenticated-user-id`, `x-tenant-id`, and `x-tenant-region` are not written on responses. CORS still allowlists `X-Authenticated-User-Id`, `X-Authenticated-User-Role`, and `X-Tenant-Id`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `TOKEN_HASH_PEPPER`             | Required in production for every app, 32+ characters: it keys API tokens, reset and verification tokens and MFA recovery codes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Required in production when token auth is on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `FEATURE_MFA`                   | Cookie apps get `/login/mfa` and `/account/mfa`. Password login (HTML MFA, token, JWT, and Basic mint) goes through `completePasswordLogin` when the user is enrolled. Enrollment is optional. JwtGuard does not run TOTP on each request. MFA is on unless `FEATURE_MFA=false`, and while it is on the boot requires `KMS_ENCRYPTION_KEYRING`, even locally. `KMS_ENCRYPTION_KEYRING` version 2 writes authenticated `enc:v2:` envelopes with separate encryption and lookup keys, retaining identified decrypt keys across rotation. Plaintext MFA and v1 fallbacks are rejected in every environment. The CLI generates private per-app local keys; production keys are externally managed. See [rotation configuration](ENCRYPTION-ROTATION.md). Generated SAML ACS redirects enrolled users to `/login/mfa`. Generated `--oidc` uses the same MFA gate via `workflows.completeSsoLogin`. |
-| `FEATURE_EMAIL_VERIFICATION`    | Controls the verified-account check. Verification routes are emitted when the feature is selected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `FEATURE_REGISTRATION`          | `false` 404s HTML and JSON register routes and blocks SAML JIT                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `FEATURE_OAUTH`                 | Enables the generated GitHub and OIDC authorization-code flows. See [integration settings](INTEGRATIONS.md#github-oauth--oidc--saml).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `FEATURE_SAML`                  | Enables the SAML service provider, metadata and correlated ACS. See [SAML setup](INTEGRATIONS.md#saml).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Variable                        | Meaning                                                                                                                                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_SECRET`                | Required for React flash messages or cookie authentication. Use at least 32 characters.                                                                                                                   |
+| `JWT_SECRET`                    | HS256 key, 32+ characters. Never falls back to `SESSION_SECRET`; outside production an unset key is random per process                                                                                    |
+| `JWT_TTL_SECONDS`               | Default 3600                                                                                                                                                                                              |
+| `AUTH_DEV_HEADERS`              | `GuestGuard`: production (`isProductionEnv`, including staging) is always null. Local `AUTH_DEV_HEADERS=true` still reads request headers.                                                                |
+| Identity response headers       | Never set. `x-authenticated-user-id`, `x-tenant-id`, and `x-tenant-region` are not written on responses. CORS still allowlists `X-Authenticated-User-Id`, `X-Authenticated-User-Role`, and `X-Tenant-Id`. |
+| `TOKEN_HASH_PEPPER`             | Required in production for every app, 32+ characters: it keys API tokens, reset and verification tokens and MFA recovery codes                                                                            |
+| `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Required in production when token auth is on                                                                                                                                                              |
+
+MFA, email verification, registration and the sign-in providers are selected in
+[`src/config/auth.ts`](#named-guards). With `mfa`, cookie apps get `/login/mfa`
+and `/account/mfa`. Password login (HTML MFA, token, JWT and Basic mint) goes
+through `completePasswordLogin` when the user is enrolled. Enrollment is
+optional. JwtGuard does not run TOTP on each request. The boot requires
+`KMS_ENCRYPTION_KEYRING`, even locally. Version 2 of the keyring writes
+authenticated `enc:v2:` envelopes with separate encryption and lookup keys,
+retaining identified decrypt keys across rotation. Plaintext MFA and v1
+fallbacks are rejected in every environment. The CLI generates private per-app
+local keys; production keys are externally managed. See
+[rotation configuration](ENCRYPTION-ROTATION.md). SAML ACS and OIDC sign-in
+send enrolled users to the same challenge.
 
 Production checks: [PRODUCTION.md](./PRODUCTION.md).
 
 ## Persisted account state
 
-Generated user-backed apps include `0006_account_state.ts`, model/directory fields `is_active` and `auth_version`, and the serialized issuance/SCIM protocol below. The migration is a call to the factory:
+Generated apps create `users.is_active` and `users.auth_version` in `0001_account_schema.ts` and follow the serialized issuance/SCIM protocol below. An application with its own earlier user schema adds the columns with the factory:
 
 ```ts
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
@@ -446,7 +523,7 @@ The GitHub integration uses its verified primary address. When it claims an unve
 
 ### SCIM suspension and reactivation
 
-The SCIM service accepts boolean `active` and Entra's `"True"` and `"False"` strings on create, PUT and PATCH. Omitted status retains the current value on updates. Each actual transition advances the epoch and revokes stored credentials atomically, including API tokens the account issued in other workspaces. Changing the selected login email clears address verification and revokes credentials as well. Reactivation allows fresh credentials. A deleted SCIM resource remains a reserved inactive account for retention and ownership purposes. [SCIM provisioning](INTEGRATIONS.md#scim-20-feature_scimtrue)
+The SCIM service accepts boolean `active` and Entra's `"True"` and `"False"` strings on create, PUT and PATCH. Omitted status retains the current value on updates. Each actual transition advances the epoch and revokes stored credentials atomically, including API tokens the account issued in other workspaces. Changing the selected login email clears address verification and revokes credentials as well. Reactivation allows fresh credentials. A deleted SCIM resource remains a reserved inactive account for retention and ownership purposes. [SCIM provisioning](INTEGRATIONS.md#scim-20)
 
 `@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The account workflows delegate to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. A password confirmation always carries the account epoch: `createPasswordConfirmCookie(id, authVersion, options)` requires a non-negative safe integer and writes the one format `v2.<id>.<confirmedAt>.<authVersion>.<signature>`; `createPasswordConfirmToken` signs the same format for the `X-Password-Confirmation` header. The official confirmation middleware matches it against the admitted principal's epoch, so an old confirmation cannot authorize a fresh post-reactivation session. A cookie without an epoch, with a stale one or in any other format is not a confirmation: the user confirms the password again. The HMAC is bound to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
 
@@ -520,7 +597,7 @@ through the application's account recovery procedure and runs
 recovery codes and passkeys, and revokes existing credentials. RLS deployments
 use the separately configured operations authority for this command.
 
-React apps with cookie authentication also include forms and redirects for browser users. These routes and controllers are generated application code: package updates do not change them, and a newer starter's versions are a reference to compare with your own. The account workflows they call are package code.
+React apps with cookie authentication also include forms and redirects for browser users. The framework serves these routes and calls the account workflows; the application owns the React pages in `resources/js/Pages/Auth`.
 
 ### Explicit development header identities
 

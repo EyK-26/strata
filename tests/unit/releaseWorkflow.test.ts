@@ -38,7 +38,7 @@ function hostScimEnvironment(env: Record<string, string | undefined>) {
 			join(import.meta.dir, '../../scripts/with-host-env.sh'),
 			'sh',
 			'-c',
-			`printf "%s\\n%s" "\${FEATURE_SCIM-unset}" "\${SCIM_BEARER_TOKEN-unset}"`,
+			`printf "%s" "\${SCIM_BEARER_TOKEN-unset}"`,
 		],
 		{
 			cwd: import.meta.dir,
@@ -131,20 +131,16 @@ describe('ci.yml quality gate', () => {
 		const token = /^SCIM_BEARER_TOKEN=(.+)$/m.exec(example)?.[1] ?? '';
 
 		expect(token).toBeTruthy();
-		expect(hostScimEnvironment({})).toEqual(['true', token]);
+		expect(hostScimEnvironment({})).toEqual([token]);
 	});
 
 	test('the host wrapper preserves explicit and tenant-only SCIM settings', () => {
-		expect(hostScimEnvironment({ FEATURE_SCIM: 'false' })).toEqual(['false', 'unset']);
 		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: 'caller-fixture' })).toEqual([
-			'true',
 			'caller-fixture',
 		]);
-		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: '' })).toEqual(['true', '']);
-		expect(hostScimEnvironment({ SCIM_TENANT_TOKENS: '2:caller-tenant' })).toEqual([
-			'true',
-			'unset',
-		]);
+		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: '' })).toEqual(['']);
+		expect(hostScimEnvironment({ SCIM_TENANT_TOKENS: '2:caller-tenant' })).toEqual(['unset']);
+		expect(hostScimEnvironment({ APP_ENV: 'production' })).toEqual(['unset']);
 	});
 
 	test.each([
@@ -153,7 +149,7 @@ describe('ci.yml quality gate', () => {
 		{ APP_ENV: 'typo' },
 		{ APP_ENV: 'test', NODE_ENV: ' Production ' },
 	])('the host wrapper leaves the SCIM fixture unset for %j', (env) => {
-		expect(hostScimEnvironment(env)).toEqual(['unset', 'unset']);
+		expect(hostScimEnvironment(env)).toEqual(['unset']);
 	});
 
 	test('the application runtime is strata_app on compose, not the postgres service URL', async () => {

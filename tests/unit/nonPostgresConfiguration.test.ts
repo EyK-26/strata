@@ -40,7 +40,7 @@ describe('configuration for another engine is refused', () => {
 });
 
 describe('queue commands refuse a URL for another engine', () => {
-	const keys = ['APP_ENV', 'DATABASE_URL', 'FEATURE_MFA'] as const;
+	const keys = ['APP_ENV', 'DATABASE_URL'] as const;
 
 	const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 
@@ -58,7 +58,6 @@ describe('queue commands refuse a URL for another engine', () => {
 		'%s',
 		async (_name, environment: Record<string, string>) => {
 			process.env.APP_ENV = 'local';
-			process.env.FEATURE_MFA = 'false';
 			Object.assign(process.env, environment);
 
 			await expect(bootQueueApplication()).rejects.toThrow(

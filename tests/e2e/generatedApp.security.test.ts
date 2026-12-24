@@ -230,7 +230,7 @@ function idpShapedHeaders(): Record<string, string> {
 }
 
 beforeAll(async () => {
-	fixture = await createGeneratedSecurityApp();
+	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim']);
 	// The app resolves paths from its own root. Changing cwd splits Bun’s JUnit file identity.
 	appRoot = fixture.app;
 	process.env.DATABASE_URL = process.env.APP_DATABASE_URL = fixture.runtimeUrl;
@@ -244,16 +244,18 @@ beforeAll(async () => {
 	process.env.SESSION_SECRET =
 		process.env.SESSION_SECRET || 'dev-session-secret-change-me-please-32ch';
 	process.env.TOKEN_HASH_PEPPER = process.env.TOKEN_HASH_PEPPER || 'dev-token-pepper-change-me';
-	process.env.FEATURE_API_TOKENS = 'true';
-	process.env.FEATURE_SCIM = 'true';
 	process.env.SCIM_BEARER_TOKEN = 'strata-scim-tenant-1-production-length-token';
-	process.env.SCIM_TENANT_TOKENS =
-		'1:strata-scim-tenant-1-production-length-token,2:strata-scim-tenant-2-production-length-token';
-	process.env.FEATURE_REGISTRATION = 'true';
-	process.env.FEATURE_SAML = 'false';
-	process.env.FEATURE_MFA = 'true';
+	process.env.SCIM_TENANT_TOKENS = '2:strata-scim-tenant-2-production-length-token';
 	// As in the generated .env: MFA secrets encrypt, account emails stay plaintext.
 	process.env.FEATURE_FIELD_ENCRYPTION = 'false';
+	// SAML is selected, so every boot needs its settings; the ACS case supplies a real IdP.
+	Object.assign(process.env, {
+		SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
+		SAML_IDP_CERT: 'unused-outside-the-acs-case',
+		SAML_SP_ENTITY_ID: 'https://strata.test/saml/metadata',
+		SAML_ACS_URL: 'https://strata.test/auth/saml/acs',
+		SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
+	});
 	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring(
 		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 	);
@@ -562,17 +564,17 @@ describe('Generated application security', () => {
 
 		try {
 			const hidden = await sql.unsafe(
-				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema' RETURNING name",
+				"UPDATE framework_migrations SET name = 'e2e_hidden_account_schema' WHERE name = '0001_account_schema' RETURNING name",
 			);
 
-			expect(hidden).toEqual([{ name: 'e2e_hidden_starter_schema' }]);
+			expect(hidden).toEqual([{ name: 'e2e_hidden_account_schema' }]);
 			const missing = await waitForHealthStatus(url, 503);
 
 			expect(missing.status).toBe(503);
 			expect(await missing.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe(
-				"UPDATE framework_migrations SET name = '0001_starter_schema' WHERE name = 'e2e_hidden_starter_schema'",
+				"UPDATE framework_migrations SET name = '0001_account_schema' WHERE name = 'e2e_hidden_account_schema'",
 			);
 		}
 
@@ -1200,10 +1202,10 @@ describe('Generated application security', () => {
 
 		const recovery = await getBrowserForm('/forgot-password');
 
-		const { STARTER_AUTH_SERVICES }: { STARTER_AUTH_SERVICES: ServiceToken<{ mail: MailSender }> } =
-			await import(`${appRoot}/src/bootstrap/auth.ts`);
+		const { accountServices }: { accountServices: ServiceToken<{ mail: MailSender }> } =
+			await import(`${appRoot}/src/bootstrap/createApp.ts`);
 
-		const services = mainApp.context.container.resolve(STARTER_AUTH_SERVICES);
+		const services = mainApp.context.container.resolve(accountServices);
 
 		const sent = Promise.withResolvers<MailMessage>();
 
@@ -1367,7 +1369,7 @@ describe('Generated application security', () => {
 
 		await withOwner(
 			{
-				SCIM_TENANT_TOKENS: `1:strata-scim-tenant-1-production-length-token,${otherId}:strata-scim-tenant-2-production-length-token`,
+				SCIM_TENANT_TOKENS: `${otherId}:strata-scim-tenant-2-production-length-token`,
 			},
 			async (app) => {
 				const origin = app.server.url.origin;
@@ -1502,14 +1504,14 @@ describe('Generated application security', () => {
 					expect(metrics.status).toBe(404);
 					expect(await metrics.text()).toBe('Not Found');
 					const {
-						STARTER_AUTH_SERVICES,
+						accountServices,
 					}: {
-						STARTER_AUTH_SERVICES: ServiceToken<{
+						accountServices: ServiceToken<{
 							config: { sessionCookie: { cookieName: string; production: boolean } };
 						}>;
-					} = await import(`${appRoot}/src/bootstrap/auth.ts`);
+					} = await import(`${appRoot}/src/bootstrap/createApp.ts`);
 
-					const cookie = app.context.container.resolve(STARTER_AUTH_SERVICES).config.sessionCookie;
+					const cookie = app.context.container.resolve(accountServices).config.sessionCookie;
 
 					const name = sessionBrowserCookieName(cookie.cookieName, true);
 
@@ -1593,10 +1595,7 @@ describe('Generated application security', () => {
 		}
 	});
 
-	test('registration flag returns 404 and static traversal is 404', async () => {
-		await withOwner({ FEATURE_REGISTRATION: 'false' }, async (app) => {
-			expect((await fetch(new URL('/register', app.server.url))).status).toBe(404);
-		});
+	test('static traversal is 404', async () => {
 		expect((await fetch(`${origin}/assets/../../package.json`)).status).toBe(404);
 	});
 
@@ -1612,7 +1611,6 @@ describe('Generated application security', () => {
 
 		await withOwner(
 			{
-				FEATURE_SAML: 'true',
 				SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
 				SAML_IDP_CERT: fixture.cert,
 				SAML_SP_ENTITY_ID: 'https://strata.test/saml/metadata',

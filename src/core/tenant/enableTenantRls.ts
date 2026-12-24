@@ -134,7 +134,13 @@ export {
 	resolvePostgresAdminUrl,
 	POSTGRES_ADMINISTRATIVE_ROLE_SQL,
 } from './postgresAppRole';
-export { enableTenantRlsSql, enableUserOwnedRlsSql, generatedRlsBootstrapSql, RLS_HELPER_SQL };
+export {
+	enableTenantRlsSql,
+	enableUserOwnedRlsSql,
+	generatedRlsBootstrapSql,
+	RLS_HELPER_SQL,
+	tenantIsolationPolicy,
+};
 export {
 	assertSupportedPostgresVersion,
 	MINIMUM_POSTGRES_MAJOR,

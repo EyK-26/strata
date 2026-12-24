@@ -39,7 +39,7 @@ test('one Basic credential attempt records one decision, even with multiple read
 		credentials: {
 			verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
 		},
-		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
+		mfaSecrets: createMfaSecretCodec({}, { required: false }),
 		persistRecovery: async () => true,
 		authEvents: events,
 	});
@@ -68,7 +68,7 @@ test('a failed logging sink cannot replace an authentication outcome', async () 
 			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
 		},
 		credentials: { verifyCredentials: async () => null },
-		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
+		mfaSecrets: createMfaSecretCodec({}, { required: false }),
 		persistRecovery: async () => true,
 		authEvents: new AuthEvents({ info: failure, warn: failure }),
 	});
@@ -96,7 +96,7 @@ test('Basic logging distinguishes a rejected quota from unavailable authenticati
 			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
 		},
 		credentials: { verifyCredentials },
-		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
+		mfaSecrets: createMfaSecretCodec({}, { required: false }),
 		persistRecovery: async () => true,
 		authEvents: new AuthEvents({ info, warn }),
 		credentialAdmission: async (request) => {

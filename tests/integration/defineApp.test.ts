@@ -158,8 +158,6 @@ const PRODUCTION_BASELINE = {
 	MAIL_DRIVER: 'smtp',
 	MAIL_HOST: 'smtp.example.test',
 	MAIL_FROM: 'noreply@example.test',
-	// The fixture applications have no MFA; MFA is on unless this says otherwise.
-	FEATURE_MFA: 'false',
 } as const;
 
 /** A connection string for a database that is never opened: only configuration reads it. */
@@ -990,14 +988,16 @@ test('production derived from defaults never provisions from a development datab
 		owners.push(owner);
 	};
 
-	// One error names every problem: the missing database URL and, because MFA is on unless
-	// FEATURE_MFA=false and a blank value counts as unset, the missing keyring.
+	// One error names every problem: the missing database URL and the missing keyring.
 	await expect(
-		app.createApp({ environment: { ...environment, FEATURE_MFA: ' ' }, onConstructed }),
+		app.createApp({
+			environment: { ...environment, FEATURE_FIELD_ENCRYPTION: 'true' },
+			onConstructed,
+		}),
 	).rejects.toThrow(
 		[
 			'Production startup blocked by 2 problems; fix them all before restarting:',
-			'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+			'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 			'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 		].join('\n'),
 	);
@@ -2042,7 +2042,8 @@ async function startPublicTenantServer(
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
-		FEATURE_SCIM: 'false',
+		// An application with account services of its own has its SCIM token checked when one is set.
+		SCIM_BEARER_TOKEN: '',
 	});
 	process.env.OPERATIONS_DATABASE_URL = defined(definition.defaults?.OPERATIONS_DATABASE_URL);
 	delete process.env.ADMIN_API_TOKEN;
@@ -2999,7 +3000,7 @@ function workspaceAccounts(workspaceGrants?: {
 }
 
 test("an RLS module's workspace grants reach the workspace roles they name, through route authorization", async () => {
-	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 	const tickets: AppModule = {
 		name: 'tickets',
@@ -3146,7 +3147,7 @@ test.each([
 ] as const)(
 	'a boot refuses %s before any migration',
 	async (_label, tenancy, abilities, workspaceGrants, message) => {
-		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const migrate = mock(async () => {});
 
@@ -3174,7 +3175,7 @@ const BOOT_MODES = ['http', 'command', 'worker', 'outbox-worker'] as const;
 test.each(BOOT_MODES)(
 	"a boot in %s mode refuses a module's platform admin grant in an application with workspace grants",
 	async (mode) => {
-		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const migrate = mock(async () => {});
 
@@ -3213,7 +3214,7 @@ test.each(
 )(
 	"a boot in %s mode keeps a module's platform admin grant in %s, where the admin role receives it",
 	async (mode, _label, tenancy) => {
-		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const migrate = mock(async () => {});
 

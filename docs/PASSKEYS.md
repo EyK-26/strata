@@ -2,8 +2,7 @@
 
 Generate a React application with `bunx create-strata shop --passkeys --yes`.
 Add `--api-tokens` for external clients or use `--frontend=api` for a token-only application.
-For an existing starter, run `bunx create-strata install:passkeys` in the project,
-review the diff, run `bun install` and apply `bun run db:migrate`.
+In an existing app, run `bun strata install passkeys` in the project directory.
 
 Set `APP_URL` to the exact browser origin, including any nonstandard port.
 Use HTTPS in production and `http://localhost:3000` for local development.
@@ -75,7 +74,7 @@ async function signIn(options) {
 }
 ```
 
-The generated controller owns HTTP policy. The bootstrap `auth/passkeys`
+The framework's passkey routes own HTTP policy. The bootstrap `auth/passkeys`
 subpath accepts the protocol library and locked account scope explicitly.
 Keep verification and counter updates in the same transaction. The database
 stores public keys and counter metadata. Private keys remain with users'

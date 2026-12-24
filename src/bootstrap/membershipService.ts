@@ -672,9 +672,20 @@ export function withModuleWorkspaceGrants(
 	});
 }
 
-export function createWorkspacePolicy(base: readonly string[], extra: WorkspaceGrants) {
+export function createWorkspacePolicy(
+	base: readonly string[],
+	extra: WorkspaceGrants,
+	/** What the framework's features add to each role that has `workspace:manage`. */
+	managing: readonly string[] = [],
+) {
 	const snapshot = (additional: readonly string[]) => {
-		const values = [...new Set([...base, ...additional])];
+		const values = [
+			...new Set([
+				...base,
+				...additional,
+				...(additional.includes('workspace:manage') ? managing : []),
+			]),
+		];
 
 		if (values.some((value) => typeof value !== 'string' || !/^[\w][\w.:-]{0,99}$/.test(value))) {
 			throw new TypeError('Workspace grants must name individual abilities.');

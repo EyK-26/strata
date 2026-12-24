@@ -11,7 +11,7 @@ import {
 	OutboundWebhooks,
 } from '../../../src/bootstrap/webhooks';
 
-const env = { TENANCY_DRIVER: 'rls', FEATURE_WEBHOOKS: 'true', APP_ENV: 'test' };
+const env = { TENANCY_DRIVER: 'rls', APP_ENV: 'test' };
 
 test('webhook jobs validate their payload before resolving services or attempting delivery', async () => {
 	const job = new DispatchOutboundWebhookJob();
@@ -46,19 +46,19 @@ test('webhook jobs validate their payload before resolving services or attemptin
 test('outbound webhook configuration only permits private destinations in development', () => {
 	const DEV = { ...env, APP_ENV: 'development', WEBHOOK_ALLOW_PRIVATE: 'true' };
 
-	expect(new OutboundWebhooks(DEV).allowPrivate).toBe(true);
-	expect(new OutboundWebhooks({ ...DEV, APP_ENV: 'production' }).allowPrivate).toBe(false);
+	expect(new OutboundWebhooks(DEV, true).allowPrivate).toBe(true);
+	expect(new OutboundWebhooks({ ...DEV, APP_ENV: 'production' }, true).allowPrivate).toBe(false);
 	expect(
-		new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: ' X-Synthetic-Signature ' })
+		new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: ' X-Synthetic-Signature ' }, true)
 			.signatureHeader,
 	).toBe('x-synthetic-signature');
-	expect(() => new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: 'signature' })).toThrow(
-		'WEBHOOK_SIGNATURE_HEADER must be an x- prefixed HTTP field name.',
-	);
+	expect(
+		() => new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: 'signature' }, true),
+	).toThrow('WEBHOOK_SIGNATURE_HEADER must be an x- prefixed HTTP field name.');
 });
 
 test('webhook dispatch requires tenant context and preserves a workspace-specific delivery id', async () => {
-	const service = new OutboundWebhooks(env);
+	const service = new OutboundWebhooks(env, true);
 
 	const parameters: Array<unknown[]> = [];
 
@@ -109,7 +109,7 @@ test('webhook dispatch requires tenant context and preserves a workspace-specifi
 test('tenant job refuses database work without verified tenancy', async () => {
 	const services = new ServiceContainer();
 
-	services.set(APPLICATION_WEBHOOKS, new OutboundWebhooks(env));
+	services.set(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, true));
 	const job = new DispatchOutboundWebhookJob();
 
 	await expect(

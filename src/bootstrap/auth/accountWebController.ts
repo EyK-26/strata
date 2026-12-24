@@ -1,12 +1,12 @@
 import { UnauthorizedError, ValidationError } from '@getstrata/core/errors/http';
 import { flashResponse } from '@getstrata/core/http/flashSession';
+import { parseFormBody } from '@getstrata/core/http/parseFormBody';
 import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
 import { assertValidSignature } from '@getstrata/core/http/signedUrl';
 import { normalizeFieldErrors } from '@getstrata/core/http/webErrorResponse';
 import type { NamespacedViewRenderer } from '@getstrata/core/view';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
-import { parseFormBody } from '../web/forms';
 
 import type { AccountPersistence } from './accountDirectory';
 import { newPasswordHelp } from './accountPassword';
@@ -183,7 +183,7 @@ export class AccountWebController {
 		});
 
 	readonly login: BusinessRouteHandler = async (request, ports) => {
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		const input = validateFields(fields, parseLoginCredentials);
 
@@ -243,7 +243,7 @@ export class AccountWebController {
 			return new Response('Not found', { status: 404 });
 		}
 
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		const input = validateFields(fields, parseRegisterCredentials);
 
@@ -305,7 +305,7 @@ export class AccountWebController {
 	readonly forgotPassword: BusinessRouteHandler = async (request, ports) => {
 		const { authServices, views } = this;
 
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		const input = validateFields(fields, parseForgotPasswordEmail);
 
@@ -369,7 +369,7 @@ export class AccountWebController {
 	readonly resetPassword: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		const url = new URL(request.url);
 
@@ -434,7 +434,7 @@ export class AccountWebController {
 	readonly completeMfaChallenge: BusinessRouteHandler = async (request, ports) => {
 		const { authServices, views } = this;
 
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		const outcome = await authServices.workflows.completeMfaChallenge(
 			ports,
@@ -492,7 +492,7 @@ export class AccountWebController {
 			return redirectTo('/login');
 		}
 
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		const outcome = await authServices.workflows.confirmPassword(
 			ports,
@@ -569,7 +569,7 @@ export class AccountWebController {
 			return redirectTo('/login');
 		}
 
-		const { fields } = await parseFormBody(request);
+		const fields = await parseFormBody(request);
 
 		if (fields.cancel) {
 			const cancelled = redirectTo('/');

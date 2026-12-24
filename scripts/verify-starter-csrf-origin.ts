@@ -32,6 +32,7 @@ const fixture = await createGeneratedSecurityApp(
 		publishedVersion,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
 		runtimeRole: 'dedicated',
+		assurance: false,
 	},
 );
 
@@ -159,9 +160,9 @@ try {
 		join(module, 'index.ts'),
 		`import type { AppModule } from '@getstrata/bootstrap/contracts';
 import {resolveCsrfTokenForRequest} from '@getstrata/core/http/csrfToken';
-import {STARTER_AUTH_SERVICES} from '../../bootstrap/auth.ts';
+import {accountServices} from '../../bootstrap/createApp.ts';
 const app: AppModule={name:'proxy-form',webRoutes({kernel,dependencies}){
- const csrf=dependencies.container.resolve(STARTER_AUTH_SERVICES).csrf;
+ const csrf=dependencies.container.resolve(accountServices).csrf!;
  const form=kernel.route(async (request: Request & {params?:{id?:string}})=>{
   if(request.method==='GET')return new Response('<form method="post"><input name="_token" value="'+resolveCsrfTokenForRequest(request,csrf)+'"><input name="email" value="invalid"><button>Submit</button></form>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
   const body=await request.formData();return Response.json({email:body.get('email'),id:request.params?.id,protocol:new URL(request.url).protocol,origin:request.headers.get('origin')},{status:422});
@@ -277,13 +278,6 @@ if(signalled){
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		TOKEN_HASH_PEPPER: crypto.randomUUID() + crypto.randomUUID(),
 		REDIS_URL: '',
-		FEATURE_API_TOKENS: 'false',
-		FEATURE_MFA: 'false',
-		FEATURE_EMAIL_VERIFICATION: 'false',
-		FEATURE_SCIM: 'false',
-		FEATURE_METRICS: 'false',
-		FEATURE_OAUTH: 'false',
-		FEATURE_SAML: 'false',
 		OTEL_SDK_DISABLED: 'true',
 		APP_KEY_PREFIX: 'proxy-consumer',
 	};

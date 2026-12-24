@@ -122,7 +122,7 @@ export function createHttpAssembly({
 	let errorView: WebErrorView | undefined;
 
 	const assembly: ServiceProvider = {
-		name: 'starter.routes',
+		name: 'application.routes',
 		async boot({ dependencies, onCleanup }) {
 			assertAppDependenciesComplete(dependencies);
 			kernel = createHttpKernel(dependencies);
@@ -187,7 +187,7 @@ export function createHttpAssembly({
 	};
 
 	const transport: TransportDefinition = {
-		name: 'starter.http',
+		name: 'application.http',
 		async setup(scope) {
 			const maintenance = await scope.acquire(maintenanceResource(root));
 

@@ -539,7 +539,6 @@ test('application view data renders established users and leaves provider select
 		CACHE_DRIVER: 'array',
 		FRONTEND_MODE: 'react',
 		APP_NAME: 'Captured app',
-		FEATURE_OAUTH: 'true',
 		OIDC_CLIENT_ID: 'fixture-client',
 		OIDC_CLIENT_SECRET: 'fixture-client-secret',
 		SESSION_SECRET: 'fixture-session-secret-01234567890123456789',

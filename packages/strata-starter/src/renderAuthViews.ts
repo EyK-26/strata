@@ -234,7 +234,8 @@ ${
             {data.currentUser ? (
               <>
                 <span className="muted">{pageText(currentUser.email)}</span>
-${plan.layers.extras.mfa ? '                <a href="/account/mfa">MFA</a>\n' : ''}                <form method="post" action="/logout">
+                {Boolean(data.mfaAvailable) && <a href="/account/mfa">MFA</a>}
+                <form method="post" action="/logout">
                   <CsrfToken data={data} />
                   <button className="button-secondary" type="submit">Sign out</button>
                 </form>
@@ -355,7 +356,12 @@ ${
       ) : (
         <>
           <p className="lede">You are signed in as <strong>{pageText(currentUser.email)}</strong>.</p>
-${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
+          {Boolean(data.passkeysEnabled) && (
+            <>
+              ${passkeyPanel(true)}
+            </>
+          )}
+          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
         </>
       )}
 `
@@ -363,7 +369,7 @@ ${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <cod
       <p className="muted">Auth stack: <code>{${JSON.stringify(plan.layers.auth)}}</code>.</p>
 `
 }      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
-${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${plan.decisions.tokenLoginPath}</code> with email and password.</p>\n` : ''}    </section>
+${plan.decisions.token && !auth ? `      <p className="muted">API token: <code>POST ${plan.decisions.tokenLoginPath}</code> with email and password.</p>\n` : ''}    </section>
   );
 }
 `,
@@ -373,34 +379,42 @@ ${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${pla
 		addPage(
 			'auth/login',
 			'Login',
-			`import { AuthForm, Field, ${plan.decisions.oidc || plan.decisions.saml ? 'pageRecord, pageText, ' : ''}type PageProps } from "../../Layouts/App";
+			`import { AuthForm, Field, pageRecord, pageText, type PageProps } from "../../Layouts/App";
 
 export default function Login({ data }: PageProps) {
-${
-	plan.decisions.oidc || plan.decisions.saml
-		? `  if (data.enterpriseSsoRequired) {
+  if (data.enterpriseSsoRequired) {
     const error = pageText(pageRecord(data.errors).form);
 
     return (
       <section className="auth-card">
         <h1>Sign in</h1>
         {error && <p className="error" role="alert">{error}</p>}
-${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}\n' : ''}      </section>
+        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}
+        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}
+      </section>
     );
   }
 
-`
-		: ''
-}  return (
-${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" submit="Sign in" links={
-      <>
-        {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
-        <a href="/forgot-password">Forgot password</a>
-${plan.decisions.github ? '        {Boolean(data.githubLogin) && <a href="/auth/github">Sign in with GitHub</a>}\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}\n' : ''}      </>
-    }>
-      <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
-      <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />
-    </AuthForm>${plan.layers.passkeys ? passkeyPanel(false) + '</>' : ''}
+  return (
+    <>
+      <AuthForm data={data} title="Sign in" submit="Sign in" links={
+        <>
+          {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
+          <a href="/forgot-password">Forgot password</a>
+          {Boolean(data.githubLogin) && <a href="/auth/github">Sign in with GitHub</a>}
+          {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}
+          {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}
+        </>
+      }>
+        <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
+        <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />
+      </AuthForm>
+      {Boolean(data.passkeysEnabled) && (
+        <>
+          ${passkeyPanel(false)}
+        </>
+      )}
+    </>
   );
 }
 `,
@@ -454,11 +468,10 @@ export default function ResetPassword({ data }: PageProps) {
 `,
 		);
 
-		if (plan.layers.extras.emailVerification) {
-			addPage(
-				'auth/verify-email',
-				'VerifyEmail',
-				`import { AuthForm, type PageProps } from "../../Layouts/App";
+		addPage(
+			'auth/verify-email',
+			'VerifyEmail',
+			`import { AuthForm, type PageProps } from "../../Layouts/App";
 
 export default function VerifyEmail({ data }: PageProps) {
   return (
@@ -468,14 +481,11 @@ export default function VerifyEmail({ data }: PageProps) {
   );
 }
 `,
-			);
-		}
-
-		if (plan.layers.extras.mfa) {
-			addPage(
-				'auth/mfa-challenge',
-				'MfaChallenge',
-				`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+		);
+		addPage(
+			'auth/mfa-challenge',
+			'MfaChallenge',
+			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
 
 export default function MfaChallenge({ data }: PageProps) {
   return (
@@ -486,16 +496,14 @@ export default function MfaChallenge({ data }: PageProps) {
   );
 }
 `,
-			);
-			addPage(
-				'auth/confirm-password',
-				'ConfirmPassword',
-				`import { AuthForm, ${plan.decisions.github || plan.decisions.oidc || plan.decisions.saml ? 'CsrfToken, ' : ''}Field, type PageProps } from "../../Layouts/App";
+		);
+		addPage(
+			'auth/confirm-password',
+			'ConfirmPassword',
+			`import { AuthForm, CsrfToken, Field, type PageProps } from "../../Layouts/App";
 
 export default function ConfirmPassword({ data }: PageProps) {
-${
-	plan.decisions.github || plan.decisions.oidc || plan.decisions.saml
-		? `  if (data.passwordless) {
+  if (data.passwordless) {
     return (
       <section className="auth-card">
         <h1>Confirm it is you</h1>
@@ -504,13 +512,14 @@ ${
           <CsrfToken data={data} />
           <button type="submit">Sign out</button>
         </form>
-${plan.decisions.github ? '        {Boolean(data.githubLogin) && <p><a href="/auth/github">Sign in with GitHub</a></p>}\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}\n' : ''}      </section>
+        {Boolean(data.githubLogin) && <p><a href="/auth/github">Sign in with GitHub</a></p>}
+        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}
+        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}
+      </section>
     );
   }
 
-`
-		: ''
-}  return (
+  return (
     <AuthForm data={data} title="Confirm your password" action="" submit="Confirm"
       links={<a href="/">Cancel</a>}>
       <Field data={data} name="password" label="Current password" type="password" autoComplete="current-password" />
@@ -518,11 +527,11 @@ ${plan.decisions.github ? '        {Boolean(data.githubLogin) && <p><a href="/au
   );
 }
 `,
-			);
-			addPage(
-				'auth/mfa-setup',
-				'MfaSetup',
-				`import { QRCodeSVG } from "qrcode.react";
+		);
+		addPage(
+			'auth/mfa-setup',
+			'MfaSetup',
+			`import { QRCodeSVG } from "qrcode.react";
 import { AuthForm, CsrfToken, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function MfaSetup({ data }: PageProps) {
@@ -574,8 +583,7 @@ export default function MfaSetup({ data }: PageProps) {
   );
 }
 `,
-			);
-		}
+		);
 	}
 
 	files['resources/js/render.tsx'] = `import type { ComponentType } from "react";

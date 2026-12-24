@@ -48,37 +48,6 @@ function copyTree(
 	}
 }
 
-function copyOverlayTree(sourceRoot: string, targetRoot: string): void {
-	if (!existsSync(sourceRoot)) {
-		return;
-	}
-
-	for (const entry of readdirSync(sourceRoot, { withFileTypes: true })) {
-		if (LOCAL_ARTIFACTS.has(entry.name)) {
-			continue;
-		}
-
-		const sourcePath = join(sourceRoot, entry.name);
-
-		const targetPath = join(targetRoot, entry.name);
-
-		if (entry.isDirectory()) {
-			mkdirSync(targetPath, { recursive: true });
-			copyOverlayTree(sourcePath, targetPath);
-			continue;
-		}
-
-		if (existsSync(targetPath)) {
-			continue;
-		}
-
-		mkdirSync(join(targetPath, '..'), { recursive: true });
-		const contents = readFileSync(sourcePath);
-
-		writeFileSync(targetPath, contents);
-	}
-}
-
 function writeText(target: string, contents: string): void {
 	mkdirSync(join(target, '..'), { recursive: true });
 	writeFileSync(target, contents.endsWith('\n') ? contents : `${contents}\n`);
@@ -147,11 +116,4 @@ export function formatGeneratedTree(directory: string): void {
 	}
 }
 
-export {
-	applyGeneratedModes,
-	copyOverlayTree,
-	copyTree,
-	generatedFileMode,
-	removeIfExists,
-	writeText,
-};
+export { applyGeneratedModes, copyTree, generatedFileMode, removeIfExists, writeText };

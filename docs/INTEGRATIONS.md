@@ -4,17 +4,15 @@ Strata ships hooks for SCIM, billing webhooks, SIEM export, and SSO. Core routes
 
 Password-authenticated starters include email verification and MFA enrollment. Ordinary users can choose whether to enroll. Administrator access requires both verified email and MFA. See [authentication](AUTH.md) for the account workflows.
 
-Choose optional integrations with `--scim`, `--oauth-github`, `--oidc`, `--saml`, `--billing` or `--webhooks`. The generated `.env.example` lists settings for the selected integrations. Browser SSO requires React with cookie authentication. Enable `FEATURE_SAML` after configuring the IdP.
-
-`--webhooks` declares `webhook.dispatch` in `src/jobs/`. Application startup discovers it for both queue drivers.
+Choose optional integrations with `--scim`, `--oauth-github`, `--oidc`, `--saml`, `--billing` or `--webhooks`. The generated `.env.example` lists settings for the selected integrations. Browser SSO requires React with cookie authentication. Sign-in providers and SCIM are served when `src/config/auth.ts` selects them (`github`, `oidc`, `saml`, `scim`).
 
 Production checklist: [PRODUCTION.md](./PRODUCTION.md)
 
 Validate env: `APP_ENV=production bun strata secrets:check`
 
-## SCIM 2.0 (`FEATURE_SCIM=true`)
+## SCIM 2.0
 
-Generate with `--scim` or run `bunx create-strata install:scim`. The generated controller mounts the framework SCIM service at `/scim/v2`. Configure Entra or Okta with that base URL and a workspace bearer token. Set `SCIM_TENANT_TOKENS` to comma-separated `tenantId:secret` pairs. `SCIM_BEARER_TOKEN` is an optional token for workspace 1. Each production token must have at least 32 characters. Restart after rotating credentials.
+Generate with `--scim` or run `bun strata install scim`. With `scim: true`, the framework serves its SCIM service at `/scim/v2`. Configure Entra or Okta with that base URL and a workspace bearer token. Set `SCIM_TENANT_TOKENS` to comma-separated `tenantId:secret` pairs. `SCIM_BEARER_TOKEN` is the token of workspace 1, so `SCIM_TENANT_TOKENS` then names only other workspaces. Each production token must have at least 32 characters. Restart after rotating credentials.
 
 The Users resource supports create, get, list, replace, patch and delete. `/ServiceProviderConfig`, `/Schemas` and `/ResourceTypes` advertise the Users contract. Groups, Bulk and Me receive SCIM 404 responses. Disable group push in the provisioning client. The service accepts JSON and `application/scim+json` with the applicable SCIM `schemas` array.
 
@@ -27,17 +25,29 @@ A workspace token sees and mutates accounts created through that workspace's SCI
 
 SCIM lifecycle events carry fixed labels, including `auth.account-suspension`, `auth.account-reactivation` and `auth.account-deletion`. Successful events follow the commit. Unavailable data-store operations return a SCIM error and emit `auth.provisioning` with outcome `unavailable`.
 
-## Billing (`FEATURE_BILLING=true`)
+## Billing
 
-Set `STRIPE_WEBHOOK_SECRET` and configure Stripe to send subscription creation, update and deletion events to `POST /billing/webhooks/stripe`. The endpoint verifies the signature on the exact request body. It returns 400 for malformed signed subscription events and acknowledges other valid event types without applying them. Invalid signatures return 401. Stripe's request timestamp is checked in both directions against a five-minute tolerance.
+```ts
+// src/bootstrap/createApp.ts
+defineApp({
+	// ...
+	billing: {
+		async onEvent(event, { database }) {
+			// Map event.data.object to your plans; the update commits with the subscription.
+		},
+	},
+});
+```
+
+`bun strata install billing` adds `billing: true` and the migration file, `billing: false` turns the routes off, and `--billing` does both in a new app. Set `STRIPE_WEBHOOK_SECRET` and configure Stripe to send subscription creation, update and deletion events to `POST /billing/webhooks/stripe`. The endpoint verifies the signature on the exact request body. It returns 400 for malformed signed subscription events and acknowledges other valid event types without applying them. Invalid signatures return 401. Stripe's request timestamp is checked in both directions against a five-minute tolerance.
 
 In an RLS app, link each Stripe customer to its workspace during your trusted billing provisioning workflow. Insert the verified `cus_…` id and workspace id into `stripe_customer_workspace` from your operations connection. The inbound route uses its `verifiedTenant` declaration to look up that one customer after verification. An unlinked customer returns 409 and can be retried after provisioning. The verified customer selects the database scope independently of the request hostname. Regular application routes still select a workspace through ordinary authentication and tenancy rules. Pair `verifiedTenant` with `csrf: "exempt"`, and have the resolver authenticate the external request before returning a workspace id.
 
-The controller records the event id and applies the subscription update in the same transaction. An already committed event returns `duplicate: true`. If the update throws, both writes roll back so a retry can apply them. Each subscription tracks its latest Stripe event timestamp. Older updates cannot overwrite it and a canceled Stripe subscription cannot be reactivated by a delayed update. `GET /api/v1/billing/subscription` requires authentication and returns the selected workspace's subscription. The starter keeps `plan` at `free` until your `src/billing/applyStripeWebhook.ts` maps Stripe prices to application entitlements. Adapt that function for your Stripe API version and commercial rules.
+The framework records the event id and applies the subscription update in the same transaction. An already committed event returns `duplicate: true`. If the update throws, both writes roll back so a retry can apply them. Each subscription tracks its latest Stripe event timestamp. Older updates cannot overwrite it and a canceled Stripe subscription cannot be reactivated by a delayed update. `GET /api/v1/billing/subscription` requires authentication and returns the selected workspace's subscription; an API token needs the `billing:read` ability, which members and administrators can grant. `plan` stays `free` until your `onEvent` maps Stripe prices to application entitlements. It runs once for each new event of any subscription type, after the subscription is stored, in the same transaction and workspace; an error rolls all of it back so Stripe retries.
 
 ## Outbound webhooks
 
-`--webhooks` enables outbound delivery and creates workspace-owned subscriptions and delivery history under RLS. A verified workspace owner or administrator with MFA and the `workspace:manage` ability can manage that workspace's subscriptions. In a single-workspace app, the routes require administrator access.
+`webhooks: true` in `defineApp` enables outbound delivery; `bun strata install webhooks` adds it with the migration file, and `--webhooks` does both in a new app. It manages workspace-owned subscriptions and delivery history under RLS. A verified workspace owner or administrator with MFA and the `workspace:manage` ability can manage that workspace's subscriptions. In a single-workspace app, the routes require administrator access. An API token also needs `webhooks:read` to list subscriptions and deliveries, or `webhooks:write` to create, remove and test them; in an RLS app it needs `workspace:manage` too.
 
 | Method   | Path                              | Purpose                                                                                                                                 |
 | -------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -49,7 +59,7 @@ The controller records the event id and applies the subscription update in the s
 
 Subscription creation returns `signingSecret` once. Pass it to the receiver and keep it in a secret manager. The database uses the configured `KMS_ENCRYPTION_KEYRING`. Keep the prior keys available until subscriptions using them have been recreated. The delivery log stores the exact signed body as text. The diagnostics response includes status and outcome while leaving the body and secret in database storage.
 
-Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The generated `src/outbox/registry.ts` includes a `webhook.publish` listener. Pass `services.outbox` from the route factory to the controller, or use `app.outbox` in commands. Write the event in the business transaction:
+Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The framework registers the `webhook.publish` listener. Pass `services.outbox` from the route factory to the controller, or use `app.outbox` in commands. Write the event in the business transaction:
 
 ```ts
 await outbox.publish(transaction, 'webhook.publish', {
@@ -58,7 +68,7 @@ await outbox.publish(transaction, 'webhook.publish', {
 });
 ```
 
-The outbox derives the workspace identity from the transaction. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. For effects already past their commit boundary, resolve `APPLICATION_WEBHOOKS` in a route or listener and call `webhooks.dispatch(database, queue, event, data)`. The example test route uses this method. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
+The outbox derives the workspace identity from the transaction. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. For effects already past their commit boundary, resolve `APPLICATION_WEBHOOKS` in a route or listener and call `webhooks.dispatch(database, queue, event, data)`. The test route uses this method. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
 
 A durable event yields a stable delivery id per matching subscription. Queue retries and operator replay use the original delivery id and verified workspace. The receiver can deduplicate attempts with that id. Inspect permanent failures with `bun strata queue:failed` and retry through `bun strata queue:retry`. Delivery is at least once, so a receiver can see the same id again after a crash or when overlapping attempts complete.
 
@@ -72,11 +82,11 @@ The `WEBHOOK_SIGNATURE_HEADER` header defaults to `x-<APP_KEY_PREFIX>-signature`
 
 ## GitHub OAuth / OIDC / SAML
 
-`--oauth-github` (cookie HTML only) generates `GET /auth/github` and `GET /auth/github/callback`, a login link, and JIT user creation with the same MFA gate as SAML ACS. Set `FEATURE_OAUTH=true`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_REDIRECT_URI`. Production also wants `OAUTH_STATE_SECRET`. GitHub sign-in uses PKCE (RFC 7636, `S256`). The start route signs fresh state with `createOAuthState()`, calls `GitHubOAuthProvider.createAuthorization()` and stores the state and code verifier with `sealOAuthPkceCookie()` in the AES-256-GCM encrypted, HttpOnly, SameSite=Lax `oauth_pkce` cookie (`__Host-oauth_pkce` and Secure in production; ten minutes). The callback checks the signed state, reads the verifier with `readOAuthPkceCookie()` (which also binds the state to the browser), passes it to `exchangeCode(code, redirectUri, { codeVerifier })` and clears the cookie on success or rejection. `exchangeCode()` refuses to run without the verifier. GitHub OAuth uses `safeFetch`, always reads `/user/emails`, and throws unless a verified address exists (no `{login}@users.noreply.github.com`, and an unverified `profile.email` is ignored). Callback failures are JSON (`Invalid GitHub OAuth state.` / `Invalid GitHub OAuth response.`), without rendering the login page.
+`--oauth-github` (cookie HTML only) selects `GET /auth/github` and `GET /auth/github/callback`, a login link, and JIT user creation with the same MFA gate as SAML ACS. Set `github: true` in `src/config/auth.ts`, then `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_REDIRECT_URI`. Production also wants `OAUTH_STATE_SECRET`. GitHub sign-in uses PKCE (RFC 7636, `S256`). The start route signs fresh state with `createOAuthState()`, calls `GitHubOAuthProvider.createAuthorization()` and stores the state and code verifier with `sealOAuthPkceCookie()` in the AES-256-GCM encrypted, HttpOnly, SameSite=Lax `oauth_pkce` cookie (`__Host-oauth_pkce` and Secure in production; ten minutes). The callback checks the signed state, reads the verifier with `readOAuthPkceCookie()` (which also binds the state to the browser), passes it to `exchangeCode(code, redirectUri, { codeVerifier })` and clears the cookie on success or rejection. `exchangeCode()` refuses to run without the verifier. GitHub OAuth uses `safeFetch`, always reads `/user/emails`, and throws unless a verified address exists (no `{login}@users.noreply.github.com`, and an unverified `profile.email` is ignored). Callback failures are JSON (`Invalid GitHub OAuth state.` / `Invalid GitHub OAuth response.`), without rendering the login page.
 
 ### OIDC
 
-Set `FEATURE_OAUTH=true`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI` ending in `/auth/oidc/callback`. Use the tenant-specific issuer for Entra. For Okta confidential clients that require `client_secret_basic`, set `OIDC_TOKEN_AUTH_METHOD=client_secret_basic`. The default is `client_secret_post`.
+Set `oidc: true` in `src/config/auth.ts`, then `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI` ending in `/auth/oidc/callback`. Use the tenant-specific issuer for Entra. For Okta confidential clients that require `client_secret_basic`, set `OIDC_TOKEN_AUTH_METHOD=client_secret_basic`. The default is `client_secret_post`.
 
 OIDC uses the authorization-code flow with PKCE, a nonce and an encrypted, ten-minute browser-state cookie. The provider verifies the exact discovery and token issuer, client audience, nonce, timestamps, authorized party and any access-token hash. `OIDC_ID_TOKEN_ALGORITHM` pins JWKS validation to one of `RS256` (default), `PS256` or `ES256`. Discovery and JWKS are cached per OIDC connection. Development supports loopback IdPs, and other private development issuers require `OIDC_ALLOW_PRIVATE=true`. Production blocks private IdP addresses and requires HTTPS.
 
@@ -84,7 +94,7 @@ The `email` and `email_verified` claims are the defaults. Use `OIDC_EMAIL_CLAIM`
 
 ### SAML
 
-Set `FEATURE_SAML=true`, `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_SP_ENTITY_ID`, `SAML_ACS_URL` and `SAML_IDP_ISSUER`. Retrieve SP metadata from `/auth/saml/metadata` on the configured host and set the ACS to `/auth/saml/acs`. Both assertion and response signatures are required by default. Set `SAML_WANT_RESPONSE_SIGNED=false` for an IdP configured to sign assertions only. For response-only signing, keep response signing required and set `SAML_WANT_ASSERTION_SIGNED=false`. When the IdP requires signed AuthnRequests, configure `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERT` as PEM values.
+Set `saml: true` in `src/config/auth.ts`, then `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_SP_ENTITY_ID`, `SAML_ACS_URL` and `SAML_IDP_ISSUER`. Retrieve SP metadata from `/auth/saml/metadata` on the configured host and set the ACS to `/auth/saml/acs`. Both assertion and response signatures are required by default. Set `SAML_WANT_RESPONSE_SIGNED=false` for an IdP configured to sign assertions only. For response-only signing, keep response signing required and set `SAML_WANT_ASSERTION_SIGNED=false`. When the IdP requires signed AuthnRequests, configure `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERT` as PEM values.
 
 Use a stable opaque NameID, or configure `SAML_SUBJECT_ATTRIBUTE` with a signed, immutable, single-valued attribute. For example, Entra can map `http://schemas.microsoft.com/identity/claims/objectidentifier`. Use `SAML_EMAIL_ATTRIBUTE` to select an email attribute explicitly. The defaults accept the ordinary `email` attribute, the LDAP mail OID, the Entra email-address claim and an email-format NameID as an address. An email-format or transient NameID requires a separate stable subject attribute.
 
@@ -127,7 +137,7 @@ Keep tokens, authorization codes, assertions and provider error bodies out of lo
 
 ### Enterprise account ownership and workspace configuration
 
-Set `ENTERPRISE_SSO_WORKSPACES` to a JSON object keyed by workspace ID. Each workspace can have an OIDC connection, a SAML connection, or both. Provider objects use the same setting names shown above, with string values. Each provider needs its own complete configuration. An OIDC workspace entry must include `OIDC_REDIRECT_URI` explicitly. A JSON object selects workspace configuration for the whole application. The top-level `OIDC_*` and `SAML_*` settings apply only when the JSON setting is absent. In that case the existing `ENTERPRISE_SSO_WORKSPACE_ID` setting defaults to workspace 1, and `ENTERPRISE_SSO_REQUIRED=true` enables the policy for that workspace.
+Set `ENTERPRISE_SSO_WORKSPACES` to a JSON object keyed by workspace ID. Each workspace can have an OIDC connection, a SAML connection, or both. Provider objects use the same setting names shown above, with string values. Each provider needs its own complete configuration. An OIDC workspace entry must include `OIDC_REDIRECT_URI` explicitly. The top-level `OIDC_*`, `SAML_*` and `ENTERPRISE_SSO_*` settings always configure workspace 1; the JSON object configures any other workspace. A workspace configured in both places is refused at boot.
 
 ```json
 {
@@ -154,7 +164,7 @@ Set `ENTERPRISE_SSO_WORKSPACES` to a JSON object keyed by workspace ID. Each wor
 }
 ```
 
-Keep the JSON in deployment secrets. Enable `FEATURE_OAUTH=true` for OIDC and `FEATURE_SAML=true` for SAML. For workspace tenancy, map each callback hostname to its workspace in the generated `createPublicTenancy` configuration. Different workspaces need distinct hostnames. Login links appear only when the selected workspace and request authority match the configured callback. Browser state also binds the workspace, callback and provider identity scope, so a response cannot complete a flow started under another connection. Browser failures return to sign-in. Server-side `auth.login` events classify state, protocol and profile failures with fixed reason labels.
+Keep the JSON in deployment secrets. Select `oidc` and `saml` in `src/config/auth.ts`. For workspace tenancy, map each callback hostname to its workspace in the generated `createPublicTenancy` configuration. Different workspaces need distinct hostnames. Login links appear only when the selected workspace and request authority match the configured callback. Browser state also binds the workspace, callback and provider identity scope, so a response cannot complete a flow started under another connection. Browser failures return to sign-in. Server-side `auth.login` events classify state, protocol and profile failures with fixed reason labels.
 
 Set `required` to `true` after making the workspace's SSO connection available. The workspace then accepts sessions established with one of its configured enterprise providers, including the usual MFA challenge. Password, passkey, GitHub, Basic and bearer sign-in cannot grant access to that workspace. Existing local sessions lose access under this policy. Local registration and password recovery are disabled on that workspace. Optional workspaces retain their usual local authentication options. SCIM provisioning continues to use its separate workspace bearer credentials.
 

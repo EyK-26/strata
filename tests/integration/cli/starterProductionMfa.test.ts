@@ -45,7 +45,6 @@ async function productionEnvironment(app: string): Promise<Record<string, string
 		APP_URL: 'https://app.example.test',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')),
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
-		FEATURE_REGISTRATION: 'true',
 	};
 }
 
@@ -196,6 +195,7 @@ for (const mode of ['token', 'cookie', 'cookie-token']) {
 							'--tenancy=none',
 							'--mfa',
 							'--email-verification',
+							'--registration',
 							'--yes',
 						]),
 					),

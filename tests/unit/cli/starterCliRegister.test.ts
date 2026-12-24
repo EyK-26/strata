@@ -117,7 +117,7 @@ describe('generated src/cli/register.ts', () => {
 		expect(await readFile(join(app, 'src/outbox/registry.ts'), 'utf8')).toContain(
 			'DurableListener',
 		);
-		expect(await readFile(join(app, 'src/db/migrations/0005_outbox.ts'), 'utf8')).toContain(
+		expect(await readFile(join(app, 'src/db/migrations/0002_outbox.ts'), 'utf8')).toContain(
 			'createOutboxMigration',
 		);
 	});
@@ -141,7 +141,7 @@ describe('generated src/cli/register.ts', () => {
 		expect(readme).not.toContain('The synchronous queue handles jobs inline');
 	});
 
-	test('user-auth generation exports the account commands and adds the admin claim migration', async () => {
+	test('user-auth generation exports the account commands and provisions the admin claim table', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['admin-register', '--yes']);
@@ -155,11 +155,9 @@ describe('generated src/cli/register.ts', () => {
 		await expect(access(join(app, 'src/cli/encryptionRotation.ts'))).rejects.toThrow();
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(createApp).toContain('auth: { ...auth, initialAdmin: true }');
 		expect(createApp).toContain('accountCommands,');
-		expect(
-			await readFile(join(app, 'src/db/migrations/0004_initial_admin_provisioning.ts'), 'utf8'),
-		).toContain('Cannot discard a completed');
+		// The framework derives initialAdmin from the auth config, and the schema creates the table.
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('model: User');
 	});
 
 	test('without MFA the application keeps rotation but cannot provision an initial admin', () => {
@@ -169,7 +167,6 @@ describe('generated src/cli/register.ts', () => {
 
 		expect(plan.decisions.initialAdmin).toBe(false);
 		expect(renderCreateAppTs(plan)).toContain('  auth,');
-		expect(renderCreateAppTs(plan)).not.toContain('initialAdmin');
 	});
 
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {

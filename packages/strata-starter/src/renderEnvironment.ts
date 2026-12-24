@@ -3,6 +3,9 @@ import { createHash } from 'node:crypto';
 import { postgresOperationsRoleSql } from '@getstrata/bootstrap/databaseCommands';
 import { postgresAppRoleSql } from '@getstrata/core/tenant/enableTenantRls';
 
+import { capability, type CapabilityName } from '../../strata-cli/src/capabilities.ts';
+import { exampleAddition } from '../../strata-cli/src/environmentFile.ts';
+
 import {
 	appDatabaseName,
 	defaultDatabaseUrl,
@@ -14,7 +17,6 @@ import {
 	operationsRoleName,
 } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
-import { starterRuntimeGrants } from './renderRuntimeGrants.ts';
 
 function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	return [
@@ -59,7 +61,6 @@ ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
 	role: GENERATED_POSTGRES_APP_ROLE,
 	rls: plan?.decisions.rls,
-	runtimeGrants: plan?.decisions.rls ? starterRuntimeGrants(plan) : undefined,
 	password: GENERATED_POSTGRES_APP_PASSWORD,
 })}${operations}COMMIT;
 `;
@@ -112,77 +113,18 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# kernel.route(handler, { auth: "public-read" }) defaults to requiring login.',
 		'TENANT_DEV_HEADERS=false',
 		'TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch',
-		'# Features chosen at generation are defaults in src/config/app.ts; FEATURE_* here overrides.',
+		'# Account capabilities are in src/config/auth.ts; other settings default in src/config/app.ts.',
 	];
 
-	if (decisions.bearerApi) {
-		lines.push('# HTTP Basic is opt-in and requires HTTPS.', 'AUTH_BASIC_ENABLED=false');
-	}
-
-	if (decisions.saml) {
-		lines.push(
-			'FEATURE_SAML=false',
-			'SAML_IDP_SSO_URL=',
-			'SAML_IDP_CERT=',
-			'SAML_SP_ENTITY_ID=',
-			'SAML_ACS_URL=',
-			'SAML_IDP_ISSUER=',
-			'# SAML_WANT_ASSERTION_SIGNED=true',
-			'# SAML_WANT_RESPONSE_SIGNED=true',
-			'# SAML_DISABLE_REQUESTED_AUTHN_CONTEXT=false',
-			'# SAML_SUBJECT_ATTRIBUTE=',
-			'# SAML_EMAIL_ATTRIBUTE=',
-			'# SAML_SP_PRIVATE_KEY=',
-			'# SAML_SP_CERT=',
-		);
-	}
-
-	if (decisions.github) {
-		lines.push(
-			'GITHUB_CLIENT_ID=',
-			'GITHUB_CLIENT_SECRET=',
-			'GITHUB_REDIRECT_URI=http://localhost:3000/auth/github/callback',
-		);
-	}
-
-	if (decisions.oidc) {
-		lines.push(
-			'# The browser uses an encrypted PKCE cookie named __Host-oidc_pkce in production.',
-			'OIDC_ISSUER=http://127.0.0.1:8080',
-			'OIDC_CLIENT_ID=',
-			'OIDC_CLIENT_SECRET=',
-			'OIDC_REDIRECT_URI=http://localhost:3000/auth/oidc/callback',
-			'# OIDC_ID_TOKEN_ALGORITHM=RS256',
-			'# OIDC_TOKEN_AUTH_METHOD=client_secret_post',
-			'# OIDC_EMAIL_CLAIM=email',
-			'# OIDC_EMAIL_VERIFIED_CLAIM=email_verified',
-			'# OIDC_TRUST_PROVIDER_EMAIL=false',
-			'# OIDC_RP_INITIATED_LOGOUT=false',
-			'# For a private development IdP: OIDC_ALLOW_PRIVATE=true',
-		);
-	}
-
-	if (decisions.oidc || decisions.saml) {
-		lines.push(
-			'ENTERPRISE_SSO_WORKSPACE_ID=1',
-			'# ENTERPRISE_SSO_REQUIRED=false',
-			'# ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS=3600',
-			'# ENTERPRISE_SSO_SESSION_REVISION=1',
-			'# ENTERPRISE_SSO_WORKSPACES is an alternative JSON configuration keyed by workspace id.',
-		);
-	}
-
-	if (decisions.github || decisions.oidc || decisions.saml) {
-		lines.push('OAUTH_STATE_SECRET=dev-oauth-state-secret-change-me-please-32');
-	}
-
-	if (layers.extras.billing) {
-		lines.push('STRIPE_WEBHOOK_SECRET=whsec_change-me');
-	}
-
-	if (layers.extras.webhooks) {
-		lines.push('# Local webhook receivers: WEBHOOK_ALLOW_PRIVATE=true');
-	}
+	const selected: Array<[boolean, CapabilityName]> = [
+		[plan.layers.passkeys === true, 'passkeys'],
+		[decisions.saml, 'saml'],
+		[decisions.github, 'github'],
+		[decisions.oidc, 'oidc'],
+		[decisions.scim, 'scim'],
+		[layers.extras.billing === true, 'billing'],
+		[layers.extras.webhooks === true, 'webhooks'],
+	];
 
 	if (decisions.redis) {
 		lines.push(
@@ -212,13 +154,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('METRICS_TOKEN=dev-metrics-token-change-me');
 	}
 
-	if (decisions.scim) {
-		lines.push(
-			'SCIM_BEARER_TOKEN=dev-scim-token-change-me',
-			'# Tenant-only credentials: remove SCIM_BEARER_TOKEN and set SCIM_TENANT_TOKENS.',
-		);
-	}
-
 	if (layers.mail === 'smtp') {
 		lines.push(
 			'MAIL_HOST=localhost',
@@ -231,8 +166,22 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		);
 	}
 
+	if (decisions.bearerApi) {
+		selected.unshift([true, 'api-tokens']);
+	}
+
+	// Settings an application already has, such as the keyring above, are not repeated.
+	for (const [enabled, name] of selected) {
+		if (enabled) {
+			const addition = exampleAddition(lines.join('\n'), capability(name).env);
+
+			lines.push(...(addition.trim() ? addition.trim().split('\n') : []));
+		}
+	}
+
 	lines.push('# LOG_LEVEL=info');
 	lines.push('# TRUSTED_PROXIES=10.0.0.0/8', '# Or, for fixed proxy depth: TRUSTED_PROXY_HOPS=1');
+	lines.push('# Local and development servers listen on 127.0.0.1 only; HOST=0.0.0.0 opens them.');
 
 	return `${lines.join('\n')}\n`;
 }

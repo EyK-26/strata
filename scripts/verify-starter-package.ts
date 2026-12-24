@@ -92,9 +92,6 @@ try {
 		const agents = await readFile(join(app, 'AGENTS.md'), 'utf8');
 
 		assert.ok(agents.includes(`frontend=${frontend}; database=postgres; auth=${auth};`));
-		const layers = JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8'));
-
-		assert.equal(layers.layers.auth, auth);
 		const env = await readFile(join(app, '.env'), 'utf8');
 
 		assert.doesNotMatch(env, /^AUTH_DEV_HEADERS=true|^JWT_SECRET=/m);

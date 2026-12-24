@@ -6,7 +6,6 @@ function pinSeededIntegrationEnv(): void {
 	process.env.ADMIN_API_TOKEN = TEST_ADMIN_API_TOKEN;
 	process.env.MEMBER_API_TOKEN = TEST_MEMBER_API_TOKEN;
 	process.env.SCIM_BEARER_TOKEN = TEST_SCIM_BEARER_TOKEN;
-	process.env.FEATURE_SCIM = 'true';
 	delete process.env.TOKEN_HASH_PEPPER;
 }
 

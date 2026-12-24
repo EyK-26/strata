@@ -1,10 +1,10 @@
 # Initial-admin provisioning
 
-All public starters can run `bun strata auth:provision-admin`. The operator must verify their email and enroll in MFA before receiving administrator privileges. An application generated without either capability has no claim migration and leaves `auth.initialAdmin` unset, so the command refuses before reading a password. The claim migration is a generated application file; package updates do not add it to an application that lacks it.
+All public starters can run `bun strata auth:provision-admin`. The operator must verify their email and enroll in MFA before receiving administrator privileges. The claim table is part of the account schema migration. An application that turns either capability off in `src/config/auth.ts` leaves `auth.initialAdmin` unset, so the command refuses before reading a password.
 
 ## Operator procedure
 
-1. Apply migrations separately with the deployment migration owner. The generated `0004_initial_admin_provisioning` migration uses the official Schema API.
+1. Apply migrations separately with the deployment migration owner. The generated `0001_account_schema` migration creates the claim table.
 2. Keep the HTTP server and workers stopped during provisioning. For RLS, configure the restricted runtime login in `DATABASE_URL` and a separate operations login in `OPERATIONS_DATABASE_URL`. The command verifies the runtime role and uses the operations connection for the application-wide claim. Keep the command out of HTTP routes. See [database roles](TENANCY.md).
 3. For RLS applications, create the approved workspace with `bun strata workspace:create <slug>` and configure its host mapping. Pass an existing positive safe-integer ID. Pass the returned workspace ID as `--tenant`. Omit the flag for applications without RLS.
 4. Provide a private password from your secret manager through a pipe or an ephemeral restricted secret mount. Use a unique secret of at least 16 Unicode code points and at most 256 UTF-8 bytes. One final LF/CRLF is accepted; embedded control characters, malformed UTF-8, the published demo password and oversized inputs are refused. The command hashes new credentials with Bun’s native Argon2id implementation. Do not put the password in command arguments, shell history, repository files or application environment defaults. Interactive terminal input is refused to avoid echoing it.
@@ -43,7 +43,7 @@ Any refusal or SQL failure rolls back both claim and account. After a successful
 
 Driver errors can contain bound credentials, so the shared CLI helper reports a controlled failure without forwarding the underlying exception or its cause. A failed command exits unsuccessfully through the standard CLI. Diagnose schema, role, tenant and existing-account state through privileged administrative inspection; do not add password logging to the command.
 
-A connection can fail after commit before the operator receives success. Inspect both the claim and account before retrying. If the claim exists, treat provisioning as committed and use normal account recovery rather than deleting it. A committed claim is preserved by ordinary rollback: the generated down migration uses the official `guardMigrationRollback` helper and refuses to discard it. Binary rollback can leave the additive table in place. An explicitly destructive local `migrate:fresh` resets the whole disposable application database, including claims and users, through the framework's fresh context; production and staging reject that reset before provisioning or destructive work. Never delete a claim by itself to repeat production provisioning.
+A connection can fail after commit before the operator receives success. Inspect both the claim and account before retrying. If the claim exists, treat provisioning as committed and use normal account recovery rather than deleting it. A committed claim is preserved by ordinary rollback: the account schema's down migration refuses to run. Binary rollback can leave the additive table in place. An explicitly destructive local `migrate:fresh` resets the whole disposable application database, including claims and users, through the framework's fresh context; production and staging reject that reset before provisioning or destructive work. Never delete a claim by itself to repeat production provisioning.
 
 ## Adoption and supported customization
 

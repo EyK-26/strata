@@ -2,56 +2,59 @@ import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
-	renderAuthDirectory,
-	renderAuthProvider,
-} from '../../../packages/strata-starter/src/renderAuth.ts';
-import { renderAuthHttp } from '../../../packages/strata-starter/src/renderAuthFlows.ts';
-import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
-import {
 	renderUserFactory,
 	renderUserModel,
 } from '../../../packages/strata-starter/src/renderModels.ts';
+import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
+import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+
+test('generated users always carry the TOTP step column outside the fillable fields', () => {
+	const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs([])));
+
+	const model = renderUserModel(plan);
+
+	expect(model).toContain('mfa_last_totp_step: field.nullable(field.string())');
+	expect(model.split('static $hidden = ')[1]).toContain('mfa_last_totp_step');
+	expect(model.split('static $fillable = ')[1]?.split(' as const;')[0]).not.toContain(
+		'mfa_last_totp_step',
+	);
+	expect(renderUserFactory(plan)).toContain('mfa_last_totp_step: null');
+});
+
+test.each(['none', 'rls'])(
+	'Postgres %s account schema creates the TOTP step column',
+	async (tenancy) => {
+		const statements: string[] = [];
+
+		const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
+
+		await createAccountSchemaMigration('0001_account_schema', { rls: tenancy === 'rls' }).up(
+			db as never,
+		);
+
+		expect(statements.join('\n')).toContain('mfa_last_totp_step BIGINT');
+	},
+);
 
 for (const tenancy of ['none', 'rls']) {
 	for (const enabled of [false, true]) {
-		test(`Postgres ${tenancy} MFA=${enabled} aligns schema and step consumers`, () => {
+		test(`${tenancy} MFA=${enabled} serves the step consumers only when selected`, async () => {
 			const args = ['--frontend=react', '--auth=cookie-token', `--tenancy=${tenancy}`];
 
 			if (enabled) {
 				args.push('--mfa');
 			}
 
-			const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs(args)));
-
-			const schema = renderStarterSchemaMigration(plan);
-
-			const model = renderUserModel(plan);
-
-			const factory = renderUserFactory(plan);
-
-			const http = renderAuthHttp(plan);
-
-			expect(schema.includes('mfa_last_totp_step BIGINT')).toBe(enabled);
-			expect(model.includes('mfa_last_totp_step: field.nullable(field.string())')).toBe(enabled);
-			expect(factory.includes('mfa_last_totp_step: null')).toBe(enabled);
-			expect(model.split('static $fillable = ')[1]?.split(' as const;')[0]).not.toContain(
-				'mfa_last_totp_step',
+			expect(compileStarterFeatures(fixtureLayers(parseFixtureArgs(args))).decisions.mfa).toBe(
+				enabled,
 			);
-			expect(renderAuthProvider(plan)).toContain('accountProvider(accounts,');
-			expect(renderAuthProvider(plan)).not.toContain('createPersistentAuthManager');
 
-			// The workflows consume TOTP steps; the directory selects the step column.
-			expect(renderAuthDirectory(plan).includes('  mfa: true,')).toBe(enabled);
+			const paths = Object.keys(await generatedRouteInventory(args));
 
-			for (const route of [http.api, http.web]) {
-				expect(route?.source.includes('controller.enrollMfa')).toBe(enabled);
+			for (const route of ['/api/v1/auth/mfa POST', '/login/mfa POST']) {
+				expect(paths.includes(route)).toBe(enabled);
 			}
-
-			if (enabled) {
-				expect(model.split('static $hidden = ')[1]).toContain('mfa_last_totp_step');
-				expect(http.web?.source).toContain('controller.completeMfaChallenge');
-			}
-		});
+		}, 60_000);
 	}
 }

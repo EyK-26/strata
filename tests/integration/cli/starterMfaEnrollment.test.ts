@@ -73,7 +73,7 @@ afterEach(() => {
 async function accountEmails(
 	app: string,
 ): Promise<(email: string) => { email: string; email_lookup: string }> {
-	const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+	const { accounts } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 	const emails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
 
@@ -119,6 +119,7 @@ async function withApp(
 			'--api-tokens',
 			'--mfa',
 			'--email-verification',
+			'--registration',
 			...features,
 			'--yes',
 		]);
@@ -152,9 +153,6 @@ async function withApp(
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'log',
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring('a'.repeat(64)),
-			FEATURE_MFA: 'true',
-			FEATURE_API_TOKENS: 'true',
-			FEATURE_REGISTRATION: 'true',
 		});
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
@@ -1615,7 +1613,6 @@ for (const frontend of ['react', 'api'] as const) {
 				'none',
 				async (app, db) => {
 					Object.assign(process.env, {
-						FEATURE_OAUTH: 'true',
 						GITHUB_CLIENT_ID: 'fixture-client',
 						GITHUB_CLIENT_SECRET: 'fixture-client-secret',
 					});

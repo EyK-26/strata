@@ -18,18 +18,11 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,
 		MAIL_DRIVER: layers.mail,
-		// Every feature chosen at generation lives here, where every environment reads it: a
-		// container never sees .env. The environment can still override each one.
+		// Account capabilities are in config/auth.ts. A container never sees .env, so settings
+		// every environment needs live here; the environment can still override each one.
 		// Production refuses any other value; stating it here keeps it out of the Dockerfile.
 		AUTH_DEV_HEADERS: 'false',
-		FEATURE_EMAIL_VERIFICATION: String(decisions.emailVerification),
-		FEATURE_MFA: String(decisions.mfa),
-		FEATURE_REGISTRATION: String(layers.registration === true),
-		...(decisions.token ? { FEATURE_API_TOKENS: 'true', API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
-		...(decisions.github || decisions.oidc ? { FEATURE_OAUTH: 'true' } : {}),
-		...(decisions.scim ? { FEATURE_SCIM: 'true' } : {}),
-		...(layers.extras.billing ? { FEATURE_BILLING: 'true' } : {}),
-		...(layers.extras.webhooks ? { FEATURE_WEBHOOKS: 'true' } : {}),
+		...(decisions.token ? { API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
@@ -60,7 +53,7 @@ import { resolve } from "node:path";
 import config from "../config/app.ts";
 import paths from "../../strata.config.ts";
 import { databaseOptions } from "./database.ts";
-import { auth } from "./auth.ts";
+import auth from "../config/auth.ts";
 import { modelDefinitions } from "../models/register.ts";
 import { apiRoutes } from "../routes/api.ts";
 import { webRoutes } from "../routes/web.ts";
@@ -71,6 +64,8 @@ ${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime
 // \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
 const {
   accountCommands,
+  accounts,
+  accountServices,
   bootstrapApp,
   checkEnvironment,
   createApp,
@@ -83,7 +78,9 @@ const {
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
-  ${plan.decisions.initialAdmin ? 'auth: { ...auth, initialAdmin: true },' : 'auth,'}
+  auth,
+  billing: ${plan.layers.extras.billing},
+  webhooks: ${plan.layers.extras.webhooks},
   models: modelDefinitions,
   policies,
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
@@ -100,6 +97,8 @@ ${
 
 export {
   accountCommands,
+  accounts,
+  accountServices,
   bootstrapApp,
   checkEnvironment,
   createApp,
@@ -139,20 +138,18 @@ export default {
 `;
 }
 
-function renderOutboxRegistryTs(plan: StarterFeaturePlan): string {
-	const webhook = plan.layers.extras.webhooks;
-
+function renderOutboxRegistryTs(): string {
 	return `import type { DurableListener } from "@getstrata/core/events/outbox";
-${webhook ? 'import { webhookListener } from "../webhooks/dispatchWebhook.ts";\n' : ''}
+
 /** Register a listener for each event you publish. */
-const listeners: readonly DurableListener[] = [${webhook ? 'webhookListener' : ''}];
+const listeners: readonly DurableListener[] = [];
 
 export { listeners };
 `;
 }
 
 function renderScheduleTs(plan: StarterFeaturePlan): string {
-	const tables = starterCredentialTables(plan);
+	const tables = starterCredentialTables();
 
 	// Every starter has account tables, so credential pruning is always scheduled.
 	const pruning = `\n    authCredentialPruning: { invoke: app.${plan.decisions.rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`;

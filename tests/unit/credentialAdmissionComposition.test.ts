@@ -212,7 +212,7 @@ describe('Basic credential denial through composed API routes', () => {
 				},
 				emailLookup: { findByEmail },
 				credentials: { verifyCredentials },
-				mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
+				mfaSecrets: createMfaSecretCodec({}, { required: false }),
 				persistRecovery: async () => true,
 				credentialAdmission: (input, account) => kernel.admitCredential(input, account),
 			});

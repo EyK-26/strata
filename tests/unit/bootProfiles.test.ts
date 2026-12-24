@@ -12,7 +12,7 @@ import {
 	bootProfile,
 } from '../../src/bootstrap/application/profiles';
 
-const httpTransport: TransportDefinition = { name: 'starter.http', setup() {} };
+const httpTransport: TransportDefinition = { name: 'application.http', setup() {} };
 
 function parts(server?: BootModeParts['http']['server']): BootModeParts {
 	return {
@@ -51,7 +51,7 @@ describe('boot profiles', () => {
 				.prepare({ REDIS_URL: 'redis://127.0.0.1:1' })(parts())
 				.transports.map((transport) => transport.name);
 
-		expect(transports('http')).toEqual(['starter.http']);
+		expect(transports('http')).toEqual(['application.http']);
 		expect(transports('command')).toEqual([]);
 		expect(transports('worker')).toHaveLength(1);
 		expect(transports('outbox-worker')).toHaveLength(1);

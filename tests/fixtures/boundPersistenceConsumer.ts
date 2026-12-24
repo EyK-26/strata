@@ -230,7 +230,6 @@ try {
 					MAIL_DRIVER: 'smtp',
 					MAIL_HOST: 'smtp.installed.test',
 					MAIL_FROM: 'noreply@installed.test',
-					FEATURE_MFA: 'false',
 				},
 			}),
 		);

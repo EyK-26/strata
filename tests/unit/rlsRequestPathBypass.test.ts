@@ -182,24 +182,8 @@ describe('request-path RLS bypass fence', () => {
 		const sources = await sourceInventory();
 
 		for (const profile of ['rls', 'team', 'integrations']) {
-			for (const file of [
-				'src/http/controllers/AuthController.ts',
-				'src/bootstrap/authDirectory.ts',
-				'src/bootstrap/createApp.ts',
-			]) {
+			for (const file of ['src/config/auth.ts', 'src/bootstrap/createApp.ts']) {
 				expect(sources.has(`generated.${profile}/${file}`), file).toBe(true);
-			}
-
-			if (profile !== 'team') {
-				expect(sources.has(`generated.${profile}/src/http/controllers/ScimController.ts`)).toBe(
-					true,
-				);
-			}
-
-			if (profile === 'integrations') {
-				expect(
-					sources.has('generated.integrations/src/http/controllers/BillingController.ts'),
-				).toBe(true);
 			}
 		}
 
@@ -225,7 +209,7 @@ describe('request-path RLS bypass fence', () => {
 
 	test('an injected current request-path bypass is rejected, including an indirect object', async () => {
 		const request = await readFile(
-			join(generated.rls, 'src/http/controllers/AuthController.ts'),
+			join(repoRoot, 'src/bootstrap/auth/accountApiController.ts'),
 			'utf8',
 		);
 
@@ -239,9 +223,9 @@ describe('request-path RLS bypass fence', () => {
 			const count = unboundedPolicies(`${request}\n${injection}`).length;
 
 			expect(count).toBe(1);
-			expect(unexpected({ 'generated.rls/src/http/controllers/AuthController.ts': count })).toEqual(
-				[['generated.rls/src/http/controllers/AuthController.ts', 1]],
-			);
+			expect(unexpected({ 'src/bootstrap/auth/accountApiController.ts': count })).toEqual([
+				['src/bootstrap/auth/accountApiController.ts', 1],
+			]);
 		}
 
 		// Application composition cannot introduce an HTTP bypass either.
@@ -363,24 +347,20 @@ describe('request-path RLS bypass fence', () => {
 		expect(bootstrap).toMatch(
 			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*isolated \? \{ session: isolated\.token \} : undefined,?\s*\)/,
 		);
-		const job = await readFile(
-			join(integrations, 'src/jobs/dispatchOutboundWebhookJob.ts'),
-			'utf8',
-		);
-
-		expect(unboundedPolicies(job)).toHaveLength(0);
-		expect(job).toContain('DispatchOutboundWebhookJob as default');
 		const webhookService = await readFile(join(repoRoot, 'src/bootstrap/webhooks.ts'), 'utf8');
 
 		expect(unboundedPolicies(webhookService)).toHaveLength(0);
 		expect(webhookService).toContain('Webhook delivery requires its verified database scope.');
 		expect(webhookService).toContain('context.withTenantDatabase');
 		expect(webhookService).toContain('this.#tenantScoped ? context.tenant?.id : null');
-		expect(
-			unboundedPolicies(
-				await readFile(join(integrations, 'src/http/controllers/BillingController.ts'), 'utf8'),
-			),
-		).toHaveLength(0);
+		for (const file of ['billing', 'webhookRoutes', 'compose']) {
+			const source = await readFile(
+				join(repoRoot, `src/bootstrap/integrations/${file}.ts`),
+				'utf8',
+			);
+
+			expect(unboundedPolicies(source), file).toHaveLength(0);
+		}
 	});
 });
 

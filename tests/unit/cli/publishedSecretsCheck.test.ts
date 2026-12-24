@@ -89,24 +89,6 @@ describe('published secrets:check', () => {
 		).rejects.toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
 	});
 
-	test('applies the SCIM bearer token length at its 32-character limit', async () => {
-		const scim = { ...production, FEATURE_SCIM: 'true' };
-
-		await expect(
-			secretsCheckCommand({ ...scim, SCIM_BEARER_TOKEN: 's'.repeat(31) }),
-		).rejects.toThrow(
-			/Production startup blocked: SCIM_BEARER_TOKEN must be at least 32 characters/,
-		);
-
-		const output = captureConsole();
-
-		try {
-			await secretsCheckCommand({ ...scim, SCIM_BEARER_TOKEN: 's'.repeat(32) });
-		} finally {
-			output.restore();
-		}
-	});
-
 	test('refuses the published test API tokens', async () => {
 		await expect(
 			secretsCheckCommand({
@@ -212,11 +194,8 @@ describe('published secrets:check', () => {
 
 		const previous = process.env.APP_ENV;
 
-		const previousMfa = process.env.FEATURE_MFA;
-
 		try {
 			process.env.APP_ENV = 'local';
-			process.env.FEATURE_MFA = 'false';
 			expect(await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check'] })).toBe(0);
 			expect(output.logs.at(-1)).toContain('Settings checks passed.');
 			expect(
@@ -228,12 +207,6 @@ describe('published secrets:check', () => {
 				delete process.env.APP_ENV;
 			} else {
 				process.env.APP_ENV = previous;
-			}
-
-			if (previousMfa === undefined) {
-				delete process.env.FEATURE_MFA;
-			} else {
-				process.env.FEATURE_MFA = previousMfa;
 			}
 
 			output.restore();

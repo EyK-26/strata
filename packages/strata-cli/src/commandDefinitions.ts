@@ -6,6 +6,7 @@ import {
 	resetMfaCommand,
 } from './commands/accounts.ts';
 import { devCommand } from './commands/dev.ts';
+import { installCommand } from './commands/install.ts';
 import {
 	migrateCommand,
 	migrateFreshCommand,
@@ -622,6 +623,26 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			async () =>
 			async (...args) => {
 				envInitCommand(app.root, args);
+			},
+	},
+	{
+		name: 'install',
+		description: 'Switch a capability on in this application',
+		arguments: [
+			{
+				name: 'capability',
+				description: 'Without it, list each and whether it is on',
+				optional: true,
+			},
+		],
+		examples: ['bun strata install', 'bun strata install billing'],
+		guide: 'BUILDING-APPS.md',
+		mode: 'cli',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await installCommand(app.root, args);
 			},
 	},
 	{

@@ -1,5 +1,3 @@
-import { envFlagOnUnlessFalse } from '../runtime/appEnv';
-
 import { resolveFieldEncryptionKeyring } from './fieldEncryption';
 
 interface MfaSecretCodec {
@@ -8,13 +6,16 @@ interface MfaSecretCodec {
 }
 
 /**
- * Capture owner-local key material; MFA never stores or accepts plaintext secrets. MFA is on
- * unless `FEATURE_MFA` is explicitly `"false"`, and then needs `KMS_ENCRYPTION_KEYRING`.
+ * Capture owner-local key material; MFA never stores or accepts plaintext secrets. It needs
+ * `KMS_ENCRYPTION_KEYRING` unless the application turns MFA off (`required: false`).
  */
-function createMfaSecretCodec(env: Readonly<Record<string, string | undefined>>): MfaSecretCodec {
+function createMfaSecretCodec(
+	env: Readonly<Record<string, string | undefined>>,
+	{ required = true }: { readonly required?: boolean } = {},
+): MfaSecretCodec {
 	const configured = resolveFieldEncryptionKeyring(env);
 
-	if (envFlagOnUnlessFalse(env.FEATURE_MFA) && !configured) {
+	if (required && !configured) {
 		throw new Error('MFA secrets require KMS_ENCRYPTION_KEYRING.');
 	}
 

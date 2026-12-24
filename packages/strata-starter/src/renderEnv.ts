@@ -10,8 +10,4 @@ export {
 export { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
 export { renderApiDocs, renderReadme } from './renderDocumentation.ts';
 export { renderEnvExample, renderPostgresAppRoleInitSql } from './renderEnvironment.ts';
-export {
-	renderGitignore,
-	renderLayersManifest,
-	renderPackageJson,
-} from './renderProjectMetadata.ts';
+export { renderGitignore, renderPackageJson } from './renderProjectMetadata.ts';

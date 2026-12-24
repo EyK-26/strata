@@ -1,9 +1,10 @@
-/** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
+import { CAPABILITIES } from '../packages/strata-cli/src/capabilities';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
 import { layersFromFlags, parseCreateStrataArgs } from '../packages/strata-starter/src/parseArgs';
 import { createNativePostgresPool } from '../src/core/database/postgresNative';
@@ -249,6 +250,13 @@ try {
 
 							if (match?.[1] && match[2] !== undefined) {
 								env[match[1]] = match[2];
+							}
+						}
+
+						// The developer fills these in; boot checks presence, and nothing calls them.
+						for (const key of CAPABILITIES.flatMap((capability) => capability.required)) {
+							if (env[key] === '') {
+								env[key] = key === 'OIDC_ISSUER' ? 'http://127.0.0.1:8080' : `pairwise-${key}`;
 							}
 						}
 

@@ -158,7 +158,47 @@ function initEnvironmentFile(
 	return { created: false, added };
 }
 
-/** Build the change without touching disk so installers can stage it with their files. */
+/** Each setting of `content` with its value, without quotes or comments. */
+export function settingValues(content: string): Map<string, string> {
+	return new Map(
+		[...environmentSettings(content)].map(([key, { start, end, comment }]) => {
+			const assignment = content.slice(start, end);
+
+			const value = assignment.slice(
+				assignment.search(/[=:]/) + 1,
+				assignment.length - comment.length,
+			);
+
+			return [key, value.trim().replace(/^(['"`])(.*)\1$/s, '$2')];
+		}),
+	);
+}
+
+/**
+ * What `.env.example` content lacks of `lines`: the settings it does not have, with their
+ * comments. Existing lines are never changed.
+ */
+export function exampleAddition(current: string, lines: readonly string[]): string {
+	const present = settingKeys(current);
+
+	const wanted = lines.filter((line) => {
+		const [key] = settingKeys(line);
+
+		return key === undefined ? !current.includes(line) : !present.has(key);
+	});
+
+	if (!wanted.some((line) => settingKeys(line).size > 0)) {
+		return '';
+	}
+
+	const eol = current.includes('\r\n') ? '\r\n' : '\n';
+
+	const prefix = current === '' || current.endsWith('\n') ? '' : eol;
+
+	return `${prefix}${wanted.join(eol)}${eol}`;
+}
+
+/** What a local environment file lacks of the example, with fresh values for private keys. */
 export function environmentAddition(example: string, current: string, only?: ReadonlySet<string>) {
 	const present = settingKeys(current);
 

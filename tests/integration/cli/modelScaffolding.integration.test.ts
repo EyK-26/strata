@@ -541,8 +541,8 @@ export const`,
 				await writeFile(
 					grants,
 					(await readFile(grants, 'utf8')).replace(
-						'initial_admin_provisioning: null,',
-						`initial_admin_provisioning: null,
+						'runtimeGrants: PostgresRuntimeGrants = {',
+						`runtimeGrants: PostgresRuntimeGrants = {
   countries: { privileges: ["SELECT", "INSERT", "DELETE"], shared: true },
   tokens: { privileges: ["SELECT", "INSERT", "DELETE"], shared: true },
   ledgers: { privileges: ["SELECT", "INSERT", "DELETE"], shared: true },`,

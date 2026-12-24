@@ -304,7 +304,6 @@ describe('Mailer', () => {
 				APP_ENV: 'production',
 				TOKEN_HASH_PEPPER: `production-pepper-${'x'.repeat(40)}`,
 				MAIL_DRIVER: 'smtp',
-				FEATURE_MFA: 'false',
 				MAIL_ALLOW_INSECURE_LOCAL: 'true',
 			}),
 		).toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');

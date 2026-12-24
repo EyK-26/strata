@@ -18,10 +18,7 @@ import {
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
-import {
-	renderAuthConfig,
-	renderAuthProvider,
-} from '../../../packages/strata-starter/src/renderAuth.ts';
+import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
 import {
 	renderCreateAppTs,
 	renderScheduleTs,
@@ -31,11 +28,8 @@ import {
 	renderPackageJson,
 } from '../../../packages/strata-starter/src/renderEnv.ts';
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
-import {
-	renderAuthCredentialIndexesMigration,
-	renderStarterSchemaMigration,
-} from '../../../packages/strata-starter/src/renderMigrations.ts';
 import { renderModelsRegister } from '../../../packages/strata-starter/src/renderModels.ts';
+import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 
 const owned: string[] = [];
@@ -60,25 +54,27 @@ afterEach(() => {
 });
 
 describe('starter feature compilation', () => {
-	test('ships credential indexes and pruning only for the installed authentication tables', () => {
+	test('indexes credentials in the account schema and prunes every credential table', async () => {
 		const cookie = compileStarterFeatures(defaultLayers());
 
 		const rls = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
 
 		expect(renderScheduleTs(cookie)).toContain(
-			'authCredentialPruning: { invoke: app.invoke, tables: ["auth_one_time_tokens","sessions"] }',
+			'authCredentialPruning: { invoke: app.invoke, tables: ["auth_one_time_tokens","sessions","api_tokens"] }',
 		);
-		expect(renderAuthCredentialIndexesMigration(cookie)).toContain('ON sessions (user_id)');
-		expect(renderAuthCredentialIndexesMigration(cookie)).not.toContain('api_tokens');
-
-		const indexed = renderAuthCredentialIndexesMigration(rls);
-
 		expect(renderScheduleTs(rls)).toContain(
 			'authCredentialPruning: { invoke: app.operations, tables: ["auth_one_time_tokens","sessions","api_tokens"] }',
 		);
+		const statements: string[] = [];
+
+		const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
+
+		await createAccountSchemaMigration('0001_account_schema', { rls: true }).up(db as never);
+
+		const indexed = statements.join('\n');
+
+		expect(indexed).toContain('ON sessions (user_id)');
 		expect(indexed).toContain('ON api_tokens (expires_at, id) WHERE expires_at IS NOT NULL');
-		expect(indexed).toContain('DROP INDEX IF EXISTS idx_auth_one_time_tokens_user_id');
-		expect(rls.artifacts).toContain('src/db/migrations/0008_auth_credential_indexes.ts');
 	});
 
 	test('freezes an independent snapshot and derives capabilities and requirements', () => {
@@ -93,8 +89,6 @@ describe('starter feature compilation', () => {
 		});
 		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:users' });
 		expect(plan.conflicts).toEqual([]);
-		// Pending MFA proofs are package-provided; the starter no longer emits a module for them.
-		expect(plan.artifacts).not.toContain('src/bootstrap/pendingMfa.ts');
 		input.extras.mfa = false;
 		input.docker.services.postgres = false;
 		expect(plan.layers.extras.mfa).toBe(true);
@@ -106,16 +100,15 @@ describe('starter feature compilation', () => {
 		expect('unvalidated' in compileStarterFeatures(unknown).layers).toBe(false);
 	});
 
-	test('rejects missing layers, and no extra argument selects a reference domain', () => {
+	test('rejects a passkeys setting that is not a boolean', () => {
+		expect(() => compileStarterFeatures({ ...defaultLayers(), passkeys: 'yes' as never })).toThrow(
+			'Invalid passkeys setting.',
+		);
+	});
+
+	test('rejects missing layers', () => {
 		// @ts-expect-error Runtime callers can omit the required layer manifest.
 		expect(() => compileStarterFeatures()).toThrow('Starter layers are required.');
-		// The published generator has no reference domains; an old caller's argument changes nothing.
-		for (const reference of ['work-tracker', 'unknown']) {
-			// @ts-expect-error The reference parameter was removed.
-			expect(compileStarterFeatures(defaultLayers(), reference)).toEqual(
-				compileStarterFeatures(defaultLayers()),
-			);
-		}
 	});
 
 	test.each([
@@ -152,9 +145,6 @@ describe('starter feature compilation', () => {
 			htmlAuth: false,
 			serverViews: false,
 		});
-		// Pending MFA proofs are package-provided; the starter no longer emits a module for them.
-		expect(plan.artifacts).not.toContain('src/bootstrap/pendingMfa.ts');
-		expect(plan.artifacts).not.toContain('src/http/controllers/AuthWebController.ts');
 		for (const extra of ['oauthGithub', 'oidc', 'saml'] as const) {
 			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
 
@@ -182,7 +172,7 @@ describe('starter feature compilation', () => {
 
 		options.targetDir = join(options.targetDir, 'nested', 'app');
 		generateProject(options);
-		expect(existsSync(join(options.targetDir, 'strata.layers.json'))).toBe(true);
+		expect(existsSync(join(options.targetDir, 'src/bootstrap/createApp.ts'))).toBe(true);
 		expect(() => generateProject(options)).toThrow('Output path already exists');
 	});
 
@@ -238,13 +228,6 @@ describe('starter feature compilation', () => {
 			for (const artifact of plan.artifacts) {
 				expect(existsSync(join(options.targetDir, artifact))).toBe(true);
 			}
-
-			const recorded = JSON.parse(
-				readFileSync(join(options.targetDir, 'strata.layers.json'), 'utf8'),
-			);
-
-			// The manifest also records the database, which is always PostgreSQL.
-			expect(recorded.layers).toEqual({ ...plan.layers, database: 'postgres' });
 		},
 	);
 });
@@ -262,13 +245,9 @@ describe('compiled decision consumption', () => {
 			// Mutating the caller's selections cannot change any renderer's decisions.
 			options.layers.auth = 'token';
 			options.layers.extras.mfa = false;
-			const models = renderModelsRegister(plan);
-
-			const migration = renderStarterSchemaMigration(plan);
+			const models = renderModelsRegister();
 
 			const auth = Object.values(renderHttpFiles(plan)).join('\n');
-
-			const provider = renderAuthProvider(plan);
 
 			const env = renderEnvExample('app', plan);
 
@@ -276,11 +255,9 @@ describe('compiled decision consumption', () => {
 
 			expect(models).toContain('User');
 			expect(models).not.toContain('UserRepository');
-			expect(migration).toContain('CREATE TABLE IF NOT EXISTS users');
-			expect(provider).toContain('accountProvider(accounts, { ...authConfig');
 			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
-			expect(auth).toContain('"/api/v1/auth/register"');
-			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
+			// Account routes are the framework's; the application's route files declare none.
+			expect(auth).not.toContain('"/api/v1/auth/register"');
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
 			expect(env.includes('\nCSRF_SECRET=')).toBe(!plan.decisions.cookie);
 			expect(manifest.scripts['frontend:build']).toBeUndefined();
@@ -309,7 +286,6 @@ describe('compiled decision consumption', () => {
 		expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 		expect(env).not.toContain('\nSESSION_SECRET=');
 		expect(env).not.toContain('\nCSRF_SECRET=');
-		expect(renderAuthProvider(plan)).toContain('accountProvider(accounts,');
 		const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
 
 		const features = {

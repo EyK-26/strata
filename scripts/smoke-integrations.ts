@@ -196,14 +196,12 @@ async function main(): Promise<void> {
 		process.env.APP_URL = publicOrigin;
 		process.env.OIDC_REDIRECT_URI = `${publicOrigin}/auth/oidc/callback`;
 		process.env.GITHUB_REDIRECT_URI = `${publicOrigin}/auth/github/callback`;
-		process.env.FEATURE_OAUTH = 'true';
 		process.env.GITHUB_CLIENT_ID = 'test-client-id';
 		process.env.GITHUB_CLIENT_SECRET = 'test-client-secret';
 		process.env.OIDC_ISSUER = oidcIssuer;
 		process.env.OIDC_CLIENT_ID = 'oidc-client';
 		process.env.OIDC_CLIENT_SECRET = 'oidc-secret';
 		delete process.env.OIDC_ALLOW_PRIVATE;
-		process.env.FEATURE_BILLING = 'true';
 		const stripeWebhookSecret = 'whsec_integration_smoke';
 
 		process.env.STRIPE_WEBHOOK_SECRET = stripeWebhookSecret;

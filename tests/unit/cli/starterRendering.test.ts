@@ -14,7 +14,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { majorOf, STARTER_VERSION } from '../../../packages/strata-starter/src/version.ts';
+import { STARTER_VERSION } from '../../../packages/strata-starter/src/version.ts';
 import baselines from '../../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -29,16 +29,12 @@ const fixturePath = join(
 const eslint = new ESLint({ cwd: repoRoot, fix: false });
 
 /**
- * The release that generated the app, which README.md and .strata/generator.json record, is
+ * The release that generated the app, which README.md records, is
  * hashed as a placeholder: a version bump must not rewrite these byte baselines. Only those
  * exact phrases are replaced; a bare version string can occur elsewhere (`10.0.0.0/8`).
  */
 const VERSION_PHRASES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
-	'README.md': [
-		[`\`create-strata\` ${STARTER_VERSION}.`, '`create-strata` <version>.'],
-		[`\`bunx create-strata@${majorOf(STARTER_VERSION)} `, '`bunx create-strata@<major> '],
-	],
-	'.strata/generator.json': [[`"starter": "${STARTER_VERSION}"`, '"starter": "<version>"']],
+	'README.md': [[`\`create-strata\` ${STARTER_VERSION}.`, '`create-strata` <version>.']],
 };
 
 function withoutStarterVersion(relative: string, contents: Buffer): Buffer {

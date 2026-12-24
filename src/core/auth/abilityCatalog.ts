@@ -5,6 +5,7 @@ const MEMBER_ABILITIES = Object.freeze([
 	'auth:tokens:read',
 	'auth:tokens:write',
 	'auth:tokens:delete',
+	'billing:read',
 ] as const);
 
 const ADMIN_ABILITIES = Object.freeze([

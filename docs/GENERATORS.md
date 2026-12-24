@@ -175,6 +175,8 @@ bun strata model:sync Product
   unreadable table, a column without a field, a field without a column, and a type or nullability
   that differs. It reads the catalog only, as the runtime role. A column with a `$casts` entry is
   not compared by type, and a model declared over table metadata is compared by column names.
+  A column the database writes, such as one a trigger fills, can be listed in the model's
+  `static $databaseColumns` instead of declared as a field.
 - `model:sync [Model] [--dry-run]` rewrites the `fields: { ... }` object of the model and no other
   byte of the file. It does not change `$fillable`, requests, presenters, factories or
   seeders: exposing a column is your decision. Instead it prints, for each added column, the lines

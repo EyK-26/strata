@@ -11,12 +11,11 @@ import {
 } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import { installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import { renderAuthConfig, renderAuthDirectory, renderAuthProvider } from './renderAuth.ts';
+import { renderAuthConfig } from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,
@@ -44,41 +43,20 @@ import {
 	renderApiDocs,
 	renderEnvExample,
 	renderGitignore,
-	renderLayersManifest,
 	renderPackageJson,
 	renderPostgresAppRoleInitSql,
 	renderReadme,
 } from './renderEnv.ts';
 import { renderHttpFiles } from './renderHttp.ts';
-import { renderInitialAdminMigration } from './renderInitialAdmin.ts';
+import { renderIntegrationMigrations } from './renderIntegrationMigrations.ts';
 import {
-	billingMigrationName,
-	renderApplyStripeWebhook,
-	renderBillingMigration,
-} from './renderIntegrations.ts';
-import {
-	renderAccountStateMigration,
-	renderAuthCredentialIndexesMigration,
+	renderAccountSchemaMigration,
 	renderOutboxMigration,
 	renderSeedTs,
-	renderStarterSchemaMigration,
 } from './renderMigrations.ts';
-import {
-	renderApiTokenModel,
-	renderAuthOneTimeTokenModel,
-	renderModelsRegister,
-	renderUserFactory,
-	renderUserModel,
-} from './renderModels.ts';
-import { renderPasskeyBrowser } from './renderPasskeys.ts';
+import { renderModelsRegister, renderUserFactory, renderUserModel } from './renderModels.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
-import {
-	renderDispatchOutboundWebhookJob,
-	renderDispatchWebhook,
-	renderWebhooksMigration,
-	webhookMigrationName,
-} from './renderWebhooks.ts';
 import type { GenerateOptions } from './types.ts';
 import { STARTER_VERSION } from './version.ts';
 
@@ -132,8 +110,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	const { targetDir, projectName } = options;
 
-	const { layers } = plan;
-
 	const src = join(targetDir, 'src');
 
 	writeText(join(targetDir, '.bun-version'), `${SUPPORTED_BUN_VERSION}\n`);
@@ -141,7 +117,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
 	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, { ...options, plan }));
-	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan, options.starterVersion));
+	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan));
 
 	if (decisions.apiDocs) {
 		writeText(join(targetDir, 'docs/API.md'), renderApiDocs(projectName, plan));
@@ -149,7 +125,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(targetDir, 'docs/API.md'));
 	}
 
-	writeText(join(targetDir, 'strata.layers.json'), renderLayersManifest(projectName, plan));
 	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(plan));
 
 	if (plan.layers.ci === 'github') {
@@ -185,64 +160,29 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
 	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs(plan));
 	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs());
-	const initialAdminMigration = renderInitialAdminMigration(plan);
-
-	if (initialAdminMigration) {
-		writeText(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'), initialAdminMigration);
-	} else {
-		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
-	}
-
 	writeText(
 		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
 		renderEncryptionRotationMigration(plan),
 	);
 
-	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
-	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
-
+	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs());
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
 	writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
-	writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel(plan));
-
-	if (decisions.token) {
-		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel(plan));
-	} else {
-		removeIfExists(join(src, 'models/ApiToken.ts'));
-	}
 
 	writeText(join(src, 'policies/register.ts'), renderPoliciesRegisterTs());
-	writeText(join(src, 'models/register.ts'), renderModelsRegister(plan));
+	writeText(join(src, 'models/register.ts'), renderModelsRegister());
 
 	if (decisions.rls) {
-		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs(plan));
+		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs());
 	} else {
 		removeIfExists(join(src, 'db/runtimeGrants.ts'));
 	}
 
-	writeText(join(src, 'db/migrations/0001_starter_schema.ts'), renderStarterSchemaMigration(plan));
-	writeText(join(src, 'db/migrations/0005_outbox.ts'), renderOutboxMigration(plan));
+	writeText(join(src, 'db/migrations/0001_account_schema.ts'), renderAccountSchemaMigration(plan));
+	writeText(join(src, 'db/migrations/0002_outbox.ts'), renderOutboxMigration(plan));
 
-	writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
-	writeText(
-		join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
-		renderAuthCredentialIndexesMigration(plan),
-	);
-
-	const webhooksMigration = renderWebhooksMigration(plan);
-
-	const webhooksName = webhookMigrationName(plan);
-
-	if (webhooksMigration && webhooksName) {
-		writeText(join(src, `db/migrations/${webhooksName}.ts`), webhooksMigration);
-	}
-
-	const billingMigration = renderBillingMigration(plan);
-
-	const billingName = billingMigrationName(plan);
-
-	if (billingMigration && billingName) {
-		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
+	for (const [path, source] of Object.entries(renderIntegrationMigrations(plan))) {
+		writeText(join(src, path), source);
 	}
 
 	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
@@ -250,28 +190,8 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, path), source);
 	}
 
-	writeText(join(src, 'bootstrap/authDirectory.ts'), renderAuthDirectory(plan));
-
-	if (layers.extras.billing) {
-		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook(plan));
-	} else {
-		removeIfExists(join(src, 'billing/applyStripeWebhook.ts'));
-	}
-
-	if (layers.extras.webhooks) {
-		writeText(join(src, 'jobs/dispatchOutboundWebhookJob.ts'), renderDispatchOutboundWebhookJob());
-		writeText(join(src, 'webhooks/dispatchWebhook.ts'), renderDispatchWebhook());
-	} else {
-		removeIfExists(join(src, 'jobs/dispatchOutboundWebhookJob.ts'));
-		removeIfExists(join(src, 'webhooks/dispatchWebhook.ts'));
-	}
-
 	if (decisions.serverViews) {
 		writeText(join(targetDir, 'public/assets/site.css'), renderSiteCss());
-
-		if (plan.layers.passkeys) {
-			writeText(join(targetDir, 'public/assets/passkeys.js'), renderPasskeyBrowser());
-		}
 
 		for (const [path, source] of Object.entries(renderReactPages(plan, projectName))) {
 			writeText(join(targetDir, path), source);
@@ -392,33 +312,6 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 			}
 		}
 
-		const inventory = (directory: string, prefix = ''): string[] =>
-			readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-				const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-
-				if (!prefix && adopted?.has(entry.name)) {
-					return [];
-				}
-
-				return entry.isDirectory() ? inventory(join(directory, entry.name), path) : [path];
-			});
-
-		writeText(
-			join(options.targetDir, '.strata/generator.json'),
-			JSON.stringify(
-				{
-					version: plan.version,
-					starter: options.starterVersion ?? STARTER_VERSION,
-					formatter,
-					emittedArtifacts: [
-						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
-					].sort(),
-				},
-				null,
-				2,
-			),
-		);
-
 		if (formatter) {
 			formatGeneratedTree(options.targetDir);
 		}
@@ -460,30 +353,6 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	let flags: ParsedFlags;
 
 	try {
-		const [command] = argv;
-
-		if (command?.startsWith('install:')) {
-			if (argv.length !== 1) {
-				throw new Error('Run the installer without options in the project directory.');
-			}
-
-			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
-
-			if (files.length === 0) {
-				console.log('Capability already installed.');
-			} else {
-				console.log(files.join('\n'));
-
-				if (files.includes('.env')) {
-					console.log('Added new settings to .env with fresh local values.');
-				}
-
-				console.log('Review .env and .env.example, run bun install and bun run db:migrate.');
-			}
-
-			return 0;
-		}
-
 		flags = parseCreateStrataArgs(argv);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
@@ -509,9 +378,9 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 		const explicitPath =
 			target && (target.startsWith('./') || target.startsWith('../') || isAbsolute(target));
 
-		if (!explicitPath && existsSync(join(cwd, '.strata/generator.json'))) {
+		if (!explicitPath && existsSync(join(cwd, 'src/bootstrap/createApp.ts'))) {
 			throw new Error(
-				'This directory is already a Strata project. Run a capability installer or give an explicit path for a new app.',
+				'This directory is already a Strata project. Add capabilities with bun strata install, or give an explicit path for a new app.',
 			);
 		}
 

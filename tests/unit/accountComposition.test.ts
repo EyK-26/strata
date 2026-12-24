@@ -46,7 +46,6 @@ const options: AccountServicesOptions = {
 		APP_ENV: 'test',
 		TOKEN_HASH_PEPPER: secret,
 		AUTH_BASIC_ENABLED: 'true',
-		FEATURE_MFA: 'false',
 	},
 	production: false,
 	allowDevHeaders: false,
@@ -144,7 +143,7 @@ test('account service selection wires SCIM discovery with the configured applica
 	const services = createAccountServices(
 		{
 			...options,
-			environment: { ...options.environment, APP_URL: appUrl, FEATURE_SCIM: 'true' },
+			environment: { ...options.environment, APP_URL: appUrl },
 		},
 		{ ...config, scim: true },
 		accounts,
@@ -470,33 +469,9 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 			accounts,
 		),
 	).toThrow('SESSION_SECRET');
-	// A selected SAML feature that FEATURE_SAML leaves off has no connection.
-	const saml = () => ({
-		idpIssuer: 'i',
-		idpCert: 'c',
-		idpSsoUrl: 'u',
-		spEntityId: 'a',
-		acsUrl: 'u',
-	});
-
-	const established = {
-		auth: { user: null, credentialSource: null },
-		tenant: { id: 1, slug: 'default' },
-		memberships: [],
-	};
-
-	expect(
-		createAccountServices(options, { ...config, saml }, accounts).saml(
-			new Request('https://example.test/'),
-			{ ...ports, established },
-		),
-	).toBeUndefined();
 	expect(() => createAccountServices(options, { ...config, token: false }, accounts)).toThrow(
 		'models',
 	);
-	expect(() =>
-		createAccountServices({ ...options, environment: { FEATURE_SAML: 'true' } }, config, accounts),
-	).toThrow('not selected');
 });
 
 test('cookie assurance reads current account state and uses application-owned SAML configuration', async () => {
@@ -505,7 +480,15 @@ test('cookie assurance reads current account state and uses application-owned SA
 	const services = createAccountServices(
 		{
 			...options,
-			environment: { ...options.environment, FEATURE_SAML: 'true', AUTH_BASIC_ENABLED: 'false' },
+			environment: {
+				...options.environment,
+				AUTH_BASIC_ENABLED: 'false',
+				SAML_IDP_SSO_URL: 'https://example.test',
+				SAML_IDP_CERT: 'cert',
+				SAML_SP_ENTITY_ID: 'app',
+				SAML_ACS_URL: 'https://example.test/acs',
+				SAML_IDP_ISSUER: 'issuer',
+			},
 		},
 		{
 			...config,
@@ -513,13 +496,7 @@ test('cookie assurance reads current account state and uses application-owned SA
 			serverViews: true,
 			guards: ['session', 'api'],
 			workspaceGrants: { owner: ['manage'], admin: [], member: [] },
-			saml: () => ({
-				idpIssuer: 'issuer',
-				idpCert: 'cert',
-				idpSsoUrl: 'https://example.test',
-				spEntityId: 'app',
-				acsUrl: 'https://example.test/acs',
-			}),
+			saml: true,
 		},
 		accounts,
 	);
@@ -626,7 +603,6 @@ test('a configured OIDC provider is shared by requests on its workspace callback
 
 	const environment = {
 		...options.environment,
-		FEATURE_OAUTH: 'true',
 		OIDC_ISSUER: 'https://idp.example.test',
 		OIDC_CLIENT_ID: 'client',
 		OIDC_CLIENT_SECRET: 'client-secret',
@@ -1007,4 +983,34 @@ test('mutating the original guard list cannot remove the configured bearer mecha
 	});
 
 	expect((await provider.create(options).metadata(ports).authenticate(request)).user?.id).toBe(7);
+});
+
+test('a request with no selected SAML connection gets no provider', () => {
+	const { accounts } = fixture(false);
+
+	const services = createAccountServices(
+		{
+			...options,
+			environment: {
+				...options.environment,
+				SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
+				SAML_IDP_CERT: 'certificate-text',
+				SAML_SP_ENTITY_ID: 'https://app.example.test/saml',
+				SAML_ACS_URL: 'https://app.example.test/auth/saml/acs',
+				SAML_IDP_ISSUER: 'https://idp.example.test',
+			},
+		},
+		{
+			...config,
+			cookie: true,
+			guards: ['session', 'api'],
+			saml: true,
+			enterpriseConnection: () => undefined,
+		},
+		accounts,
+	);
+
+	const ports = { established: { tenant: { id: 1 } } } as never;
+
+	expect(services.saml(new Request('http://localhost/auth/saml'), ports)).toBeUndefined();
 });

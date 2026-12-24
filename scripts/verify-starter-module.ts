@@ -98,12 +98,6 @@ const env = {
 	APP_KEY_PREFIX: `module_${crypto.randomUUID()}`,
 	AUTH_DEV_HEADERS: 'false',
 	TENANT_DEV_HEADERS: 'false',
-	FEATURE_MFA: 'true',
-	FEATURE_EMAIL_VERIFICATION: 'true',
-	FEATURE_API_TOKENS: 'true',
-	FEATURE_SCIM: 'false',
-	FEATURE_SAML: 'false',
-	FEATURE_OAUTH: 'false',
 	SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
 	TOKEN_HASH_PEPPER: 'owned-module-pepper',
 	KMS_ENCRYPTION_KEYRING: JSON.stringify({
@@ -519,7 +513,7 @@ try {
 			`import assert from "node:assert/strict";
 import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 import type {Application} from '@getstrata/core/contracts/application';
-import { ApiToken } from "./src/models/ApiToken.ts";
+import { ApiToken } from "@getstrata/bootstrap/auth/accountModels";
 import { User } from "./src/models/User.ts";
 import { hashApiToken, resolveTokenPepper } from "@getstrata/core/auth/tokenHash";
 let owner:Application|undefined;const errors:unknown[]=[];

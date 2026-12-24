@@ -6,8 +6,8 @@ import type { AccountRequestPorts } from '@getstrata/bootstrap/auth/accounts';
 import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
 import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { privateJsonResponse } from '@getstrata/core/http/response';
+import { accountServices } from './src/bootstrap/createApp.ts';
 
-import { STARTER_AUTH_SERVICES } from './src/bootstrap/auth.ts';
 
 type RequestHeaders = NonNullable<RequestInit['headers']>;
 
@@ -41,7 +41,7 @@ export async function measureAuth(ctx: AuthBenchContext) {
 	const { measure, request, headers, origin, api, db, app, first, session, credentials, samples } =
 		ctx;
 	const passwordSamples = Math.min(samples, 12);
-	const services = app.context.container.resolve(STARTER_AUTH_SERVICES);
+	const services = app.context.container.resolve(accountServices);
 	const { workflows } = services;
 	const [row] = await db`SELECT password FROM users WHERE id = 1`;
 	const storedHash = row?.password;

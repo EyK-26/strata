@@ -4,12 +4,14 @@ import { assertProductionSecrets as assertSecrets } from '@getstrata/bootstrap/s
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
-/**
- * MFA is on unless `FEATURE_MFA=false`, and then needs a keyring. Fixtures that test other
- * checks describe an application without MFA unless they say otherwise.
- */
-function assertProductionSecrets(env: Record<string, string | undefined>): void {
-	assertSecrets({ FEATURE_MFA: 'false', ...env });
+type Accounts = NonNullable<Parameters<typeof assertSecrets>[1]>['accounts'];
+
+/** Checks an environment, with what the application's auth configuration turns on. */
+function assertProductionSecrets(
+	env: Record<string, string | undefined>,
+	accounts?: Accounts,
+): void {
+	assertSecrets(env, { accounts });
 }
 
 const TEST_ADMIN_API_TOKEN = 'strata-admin-test-token';
@@ -46,7 +48,7 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: TEST_ADMIN_API_TOKEN,
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				KMS_ENCRYPTION_KEYRING: encryptionKeyring('c'.repeat(64)),
 			}),
 		).toThrow(/Production startup blocked/);
@@ -60,7 +62,7 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'true',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
@@ -77,7 +79,7 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'true',
 			}),
 		).toThrow(/AUTH_DEV_HEADERS=false/);
@@ -136,64 +138,68 @@ describe('assertProductionSecrets', () => {
 
 	test('blocks missing SAML_IDP_ISSUER when SAML is enabled in production', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
-				FEATURE_PUBLIC_READS: 'false',
-				FEATURE_SAML: 'true',
-				FRONTEND_MODE: 'api',
-				SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
-				SAML_IDP_CERT: 'cert',
-				SAML_SP_ENTITY_ID: 'https://sp.example.test/metadata',
-				SAML_ACS_URL: 'https://app.example/auth/saml/acs',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FEATURE_FIELD_ENCRYPTION: 'false',
+					FEATURE_PUBLIC_READS: 'false',
+					FRONTEND_MODE: 'api',
+					SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
+					SAML_IDP_CERT: 'cert',
+					SAML_SP_ENTITY_ID: 'https://sp.example.test/metadata',
+					SAML_ACS_URL: 'https://app.example/auth/saml/acs',
+				},
+				{ saml: true },
+			),
 		).toThrow(/SAML_IDP_ISSUER/);
 	});
 
 	test('requires a configured signature when SAML is enabled in production', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
-				FEATURE_PUBLIC_READS: 'false',
-				FEATURE_SAML: 'true',
-				FRONTEND_MODE: 'api',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
-				SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
-				SAML_IDP_CERT: 'cert',
-				SAML_SP_ENTITY_ID: 'https://sp.example.test/metadata',
-				SAML_ACS_URL: 'https://app.example/auth/saml/acs',
-				SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
-				SAML_WANT_RESPONSE_SIGNED: 'false',
-				SAML_WANT_ASSERTION_SIGNED: 'false',
-			}),
+			assertProductionSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					AUTH_DEV_HEADERS: 'false',
+					FEATURE_FIELD_ENCRYPTION: 'false',
+					FEATURE_PUBLIC_READS: 'false',
+					FRONTEND_MODE: 'api',
+					OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+					SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
+					SAML_IDP_CERT: 'cert',
+					SAML_SP_ENTITY_ID: 'https://sp.example.test/metadata',
+					SAML_ACS_URL: 'https://app.example/auth/saml/acs',
+					SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
+					SAML_WANT_RESPONSE_SIGNED: 'false',
+					SAML_WANT_ASSERTION_SIGNED: 'false',
+				},
+				{ saml: true },
+			),
 		).toThrow(/require a SAML response signature/);
 	});
 
 	test('blocks missing STRIPE_WEBHOOK_SECRET when billing is enabled in production', () => {
 		expect(() =>
-			assertProductionSecrets({
-				APP_ENV: 'production',
-				...PRODUCTION_BASELINE,
-				APP_URL: 'https://app.example',
-				ADMIN_API_TOKEN: 'rotated-admin-token',
-				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
-				AUTH_DEV_HEADERS: 'false',
-				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'true',
-				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
-				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
-			}),
+			assertSecrets(
+				{
+					APP_ENV: 'production',
+					...PRODUCTION_BASELINE,
+					APP_URL: 'https://app.example',
+					ADMIN_API_TOKEN: 'rotated-admin-token',
+					MEMBER_API_TOKEN: 'rotated-member-token',
+					SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
+					AUTH_DEV_HEADERS: 'false',
+					FEATURE_FIELD_ENCRYPTION: 'false',
+					CORS_ALLOWED_ORIGINS: 'https://app.example.com',
+					TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
+					API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
+				},
+				{ billing: true },
+			),
 		).toThrow(/STRIPE_WEBHOOK_SECRET/);
 	});
 
@@ -205,10 +211,9 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
 				CORS_ALLOWED_ORIGINS: '*',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
@@ -224,10 +229,9 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -244,10 +248,9 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -266,10 +269,9 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
@@ -307,9 +309,6 @@ describe('assertProductionSecrets', () => {
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
-				FEATURE_SCIM: 'false',
-				FEATURE_OAUTH: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 			}),
 		).not.toThrow();
@@ -349,9 +348,6 @@ describe('assertProductionSecrets', () => {
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
-				FEATURE_SCIM: 'false',
-				FEATURE_OAUTH: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 			}),
 		).not.toThrow();
@@ -365,10 +361,9 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'true',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
@@ -387,10 +382,9 @@ describe('assertProductionSecrets', () => {
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-0123456789abcdef',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
-				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
@@ -993,13 +987,15 @@ describe('production feature and token checks', () => {
 		).toThrow(/rotate SCIM_BEARER_TOKEN/);
 	});
 
-	test('FEATURE_API_TOKENS alone enables the token checks', () => {
+	test('the api guard alone enables the token checks', () => {
 		expect(() =>
-			assertProductionSecrets({
-				...base,
-				FEATURE_API_TOKENS: 'true',
-				API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined,
-			}),
+			assertProductionSecrets(
+				{
+					...base,
+					API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined,
+				},
+				{ token: true },
+			),
 		).toThrow(/API_TOKEN_DEFAULT_EXPIRY_DAYS/);
 		expect(() =>
 			assertProductionSecrets({ ...base, API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined }),
@@ -1009,52 +1005,41 @@ describe('production feature and token checks', () => {
 		);
 	});
 
-	test('FEATURE_SCIM requires a configured, rotated SCIM bearer token', () => {
+	test('SCIM requires a configured, rotated SCIM bearer token', () => {
 		expect(() =>
-			assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: undefined }),
-		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+			assertProductionSecrets({ ...base, SCIM_BEARER_TOKEN: undefined }, { scim: true }),
+		).toThrow(/set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on/);
 		expect(() =>
-			assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: '  ' }),
-		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+			assertProductionSecrets({ ...base, SCIM_BEARER_TOKEN: '  ' }, { scim: true }),
+		).toThrow(/set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on/);
 		expect(() =>
-			assertProductionSecrets({
-				...base,
-				FEATURE_SCIM: 'true',
-				SCIM_BEARER_TOKEN: 'strata-scim-test-token',
-			}),
+			assertProductionSecrets(
+				{
+					...base,
+					SCIM_BEARER_TOKEN: 'strata-scim-test-token',
+				},
+				{ scim: true },
+			),
 		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
 
 		expect(() =>
-			assertProductionSecrets({
-				...base,
-				FEATURE_SCIM: 'true',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token-with-sufficient-length',
-			}),
+			assertProductionSecrets(
+				{
+					...base,
+					SCIM_BEARER_TOKEN: 'rotated-scim-token-with-sufficient-length',
+				},
+				{ scim: true },
+			),
 		).not.toThrow();
 	});
 
-	test('FEATURE_MFA requires a keyring', () => {
-		expect(() => assertProductionSecrets({ ...base, FEATURE_MFA: 'true' })).toThrow(
-			/KMS_ENCRYPTION_KEYRING/,
-		);
-	});
-
-	test('MFA is on unless FEATURE_MFA=false, so an unset flag still requires a keyring', () => {
-		const { FEATURE_MFA: _off, ...unset } = { ...base, FEATURE_MFA: 'false' };
-
-		for (const env of [unset, { ...unset, FEATURE_MFA: '' }, { ...unset, APP_ENV: 'local' }]) {
-			expect(() => assertSecrets(env)).toThrow(
+	test('MFA requires a keyring, and an application without it needs none', () => {
+		for (const env of [base, { ...base, APP_ENV: 'local' }]) {
+			expect(() => assertProductionSecrets(env, { mfa: true })).toThrow(
 				'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 			);
+			expect(() => assertProductionSecrets(env, { mfa: false })).not.toThrow();
 		}
-
-		expect(() => assertSecrets({ ...unset, FEATURE_MFA: 'false' })).not.toThrow();
-		expect(() =>
-			assertSecrets({
-				...unset,
-				KMS_ENCRYPTION_KEYRING: encryptionKeyring('d'.repeat(64)),
-			}),
-		).not.toThrow();
 	});
 
 	test('blocks unknown upload MIME types', () => {
@@ -1064,11 +1049,23 @@ describe('production feature and token checks', () => {
 	});
 
 	test('every OAuth/SSO signal requires OAUTH_STATE_SECRET', () => {
+		for (const accounts of [{ github: true }, { oidc: true }, { saml: true }]) {
+			expect(() =>
+				assertProductionSecrets({ ...base, ENTERPRISE_SSO_WORKSPACES: '' }, accounts),
+			).toThrow(/set OAUTH_STATE_SECRET/);
+		}
+
 		const signals = [
-			{ FEATURE_OAUTH: 'true' },
 			{ GITHUB_CLIENT_ID: 'gh-client' },
 			{ OIDC_ISSUER: 'https://idp.example' },
-			{ SAML_IDP_SSO_URL: 'https://idp.example/login' },
+			// Without account flags, any SAML setting is checked as a whole connection.
+			{
+				SAML_IDP_SSO_URL: 'https://idp.example/login',
+				SAML_IDP_CERT: 'certificate',
+				SAML_SP_ENTITY_ID: 'application',
+				SAML_ACS_URL: 'https://app.example/auth/saml/acs',
+				SAML_IDP_ISSUER: 'idp',
+			},
 		];
 
 		for (const signal of signals) {
@@ -1154,22 +1151,22 @@ describe('production key strength, pepper and mail', () => {
 
 	for (const name of ['METRICS_TOKEN', 'SCIM_BEARER_TOKEN'] as const) {
 		test(`${name} must be at least 32 characters when configured`, () => {
-			const configured = name === 'SCIM_BEARER_TOKEN' ? { FEATURE_SCIM: 'true' } : {};
+			const configured = { scim: name === 'SCIM_BEARER_TOKEN' };
 
 			expect(() =>
-				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(31) }),
+				assertProductionSecrets({ ...valid, [name]: 'x'.repeat(31) }, configured),
 			).toThrow(new RegExp(`${name} must be at least 32 characters`));
 			expect(() =>
-				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(32) }),
+				assertProductionSecrets({ ...valid, [name]: 'x'.repeat(32) }, configured),
 			).not.toThrow();
 			expect(() =>
-				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(33) }),
+				assertProductionSecrets({ ...valid, [name]: 'x'.repeat(33) }, configured),
 			).not.toThrow();
 		});
 	}
 
 	test('each SCIM_TENANT_TOKENS token must be at least 32 characters', () => {
-		const scim = { ...valid, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: undefined };
+		const scim = { ...valid, SCIM_BEARER_TOKEN: undefined };
 
 		const tooShort = /SCIM_TENANT_TOKENS token for tenant 2 must be at least 32 characters/;
 
@@ -1183,7 +1180,8 @@ describe('production key strength, pepper and mail', () => {
 				`1:${'a'.repeat(32)},2:${'t'.repeat(length)}`,
 				` 2 : ${'t'.repeat(length)} `,
 			]) {
-				const boot = () => assertProductionSecrets({ ...scim, SCIM_TENANT_TOKENS: mapping });
+				const boot = () =>
+					assertProductionSecrets({ ...scim, SCIM_TENANT_TOKENS: mapping }, { scim: true });
 
 				if (refused) {
 					expect(boot, mapping).toThrow(tooShort);
@@ -1195,15 +1193,21 @@ describe('production key strength, pepper and mail', () => {
 
 		// A strong shared token does not excuse a weak tenant token.
 		expect(() =>
-			assertProductionSecrets({
-				...scim,
-				SCIM_BEARER_TOKEN: 'b'.repeat(48),
-				SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}`,
-			}),
+			assertProductionSecrets(
+				{
+					...scim,
+					SCIM_BEARER_TOKEN: 'b'.repeat(48),
+					SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}`,
+				},
+				{ scim: true },
+			),
 		).toThrow(tooShort);
 		// The minimum applies only where SCIM is enabled.
 		expect(() =>
-			assertProductionSecrets({ ...valid, SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}` }),
+			assertProductionSecrets(
+				{ ...valid, SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}` },
+				{ scim: false },
+			),
 		).not.toThrow();
 	});
 
@@ -1328,10 +1332,10 @@ describe('production key strength, pepper and mail', () => {
 
 describe('one production error for every problem', () => {
 	test('a production boot with no settings names every missing variable at once', () => {
-		expect(() => assertSecrets({ APP_ENV: 'production' })).toThrow(
+		expect(() => assertProductionSecrets({ APP_ENV: 'production' }, { mfa: true })).toThrow(
 			[
 				'Production startup blocked by 7 problems; fix them all before restarting:',
-				'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+				'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 				'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 				'  - set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
 				'  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',
@@ -1346,7 +1350,6 @@ describe('one production error for every problem', () => {
 		const ready = {
 			APP_ENV: 'production',
 			...PRODUCTION_BASELINE,
-			FEATURE_MFA: 'false',
 			APP_URL: 'https://app.example',
 			AUTH_DEV_HEADERS: 'false',
 		};
@@ -1369,7 +1372,6 @@ describe('one production error for every problem', () => {
 		const ready = {
 			APP_ENV: 'production',
 			...PRODUCTION_BASELINE,
-			FEATURE_MFA: 'false',
 			APP_URL: 'https://app.example',
 			AUTH_DEV_HEADERS: 'false',
 		};
@@ -1415,7 +1417,6 @@ test.each(['production', 'staging'])(
 			APP_ENV,
 			APP_URL: 'https://app.example.test',
 			TENANCY_DRIVER: 'rls',
-			FEATURE_MFA: 'false',
 			AUTH_DEV_HEADERS: 'false',
 			DATABASE_URL: 'postgresql://runtime:private@db.example.test/app',
 			CSRF_SECRET: 'dev-csrf-change-me-private-32-chars',
@@ -1460,17 +1461,19 @@ test('production secrets check validates each workspace OIDC connection using th
 	};
 
 	const check = (oidc: Record<string, string>) =>
-		assertProductionSecrets({
-			...PRODUCTION_BASELINE,
-			APP_ENV: 'production',
-			APP_URL: 'https://app.example.test',
-			AUTH_DEV_HEADERS: 'false',
-			FEATURE_FIELD_ENCRYPTION: 'false',
-			FEATURE_OAUTH: 'true',
-			FRONTEND_MODE: 'api',
-			OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
-			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 7: { oidc, required: true } }),
-		});
+		assertProductionSecrets(
+			{
+				...PRODUCTION_BASELINE,
+				APP_ENV: 'production',
+				APP_URL: 'https://app.example.test',
+				AUTH_DEV_HEADERS: 'false',
+				FEATURE_FIELD_ENCRYPTION: 'false',
+				FRONTEND_MODE: 'api',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+				ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 7: { oidc, required: true } }),
+			},
+			{ oidc: true },
+		);
 
 	expect(() => check(oidc)).not.toThrow();
 	expect(() => check({ ...oidc, OIDC_CLIENT_SECRET: 'oidc-client-change-me' })).toThrow(
@@ -1479,4 +1482,36 @@ test('production secrets check validates each workspace OIDC connection using th
 	expect(() => check({ ...oidc, OIDC_ISSUER: 'https://127.0.0.1' })).toThrow(
 		'current network policy',
 	);
+});
+
+test('a preflight that does not know the flags checks every capability secret present', () => {
+	const short = 'x'.repeat(31);
+
+	const failure = (env: Record<string, string>) => {
+		try {
+			assertProductionSecrets({ APP_ENV: 'production', ...env });
+		} catch (error) {
+			return String(error);
+		}
+
+		return '';
+	};
+
+	expect(failure({ SCIM_BEARER_TOKEN: short })).toContain(
+		'SCIM_BEARER_TOKEN must be at least 32 characters',
+	);
+	expect(failure({ SCIM_TENANT_TOKENS: `2:${short}` })).toContain(
+		'token for tenant 2 must be at least 32 characters',
+	);
+	expect(failure({ SCIM_BEARER_TOKEN: `${short}x` })).not.toContain('at least 32 characters');
+	expect(failure({ SAML_IDP_SSO_URL: 'https://idp.example.test/sso' })).toContain(
+		'set SAML_IDP_CERT, SAML_SP_ENTITY_ID, SAML_ACS_URL, SAML_IDP_ISSUER',
+	);
+	expect(failure({ ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 1: { saml: {} } }) })).toContain(
+		'SAML requires',
+	);
+	expect(failure({ ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 1: { oidc: {} } }) })).toContain(
+		'Workspace 1 OIDC requires issuer',
+	);
+	expect(failure({})).not.toContain('SAML');
 });

@@ -82,7 +82,6 @@ interface GenerateOptions {
 	templateRoot: string;
 	force?: boolean;
 	workspaceDependencies?: boolean;
-	starterVersion?: string;
 }
 
 function authUsesCookie(auth: AuthStack): boolean {

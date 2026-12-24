@@ -9,7 +9,6 @@ import {
 } from '@getstrata/core/audit/exportAuditLogs';
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import type { SqlStatement } from '@getstrata/core/database/driverPorts';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
@@ -18,7 +17,7 @@ import { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -29,16 +28,6 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-
-async function loadGeneratedMigration(source: string): Promise<Migration> {
-	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(source);
-
-	const generated: { default: Migration } = await import(
-		`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
-	);
-
-	return generated.default;
-}
 
 for (const tenancy of ['none', 'rls'] as const) {
 	postgresAdminTest(
@@ -87,7 +76,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 					tenancy,
 				});
 
-				const generated = await loadGeneratedMigration(renderStarterSchemaMigration(plan));
+				const generated = createAccountSchemaMigration('0001_account_schema', {
+					rls: plan.decisions.rls,
+				});
 
 				operations = await createOperationsRole(database.url);
 				await withMigrationDatabase(

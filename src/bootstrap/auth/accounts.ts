@@ -27,6 +27,7 @@ import type { MailSender } from '@getstrata/core/mail/mailer';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 
+import { bootRefusal } from '../bootRefusal';
 import {
 	createWorkspacePolicy,
 	type ModuleAdminGrants,
@@ -41,6 +42,7 @@ import { type CookieSessionAuthManager, createCookieSessionAuthManager } from '.
 
 import {
 	type AccountDirectoryDefinition,
+	type AccountModels,
 	type AccountPersistence,
 	accountRole,
 	type AccountStore,
@@ -52,6 +54,13 @@ import {
 	type PendingMfaProof,
 } from './accountFlows';
 import type { PasswordResetDispatcher, TenantRunner } from './accountWorkflows';
+import {
+	type CapabilitySwitch,
+	checkAuthSelection,
+	resolveSwitches,
+	SWITCHABLE,
+	type SwitchableCapability,
+} from './authSelection';
 import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
 import { createScimHandler } from './scim';
@@ -74,13 +83,40 @@ export type AccountServicesOptions = Omit<
 	readonly runInTenant: TenantRunner;
 	/** The modules' workspace grants, added to the configuration's `workspaceGrants`. */
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
+	/** The abilities of the framework's features that are on, for workspace managers. */
+	readonly managerAbilities?: readonly string[];
 	/** The modules' platform `admin` grants, refused with `workspaceGrants`, where they reach no one. */
 	readonly moduleAdminGrants?: ModuleAdminGrants;
 };
 
 type AccountGuard = 'api' | 'jwt' | 'session';
 
-type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'github' | 'oidc' | 'scim' | 'saml'>;
+/** The capabilities `defineAuth` switches. */
+type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification'> &
+	Partial<Record<SwitchableCapability, CapabilitySwitch>> & {
+		readonly guards?: readonly AccountGuard[];
+		/** The users model. With it, `defineApp` builds the accounts and registers their routes. */
+		readonly model?: AccountModels['model'];
+		/** Authenticator codes and recovery codes. On unless `false`. */
+		readonly mfa?: boolean;
+		readonly passkeys?: boolean;
+		readonly workspaceGrants?: WorkspaceGrants;
+		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
+		/** HTTP Authorization scheme for opaque API tokens; defaults to Bearer. */
+		readonly apiTokenScheme?: string;
+	};
+
+/** What an account provider turns on, read by preflight and the view data. */
+export type AccountCapabilityFlags = Readonly<{
+	token?: boolean;
+	mfa?: boolean;
+	passkeys?: boolean;
+	registration?: boolean;
+	github?: boolean;
+	oidc?: boolean;
+	saml?: boolean;
+	scim?: boolean;
+}>;
 
 type Selects<G extends readonly AccountGuard[], K extends AccountGuard> = [K] extends [G[number]]
 	? true
@@ -103,25 +139,40 @@ export type AuthSelection<
 	}
 >;
 
-/** Select credentials once. An empty list creates a guest application. */
+/** Refuses a misspelled key, which a generic constraint alone accepts. */
+type KnownKeys<F> = string extends keyof F
+	? unknown
+	: Record<Exclude<keyof F, keyof AuthFeatureSelection>, never>;
+
+/**
+ * Select the guards and account capabilities once. `guards` defaults to the session guard;
+ * an empty list creates a guest application.
+ */
 export function defineAuth<
-	const G extends readonly AccountGuard[],
+	const G extends readonly AccountGuard[] = readonly ['session'],
 	const F extends AuthFeatureSelection = AuthFeatureSelection,
->(config: F & { readonly guards: G }): AuthSelection<G, F>;
+>(config: F & { readonly guards?: G } & KnownKeys<F>): AuthSelection<G, F>;
 
 export function defineAuth(
-	config: AuthFeatureSelection & { readonly guards: readonly AccountGuard[] },
+	config: AuthFeatureSelection & { readonly guards?: readonly AccountGuard[] },
 ) {
-	const guards = Object.freeze([...config.guards]);
-
-	if (
-		new Set(guards).size !== guards.length ||
-		guards.some((guard) => !['api', 'jwt', 'session'].includes(guard))
-	) {
-		throw new TypeError('Expected distinct api, jwt or session guards.');
-	}
+	const guards = checkAuthSelection(config);
 
 	const users = guards.length > 0;
+
+	const settings: AuthFeatureSelection = config;
+
+	if (settings.passkeys && (settings.mfa === false || settings.emailVerification === false)) {
+		throw bootRefusal('defineAuth: "passkeys" needs "mfa" and "emailVerification".');
+	}
+
+	if ((settings.github || settings.oidc || settings.saml) && !guards.includes('session')) {
+		throw bootRefusal('defineAuth: "github", "oidc" and "saml" sign-in need the "session" guard.');
+	}
+
+	if (settings.model && !users) {
+		throw bootRefusal('defineAuth: accounts need a users "model" and a guard in "guards".');
+	}
 
 	return Object.freeze({
 		...config,
@@ -144,12 +195,12 @@ export type AccountConfig = AuthRuntimeFeatures & {
 	readonly passwordConfirmFallbackPath?: string;
 };
 
+/** An account configuration before a boot has decided its switches. */
+export type SwitchedConfig = Omit<AccountConfig, SwitchableCapability> &
+	Partial<Record<SwitchableCapability, CapabilitySwitch>>;
+
 function runtime(options: Omit<AccountServicesOptions, 'mail'>, authConfig: AccountConfig) {
 	const env = Object.freeze({ ...options.environment });
-
-	if (!authConfig.saml && env.FEATURE_SAML === 'true') {
-		throw new Error('SAML was not selected. Generate this feature with --saml before enabling it.');
-	}
 
 	const events = options.authEvents ?? new AuthEvents();
 
@@ -206,7 +257,9 @@ export function createGuestServices(
 }
 
 /** `true` when a configuration value selects a capability, `false` when it cannot, else `boolean`. */
-type Selected<V> = [V] extends [undefined | false]
+type Selected<V> = [Extract<V, (...args: never) => unknown>] extends [never] ? Fixed<V> : boolean;
+
+type Fixed<V> = [V] extends [undefined | false]
 	? false
 	: undefined extends V
 		? boolean
@@ -271,7 +324,7 @@ type BaseAccountServices = {
 };
 
 /** The account services of an auth configuration: one member per selected capability. */
-export type AccountServices<C extends AccountConfig> = Readonly<
+export type AccountServices<C extends SwitchedConfig> = Readonly<
 	BaseAccountServices &
 		Capability<C['cookie'], SessionCapability> &
 		Capability<C['serverViews'], { readonly flash: FlashSessionOptions }> &
@@ -298,7 +351,7 @@ function createPendingMfaProof(options: AccountServicesOptions, secret: string):
 	});
 }
 
-export function createAccountServices<const C extends AccountConfig>(
+export function createAccountServices<const C extends SwitchedConfig>(
 	options: AccountServicesOptions,
 	authConfig: C,
 	accounts: AccountDirectoryDefinition,
@@ -306,9 +359,11 @@ export function createAccountServices<const C extends AccountConfig>(
 
 export function createAccountServices(
 	options: AccountServicesOptions,
-	authConfig: AccountConfig,
+	selection: SwitchedConfig,
 	accounts: AccountDirectoryDefinition,
 ): AccountServices<AccountConfig> {
+	const authConfig: AccountConfig = resolveSwitches(selection, options.environment);
+
 	const { withAuthIdentifier, rls } = accounts;
 
 	// A module's platform admin grant reaches no workspace request; it is refused there.
@@ -341,10 +396,14 @@ export function createAccountServices(
 	const { env, events, snapshot, config } = runtime(options, authConfig);
 
 	const workspace = workspaceGrants
-		? createWorkspacePolicy(snapshot.roleAbilities('member'), workspaceGrants)
+		? createWorkspacePolicy(
+				snapshot.roleAbilities('member'),
+				workspaceGrants,
+				options.managerAbilities,
+			)
 		: undefined;
 
-	const mfaSecrets = createMfaSecretCodec(env);
+	const mfaSecrets = createMfaSecretCodec(env, { required: accounts.schema.mfa });
 
 	// One codec and one token pepper for every account read and write; refuses encryption
 	// without a lookup column and a store without a pepper.
@@ -544,8 +603,24 @@ export {
 	type AccountPersistence,
 } from './accountDirectory';
 
+function capabilityFlags(
+	config: Partial<Record<SwitchableCapability, boolean>> & { readonly token: boolean },
+	accounts: AccountDirectoryDefinition,
+): AccountCapabilityFlags {
+	return Object.freeze({
+		token: config.token,
+		mfa: accounts.schema.mfa,
+		passkeys: accounts.schema.passkeys,
+		registration: config.registration === true,
+		github: config.github === true,
+		oidc: config.oidc === true,
+		saml: config.saml === true,
+		scim: config.scim === true,
+	});
+}
+
 /** One binding owns both the guard choice and the services used by HTTP and account commands. */
-export function accountProvider<const C extends AccountConfig>(
+export function accountProvider<const C extends SwitchedConfig>(
 	accounts: AccountDirectoryDefinition,
 	configuration: C,
 ): Readonly<{
@@ -553,6 +628,9 @@ export function accountProvider<const C extends AccountConfig>(
 	token: ServiceToken<AccountServices<C>>;
 	session: boolean;
 	signedUrls: boolean;
+	capabilities:
+		| AccountCapabilityFlags
+		| ((environment: Readonly<Record<string, string | undefined>>) => AccountCapabilityFlags);
 	create: (options: AccountServicesOptions) => AccountServices<C>;
 }> {
 	const grants = configuration.workspaceGrants;
@@ -571,9 +649,13 @@ export function accountProvider<const C extends AccountConfig>(
 
 	return Object.freeze({
 		accounts,
-		token: createServiceToken<AccountServices<C>>('starter.auth.services'),
+		token: createServiceToken<AccountServices<C>>('auth.services'),
 		session: config.cookie,
 		signedUrls: config.signedUrls,
+		capabilities: SWITCHABLE.some((key) => typeof config[key] === 'function')
+			? (environment: Readonly<Record<string, string | undefined>>) =>
+					capabilityFlags(resolveSwitches(config, environment), accounts)
+			: capabilityFlags(resolveSwitches(config, {}), accounts),
 		create: (options: AccountServicesOptions) =>
 			createAccountServices<C>(options, config, accounts),
 	});

@@ -31,7 +31,7 @@ test('the API reference lists the selected enterprise sign-in routes a React app
 	expect(docs).toContain('| `POST` | `/auth/saml/acs` |');
 });
 
-test('React workspace guidance distinguishes browser verification and cookie rotation from JSON and bearer flows', () => {
+test('a React README points at the account guidance AGENTS.md links to', () => {
 	const plan = compileStarterFeatures(
 		fixtureLayers(parseFixtureArgs(['--frontend=react', '--tenancy=rls', '--api-tokens', '--yes'])),
 	);
@@ -40,15 +40,8 @@ test('React workspace guidance distinguishes browser verification and cookie rot
 
 	const agents = renderAgentInstructions('app', plan);
 
-	expect(readme).toContain(
-		'When you are signed in to that account, verification returns you to `/`.',
-	);
-	expect(readme).toContain('For JSON verification use signed `POST /api/v1/auth/verify-email`.');
-	expect(readme).toContain(
-		'Refresh the token after a successful session sign-in, session logout or browser MFA enrollment',
-	);
-	expect(readme).toContain('This account endpoint can be used before joining it.');
 	expect(readme).not.toContain('](docs/API.md)');
+	expect(readme).toContain('## Accounts and sign-in');
 	expect(agents).toContain('identity-only policy on account routes such as invitation acceptance');
 	expect(agents).toContain('(README.md#accounts-and-sign-in)');
 });
@@ -71,22 +64,27 @@ test('bearer-only guidance requires the setup proof and distinguishes MFA enroll
 	);
 	expect(docs).not.toContain('/auth/saml');
 	expect(docs).not.toContain('`/api/v1/auth/csrf`');
-	expect(readme).toContain('[generated API guide](docs/API.md)');
-	expect(readme).not.toContain('verification returns you to `/`');
+	expect(readme).toContain('[API guide](docs/API.md)');
 });
 
-test('the first administrator enrolls MFA with the current confirmation and setup token', () => {
-	for (const frontend of ['react', 'api']) {
-		const plan = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs([`--frontend=${frontend}`, '--mfa', '--yes'])),
-		);
+test.each(['react', 'api'])('a %s README stays a short, example-first page', (frontend) => {
+	const plan = compileStarterFeatures(
+		fixtureLayers(
+			parseFixtureArgs([
+				`--frontend=${frontend}`,
+				'--tenancy=rls',
+				'--scim',
+				'--billing',
+				'--webhooks',
+				'--registration',
+				'--passkeys',
+				'--yes',
+			]),
+		),
+	);
 
-		const readme = renderReadme('app', plan);
+	const readme = renderReadme('app', plan);
 
-		expect(readme).toContain('submit `{ code, setupToken }`');
-		expect(readme).not.toContain('secret, proof');
-		expect(readme.includes('send the returned value as `X-Password-Confirmation`')).toBe(
-			frontend === 'api',
-		);
-	}
+	expect(readme.split(/\s+/).length).toBeLessThan(1800);
+	expect(readme.indexOf('## A first resource')).toBeLessThan(readme.indexOf('## Layout'));
 });

@@ -18,6 +18,7 @@ import {
 	postgresUrlUsername,
 } from '@getstrata/core/tenant/enableTenantRls';
 
+import { assertAccountSchemaMatches } from './auth/accountSchemaCheck';
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
 import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
@@ -37,6 +38,8 @@ interface MigrationCommandOptions {
 	/** The conventional directory is optional when an application has no file migrations. */
 	readonly allowMissingDirectory?: boolean;
 	readonly tenancy: 'none' | 'rls';
+	/** The auth configuration selects SCIM, whose tables the migrations have to write. */
+	readonly scim?: boolean;
 	/** The application's environment defaults and development database URLs. */
 	readonly defaults: Environment;
 	readonly database: (environment: Environment) => DatabaseConnectionOptions;
@@ -45,6 +48,8 @@ interface MigrationCommandOptions {
 		/** A built-in migration will reconcile local operations grants on the resulting schema. */
 		beforeMigration?: boolean;
 		environment?: Environment;
+		/** The declared grants, with those of the integrations that are on. */
+		runtimeGrants?: PostgresRuntimeGrants;
 	}) => Promise<unknown>;
 	/** RLS: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
@@ -89,7 +94,14 @@ interface MigrationCommands {
  * does, owns one migration connection and closes it. Boot can reuse its resolved configuration.
  */
 function composeMigrationCommands(options: MigrationCommandOptions) {
-	const { directory, tenancy, defaults, database, ensureDatabase, runtimeGrants } = options;
+	const { directory, tenancy, defaults, database, runtimeGrants } = options;
+
+	const provisioning = options.ensureDatabase;
+
+	const ensureDatabase =
+		provisioning &&
+		((selected: Parameters<typeof provisioning>[0]) =>
+			provisioning(runtimeGrants ? { ...selected, runtimeGrants } : selected));
 
 	const commandDefaults = migrationEnvironmentDefaults(defaults);
 
@@ -151,11 +163,13 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	}
 
 	async function load(): Promise<readonly Migration[]> {
-		return Object.freeze(
-			await loadMigrationsFromDirectory(directory, {
-				allowMissing: options.allowMissingDirectory,
-			}),
-		);
+		const migrations = await loadMigrationsFromDirectory(directory, {
+			allowMissing: options.allowMissingDirectory,
+		});
+
+		assertAccountSchemaMatches(migrations, { tenancy, scim: options.scim === true });
+
+		return Object.freeze(migrations);
 	}
 
 	/** Production databases are never reset, so no command is offered there. */

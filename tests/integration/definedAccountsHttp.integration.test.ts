@@ -1,0 +1,310 @@
+import { expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { defineModel, field } from '@getstrata/core/database/model';
+
+import { defineApp } from '../../src/bootstrap/application';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { createTestApp } from '../../src/bootstrap/testing';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+
+class User extends defineModel({
+	table: 'users',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		email: field.string(),
+		email_lookup: field.string(),
+		password: field.string(),
+		is_admin: field.boolean(),
+		is_active: field.boolean(),
+		auth_version: field.number(),
+		tenant_id: field.number(),
+		mfa_secret: field.nullable(field.string()),
+		mfa_enabled: field.boolean(),
+		mfa_recovery_codes: field.nullable(field.string()),
+		mfa_last_totp_step: field.nullable(field.string()),
+		session_valid_after: field.nullable(field.timestamp()),
+		email_verified_at: field.nullable(field.timestamp()),
+		created_at: field.timestamp(),
+		updated_at: field.timestamp(),
+	},
+	defaultOrderBy: { column: 'id', direction: 'ASC' },
+}) {
+	static $fillable = ['name'] as const;
+}
+
+const SCIM_TOKEN = 'second-workspace-provisioning-token';
+
+const password = 'Correct-Horse-Battery-9!';
+
+test(
+	'the auth configuration decides registration, verification and the SCIM workspace over HTTP',
+	() =>
+		withPostgresProvisioningFixture(async (fixture) => {
+			const root = await mkdtemp(join(tmpdir(), 'strata-defined-accounts-'));
+
+			const operationsRole = fixture.ownerRole.replace(
+				'strata_perm_owner_',
+				'strata_accounts_ops_',
+			);
+
+			const schema = resolve(import.meta.dir, '../../src/bootstrap/auth/accountSchema.ts');
+
+			await writeFile(
+				join(root, '0001_account_schema.ts'),
+				`import { createAccountSchemaMigration } from ${JSON.stringify(schema)};\n` +
+					`export default createAccountSchemaMigration('0001_account_schema', { rls: true });\n`,
+			);
+
+			const environment = {
+				APP_ENV: 'test',
+				APP_URL: 'http://localhost',
+				APP_DATABASE_URL: fixture.connectionUrl(fixture.runtimeRole),
+				DATABASE_URL: fixture.connectionUrl(fixture.runtimeRole),
+				MIGRATION_DATABASE_URL: fixture.connectionUrl(
+					decodeURIComponent(new URL(process.env.MIGRATION_DATABASE_URL ?? '').username),
+				),
+				OPERATIONS_DATABASE_URL: fixture.connectionUrl(operationsRole),
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				MAIL_DRIVER: 'log',
+				OTEL_SDK_DISABLED: 'true',
+				SESSION_SECRET: 'defined-accounts-session-secret-of-sufficient-length',
+				SIGNED_URL_SECRET: 'defined-accounts-signing-secret-of-sufficient-length',
+				TOKEN_HASH_PEPPER: 'defined-accounts-token-pepper-of-sufficient-length',
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+				SCIM_TENANT_TOKENS: `2:${SCIM_TOKEN}`,
+			};
+
+			const page: Record<string, unknown> = {};
+
+			const define = (selection: Record<string, unknown>) =>
+				defineApp({
+					root,
+					frontend: 'react',
+					tenancy: 'rls',
+					database: () => ({ url: environment.APP_DATABASE_URL }),
+					migrations: { directory: '.' },
+					outbox: { listeners: [] },
+					renderPage: (name: string, data: Record<string, unknown>) => {
+						Object.assign(page, data);
+
+						return name;
+					},
+					// SCIM provisions into the second workspace, so its account signs in there.
+					publicTenancy: { resolveTenantId: async () => (selection.registration ? 1 : 2) },
+					routes: (dependencies: Parameters<typeof createHttpKernel>[0]) => ({
+						'/verified-only': {
+							GET: createHttpKernel(dependencies).route(async () => new Response('admitted'), {
+								auth: 'verified',
+							}),
+						},
+					}),
+					auth: defineAuth({ model: User, guards: ['session', 'api'], ...selection } as never),
+				} as never);
+
+			const open = async (selection: Record<string, unknown>) => {
+				const app = define(selection);
+
+				await app.migrations.migrate(environment);
+
+				return app.createAppServer({
+					environment,
+					migrate: false,
+					server: { port: 0, native: { hostname: '127.0.0.1' } },
+				});
+			};
+
+			try {
+				await fixture.admin.unsafe(
+					`CREATE ROLE ${quoteSqlIdentifier(operationsRole)} LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`,
+				);
+				fixture.ownRole(operationsRole);
+
+				for (const [selection, registration, verified] of [
+					[{ scim: true, passkeys: true }, false, true],
+					[{ registration: true, emailVerification: false }, true, false],
+				] as const) {
+					const server = await open(selection);
+
+					const url = (path: string) => new URL(path, server.server.url);
+
+					try {
+						if (!registration) {
+							await fixture.admin.unsafe(
+								"INSERT INTO tenant (id, slug) VALUES (1, 'first'), (2, 'second') ON CONFLICT DO NOTHING",
+							);
+							await fixture.admin.unsafe(
+								`GRANT USAGE ON SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${quoteSqlIdentifier(operationsRole)}`,
+							);
+						}
+
+						const login = await fetch(url('/login'));
+
+						expect(login.status).toBe(200);
+						expect(page.registrationEnabled).toBe(registration);
+						expect(page.passkeysEnabled).toBe(!registration);
+
+						const cookie = login.headers
+							.getSetCookie()
+							.map((value) => value.split(';')[0])
+							.join('; ');
+
+						const csrf = String(page.csrfToken);
+
+						const browser = {
+							cookie,
+							host: 'localhost',
+							origin: 'http://localhost',
+							'x-csrf-token': csrf,
+						};
+
+						const email = `person-${registration}@example.test`;
+
+						const api = await fetch(url('/api/v1/auth/register'), {
+							method: 'POST',
+							headers: {
+								...browser,
+								'content-type': 'application/json',
+								accept: 'application/json',
+							},
+							body: JSON.stringify({ name: 'Person', email, password }),
+						});
+
+						const form = await fetch(url('/register'), {
+							method: 'POST',
+							redirect: 'manual',
+							headers: browser,
+							body: new URLSearchParams({
+								_token: csrf,
+								name: 'Person',
+								email: `form-${email}`,
+								password,
+							}),
+						});
+
+						const shown = await fetch(url('/register'));
+
+						if (registration) {
+							expect([api.status, shown.status]).toEqual([201, 200]);
+							expect(form.status).toBe(302);
+						} else {
+							expect([api.status, form.status, shown.status]).toEqual([404, 404, 404]);
+
+							const created = await fetch(url('/scim/v2/Users'), {
+								method: 'POST',
+								headers: {
+									authorization: `Bearer ${SCIM_TOKEN}`,
+									'content-type': 'application/scim+json',
+									'x-tenant-id': '1',
+								},
+								body: JSON.stringify({
+									schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+									userName: 'provisioned@example.test',
+								}),
+							});
+
+							expect(created.status).toBe(201);
+							expect(
+								await fixture.admin.unsafe(
+									'SELECT tenant_id FROM auth_scim_profiles ORDER BY tenant_id',
+								),
+							).toEqual([{ tenant_id: 2 }]);
+							// An account to sign in with, not yet verified.
+							const hash = await Bun.password.hash(password);
+
+							await fixture.admin.unsafe(
+								`UPDATE users SET password = ${quoteSqlLiteral(hash)}, email_verified_at = NULL`,
+							);
+						}
+
+						const who = registration ? email : 'provisioned@example.test';
+
+						const signedIn = await fetch(url('/api/v1/auth/login'), {
+							method: 'POST',
+							headers: {
+								...browser,
+								'content-type': 'application/json',
+								accept: 'application/json',
+							},
+							body: JSON.stringify({ email: who, password }),
+						});
+
+						const session = signedIn.headers
+							.getSetCookie()
+							.map((value) => value.split(';')[0])
+							.join('; ');
+
+						const guarded = await fetch(url('/verified-only'), {
+							headers: { cookie: session, accept: 'application/json' },
+							redirect: 'manual',
+						});
+
+						expect(signedIn.status).toBe(200);
+						expect(guarded.status).toBe(verified ? 403 : 200);
+
+						if (verified) {
+							await fixture.admin.unsafe('UPDATE users SET email_verified_at = NOW()');
+
+							const admitted = await fetch(url('/verified-only'), {
+								headers: { cookie: session },
+							});
+
+							expect(admitted.status).toBe(200);
+						}
+					} finally {
+						await server.application.stop();
+					}
+				}
+
+				// Required single sign-on holds on the routes of either boot, configured or not.
+				const provider = {
+					OIDC_ISSUER: 'https://issuer.example.test',
+					OIDC_CLIENT_ID: 'client',
+					OIDC_CLIENT_SECRET: 'client-secret-of-sufficient-length-for-oidc',
+					OAUTH_STATE_SECRET: 'defined-accounts-state-secret-of-sufficient-length',
+				};
+
+				const sso = define({ registration: true, oidc: true });
+
+				for (const [mode, settings] of [
+					['http', provider],
+					['command', provider],
+					['command', {}],
+				] as const) {
+					const settled = { ...environment, ...settings, ENTERPRISE_SSO_REQUIRED: 'true' };
+
+					const client = await createTestApp({
+						environment: settled,
+						start: (selected) => sso.createApp({ environment: selected, mode, migrate: false }),
+					});
+
+					try {
+						await client.withCsrf();
+
+						const refused = await client.postJson('/api/v1/auth/login', {
+							email: 'person-true@example.test',
+							password,
+						});
+
+						expect([mode, refused.status, await refused.json()]).toEqual([
+							mode,
+							403,
+							{ error: 'Enterprise sign-in is required.' },
+						]);
+					} finally {
+						await client.stop();
+					}
+				}
+			} finally {
+				await rm(root, { force: true, recursive: true });
+			}
+		}),
+	60_000,
+);

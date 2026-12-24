@@ -29,7 +29,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-scim',
 		'--no-metrics',
 	],
-	{ publishedVersion },
+	{ publishedVersion, assurance: false },
 );
 
 const env = {
@@ -150,7 +150,7 @@ try {
 		),
 	);
 	await writeFile(join(fixture.app, 'billing-data-probe.ts'), probe);
-	const file = `${webhooks ? '0003' : '0002'}_billing_schema.ts`,
+	const file = `${webhooks ? '0005' : '0004'}_billing_schema.ts`,
 		migration = join(fixture.app, 'src/db/migrations', file),
 		held = join(fixture.app, 'pending-billing.ts');
 

@@ -12,17 +12,21 @@ const databases = ['postgres'] as const;
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp('none', [
-		'--frontend=react',
-		'--auth=cookie',
-		'--tenancy=none',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
-	]);
+	const fixture = await createGeneratedSecurityApp(
+		'none',
+		[
+			'--frontend=react',
+			'--auth=cookie',
+			'--tenancy=none',
+			'--cache=array',
+			'--queue=sync',
+			'--mail=log',
+			'--no-scim',
+			'--no-metrics',
+			'--no-docker',
+		],
+		{ assurance: false },
+	);
 
 	const env: Record<string, string | undefined> = {
 		...Object.fromEntries(
@@ -39,13 +43,6 @@ for (const database of databases) {
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
-		FEATURE_MFA: 'false',
-		FEATURE_EMAIL_VERIFICATION: 'false',
-		FEATURE_SCIM: 'false',
-		FEATURE_METRICS: 'false',
-		FEATURE_OAUTH: 'false',
-		FEATURE_SAML: 'false',
-		FEATURE_BILLING: 'false',
 		APP_URL: 'http://localhost:3000',
 		CSRF_TARGET_ORIGIN: undefined,
 	};

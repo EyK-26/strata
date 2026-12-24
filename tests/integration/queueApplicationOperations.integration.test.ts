@@ -18,7 +18,6 @@ import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 import { scheduleRunCommand } from '../../src/cli/commands/scheduleRun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
-import { REPOSITORY_APP_FEATURES } from '../helpers/repositoryAppFeatures';
 
 test('the queue application and scheduler keep operations and tenant job authority', () =>
 	withIsolatedPostgres(async (database) => {
@@ -90,7 +89,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 			const environment = {
 				APP_ENV: 'test',
 				TOKEN_HASH_PEPPER: 'fixture-queue-handoff-application-secret',
-				...REPOSITORY_APP_FEATURES,
 				FRONTEND_MODE: 'api',
 				DATABASE_URL: urls.get(mainRole),
 				OPERATIONS_DATABASE_URL: urls.get(operationsRole),
@@ -262,7 +260,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 test('queue application operations configuration fails before constructing an application', async () => {
 	const environment = {
 		APP_ENV: 'test',
-		...REPOSITORY_APP_FEATURES,
 		DATABASE_URL: 'postgres://runtime:unused@127.0.0.1:1/qapp_test',
 		FRONTEND_MODE: 'api',
 		TENANCY_DRIVER: 'rls',

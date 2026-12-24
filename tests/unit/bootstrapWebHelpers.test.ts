@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
-import { createCsrfProtection, parseFormBody } from '@getstrata/bootstrap/web/forms';
 import * as web from '@getstrata/bootstrap/web/index';
 import * as routing from '@getstrata/bootstrap/web/routing';
 import * as server from '@getstrata/bootstrap/web/server';
@@ -13,7 +12,6 @@ import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { BadRequestError } from '@getstrata/core/errors/http';
 import { createCsrfProtection as coreCreateCsrfProtection } from '@getstrata/core/http/csrfProtection';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
@@ -34,57 +32,8 @@ describe('slugify', () => {
 	});
 });
 
-describe('parseFormBody', () => {
-	test('decodes urlencoded fields, including + as space, and retains empty fields without =', async () => {
-		const form = await parseFormBody(
-			new Request('http://example.test/', {
-				method: 'POST',
-				headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
-				body: 'title=Hello+there&note=caf%C3%A9%20%26%20more&flag&empty=',
-			}),
-		);
-
-		expect(form).toEqual({
-			fields: { title: 'Hello there', note: 'café & more', flag: '', empty: '' },
-			files: {},
-		});
-	});
-
-	test('separates multipart text fields from uploaded files', async () => {
-		const body = new FormData();
-
-		body.set('name', 'report');
-		body.set('upload', new File(['payload'], 'report.txt', { type: 'text/plain' }));
-
-		const form = await parseFormBody(new Request('http://example.test/', { method: 'POST', body }));
-
-		expect(form.fields).toEqual({ name: 'report' });
-		expect(Object.keys(form.files)).toEqual(['upload']);
-		expect(form.files.upload?.name).toBe('report.txt');
-		expect(await form.files.upload?.text()).toBe('payload');
-	});
-
-	test('rejects non-form and missing content types consistently with core', async () => {
-		const json = new Request('http://example.test/', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: '{"a":1}',
-		});
-
-		await expect(parseFormBody(json)).rejects.toThrow(BadRequestError);
-		await expect(parseFormBody(new Request('http://example.test/'))).rejects.toThrow(
-			BadRequestError,
-		);
-	});
-
-	test('re-exports the core CSRF protection factory', () => {
-		expect(createCsrfProtection).toBe(coreCreateCsrfProtection);
-	});
-});
-
 describe('web bootstrap barrel', () => {
 	test('re-exports the same bindings as its source modules', () => {
-		expect(web.parseFormBody).toBe(parseFormBody);
 		expect(web.createCsrfProtection).toBe(coreCreateCsrfProtection);
 		expect(web.slugify).toBe(slugify);
 		expect(web.routeParams).toBe(routing.routeParams);

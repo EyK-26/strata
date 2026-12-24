@@ -1,0 +1,154 @@
+[
+	{
+		"name": "react-default",
+		"args": []
+	},
+	{
+		"name": "react-rls-every-capability",
+		"args": [
+			"--tenancy=rls",
+			"--registration",
+			"--api-tokens",
+			"--passkeys",
+			"--oidc",
+			"--saml",
+			"--oauth-github",
+			"--scim",
+			"--billing",
+			"--webhooks"
+		]
+	},
+	{
+		"name": "api-rls-scim-tokens",
+		"args": ["--frontend=api", "--tenancy=rls", "--scim", "--billing", "--webhooks"]
+	},
+	{
+		"name": "api-no-tenancy",
+		"args": ["--frontend=api"]
+	},
+	{
+		"name": "api-cookie-bare",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"]
+	},
+	{
+		"name": "api-cookie-all",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa", "--email-verification"]
+	},
+	{
+		"name": "api-cookie-mfa",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"]
+	},
+	{
+		"name": "api-cookie-verification",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"]
+	},
+	{
+		"name": "api-token-bare",
+		"args": ["--frontend=api", "--auth=token", "--tenancy=none"]
+	},
+	{
+		"name": "api-token-all",
+		"args": ["--frontend=api", "--tenancy=none", "--mfa", "--email-verification"]
+	},
+	{
+		"name": "api-cookie-token-bare",
+		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"]
+	},
+	{
+		"name": "api-cookie-token-all",
+		"args": [
+			"--frontend=api",
+			"--auth=cookie-token",
+			"--tenancy=none",
+			"--mfa",
+			"--email-verification"
+		]
+	},
+	{
+		"name": "react-cookie-bare",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls"]
+	},
+	{
+		"name": "react-cookie-all",
+		"args": [
+			"--frontend=react",
+			"--tenancy=rls",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-cookie-mfa",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--mfa"]
+	},
+	{
+		"name": "react-cookie-verification",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--email-verification"]
+	},
+	{
+		"name": "react-cookie-github",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oauth-github"]
+	},
+	{
+		"name": "react-cookie-oidc",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oidc"]
+	},
+	{
+		"name": "react-token-bare",
+		"args": ["--frontend=react", "--auth=token", "--tenancy=rls"]
+	},
+	{
+		"name": "react-token-all",
+		"args": [
+			"--frontend=react",
+			"--auth=token",
+			"--tenancy=rls",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-cookie-token-bare",
+		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=rls"]
+	},
+	{
+		"name": "react-cookie-token-all",
+		"args": [
+			"--frontend=react",
+			"--api-tokens",
+			"--tenancy=rls",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-no-tenancy-every-capability",
+		"args": [
+			"--frontend=react",
+			"--tenancy=none",
+			"--registration",
+			"--api-tokens",
+			"--passkeys",
+			"--oidc",
+			"--saml",
+			"--oauth-github",
+			"--scim",
+			"--billing",
+			"--webhooks"
+		]
+	},
+	{
+		"name": "react-rls-passkeys-only",
+		"args": ["--frontend=react", "--tenancy=rls", "--passkeys"]
+	},
+	{
+		"name": "api-rls-scim",
+		"args": ["--frontend=api", "--tenancy=rls", "--scim"]
+	}
+]

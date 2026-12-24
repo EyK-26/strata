@@ -88,14 +88,19 @@ describe('createMemoryLoginThrottleMiddleware', () => {
 
 describe('shared credential admission', () => {
 	test('generated RLS session and token login actions use the same application limiter', async () => {
-		const routes = await readFile(join(generated.rls, 'src/routes/api.ts'), 'utf8');
+		// The route inventory is read from a booted application and pinned by its own test.
+		const inventory: Record<string, { labels: string[] }> = JSON.parse(
+			await readFile(
+				join(
+					import.meta.dir,
+					'../fixtures/security/route-inventory-react-rls-every-capability.txt',
+				),
+				'utf8',
+			),
+		);
 
-		expect(routes).toMatch(
-			/"\/api\/v1\/auth\/login": \{\s*POST: kernel.route\(controller.loginWithCookie,/,
-		);
-		expect(routes).toMatch(
-			/"\/api\/v1\/auth\/tokens": \{\s*POST: kernel.route\(controller.loginWithToken,/,
-		);
-		expect(routes).not.toContain('throttle: "login"');
+		for (const path of ['/api/v1/auth/login POST', '/api/v1/auth/tokens POST']) {
+			expect(inventory[path]?.labels).not.toContain('throttle');
+		}
 	});
 });

@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -16,10 +15,8 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
-import { renderInitialAdminMigration } from '../../packages/strata-starter/src/renderInitialAdmin.ts';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations.ts';
-import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -92,26 +89,14 @@ async function exercise(
 		await Bun.write(join(provenance, 'resolved.json'), JSON.stringify({ app, installed }, null, 2));
 	}
 
-	await Bun.write(
-		join(app, 'schema.ts'),
-		renderStarterSchemaMigration(compileStarterFeatures(layers)),
-	);
-	await Bun.write(
-		join(app, 'claim.ts'),
-		renderInitialAdminMigration(compileStarterFeatures(layers)) ?? '',
-	);
-	const schema = (await import(join(app, 'schema.ts'))).default;
-
-	const claim = (await import(join(app, 'claim.ts'))).default;
+	const schema = createAccountSchemaMigration('0001_account_schema', { rls });
 
 	await schema.up(db);
-	await claim.up(db);
 
 	await grantPostgresAppRolePrivileges(db, {
 		database: decodeURIComponent(new URL(url).pathname.slice(1)),
 		role: runtimeRole,
 		rls,
-		runtimeGrants: starterRuntimeGrants(compileStarterFeatures(layers)),
 	});
 
 	if (operations) {
@@ -365,7 +350,7 @@ console.log("fixture.provisioned");`,
 		).toEqual([{ tenant_id: 1, role: 'owner', status: 'active' }]);
 	}
 
-	await expect(claim.down(db)).rejects.toThrow('Cannot discard');
+	await expect(schema.down(db)).rejects.toThrow('administrative credential-reset procedure');
 	// Deleting the account does not rearm the one-time provisioning command.
 	await db.unsafe(`DELETE FROM ${users} WHERE is_admin=${adminLiteral}`);
 	const removedAdmin = await command('third@example.test');

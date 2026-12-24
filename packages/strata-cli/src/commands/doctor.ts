@@ -29,7 +29,7 @@ interface DoctorCheck {
 }
 
 /** The checks `/ready` covers; a boot that fails serves nothing at all. */
-const READINESS = new Set(['boot', 'database', 'redis', 'schema']);
+const READINESS = new Set(['boot', 'capabilities', 'database', 'redis', 'schema']);
 
 const check = (
 	name: string,
@@ -66,6 +66,11 @@ function thrown(
 	reason: string,
 	fix: string,
 ): DoctorCheck {
+	// A boot refusal already says what is wrong, without driver text or values.
+	if (isBootRefusal(error)) {
+		return failed(name, error.message, 'Make the change it names, then run `bun strata doctor`.');
+	}
+
 	const diagnosis = diagnoseFailure(error, context);
 
 	return diagnosis
@@ -79,11 +84,7 @@ const advisory = (result: DoctorCheck): DoctorCheck => ({ ...result, status: 'wa
 /** A boot that fails leaves nothing else to check. */
 function bootFailure(error: unknown, env: EnvRecord): DoctorCheck {
 	if (isBootRefusal(error)) {
-		return failed(
-			'boot',
-			error.message,
-			`Fix that setting; database logins are described in ${grantGuide('operations')}.`,
-		);
+		return failed('boot', error.message, 'Make the change it names, then run `bun strata doctor`.');
 	}
 
 	return thrown(
@@ -322,6 +323,20 @@ async function runDoctorChecks(
 	const checks: DoctorCheck[] = [
 		services.checks.database === 'ok' ? ok('database') : await databaseCheck(app, env),
 	];
+
+	// An HTTP boot would refuse with this. The message names variables only, never their values.
+	if (app.unmetCapabilities) {
+		checks.push(
+			failed(
+				'capabilities',
+				app.unmetCapabilities
+					.replaceAll(':\n  - ', ': ')
+					.replaceAll('\n  - ', '; ')
+					.replaceAll('\n', '. '),
+				'Make each change it names, then run `bun strata secrets:check`.',
+			),
+		);
+	}
 
 	if (services.checks.redis !== 'skipped') {
 		checks.push(services.checks.redis === 'ok' ? ok('redis') : await redisCheck(app, env));

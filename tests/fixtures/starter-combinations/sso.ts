@@ -6,7 +6,8 @@ import type { Application } from '@getstrata/core/contracts/application';
 import { generateTotp } from '@getstrata/core/security/totp';
 
 const appDir = process.cwd();
-const layers = JSON.parse(await Bun.file(resolve(appDir, 'strata.layers.json')).text()).layers;
+const settings = await Bun.file(resolve(appDir, 'src/config/app.ts')).text();
+const frontend = /frontend:\s*"api"/.test(settings) ? 'api' : 'react';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const codes = new Map<string, URLSearchParams>();
 const email = `oidc-customer-${Date.now()}@example.test`;
@@ -135,7 +136,6 @@ issuer = `http://127.0.0.1:${idp.port}`;
 Object.assign(process.env, {
 	APP_ENV: 'local',
 	APP_URL: 'http://localhost:3000',
-	FEATURE_OAUTH: 'true',
 	OIDC_ISSUER: issuer,
 	OIDC_CLIENT_ID: 'ordinary-fixture-client',
 	OIDC_CLIENT_SECRET: 'ordinary-local-fixture-secret',
@@ -235,7 +235,7 @@ try {
 	// The provider email alone must never link a password account. Verify the
 	// contact address, then bind the exact issuer, client and provider subject.
 	const { enterpriseIdentityBinding } = await import('@getstrata/bootstrap/auth/accounts');
-	const { accounts } = await import(resolve(appDir, 'src/bootstrap/authDirectory.ts'));
+	const { accounts } = await import(resolve(appDir, 'src/bootstrap/createApp.ts'));
 	const { createFieldEncryptionCodec } = await import('@getstrata/core/crypto/fieldEncryption');
 	const lookup: string = accounts
 		.bindEmails(createFieldEncryptionCodec({ ...process.env }))
@@ -291,7 +291,7 @@ try {
 	const destination = required(mfa.response.headers.get('location'));
 	const challenge = await request('with-mfa-follow-redirect', destination);
 	assert.equal(challenge.response.status, 200, 'SSO must lead to a reachable MFA challenge');
-	assert.equal(layers.frontend, 'react');
+	assert.equal(frontend, 'react');
 	assert.equal((await request('general-web-login', '/login')).response.status, 200);
 	assert.match(challenge.text, /Two-factor code/);
 	if (challenge.response.status === 200) {
@@ -340,7 +340,7 @@ try {
 				packageVersion: JSON.parse(
 					await Bun.file(resolve(appDir, 'node_modules/@getstrata/core/package.json')).text(),
 				).version,
-				frontend: layers.frontend,
+				frontend,
 				evidence,
 				tokenRequests,
 				jwksRequests,

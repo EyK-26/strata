@@ -289,19 +289,11 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		'src/routes/web.ts',
 		'src/models/register.ts',
 		'src/policies/register.ts',
-		'src/db/migrations/0001_starter_schema.ts',
-		'src/http/controllers/AuthController.ts',
+		'src/db/migrations/0001_account_schema.ts',
 		'src/models/User.ts',
 		'src/db/factories/UserFactory.ts',
-		'src/models/AuthOneTimeToken.ts',
-		'src/db/migrations/0006_account_state.ts',
-		'src/db/migrations/0008_auth_credential_indexes.ts',
-		'src/db/migrations/0014_encryption_rotation.ts',
+		'src/db/migrations/0003_encryption_rotation.ts',
 	];
-
-	if (decisions.htmlAuth) {
-		artifacts.push('src/http/controllers/AuthWebController.ts');
-	}
 
 	if (decisions.serverViews) {
 		artifacts.push(
@@ -314,10 +306,6 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 			'resources/js/render.tsx',
 			'public/assets/site.css',
 		);
-	}
-
-	if (decisions.token) {
-		artifacts.push('src/models/ApiToken.ts');
 	}
 
 	if (decisions.htmlAuth) {
@@ -341,25 +329,6 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		artifacts.push('resources/js/Pages/Auth/VerifyEmail.tsx');
 	}
 
-	if (layers.extras.scim) {
-		artifacts.push('src/http/controllers/ScimController.ts');
-	}
-
-	if (layers.extras.billing) {
-		artifacts.push(
-			'src/billing/applyStripeWebhook.ts',
-			'src/http/controllers/BillingController.ts',
-		);
-	}
-
-	if (layers.extras.webhooks) {
-		artifacts.push(
-			'src/jobs/dispatchOutboundWebhookJob.ts',
-			'src/webhooks/dispatchWebhook.ts',
-			'src/http/controllers/WebhookController.ts',
-		);
-	}
-
 	return Object.freeze({
 		version: 1,
 		layers,
@@ -375,13 +344,7 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 	});
 }
 
-/** Credential tables installed by this starter's authentication schema. */
-export function starterCredentialTables(plan: StarterFeaturePlan): string[] {
-	const { cookie, token } = plan.decisions;
-
-	return [
-		'auth_one_time_tokens',
-		...(cookie ? ['sessions'] : []),
-		...(token ? ['api_tokens'] : []),
-	];
+/** The credential tables of the account schema, all pruned on the schedule. */
+export function starterCredentialTables(): string[] {
+	return ['auth_one_time_tokens', 'sessions', 'api_tokens'];
 }

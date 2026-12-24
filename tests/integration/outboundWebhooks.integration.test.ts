@@ -1,22 +1,17 @@
 import { expect, spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { ServiceContainer } from '@getstrata/core/contracts/container';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { classifyPostgresFailure } from '@getstrata/core/database/errors';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 import type { JobContext, QueueDispatcher } from '@getstrata/core/queue';
 import * as outboundTransport from '@getstrata/core/security/safeFetch';
 import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
-import { renderWebhooksMigration } from '../../packages/strata-starter/src/renderWebhooks';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
+import { createWebhooksSchemaMigration } from '../../src/bootstrap/integrations/schema';
 import {
 	APPLICATION_WEBHOOKS,
 	DispatchOutboundWebhookJob,
@@ -28,12 +23,10 @@ import {
 	createNativePersistenceApplication,
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
 
 const configuration = {
 	APP_ENV: 'test',
 	APP_USER_AGENT: 'Synthetic Store',
-	FEATURE_WEBHOOKS: 'true',
 	WEBHOOK_ALLOW_PRIVATE: 'true',
 	WEBHOOK_SIGNATURE_HEADER: 'X-Store-Signature',
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
@@ -44,50 +37,15 @@ function useWebhooks(
 	work: (app: Awaited<ReturnType<typeof createNativePersistenceApplication>>) => Promise<void>,
 ) {
 	return withIsolatedPostgres(async (isolated) => {
-		const plan = compileStarterFeatures(
-			fixtureLayers(
-				parseFixtureArgs([
-					'webhook-fixture',
-					'--yes',
-					'--frontend=react',
-					'--auth=cookie',
-					'--email-verification',
-					'--mfa',
-					`--tenancy=${tenancy}`,
-					'--webhooks',
-				]),
-			),
-		);
-
-		const dir = await mkdtemp(join(tmpdir(), 'strata-webhook-migrations-'));
+		const rls = tenancy === 'rls';
 
 		const admin = new SQL(isolated.url);
 
 		try {
-			for (const [index, source] of [
-				renderStarterSchemaMigration(plan),
-				renderWebhooksMigration(plan),
-			].entries()) {
-				if (!source) {
-					throw new Error('Expected the generated migration for this webhook test.');
-				}
-
-				const file = join(dir, `migration-${index}.ts`);
-
-				await writeFile(
-					file,
-					source.replace(
-						'@getstrata/core/database/schema',
-						import.meta.resolve('@getstrata/core/database/schema'),
-					),
-				);
-				const { default: migration }: { default: Migration } = await import(file);
-
-				await migration.up(admin);
-			}
+			await createAccountSchemaMigration('0001_account_schema', { rls }).up(admin);
+			await createWebhooksSchemaMigration('0004_webhooks_schema', { rls }).up(admin);
 		} finally {
 			await admin.close();
-			await rm(dir, { force: true, recursive: true });
 		}
 
 		const app = await createNativePersistenceApplication({
@@ -139,9 +97,9 @@ test(
 	'webhook subscription and dispatch reject invalid inputs before persisting or publishing',
 	() =>
 		useWebhooks('none', async (app) => {
-			const webhooks = new OutboundWebhooks(configuration);
+			const webhooks = new OutboundWebhooks(configuration, true);
 
-			const disabled = new OutboundWebhooks({ ...configuration, FEATURE_WEBHOOKS: 'false' });
+			const disabled = new OutboundWebhooks(configuration, false);
 
 			const { queue, messages } = capturedJobs();
 
@@ -204,7 +162,7 @@ test(
 	'webhook attempts preserve the signed body and retry identity while recording each outcome',
 	() =>
 		useWebhooks('none', async (app) => {
-			const webhooks = new OutboundWebhooks(configuration);
+			const webhooks = new OutboundWebhooks(configuration, true);
 
 			const { queue, messages, take } = capturedJobs();
 
@@ -461,7 +419,7 @@ test(
 	'tenant webhook attempts use the selected workspace for delivery and diagnostics',
 	() =>
 		useWebhooks('rls', async ({ run, tenant }) => {
-			const webhooks = new OutboundWebhooks({ ...configuration, TENANCY_DRIVER: 'rls' });
+			const webhooks = new OutboundWebhooks({ ...configuration, TENANCY_DRIVER: 'rls' }, true);
 
 			const { queue, messages, take } = capturedJobs();
 
@@ -546,7 +504,7 @@ test(
 	'webhook recording errors preserve delivery failures and response cleanup alone does not retry',
 	() =>
 		useWebhooks('none', async (app) => {
-			const webhooks = new OutboundWebhooks(configuration);
+			const webhooks = new OutboundWebhooks(configuration, true);
 
 			const { queue, take } = capturedJobs();
 

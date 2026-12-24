@@ -1,5 +1,13 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,11 +19,9 @@ import {
 } from '../../../packages/strata-starter/src/generate.ts';
 import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
-import { renderAuthProvider } from '../../../packages/strata-starter/src/renderAuth.ts';
+import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
 import { renderConfigTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import { renderDatabaseTs } from '../../../packages/strata-starter/src/renderDatabase.ts';
-import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
-import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const owned: string[] = [];
@@ -54,21 +60,6 @@ function inventory(directory: string, prefix = ''): string[] {
 		.sort();
 }
 
-test('generator metadata is an exact inventory while choices have one metadata owner', () => {
-	const { directory, plan } = generate();
-
-	const metadata = JSON.parse(readFileSync(join(directory, '.strata/generator.json'), 'utf8'));
-
-	const choices = JSON.parse(readFileSync(join(directory, 'strata.layers.json'), 'utf8'));
-
-	expect(Object.keys(metadata).sort()).toEqual(['emittedArtifacts', 'starter', 'version']);
-	expect(metadata.version).toBe(plan.version);
-	expect(metadata.emittedArtifacts).toEqual(inventory(directory));
-	expect(choices.layers).toEqual({ ...plan.layers, database: 'postgres' });
-	expect(metadata).not.toHaveProperty('layers');
-	expect(metadata).not.toHaveProperty('decisions');
-});
-
 test('default generation omits unused integration settings, providers, routes and SSO helpers', () => {
 	const { directory } = generate();
 
@@ -77,10 +68,10 @@ test('default generation omits unused integration settings, providers, routes an
 	const config = readFileSync(join(directory, 'src/config/app.ts'), 'utf8');
 
 	// Generation-time features are application defaults, not .env lines a container never sees.
-	expect(config).toContain('"FEATURE_MFA": "true"');
-	expect(config).toContain('"FEATURE_EMAIL_VERIFICATION": "true"');
-	expect(config).toContain('"FEATURE_REGISTRATION": "false"');
-	expect(env).not.toMatch(/^FEATURE_(MFA|EMAIL_VERIFICATION|REGISTRATION)=/m);
+	expect(config).not.toMatch(/FEATURE_(MFA|EMAIL_VERIFICATION|REGISTRATION)/);
+	expect(readFileSync(join(directory, 'src/config/auth.ts'), 'utf8')).toContain(
+		'registration: false',
+	);
 
 	for (const name of [
 		'SAML_',
@@ -90,36 +81,22 @@ test('default generation omits unused integration settings, providers, routes an
 		'SIEM_',
 		'REDIS_',
 		'METRICS_TOKEN',
-		'FEATURE_SAML',
-		'FEATURE_OAUTH',
-		'FEATURE_BILLING',
-		'FEATURE_SCIM',
 		'TENANCY_DRIVER',
 	]) {
 		expect(env).not.toContain(name);
 	}
 
-	const auth = readFileSync(join(directory, 'src/bootstrap/auth.ts'), 'utf8');
+	const auth = readFileSync(join(directory, 'src/config/auth.ts'), 'utf8');
 
 	const api = readFileSync(join(directory, 'src/routes/api.ts'), 'utf8');
 
-	const controllers = ['AuthController.ts', 'AuthWebController.ts']
-		.map((file) => join(directory, 'src/http/controllers', file))
-		.filter((file) => existsSync(file))
-		.map((file) => readFileSync(file, 'utf8'))
-		.join('\n');
-
-	expect(auth).not.toContain('createSamlServiceProvider');
-	expect(readFileSync(join(directory, 'src/config/auth.ts'), 'utf8')).not.toContain(
-		'readSamlEnvOptions',
-	);
-	expect(api).not.toContain('/auth/saml');
-	expect(api).not.toContain('completeBrowserSsoLogin');
-	expect(controllers).toContain('extends AccountApiController');
-	expect(controllers).toContain('extends AccountWebController');
-	expect(controllers).not.toMatch(/completeSsoLogin|ssoLoginResponse|randomBytes/);
-	expect(api).toContain('export function authApiRoutes');
-	expect(api).not.toMatch(/^ {6}const /m);
+	expect(auth).toContain('saml: false');
+	expect(auth).toContain('oidc: false');
+	expect(auth).toContain('github: false');
+	expect(auth).toContain('scim: false');
+	expect(api).not.toContain('/auth/');
+	expect(existsSync(join(directory, 'src/bootstrap/auth.ts'))).toBe(false);
+	expect(existsSync(join(directory, 'src/http/controllers/AuthController.ts'))).toBe(false);
 });
 
 test('SAML is an explicit complete React-cookie feature and honors negative flags and variants', () => {
@@ -127,27 +104,13 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		const { directory, plan } = generate([`--auth=${auth}`, '--saml']);
 
 		expect(plan.decisions.saml).toBe(true);
-		const api = readFileSync(join(directory, 'src/routes/api.ts'), 'utf8');
-
-		const provider = readFileSync(join(directory, 'src/bootstrap/auth.ts'), 'utf8');
-
-		const schema = readFileSync(
-			join(directory, 'src/db/migrations/0001_starter_schema.ts'),
-			'utf8',
-		);
+		const config = readFileSync(join(directory, 'src/config/auth.ts'), 'utf8');
 
 		const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
 		const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 
-		expect(api).toContain('/auth/saml/acs');
-		expect(provider).not.toContain('createSamlServiceProvider');
-		expect(readFileSync(join(directory, 'src/config/auth.ts'), 'utf8')).toContain(
-			'saml: readSamlEnvOptions',
-		);
-		expect(schema).toContain('CREATE TABLE IF NOT EXISTS auth_saml_assertions');
-		expect(schema).toContain('DROP TABLE IF EXISTS auth_saml_assertions');
-		expect(env).toContain('FEATURE_SAML=false');
+		expect(config).toContain('saml: true');
 		expect(env).toContain('SAML_IDP_CERT=');
 		expect(env).toContain('# SAML_DISABLE_REQUESTED_AUTHN_CONTEXT=false');
 		expect(env).toContain('# ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS=3600');
@@ -159,9 +122,7 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		);
 
 		expect(disabled.decisions.saml).toBe(false);
-		expect(renderAuthProvider(disabled)).not.toContain('createSamlServiceProvider');
-		expect(renderStarterSchemaMigration(disabled)).not.toContain('auth_saml_assertions');
-		expect(Object.values(renderHttpFiles(disabled)).join('\n')).not.toContain('/auth/saml');
+		expect(renderAuthConfig(disabled)).toContain('saml: false');
 	}
 
 	for (const layers of [
@@ -266,4 +227,15 @@ test('database modules reuse app defaults and preserve caller-owned explicit URL
 	expect(probe.databaseEnvironment({ APP_ENV: 'production' })).toEqual({ APP_ENV: 'production' });
 	expect(renderDatabaseTs('app', plan)).not.toContain('postgresql://');
 	expect(renderConfigTs(plan, 'app')).not.toContain('"TENANCY_DRIVER"');
+});
+
+test('the template root of a published package is its dist directory', () => {
+	const root = mkdtempSync(join(tmpdir(), 'strata-template-root-'));
+
+	owned.push(root);
+	mkdirSync(join(root, 'dist/templates'), { recursive: true });
+	writeFileSync(join(root, 'dist/templates/tsconfig.json'), '{}');
+
+	expect(resolveTemplateRoot(root)).toBe(join(root, 'dist/templates'));
+	expect(resolveTemplateRoot(join(root, 'absent'))).toBe(join(root, 'absent/templates'));
 });

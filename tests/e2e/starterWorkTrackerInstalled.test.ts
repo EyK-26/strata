@@ -22,7 +22,7 @@ for (const [tenancy, transport, frontend] of [
 			const fixture = await createGeneratedSecurityApp(
 				tenancy,
 				[`--frontend=${frontend}`, `--auth=${transport}`, '--no-scim', '--no-metrics'],
-				{ reference: 'work-tracker' },
+				{ reference: 'work-tracker', assurance: false },
 			);
 
 			try {
@@ -62,8 +62,6 @@ for (const [tenancy, transport, frontend] of [
 						MAIL_DRIVER: 'log',
 						WORK_TRACKER_TRANSPORT: transport,
 						WORK_TRACKER_TENANCY: tenancy,
-						FEATURE_EMAIL_VERIFICATION: 'false',
-						FEATURE_MFA: 'false',
 					},
 					stdout: 'pipe',
 					stderr: 'pipe',

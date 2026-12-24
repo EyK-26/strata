@@ -226,7 +226,6 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		AUTH_DEV_HEADERS: 'false',
 		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
-		FEATURE_MFA: 'true',
 		TOKEN_HASH_PEPPER: 'p'.repeat(32),
 		DATABASE_URL: 'postgres://app@db.internal/app',
 		CSRF_SECRET: 'c'.repeat(32),
@@ -249,17 +248,13 @@ test('startup and secrets checks validate the supplied keyring environment witho
 });
 
 test('feature requirements align in local boots without making unrelated apps configure encryption', () => {
-	for (const feature of ['FEATURE_MFA', 'FEATURE_FIELD_ENCRYPTION']) {
-		expect(() => assertProductionSecrets({ APP_ENV: 'local', [feature]: 'true' })).toThrow(
-			'Set KMS_ENCRYPTION_KEYRING',
-		);
-	}
-
 	expect(() =>
-		assertProductionSecrets({
-			APP_ENV: 'local',
-			FEATURE_MFA: 'false',
-			FEATURE_FIELD_ENCRYPTION: 'false',
-		}),
+		assertProductionSecrets({ APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'true' }),
+	).toThrow('Set KMS_ENCRYPTION_KEYRING');
+	expect(() => assertProductionSecrets({ APP_ENV: 'local' }, { accounts: { mfa: true } })).toThrow(
+		'Set KMS_ENCRYPTION_KEYRING',
+	);
+	expect(() =>
+		assertProductionSecrets({ APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' }),
 	).not.toThrow();
 });

@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { copyOverlayTree, copyTree } from '../../../packages/strata-starter/src/copy';
+import { copyTree, removeIfExists } from '../../../packages/strata-starter/src/copy';
 
-test('installed templates and overlays never copy local dependencies or build artifacts', () => {
+test('copied templates never include local dependencies or build artifacts', () => {
 	const root = mkdtempSync(join(tmpdir(), 'strata-copy-'));
 
 	try {
@@ -18,22 +18,18 @@ test('installed templates and overlays never copy local dependencies or build ar
 			writeFileSync(join(source, 'frontend', name, 'local.bin'), Buffer.from([0, 255, 17]));
 		}
 
-		for (const kind of ['template', 'overlay']) {
-			const target = join(root, kind);
+		const target = join(root, 'template');
 
-			if (kind === 'template') {
-				copyTree(source, target, 'new-app');
-			} else {
-				copyOverlayTree(source, target);
-			}
-
-			expect(readFileSync(join(target, 'frontend', 'package.json'), 'utf8')).toContain(
-				kind === 'template' ? 'new-app' : '{{PROJECT_NAME}}',
-			);
-			for (const name of ['node_modules', 'dist', 'coverage', '.git']) {
-				expect(existsSync(join(target, 'frontend', name))).toBe(false);
-			}
+		copyTree(source, target, 'new-app');
+		expect(readFileSync(join(target, 'frontend', 'package.json'), 'utf8')).toContain('new-app');
+		for (const name of ['node_modules', 'dist', 'coverage', '.git']) {
+			expect(existsSync(join(target, 'frontend', name))).toBe(false);
 		}
+
+		// A regenerated application loses the files its new selection does not have.
+		removeIfExists(target);
+		removeIfExists(target);
+		expect(existsSync(target)).toBe(false);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

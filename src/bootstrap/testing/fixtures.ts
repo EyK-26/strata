@@ -115,7 +115,7 @@ export function createTestFixtures(options: FixtureOptions) {
 					throw new TypeError('Privileged fixtures require email verification and MFA.');
 				}
 
-				if (mfa && (!accounts.schema.mfa || environment.FEATURE_MFA === 'false')) {
+				if (mfa && !accounts.schema.mfa) {
 					throw new Error('MFA fixtures require enabled application MFA.');
 				}
 

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { runDiagnostic } from '../../../packages/strata-cli/src/commands/diagnostics';
+import { defineApp } from '../../../src/bootstrap/application';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
 import { captureConsole } from '../../unit/cli/helpers';
@@ -118,9 +119,106 @@ test('doctor and /ready agree on every readiness condition', async () => {
 	});
 	await rm(migrations, { recursive: true });
 
+	// A schema written for another configuration is named, not reported as a bare error class.
+	await mkdir(migrations, { recursive: true });
+	await writeFile(
+		join(migrations, '0001_tenants.ts'),
+		'export default { name: "0001_tenants", accountSchema: { rls: true, scim: true }, async up() {}, async down() {} };',
+	);
+	const refused = captureConsole();
+
+	const exitCode = process.exitCode;
+
+	try {
+		await runDiagnostic(
+			'doctor',
+			{ root: defined.root, application: entry },
+			['--json'],
+			defined.environment,
+		);
+
+		expect(refused.logs.at(-1)).toContain('migration 0001_tenants writes the account schema');
+		expect(refused.logs.at(-1)).not.toContain('(TypeError)');
+	} finally {
+		refused.restore();
+		process.exitCode = exitCode ?? 0;
+	}
+
+	await rm(migrations, { recursive: true });
+
 	// A record whose file is gone is not a readiness condition: an older release may still serve.
 	await sql("INSERT INTO framework_migrations VALUES ('0009_newer', 'x', 1)");
 	const newer = await observe();
 
 	expect(newer).toMatchObject(READY);
+}, 60_000);
+
+test('missing provider settings stop HTTP boots only, and doctor fails for them', async () => {
+	const app = defineApp({
+		...defined.definition,
+		auth: { ...defined.definition.auth, capabilities: { github: true, scim: true } },
+	});
+
+	const message = [
+		'Capabilities selected in the auth configuration are missing settings:',
+		'  - github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET',
+		'  - scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+	].join('\n');
+
+	const environment = defined.environment;
+
+	await expect(app.createAppServer({ environment })).rejects.toThrow(new Error(message));
+	await expect(app.createApp({ environment, mode: 'http' })).rejects.toThrow(new Error(message));
+	expect(() => app.checkEnvironment(environment)).toThrow(new Error(message));
+
+	// Migrations, route listings, model tools, operator commands and workers need no provider.
+	await app.migrations.migrate(environment);
+	await app.inspectRoutes(environment);
+	await app.migrations.readModels(environment, async () => {});
+
+	const queued = { ...environment, QUEUE_DRIVER: 'redis', REDIS_URL: process.env.REDIS_URL };
+
+	for (const mode of ['command', 'worker', 'outbox-worker'] as const) {
+		const booted = await app.createApp({ environment: queued, mode });
+
+		expect((await booted.application.stop()).successful).toBe(true);
+	}
+
+	// A second entry: the first one already holds the application it was imported with.
+	const unconfiguredEntry = join(defined.root, 'unconfigured.ts');
+
+	Reflect.set(globalThis, 'doctorApplication', app);
+	await writeFile(
+		unconfiguredEntry,
+		`const app = Reflect.get(globalThis, "doctorApplication");
+export const createApp = (options) => app.createApp(options);
+export const inspectRoutes = (environment) => app.inspectRoutes(environment);
+export const migrations = app.migrations;
+`,
+	);
+	const console = captureConsole();
+
+	const previous = process.exitCode;
+
+	try {
+		process.exitCode = 0;
+		await runDiagnostic(
+			'doctor',
+			{ root: defined.root, application: unconfiguredEntry },
+			['--json'],
+			environment,
+		);
+		const report: { ready: boolean; checks: { name: string; status: string; reason?: string }[] } =
+			JSON.parse(console.logs.at(-1) ?? '');
+
+		expect(report.ready).toBe(false);
+		expect(report.checks.find(({ name }) => name === 'capabilities')).toMatchObject({
+			status: 'failed',
+			reason:
+				'Capabilities selected in the auth configuration are missing settings: github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET; scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+		});
+	} finally {
+		console.restore();
+		process.exitCode = previous ?? 0;
+	}
 }, 60_000);

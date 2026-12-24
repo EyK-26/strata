@@ -2,7 +2,10 @@
  * Web-focused bootstrap utilities for HTML and cookie-session apps.
  */
 
-export { createCsrfProtection, type ParsedForm, parseFormBody } from './forms.ts';
+export {
+	type CsrfProtectionOptions,
+	createCsrfProtection,
+} from '@getstrata/core/http/csrfProtection';
 export { routeParams, toRouteRequest, wrapSecuredRouteModelByKey } from './routing.ts';
 export {
 	convertAppRoutesToBunRoutes,

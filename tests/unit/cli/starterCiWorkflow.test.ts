@@ -60,9 +60,6 @@ test('apps without --ci get no workflow', async () => {
 	const app = await generate(['plain', '--yes']);
 
 	expect(existsSync(join(app, '.github'))).toBe(false);
-	expect(JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8')).layers.ci).toBe(
-		undefined,
-	);
 });
 
 for (const rls of [false, true]) {
@@ -106,9 +103,6 @@ for (const rls of [false, true]) {
 			job.steps.filter((step) => step.uses).every(({ uses }) => /@[a-f0-9]{40}$/.test(uses ?? '')),
 		).toBe(true);
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
-		expect(JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8')).layers.ci).toBe(
-			'github',
-		);
 		expect(await readFile(join(app, 'README.md'), 'utf8')).toContain(
 			'`.github/workflows/ci.yml` runs the same steps',
 		);

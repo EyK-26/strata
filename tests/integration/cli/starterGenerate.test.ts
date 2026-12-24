@@ -106,8 +106,10 @@ import {
 } from '../../../packages/strata-starter/src/prompt.ts';
 import { collectSpawnOutput } from '../../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../../scripts/candidate-packages.ts';
+import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
+import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { waitForHealthDegradation } from '../../helpers/healthProbeExpiry';
 import {
 	createIsolatedPostgres,
@@ -164,10 +166,6 @@ const ENV_KEYS = [
 	'OPERATIONS_DATABASE_URL',
 	'KMS_ENCRYPTION_KEYRING',
 	'LOGIN_RATE_LIMIT_PER_WINDOW',
-	'FEATURE_MFA',
-	'FEATURE_EMAIL_VERIFICATION',
-	'FEATURE_REGISTRATION',
-	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
 	'REDIS_URL',
@@ -188,7 +186,6 @@ const ENV_KEYS = [
 	'QUEUE_DRIVER',
 	'MAIL_DRIVER',
 	'METRICS_TOKEN',
-	'FEATURE_OAUTH',
 	'OIDC_ISSUER',
 	'OIDC_CLIENT_ID',
 	'OIDC_CLIENT_SECRET',
@@ -272,27 +269,19 @@ async function installPackedGeneratedApp(app: string): Promise<void> {
 }
 
 /** Security workflows and explicit route wrappers are emitted into their app-owned files. */
-async function generatedAuthSource(app: string): Promise<string> {
-	const files = [
-		'src/http/controllers/AuthController.ts',
-		'src/routes/api.ts',
-		'src/routes/web.ts',
-	];
+/** The SQL the framework's account schema runs, whichever capabilities are selected. */
+async function accountSchemaSql(rls: boolean): Promise<string> {
+	const statements: string[] = [];
 
-	if (existsSync(join(app, 'src/http/controllers/AuthWebController.ts'))) {
-		files.push('src/http/controllers/AuthWebController.ts');
-	}
+	const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
 
-	return (await Promise.all(files.map((file) => readFile(join(app, file), 'utf8')))).join('\n');
+	await createAccountSchemaMigration('0001_account_schema', { rls }).up(db as never);
+
+	return statements.join('\n');
 }
 
-async function generatedScimSource(app: string): Promise<string> {
-	return (
-		await Promise.all([
-			readFile(join(app, 'src/http/controllers/ScimController.ts'), 'utf8'),
-			readFile(join(app, 'src/routes/api.ts'), 'utf8'),
-		])
-	).join('\n');
+function routePaths(routes: Record<string, unknown>): Set<string> {
+	return new Set(Object.keys(routes).map((key) => key.split(' ')[0] ?? ''));
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
@@ -589,12 +578,6 @@ describe('create-strata args', () => {
 		});
 	});
 
-	test.each(['--no-mfa', '--no-email-verification'])(
-		'refuses the retired %s option as unknown',
-		(flag) => {
-			expect(() => parseCreateStrataArgs(['demo', flag])).toThrow(`Unknown option ${flag}.`);
-		},
-	);
 	test('interactive public signup is a separate choice', async () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
@@ -677,10 +660,6 @@ describe('create-strata args', () => {
 		expect(asked.some((message) => message.includes('passkeys'))).toBe(false);
 	});
 
-	test.each(['--extras', '--corporate'])('refuses the retired no-op %s option', (flag) => {
-		expect(() => parseCreateStrataArgs(['demo', flag])).toThrow(`Unknown option ${flag}.`);
-	});
-
 	test('API apps use tokens and React apps can add external clients', () => {
 		expect(layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--yes'])).auth).toBe(
 			'token',
@@ -700,12 +679,6 @@ describe('create-strata args', () => {
 		expect(plan.layers.frontend).toBe('api');
 	});
 
-	test('rejects both spellings of the retired --auth selector as unknown options', () => {
-		for (const args of [['--auth=headers'], ['--auth', 'cookie'], ['--auth=jwt']]) {
-			expect(() => parseCreateStrataArgs(args)).toThrow(`Unknown option ${args[0]}.`);
-		}
-	});
-
 	test('published smoke tests use real starter choices and refuse unsupported profiles', () => {
 		const flags = ['--frontend=api', '--auth=cookie'];
 
@@ -721,15 +694,12 @@ describe('create-strata args', () => {
 		]);
 	});
 
-	test.each(['headers', 'jwt', 'cookie-token-jwt'])(
-		'fixtures refuse the removed %s auth stack',
-		(auth) => {
-			expect(() => parseFixtureArgs([`--auth=${auth}`])).toThrow(`Invalid fixture auth: ${auth}.`);
-		},
-	);
+	test('fixtures refuse an unknown auth stack', () => {
+		expect(() => parseFixtureArgs(['--auth=oauth'])).toThrow('Invalid fixture auth: oauth.');
+	});
 
-	test.each(['server-htmx', 'spa-react', 'hybrid'])('rejects removed frontend %s', (frontend) => {
-		expect(() => parseCreateStrataArgs(['demo', `--frontend=${frontend}`])).toThrow(
+	test('rejects an unknown frontend', () => {
+		expect(() => parseCreateStrataArgs(['demo', '--frontend=hybrid'])).toThrow(
 			'Expected react, api',
 		);
 	});
@@ -816,13 +786,17 @@ describe('create-strata generate', () => {
 
 			const register = await readFile(join(app, 'src/models/register.ts'), 'utf8');
 
-			const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+			const schema = await accountSchemaSql(false);
 
 			expect(register).not.toContain('Note');
 			expect(schema).not.toContain('notes');
 			expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
-			expect(schema.includes('CREATE TABLE IF NOT EXISTS sessions')).toBe(auth.includes('cookie'));
-			expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(auth.includes('token'));
+			const config = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
+
+			expect(config.includes('"session"')).toBe(auth.includes('cookie'));
+			expect(config.includes('"api"')).toBe(auth.includes('token'));
+			// The account and token models are the framework's.
+			expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
 			expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(true);
 			expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
 				auth.includes('cookie'),
@@ -843,10 +817,10 @@ describe('create-strata generate', () => {
 
 		expect(env).toContain('FRONTEND_MODE=react');
 		expect(env).toContain('SESSION_SECRET=');
-		const auth = await generatedAuthSource(app);
+		const paths = routePaths(await generatedRouteInventory([]));
 
 		for (const path of ['/login', '/register', '/api/v1/auth/register', '/api/v1/auth/login']) {
-			expect(auth).toContain(`"${path}":`);
+			expect(paths).toContain(path);
 		}
 
 		for (const path of [
@@ -883,12 +857,6 @@ describe('create-strata generate', () => {
 		expect(env).toContain('AUTH_DEV_HEADERS=false');
 		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
 
-		const layers = JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8')) as {
-			generatedBy: string;
-		};
-
-		expect(layers.generatedBy).toBe('create-strata');
-
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(readme).toContain('Docker Compose | off (local installs)');
@@ -902,9 +870,7 @@ describe('create-strata generate', () => {
 
 		const modelsRegister = await readFile(join(app, 'src/models/register.ts'), 'utf8');
 
-		expect(modelsRegister).toContain(
-			'export const modelDefinitions = Object.freeze([User, AuthOneTimeToken, ApiToken])',
-		);
+		expect(modelsRegister).toContain('export const modelDefinitions = Object.freeze([User])');
 		expect(modelsRegister).not.toContain('repositoryDefinitions');
 		expect(modelsRegister).not.toContain('\nimport { registerModelClass }');
 		expect(modelsRegister).not.toContain('void registerModelClass;');
@@ -922,10 +888,8 @@ describe('create-strata generate', () => {
 		expect(appConfig.frontend).toBe('api');
 		expect(appConfig.tenancy).toBe('none');
 		expect(appConfig.metrics).toBe(false);
-		const authProvider = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
-
-		expect(authProvider).toContain('accountProvider(accounts,');
-		expect(authProvider).not.toContain('AUTH_DEV_HEADERS === "false"');
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('guards: ["api"]');
+		expect(bootstrap).toContain('auth,');
 		expect(readme).not.toContain('GET /metrics');
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
@@ -951,17 +915,17 @@ describe('create-strata generate', () => {
 		expect(existsSync(join(app, 'src/models/Note.ts'))).toBe(false);
 		expect(existsSync(join(app, 'src/models/register.ts'))).toBe(true);
 		expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
-		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(true);
+		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
 		// The published CLI runs the migrations defineApp finds; the app carries no runner.
 		for (const runner of ['migrate', 'fresh', 'status', 'rollback', 'migrationRuntime']) {
 			expect(existsSync(join(app, `src/db/${runner}.ts`))).toBe(false);
 		}
 
 		expect(await readFile(join(app, 'src/db/seed.ts'), 'utf8')).not.toContain('INSERT INTO notes');
-		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		const schema = await accountSchemaSql(false);
 
-		expect(schema).not.toContain('CREATE TABLE IF NOT EXISTS notes');
-		expect(schema).toContain('CREATE TABLE IF NOT EXISTS failed_job');
+		expect(schema).not.toContain('CREATE TABLE notes');
+		expect(schema).toContain('CREATE TABLE failed_job');
 
 		expect(existsSync(join(app, 'src/modules/site/index.ts'))).toBe(false);
 		const healthBootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
@@ -1061,11 +1025,6 @@ describe('create-strata generate', () => {
 		expect(existsSync(join(app, 'src/modules/careers'))).toBe(false);
 		expect(existsSync(join(app, 'resources/views/organizations'))).toBe(false);
 
-		const auth = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
-
-		expect(auth).not.toContain('createCookieSessionAuthManager');
-		expect(auth).not.toContain('createPersistentAuthManager');
-		expect(auth).toContain('accountProvider(accounts, { ...authConfig');
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain(
 			'guards: ["api","session"]',
 		);
@@ -1169,9 +1128,12 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, ['tenant-rls', '--auth=cookie', '--tenancy=rls', '--yes']);
 
-		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		expect(await readFile(join(app, 'src/db/migrations/0001_account_schema.ts'), 'utf8')).toContain(
+			'rls: true',
+		);
+		const schema = await accountSchemaSql(true);
 
-		expect(schema).toContain('CREATE TABLE IF NOT EXISTS tenant');
+		expect(schema).toContain('CREATE TABLE tenant');
 		expect(schema).toContain('tenant_id');
 		expect(schema).not.toContain('plan TEXT');
 		expect(schema).not.toContain('region TEXT');
@@ -1196,9 +1158,9 @@ describe('create-strata generate', () => {
 			'--yes',
 		]);
 
-		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		const schema = await accountSchemaSql(true);
 
-		expect(schema).toContain('CREATE TABLE IF NOT EXISTS tenant');
+		expect(schema).toContain('CREATE TABLE tenant');
 		expect(schema).not.toContain('ALTER TABLE notes FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE users FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
@@ -1226,29 +1188,18 @@ describe('create-strata generate', () => {
 		expect(seedFn.indexOf('await assertRlsLiveDatabaseRole(environment')).toBeLessThan(
 			seedFn.indexOf('const invoke = app.operations'),
 		);
-		const authModule = await generatedAuthSource(app);
+		const routes = await generatedRouteInventory([
+			'--frontend=react',
+			'--auth=cookie-token',
+			'--tenancy=rls',
+			'--saml',
+		]);
 
-		// Password checks, admission, locks, token grants and account writes are workflows.
-		expect(authModule).toContain('kernel.route(controller.loginWithToken,');
-		expect(authModule).toContain('kernel.route(controller.loginWithCookie,');
-		expect(authModule).toContain(
-			'POST: kernel.route(sso.completeSaml, { identity: true, csrf: "exempt", openApi: {',
-		);
-		expect(authModule).toContain('summary: "Complete SAML sign-in"');
-		expect(authModule).toContain('"application/x-www-form-urlencoded": { schema:');
-		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).not.toMatch(
-			/authenticatePasswordAccount|reserveCredential|runAuthWrite|grantTokenAbilities|\.model\(/,
-		);
-		expect(authModule).not.toContain('signJwt');
-		expect(authModule).not.toContain('FROM users');
-		expect(authModule).not.toContain('INTO users');
-		expect(authModule).not.toContain('INTO api_tokens');
-		const authServices = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
-
-		expect(authServices).toContain('accountProvider(accounts, { ...authConfig');
-		expect(authServices).toContain('workspaceGrants,');
-		expect(authServices).not.toContain('createPersistentAuthManager');
+		expect(routes['/auth/saml/acs POST']).toMatchObject({
+			options: { identity: true, csrf: 'exempt' },
+			openApi: { summary: 'Complete SAML sign-in' },
+		});
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('workspaceGrants');
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
@@ -1372,40 +1323,34 @@ describe('create-strata generate', () => {
 			'--yes',
 		]);
 
-		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		const schema = await accountSchemaSql(false);
 
 		expect(schema).toContain('mfa_secret');
 		expect(schema).toContain('mfa_enabled');
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/MfaChallenge.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/VerifyEmail.tsx'))).toBe(true);
-		// The account workflows own the pending MFA proof; the app no longer carries a helper.
-		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(false);
-		const scim = await generatedScimSource(app);
+		const routes = await generatedRouteInventory([
+			'--auth=cookie',
+			'--mfa',
+			'--email-verification',
+			'--scim',
+		]);
 
-		expect(scim).toContain('/scim/v2/Users');
-		expect(scim).toContain('kernel.route(controller.dispatch,');
-		expect(scim).toContain('{ scim, csrf: "exempt" }');
-		expect(scim).toContain('const scim = [kernel.scimThrottle(');
-		const auth = await generatedAuthSource(app);
+		expect(routes['/scim/v2/Users GET']).toMatchObject({ options: { csrf: 'exempt' } });
+		expect(routes['/api/v1/auth/mfa POST']).toMatchObject({
+			options: { auth: 'verified', passwordConfirm: true, identity: true },
+		});
+		expect(routes['/reset-password GET']).toMatchObject({
+			options: { surface: 'web', signed: true, identity: true },
+		});
+		expect(routes['/reset-password POST']).toMatchObject({
+			options: { surface: 'web', signed: true, identity: true },
+		});
 
-		expect(auth).toContain('/register');
-		expect(auth).toContain('/forgot-password');
-		expect(auth).toContain('/email/verify');
-		// The browser workflow answers an MFA account with the challenge redirect and its proof.
-		expect(auth).toContain('extends AccountWebController');
-		expect(auth).toContain('kernel.route(controller.completeMfaChallenge,');
-		expect(auth).toContain('kernel.route(controller.enrollMfa,');
-		expect(auth).not.toMatch(/pendingMfa|revokeUserSessions|events\.record\(/);
-		expect(auth).toContain(
-			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
-		);
-		expect(auth).toMatch(
-			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true, identity: true \}\)/,
-		);
-		expect(auth).toContain(
-			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true })',
-		);
-		expect(auth).toContain('kernel.route(controller.verifyEmail,');
+		for (const path of ['/register', '/forgot-password', '/email/verify', '/login/mfa']) {
+			expect(routePaths(routes)).toContain(path);
+		}
+
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(createApp).not.toContain('createMetricsRoutes');
@@ -1424,65 +1369,14 @@ describe('create-strata generate', () => {
 			'--yes',
 		]);
 
-		const scim = await generatedScimSource(app);
+		const schema = await accountSchemaSql(true);
 
-		expect(scim).toContain('this.dispatch = services.scim');
-		expect(scim).toContain('resolveTenant: services.config.scimTenantForToken');
-		expect(scim).toContain('kernel.route(controller.dispatch, { scim, csrf: "exempt" })');
-		expect(scim).toContain(
-			'"/scim/v2/Users/:id": { GET: dispatch, PUT: dispatch, PATCH: dispatch, DELETE: dispatch }',
-		);
-		expect(scim).not.toContain('database.model(');
-		expect(scim).not.toContain('FROM users');
-		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
-
-		expect(schema).toContain('CREATE TABLE IF NOT EXISTS auth_scim_profiles');
+		expect(schema).toContain('CREATE TABLE auth_scim_profiles');
 		expect(schema).toContain('FORCE ROW LEVEL SECURITY');
-
-		const auth = await generatedAuthSource(app);
-
-		// Account, token and one-time token rows are written by the package workflows.
-		expect(auth).not.toMatch(/\.model\((?:User|ApiToken|AuthOneTimeToken)\)/);
-		expect(auth).toContain('kernel.route(controller.loginWithToken,');
-		expect(auth).toContain('identity: true');
-		expect(auth).toContain('kernel.route(controller.register,');
-		expect(auth).toContain('body: accountRequestContracts.register');
-		expect(auth).toContain('body: accountRequestContracts.login');
-		expect(auth).toContain('extends AccountApiController');
-		expect(auth).toContain('extends AccountWebController');
-		expect(auth).toContain(
-			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
-		);
-		expect(auth).toMatch(
-			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true, identity: true \}\)/,
-		);
-		expect(auth).toContain(
-			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true })',
-		);
-		expect(auth).toMatch(
-			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: \["\/reset-password"\], identity: true, openApi: \{\s*summary: "Complete a password reset"/,
-		);
-		expect(auth).not.toContain('isValidEmail');
-		expect(auth).not.toContain('hasFreshPasswordConfirmation');
-		expect(auth).not.toContain('FROM users');
-		expect(auth).not.toContain('INTO users');
-		expect(auth).not.toContain('INTO api_tokens');
-		expect(auth).not.toContain('INTO auth_one_time_tokens');
 
 		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(composition).toContain('import { auth } from "./auth.ts";');
-
-		const directory = await readFile(join(app, 'src/bootstrap/authDirectory.ts'), 'utf8');
-
-		expect(directory).toContain('defineAccountDirectory({');
-		expect(directory).toContain('model: User,');
-		expect(directory).toContain('tokenModel: ApiToken,');
-		expect(directory).not.toContain('database.model(');
-		expect(directory).not.toContain('hashApiToken');
-		expect(directory).not.toContain('lockForUpdate');
-		expect(directory).not.toContain('user.get(');
-		expect(directory).not.toMatch(/JOIN|FROM users|FROM api_tokens/);
+		expect(composition).toContain('import auth from "../config/auth.ts";');
 		const seed = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
 
 		expect(seed).toContain('await factory.create({');
@@ -1498,8 +1392,8 @@ describe('create-strata generate', () => {
 		);
 		expect(userModel).toContain('static $timestamps = false');
 		expect(userModel).toContain('tenant_id');
-		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(true);
-		expect(existsSync(join(app, 'src/models/AuthOneTimeToken.ts'))).toBe(true);
+		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
+		expect(existsSync(join(app, 'src/models/AuthOneTimeToken.ts'))).toBe(false);
 	});
 
 	test('metrics extra writes GET /metrics and a token', async () => {
@@ -1533,17 +1427,14 @@ describe('create-strata generate', () => {
 		expect(env).not.toContain('SESSION_SECRET=');
 		expect(env).not.toContain('JWT_SECRET=');
 
-		const auth = await generatedAuthSource(app);
+		const routes = await generatedRouteInventory(['--frontend=api']);
 
-		expect(auth).toContain('/api/v1/auth/register');
-		expect(auth).toContain('/api/v1/auth/forgot-password');
-		expect(auth).toContain('body: accountRequestContracts.register');
-		expect(auth).toContain('kernel.route(controller.loginWithToken,');
-		expect(auth).toContain('body: accountRequestContracts.token');
-		expect(auth).toContain('extends AccountApiController');
-		expect(auth).toMatch(
-			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true, openApi: \{\s*summary: "Complete a password reset"/,
-		);
+		expect(routes['/api/v1/auth/forgot-password POST']).toBeDefined();
+		expect(routes['/api/v1/auth/register POST']).toBeDefined();
+		expect(routes['/api/v1/auth/reset-password POST']).toMatchObject({
+			options: { identity: true },
+			openApi: { summary: 'Complete a password reset' },
+		});
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
 	});
 
@@ -1597,9 +1488,6 @@ describe('create-strata entry in process', () => {
 		}
 
 		expect(parseCreateStrataArgs(['', '-h']).help).toBe(true);
-		for (const removed of ['--extras', '--corporate']) {
-			expect(() => parseCreateStrataArgs(['', removed]), removed).toThrow('Unknown option');
-		}
 	});
 
 	test('prints help and exits 0', async () => {
@@ -1616,7 +1504,7 @@ describe('create-strata entry in process', () => {
 
 		expect(result.errors).toEqual([]);
 		expect(result.code).toBe(0);
-		expect(existsSync(join(root, 'ui-app/strata.layers.json'))).toBe(true);
+		expect(existsSync(join(root, 'ui-app/src/bootstrap/createApp.ts'))).toBe(true);
 		expect(result.logs).toContain('  cd ui-app');
 		expect(result.logs.some((line) => line.trim().startsWith('docker compose'))).toBe(true);
 		expect(result.logs).toContain('  Adminer: http://localhost:8080');
@@ -2311,7 +2199,7 @@ export default probeModule;
 				const sql = new SQL(databaseUrl);
 
 				try {
-					await sql`DELETE FROM framework_migrations WHERE name = '0001_starter_schema'`;
+					await sql`DELETE FROM framework_migrations WHERE name = '0001_account_schema'`;
 				} finally {
 					await sql.close();
 				}
@@ -2360,28 +2248,19 @@ export default probeModule;
 			expect(webRoutes).toContain('resolve(CORE_VIEW_RENDERER_TOKEN)');
 			expect(site).toContain('views.render(');
 			expect(site).not.toContain('renderHtmx');
-
-			if (auth === 'cookie') {
-				const authModule = await generatedAuthSource(app);
-
-				expect(authModule).toContain('new AuthWebController(authServices, views)');
-				expect(authModule).toContain(
-					'.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })',
-				);
-				expect(authModule).toContain(
-					'import { AccountWebController } from "@getstrata/bootstrap/auth/accountWebController";',
-				);
-				expect(authModule).not.toContain('views.render("auth/');
-				expect(authModule).toContain('onThrottled: controller.registrationThrottled');
-				expect(authModule).not.toContain('renderHtmx');
-				expect(authModule).toContain(
-					'GET: kernel.route(sso.startOidc, { identity: true, openApi: { summary: "Start OIDC sign-in", responses:',
-				);
-				expect(authModule).toContain(
-					'GET: kernel.route(sso.completeOidc, { identity: true, openApi: { summary: "Complete OIDC sign-in",',
-				);
-			}
 		}
+
+		const routes = await generatedRouteInventory(['--frontend=react', '--auth=cookie', '--oidc']);
+
+		expect(routes['/register POST']).toMatchObject({ options: { surface: 'web' } });
+		expect(routes['/auth/oidc GET']).toMatchObject({
+			options: { identity: true },
+			openApi: { summary: 'Start OIDC sign-in' },
+		});
+		expect(routes['/auth/oidc/callback GET']).toMatchObject({
+			options: { identity: true },
+			openApi: { summary: 'Complete OIDC sign-in' },
+		});
 	});
 
 	appTest('generated RLS tenancy resolves repeated SCIM and authenticated requests', async () => {
@@ -2423,7 +2302,6 @@ export default probeModule;
 			MAIL_DRIVER: 'log',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
-			FEATURE_SCIM: 'true',
 			SCIM_BEARER_TOKEN: '',
 			SCIM_TENANT_TOKENS: '1:fixture-first,2:fixture-second,999:fixture-missing',
 			REDIS_URL: '',
@@ -2676,7 +2554,6 @@ export default probeModule;
 					MAIL_DRIVER: 'log',
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
-					FEATURE_SCIM: 'true',
 					SCIM_BEARER_TOKEN: '',
 					SCIM_TENANT_TOKENS: '1:fixture-scim-one,2:fixture-scim-two',
 					REDIS_URL: '',
@@ -3117,7 +2994,9 @@ export default probeModule;
 
 			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-			const { AuthOneTimeToken } = await import(join(app, 'src/models/AuthOneTimeToken.ts'));
+			const { AuthOneTimeToken } = await import(
+				Bun.resolveSync('@getstrata/bootstrap/auth/accountModels', app)
+			);
 
 			const { hashOneTimeToken, generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
 				await import('@getstrata/core/auth/oneTimeToken');
@@ -3547,7 +3426,9 @@ export default probeModule;
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
-			const { AuthOneTimeToken } = await import(join(app, 'src/models/AuthOneTimeToken.ts'));
+			const { AuthOneTimeToken } = await import(
+				Bun.resolveSync('@getstrata/bootstrap/auth/accountModels', app)
+			);
 
 			const { generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
 				await import('@getstrata/core/auth/oneTimeToken');
@@ -3585,9 +3466,9 @@ export default probeModule;
 
 			process.env.APP_URL = origin;
 			try {
-				const { STARTER_AUTH_SERVICES } = await import(join(app, 'src/bootstrap/auth.ts'));
+				const { accountServices } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
-				const authServices = boot.context.container.resolve(STARTER_AUTH_SERVICES);
+				const authServices = boot.context.container.resolve(accountServices);
 
 				for (const html of [false, true]) {
 					const password = 'Initial!Password123';
@@ -3895,6 +3776,7 @@ export default probeModule;
 			'--oidc',
 			'--frontend=react',
 			'--auth=cookie',
+			'--registration',
 			'--yes',
 		]);
 
@@ -3918,11 +3800,13 @@ export default probeModule;
 		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
-		process.env.FEATURE_REGISTRATION = 'true';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
+		process.env.OIDC_ISSUER = 'https://idp.example.test';
+		process.env.OIDC_CLIENT_ID = 'fixture-client';
+		process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
 
 		function cookieHeader(response: Response, previous = ''): string {
 			const jar = new Map<string, string>();
@@ -4049,34 +3933,21 @@ export default probeModule;
 				process.env.OIDC_CLIENT_ID = 'fixture-client';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
 				delete process.env.OIDC_REDIRECT_URI;
-				// A flag is exactly true or false: `1` used to switch OAuth off silently.
-				process.env.FEATURE_OAUTH = '1';
-				await expect(
-					bootstrapOnFreePort(bootstrapApp, {
-						mode: 'http',
-						server: { native: { hostname: '127.0.0.1' } },
-					}),
-				).rejects.toThrow('FEATURE_OAUTH="1": expected true or false');
+				const configured = await bootstrapOnFreePort(bootstrapApp, {
+					mode: 'http',
+					server: { native: { hostname: '127.0.0.1' } },
+				});
 
-				for (const flag of ['true', 'false']) {
-					process.env.FEATURE_OAUTH = flag;
-					const featureBoot = await bootstrapOnFreePort(bootstrapApp, {
-						mode: 'http',
-						server: { native: { hostname: '127.0.0.1' } },
-					});
+				try {
+					const page = await fetch(
+						`http://127.0.0.1:${requiredServer(configured.server).port}/login`,
+					);
 
-					try {
-						const page = await fetch(
-							`http://127.0.0.1:${requiredServer(featureBoot.server).port}/login`,
-						);
-
-						expect((await page.text()).includes('href="/auth/oidc"')).toBe(flag === 'true');
-					} finally {
-						await featureBoot.context.dispose();
-					}
+					expect(await page.text()).toContain('href="/auth/oidc"');
+				} finally {
+					await configured.context.dispose();
 				}
 
-				process.env.FEATURE_OAUTH = 'false';
 				process.env.APP_URL = origin;
 
 				const token = /name="_token" value="([^"]+)"/.exec(loginHtml)?.[1];
@@ -4131,13 +4002,13 @@ export default probeModule;
 
 				expect(welcome.status).toBe(200);
 				expect(await welcome.text()).toContain('demo@example.com');
-				const { STARTER_AUTH_SERVICES } = await import(join(app, 'src/bootstrap/auth.ts'));
+				const { accountServices } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const resolvedUser = await boot.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: 'generated-cookie-reader-test' } },
 					(ports: ExecutionPersistence) =>
 						boot.context.container
-							.resolve(STARTER_AUTH_SERVICES)
+							.resolve(accountServices)
 							.session(ports)
 							.resolve(new Request(`${origin}/`, { headers: { cookie: sessionCookies } })),
 				);
@@ -4189,13 +4060,10 @@ export default probeModule;
 		process.env.FRONTEND_MODE = 'api';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.AUTH_DEV_HEADERS = 'false';
-		process.env.FEATURE_API_TOKENS = 'true';
 		delete process.env.SESSION_SECRET;
 		process.env.SIGNED_URL_SECRET = crypto.randomUUID();
 		process.env.CSRF_SECRET = crypto.randomUUID();
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('a'.repeat(64));
-		process.env.FEATURE_MFA = 'true';
-		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 		process.env.TOKEN_HASH_PEPPER = 'dev-token-pepper-change-me';
 		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '30';
 		process.env.MAIL_DRIVER = 'log';
@@ -4380,7 +4248,6 @@ export default probeModule;
 				await boot.context.dispose();
 			}
 		} finally {
-			delete process.env.FEATURE_API_TOKENS;
 			delete process.env.TOKEN_HASH_PEPPER;
 			delete process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS;
 			process.chdir(repoRoot);
@@ -4388,7 +4255,7 @@ export default probeModule;
 	});
 });
 
-test('removed frontend options cannot erase an existing forced target', async () => {
+test('an invalid frontend cannot erase an existing forced target', async () => {
 	const root = await tempDir();
 
 	const target = join(root, 'protected-app');
@@ -4400,14 +4267,11 @@ test('removed frontend options cannot erase an existing forced target', async ()
 			projectName: 'protected-app',
 			targetDir: target,
 			force: true,
-			layers: { ...defaultLayers(), frontend: 'spa-react' as never },
+			layers: { ...defaultLayers(), frontend: 'hybrid' as never },
 			templateRoot: resolveTemplateRoot(),
 		}),
 	).toThrow('Invalid starter frontend.');
 	expect(await readFile(join(target, 'keep.txt'), 'utf8')).toBe('preserved');
-	expect(() =>
-		layersFromFlags(parseCreateStrataArgs(['app', '--spa-prefix=/api', '--yes'])),
-	).toThrow('Unknown option --spa-prefix=/api');
 });
 
 appTest(

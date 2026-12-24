@@ -44,6 +44,16 @@
 			"import": "./dist/entries/auth/accountApiController.js",
 			"default": "./dist/entries/auth/accountApiController.js"
 		},
+		"./auth/accountModels": {
+			"types": "./dist/bootstrap/auth/accountModels.d.ts",
+			"import": "./dist/entries/auth/accountModels.js",
+			"default": "./dist/entries/auth/accountModels.js"
+		},
+		"./auth/accountSchema": {
+			"types": "./dist/bootstrap/auth/accountSchema.d.ts",
+			"import": "./dist/entries/auth/accountSchema.js",
+			"default": "./dist/entries/auth/accountSchema.js"
+		},
 		"./auth/accountWebController": {
 			"types": "./dist/bootstrap/auth/accountWebController.d.ts",
 			"import": "./dist/entries/auth/accountWebController.js",
@@ -154,6 +164,11 @@
 			"import": "./dist/entries/httpKernel.js",
 			"default": "./dist/entries/httpKernel.js"
 		},
+		"./integrations/schema": {
+			"types": "./dist/bootstrap/integrations/schema.d.ts",
+			"import": "./dist/entries/integrations/schema.js",
+			"default": "./dist/entries/integrations/schema.js"
+		},
 		"./persistenceContracts": {
 			"types": "./dist/bootstrap/persistenceContracts.d.ts",
 			"import": "./dist/entries/persistenceContracts.js",
@@ -208,11 +223,6 @@
 			"types": "./dist/bootstrap/viewProvider.d.ts",
 			"import": "./dist/entries/viewProvider.js",
 			"default": "./dist/entries/viewProvider.js"
-		},
-		"./web/forms": {
-			"types": "./dist/bootstrap/web/forms.d.ts",
-			"import": "./dist/entries/web/forms.js",
-			"default": "./dist/entries/web/forms.js"
 		},
 		"./web/routing": {
 			"types": "./dist/bootstrap/web/routing.d.ts",

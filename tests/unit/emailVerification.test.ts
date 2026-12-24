@@ -1,36 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	hasVerifiedEmail,
-	isEmailVerificationRequired,
-} from '@getstrata/core/auth/emailVerification';
-
-import { restoreEnvVar } from '../helpers/restoreEnv';
+import { hasVerifiedEmail } from '@getstrata/core/auth/emailVerification';
 
 describe('emailVerification', () => {
-	test('isEmailVerificationRequired is on unless FEATURE_EMAIL_VERIFICATION is false', () => {
-		const previous = process.env.FEATURE_EMAIL_VERIFICATION;
-
-		try {
-			delete process.env.FEATURE_EMAIL_VERIFICATION;
-			expect(isEmailVerificationRequired(process.env)).toBe(true);
-
-			process.env.FEATURE_EMAIL_VERIFICATION = '';
-			expect(isEmailVerificationRequired(process.env)).toBe(true);
-
-			process.env.FEATURE_EMAIL_VERIFICATION = ' false ';
-			expect(isEmailVerificationRequired(process.env)).toBe(false);
-
-			process.env.FEATURE_EMAIL_VERIFICATION = 'true';
-			expect(isEmailVerificationRequired(process.env)).toBe(true);
-
-			process.env.FEATURE_EMAIL_VERIFICATION = 'false';
-			expect(isEmailVerificationRequired(process.env)).toBe(false);
-		} finally {
-			restoreEnvVar('FEATURE_EMAIL_VERIFICATION', previous);
-		}
-	});
-
 	test('hasVerifiedEmail treats missing, undefined, and null timestamps as unverified', () => {
 		expect(hasVerifiedEmail({ isActive: true, authVersion: 0, id: 1 })).toBe(false);
 		expect(

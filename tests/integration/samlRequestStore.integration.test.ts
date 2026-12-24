@@ -1,24 +1,18 @@
 import { expect, test } from 'bun:test';
-import { mkdtempDisposableSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import {
 	createSqlSamlRequestCache,
 	SAML_REQUEST_TTL_MS,
 } from '@getstrata/core/auth/saml/samlRequestStore';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('PostgreSQL SAML requests share scoped, atomic consumption and expire with the starter schema', () =>
 	withIsolatedPostgres(async (fixture) => {
-		using directory = mkdtempDisposableSync(join(tmpdir(), 'strata-saml-requests-'));
-
 		const owner = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: isolatedConnection(fixture) },
@@ -33,10 +27,9 @@ test('PostgreSQL SAML requests share scoped, atomic consumption and expire with 
 					extras: { ...layers.extras, saml: true },
 				});
 
-				const schema = join(directory.path, '0001_starter_schema.ts');
-
-				await Bun.write(schema, renderStarterSchemaMigration(plan));
-				const { default: migration }: { default: Migration } = await import(schema);
+				const migration = createAccountSchemaMigration('0001_account_schema', {
+					rls: plan.decisions.rls,
+				});
 
 				await database.transaction(async (selected) => {
 					await migration.up({

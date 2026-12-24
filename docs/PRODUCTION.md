@@ -81,31 +81,24 @@ Production startup blocked by 2 problems; fix them all before restarting:
 
 A single problem is reported on its own, with its own message. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
 
-| Configuration                   | Required use                                                                                                                        |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Runtime database; `APP_DATABASE_URL`, when set, overrides it for application execution.                                             |
-| `SESSION_SECRET`                | Cookie authentication and React browser views; use at least 32 characters. API-only token apps do not require it.                   |
-| `CSRF_SECRET`                   | For custom CSRF-enabled APIs. Browser apps can use `SESSION_SECRET`. Generated bearer-only APIs need neither key.                   |
-| `SIGNED_URL_SECRET`             | Dedicated signing secret for generated account flows without cookie authentication. Follow the selected app's `.env.example`.       |
-| `TOKEN_HASH_PEPPER`             | Every production boot; use a private key of at least 32 characters for API tokens, account tokens and recovery hashes.              |
-| `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                 |
-| `JWT_SECRET`                    | Only for a JWT guard the application registers itself; starters do not generate JWT authentication.                                 |
-| `OAUTH_STATE_SECRET`            | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                         |
-| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data. MFA is on unless `FEATURE_MFA=false`, so the boot requires it. |
-| `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                          |
-| `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                           |
-| `METRICS_TOKEN`                 | Bearer token for `/metrics`. Required in production; once set, every environment requires it.                                       |
-| `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.         |
-| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 8.12 or newer; boot refuses an older server.                                |
+| Configuration                   | Required use                                                                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Runtime database; `APP_DATABASE_URL`, when set, overrides it for application execution.                                                            |
+| `SESSION_SECRET`                | Cookie authentication and React browser views; use at least 32 characters. API-only token apps do not require it.                                  |
+| `CSRF_SECRET`                   | For custom CSRF-enabled APIs. Browser apps can use `SESSION_SECRET`. Generated bearer-only APIs need neither key.                                  |
+| `SIGNED_URL_SECRET`             | Dedicated signing secret for generated account flows without cookie authentication. Follow the selected app's `.env.example`.                      |
+| `TOKEN_HASH_PEPPER`             | Every production boot; use a private key of at least 32 characters for API tokens, account tokens and recovery hashes.                             |
+| `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                                |
+| `JWT_SECRET`                    | Only for a JWT guard the application registers itself; starters do not generate JWT authentication.                                                |
+| `OAUTH_STATE_SECRET`            | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                                        |
+| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data. MFA is on unless `config/auth.ts` sets `mfa: false`, so the boot requires it. |
+| `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                                         |
+| `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                          |
+| `METRICS_TOKEN`                 | Bearer token for `/metrics`. Required in production; once set, every environment requires it.                                                      |
+| `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.                        |
+| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 8.12 or newer; boot refuses an older server.                                               |
 
-Two account features are on unless their flag is exactly `false`, in every environment:
-
-| Flag                         | When unset or blank                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `FEATURE_EMAIL_VERIFICATION` | Routes marked `auth: 'verified'` refuse an account whose email address is not verified.                      |
-| `FEATURE_MFA`                | Boot requires `KMS_ENCRYPTION_KEYRING`, which encrypts MFA secrets; set `FEATURE_MFA=false` to turn MFA off. |
-
-A generated app records its choice for both in `src/config/app.ts` `defaults`, which every environment reads, including a container that never sees `.env`. A deployment needs to set them only to override that choice.
+Account capabilities are selected in `src/config/auth.ts`, not by environment variables. Email verification and MFA are on unless it says `emailVerification: false` or `mfa: false`. See [authentication](AUTH.md#named-guards).
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 

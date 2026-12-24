@@ -29,14 +29,14 @@ export function databaseOptions(environment: Readonly<Record<string, string | un
 
 function renderEnsureDatabaseTs(_projectName: string, plan?: StarterFeaturePlan): string {
 	const operations = plan?.decisions.rls
-		? ' rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL, runtimeGrants, sharedRelations: environment.RLS_UNISOLATED_TABLES?.split(",").map(table => table.trim()).filter(Boolean),'
+		? ' rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL, runtimeGrants: options.runtimeGrants, sharedRelations: environment.RLS_UNISOLATED_TABLES?.split(",").map(table => table.trim()).filter(Boolean),'
 		: '';
 
 	return `import { ensureDatabase } from "@getstrata/bootstrap/databaseCommands";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
-import { databaseEnvironment, databaseOptions } from "./database.ts";${plan?.decisions.rls ? '\nimport { runtimeGrants } from "../db/runtimeGrants.ts";' : ''}
+import { databaseEnvironment, databaseOptions } from "./database.ts";${plan?.decisions.rls ? '\nimport type { PostgresRuntimeGrants } from "@getstrata/core/tenant/enableTenantRls";' : ''}
 
-export async function ensureAppDatabase(options: { provision?: boolean; beforeMigration?: boolean; environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<string> {
+export async function ensureAppDatabase(options: { provision?: boolean; beforeMigration?: boolean; environment?: Readonly<Record<string, string | undefined>>${plan?.decisions.rls ? '; runtimeGrants?: PostgresRuntimeGrants' : ''} } = {}): Promise<string> {
   const environment = databaseEnvironment(options.environment ?? process.env);
 
   const connection = databaseOptions(environment);

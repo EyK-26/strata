@@ -37,12 +37,6 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(failure).toBeInstanceOf(bootstrap.SchedulerRunError);
 	});
 
-	test('web/forms exports parseFormBody', async () => {
-		const forms = await import(join(BOOTSTRAP_DIST, 'entries/web/forms.js'));
-
-		expect(typeof forms.parseFormBody).toBe('function');
-	});
-
 	test('cache/modelCacheTags exports tag helpers', async () => {
 		const tags = await import(join(BOOTSTRAP_DIST, 'entries/cache/modelCacheTags.js'));
 

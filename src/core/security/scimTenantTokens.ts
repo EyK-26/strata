@@ -45,10 +45,16 @@ function createScimTokenResolver(
 
 	const fallbackToken = env.SCIM_BEARER_TOKEN?.trim() ?? '';
 
+	// SCIM_BEARER_TOKEN is the token of workspace 1.
+	if (fallbackToken && tenantTokens.has(1)) {
+		throw new TypeError(
+			'Workspace 1 has a token in both SCIM_BEARER_TOKEN and SCIM_TENANT_TOKENS; use one.',
+		);
+	}
+
 	if (
 		fallbackToken &&
-		([...tenantTokens].some(([tenantId, token]) => tenantId !== 1 && token === fallbackToken) ||
-			/\s/.test(fallbackToken))
+		([...tenantTokens.values()].includes(fallbackToken) || /\s/.test(fallbackToken))
 	) {
 		throw new TypeError('Invalid or ambiguous SCIM bearer token configuration.');
 	}

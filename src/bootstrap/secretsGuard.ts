@@ -1,12 +1,10 @@
-import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import {
-	envFlagEnabled,
-	envFlagOnUnlessFalse,
-	isProductionEnv,
-} from '@getstrata/core/runtime/appEnv';
+import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
+import {
+	createScimTokenResolver,
+	parseScimTenantTokens,
+} from '@getstrata/core/security/scimTenantTokens';
 import {
 	assertPostgresRoleCannotBypassRls,
 	isPostgresUrl,
@@ -16,6 +14,7 @@ import {
 } from '@getstrata/core/tenant/enableTenantRls';
 import { isRlsTenancy } from '@getstrata/core/tenant/tenancyConfig';
 
+import type { AccountCapabilityFlags } from './auth/accounts';
 import { createEnterpriseConfig } from './auth/enterpriseConfig';
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 
@@ -88,17 +87,11 @@ function assertRedisUrl(env: Readonly<Record<string, string | undefined>>): void
 }
 
 function isTokenAuthEnabled(env: Record<string, string | undefined>): boolean {
-	return (
-		Boolean(env.ADMIN_API_TOKEN?.trim()) ||
-		Boolean(env.MEMBER_API_TOKEN?.trim()) ||
-		envFlagEnabled(env.FEATURE_API_TOKENS)
-	);
+	return Boolean(env.ADMIN_API_TOKEN?.trim()) || Boolean(env.MEMBER_API_TOKEN?.trim());
 }
 
 function isOAuthEnabled(env: Record<string, string | undefined>): boolean {
 	return (
-		envFlagEnabled(env.FEATURE_OAUTH) ||
-		envFlagEnabled(env.FEATURE_SAML) ||
 		Boolean(env.GITHUB_CLIENT_ID?.trim()) ||
 		Boolean(env.OIDC_ISSUER?.trim()) ||
 		Boolean(env.SAML_IDP_SSO_URL?.trim())
@@ -261,14 +254,39 @@ function assertTokenAuthProductionSecrets(env: Record<string, string | undefined
 	}
 }
 
-function assertScimProductionSecrets(env: Record<string, string | undefined>): void {
-	if (envFlagEnabled(env.FEATURE_SCIM)) {
+/** Selected by the application, or, when its flags are unknown, configured in the environment. */
+function checked(
+	env: Record<string, string | undefined>,
+	enabled: boolean | undefined,
+	settings: readonly string[],
+): boolean {
+	return enabled ?? settings.some((name) => Boolean(env[name]?.trim()));
+}
+
+function assertScimProductionSecrets(
+	env: Record<string, string | undefined>,
+	enabled: boolean | undefined,
+	required: boolean,
+): void {
+	if (checked(env, enabled, ['SCIM_BEARER_TOKEN', 'SCIM_TENANT_TOKENS'])) {
 		const scimToken = env.SCIM_BEARER_TOKEN?.trim();
 
 		const tokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
 
+		// Refuses a workspace given two tokens.
+		createScimTokenResolver(env);
+
+		if (!scimToken && tokens.size === 0) {
+			if (required) {
+				throw new Error(
+					'Production startup blocked: set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on.',
+				);
+			}
+
+			return;
+		}
+
 		if (
-			(!scimToken && tokens.size === 0) ||
 			(scimToken && PUBLISHED_TEST_SCIM_TOKENS.has(scimToken)) ||
 			[...tokens.values()].some((value) => PUBLISHED_TEST_SCIM_TOKENS.has(value))
 		) {
@@ -294,17 +312,31 @@ function assertScimProductionSecrets(env: Record<string, string | undefined>): v
 	}
 }
 
-function assertSamlProductionSecrets(env: Record<string, string | undefined>): void {
-	if (envFlagEnabled(env.FEATURE_SAML) && !env.ENTERPRISE_SSO_WORKSPACES?.trim()) {
-		assertSamlConnectionSecrets(env);
+function assertSamlProductionSecrets(
+	env: Record<string, string | undefined>,
+	enabled: boolean | undefined,
+	required: boolean,
+): void {
+	if (checked(env, enabled, SAML_CONNECTION)) {
+		// Beside a workspace map, the flat connection to workspace 1 is optional.
+		assertSamlConnectionSecrets(env, required && !env.ENTERPRISE_SSO_WORKSPACES?.trim());
 	}
 }
 
-function assertMappedEnterpriseSecrets(env: Record<string, string | undefined>): void {
-	if (env.ENTERPRISE_SSO_WORKSPACES?.trim()) {
+function assertMappedEnterpriseSecrets(
+	env: Record<string, string | undefined>,
+	accounts: PreflightChecks['accounts'],
+): void {
+	const mapped = env.ENTERPRISE_SSO_WORKSPACES?.trim();
+
+	if (mapped) {
 		createEnterpriseConfig(
 			env,
-			{ oidc: true, saml: readSamlEnvOptions },
+			{
+				// Unknown flags: a connection a workspace carries is checked as one.
+				oidc: accounts ? accounts.oidc === true : /"oidc"\s*:/.test(mapped),
+				saml: accounts ? accounts.saml === true : /"saml"\s*:/.test(mapped),
+			},
 			'',
 			{ secret: '', production: true },
 			true,
@@ -313,20 +345,23 @@ function assertMappedEnterpriseSecrets(env: Record<string, string | undefined>):
 	}
 }
 
-function assertSamlConnectionSecrets(env: Readonly<Record<string, string | undefined>>): void {
-	const required = [
-		'SAML_IDP_CERT',
-		'SAML_IDP_SSO_URL',
-		'SAML_SP_ENTITY_ID',
-		'SAML_ACS_URL',
-		'SAML_IDP_ISSUER',
-	] as const;
+const SAML_CONNECTION = [
+	'SAML_IDP_CERT',
+	'SAML_IDP_SSO_URL',
+	'SAML_SP_ENTITY_ID',
+	'SAML_ACS_URL',
+	'SAML_IDP_ISSUER',
+] as const;
 
-	const missing = required.filter((name) => !env[name]?.trim());
+function assertSamlConnectionSecrets(
+	env: Readonly<Record<string, string | undefined>>,
+	required: boolean,
+): void {
+	const missing = required ? SAML_CONNECTION.filter((name) => !env[name]?.trim()) : [];
 
 	if (missing.length > 0) {
 		throw new Error(
-			`Production startup blocked: set ${missing.join(', ')} when FEATURE_SAML=true.`,
+			`Production startup blocked: set ${missing.join(', ')} while SAML sign-in is on.`,
 		);
 	}
 
@@ -339,29 +374,33 @@ function assertSamlConnectionSecrets(env: Readonly<Record<string, string | undef
 
 type Check = (env: Record<string, string | undefined>) => void;
 
+function assertOAuthStateSecret(
+	env: Record<string, string | undefined>,
+	accounts: PreflightChecks['accounts'],
+): void {
+	const selected = accounts?.github || accounts?.oidc || accounts?.saml;
+
+	if ((selected || isOAuthEnabled(env)) && !env.OAUTH_STATE_SECRET?.trim()) {
+		throw new Error(
+			'Production startup blocked: set OAUTH_STATE_SECRET for OAuth CSRF protection.',
+		);
+	}
+}
+
+function assertStripeWebhookSecret(env: Record<string, string | undefined>): void {
+	if (!env.STRIPE_WEBHOOK_SECRET?.trim()) {
+		throw new Error(
+			'Production startup blocked: set STRIPE_WEBHOOK_SECRET when billing webhooks are enabled.',
+		);
+	}
+}
+
 /** Feature switches that production refuses, or that need their own key. */
 const FEATURE_CHECKS: readonly Check[] = [
-	assertScimProductionSecrets,
-	assertSamlProductionSecrets,
-	assertMappedEnterpriseSecrets,
 	(env) => {
 		if (envFlagEnabled(env.UPLOAD_ALLOW_UNKNOWN_MIME)) {
 			throw new Error(
 				'Production startup blocked: set UPLOAD_ALLOW_UNKNOWN_MIME=false (unknown MIME types are not allowed).',
-			);
-		}
-	},
-	(env) => {
-		if (envFlagEnabled(env.FEATURE_BILLING) && !env.STRIPE_WEBHOOK_SECRET?.trim()) {
-			throw new Error(
-				'Production startup blocked: set STRIPE_WEBHOOK_SECRET when billing webhooks are enabled.',
-			);
-		}
-	},
-	(env) => {
-		if (isOAuthEnabled(env) && !env.OAUTH_STATE_SECRET?.trim()) {
-			throw new Error(
-				'Production startup blocked: set OAUTH_STATE_SECRET for OAuth CSRF protection.',
 			);
 		}
 	},
@@ -632,6 +671,16 @@ type PreflightChecks = Readonly<{
 	signedUrls?: boolean;
 	customMail?: boolean;
 	requireOperations?: boolean;
+	/** What the auth configuration turns on; without it only the environment is checked. */
+	accounts?: AccountCapabilityFlags;
+	/** The integrations `defineApp` switches on. */
+	billing?: boolean;
+	webhooks?: boolean;
+	/**
+	 * `deferred` for a boot that serves no HTTP: a provider's settings may be absent, and only
+	 * what is present is checked.
+	 */
+	providerSettings?: 'required' | 'deferred';
 }>;
 
 /** Required inputs of independent features are checked together even if no database URL exists. */
@@ -685,6 +734,8 @@ function assertProductionSecrets(
 ): void {
 	const production = isProductionEnv(env);
 
+	const providersRequired = controls.providerSettings !== 'deferred';
+
 	let encryption: ReturnType<typeof resolveFieldEncryptionKeyring> | undefined;
 
 	// Explicit keyring configuration is validated at boot, also in development.
@@ -701,12 +752,12 @@ function assertProductionSecrets(
 					(checked) => {
 						if (
 							(envFlagEnabled(checked.FEATURE_FIELD_ENCRYPTION) ||
-								envFlagEnabled(checked.FEATURE_WEBHOOKS) ||
-								envFlagOnUnlessFalse(checked.FEATURE_MFA)) &&
+								controls.webhooks ||
+								controls.accounts?.mfa) &&
 							!encryption
 						) {
 							throw new Error(
-								'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+								'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 							);
 						}
 					},
@@ -733,10 +784,23 @@ function assertProductionSecrets(
 						assertPublicAppUrl,
 						assertNotHeaderOnlyAuth,
 						(checked: Record<string, string | undefined>) => {
-							if (isTokenAuthEnabled(checked)) {
+							if (controls.accounts?.token || isTokenAuthEnabled(checked)) {
 								assertTokenAuthProductionSecrets(checked);
 							}
 						},
+						(checked: Record<string, string | undefined>) =>
+							assertScimProductionSecrets(checked, controls.accounts?.scim, providersRequired),
+						(checked: Record<string, string | undefined>) =>
+							assertSamlProductionSecrets(checked, controls.accounts?.saml, providersRequired),
+						...(providersRequired
+							? [
+									(checked: Record<string, string | undefined>) =>
+										assertOAuthStateSecret(checked, controls.accounts),
+								]
+							: []),
+						(checked: Record<string, string | undefined>) =>
+							assertMappedEnterpriseSecrets(checked, controls.accounts),
+						...(controls.billing && providersRequired ? [assertStripeWebhookSecret] : []),
 						...FEATURE_CHECKS,
 						(checked: Record<string, string | undefined>) => {
 							if (isViewsMode(parseFrontendMode(checked.FRONTEND_MODE))) {

@@ -18,6 +18,8 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap` — root barrel
 - `@getstrata/bootstrap/application`
 - `@getstrata/bootstrap/auth/accountApiController`
+- `@getstrata/bootstrap/auth/accountModels`
+- `@getstrata/bootstrap/auth/accountSchema`
 - `@getstrata/bootstrap/auth/accountWebController`
 - `@getstrata/bootstrap/auth/accountWorkflows`
 - `@getstrata/bootstrap/auth/accounts`
@@ -40,6 +42,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/events`
 - `@getstrata/bootstrap/health`
 - `@getstrata/bootstrap/httpKernel`
+- `@getstrata/bootstrap/integrations/schema`
 - `@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite`
 - `@getstrata/bootstrap/membershipService`
 - `@getstrata/bootstrap/metricsRoutes`
@@ -51,7 +54,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/secretsGuard`
 - `@getstrata/bootstrap/testing`
 - `@getstrata/bootstrap/viewProvider`
-- `@getstrata/bootstrap/web/forms`
 - `@getstrata/bootstrap/web/routing`
 - `@getstrata/bootstrap/web/server`
 - `@getstrata/bootstrap/web/session`

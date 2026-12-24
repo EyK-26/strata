@@ -283,11 +283,6 @@ try {
 			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
 			lookupKey: Buffer.alloc(32, 241).toString('hex'),
 		}),
-		FEATURE_OAUTH: 'true',
-		FEATURE_SAML: 'false',
-		FEATURE_SCIM: 'false',
-		FEATURE_MFA: 'true',
-		FEATURE_REGISTRATION: 'true',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -498,7 +493,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
+	const { accounts } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
@@ -651,66 +646,12 @@ try {
 	changed.searchParams.set('state', 'not-the-issued-state');
 	await denied(await request(changed.href, issued.cookie), 403, 'Invalid OIDC state.');
 	assert.equal(tokenRequests, before, 'Rejected handshake must not reach the token endpoint.');
-	environment({ FEATURE_OAUTH: 'false' });
-	const capturedFlag = await request(`${origin}/auth/oidc`);
-
-	assert.equal(
-		capturedFlag.status,
-		302,
-		'The existing owner keeps its captured true OAuth flag until reboot.',
-	);
-	assert.equal(new URL(capturedFlag.headers.get('location') ?? '').pathname, '/authorize');
-	await capturedFlag.text();
-	assert.equal(tokenRequests, before, 'Captured-flag observation must not exchange a token.');
 	assert.equal(
 		discoveryRequests,
 		1,
 		'One application owns one OIDC provider, so every flow reuses its cached discovery.',
 	);
-	await reboot({ FEATURE_REGISTRATION: 'false', FEATURE_OAUTH: 'true' });
-	email = 'not-provisioned@example.test';
-	subject = 'unprovisioned-provider-user';
-	const unprovisioned = await handshake();
-
-	const refused = await request(unprovisioned.callback, unprovisioned.cookie);
-
-	assert.equal(refused.status, 403);
-	assert.deepEqual(await refused.json(), { error: 'OIDC user is not provisioned.' });
-	await withTenant(async (selected) => {
-		const users = selected.model<UserFields, 'id', Model<UserFields, 'id'>>(User);
-
-		assert.equal(
-			await users
-				.where({
-					...accountEmails.emailWhere('not-provisioned@example.test'),
-					tenant_id: tenant.id,
-				})
-				.count(),
-			0,
-		);
-	});
-	// A flag is exactly true or false: any other spelling stops boot instead of reading as off.
-	for (const flag of ['1', 'TRUE']) {
-		await closeApplication();
-		environment({ FEATURE_OAUTH: flag });
-		await assert.rejects(bootApplication(), {
-			message: `Invalid environment:\n  FEATURE_OAUTH="${flag}": expected true or false`,
-		});
-	}
-
-	{
-		await reboot({ FEATURE_OAUTH: 'false' });
-		const start = await request(`${origin}/auth/oidc`);
-
-		assert.equal(start.status, 404);
-		await start.text();
-		const callback = await request(issued.callback, issued.cookie);
-
-		assert.equal(callback.status, 404);
-		await callback.text();
-	}
-
-	assert.equal(tokenRequests, 19);
+	assert.equal(tokenRequests, 18);
 	// Exercise an Okta-style confidential client through the generated workspace configuration.
 	expectBasicClient = true;
 	// Select the provider entirely from the workspace map. Keep a second connection
@@ -748,7 +689,6 @@ try {
 		});
 
 	await reboot({
-		FEATURE_OAUTH: 'true',
 		OIDC_ISSUER: undefined,
 		OIDC_CLIENT_ID: undefined,
 		OIDC_CLIENT_SECRET: undefined,
@@ -795,7 +735,7 @@ try {
 	const profile: unknown = await mappedProfile.json();
 
 	assert.ok(profile && typeof profile === 'object' && 'id' in profile && profile.id === newId);
-	assert.equal(tokenRequests, 20);
+	assert.equal(tokenRequests, 19);
 	const logoutProof = await jsonCsrfHeaders(origin, mappedCookie);
 
 	const logout = await fetch(`${origin}/logout`, {
@@ -831,7 +771,7 @@ try {
 
 	assert.equal(admitted.status, 200);
 	await admitted.text();
-	assert.equal(tokenRequests, 21);
+	assert.equal(tokenRequests, 20);
 	// The default still refuses an absent verification claim.
 	mode = 'directory';
 	const absent = await handshake();
@@ -860,7 +800,7 @@ try {
 	const renewed: unknown = await renewedProfile.json();
 
 	assert.ok(renewed && typeof renewed === 'object' && 'id' in renewed && renewed.id === newId);
-	assert.equal(tokenRequests, 24);
+	assert.equal(tokenRequests, 23);
 	await reboot({ ENTERPRISE_SSO_WORKSPACES: enterpriseSettings('replacement', 2) });
 	const retired = await request(`${origin}/api/v1/auth/me`, currentCookie);
 

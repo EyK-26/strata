@@ -20,7 +20,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ publishedVersion },
+	{ publishedVersion, assurance: false },
 );
 
 const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
@@ -52,10 +52,6 @@ const env = {
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',
 	APP_URL: 'http://127.0.0.1:3000',
-	FEATURE_MFA: 'false',
-	FEATURE_EMAIL_VERIFICATION: 'false',
-	FEATURE_SCIM: 'false',
-	FEATURE_METRICS: 'false',
 };
 
 let readerCreated = false;

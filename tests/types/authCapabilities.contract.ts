@@ -73,3 +73,8 @@ export function middlewareCapabilityContracts(
 	// @ts-expect-error Authentication outcomes do not replace the boolean check capability.
 	createRequireAuthMiddleware(authenticator);
 }
+
+// @ts-expect-error A misspelled capability switches nothing, so it does not compile.
+defineAuth({ passkey: true });
+// @ts-expect-error The same beside known settings.
+defineAuth({ guards: ['session'], passkeys: true, registraton: true });

@@ -92,19 +92,24 @@ try {
 	);
 	const shop = join(root, 'shop');
 
-	const { layers } = await Bun.file(join(shop, 'strata.layers.json')).json();
+	const settings = await Bun.file(join(shop, 'src/config/app.ts')).text();
 
-	assert.equal(layers.frontend, 'react');
-	assert.equal(layers.database, 'postgres');
-	assert.equal(layers.auth, 'cookie-token');
-	assert.equal(layers.passkeys, true);
-	assert.equal(layers.extras.mfa, true);
-	assert.equal(layers.extras.emailVerification, true);
-	assert.equal(layers.tenancy, 'rls');
-	assert.equal(layers.cache, 'redis');
-	assert.equal(layers.queue, 'redis');
-	assert.equal(layers.mail, 'smtp');
-	assert.equal(layers.docker.enabled, false);
+	assert.match(settings, /frontend:\s*"react"/);
+	assert.match(settings, /tenancy:\s*"rls"/);
+
+	const accounts = await Bun.file(join(shop, 'src/config/auth.ts')).text();
+
+	assert.match(accounts, /guards:\s*\["api",\s*"session"\]/);
+	assert.match(accounts, /passkeys:\s*true/);
+	assert.doesNotMatch(accounts, /(mfa|emailVerification):\s*false/);
+
+	const environment = await Bun.file(join(shop, '.env.example')).text();
+
+	for (const setting of ['CACHE_DRIVER=redis', 'QUEUE_DRIVER=redis', 'MAIL_DRIVER=smtp']) {
+		assert.ok(environment.includes(setting), setting);
+	}
+
+	assert.equal(await Bun.file(join(shop, 'docker-compose.yml')).exists(), false);
 
 	const candidates = await Bun.file(join(fixture.app, 'package.json')).json();
 

@@ -76,15 +76,6 @@ export class ControllerActions {
 	}
 }
 
-/** The legacy aggregate renderer remains useful for security characterization. */
-export function renderAction(
-	actions: ControllerActions | undefined,
-	name: string,
-	handler: string,
-): string {
-	return actions ? actions.add(name, handler) : handler;
-}
-
 export interface RenderedHttpFeature {
 	readonly files: Readonly<Record<string, string>>;
 	readonly api?: { readonly name: string; readonly source: string };

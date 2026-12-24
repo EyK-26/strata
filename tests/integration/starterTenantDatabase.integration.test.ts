@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,15 +7,14 @@ import type { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
-import { renderBillingMigration } from '../../packages/strata-starter/src/renderIntegrations';
+import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import {
-	renderAuthCredentialIndexesMigration,
-	renderStarterSchemaMigration,
-} from '../../packages/strata-starter/src/renderMigrations';
-import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants';
-import { renderWebhooksMigration } from '../../packages/strata-starter/src/renderWebhooks';
+	BILLING_RUNTIME_GRANTS,
+	createBillingSchemaMigration,
+	createWebhooksSchemaMigration,
+	WEBHOOK_RUNTIME_GRANTS,
+} from '../../src/bootstrap/integrations/schema';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
-import type { Migration } from '../../src/core/database/migrations/types';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
@@ -43,44 +42,18 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 		),
 	);
 
-	const root = await mkdtemp(join(tmpdir(), name));
+	const rls = plan.decisions.rls;
 
-	try {
-		for (const [index, source] of [
-			renderStarterSchemaMigration(plan),
-			renderAuthCredentialIndexesMigration(plan),
-			renderBillingMigration(plan),
-			renderWebhooksMigration(plan),
-		].entries()) {
-			if (!source) {
-				throw new Error('Missing starter migration.');
-			}
+	const schema = createAccountSchemaMigration('0001_account_schema', { rls });
 
-			const file = join(root, `migration-${index}.ts`);
+	await schema.up(sql);
+	await schema.down(sql, { operation: 'fresh' });
+	await schema.up(sql);
+	await createBillingSchemaMigration('0005_billing_schema', { rls }).up(sql);
+	await createWebhooksSchemaMigration('0004_webhooks_schema', { rls }).up(sql);
+	await createOutboxMigration('outbox', { rls }).up(sql);
 
-			await writeFile(
-				file,
-				source.replace(
-					'@getstrata/core/database/schema',
-					import.meta.resolve('@getstrata/core/database/schema'),
-				),
-			);
-			const { default: migration }: { default: Migration } = await import(file);
-
-			await migration.up(sql);
-
-			if (index === 0) {
-				await migration.down(sql);
-				await migration.up(sql);
-			}
-		}
-
-		await createOutboxMigration('outbox', { rls: plan.decisions.rls }).up(sql);
-
-		return starterRuntimeGrants(plan);
-	} finally {
-		await rm(root, { force: true, recursive: true });
-	}
+	return { ...BILLING_RUNTIME_GRANTS, ...WEBHOOK_RUNTIME_GRANTS };
 }
 
 postgresAdminTest(
@@ -108,9 +81,8 @@ postgresAdminTest(
 
 			await f.admin.unsafe(`
 			CREATE TABLE framework_migrations(name TEXT PRIMARY KEY);
-			CREATE TABLE initial_admin_provisioning(id INT PRIMARY KEY,email TEXT);
-			INSERT INTO framework_migrations VALUES ('0001_starter_schema');
-			INSERT INTO initial_admin_provisioning VALUES (1,'other@example.test');
+			INSERT INTO framework_migrations VALUES ('0001_account_schema');
+			INSERT INTO initial_admin_provisioning(id,email) VALUES (1,'other@example.test');
 			GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
 			GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
 			ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${f.runtimeRole};
@@ -211,7 +183,7 @@ postgresAdminTest(
 				]);
 				expect(await sql.unsafe('SELECT plan FROM subscription')).toEqual([{ plan: 'free' }]);
 				expect(await sql.unsafe('SELECT name FROM framework_migrations')).toEqual([
-					{ name: '0001_starter_schema' },
+					{ name: '0001_account_schema' },
 				]);
 				expect(await sql.unsafe('SELECT url FROM webhooks')).toEqual([
 					{ url: 'https://hooks.example.test/' },

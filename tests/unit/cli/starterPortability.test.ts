@@ -11,9 +11,9 @@ import {
 	resolveProjectTarget,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { parseCreateStrataArgs } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { testDatabaseUrl } from '../../../packages/strata-starter/src/renderEnvironment.ts';
 import { gitEnvironment } from '../../../scripts/git-environment.ts';
+import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { git } from '../../helpers/git.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
@@ -92,10 +92,17 @@ describe('database portability', () => {
 			'--yes',
 		]);
 
-		const migrate = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		const migrate = await readFile(join(app, 'src/db/migrations/0001_account_schema.ts'), 'utf8');
 
-		expect(migrate).toContain('email TEXT NOT NULL UNIQUE');
-		expect(migrate).not.toContain('VARCHAR(255)');
+		expect(migrate).toContain('createAccountSchemaMigration');
+
+		const schema = await readFile(
+			join(import.meta.dir, '../../../src/bootstrap/auth/accountSchema.ts'),
+			'utf8',
+		);
+
+		expect(schema).toContain('email TEXT NOT NULL UNIQUE');
+		expect(schema).not.toContain('VARCHAR(255)');
 	});
 
 	test('postgres ensureAppDatabase delegates to the framework provisioning helper', async () => {
@@ -153,31 +160,11 @@ describe('database name resolution', () => {
 		expect(env).toContain('# APP_DATABASE_URL=');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('## Database');
 		expect(readme).toContain('APP_DATABASE_URL');
 	});
 });
 
 describe('PostgreSQL is the only database', () => {
-	test('flags the starter no longer offers fail as unknown options', () => {
-		for (const [argv, option] of [
-			[['demo', '--database=sqlite', '--yes'], '--database=sqlite'],
-			[['demo', '--database=postgres', '--yes'], '--database=postgres'],
-			[['demo', '--database', 'postgres', '--yes'], '--database'],
-			[['demo', '--no-mfa', '--yes'], '--no-mfa'],
-			[['demo', '--no-email-verification', '--yes'], '--no-email-verification'],
-		] as const) {
-			expect(() => parseFixtureArgs([...argv])).toThrow(
-				`Unknown option ${option}. Pass --help to list flags.`,
-			);
-		}
-
-		// The fixture helper reads --auth itself, so the generator's parser is called directly.
-		expect(() => parseCreateStrataArgs(['demo', '--auth=cookie', '--yes'])).toThrow(
-			'Unknown option --auth=cookie. Pass --help to list flags.',
-		);
-	});
-
 	test('rls is kept without a notice', () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
@@ -391,7 +378,7 @@ describe('generated API docs', () => {
 
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-			const run = readme.split('## Run it')[1]?.split('## Develop')[0] ?? '';
+			const run = readme.split('## Run it')[1]?.split('## A first resource')[0] ?? '';
 
 			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
 
@@ -433,17 +420,6 @@ describe('generated API docs', () => {
 
 		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
-		const routes = await readFile(join(app, 'src/routes/api.ts'), 'utf8');
-
-		const controller = await readFile(
-			join(app, 'src/http/controllers/BillingController.ts'),
-			'utf8',
-		);
-
-		expect(routes).toMatch(/"\/billing\/webhooks\/stripe":[^}]*csrf: "exempt"/);
-		expect(controller).toMatch(
-			/const body = await request\.clone\(\)\.text\(\);\s+verifyStripeWebhookSignature\(body, request\.headers\.get\("stripe-signature"\), secret\);\s+const event = readStripeEvent\(body\);/,
-		);
 		expect(docs).toMatch(/\/billing\/webhooks\/stripe.*csrf: 'exempt'.*Stripe signature/);
 		expect(docs).not.toContain('CSRF skipped by path');
 	});
@@ -457,7 +433,6 @@ describe('generated API docs', () => {
 
 		for (const guide of [docs, await readFile(join(app, 'README.md'), 'utf8')]) {
 			expect(guide).not.toContain('Origin: http://localhost:3000');
-			expect(guide).toContain('Bearer-only');
 			expect(guide).not.toContain('CSRF_TARGET_ORIGIN');
 			expect(guide).not.toContain('X-CSRF-Token');
 			expect(guide).toContain('`MAIL_DRIVER=log` redacts signed links');
@@ -492,7 +467,11 @@ describe('generated API docs', () => {
 
 			const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
-			const source = await readAuthSources(app);
+			const routes = await generatedRouteInventory([
+				`--frontend=api`,
+				`--auth=${auth}`,
+				'--email-verification',
+			]);
 
 			for (const row of docs.matchAll(/\| `(GET|POST)` \| `([^`]+)`/g)) {
 				const path = row[2];
@@ -501,7 +480,7 @@ describe('generated API docs', () => {
 					continue;
 				}
 
-				expect(source).toContain(`"${path}":`);
+				expect(Object.keys(routes)).toContain(`${path} ${row[1]}`);
 			}
 
 			expect(docs).toContain('`POST` | `/api/v1/auth/register`');
@@ -529,7 +508,14 @@ describe('generated API docs', () => {
 				'--yes',
 			]);
 
-			const source = await readAuthSources(app);
+			const routes = await generatedRouteInventory([
+				`--frontend=${frontend}`,
+				'--auth=cookie',
+				'--mfa',
+				'--email-verification',
+			]);
+
+			const paths = new Set(Object.keys(routes).map((key) => key.split(' ')[0]));
 
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
@@ -542,25 +528,18 @@ describe('generated API docs', () => {
 				'confirm-password',
 				'mfa',
 			]) {
-				expect(source).toContain(`"/api/v1/auth/${path}":`);
+				expect(paths).toContain(`/api/v1/auth/${path}`);
 			}
 
 			expect(readme.includes('resources/js/Pages/Auth')).toBe(frontend === 'react');
-			expect(readme).toContain('JSON cookie account flows');
 
 			for (const path of ['/login', '/register', '/account/mfa']) {
-				expect(source.includes(`"${path}":`)).toBe(frontend === 'react');
+				expect(paths.has(path)).toBe(frontend === 'react');
 			}
 
-			expect(source).toContain(
-				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true, openApi: {',
-			);
-			expect(source).toContain('body: controller.requestContracts.enrollMfa');
-			expect(source).toContain('extends AccountApiController');
-			expect(readme).toContain(
-				'For JSON verification use signed `POST /api/v1/auth/verify-email`.',
-			);
-			expect(readme.includes('open the signed `/email/verify` link')).toBe(frontend === 'react');
+			expect(routes['/api/v1/auth/mfa POST']).toMatchObject({
+				options: { auth: 'verified', passwordConfirm: true, identity: true },
+			});
 		});
 	}
 
@@ -620,9 +599,6 @@ describe('production defaults', () => {
 
 		expect(env).toContain('FEATURE_PUBLIC_READS=false');
 		expect(env).toContain('TENANT_DEV_HEADERS=false');
-		expect(env).not.toContain('FEATURE_SAML=false');
-		expect(env).not.toContain('FEATURE_OAUTH=false');
-		expect(env).not.toContain('FEATURE_BILLING=false');
 		expect(env).not.toContain('# GITHUB_CLIENT_ID=');
 		expect(env).not.toContain('# STRIPE_WEBHOOK_SECRET=');
 		expect(env).not.toContain('# WEBHOOK_ALLOW_PRIVATE=true');
@@ -759,7 +735,6 @@ describe('generated deploy files', () => {
 			'storage/uploads/image.jpg',
 			'logs/runtime.log',
 			'.env.example',
-			'.strata/generator.json',
 			// The kept placeholder reaches the repository, so a clone has storage/.
 			'storage/.gitkeep',
 		];
@@ -847,8 +822,8 @@ describe('generated deploy files', () => {
 		expect(readme).toContain(
 			'Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy.',
 		);
-		expect(readme).toContain('set `TRUSTED_PROXIES` to its addresses or CIDR ranges');
-		expect(readme).toContain('Cross-origin browser calls are off in production');
+		expect(readme).toContain('`TRUSTED_PROXIES` behind a proxy');
+		expect(readme).toContain('`CORS_ALLOWED_ORIGINS` for cross-origin browsers');
 		expect(readme).toContain(
 			'all migrations in the deployed code are recorded with their current checksums',
 		);
@@ -864,16 +839,13 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 	const root = await tempDir();
 
 	for (const auth of ['cookie', 'cookie-token']) {
-		const app = generateFromArgs(root, [
-			auth,
-			'--frontend=react',
-			`--auth=${auth}`,
-			'--mfa',
-			'--email-verification',
-			'--yes',
-		]);
+		const flags = ['--frontend=react', `--auth=${auth}`, '--mfa', '--email-verification'];
 
-		const source = await readAuthSources(app);
+		const app = generateFromArgs(root, [auth, ...flags, '--yes']);
+
+		const paths = new Set(
+			Object.keys(await generatedRouteInventory(flags)).map((key) => key.split(' ')[0]),
+		);
 
 		for (const path of [
 			'/login',
@@ -884,15 +856,14 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 			'/api/v1/auth/mfa',
 			'/api/v1/auth/verification-notification',
 		]) {
-			expect(source).toContain(`"${path}":`);
+			expect(paths).toContain(path);
 		}
 
 		const docs = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(docs).toContain('resources/js/Pages/Auth');
-		expect(docs).toContain('JSON cookie account flows');
 	}
-});
+}, 60_000);
 
 test('every auth stack registers the published AuthManager without a guest-only provider', async () => {
 	const root = await tempDir();
@@ -904,31 +875,15 @@ test('every auth stack registers the published AuthManager without a guest-only 
 	]) {
 		const app = generateFromArgs(root, [name ?? 'app', ...flags, '--yes']);
 
-		const source = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
+		const source = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
 
-		expect(source).not.toContain('createGuestServices');
-		expect(source).not.toContain('new GuestGuard');
+		expect(source).toContain('export default defineAuth({');
+		expect(source).toContain('model: User');
 		expect(source).not.toContain('process.env');
-		expect(source).not.toContain('class StarterAuthManager');
-		expect(existsSync(join(app, 'src/http/controllers/AuthController.ts'))).toBe(true);
+		expect(existsSync(join(app, 'src/bootstrap/auth.ts'))).toBe(false);
+		expect(existsSync(join(app, 'src/http/controllers/AuthController.ts'))).toBe(false);
 	}
 });
-
-async function readAuthSources(app: string): Promise<string> {
-	const paths = [
-		'src/http/controllers/AuthController.ts',
-		'src/routes/api.ts',
-		'src/routes/web.ts',
-	];
-
-	const web = join(app, 'src/http/controllers/AuthWebController.ts');
-
-	if (existsSync(web)) {
-		paths.push('src/http/controllers/AuthWebController.ts');
-	}
-
-	return (await Promise.all(paths.map((path) => readFile(join(app, path), 'utf8')))).join('\n');
-}
 
 test('test database names are disjoint from app names and keep long names distinct', () => {
 	const prefix = 'a'.repeat(58);

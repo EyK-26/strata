@@ -176,7 +176,6 @@ test('application checks custom settings and refuses fixture tools before openin
 
 	const environment = {
 		APP_ENV: 'local',
-		FEATURE_MFA: 'false',
 		DATABASE_URL: 'postgres://runtime@db/development',
 	};
 

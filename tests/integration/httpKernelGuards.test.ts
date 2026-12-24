@@ -147,18 +147,13 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 	let previousMode: string | undefined;
 
-	let previousVerify: string | undefined;
-
 	beforeEach(() => {
 		previousHeaders = enableDevAuthHeaders();
 		previousMode = process.env.FRONTEND_MODE;
-		previousVerify = process.env.FEATURE_EMAIL_VERIFICATION;
 		process.env.FRONTEND_MODE = 'react';
-		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 	});
 	afterEach(() => {
 		restoreEnvVar('FRONTEND_MODE', previousMode);
-		restoreEnvVar('FEATURE_EMAIL_VERIFICATION', previousVerify);
 		restoreDevAuthHeaders(previousHeaders);
 	});
 

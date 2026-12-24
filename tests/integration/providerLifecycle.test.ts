@@ -54,11 +54,11 @@ describe('awaited provider lifecycle', () => {
 		const starter: ServiceProvider = {
 			name: 'starter',
 			register() {
-				order.push('starter.register');
+				order.push('application.register');
 			},
 			boot({ container }) {
 				expect(container.resolve<string>(LateBinding)).toBe('ready');
-				order.push('starter.boot');
+				order.push('application.boot');
 			},
 		};
 
@@ -82,13 +82,18 @@ describe('awaited provider lifecycle', () => {
 		const pending = owner.start();
 
 		await started;
-		expect(order).toEqual(['starter.register']);
+		expect(order).toEqual(['application.register']);
 		expect(owner.application.state.phase).toBe('starting');
 		expect(owner.application.state.boot).toBe('pending');
 		release();
 		const context = await pending;
 
-		expect(order).toEqual(['starter.register', 'module.register', 'starter.boot', 'module.boot']);
+		expect(order).toEqual([
+			'application.register',
+			'module.register',
+			'application.boot',
+			'module.boot',
+		]);
 		expect(context.container.resolve(LateBinding)).toBe('ready');
 		expect(owner.application.state.phase).toBe('ready');
 		await context.dispose();

@@ -31,6 +31,8 @@ interface ModelShape {
 	readonly table: string;
 	readonly primaryKey: string;
 	readonly fields: readonly ModelField[];
+	/** `$databaseColumns`: columns the database writes, which the model leaves undeclared. */
+	readonly databaseColumns?: readonly string[];
 }
 
 type DriftProblem =
@@ -108,10 +110,13 @@ function modelShape(model: RegisteredModel): ModelShape {
 
 	const casts: Record<string, unknown> = { ...(Reflect.get(model, '$casts') ?? {}) };
 
+	const databaseColumns: readonly string[] = Reflect.get(model, '$databaseColumns') ?? [];
+
 	return {
 		name,
 		table,
 		primaryKey,
+		databaseColumns,
 		fields: Object.entries(modelColumns(model)).map(([column, declared]) => ({
 			name: column,
 			...declared,
@@ -192,7 +197,10 @@ function compareColumns(
 		}
 	}
 
-	const declared = new Set(shape.fields.map((field) => field.name));
+	const declared = new Set([
+		...shape.fields.map((field) => field.name),
+		...(shape.databaseColumns ?? []),
+	]);
 
 	for (const column of columns) {
 		const type = columnFieldType(column);

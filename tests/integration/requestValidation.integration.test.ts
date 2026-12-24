@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { parseFormBody as parseBootstrapForm } from '@getstrata/bootstrap/web/forms';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { parseFormBody } from '@getstrata/core/http/parseFormBody';
 import { withErrorHandling } from '@getstrata/core/http/response';
@@ -39,12 +38,6 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 	const handle = withErrorHandling(
 		async (request: Request) => {
 			const path = new URL(request.url).pathname;
-
-			if (path === '/bootstrap') {
-				const { fields, files } = await parseBootstrapForm(request);
-
-				return Response.json({ fields, files: Object.keys(files) });
-			}
 
 			if (path === '/core') {
 				return Response.json(await parseFormBody(request));
@@ -142,33 +135,27 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 			error: '"quantity" is required and must be a positive integer.',
 		});
 
-		for (const path of ['/core', '/bootstrap']) {
-			const malformedEscape = await submit(
-				'name=100%25+done&stray=%&unicode=%E0%A4%A&bad=%GG&flag',
-				'application/x-www-form-urlencoded',
-				path,
-			);
+		const malformedEscape = await submit(
+			'name=100%25+done&stray=%&unicode=%E0%A4%A&bad=%GG&flag',
+			'application/x-www-form-urlencoded',
+			'/core',
+		);
 
-			const expected = {
-				name: '100% done',
-				stray: '%',
-				unicode: new URLSearchParams('unicode=%E0%A4%A').get('unicode'),
-				bad: '%GG',
-				flag: '',
-			};
+		expect(malformedEscape.status).toBe(200);
+		expect(await malformedEscape.json()).toEqual({
+			name: '100% done',
+			stray: '%',
+			unicode: new URLSearchParams('unicode=%E0%A4%A').get('unicode'),
+			bad: '%GG',
+			flag: '',
+		});
 
-			expect(malformedEscape.status).toBe(200);
-			expect(await malformedEscape.json()).toEqual(
-				path === '/core' ? expected : { fields: expected, files: [] },
-			);
+		const malformedMultipart = await submit('broken', 'multipart/form-data', '/core');
 
-			const malformedMultipart = await submit('broken', 'multipart/form-data', path);
-
-			expect(malformedMultipart.status).toBe(400);
-			expect(await malformedMultipart.json()).toEqual({
-				error: 'Request body must be valid form data.',
-			});
-		}
+		expect(malformedMultipart.status).toBe(400);
+		expect(await malformedMultipart.json()).toEqual({
+			error: 'Request body must be valid form data.',
+		});
 
 		const malformedJson = await submit('{', 'application/json');
 

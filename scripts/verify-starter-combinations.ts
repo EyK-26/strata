@@ -35,7 +35,7 @@ const fixture = await createGeneratedSecurityApp(
 		...(mode === 'sso' ? ['--oidc', '--mfa'] : []),
 		...(mode === 'webhook' ? ['--webhooks'] : []),
 	],
-	{ publishedVersion },
+	{ publishedVersion, assurance: mode === 'sso' ? undefined : false },
 );
 
 let active: ReturnType<typeof Bun.spawn> | undefined;
@@ -134,11 +134,6 @@ try {
 			lookupKey: Buffer.alloc(32, 241).toString('hex'),
 		}),
 		OAUTH_STATE_SECRET: 'owned-combination-oauth-state-secret-at-least32',
-		FEATURE_REGISTRATION: 'true',
-		FEATURE_MFA: mode === 'sso' ? 'true' : 'false',
-		FEATURE_EMAIL_VERIFICATION: 'false',
-		FEATURE_SAML: 'false',
-		FEATURE_SCIM: 'false',
 		WEBHOOK_ALLOW_PRIVATE: mode === 'webhook' ? 'true' : 'false',
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,

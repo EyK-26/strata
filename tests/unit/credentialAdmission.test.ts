@@ -159,7 +159,7 @@ test('Basic admission is opt-in and runs before account lookup and password veri
 				throw new Error('Unexpected account lookup');
 			},
 		},
-		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
+		mfaSecrets: createMfaSecretCodec({}, { required: false }),
 		persistRecovery: async () => true,
 		emailLookup: { findByEmail },
 		credentials: { verifyCredentials },

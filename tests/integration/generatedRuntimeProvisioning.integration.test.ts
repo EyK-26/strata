@@ -232,8 +232,7 @@ for (const [frontend, auth, tenancy] of [
 				await Bun.write(
 					join(app, 'probe.ts'),
 					`import {strict as assert} from "node:assert";
-import {bootstrapApp} from "./src/bootstrap/createApp.ts";
-import {STARTER_AUTH_SERVICES} from "./src/bootstrap/auth.ts";
+import {accountServices,bootstrapApp} from "./src/bootstrap/createApp.ts";
 assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proof must not load development env files");
 if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie")){
  assert.equal(process.env.SESSION_SECRET,undefined,"API-only boot must not require a cookie key");
@@ -249,7 +248,7 @@ if(process.env.TENANCY_DRIVER==="none")assert.equal(process.env.OPERATIONS_DATAB
 const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
- const authServices=app.context.container.resolve(STARTER_AUTH_SERVICES);
+ const authServices=app.context.container.resolve(accountServices);
  assert.equal("flash" in authServices,process.env.FRONTEND_MODE==="react");
  if(process.env.PROBE_AUTH.includes("cookie")) assert.ok(authServices.csrf.secret); else assert.equal(authServices.csrf,undefined);
  assert.equal(authServices.config.registrationEnabled,false);
@@ -342,7 +341,7 @@ try {
 							stderr: stderr
 								.split('\n')
 								.filter(Boolean)
-								.map((line) => line.split(':', 1)[0]),
+								.map((line) => (exit === 0 ? line.split(':', 1)[0] : line)),
 						}).toEqual({
 							exit: 0,
 							stderr: [

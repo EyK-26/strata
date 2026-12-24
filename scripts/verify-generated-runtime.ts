@@ -43,7 +43,7 @@ const productionRls = args.includes('--production-rls');
 
 const credentialAttemptLimit = 9;
 
-const fixture = await createGeneratedSecurityApp('rls', ['--frontend=react'], {
+const fixture = await createGeneratedSecurityApp('rls', ['--frontend=react', '--scim', '--saml'], {
 	runtimeRole: productionRls ? 'dedicated' : undefined,
 });
 
@@ -84,17 +84,16 @@ try {
 		SESSION_COOKIE_NAME: 'contract_session',
 		CSRF_COOKIE_NAME: 'contract_csrf',
 		LOGIN_RATE_LIMIT_PER_WINDOW: String(credentialAttemptLimit),
-		FEATURE_API_TOKENS: 'true',
-		FEATURE_MFA: 'true',
-		FEATURE_EMAIL_VERIFICATION: 'true',
-		FEATURE_SCIM: 'true',
 		SCIM_BEARER_TOKEN: '',
 		SCIM_TENANT_TOKENS:
 			'1:q01-scim-tenant-1-directory-credential,2:q01-scim-tenant-2-directory-credential',
-		FEATURE_SAML: 'false',
-		FEATURE_OAUTH: 'false',
-		FEATURE_REGISTRATION: 'true',
 		FEATURE_PUBLIC_READS: 'false',
+		SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
+		SAML_IDP_CERT: 'unused-without-an-assertion',
+		SAML_SP_ENTITY_ID: 'https://app.example.test/saml/metadata',
+		SAML_ACS_URL: 'https://app.example.test/auth/saml/acs',
+		SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
+		OAUTH_STATE_SECRET: 'generated-runtime-fixture-oauth-state-secret-32-chars',
 		CACHE_DRIVER: checkHttp ? 'redis' : (process.env.CACHE_DRIVER ?? 'array'),
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -397,12 +396,11 @@ import {createRequireAbilityMiddleware} from '@getstrata/core/http/requireAbilit
 import {createRequireVerifiedMiddleware} from '@getstrata/core/http/requireVerifiedMiddleware';
 import {intendedUrlCookieOptionsFromEnvironment} from '@getstrata/core/auth/intendedUrlCookie';
 import {passwordConfirmOptionsFromEnvironment} from '@getstrata/core/auth/passwordConfirmCookie';
-import {isEmailVerificationRequired} from '@getstrata/core/auth/emailVerification';
 import {isProductionEnv} from '@getstrata/core/runtime/appEnv';
 import {createRequirePasswordConfirmMiddleware} from '@getstrata/core/http/requirePasswordConfirmMiddleware';
 import {createBodySizeLimitMiddleware} from '@getstrata/core/http/bodySizeLimitMiddleware';
 import {withErrorHandling} from '@getstrata/core/http/response';
-const policy=Object.freeze({...process.env,FEATURE_EMAIL_VERIFICATION:'true'});
+const policy=Object.freeze({...process.env});
 const intended=intendedUrlCookieOptionsFromEnvironment(policy),passwordConfirmation=passwordConfirmOptionsFromEnvironment(policy);
 const auth=new AuthManager({authenticate:()=>absentAuth});
 const member={id:4,role:'member'};
@@ -421,7 +419,7 @@ const ability=createRequireAbilityMiddleware({tokenCan:()=>false,requireAbility(
   await denied(createAuthorizeMiddleware(new PolicyGate(),auth,'fixture','view'),member,403,'Forbidden');
   await denied(createRequireGlobalAdminMiddleware(),member,403,'Platform admin access required.');
   await denied(ability,member,403,'Missing fixture ability.');
-  await denied(createRequireVerifiedMiddleware(auth,isEmailVerificationRequired(policy),intended),member,403,'Your email address is not verified.');
+  await denied(createRequireVerifiedMiddleware(auth,true,intended),member,403,'Your email address is not verified.');
   await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),null,401,'Authentication required.');
   await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),member,423,'Password confirmation required.');
   await denied(createBodySizeLimitMiddleware(1),null,413,'Request body exceeds the 1 byte limit.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'PAYLOAD_TOO_LARGE');
@@ -456,7 +454,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 			`import assert from 'node:assert/strict';
 import {createFieldEncryptionCodec} from '@getstrata/core/crypto/fieldEncryption';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
-import {accounts} from './src/bootstrap/authDirectory.ts';
+import {accounts} from './src/bootstrap/createApp.ts';
 import {createUserFactory} from './src/db/factories/UserFactory.ts';
 import {User} from './src/models/User.ts';
 

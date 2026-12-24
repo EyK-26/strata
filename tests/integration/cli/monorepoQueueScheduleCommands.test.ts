@@ -17,11 +17,8 @@ import { commands, contracts } from '../../../src/cli/register';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
-import { useRepositoryAppFeatures } from '../../helpers/repositoryAppFeatures';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { captureConsole } from '../../unit/cli/helpers';
-
-useRepositoryAppFeatures();
 
 const originalFetch = globalThis.fetch;
 

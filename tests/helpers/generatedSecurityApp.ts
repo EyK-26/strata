@@ -40,6 +40,8 @@ export async function createGeneratedSecurityApp(
 		reference?: 'work-tracker';
 		publicProfile?: boolean;
 		runtimeRole?: 'dedicated';
+		/** Generate without the MFA and email verification defaults. */
+		assurance?: false;
 	} = {},
 ) {
 	if ((options.publishedVersion || options.installedGenerator) && options.reference) {
@@ -93,10 +95,8 @@ export async function createGeneratedSecurityApp(
 		'--frontend=react',
 		`--tenancy=${tenancy}`,
 		'--api-tokens',
-		'--mfa',
-		...(!options.publishedVersion ? ['--saml'] : []),
-		'--email-verification',
-		'--scim',
+		...(options.assurance === false ? [] : ['--mfa', '--email-verification']),
+		...(!options.publishedVersion ? ['--registration'] : []),
 		'--metrics',
 		'--yes',
 	];

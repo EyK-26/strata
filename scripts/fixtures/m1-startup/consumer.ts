@@ -344,13 +344,13 @@ try {
 	} else if (spec.mode === 'native-bind-close-failure') {
 		assert.equal(first.owner.state.cleanup, 'failed');
 		assert.deepEqual([...first.owner.state.retainedResources].sort(), [
+			'application.cache',
 			'application.logging',
+			'application.queue',
 			'bootstrap.providers',
 			'core.database.pool.main',
 			'database.readiness',
 			'http.health.probes',
-			'starter.cache',
-			'starter.queue',
 		]);
 		assert.ok(leaves(error).includes(first.cleanupError));
 		assert.ok(

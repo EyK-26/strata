@@ -1,9 +1,17 @@
 import {
 	ControllerActions,
-	renderAction,
 	type RenderedHttpFeature,
 } from '../../../packages/strata-starter/src/controllerActions.ts';
 import type { StarterFeaturePlan } from '../../../packages/strata-starter/src/featurePlan.ts';
+
+/** A route's handler: a controller method when the routes have one, else written in place. */
+function renderAction(
+	actions: ControllerActions | undefined,
+	name: string,
+	handler: string,
+): string {
+	return actions ? actions.add(name, handler) : handler;
+}
 
 export function renderWorkTrackerModels(): string {
 	return `import { defineModel, field } from "@getstrata/core/database/model";
@@ -65,7 +73,7 @@ export interface WorkActor { readonly tenantId:number; readonly userId:number; }
 
 export type WorkPublisher=Readonly<Pick<SqlOutbox,"publish">>;
 
-export const WORK_TRACKER_OUTBOX=createServiceToken<WorkPublisher>("starter.workTracker.outbox");
+export const WORK_TRACKER_OUTBOX=createServiceToken<WorkPublisher>("workTracker.outbox");
 
 function actor(input:WorkActor):WorkActor {
   if (!Number.isSafeInteger(input.tenantId)||input.tenantId<1||!Number.isSafeInteger(input.userId)||input.userId<1) {

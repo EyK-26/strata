@@ -21,11 +21,12 @@ import type { AppModule } from '../contracts';
 import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
 
 export function createBootAuth<A extends ApplicationAuthServices>(
-	definition: Pick<AppDefinition<A>, 'auth' | 'tenancy'>,
+	definition: Pick<AppDefinition<A>, 'auth' | 'tenancy' | 'webhooks'>,
 	{
 		modules,
 		env,
 		production,
+		deferProviderSettings,
 		authEvents,
 		credentialAdmission,
 		resolveTenant,
@@ -33,6 +34,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		runInTenant,
 		mail,
 	}: {
+		deferProviderSettings?: boolean;
 		modules: readonly AppModule[];
 		mail: MailSender;
 		env: NonNullable<BootstrapOptions['environment']>;
@@ -68,6 +70,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		runInTenant,
 		mail,
 		production,
+		deferProviderSettings,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
 		// apps fail at boot without JWT_SECRET; development uses a per-process key.
@@ -81,6 +84,8 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		abilities,
 		roleAbilities: abilities.resolveForRole,
 		moduleWorkspaceGrants: grants.workspace,
+		// An API token names the webhook ability it is for.
+		managerAbilities: definition.webhooks ? ['webhooks:read', 'webhooks:write'] : [],
 		moduleAdminGrants: grants.adminByModule,
 	});
 

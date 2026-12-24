@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,13 +41,9 @@ const ENV_KEYS = [
 	'AUTH_DEV_HEADERS',
 	'TENANCY_DRIVER',
 	'SESSION_SECRET',
-	'FEATURE_REGISTRATION',
-	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
-	'FEATURE_API_TOKENS',
 	'TOKEN_HASH_PEPPER',
-	'FEATURE_MFA',
 	'FEATURE_FIELD_ENCRYPTION',
 	'KMS_ENCRYPTION_KEYRING',
 	'MAIL_DRIVER',
@@ -152,7 +147,7 @@ async function installWorkspaceApp(app: string): Promise<void> {
 }
 
 describe('starter security flows', () => {
-	test('generated security controllers use framework account services and the account schema', async () => {
+	test('generated security configuration selects framework accounts and the account schema', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -165,23 +160,13 @@ describe('starter security flows', () => {
 			'--yes',
 		]);
 
-		const scim = await readFile(join(app, 'src/http/controllers/ScimController.ts'), 'utf8');
+		const auth = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
 
-		expect(scim).toContain('this.dispatch = services.scim;');
-		const handlers = await readAuthSources(app);
-
-		expect(handlers).toContain('extends AccountApiController');
-		expect(handlers).toContain('extends AccountWebController');
-		expect(handlers).toContain('workspaceProfile: true');
-		expect(handlers).not.toContain('authServices.config.registrationEnabled');
-		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'accountProvider(accounts,',
-		);
-		expect(await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8')).toContain(
-			'auth_one_time_tokens',
-		);
-		expect(await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8')).toContain(
-			'session_valid_after',
+		expect(auth).toContain('model: User');
+		expect(auth).toContain('scim: true');
+		expect(auth).toContain('registration: false');
+		expect(await readFile(join(app, 'src/db/migrations/0001_account_schema.ts'), 'utf8')).toContain(
+			'createAccountSchemaMigration',
 		);
 		expect(await readFile(join(app, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
 	});
@@ -196,6 +181,7 @@ describe('starter security flows', () => {
 			'--tenancy=rls',
 			'--scim',
 			'--mfa',
+			'--registration',
 			'--yes',
 		]);
 
@@ -228,14 +214,10 @@ describe('starter security flows', () => {
 		process.env.TENANCY_DRIVER = 'rls';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';
-		process.env.FEATURE_API_TOKENS = 'true';
 		process.env.TOKEN_HASH_PEPPER = 'dev-token-pepper-change-me';
-		process.env.FEATURE_SCIM = 'true';
-		process.env.SCIM_BEARER_TOKEN = 'tenant-one-scim-token';
+		process.env.SCIM_BEARER_TOKEN = '';
 		process.env.SCIM_TENANT_TOKENS = '1:tenant-one-scim-token,2:tenant-two-scim-token';
 		process.env.MAIL_DRIVER = 'log';
-		process.env.FEATURE_REGISTRATION = 'true';
-		process.env.FEATURE_MFA = 'true';
 		process.env.FEATURE_FIELD_ENCRYPTION = 'false';
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
 		process.env.APP_KEY_PREFIX = 'secboot';
@@ -402,48 +384,6 @@ describe('starter security flows', () => {
 				},
 			);
 
-			process.env.FEATURE_REGISTRATION = 'false';
-			// The admitted app retains its captured config; the alternate app captures the new flag.
-			expect((await fetch(`${origin}/register`)).status).toBe(200);
-			const disabled = await startHttp();
-
-			const disabledServer = disabled.server;
-
-			if (!disabledServer) {
-				throw new Error('Expected disabled-registration HTTP server');
-			}
-
-			const disabledOrigin = `http://127.0.0.1:${disabledServer.port}`;
-
-			try {
-				const register = await fetch(`${disabledOrigin}/register`);
-
-				expect(register.status).toBe(404);
-				const apiRegister = await fetch(`${disabledOrigin}/api/v1/auth/register`, {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'long-password' }),
-				});
-
-				expect(apiRegister.status).toBe(403);
-				const registerCsrf = await jsonCsrfHeaders(disabledOrigin);
-
-				const apiRegisterWithCsrf = await fetch(`${disabledOrigin}/api/v1/auth/register`, {
-					method: 'POST',
-					headers: registerCsrf.headers,
-					body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'long-password' }),
-				});
-
-				expect(apiRegisterWithCsrf.status).toBe(404);
-			} finally {
-				expect(
-					(await disabled.application.stop({ reason: 'registration scenario complete' }))
-						.successful,
-				).toBe(true);
-				process.env.APP_URL = origin;
-				process.env.FEATURE_REGISTRATION = 'true';
-			}
-
 			expect((await fetch(`${origin}/scim/v2/Users`)).status).toBe(401);
 			expect(
 				(
@@ -584,19 +524,3 @@ describe('starter security flows', () => {
 		}
 	});
 });
-
-async function readAuthSources(app: string): Promise<string> {
-	const paths = [
-		'src/http/controllers/AuthController.ts',
-		'src/routes/api.ts',
-		'src/routes/web.ts',
-	];
-
-	const web = join(app, 'src/http/controllers/AuthWebController.ts');
-
-	if (existsSync(web)) {
-		paths.push('src/http/controllers/AuthWebController.ts');
-	}
-
-	return (await Promise.all(paths.map((path) => readFile(join(app, path), 'utf8')))).join('\n');
-}

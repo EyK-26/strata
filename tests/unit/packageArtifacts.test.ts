@@ -17,7 +17,6 @@ import {
 } from '../../scripts/runtime-guard.ts';
 import {
 	bareImports,
-	DISTINCT_EXPORTS,
 	exportSpecifiers,
 	packageOf,
 	typeScriptSamples,
@@ -281,7 +280,6 @@ describe('packed package dependency check', () => {
 		expect(
 			exportSpecifiers({ name: '@getstrata/cli', exports: { '.': {}, './initialAdmin': {} } }),
 		).toEqual(['@getstrata/cli', '@getstrata/cli/initialAdmin']);
-		expect(Object.keys(DISTINCT_EXPORTS)).toEqual(['parseFormBody']);
 	});
 });
 

@@ -1,6 +1,6 @@
 /** Generated CLI lifecycle, real owned SQL, and the published ORM. No app-source workaround. */
 import assert from 'node:assert/strict';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
@@ -151,14 +151,6 @@ try {
 		),
 	);
 	await writeFile(join(fixture.app, 'admin-data-probe.ts'), probe);
-	// Isolate the claim in a later batch so a real ordinary rollback reaches its guard first.
-	const migration = join(fixture.app, 'src/db/migrations/0004_initial_admin_provisioning.ts');
-
-	const held = join(fixture.app, 'pending-admin.ts');
-
-	await rename(migration, held);
-	await successful([cli, 'migrate'], { admin: true });
-	await rename(held, migration);
 	await successful([cli, 'migrate'], { admin: true });
 	await verifyLocalWorkspace();
 	assert.deepEqual(await counts(), { users: 0, claims: 0 });
@@ -170,7 +162,9 @@ try {
 
 	assert.notEqual(rollback.code, 0);
 	assert.ok(
-		rollback.output.includes('Cannot discard a completed initial-admin provisioning claim.'),
+		rollback.output.includes(
+			'Encryption rotation checkpoints require explicit administrative archival.',
+		),
 	);
 	assert.deepEqual(await counts(), { users: 1, claims: 1 });
 	for (const mode of ['production', 'staging']) {

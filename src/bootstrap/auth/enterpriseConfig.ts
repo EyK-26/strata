@@ -6,7 +6,7 @@ import {
 	oidcIdentityScope,
 } from '@getstrata/core/auth/oauth/oidcProvider';
 import {
-	type readSamlEnvOptions,
+	readSamlEnvOptions,
 	samlIdentityScope,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
@@ -51,12 +51,17 @@ const oidcKeys = [
 	'OIDC_RP_INITIATED_LOGOUT',
 ];
 
-const samlKeys = [
+/** The settings a SAML connection cannot do without. */
+const samlRequiredKeys = [
 	'SAML_IDP_SSO_URL',
 	'SAML_IDP_CERT',
 	'SAML_SP_ENTITY_ID',
 	'SAML_ACS_URL',
 	'SAML_IDP_ISSUER',
+];
+
+const samlKeys = [
+	...samlRequiredKeys,
 	'SAML_WANT_ASSERTION_SIGNED',
 	'SAML_WANT_RESPONSE_SIGNED',
 	'SAML_EMAIL_ATTRIBUTE',
@@ -264,22 +269,27 @@ function requestHost(request: Request) {
 
 export function createEnterpriseConfig(
 	env: Environment,
-	features: { readonly oidc?: boolean; readonly saml?: typeof readSamlEnvOptions },
+	features: { readonly oidc?: boolean; readonly saml?: boolean },
 	appUrl: string,
 	oauth: { readonly secret: string; readonly production: boolean },
 	production: boolean,
 	tenantTable: boolean,
+	deferMissing = false,
 ) {
-	const oidcEnabled = features.oidc === true && env.FEATURE_OAUTH === 'true';
-
-	const readSaml = env.FEATURE_SAML === 'true' ? features.saml : undefined;
+	const oidcEnabled = features.oidc === true;
 
 	const mapped = Boolean(env.ENTERPRISE_SSO_WORKSPACES?.trim());
 
+	// The flat OIDC_* and SAML_* settings are workspace 1. Beside a map, they are read when set.
+	const flatSaml = !mapped || samlRequiredKeys.some((key) => env[key]?.trim());
+
+	const unconfigured = deferMissing && !mapped && samlRequiredKeys.some((key) => !env[key]?.trim());
+
+	const readSaml = features.saml && !unconfigured ? readSamlEnvOptions : undefined;
+
 	const settings = readWorkspaceEnterpriseSettings(env.ENTERPRISE_SSO_WORKSPACES);
 
-	const legacyWorkspaceId = Number(env.ENTERPRISE_SSO_WORKSPACE_ID?.trim() || '1');
-
+	// The policy holds in every boot: routes served from a command boot refuse passwords too.
 	const required = flag(env, 'ENTERPRISE_SSO_REQUIRED');
 
 	const {
@@ -288,39 +298,48 @@ export function createEnterpriseConfig(
 	} = resolveEnv(enterpriseSessionEnvSchema, env);
 
 	const oidc = readOidcOptions(
-		!mapped && features.oidc ? env : undefined,
+		features.oidc ? env : undefined,
 		`${appUrl}/auth/oidc/callback`,
 		production,
 	);
 
-	const saml = !mapped && readSaml ? Object.freeze(readSaml(env)) : undefined;
+	const saml = readSaml && flatSaml ? Object.freeze(readSaml(env)) : undefined;
 
-	const legacyOidcEnabled =
-		oidcEnabled && Boolean(oidc.issuer && oidc.clientId && oidc.clientSecret);
+	const oidcCredentials = [oidc.issuer, oidc.clientId, oidc.clientSecret];
 
-	if (mapped && required) {
-		throw new TypeError('Set required per workspace when using ENTERPRISE_SSO_WORKSPACES.');
-	}
+	// Alone, a partial connection is a missing setting; beside a map it is a mistake to report.
+	const flatOidc =
+		oidcEnabled && (mapped ? oidcCredentials.some(Boolean) : oidcCredentials.every(Boolean));
 
-	if (mapped && (sessionRevision !== undefined || sessionMaxAgeSeconds !== undefined)) {
-		throw new TypeError(
-			'Set sessionRevision and sessionMaxAgeSeconds per workspace when using ENTERPRISE_SSO_WORKSPACES.',
-		);
-	}
+	const flatSession = sessionRevision !== undefined || sessionMaxAgeSeconds !== undefined;
 
-	if (!mapped && (legacyOidcEnabled || saml || required)) {
-		if (!positiveInteger(legacyWorkspaceId)) {
-			throw new TypeError('ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.');
+	if (flatOidc || saml || required || (mapped && flatSession)) {
+		if (settings.has(1)) {
+			throw new TypeError(
+				'Workspace 1 is configured by both ENTERPRISE_SSO_WORKSPACES and the OIDC_*, SAML_* or ENTERPRISE_SSO_* settings; use one.',
+			);
 		}
 
-		settings.set(legacyWorkspaceId, {
+		if (mapped && flatSession && !flatOidc && !saml) {
+			throw new TypeError(
+				'ENTERPRISE_SSO_SESSION_* apply to workspace 1, which has no OIDC_* or SAML_* connection; set sessionRevision and sessionMaxAgeSeconds per workspace in ENTERPRISE_SSO_WORKSPACES.',
+			);
+		}
+
+		settings.set(1, {
 			required,
 			sessionMaxAgeSeconds,
 			sessionRevision,
-			oidc: legacyOidcEnabled ? env : undefined,
+			oidc: flatOidc ? env : undefined,
 			saml: saml ? env : undefined,
 		});
 	}
+
+	// Only a selected provider's missing settings may be deferred, never what signing in requires.
+	const deferred =
+		deferMissing &&
+		!mapped &&
+		((oidcEnabled && !flatOidc) || (features.saml === true && !readSaml));
 
 	const workspaces = new Map<number, EnterpriseConnections>();
 
@@ -387,13 +406,13 @@ export function createEnterpriseConfig(
 
 		const oidcOptions =
 			oidcEnabled && oidcEnv
-				? mapped
-					? readOidcOptions(oidcEnv, '', production)
-					: oidc
+				? oidcEnv === env
+					? oidc
+					: readOidcOptions(oidcEnv, '', production)
 				: undefined;
 
 		const samlOptions =
-			readSaml && samlEnv ? (mapped ? Object.freeze(readSaml(samlEnv)) : saml) : undefined;
+			readSaml && samlEnv ? (samlEnv === env ? saml : Object.freeze(readSaml(samlEnv))) : undefined;
 
 		if (
 			oidcOptions &&
@@ -407,7 +426,7 @@ export function createEnterpriseConfig(
 			);
 		}
 
-		if (mapped && oidcOptions && oidcEnv) {
+		if (oidcOptions && oidcEnv && oidcEnv !== env) {
 			validateWorkspaceProviderUrl(oidcOptions.issuer, 'OIDC_ISSUER', production, true);
 
 			if (production) {
@@ -415,7 +434,7 @@ export function createEnterpriseConfig(
 			}
 		}
 
-		if (mapped && samlOptions && samlEnv) {
+		if (samlOptions && samlEnv && samlEnv !== env) {
 			validateWorkspaceProviderUrl(samlOptions.idpSsoUrl, 'SAML_IDP_SSO_URL', production, false);
 
 			if (production) {
@@ -434,7 +453,7 @@ export function createEnterpriseConfig(
 			throw new TypeError('Configure both the SAML SP signing key and its public certificate.');
 		}
 
-		if (settingsForWorkspace.required && !oidcOptions && !samlOptions) {
+		if (settingsForWorkspace.required && !oidcOptions && !samlOptions && !deferred) {
 			throw new TypeError(
 				`Workspace ${workspaceId} requires at least one enabled enterprise SSO connection.`,
 			);
@@ -468,8 +487,13 @@ export function createEnterpriseConfig(
 		);
 	}
 
+	// As for SAML: a selected provider that no workspace maps would answer nobody.
+	if (mapped && oidcEnabled && ![...workspaces.values()].some((workspace) => workspace.oidc)) {
+		throw new TypeError('OIDC sign-in requires an enabled workspace OIDC connection.');
+	}
+
 	if (readSaml && ![...workspaces.values()].some((workspace) => workspace.saml)) {
-		throw new TypeError('FEATURE_SAML requires an enabled workspace SAML connection.');
+		throw new TypeError('SAML sign-in requires an enabled workspace SAML connection.');
 	}
 
 	function selectedConnection<M extends EnterpriseMechanism>(
@@ -485,7 +509,6 @@ export function createEnterpriseConfig(
 	return {
 		oidc,
 		saml,
-		enterpriseWorkspaceId: legacyWorkspaceId,
 		samlEnabled: Boolean(readSaml),
 		enterpriseSsoRequired: (workspaceId: number) => workspaces.get(workspaceId)?.required === true,
 		enterpriseConnection: selectedConnection,

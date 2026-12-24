@@ -99,7 +99,6 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 			AUTH_DEV_HEADERS: 'false',
 			MAIL_DRIVER: 'smtp',
 			TOKEN_HASH_PEPPER: 'cors-fixture-token-pepper-of-sufficient-length',
-			FEATURE_MFA: 'false',
 			CORS_ALLOWED_ORIGINS: '*',
 		}),
 	).toThrow(/CORS_ALLOWED_ORIGINS/);

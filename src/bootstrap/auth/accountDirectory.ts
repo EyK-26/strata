@@ -17,7 +17,7 @@ type AccountModel<R extends { id: number }> = AnyModelClass &
 
 type Stamp = Date | string | null;
 
-interface AccountColumns {
+export interface AccountColumns {
 	id: number;
 	name: string;
 	email: string;
@@ -35,7 +35,7 @@ interface AccountColumns {
 	tenant_id?: number;
 }
 
-interface TokenColumns {
+export interface TokenColumns {
 	id: number;
 	user_id: number;
 	tenant_id?: number | null;
@@ -46,7 +46,7 @@ interface TokenColumns {
 	abilities: string;
 }
 
-interface OneTimeTokenColumns {
+export interface OneTimeTokenColumns {
 	id: number;
 	purpose: string;
 	user_id: number;

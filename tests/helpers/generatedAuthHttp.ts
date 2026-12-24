@@ -9,6 +9,7 @@ const memberAbilities = [
 	'auth:tokens:read',
 	'auth:tokens:write',
 	'auth:tokens:delete',
+	'billing:read',
 ];
 
 function assertObject(value: unknown): asserts value is Record<string, unknown> {

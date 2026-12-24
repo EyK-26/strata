@@ -55,7 +55,6 @@ const PRODUCTION = Object.freeze({
 	AWS_BUCKET: 'bucket',
 	AUTH_DEV_HEADERS: 'false',
 	TENANT_DEV_HEADERS: 'false',
-	FEATURE_MFA: 'false',
 	TOKEN_HASH_PEPPER: 'p'.repeat(48),
 	SESSION_SECRET: 's'.repeat(48),
 	SIGNED_URL_SECRET: 'g'.repeat(48),
@@ -129,7 +128,7 @@ test('checkEnvironment applies the application defaults the way a boot does', ()
 
 test('checkEnvironment throws what the boot throws, including a setting only a default enables', () => {
 	const { checkEnvironment } = defineApp(
-		definition({ defaults: { MAIL_DRIVER: 'smtp', FEATURE_API_TOKENS: 'true' } }),
+		definition({ defaults: { MAIL_DRIVER: 'smtp', ADMIN_API_TOKEN: 'operator-rotated-token' } }),
 	);
 
 	// Tokens are on by the application's default, so production needs their expiry.
@@ -584,4 +583,105 @@ test('application preflight rejects a local inspector on a production boot befor
 
 	Reflect.deleteProperty(http, 'inspector');
 	expect(() => app.checkEnvironment(PRODUCTION)).toThrow('Local inspection');
+});
+
+test('a selected capability with missing settings stops HTTP boots and the check in every environment', async () => {
+	const capable = definition();
+
+	const app = defineApp({
+		...capable,
+		auth: {
+			...capable.auth,
+			capabilities: { github: true, oidc: true, saml: true, scim: true },
+		},
+	});
+
+	const bare = { ...PRODUCTION, APP_ENV: 'local' };
+
+	const expected = [
+		'Capabilities selected in the auth configuration are missing settings:',
+		'  - github: set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET',
+		'  - oidc: set OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET',
+		'  - saml: set SAML_IDP_SSO_URL, SAML_IDP_CERT, SAML_SP_ENTITY_ID, SAML_ACS_URL, SAML_IDP_ISSUER',
+		'  - scim: set SCIM_TENANT_TOKENS or SCIM_BEARER_TOKEN',
+	].join('\n');
+
+	expect(() => app.checkEnvironment(bare)).toThrow(new Error(expected));
+	await expect(app.createApp({ environment: bare, mode: 'http' })).rejects.toThrow(
+		new Error(expected),
+	);
+	await expect(app.createAppServer({ environment: bare })).rejects.toThrow(new Error(expected));
+
+	const configured = Object.fromEntries(
+		[
+			'GITHUB_CLIENT_ID',
+			'GITHUB_CLIENT_SECRET',
+			'OIDC_ISSUER',
+			'OIDC_CLIENT_ID',
+			'OIDC_CLIENT_SECRET',
+			'SAML_IDP_SSO_URL',
+			'SAML_IDP_CERT',
+			'SAML_SP_ENTITY_ID',
+			'SAML_ACS_URL',
+			'SAML_IDP_ISSUER',
+			'SCIM_TENANT_TOKENS',
+		].map((name) => [name, 'configured']),
+	);
+
+	expect(() => app.checkEnvironment({ ...bare, ...configured })).not.toThrow();
+	// A workspace map carries the single sign-on settings instead.
+	expect(() =>
+		app.checkEnvironment({
+			...bare,
+			GITHUB_CLIENT_ID: 'id',
+			GITHUB_CLIENT_SECRET: 'secret',
+			SCIM_BEARER_TOKEN: 'token',
+			ENTERPRISE_SSO_WORKSPACES: '{}',
+		}),
+	).not.toThrow();
+});
+
+test('only a boot that serves HTTP needs provider settings in production; what is present is checked', async () => {
+	const stopBeforeAcquisition = new Error('Past the production checks.');
+
+	const capable = definition({
+		createPublicTenancy: () => {
+			throw stopBeforeAcquisition;
+		},
+		defaults: { MAIL_DRIVER: 'smtp' },
+	});
+
+	const app = defineApp({
+		...capable,
+		auth: {
+			...capable.auth,
+			capabilities: { github: true, oidc: true, saml: true, scim: true },
+		},
+	});
+
+	const bare = { ...PRODUCTION, SCIM_BEARER_TOKEN: '' };
+
+	await expect(app.createApp({ environment: bare })).rejects.toBe(stopBeforeAcquisition);
+
+	for (const missing of [
+		'set OAUTH_STATE_SECRET',
+		'set SCIM_BEARER_TOKEN or SCIM_TENANT_TOKENS while SCIM is on',
+		'set SAML_IDP_CERT, SAML_IDP_SSO_URL',
+	]) {
+		expect(() => app.checkEnvironment(bare)).toThrow(missing);
+		await expect(app.createApp({ environment: bare, mode: 'http' })).rejects.toThrow(missing);
+	}
+
+	expect(() => app.checkEnvironment(bare)).not.toThrow('rotate SCIM_BEARER_TOKEN');
+
+	for (const [present, message] of [
+		[{ SCIM_BEARER_TOKEN: 'short' }, 'SCIM_BEARER_TOKEN must be at least'],
+		[{ SCIM_BEARER_TOKEN: 'dev-scim-token-change-me' }, 'SCIM_BEARER_TOKEN'],
+		[
+			{ SAML_WANT_RESPONSE_SIGNED: 'false', SAML_WANT_ASSERTION_SIGNED: 'false' },
+			'SAML response signature',
+		],
+	] as const) {
+		await expect(app.createApp({ environment: { ...bare, ...present } })).rejects.toThrow(message);
+	}
 });

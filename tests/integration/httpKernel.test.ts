@@ -40,13 +40,14 @@ import {
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
-import { useRepositoryAppFeatures } from '../helpers/repositoryAppFeatures';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
-useRepositoryAppFeatures();
-
-function createKernelDependencies(config?: ConfigStore): AppDependencies {
+/** Most routes here are about the other guards, so email verification is off unless asked for. */
+function createKernelDependencies(
+	config?: ConfigStore,
+	emailVerificationRequired = false,
+): AppDependencies {
 	const container = new ServiceContainer();
 
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
@@ -58,6 +59,10 @@ function createKernelDependencies(config?: ConfigStore): AppDependencies {
 	return createMockDependencies(
 		container,
 		new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		undefined,
+		undefined,
+		undefined,
+		emailVerificationRequired,
 	);
 }
 
@@ -779,13 +784,10 @@ describe('HttpKernel', () => {
 	test('wrapWebGuest sends unverified sessions to the verify notice', async () => {
 		const previousMode = process.env.FRONTEND_MODE;
 
-		const previousVerify = process.env.FEATURE_EMAIL_VERIFICATION;
-
 		process.env.FRONTEND_MODE = 'react';
-		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 
 		try {
-			const kernel = createHttpKernel(createKernelDependencies());
+			const kernel = createHttpKernel(createKernelDependencies(undefined, true));
 
 			const handler = kernel.route(async () => new Response('login'), {
 				surface: 'web',
@@ -806,20 +808,16 @@ describe('HttpKernel', () => {
 			expect(unverified.headers.get('Set-Cookie') ?? '').not.toContain('strata_intended=');
 		} finally {
 			restoreEnvVar('FRONTEND_MODE', previousMode);
-			restoreEnvVar('FEATURE_EMAIL_VERIFICATION', previousVerify);
 		}
 	});
 
 	test('wrapWebAuthenticated redirects unverified HTML users when verification is required', async () => {
 		const previousMode = process.env.FRONTEND_MODE;
 
-		const previousVerify = process.env.FEATURE_EMAIL_VERIFICATION;
-
 		process.env.FRONTEND_MODE = 'react';
-		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 
 		try {
-			const kernel = createHttpKernel(createKernelDependencies());
+			const kernel = createHttpKernel(createKernelDependencies(undefined, true));
 
 			const handler = kernel.route(async () => new Response('ok'), {
 				surface: 'web',
@@ -855,7 +853,6 @@ describe('HttpKernel', () => {
 			expect(verified.status).toBe(200);
 		} finally {
 			restoreEnvVar('FRONTEND_MODE', previousMode);
-			restoreEnvVar('FEATURE_EMAIL_VERIFICATION', previousVerify);
 		}
 	});
 
@@ -919,32 +916,24 @@ describe('HttpKernel', () => {
 	});
 
 	test('wrapVerified returns JSON 403 for unverified API users', async () => {
-		const previous = process.env.FEATURE_EMAIL_VERIFICATION;
+		const kernel = createHttpKernel(createKernelDependencies(undefined, true));
 
-		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
+		const handler = kernel.route(async () => Response.json({ ok: true }), { auth: 'verified' });
 
-		try {
-			const kernel = createHttpKernel(createKernelDependencies());
+		const unverified = await handler(
+			new Request('http://example.test/api/v1/organizations', {
+				headers: {
+					accept: 'application/json',
+					'x-authenticated-user-id': '9',
+					'x-authenticated-email-verified': 'false',
+				},
+			}),
+		);
 
-			const handler = kernel.route(async () => Response.json({ ok: true }), { auth: 'verified' });
-
-			const unverified = await handler(
-				new Request('http://example.test/api/v1/organizations', {
-					headers: {
-						accept: 'application/json',
-						'x-authenticated-user-id': '9',
-						'x-authenticated-email-verified': 'false',
-					},
-				}),
-			);
-
-			expect(unverified.status).toBe(403);
-			expect(await unverified.json()).toEqual({
-				error: 'Your email address is not verified.',
-			});
-		} finally {
-			restoreEnvVar('FEATURE_EMAIL_VERIFICATION', previous);
-		}
+		expect(unverified.status).toBe(403);
+		expect(await unverified.json()).toEqual({
+			error: 'Your email address is not verified.',
+		});
 	});
 
 	test('wrapAuthenticated applies require-auth middleware', async () => {

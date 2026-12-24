@@ -77,6 +77,7 @@ const tokenConfig = {
 	tenantTable: true,
 	serverViews: false,
 	guards: ['api'],
+	registration: true,
 	workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
 } as const;
 
@@ -121,9 +122,6 @@ function accountFixture(
 			APP_ENV: 'test',
 			APP_URL: app,
 			TOKEN_HASH_PEPPER: secret,
-			FEATURE_REGISTRATION: 'true',
-			FEATURE_MFA: 'true',
-			FEATURE_OAUTH: 'true',
 			OIDC_ISSUER: 'https://issuer.example.test',
 			OIDC_CLIENT_ID: 'fixture-client',
 			OIDC_CLIENT_SECRET: secret,

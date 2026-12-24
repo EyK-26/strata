@@ -139,19 +139,19 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			AUTH_DEV_HEADERS: 'false',
 			AUTH_BASIC_ENABLED: 'true',
 			TENANCY_DRIVER: tenancy,
-			FEATURE_SCIM: 'true',
 			SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
 			SCIM_BEARER_TOKEN: '',
 			REDIS_URL: '',
-			FEATURE_EMAIL_VERIFICATION: 'false',
 			SESSION_SECRET: 'dev-mfa-enrollment-secret-at-least-32-characters',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'log',
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring('a'.repeat(64)),
-			FEATURE_MFA: 'true',
-			FEATURE_API_TOKENS: 'true',
-			FEATURE_REGISTRATION: 'true',
+			// OIDC is selected, so every boot needs settings; the sign-in case supplies an IdP.
+			OIDC_ISSUER: 'http://127.0.0.1:8080',
+			OIDC_CLIENT_ID: 'fixture',
+			OIDC_CLIENT_SECRET: 'fixture-secret',
+			OIDC_REDIRECT_URI: 'http://127.0.0.1:3000/auth/oidc/callback',
 		});
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
@@ -196,7 +196,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 
 /** The generated app's account email storage under this process's keyring (encryption is on). */
 async function accountEmails(app: string) {
-	const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+	const { accounts } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 	return accounts.bindAccounts(
 		createFieldEncryptionCodec(process.env),
@@ -334,14 +334,12 @@ for (const tenancy of ['rls'] as const) {
 						});
 					},
 				});
-				process.env.FEATURE_OAUTH = 'true';
 				const issuer = idp.url.origin;
 
-				process.env.ENTERPRISE_SSO_WORKSPACE_ID = '2';
-				process.env.OIDC_ISSUER = issuer;
-				process.env.OIDC_CLIENT_ID = 'fixture';
-				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
-				process.env.OIDC_IDENTITY_NAMESPACE = 'fixture';
+				// The flat settings are workspace 1; this connection is workspace 2's.
+				process.env.OIDC_ISSUER = '';
+				process.env.OIDC_CLIENT_ID = '';
+				process.env.OIDC_CLIENT_SECRET = '';
 				const observer = fixtureObserverService({
 					updated(model: { get(key: string): unknown }) {
 						if (reject && model.get('id') === observedUserId) {
@@ -351,7 +349,17 @@ for (const tenancy of ['rls'] as const) {
 				});
 
 				const { value: boot, origin } = await bootOnFreePort(async (port, origin) => {
-					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
+					process.env.ENTERPRISE_SSO_WORKSPACES = JSON.stringify({
+						2: {
+							oidc: {
+								OIDC_ISSUER: issuer,
+								OIDC_CLIENT_ID: 'fixture',
+								OIDC_CLIENT_SECRET: 'fixture-secret',
+								OIDC_IDENTITY_NAMESPACE: 'fixture',
+								OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
+							},
+						},
+					});
 
 					return bootstrapApp({
 						migrate: false,
@@ -969,12 +977,11 @@ for (const tenancy of ['rls'] as const) {
 		`generated postgres ${tenancy} password verification releases reads and resets invalidate all sibling tokens atomically`,
 		async () =>
 			withApp(tenancy, async (app, admin) => {
-				process.env.FEATURE_OAUTH = 'false';
 				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-				const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+				const { accounts } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const { default: authConfig, workspaceGrants } = await import(
 					join(app, 'src/config/auth.ts')
@@ -1433,7 +1440,6 @@ test(
 
 			listener.stop(true);
 			Object.assign(process.env, {
-				FEATURE_OAUTH: 'false',
 				LOGIN_RATE_LIMIT_PER_WINDOW: '2',
 				MAIL_DRIVER: 'smtp',
 				MAIL_HOST: '127.0.0.1',
@@ -1549,7 +1555,7 @@ test(
 	'generated auth denies a stored account whose state is missing, without a 500 or an existence signal',
 	async () =>
 		withApp('rls', async (app, admin) => {
-			Object.assign(process.env, { FEATURE_OAUTH: 'false', LOGIN_RATE_LIMIT_PER_WINDOW: '1000' });
+			Object.assign(process.env, { LOGIN_RATE_LIMIT_PER_WINDOW: '1000' });
 			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
