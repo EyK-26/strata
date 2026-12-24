@@ -35,6 +35,7 @@ import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceC
 import { compileRouteMap } from '../routePlan';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
+import { assertIdleConnectionGrace, closeIdleConnections } from './idleConnections';
 import {
 	createRequestBudgets,
 	edgeErrorResponse,
@@ -57,6 +58,11 @@ export interface WebServerOptions<T = unknown> {
 	logger?: LogWriter;
 	/** Default time to produce response headers. Defaults to 9 seconds. */
 	requestDeadlineMs?: number | false;
+	/**
+	 * How long a stopping server keeps connections that carry no request once no request,
+	 * handler or WebSocket is pending. Defaults to 2000; `false` leaves them to Bun's drain.
+	 */
+	idleConnectionGraceMs?: number | false;
 	/**
 	 * Settings the server resolves its response policy from when none is passed. Never the
 	 * live process environment: omitted, the framework defaults apply.
@@ -553,6 +559,12 @@ function openWebServer<T>(
 		throw new Error('Cannot start HTTP during shutdown.');
 	}
 
+	const { idleConnectionGraceMs } = options;
+
+	if (idleConnectionGraceMs !== undefined) {
+		assertIdleConnectionGrace(idleConnectionGraceMs);
+	}
+
 	const validate = (request: Request): Promise<Response> | undefined => {
 		if (options.lifecycle?.isShuttingDown) {
 			return edgeErrorResponse(request, 503, 'Service Unavailable');
@@ -809,7 +821,12 @@ function openWebServer<T>(
 		lifecycle.register(
 			`${name}:drain`,
 			async () => {
-				await draining;
+				if (draining) {
+					await closeIdleConnections(server, active, draining, {
+						graceMs: idleConnectionGraceMs,
+					});
+				}
+
 				// A disconnected socket does not imply its async business handler finished.
 				// Once admitted work settles, per-connection aborts must not block telemetry flush.
 				await Promise.allSettled([...active]);
@@ -931,6 +948,17 @@ export function webServerResource<T = unknown>(
 		},
 		stop: async (_server, context) => {
 			stopping = true;
+
+			// An application has no force phase: its deadline aborts the cleanup signal instead.
+			// A close that fails leaves the drain pending, which the application reports.
+			const force = () => void run('force', context).catch(() => {});
+
+			if (context.signal.aborted) {
+				force();
+			} else {
+				context.signal.addEventListener('abort', force, { once: true });
+			}
+
 			await run('stop', context);
 		},
 		drain: (_server, context) => run('drain', context),

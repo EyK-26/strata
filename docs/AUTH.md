@@ -484,7 +484,7 @@ With MFA selected, a verified account first confirms its current password with
 | ---------------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
 | Browser session              | A session-bound cookie.                             | Return the cookies and the CSRF token.                      |
 | API token, JWT or HTTP Basic | `{ confirmation, expiresAt }` in the response body. | Send `X-Password-Confirmation: <confirmation>`. No cookies. |
-| No session or API tokens     | As above, for a JWT or Basic client.                | `POST` answers 409 `mfa_enrollment_unavailable`.            |
+| No session or API tokens     | As above, for a JWT or Basic client.                | MFA setup answers 409 `mfa_enrollment_unavailable`.         |
 
 A React app with `--api-tokens` refuses API tokens on these routes, so only Basic clients use
 the header there.

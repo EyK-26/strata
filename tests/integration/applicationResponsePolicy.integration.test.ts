@@ -134,3 +134,16 @@ test('each application authorizes metrics with the token its own boot captured',
 	expect(await scrape(second.url, second.token)).toBe(200);
 	expect(await scrape(second.url, first.token)).toBe(404);
 });
+
+test('server.idleConnectionGraceMs of an application reaches its web server', async () => {
+	const fixture = await defineTestApplication({}, 'idle_grace');
+
+	fixtures.push(fixture);
+
+	await expect(
+		fixture.app.createAppServer({
+			environment: fixture.environment,
+			server: { port: 0, native: { hostname: '127.0.0.1' }, idleConnectionGraceMs: -1 },
+		}),
+	).rejects.toThrow('Idle connection grace must be false or a non-negative number of ms.');
+});

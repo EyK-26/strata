@@ -99,7 +99,7 @@ function accountFixture(
 
 	const events: LogContext[] = [];
 
-	const admission = { refusal: undefined as Response | undefined, refunds: 0 };
+	const admission = { refusal: undefined as Response | undefined, refunds: 0, attempts: 0 };
 
 	const dispatched: Promise<unknown>[] = [];
 
@@ -141,6 +141,8 @@ function accountFixture(
 		roleAbilities: (role) => (role === 'admin' ? ['*'] : ['read']),
 		authEvents: new AuthEvents(assertions),
 		credentialAdmission: async (_request, _email, reservation) => {
+			admission.attempts++;
+
 			if (!admission.refusal) {
 				reservation?.(async () => {
 					admission.refunds++;
@@ -760,6 +762,13 @@ test('token MFA enrollment consumes its proposal and manages recovery codes with
 
 		const otherProposal = await run((ports) => flows.beginMfaEnrollment(ports, other, request));
 
+		// A header client keeps the setupToken itself: no setup cookie is issued to it.
+		expect(
+			await runWithAuthContext(principal, 'bearer', () =>
+				run((ports) => flows.beginMfaEnrollment(ports, principal, priorRequest)),
+			),
+		).not.toHaveProperty('setCookie');
+
 		const input = { setupToken: proposal.setupToken, code: 'not-a-code' };
 
 		expect(flows.hasFreshConfirmation(priorRequest, principal)).toBe(false);
@@ -1139,8 +1148,8 @@ test('enterprise provisioning propagates database failures without creating a pa
 	});
 }, 30_000);
 
-test('MFA enrollment is refused before the code when no replacement credential can be issued', async () => {
-	await withAccounts(async ({ run, register, account, jwtOnly }) => {
+test('MFA enrollment is refused up front when no replacement credential can be issued', async () => {
+	await withAccounts(async ({ run, register, account, jwtOnly, admission }) => {
 		const flows = jwtOnly.workflows;
 
 		const principal = { ...(await register()), isActive: true };
@@ -1162,20 +1171,24 @@ test('MFA enrollment is refused before the code when no replacement credential c
 			},
 		});
 
-		const proposal = await runWithAuthContext(principal, 'bearer', () =>
-			run((ports) => flows.beginMfaEnrollment(ports, principal, confirmed)),
-		);
+		const unavailable = { status: 409, code: 'mfa_enrollment_unavailable' };
 
+		const attempts = admission.attempts;
+
+		// No proposal is handed out that could never be enrolled.
+		await expect(
+			runWithAuthContext(principal, 'bearer', () =>
+				run((ports) => flows.beginMfaEnrollment(ports, principal, confirmed)),
+			),
+		).rejects.toMatchObject(unavailable);
 		await expect(
 			runWithAuthContext(principal, 'bearer', () =>
 				run((ports) =>
-					flows.enrollMfa(ports, confirmed, principal, {
-						setupToken: proposal.setupToken,
-						code: generateTotp(proposal.secret),
-					}),
+					flows.enrollMfa(ports, confirmed, principal, { setupToken: 'any', code: '000000' }),
 				),
 			),
-		).rejects.toMatchObject({ status: 409, code: 'mfa_enrollment_unavailable' });
+		).rejects.toMatchObject(unavailable);
+		expect(admission.attempts).toBe(attempts);
 		expect(await account(principal.id)).toMatchObject({ auth_version: 0, mfa_enabled: false });
 	});
 });

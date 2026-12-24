@@ -107,6 +107,21 @@ export function createMfaEnrollment(
 		return given.length === expected.length && timingSafeEqual(given, expected) ? issued : null;
 	}
 
+	/**
+	 * Enrollment revokes every credential, so it must be able to issue the next one. Refused
+	 * before a proposal is handed out, an admission slot is taken or a code is spent.
+	 */
+	function requireReplacementCredential() {
+		if (!context.session && !tokens.issuesApiTokens) {
+			throw new HttpError(
+				409,
+				'MFA enrollment needs a browser session or API tokens to replace this credential.',
+				undefined,
+				'mfa_enrollment_unavailable',
+			);
+		}
+	}
+
 	return {
 		/** The header that discards this browser's pending setup. */
 		discardMfaProposal(): string {
@@ -130,6 +145,8 @@ export function createMfaEnrollment(
 					setupToken: '',
 				};
 			}
+
+			requireReplacementCredential();
 
 			const browser = !usesHeaderConfirmation();
 
@@ -185,6 +202,8 @@ export function createMfaEnrollment(
 					readonly expiresAt?: Date;
 			  }
 		> {
+			requireReplacementCredential();
+
 			const id = Number(user.id);
 
 			return identity.withAccount(ports, id, async (record, child) => {
@@ -211,17 +230,6 @@ export function createMfaEnrollment(
 
 				if (record.mfa_enabled) {
 					return { status: 'already-enrolled' };
-				}
-
-				// Enrollment revokes every credential, so it must be able to issue the next one.
-				// Refused before the code is checked, which would otherwise be spent for nothing.
-				if (!context.session && !tokens.issuesApiTokens) {
-					throw new HttpError(
-						409,
-						'MFA enrollment needs a browser session or API tokens to replace this credential.',
-						undefined,
-						'mfa_enrollment_unavailable',
-					);
 				}
 
 				const setup = readProposal(input.setupToken.trim(), id, record.auth_version);

@@ -125,7 +125,7 @@ export function renderApiAuthRoutes({
             summary: "Read authenticator setup",${confirmationParameters} responses: { 200: { description: "Authenticator state and enrollment proposal", content: { "application/json": { schema: {
               type: "object", required: ["mfaEnabled", "recoveryCodesRemaining", "secret", "otpauth", "setupToken"],
               properties: { mfaEnabled: { type: "boolean" }, recoveryCodesRemaining: { type: "integer", minimum: 0 }, secret: { type: "string" }, otpauth: { type: "string" }, setupToken: { type: "string" } },
-            } } } } },
+            } } } }, 409: { description: "Enrollment is unavailable to this account (mfa_enrollment_unavailable)" } },
           } }),
           POST: kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true${cookie ? '' : ', token: "identity"'}, openApi: {
             summary: "Enroll an authenticator", body: controller.requestContracts.enrollMfa,${confirmationParameters}
@@ -134,7 +134,7 @@ export function renderApiAuthRoutes({
                 type: "object", required: ["recoveryCodes"${cookie ? '' : ', "token", "expires_at"'}],
                 properties: { recoveryCodes: { type: "array", items: { type: "string" } }${cookie ? '' : ', token: { type: "string" }, expires_at: { type: "string", format: "date-time" }'} },
               } } } },
-              409: { description: "An authenticator is already enrolled or the account changed" },
+              409: { description: "An authenticator is already enrolled, the account changed or enrollment is unavailable to it (mfa_enrollment_unavailable)" },
               429: { description: "Too many enrollment attempts" },
             },
           } }),
@@ -279,7 +279,7 @@ export function renderApiAuthRoutes({
 	const workspaceRoutes = plan.decisions.rls
 		? `
         "/api/v1/workspace/invitations": {
-          GET: kernel.route(controller.listWorkspaceInvitations, { auth: "verified", ability: "workspace:manage", openApi: { summary: "List pending workspace invitations", responses: { 200: { description: "Invitations that can still be accepted", content: { "application/json": { schema: { type: "object", properties: { invitations: { type: "array", items: { type: "object", properties: { email: { type: "string", format: "email" }, role: { type: "string", enum: ["admin", "member"] }, invitedAt: { type: "string", format: "date-time" }, expiresAt: { type: "string", format: "date-time" } }, required: ["email", "role", "invitedAt", "expiresAt"] } } }, required: ["invitations"] } } } } } } }),
+          GET: kernel.route(controller.listWorkspaceInvitations, { auth: "verified", ability: "workspace:manage", openApi: { summary: "List pending workspace invitations", responses: { 200: { description: "Invitations that can still be accepted", content: { "application/json": { schema: { type: "object", properties: { invitations: { type: "array", items: { type: "object", properties: { id: { type: "string", format: "uuid" }, email: { type: ["string", "null"], format: "email", description: "Null when the current keys cannot read the address." }, role: { type: "string", enum: ["admin", "member"] }, invitedAt: { type: "string", format: "date-time" }, expiresAt: { type: "string", format: "date-time" } }, required: ["id", "email", "role", "invitedAt", "expiresAt"] } } }, required: ["invitations"] } } } } } } }),
         },
         "/api/v1/workspace/memberships": {
           POST: kernel.route(controller.changeWorkspaceMember, { auth: "verified", ability: "workspace:manage", openApi: { summary: "Change a workspace membership", body: controller.requestContracts.changeWorkspaceMember, resource: accountOkResponse, responses: { 202: { description: "Invitation recorded, whether or not the email has an account" }, 404: { description: "No applicable membership change" }, 429: { description: "Too many invitations for this workspace" } } } }),

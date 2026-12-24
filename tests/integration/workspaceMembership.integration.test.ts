@@ -40,7 +40,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 					id int, user_id int, tenant_id int, expires_at timestamptz)`);
 				await sql.unsafe('CREATE TABLE users (id int, email_lookup text)');
 				await sql.unsafe("INSERT INTO users VALUES (1, 'one@example.test')");
-				await sql.unsafe(`CREATE TABLE workspace_invitations (tenant_id int, email_lookup text,
+				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
 					email text, role text, created_at timestamptz, expires_at timestamptz,
 					PRIMARY KEY (tenant_id, email_lookup))`);
 				await sql.unsafe(`CREATE TABLE workspace_invitation_mail (tenant_id int, email_lookup text,
@@ -309,7 +309,7 @@ test(
 				await query(`CREATE TABLE api_tokens (id int PRIMARY KEY, tenant_id int, user_id int,
 				expires_at timestamptz, abilities jsonb)`);
 				await query('CREATE TABLE workspace_entries (tenant_id int, user_id int, token_id int)');
-				await query(`CREATE TABLE workspace_invitations (tenant_id int, email_lookup text,
+				await query(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
 					email text, role text, created_at timestamptz, expires_at timestamptz,
 					PRIMARY KEY (tenant_id, email_lookup))`);
 				await query(`CREATE TABLE workspace_invitation_mail (tenant_id int, email_lookup text,
@@ -481,7 +481,7 @@ test('a revoked invitation never becomes a membership, however the accept interl
 					tenant_id int, user_id int, role text, status text, PRIMARY KEY (tenant_id, user_id))`);
 				await sql.unsafe('CREATE TABLE users (id int, email_lookup text)');
 				await sql.unsafe("INSERT INTO users VALUES (1, 'one@example.test')");
-				await sql.unsafe(`CREATE TABLE workspace_invitations (tenant_id int, email_lookup text,
+				await sql.unsafe(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
 					email text, role text, created_at timestamptz, expires_at timestamptz,
 					PRIMARY KEY (tenant_id, email_lookup))`);
 				await sql.unsafe(`CREATE TABLE workspace_invitation_mail (tenant_id int, email_lookup text,
@@ -507,7 +507,8 @@ test('a revoked invitation never becomes a membership, however the accept interl
 
 					await sql.unsafe('DELETE FROM workspace_memberships WHERE user_id = 1');
 					await sql.unsafe('DELETE FROM workspace_invitations');
-					await sql.unsafe(`INSERT INTO workspace_invitations VALUES (1, 'one@example.test',
+					await sql.unsafe(`INSERT INTO workspace_invitations
+						(tenant_id, email_lookup, email, role, created_at, expires_at) VALUES (1, 'one@example.test',
 						'one@example.test', 'member', now(), now() + interval '1 day')`);
 				});
 
@@ -538,6 +539,27 @@ test('a revoked invitation never becomes a membership, however the accept interl
 					}
 				}
 			}
+
+			// Revoking by an id that names no invitation of this workspace answers false.
+			const [elsewhere] = await observer.unsafe(`INSERT INTO workspace_invitations
+				(tenant_id, email_lookup, email, role, created_at, expires_at) VALUES (2, 'two@example.test',
+				'two@example.test', 'member', now(), now() + interval '1 day') RETURNING id`);
+
+			for (const invitationId of [
+				'first',
+				'1b4e28ba-2fa1-41d2-883f-0016d3cca427',
+				String(elsewhere.id),
+			]) {
+				expect(
+					await app.tenant(1, (db) =>
+						changeWorkspaceMember(db, owner, { action: 'revoke', invitationId }),
+					),
+				).toBeFalse();
+			}
+
+			expect(
+				await observer.unsafe('SELECT 1 FROM workspace_invitations WHERE tenant_id = 2'),
+			).toHaveLength(1);
 
 			// The revocation holds its delete open while the accept starts, then commits.
 			await reset();

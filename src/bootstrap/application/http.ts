@@ -198,6 +198,7 @@ export function createHttpAssembly({
 					logger,
 					port: serverOptions?.port ?? config.port,
 					requestDeadlineMs: serverOptions?.requestDeadlineMs,
+					idleConnectionGraceMs: serverOptions?.idleConnectionGraceMs,
 					native: {
 						maxRequestBodySize: responsePolicy.maxBodyBytes,
 						...(config.hostname ? { hostname: config.hostname } : {}),

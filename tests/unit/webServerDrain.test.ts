@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
+import { connect, type Socket } from 'node:net';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { createWebServer, webServerResource } from '@getstrata/bootstrap/web/server';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import {
 	createTracingMiddleware,
@@ -8,6 +9,7 @@ import {
 } from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
+import { createApplication } from '../../src/core/runtime/application';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 
 for (const dispatch of ['route', 'fallback'] as const) {
@@ -352,5 +354,251 @@ test('a disconnected peer does not mask flush or close failures', async () => {
 		await response;
 		await server.stop(true);
 		logging.mockRestore();
+	}
+});
+
+async function openRawRequest(port: number, head: string): Promise<Socket> {
+	const socket = connect(port, '127.0.0.1');
+
+	socket.on('error', () => {});
+	socket.on('data', () => {});
+	await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
+	socket.write(head);
+
+	return socket;
+}
+
+const closeOf = (socket: Socket) =>
+	new Promise<void>((resolve) => socket.once('close', () => resolve()));
+
+test('a connection that never completes a request does not hold shutdown open', async () => {
+	const lifecycle = new LifecycleCoordinator({ timeoutMs: 20_000 });
+
+	const entered = deferred(),
+		release = deferred();
+
+	const server = createWebServer({
+		port: 0,
+		native: { hostname: '127.0.0.1' },
+		lifecycle,
+		idleConnectionGraceMs: 50,
+		handle: async (request: Request) => {
+			if (new URL(request.url).pathname === '/slow') {
+				entered.resolve();
+				await release.promise;
+			}
+
+			return new Response('finished');
+		},
+	});
+
+	const idle = await openRawRequest(Number(server.port), 'GET / HTTP/1.1\r\nHo');
+
+	const closed = closeOf(idle);
+
+	try {
+		const slow = fetch(`http://127.0.0.1:${server.port}/slow`);
+
+		await bounded(entered.promise);
+
+		const stopping = lifecycle.shutdown('SIGTERM');
+
+		// Released only after the drain has started and a response has been refused.
+		await bounded(fetch(`http://127.0.0.1:${server.port}/late`).catch(() => undefined));
+		expect(idle.destroyed).toBeFalse();
+		release.resolve();
+		expect(await (await bounded(slow)).text()).toBe('finished');
+		expect((await bounded(stopping, 'shutdown', 8000)).successful).toBeTrue();
+		await bounded(closed);
+	} finally {
+		release.resolve();
+		idle.destroy();
+		await server.stop(true);
+	}
+}, 20_000);
+
+test('a grace period that is not false or a non-negative number is refused', () => {
+	for (const idleConnectionGraceMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+		expect(() => createWebServer({ port: 0, idleConnectionGraceMs })).toThrow(
+			'Idle connection grace must be false or a non-negative number of ms.',
+		);
+	}
+});
+
+const stalledRequests = {
+	'a body that stops arriving': 'POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc',
+	'a response that never ends': 'GET /events HTTP/1.1\r\nHost: x\r\n\r\n',
+};
+
+function stallingHandler(entered: () => void) {
+	return async (request: Request) => {
+		if (request.method === 'POST') {
+			entered();
+			await request.text().catch(() => '');
+
+			return new Response('received');
+		}
+
+		entered();
+
+		return new Response(
+			new ReadableStream({ start: (controller) => controller.enqueue('data: 1\n\n') }),
+			{ headers: { 'content-type': 'text/event-stream' } },
+		);
+	};
+}
+
+for (const [name, head] of Object.entries(stalledRequests)) {
+	test(`the coordinator deadline closes ${name}`, async () => {
+		const lifecycle = new LifecycleCoordinator({ timeoutMs: 300 });
+
+		const entered = deferred();
+
+		const server = createWebServer({
+			port: 0,
+			native: { hostname: '127.0.0.1' },
+			lifecycle,
+			requestDeadlineMs: false,
+			handle: stallingHandler(() => entered.resolve()),
+		});
+
+		const client = await openRawRequest(Number(server.port), head);
+
+		const closed = closeOf(client);
+
+		const log = spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			await bounded(entered.promise);
+
+			const result = await bounded(lifecycle.shutdown('SIGTERM'), 'shutdown', 5000);
+
+			expect(result).toMatchObject({ successful: false, timedOut: true });
+			await bounded(closed);
+		} finally {
+			log.mockRestore();
+			client.destroy();
+			await server.stop(true);
+		}
+	});
+
+	test(`the application deadline closes ${name} on the generated transport`, async () => {
+		const entered = deferred();
+
+		let port = 0;
+
+		const app = createApplication({
+			providers: [],
+			shutdownTimeoutMs: 300,
+			logger: { warn() {} },
+			transports: [
+				{
+					name: 'test.http',
+					async setup(scope) {
+						const server = await scope.acquire(
+							webServerResource({
+								port: 0,
+								native: { hostname: '127.0.0.1' },
+								requestDeadlineMs: false,
+								handle: stallingHandler(() => entered.resolve()),
+							}),
+						);
+
+						port = Number(server.port);
+					},
+				},
+			],
+		});
+
+		await app.start();
+
+		const client = await openRawRequest(port, head);
+
+		const closed = closeOf(client);
+
+		try {
+			await bounded(entered.promise);
+
+			const result = await bounded(app.stop(), 'stop', 5000);
+
+			expect(result).toMatchObject({ successful: false, timedOut: true });
+			await bounded(closed);
+			// The forced close lets the owner finish releasing what it holds.
+			expect((await bounded(app.completion, 'completion', 5000)).snapshot).toMatchObject({
+				cleanup: 'clean',
+				retainedResources: [],
+			});
+		} finally {
+			client.destroy();
+		}
+	});
+}
+
+test('a deadline that passed before the transport was stopped still closes its connections', async () => {
+	const entered = deferred();
+
+	const resource = webServerResource({
+		port: 0,
+		native: { hostname: '127.0.0.1' },
+		requestDeadlineMs: false,
+		handle: stallingHandler(() => entered.resolve()),
+	});
+
+	const outcome = await resource.open(new AbortController().signal);
+
+	if (!outcome.ok) {
+		throw outcome.error;
+	}
+
+	const client = await openRawRequest(
+		Number(outcome.value.port),
+		stalledRequests['a response that never ends'],
+	);
+
+	const closed = closeOf(client);
+
+	try {
+		await bounded(entered.promise);
+		const context = { signal: AbortSignal.abort(), reason: 'deadline' };
+
+		await resource.stop?.(outcome.value, context);
+		await bounded(closed);
+		await bounded(Promise.resolve(resource.drain?.(outcome.value, context)));
+	} finally {
+		client.destroy();
+		await outcome.value.stop(true);
+	}
+});
+
+test('a forced close that fails is contained and leaves the drain pending', async () => {
+	const resource = webServerResource({ port: 0, native: { hostname: '127.0.0.1' } });
+
+	const outcome = await resource.open(new AbortController().signal);
+
+	if (!outcome.ok) {
+		throw outcome.error;
+	}
+
+	const server = outcome.value;
+
+	const stop = server.stop.bind(server);
+
+	const calls: (boolean | undefined)[] = [];
+
+	server.stop = async (force) => {
+		calls.push(force);
+
+		if (force) {
+			throw new Error('close failed');
+		}
+
+		return stop(false);
+	};
+
+	try {
+		await resource.stop?.(server, { signal: AbortSignal.abort(), reason: 'deadline' });
+		expect(calls).toEqual([true, false]);
+	} finally {
+		await stop(true);
 	}
 });

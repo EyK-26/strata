@@ -1289,7 +1289,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 							const body = (await response.json()) as {
 								invitations: {
-									email: string;
+									id: string;
+									email: string | null;
 									role: string;
 									invitedAt: string;
 									expiresAt: string;
@@ -1462,13 +1463,43 @@ test.skipIf(!adminSource || !runtimeSource)(
 					'unreached@example.test',
 				);
 
-				// The address was not mailed, so inviting it again sends at once.
+				// The address was not mailed, so it can be invited again after five minutes.
 				const unreached = () =>
 					sent.filter((message) => message.to === 'unreached@example.test').length;
 
+				const age = (seconds: number) =>
+					db.unsafe(
+						'UPDATE workspace_invitation_mail SET sent_at = sent_at - make_interval(secs => $1)',
+						[seconds],
+					);
+
+				expect(await owner.command(invite('unreached'))).toEqual(known);
 				expect(unreached()).toBe(0);
+				await age(240);
+				expect(await owner.command(invite('unreached'))).toEqual(known);
+				expect(unreached()).toBe(0);
+				await age(60);
 				expect(await owner.command(invite('unreached'))).toEqual(known);
 				expect(unreached()).toBe(1);
+
+				// Addresses the relay refuses still count toward the workspace's limit.
+				const before = await invitations();
+
+				await db.unsafe('DELETE FROM workspace_invitation_mail');
+				outage = true;
+
+				for (let refused = 0; refused < 50; refused++) {
+					expect(await owner.command(invite(`refused-${refused}`))).toEqual(known);
+				}
+
+				expect((await owner.command(invite('refused-50'))).status).toBe(429);
+				outage = false;
+				expect(await invitations()).toBe(before + 50);
+				await db.unsafe(
+					'DELETE FROM workspace_invitations WHERE email_lookup NOT IN (SELECT email_lookup FROM workspace_invitations ORDER BY created_at LIMIT $1)',
+					[before],
+				);
+				await db.unsafe('DELETE FROM workspace_invitation_mail');
 
 				// An expired invitation admits no one and is removed by the next operation.
 				const staleId = await account('stale');
@@ -1502,8 +1533,28 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const readable = await owner.list();
 
 				expect(readable.status).toBe(200);
-				expect(readable.body.invitations.map((row) => row.email)).toEqual(['stale@example.test']);
-				expect(await invitations()).toBe(1);
+				expect(readable.body.invitations.map((row) => row.email)).toEqual([
+					'stale@example.test',
+					null,
+				]);
+				expect(await invitations()).toBe(2);
+
+				// Its id revokes it, within its own workspace only.
+				const unreadableId = readable.body.invitations[1]?.id ?? '';
+
+				const elsewhere = await db.unsafe(
+					`INSERT INTO workspace_invitations (tenant_id, email_lookup, email, role, created_at, expires_at)
+					VALUES (2, 'elsewhere', 'enc:v2:retired:AAAA', 'member', now(), now() + interval '1 day')
+					RETURNING id`,
+				);
+
+				const revokeById = (invitationId: string) => ({ action: 'revoke', invitationId });
+
+				expect((await owner.command(revokeById(String(elsewhere[0]?.id)))).status).toBe(404);
+				expect(await invitations()).toBe(3);
+				expect((await owner.command(revokeById(unreadableId))).status).toBe(200);
+				expect(await invitations()).toBe(2);
+				await db.unsafe('DELETE FROM workspace_invitations WHERE tenant_id = 2');
 				await db.unsafe('DELETE FROM workspace_invitation_mail');
 
 				// Listing removes the claims whose window has passed, without another invitation.

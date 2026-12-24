@@ -243,7 +243,7 @@ overflow after response headers errors the stream. Validate required input
 before business writes. Pass `request.signal` to cancellable work.
 
 The server allows 9 seconds to produce response headers. Set
-`defineApp({ server: { requestDeadlineMs: 12000 } })` to change the default or
+`createAppServer({ server: { requestDeadlineMs: 12000 } })` to change the default or
 declare `request: { deadlineMs: 2000 }` in `kernel.route` for one route.
 `deadlineMs: false` disables the application deadline. Idle connection policy
 still applies and can be set with `request.idleTimeoutSeconds`. A deadline

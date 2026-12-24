@@ -114,7 +114,7 @@ export type AuthVerifyEmail = { "ok": true };
 
 export type AuthWorkspaceInvitation = { "ok": true };
 
-export type WorkspaceInvitations = { "invitations": ({ "email": string; "role": "admin" | "member"; "invitedAt": string; "expiresAt": string })[] };
+export type WorkspaceInvitations = { "invitations": ({ "id": string; "email": string | null; "role": "admin" | "member"; "invitedAt": string; "expiresAt": string })[] };
 
 export type WorkspaceMemberships = { "ok": true };
 
@@ -148,7 +148,7 @@ export type AuthResetPasswordInput = { "password": string };
 
 export type AuthTokensInput = ({ "email": string; "password": string; "mfa_code"?: string; "token_name"?: string; "abilities"?: unknown; "expires_in_days"?: unknown }) & ({ "abilities"?: (string)[]; "expires_in_days"?: number });
 
-export type WorkspaceMembershipsInput = { "action": "invite"; "email": string; "role"?: "admin" | "member" } | { "action": "revoke"; "email": string } | { "action": "remove" | "suspend" | "resume"; "userId": number } | { "action": "role"; "userId": number; "role": "admin" | "member" };
+export type WorkspaceMembershipsInput = { "action": "invite"; "email": string; "role"?: "admin" | "member" } | { "action": "revoke"; "email": string } | { "action": "revoke"; "invitationId": string } | { "action": "remove" | "suspend" | "resume"; "userId": number } | { "action": "role"; "userId": number; "role": "admin" | "member" };
 
 export type AuthSamlAcsInput = { "SAMLResponse": string; "RelayState": string };
 
@@ -544,7 +544,7 @@ export function createClient(options: ClientOptions = {}) {
 			},
 			mfa: {
 				/** Read authenticator setup */
-				async show(options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaShow> | Failure<401 | 403 | 423> | OtherFailure<401 | 403 | 423>> {
+				async show(options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaShow> | Failure<401 | 403 | 409 | 423> | OtherFailure<401 | 403 | 409 | 423>> {
 					return $call(request, { method: "GET", path: "/api/v1/auth/mfa", options, expect: { 200: "json" } });
 				},
 				/** Enroll an authenticator */
@@ -583,7 +583,7 @@ export function createClient(options: ClientOptions = {}) {
 				return $call(request, { method: "GET", path: "/api/v1/workspace/invitations", options, expect: { 200: "json" } });
 			},
 			/** Change a workspace membership */
-			async memberships(body: WorkspaceMembershipsInput, options?: CallOptions): Promise<Success<200, WorkspaceMemberships> | Success<202, unknown> | ValidationFailure<ErrorResponse, "action" | "email" | "role" | "userId"> | Failure<400 | 401 | 403 | 404 | 415 | 429> | OtherFailure<400 | 401 | 403 | 404 | 415 | 422 | 429>> {
+			async memberships(body: WorkspaceMembershipsInput, options?: CallOptions): Promise<Success<200, WorkspaceMemberships> | Success<202, unknown> | ValidationFailure<ErrorResponse, "action" | "email" | "role" | "invitationId" | "userId"> | Failure<400 | 401 | 403 | 404 | 415 | 429> | OtherFailure<400 | 401 | 403 | 404 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/workspace/memberships", options, payload: $json(body), expect: { 200: "json", 202: "" } });
 			},
 		},

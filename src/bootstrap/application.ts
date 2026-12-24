@@ -170,7 +170,12 @@ export interface BootstrapOptions {
 	>;
 	/** Which transports the boot starts and which fields it returns; defaults to command. */
 	mode?: BootMode;
-	server?: { port?: number; native?: NativeServerOptions; requestDeadlineMs?: number | false };
+	server?: {
+		port?: number;
+		native?: NativeServerOptions;
+		requestDeadlineMs?: number | false;
+		idleConnectionGraceMs?: number | false;
+	};
 	onConstructed?: (application: Application) => undefined;
 	/** Optional structured sink for this application's authentication events. */
 	authEventLogger?: AuthEventLogger;

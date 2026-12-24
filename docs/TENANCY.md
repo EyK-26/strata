@@ -196,7 +196,10 @@ with `workspace:manage`.
   (with `role: "member" | "admin"`).
 
 `GET /api/v1/workspace/invitations`, also with `workspace:manage`, lists the pending
-invitations as `{ invitations: [{ email, role, invitedAt, expiresAt }] }`.
+invitations as `{ invitations: [{ id, email, role, invitedAt, expiresAt }] }`.
+`{ "action": "revoke", "invitationId" }` withdraws the invitation with that `id`. Use
+it for an invitation listed with `email: null`, whose address the current keys cannot
+read.
 
 An invitation expires after seven days. Expired invitations are removed when the
 workspace next invites or lists, and when the address accepts.
@@ -206,9 +209,9 @@ message names the workspace and asks the recipient to sign in or register with t
 address and accept. It is sent after the invitation commits, without a queue of its
 own. One address is mailed at most once an hour, also after a revocation, and a
 workspace can mail 50 addresses an hour; further new addresses get 429. When the mail
-driver refuses the message, the failure is logged, the answer stays 202, the
-invitation stands and the address's hourly slot is released, so inviting it again
-sends at once. A queued mail driver accepts the message and handles later failures
+driver refuses the message, the failure is logged, the answer stays 202 and the
+invitation stands. Inviting the address again sends after five minutes; until then
+the refused message still counts toward the workspace's limit. A queued mail driver accepts the message and handles later failures
 itself.
 
 To join, the invited account signs in on the workspace's host, or registers there
@@ -228,8 +231,10 @@ account's own identity operation matches the invitation under row-level security
 Turning field encryption on and rotating the lookup key void pending invitations.
 `encryption:rotate` does not re-encrypt pending invitation addresses: after rotating,
 keep the previous key for the seven days an invitation lasts, or revoke pending
-invitations first. Listing removes an invitation whose address the current keys cannot
-read or match; invite that address again.
+invitations first. Listing never removes a live invitation: one whose address the
+current keys cannot read is listed with `email: null` and reads again once the keys are
+restored, or can be revoked by its `id`. One that reads but was recorded under another
+lookup key is listed with its address and is revoked by `id` as well.
 
 `GET /api/v1/auth/me` shows the platform role, workspace membership role,
 effective workspace role and the current credential's abilities.

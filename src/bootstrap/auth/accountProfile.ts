@@ -10,9 +10,8 @@ import { emailRule, required, stringRule, validateObject } from '@getstrata/core
 import {
 	acceptWorkspaceInvite,
 	changeWorkspaceMember,
-	discardWorkspaceInvitation,
+	delayInvitationMail,
 	listWorkspaceInvitations,
-	releaseInvitationMail,
 	WORKSPACE_INVITATION_DAYS,
 	type WorkspaceCommand,
 } from '../membershipService';
@@ -24,7 +23,7 @@ import {
 	runAuthTransaction,
 } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
-import { deliverAccountMail } from './accountDelivery';
+import { deliverAccountMail, logWithoutFailing } from './accountDelivery';
 import type { AccountDirectoryDefinition, AccountRecord } from './accountDirectory';
 import type {
 	AccountFlowContext,
@@ -107,14 +106,12 @@ export function createAccountProfile(
 		});
 	}
 
-	/** The address of an invitation the running keys can still read and match, else nothing. */
-	function invitedAddress(invitation: { emailLookup: string; storedEmail: string }) {
+	/** The invited address, or null when the running keys cannot read it. */
+	function invitedAddress(storedEmail: string): string | null {
 		try {
-			const email = accounts.revealEmail(invitation.storedEmail);
-
-			return accounts.emailIdentifier(email) === invitation.emailLookup ? email : undefined;
+			return accounts.revealEmail(storedEmail);
 		} catch {
-			return undefined;
+			return null;
 		}
 	}
 
@@ -374,7 +371,9 @@ export function createAccountProfile(
 		/**
 		 * A membership change by a workspace administrator. An invitation is answered alike
 		 * whether or not the address has an account, and is mailed either way once the change
-		 * commits; a failed delivery is logged, the invitation stands and inviting again sends.
+		 * commits; a failed delivery is logged and the invitation stands. Inviting again sends once
+		 * the address's mail claim has lapsed: five minutes after a refused delivery, an hour
+		 * after an accepted one.
 		 */
 		async changeWorkspaceMembership(
 			ports: AccountRequestPorts,
@@ -385,7 +384,7 @@ export function createAccountProfile(
 				return changeWorkspaceMember(
 					ports.database,
 					actor,
-					command.action === 'revoke'
+					command.action === 'revoke' && 'email' in command
 						? { action: command.action, emailLookup: accounts.emailIdentifier(command.email) }
 						: command,
 				);
@@ -430,13 +429,15 @@ export function createAccountProfile(
 
 					try {
 						await context.runInTenant(tenantId, (database) =>
-							releaseInvitationMail(database, emailLookup),
+							delayInvitationMail(database, emailLookup),
 						);
 					} catch (error) {
 						// The claim lapses with its window; the invitation is already recorded.
-						appLogger.error('Workspace invitation mail claim not released', {
-							codes: transportErrorCodes(error),
-						});
+						logWithoutFailing(() =>
+							appLogger.error('Workspace invitation mail claim not shortened', {
+								codes: transportErrorCodes(error),
+							}),
+						);
 					}
 				});
 			}
@@ -444,30 +445,30 @@ export function createAccountProfile(
 			return true;
 		},
 
-		/** The workspace's pending invitations, with the invited addresses. */
+		/**
+		 * The workspace's pending invitations, with the invited addresses. One that cannot be read
+		 * is listed without an address and stays: the right keys read it again.
+		 */
 		async workspaceInvitations(ports: AccountRequestPorts, actor: AuthUser) {
 			const invitations = await listWorkspaceInvitations(ports.database, actor);
 
-			const listed = [];
+			const listed = invitations.map(({ id, storedEmail, role, invitedAt, expiresAt }) => ({
+				id,
+				email: invitedAddress(storedEmail),
+				role,
+				invitedAt: new Date(invitedAt).toISOString(),
+				expiresAt: new Date(expiresAt).toISOString(),
+			}));
 
-			for (const invitation of invitations) {
-				const { emailLookup, storedEmail, role, invitedAt, expiresAt } = invitation;
+			const unreadable = listed.filter(({ email }) => email === null).length;
 
-				const email = invitedAddress(invitation);
-
-				// A retired key or a changed lookup leaves a row no address can revoke.
-				if (email === undefined) {
-					await discardWorkspaceInvitation(ports.database, { emailLookup, storedEmail });
-					appLogger.warn('Unreadable workspace invitation removed');
-					continue;
-				}
-
-				listed.push({
-					email,
-					role,
-					invitedAt: new Date(invitedAt).toISOString(),
-					expiresAt: new Date(expiresAt).toISOString(),
-				});
+			if (unreadable) {
+				logWithoutFailing(() =>
+					appLogger.warn('Unreadable workspace invitations', {
+						tenantId: ports.established.tenant.id,
+						count: unreadable,
+					}),
+				);
 			}
 
 			return listed;

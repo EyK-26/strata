@@ -6,6 +6,15 @@ import {
 	transportErrorCodes,
 } from '@getstrata/core/mail/mailer';
 
+/** Writes a log entry about work that is done: a failing log writer must not change its outcome. */
+export function logWithoutFailing(write: () => void): void {
+	try {
+		write();
+	} catch {
+		// There is nowhere left to report it.
+	}
+}
+
 /**
  * Only delivery runs here. Token preparation and commit failures must still propagate.
  * Resolves to whether the message was handed over, for a caller that must undo something.
@@ -31,11 +40,9 @@ export async function deliverAccountMail(
 			throw new MailDeliveryUnavailableError(error);
 		}
 
-		try {
-			appLogger.error(`${purpose} mail delivery failed`, { codes: transportErrorCodes(error) });
-		} catch {
-			// A failing log writer must not change the outcome either.
-		}
+		logWithoutFailing(() =>
+			appLogger.error(`${purpose} mail delivery failed`, { codes: transportErrorCodes(error) }),
+		);
 
 		return false;
 	}

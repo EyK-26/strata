@@ -97,16 +97,23 @@ const inviteeRules = { email: [required(), stringRule(), maxLength(254), emailRu
 
 const invitationActions = ['invite', 'revoke'] as const;
 
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
 /** How long a workspace invitation can be accepted. */
 export const WORKSPACE_INVITATION_DAYS = 7;
 
 /** The window in which one address is mailed at most once. */
 export const WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS = 3600;
 
+/** How long an address waits after a delivery that failed. */
+export const WORKSPACE_INVITATION_MAIL_RETRY_SECONDS = 300;
+
 /** The addresses one workspace can mail within the window. */
 export const WORKSPACE_INVITATION_MAIL_LIMIT = 50;
 
 const emailSchema = Object.freeze({ type: 'string', format: 'email', maxLength: 254 });
+
+const invitationIdSchema = Object.freeze({ type: 'string', format: 'uuid' });
 
 export const workspaceChangeSchema = {
 	oneOf: [
@@ -123,6 +130,11 @@ export const workspaceChangeSchema = {
 			type: 'object',
 			properties: { action: { const: 'revoke' }, email: emailSchema },
 			required: ['action', 'email'],
+		},
+		{
+			type: 'object',
+			properties: { action: { const: 'revoke' }, invitationId: invitationIdSchema },
+			required: ['action', 'invitationId'],
 		},
 		{
 			type: 'object',
@@ -150,6 +162,7 @@ type AssignableRole = (typeof assignableRoles)[number];
 type WorkspaceChange =
 	| { action: 'invite'; emailLookup: string; storedEmail: string; role: AssignableRole }
 	| { action: 'revoke'; emailLookup: string }
+	| { action: 'revoke'; invitationId: string }
 	| { action: 'role'; userId: number; role: AssignableRole }
 	| { action: (typeof memberActions)[number]; userId: number };
 
@@ -157,6 +170,7 @@ type WorkspaceChange =
 export type WorkspaceCommand =
 	| { action: 'invite'; email: string; role: AssignableRole }
 	| { action: 'revoke'; email: string }
+	| { action: 'revoke'; invitationId: string }
 	| Extract<WorkspaceChange, { userId: number }>;
 
 /** Validate a workspace administration command at the transport boundary. */
@@ -165,6 +179,19 @@ export function parseWorkspaceChange(payload: unknown): WorkspaceCommand {
 		payload && typeof payload === 'object' && 'action' in payload
 			? invitationActions.find((value) => value === payload.action)
 			: undefined;
+
+	// An invitation whose address cannot be read is revoked by its own id.
+	if (invitation === 'revoke' && payload && typeof payload === 'object') {
+		if ('invitationId' in payload) {
+			const { invitationId } = payload;
+
+			if ('email' in payload || typeof invitationId !== 'string' || !UUID.test(invitationId)) {
+				throw new ValidationError('Name an invitation by its email or its id.');
+			}
+
+			return { action: invitation, invitationId };
+		}
+	}
 
 	if (invitation) {
 		const { email } = validateObject(payload, inviteeRules);
@@ -225,10 +252,7 @@ async function requireWorkspaceManager(db: TransactionSession, actor: AuthUser) 
 	return role;
 }
 
-/**
- * Expired invitations and lapsed mail claims are removed by the operations that meet them;
- * nothing is scheduled.
- */
+/** Expired invitations are removed by the operations that meet them; nothing is scheduled. */
 async function purgeExpiredInvitations(db: TransactionSession, tenantId: number | null = null) {
 	await db.execute({
 		text: `DELETE FROM workspace_invitations
@@ -236,12 +260,18 @@ async function purgeExpiredInvitations(db: TransactionSession, tenantId: number 
 				AND expires_at <= clock_timestamp()`,
 		params: [tenantId],
 	});
+}
 
+/**
+ * Removes the mail claims whose window has passed. Only a workspace's own scope reads them, so
+ * inviting and listing do this and accepting an invitation cannot.
+ */
+async function purgeLapsedMailClaims(db: TransactionSession) {
 	await db.execute({
 		text: `DELETE FROM workspace_invitation_mail
-			WHERE tenant_id = COALESCE($1::integer, app_current_tenant_id())
-				AND sent_at <= clock_timestamp() - make_interval(secs => $2)`,
-		params: [tenantId, WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
+			WHERE tenant_id = app_current_tenant_id()
+				AND sent_at <= clock_timestamp() - make_interval(secs => $1)`,
+		params: [WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS],
 	});
 }
 
@@ -279,12 +309,20 @@ async function claimInvitationMail(db: TransactionSession, emailLookup: string) 
 	return true;
 }
 
-/** Gives back the mail claim of an address whose invitation email was not handed over. */
-export async function releaseInvitationMail(db: TransactionSession, emailLookup: string) {
+/**
+ * Shortens the mail claim of an address whose invitation email was not handed over, so it
+ * lapses after the retry delay. Until then it counts toward the workspace's limit, which
+ * keeps a refused address from being retried without bound.
+ */
+export async function delayInvitationMail(db: TransactionSession, emailLookup: string) {
 	await db.execute({
-		text: `DELETE FROM workspace_invitation_mail
+		text: `UPDATE workspace_invitation_mail
+			SET sent_at = clock_timestamp() - make_interval(secs => $2)
 			WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1`,
-		params: [emailLookup],
+		params: [
+			emailLookup,
+			WORKSPACE_INVITATION_MAIL_WINDOW_SECONDS - WORKSPACE_INVITATION_MAIL_RETRY_SECONDS,
+		],
 	});
 }
 
@@ -293,13 +331,7 @@ export async function listWorkspaceInvitations(
 	db: SelectedSession,
 	actor: AuthUser,
 ): Promise<
-	{
-		emailLookup: string;
-		storedEmail: string;
-		role: AssignableRole;
-		invitedAt: Date;
-		expiresAt: Date;
-	}[]
+	{ id: string; storedEmail: string; role: AssignableRole; invitedAt: Date; expiresAt: Date }[]
 > {
 	if (!('afterCommit' in db)) {
 		return db.transaction((transaction) => listWorkspaceInvitations(transaction, actor));
@@ -307,42 +339,28 @@ export async function listWorkspaceInvitations(
 
 	await requireWorkspaceManager(db, actor);
 	await purgeExpiredInvitations(db);
+	await purgeLapsedMailClaims(db);
 
 	const rows = await db.execute<{
-		email_lookup: string;
+		id: string;
 		email: string;
 		role: AssignableRole;
 		created_at: Date;
 		expires_at: Date;
 	}>({
-		text: `SELECT email_lookup, email, role, created_at, expires_at FROM workspace_invitations
+		text: `SELECT id, email, role, created_at, expires_at FROM workspace_invitations
 			WHERE tenant_id = app_current_tenant_id()
 			ORDER BY created_at, email_lookup`,
 		params: [],
 	});
 
 	return rows.map((row) => ({
-		emailLookup: row.email_lookup,
+		id: row.id,
 		storedEmail: row.email,
 		role: row.role,
 		invitedAt: row.created_at,
 		expiresAt: row.expires_at,
 	}));
-}
-
-/**
- * Removes a listed invitation that the running keys can no longer use. The stored value is
- * matched too, so an invitation recorded again in the meantime stays.
- */
-export async function discardWorkspaceInvitation(
-	db: SelectedSession,
-	invitation: { readonly emailLookup: string; readonly storedEmail: string },
-) {
-	await db.execute({
-		text: `DELETE FROM workspace_invitations
-			WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1 AND email = $2`,
-		params: [invitation.emailLookup, invitation.storedEmail],
-	});
 }
 
 /** Only an owner can grant or withdraw administrator rights. Owner transfer
@@ -374,6 +392,7 @@ export async function changeWorkspaceMember(
 		}
 
 		await purgeExpiredInvitations(db);
+		await purgeLapsedMailClaims(db);
 
 		const mailDue = await claimInvitationMail(db, change.emailLookup);
 
@@ -404,12 +423,20 @@ export async function changeWorkspaceMember(
 	}
 
 	if (change.action === 'revoke') {
+		// No invitation has a malformed id, and PostgreSQL refuses to compare one.
+		if ('invitationId' in change && !UUID.test(change.invitationId)) {
+			return false;
+		}
+
+		const [column, value] =
+			'invitationId' in change ? ['id', change.invitationId] : ['email_lookup', change.emailLookup];
+
 		const revoked = await db.execute({
 			text: `DELETE FROM workspace_invitations
-				WHERE tenant_id = app_current_tenant_id() AND email_lookup = $1
+				WHERE tenant_id = app_current_tenant_id() AND ${column} = $1
 					AND (role = 'member' OR $2 = 'owner')
 				RETURNING email_lookup`,
-			params: [change.emailLookup, role],
+			params: [value, role],
 		});
 
 		return revoked.length === 1;

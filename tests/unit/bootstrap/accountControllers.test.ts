@@ -714,6 +714,7 @@ test('workspace account actions map successful and missing changes', async () =>
 test('the pending invitations are answered privately', async () => {
 	const invitations = [
 		{
+			id: '1b4e28ba-2fa1-41d2-883f-0016d3cca427',
 			email: 'new@example.test',
 			role: 'member' as const,
 			invitedAt: '2026-01-01T00:00:00.000Z',

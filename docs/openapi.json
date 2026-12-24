@@ -865,6 +865,9 @@
           "403": {
             "description": "Forbidden"
           },
+          "409": {
+            "description": "Enrollment is unavailable to this account (mfa_enrollment_unavailable)"
+          },
           "423": {
             "description": "Password confirmation required"
           }
@@ -941,7 +944,7 @@
             "description": "Forbidden"
           },
           "409": {
-            "description": "An authenticator is already enrolled or the account changed"
+            "description": "An authenticator is already enrolled, the account changed or enrollment is unavailable to it (mfa_enrollment_unavailable)"
           },
           "415": {
             "description": "Unsupported request media type"
@@ -1830,9 +1833,14 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "email": {
+                          "id": {
                             "type": "string",
-                            "format": "email"
+                            "format": "uuid"
+                          },
+                          "email": {
+                            "type": ["string", "null"],
+                            "format": "email",
+                            "description": "Null when the current keys cannot read the address."
                           },
                           "role": {
                             "type": "string",
@@ -1847,7 +1855,13 @@
                             "format": "date-time"
                           }
                         },
-                        "required": ["email", "role", "invitedAt", "expiresAt"]
+                        "required": [
+                          "id",
+                          "email",
+                          "role",
+                          "invitedAt",
+                          "expiresAt"
+                        ]
                       }
                     }
                   },
@@ -1978,6 +1992,19 @@
                       }
                     },
                     "required": ["action", "email"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "revoke"
+                      },
+                      "invitationId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": ["action", "invitationId"]
                   },
                   {
                     "type": "object",

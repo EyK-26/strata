@@ -344,6 +344,7 @@ function workspaceInvitationSql(): string[] {
 
 	return [
 		`CREATE TABLE IF NOT EXISTS workspace_invitations (
+    id UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE,
     tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
     email_lookup TEXT NOT NULL,
     email TEXT NOT NULL,
