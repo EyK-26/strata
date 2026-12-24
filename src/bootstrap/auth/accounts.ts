@@ -22,10 +22,12 @@ import {
 	type FlashSessionOptions,
 	flashSessionOptionsFromEnvironment,
 } from '@getstrata/core/http/flashSession';
+import { readBearerToken } from '@getstrata/core/http/statelessAuth';
 import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
 import type { MailSender } from '@getstrata/core/mail/mailer';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
+import { createIdentifierLookups } from '@getstrata/core/tenant/scopedDatabasePolicy';
 
 import { bootRefusal } from '../bootRefusal';
 import {
@@ -38,6 +40,7 @@ import {
 	workspaceMetadata,
 } from '../membershipService';
 import type { MetadataFactory, MetadataPorts } from '../persistenceContracts';
+import { shareIdentityLookups } from '../sharedIdentityLookups';
 import { type CookieSessionAuthManager, createCookieSessionAuthManager } from '../web/session';
 
 import {
@@ -440,11 +443,32 @@ export function createAccountServices(
 	const credentialAdmission =
 		snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());
 
+	const tokenScheme = (snapshot.apiTokenScheme ?? 'Bearer').toLowerCase();
+
 	const metadata: MetadataFactory = (ports: ExecutionPersistence) => {
-		const sessions = authConfig.cookie ? session(ports) : undefined;
+		// Under row-level security the lookups that identify a request share one transaction.
+		const shared = rls ? createIdentifierLookups(ports.database, ports.policy) : undefined;
+
+		const reading = shared ? { database: ports.database, policy: shared.policy } : ports;
+
+		const sessions = authConfig.cookie ? session(reading) : undefined;
+
+		// An API token or a signed session cookie is looked up and writes only its last use. Any
+		// other credential may write a one-time proof, which commits on its own, or is refused or
+		// verified without a lookup, which needs no transaction.
+		const identifiesTogether = (request: Request) => {
+			if (!request.headers.has('authorization')) {
+				return Boolean(sessions?.store.sessionIdFromRequest(request));
+			}
+
+			const token = authConfig.token ? readBearerToken(request, tokenScheme) : null;
+
+			// No API token has three parts: that is a JWT, or nothing the directory looks up.
+			return token !== null && token.split('.').length !== 3;
+		};
 
 		const auth = createPersistentAuthManager(
-			store.directory(ports),
+			store.directory(reading),
 			{
 				...snapshot,
 				...(workspace && authConfig.token
@@ -461,7 +485,7 @@ export function createAccountServices(
 			(id, write) => withAuthIdentifier(ports, id, write),
 		);
 
-		return {
+		const lookups: MetadataPorts = {
 			authenticate: (request) => auth.authenticate(request),
 			admitWorkspaceCredential: (request, tenantId, source) => {
 				const scope =
@@ -473,12 +497,20 @@ export function createAccountServices(
 					: !config.enterpriseSsoRequired(tenantId);
 			},
 			...(workspace
-				? workspaceMetadata(ports, workspace.abilities)
+				? workspaceMetadata(reading, workspace.abilities)
 				: { memberships: async () => Object.freeze([]), userTenantId: async () => 1 }),
 			tenant: authConfig.tenantTable
 				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),
 		};
+
+		if (shared) {
+			shareIdentityLookups(lookups, (request, read) =>
+				identifiesTogether(request) ? shared.together(read) : read(),
+			);
+		}
+
+		return lookups;
 	};
 
 	const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);

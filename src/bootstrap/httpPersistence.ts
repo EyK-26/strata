@@ -43,6 +43,7 @@ import type {
 	VerifiedTenantResolver,
 } from './persistenceContracts';
 import { checkRequestActive } from './requestCancellation';
+import { sharedIdentityLookups, type SharedLookups } from './sharedIdentityLookups';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
 
@@ -149,6 +150,38 @@ function snapshotTenant(tenant: TenantContext): TenantContext {
 	}
 
 	return snapshot;
+}
+
+/**
+ * Authenticate and read the memberships in the one transaction the lookups share. Nothing else
+ * of the application runs while it is open, so a request holds one connection at a time.
+ */
+async function identifyTogether(together: SharedLookups, lookup: MetadataPorts, request: Request) {
+	let verified: AuthOutcome | undefined;
+
+	try {
+		return await together(request, async () => {
+			const outcome = validatedAuthOutcome(await lookup.authenticate(request));
+
+			verified = outcome;
+
+			// Nothing is read for a credential that was not verified.
+			const auth =
+				outcome.status === 'authenticated' && outcome.user ? snapshotAuth(outcome) : undefined;
+
+			const memberships = auth?.user ? await lookup.memberships(auth.user) : undefined;
+
+			return { outcome, auth, memberships };
+		});
+	} catch (error) {
+		// A guard that met a failed statement has reported it; the transaction that statement
+		// aborted adds nothing to the outcome.
+		if (verified?.status !== 'error') {
+			throw error;
+		}
+
+		return { outcome: verified, auth: undefined, memberships: undefined };
+	}
 }
 
 export function createHttpPersistence(
@@ -296,7 +329,12 @@ export function createHttpPersistence(
 
 					const lookup = options.metadata(ports);
 
-					let outcome = validatedAuthOutcome(await lookup.authenticate(request));
+					const shared = sharedIdentityLookups(lookup);
+
+					const together = shared ? await identifyTogether(shared, lookup, request) : undefined;
+
+					let outcome =
+						together?.outcome ?? validatedAuthOutcome(await lookup.authenticate(request));
 
 					if (
 						outcome.status === 'error' &&
@@ -329,7 +367,7 @@ export function createHttpPersistence(
 						}
 					}
 
-					let auth = snapshotAuth(outcome);
+					let auth = together?.auth ?? snapshotAuth(outcome);
 
 					if (
 						route.admitApiTokens === false &&
@@ -395,7 +433,9 @@ export function createHttpPersistence(
 						presentation.user = Object.freeze({ ...auth.user, role: 'member', abilities: [] });
 					}
 
-					const memberships = auth.user ? await lookup.memberships(auth.user) : [];
+					const memberships = auth.user
+						? (together?.memberships ?? (await lookup.memberships(auth.user)))
+						: [];
 
 					const workspaceHostname =
 						workspace && selectPublic ? publicTenantHostname(request) : undefined;

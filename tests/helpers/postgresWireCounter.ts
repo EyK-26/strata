@@ -8,6 +8,8 @@ const REPLY_DELAY_MS = 20;
 interface Exchange {
 	/** The statements in execution order, with their SQL text. */
 	readonly statements: readonly string[];
+	/** The text-format parameters each statement was bound with. */
+	readonly parameters: readonly (readonly (string | null)[])[];
 	/** Times a client wrote after it had received a reply. */
 	readonly roundTrips: number;
 }
@@ -21,8 +23,8 @@ interface Link {
 	waiting: boolean;
 	/** Prepared statement name to SQL text. */
 	readonly prepared: Map<string, string>;
-	/** Portal name to SQL text. */
-	readonly portals: Map<string, string>;
+	/** Portal name to SQL text and bound parameters. */
+	readonly portals: Map<string, { sql: string; parameters: (string | null)[] }>;
 }
 
 function text(body: Buffer, offset: number): [string, number] {
@@ -31,10 +33,33 @@ function text(body: Buffer, offset: number): [string, number] {
 	return [body.toString('utf8', offset, end), end + 1];
 }
 
+/** The parameter values of a Bind message, from the format codes onward. */
+function boundParameters(body: Buffer, offset: number): (string | null)[] {
+	let at = offset + 2 + body.readInt16BE(offset) * 2;
+
+	const count = body.readInt16BE(at);
+
+	const values: (string | null)[] = [];
+
+	at += 2;
+
+	for (let index = 0; index < count; index++) {
+		const length = body.readInt32BE(at);
+
+		at += 4;
+		values.push(length < 0 ? null : body.toString('utf8', at, at + length));
+		at += Math.max(length, 0);
+	}
+
+	return values;
+}
+
 export function createPostgresWireCounter(databaseUrl: string) {
 	const target = new URL(databaseUrl);
 
 	let statements: string[] = [];
+
+	let parameters: (string | null)[][] = [];
 
 	let roundTrips = 0;
 
@@ -62,6 +87,7 @@ export function createPostgresWireCounter(databaseUrl: string) {
 
 			if (type === 'Q') {
 				statements.push(text(body, 0)[0]);
+				parameters.push([]);
 			} else if (type === 'P') {
 				const [name, next] = text(body, 0);
 
@@ -69,9 +95,17 @@ export function createPostgresWireCounter(databaseUrl: string) {
 			} else if (type === 'B') {
 				const [portal, next] = text(body, 0);
 
-				link.portals.set(portal, link.prepared.get(text(body, next)[0]) ?? '');
+				const [name, formats] = text(body, next);
+
+				link.portals.set(portal, {
+					sql: link.prepared.get(name) ?? '',
+					parameters: boundParameters(body, formats),
+				});
 			} else if (type === 'E') {
-				statements.push(link.portals.get(text(body, 0)[0]) ?? '');
+				const portal = link.portals.get(text(body, 0)[0]);
+
+				statements.push(portal?.sql ?? '');
+				parameters.push(portal?.parameters ?? []);
 			}
 		}
 	};
@@ -149,10 +183,11 @@ export function createPostgresWireCounter(databaseUrl: string) {
 		/** What clients sent while `work` ran. */
 		async record<T>(work: () => Promise<T>): Promise<Exchange & { result: T }> {
 			statements = [];
+			parameters = [];
 			roundTrips = 0;
 			const result = await work();
 
-			return { result, statements, roundTrips };
+			return { result, statements, parameters, roundTrips };
 		},
 		stop: () => listener.stop(true),
 	};

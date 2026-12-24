@@ -23,6 +23,106 @@ export function assertBypassIdentifier(identifier: string | number): void {
 	throw new TypeError('RLS bypass requires a caller-supplied identifier that pins the row.');
 }
 
+function identifierSetting(identifier: string | number) {
+	return {
+		text: `SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)`,
+		params: [String(identifier).trim()],
+	};
+}
+
+// What each policy of `createScopedPolicy` was built over. Two maps of values the policy already
+// holds: registering one allocates nothing.
+const ownerships = new WeakMap<ScopedPolicy, OwnedExecution>();
+
+const roots = new WeakMap<ScopedPolicy, DatabaseSession>();
+
+/**
+ * Identifier scopes that follow one another in one transaction on one connection, for lookups
+ * that each pin one row. While `together` runs, a scope that `policy` opens on `database`
+ * replaces the identifier immediately before its first statement, in the same flight, and
+ * nothing else runs in that transaction. Every other scope, and every scope outside
+ * `together`, is the given policy's.
+ *
+ * Only a policy of `createScopedPolicy` over `database` can be shared. There is nothing to
+ * return for any other: its `run`, which may refuse or record scopes, has to see each one.
+ */
+export function createIdentifierLookups(database: DatabaseSession, policy: ScopedPolicy) {
+	const ownership = ownerships.get(policy);
+
+	if (!ownership || roots.get(policy) !== database) {
+		return undefined;
+	}
+
+	let shared: TransactionSession | undefined;
+
+	let reading = false;
+
+	const lookups: ScopedPolicy = Object.freeze({
+		run: async <T>(
+			selected: DatabaseSession | TransactionSession,
+			mode: EstablishedDatabasePolicy,
+			work: (child: TransactionSession) => T | Promise<T>,
+		): Promise<T> => {
+			const child = shared;
+
+			if (!child || selected !== database || mode.kind !== 'identifier') {
+				return policy.run(selected, mode, work);
+			}
+
+			assertBypassIdentifier(mode.identifier);
+
+			// A second scope would replace the identifier under the first one's statements.
+			if (reading) {
+				throw new Error('Lookups that share a transaction run one at a time.');
+			}
+
+			reading = true;
+			try {
+				// Sent first, so the statements of `work` follow it on the connection. A failed
+				// setting aborts the transaction, so none of them can run without it. `work` is
+				// joined, so nothing it leaves behind can run under the next lookup's identifier.
+				const [applied, read] = await Promise.allSettled([
+					child.execute(identifierSetting(mode.identifier)),
+					ownership
+						.joined(() => suppressModelScope(() => work(child)))
+						.then(({ body }) => {
+							if (!body.ok) {
+								throw body.error;
+							}
+
+							return body.value;
+						}),
+				]);
+
+				if (applied.status === 'rejected') {
+					throw applied.reason;
+				}
+
+				if (read.status === 'rejected') {
+					throw read.reason;
+				}
+
+				return read.value;
+			} finally {
+				reading = false;
+			}
+		},
+	});
+
+	return Object.freeze({
+		policy: lookups,
+		together: <T>(work: () => Promise<T>): Promise<T> =>
+			database.transaction(async (child) => {
+				shared = child;
+				try {
+					return await work();
+				} finally {
+					shared = undefined;
+				}
+			}),
+	});
+}
+
 /**
  * System work that names no tenant (a command or scheduled task run by a system actor) may
  * enter any tenant explicitly, one scope at a time. Requests, principals and executions that
@@ -40,7 +140,7 @@ export function createScopedPolicy(
 	context: Pick<ExecutionContext, 'tenant'> & Partial<Pick<ExecutionContext, 'kind' | 'actor'>>,
 	selectedRoot: DatabaseSession,
 ): ScopedPolicy {
-	return Object.freeze({
+	const scoped: ScopedPolicy = Object.freeze({
 		// Async so that every validation failure below rejects the returned promise.
 		run: async <T>(
 			selected: DatabaseSession | TransactionSession,
@@ -89,12 +189,9 @@ export function createScopedPolicy(
 							text: `SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', '', true)`,
 							params: [String(applied.tenantId)],
 						}
-					: {
-							text: `SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)`,
-							params: [String(applied.identifier).trim()],
-						};
+					: identifierSetting(applied.identifier);
 
-			const scoped = async (child: TransactionSession) => {
+			const joinedWork = async (child: TransactionSession) => {
 				const observation = await ownership.joined(() =>
 					applied.kind === 'tenant'
 						? runTenantModelScope(child, () => work(child))
@@ -116,7 +213,7 @@ export function createScopedPolicy(
 			// The setting is the transaction's first statement: it can share the BEGIN round trip.
 			if (!nested) {
 				return transactionOpenedWith(selected, setting, async (child) => {
-					const { value, joined } = await scoped(child);
+					const { value, joined } = await joinedWork(child);
 
 					if (joined) {
 						// SET LOCAL expires at transaction end; still refuse a changed session selection.
@@ -151,7 +248,7 @@ export function createScopedPolicy(
 				}
 
 				await child.execute(setting);
-				const { value, joined } = await scoped(child);
+				const { value, joined } = await joinedWork(child);
 
 				if (joined) {
 					await child.execute({
@@ -165,4 +262,9 @@ export function createScopedPolicy(
 			});
 		},
 	});
+
+	ownerships.set(scoped, ownership);
+	roots.set(scoped, selectedRoot);
+
+	return scoped;
 }

@@ -141,6 +141,21 @@ authentication directory uses an identifier-scoped lookup for the relevant
 session, token or account. It then loads the user by ID. Keep the explicit
 identifier predicates on those queries.
 
+With the framework's accounts under row-level security, a request with a session
+cookie or an API token runs its session or token lookup, its user lookup and
+its membership lookup in one transaction on one connection. Each lookup sets
+its own identifier, which replaces the one before, and no tenant is set. The
+tenant lookup, your `resolveTenant`, public-tenancy and workspace-selection
+hooks and the route's tenant transaction come after it has committed, so the
+request never holds a second connection while it is open.
+
+That transaction commits when the request is then refused, so the last-used time
+of the session or token is recorded. A lookup that fails rolls it back. Basic
+credentials, whose one-time codes and recovery codes are consumed as they are
+accepted, SCIM credentials, verified-tenant routes and a `metadata` factory of
+your own, including one that wraps the framework's lookups or hands them a
+`policy` or `database` of its own, give each lookup its own transaction.
+
 The approved host selects a workspace. Business routes require an active
 membership there, and tokens with workspace abilities only carry those
 abilities on the issuing workspace. Sessions and recovery secrets belong to

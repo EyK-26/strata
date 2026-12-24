@@ -182,8 +182,6 @@ function nativeTransaction(control: NativeControl) {
 					return Promise.reject(new Error('Native transaction branch is not active.'));
 				}
 
-				assertBusinessTransactionSql(statement.text);
-
 				return control.execute<Row>(statement);
 			},
 			async savepoint<T>(
