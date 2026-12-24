@@ -153,7 +153,6 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			FEATURE_API_TOKENS: 'true',
 			FEATURE_REGISTRATION: 'true',
 		});
-		delete process.env.KMS_ENCRYPTION_KEY;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
 		if (!adminSource || !runtimeSource) {

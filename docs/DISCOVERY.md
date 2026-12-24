@@ -1,6 +1,6 @@
 # Infrastructure discovery
 
-Discovery loads trusted application code at startup. Jobs and listeners now use awaited ESM imports rather than synchronous `require`. Provider startup awaits discovery before admitting HTTP traffic or starting a worker. Listener discovery collects inert service and model effect declarations before application construction; it does not run callbacks.
+Discovery loads trusted application code at startup. Jobs and listeners use awaited ESM imports. Provider startup awaits discovery before admitting HTTP traffic or starting a worker. Listener discovery collects inert service and model effect declarations before application construction; it does not run callbacks.
 
 ## Files and exports
 
@@ -126,12 +126,11 @@ adds tasks to the application schedule used by `schedule:list` and `schedule:run
 `discoverModels(options)` returns `Promise<AnyModelDefinition[]>`.
 Await discovery during startup; malformed declarations fail startup.
 
-The low-level model helper now takes `{ directory, exclude, manifest }` rather than positional
-directory/options arguments. It uses the same deterministic scanner as jobs and listeners,
+The low-level model helper takes `{ directory, exclude, manifest }`. It uses the same deterministic scanner as jobs and listeners,
 skipping test/spec/declaration/orchestration files and treating an absent root as empty.
 Imported modules expose immutable model definitions; definitions supplied explicitly are
 validated and deduplicated by identity. Import failures name the file and retain their cause.
-Module discovery uses `directory` instead of `modulesDir`.
+Module discovery takes the source folder as `directory`.
 
 Ordinary authored model classes remain explicit in the application's `models` list.
 See [database authoring](DATABASE.md).

@@ -165,10 +165,10 @@ describe('FailedJobService', () => {
 		expect(await table.get()).toHaveLength(1);
 	});
 
-	test('missing admission callbacks refuse legacy destructive retries', async () => {
+	test('a retry without an admission callback is refused', async () => {
 		const service = new FailedJobService(stubSession(createTableStub()));
 
-		// @ts-expect-error Legacy one-argument retry must fail closed for JavaScript callers too.
+		// @ts-expect-error A retry without a callback must fail closed for JavaScript callers too.
 		await expect(service.retry(1)).rejects.toThrow('requires an admission callback');
 	});
 

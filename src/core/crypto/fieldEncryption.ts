@@ -251,12 +251,12 @@ function resolveFieldEncryptionKeyring(
 ): ConfiguredFieldEncryption | null {
 	const raw = env.KMS_ENCRYPTION_KEYRING;
 
-	if (raw === undefined && !env.KMS_ENCRYPTION_KEY?.trim()) {
+	if (raw === undefined) {
 		return null;
 	}
 
 	try {
-		if (!raw?.trim() || raw.length > 16384 || env.KMS_ENCRYPTION_KEY?.trim()) {
+		if (!raw.trim() || raw.length > 16384) {
 			throw new Error('Invalid configuration');
 		}
 

@@ -14,7 +14,7 @@ import {
 } from './modelQuery.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import type { AnyRelationQuery } from './relationQuery.ts';
+import type { AnyRelationQuery } from './relations/shared.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,

@@ -122,7 +122,6 @@ function createSecurityHeadersMiddleware(
 				errorFormat: errorFormat ?? existing.errorFormat,
 				jsonErrorRenderer: jsonErrorRenderer ?? existing.jsonErrorRenderer,
 				requestId: resolveRequestId(request),
-				cspNonce: undefined,
 				resolveCspNonce,
 				resolveCsrfToken: inherited ?? csrf?.demand,
 				csrfToken: existing.request === request ? existing.csrfToken : undefined,

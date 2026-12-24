@@ -62,3 +62,31 @@ for (const rls of [false, true]) {
 		60_000,
 	);
 }
+
+postgresAdminTest(
+	'provisioning refuses an audit log without exported_at before granting anything',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
+
+			const admin = f.connection(administrator);
+
+			await f.owner.unsafe('CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, action TEXT)');
+
+			await expect(
+				grantPostgresAppRolePrivileges(admin, {
+					database: f.databases[0],
+					role: f.runtimeRole,
+				}),
+			).rejects.toThrow(
+				'Table public.audit_log is missing the column exported_at, which the starter schema',
+			);
+			expect(
+				await admin.unsafe(
+					`SELECT has_table_privilege('${f.runtimeRole}', 'audit_log', 'SELECT') AS allowed`,
+				),
+			).toEqual([{ allowed: false }]);
+		});
+	},
+	60_000,
+);

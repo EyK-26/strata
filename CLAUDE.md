@@ -57,7 +57,7 @@ never pipe a check through `grep` in the same command that commits.
 ## Standalone maintainer tools
 
 - `bun scripts/audit-public-api-surface.ts` lists root exports without local
-  imports. Check external consumers before changing a public export.
+  imports.
 - After building packages, `bun scripts/verify-starter-pairwise.ts --compile-only`
   exercises installed candidates. Omit the flag for full local service checks
   with disposable PostgreSQL and Redis.

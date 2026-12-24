@@ -153,18 +153,16 @@ function createProxyTrust(options: ProxyTrustOptions = {}): ProxyTrust {
 /** No proxy is trusted: the client is the socket peer and forwarded headers are ignored. */
 const NO_PROXY_TRUST = createProxyTrust();
 
-/**
- * `TRUSTED_PROXIES` (comma-separated addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS`, and
- * `TRUST_FORWARDED_HOST=true` to also believe a listed proxy's X-Forwarded-Host. The removed
- * `TRUST_FORWARDED_FOR=true` believed any X-Forwarded-For; it now stops startup until one of
- * the two says which proxies to believe.
- */
 /** The typed proxy variables the framework reads. TRUSTED_PROXIES is a free-form list. */
 const proxyTrustEnvSchema = defineEnvSchema({
 	TRUSTED_PROXY_HOPS: { integer: true, minimum: 0, maximum: MAX_HOPS, default: '0' },
 	TRUST_FORWARDED_HOST: { boolean: true, default: 'false' },
 });
 
+/**
+ * `TRUSTED_PROXIES` (comma-separated addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS`, and
+ * `TRUST_FORWARDED_HOST=true` to also believe a listed proxy's X-Forwarded-Host.
+ */
 function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 	const proxies = (env.TRUSTED_PROXIES ?? '')
 		.split(',')
@@ -172,16 +170,6 @@ function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 		.filter(Boolean);
 
 	const values = resolveEnv(proxyTrustEnvSchema, env);
-
-	if (
-		env.TRUST_FORWARDED_FOR?.trim() === 'true' &&
-		proxies.length === 0 &&
-		values.TRUSTED_PROXY_HOPS === 0
-	) {
-		throw new Error(
-			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES to your proxy addresses or CIDR ranges, or TRUSTED_PROXY_HOPS to the number of proxies in front of the app.',
-		);
-	}
 
 	return createProxyTrust({
 		proxies,

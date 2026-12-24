@@ -66,10 +66,4 @@ describe('web server proxy trust', () => {
 			});
 		});
 	}
-
-	test('the removed TRUST_FORWARDED_FOR stops the server before it binds', () => {
-		expect(() =>
-			createWebServer({ port: 0, env: { TRUST_FORWARDED_FOR: 'true' }, routes: {} }),
-		).toThrow('TRUST_FORWARDED_FOR was removed');
-	});
 });

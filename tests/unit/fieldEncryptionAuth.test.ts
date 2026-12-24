@@ -18,12 +18,7 @@ import {
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-const names = [
-	'KMS_ENCRYPTION_KEY',
-	'KMS_ENCRYPTION_KEYRING',
-	'FEATURE_FIELD_ENCRYPTION',
-	'APP_ENV',
-] as const;
+const names = ['KMS_ENCRYPTION_KEYRING', 'FEATURE_FIELD_ENCRYPTION', 'APP_ENV'] as const;
 
 const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 
@@ -43,7 +38,6 @@ const configuration = (activeKeyId: string = 'next') => ({
 });
 
 function configure(activeKeyId: string = 'next') {
-	delete process.env.KMS_ENCRYPTION_KEY;
 	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify(configuration(activeKeyId));
 	delete process.env.FEATURE_FIELD_ENCRYPTION;
 	process.env.APP_ENV = 'production';
@@ -151,7 +145,6 @@ test('missing or malformed configuration never treats identified ciphertext as p
 	const mfa = protectMfaSecret('secret', createMfaSecretCodec(process.env));
 
 	delete process.env.KMS_ENCRYPTION_KEYRING;
-	delete process.env.KMS_ENCRYPTION_KEY;
 	expect(() => revealEmail(email, createFieldEncryptionCodec(process.env))).toThrow(
 		'KMS_ENCRYPTION_KEYRING',
 	);
@@ -187,11 +180,6 @@ test('missing or malformed configuration never treats identified ciphertext as p
 		);
 	}
 
-	configure();
-	process.env.KMS_ENCRYPTION_KEY = original;
-	expect(() => resolveFieldEncryptionKeyring(process.env)).toThrow(
-		'Invalid KMS_ENCRYPTION_KEYRING configuration.',
-	);
 	configure();
 	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify({
 		...configuration(),
@@ -258,9 +246,6 @@ test('startup and secrets checks validate the supplied keyring environment witho
 	expect(() =>
 		assertProductionSecrets({ APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: 'broken' }),
 	).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
-	expect(() => assertProductionSecrets({ ...env, KMS_ENCRYPTION_KEY: original })).toThrow(
-		'Invalid KMS_ENCRYPTION_KEYRING configuration.',
-	);
 });
 
 test('feature requirements align in local boots without making unrelated apps configure encryption', () => {
@@ -277,7 +262,4 @@ test('feature requirements align in local boots without making unrelated apps co
 			FEATURE_FIELD_ENCRYPTION: 'false',
 		}),
 	).not.toThrow();
-	expect(() => resolveFieldEncryptionKeyring({ KMS_ENCRYPTION_KEY: original })).toThrow(
-		'Invalid KMS_ENCRYPTION_KEYRING configuration.',
-	);
 });

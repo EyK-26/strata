@@ -591,7 +591,7 @@ test('unattended generation requires consent and validates conflicting options b
 	expect(existsSync(join(root, 'app/misspelling'))).toBe(false);
 });
 
-test('retired commands cannot generate a project or modify an existing one', async () => {
+test('help, version and a mistyped command leave an existing project unchanged', async () => {
 	const root = await tempDir();
 
 	const app = join(root, 'sample');
@@ -607,23 +607,12 @@ test('retired commands cannot generate a project or modify an existing one', asy
 
 	try {
 		expect(await runCreateStrata(['--help'], app)).toBe(0);
-		const help = output.mock.calls.flat().join(' ');
-
-		expect(help).toContain('install:api');
-		expect(help).not.toContain('upgrade:');
+		expect(output.mock.calls.flat().join(' ')).toContain('install:api');
 		expect(await runCreateStrata(['--version'], app)).toBe(0);
 		expect(output.mock.calls.at(-1)?.[0]).toMatch(/^create-strata \d+\.\d+\.\d+$/);
 		expect(() => parseCreateStrataArgs(['project', '--apply'])).toThrow('Unknown option');
-		for (const command of ['upgrade:plan', 'upgrade:diff', 'upgrade:adopt']) {
-			expect(await runCreateStrata([command], root)).toBe(1);
-			expect(error.mock.calls.at(-1)?.[0]).toContain(`Unknown command ${command}`);
-			expect(await runCreateStrata([command, '--yes'], root)).toBe(1);
-			expect(
-				await runCreateStrata(command === 'upgrade:adopt' ? [command, '--apply'] : [command], app),
-			).toBe(1);
-			expect(error.mock.calls.at(-1)?.[0]).toContain(`Unknown command ${command}`);
-		}
-
+		expect(await runCreateStrata(['make:widget'], app)).toBe(1);
+		expect(error.mock.calls.at(-1)?.[0]).toContain('Unknown command make:widget');
 		expect(await runCreateStrata(['accidental', '--yes'], app)).toBe(1);
 		expect(error.mock.calls.at(-1)?.[0]).toContain('already a Strata project');
 		expect(existsSync(join(app, 'accidental'))).toBe(false);

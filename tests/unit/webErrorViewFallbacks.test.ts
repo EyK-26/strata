@@ -81,7 +81,7 @@ describe('web error view fallbacks', () => {
 
 		const html = await runWithLogger(logger, () =>
 			runWithRequestMeta(
-				{ request, ipAddress: null, userAgent: null, cspNonce: 'owned-nonce' },
+				{ request, ipAddress: null, userAgent: null, resolveCspNonce: () => 'owned-nonce' },
 				() => view({ status: 404, title: 'Not Found', message: 'Missing', request }),
 			),
 		);

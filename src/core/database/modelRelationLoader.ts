@@ -1,16 +1,14 @@
 import { Model } from './model';
 import { getModelBinding } from './modelAccess';
-import {
-	type AnyRelationQuery,
-	BelongsToManyRelationQuery,
-	BelongsToRelationQuery,
-	HasManyRelationQuery,
-	HasManyThroughRelationQuery,
-	HasOneRelationQuery,
-	MorphManyRelationQuery,
-	MorphOneRelationQuery,
-	MorphToRelationQuery,
-} from './relationQuery';
+import { BelongsToRelationQuery } from './relations/belongsTo';
+import { BelongsToManyRelationQuery } from './relations/belongsToMany';
+import { HasManyRelationQuery } from './relations/hasMany';
+import { HasManyThroughRelationQuery } from './relations/hasManyThrough';
+import { HasOneRelationQuery } from './relations/hasOne';
+import { MorphManyRelationQuery } from './relations/morphMany';
+import { MorphOneRelationQuery } from './relations/morphOne';
+import { MorphToRelationQuery } from './relations/morphTo';
+import type { AnyRelationQuery } from './relations/shared';
 import { TableQuery } from './tableQuery';
 
 /** Private nested relation loading: preserves concrete owners and absent morph targets. */

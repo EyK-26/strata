@@ -198,18 +198,4 @@ describe('proxy trust from the environment', () => {
 		expect(trust.proxies).toEqual([]);
 		expect(trust.hops).toBe(0);
 	});
-
-	test('the removed TRUST_FORWARDED_FOR stops startup until a replacement is set', () => {
-		expect(() => proxyTrustFromEnvironment({ TRUST_FORWARDED_FOR: 'true' })).toThrow(
-			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES',
-		);
-		expect(
-			proxyTrustFromEnvironment({ TRUST_FORWARDED_FOR: 'true', TRUSTED_PROXIES: '10.0.0.1' })
-				.proxies,
-		).toEqual(['10.0.0.1']);
-		expect(
-			proxyTrustFromEnvironment({ TRUST_FORWARDED_FOR: 'true', TRUSTED_PROXY_HOPS: '1' }).hops,
-		).toBe(1);
-		expect(proxyTrustFromEnvironment({ TRUST_FORWARDED_FOR: 'false' }).hops).toBe(0);
-	});
 });

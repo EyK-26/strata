@@ -103,11 +103,9 @@ The account routes hash and verify the submitted password exactly, including
 surrounding spaces and combining marks. Sign-in, token issuance, current
 password confirmation, credential revocation and password proofs for MFA
 accept nonempty passwords up to 1024 Unicode code points. Existing passwords
-can still be proved when they fall outside the new-password limits. For
-accounts created through an older form that trimmed input, enter the stored
-trimmed value. If the stored value is unknown, use the normal reset flow.
-Update custom clients to send the user's input verbatim and use the new policy
-when collecting a replacement password.
+can still be proved when they fall outside the new-password limits. Custom
+clients send the user's input verbatim and apply the new-password policy when
+collecting a replacement password.
 
 The initial-admin CLI requires at least 16 Unicode code points and at most
 256 UTF-8 bytes, with at least one non-whitespace character. It also checks for control characters and the demo

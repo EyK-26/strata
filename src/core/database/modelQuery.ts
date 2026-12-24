@@ -28,7 +28,8 @@ import { qualifyColumn, resolveSoftDeleteColumn } from './query.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import { type AnyRelationQuery, BelongsToRelationQuery } from './relationQuery.ts';
+import { BelongsToRelationQuery } from './relations/belongsTo.ts';
+import type { AnyRelationQuery } from './relations/shared.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,

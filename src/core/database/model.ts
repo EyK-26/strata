@@ -82,16 +82,14 @@ import {
 import { assertWriteData, escapeLike, op } from './queryExpression.ts';
 import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import type {
-	BelongsToManyRelationQuery,
-	BelongsToRelationQuery,
-	HasManyRelationQuery,
-	HasManyThroughRelationQuery,
-	HasOneRelationQuery,
-	MorphManyRelationQuery,
-	MorphOneRelationQuery,
-	MorphToRelationQuery,
-} from './relationQuery.ts';
+import type { BelongsToRelationQuery } from './relations/belongsTo.ts';
+import type { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
+import type { HasManyRelationQuery } from './relations/hasMany.ts';
+import type { HasManyThroughRelationQuery } from './relations/hasManyThrough.ts';
+import type { HasOneRelationQuery } from './relations/hasOne.ts';
+import type { MorphManyRelationQuery } from './relations/morphMany.ts';
+import type { MorphOneRelationQuery } from './relations/morphOne.ts';
+import type { MorphToRelationQuery } from './relations/morphTo.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -1133,16 +1131,14 @@ export { defineModel } from './modelDeclaration.ts';
 export { BoundModelFacade, createBoundModel, modelFacade, modelStatics } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';
 export type { RelatedRef } from './modelRelationTypes';
-export {
-	BelongsToManyRelationQuery,
-	BelongsToRelationQuery,
-	HasManyRelationQuery,
-	HasManyThroughRelationQuery,
-	HasOneRelationQuery,
-	MorphManyRelationQuery,
-	MorphOneRelationQuery,
-	MorphToRelationQuery,
-} from './relationQuery.ts';
+export { BelongsToRelationQuery } from './relations/belongsTo.ts';
+export { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
+export { HasManyRelationQuery } from './relations/hasMany.ts';
+export { HasManyThroughRelationQuery } from './relations/hasManyThrough.ts';
+export { HasOneRelationQuery } from './relations/hasOne.ts';
+export { MorphManyRelationQuery } from './relations/morphMany.ts';
+export { MorphOneRelationQuery } from './relations/morphOne.ts';
+export { MorphToRelationQuery } from './relations/morphTo.ts';
 export type { CastType, ModelAttributes, ModelProjection, ModelQueryResult };
 export { applyCasts, dehydrateValue, filterMassAssignable, hydrateValue, Model, ModelQuery };
 

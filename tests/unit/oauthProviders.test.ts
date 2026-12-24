@@ -108,10 +108,9 @@ describe('GitHubOAuthProvider', () => {
 		);
 	});
 
-	test('refuses a flow without PKCE', async () => {
+	test('refuses an exchange without the PKCE verifier', async () => {
 		const provider = githubProvider(options);
 
-		expect(() => provider.getAuthorizationUrl('gh-state')).toThrow('cannot complete PKCE');
 		globalThis.fetch = mock(() => {
 			throw new Error('No request may leave without a verifier.');
 		}) as unknown as typeof fetch;
@@ -415,8 +414,6 @@ describe('MockOAuthProvider', () => {
 			email: 'mock@example.com',
 			name: 'Mock User',
 		});
-
-		expect(provider.getAuthorizationUrl('mock-state')).toContain('state=mock-state');
 
 		await expect(provider.exchangeCode('valid-code')).resolves.toEqual({
 			providerUserId: 'mock-user',

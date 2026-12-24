@@ -207,7 +207,7 @@ export function createModelCacheInvalidationListener(cache: CacheLike): DurableL
 			}
 
 			signal.throwIfAborted();
-			await new InvalidateCacheTagsJob(cache).handle({ tags });
+			await new InvalidateCacheTagsJob(cache).handle({ tags, scope: resolveTenantCacheScope() });
 			signal.throwIfAborted();
 		},
 	};

@@ -745,7 +745,6 @@ test('only the recorded starter major can authorize a capability install', () =>
 			const record = JSON.stringify({
 				...original,
 				starter: `${other}.0.0`,
-				adoptedStarter: STARTER_VERSION,
 			});
 
 			writeFileSync(join(root, file), record);

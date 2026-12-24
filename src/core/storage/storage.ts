@@ -716,8 +716,6 @@ function snapshotS3Config(s3: Readonly<S3StorageConfig>): Readonly<S3StorageConf
 		region,
 		endpoint:
 			s3.endpoint ?? `https://s3.${region}.amazonaws.com${region.startsWith('cn-') ? '.cn' : ''}`,
-		// Explicit empty token prevents Bun from consulting ambient AWS/S3 credentials later.
-		sessionToken: s3.sessionToken ?? '',
 	});
 }
 
@@ -741,15 +739,9 @@ function resolveS3Config(
 		accessKeyId,
 		secretAccessKey,
 		bucket,
-		...(env.AWS_REGION?.trim() || env.S3_REGION?.trim()
-			? { region: env.AWS_REGION?.trim() || env.S3_REGION?.trim() }
-			: {}),
-		...(env.AWS_ENDPOINT?.trim() || env.S3_ENDPOINT?.trim()
-			? { endpoint: env.AWS_ENDPOINT?.trim() || env.S3_ENDPOINT?.trim() }
-			: {}),
-		...(env.AWS_SESSION_TOKEN?.trim() || env.S3_SESSION_TOKEN?.trim()
-			? { sessionToken: env.AWS_SESSION_TOKEN?.trim() || env.S3_SESSION_TOKEN?.trim() }
-			: {}),
+		...(env.AWS_REGION?.trim() ? { region: env.AWS_REGION.trim() } : {}),
+		...(env.AWS_ENDPOINT?.trim() ? { endpoint: env.AWS_ENDPOINT.trim() } : {}),
+		...(env.AWS_SESSION_TOKEN?.trim() ? { sessionToken: env.AWS_SESSION_TOKEN.trim() } : {}),
 	});
 }
 

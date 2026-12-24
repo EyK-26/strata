@@ -89,7 +89,6 @@ async function run(args: string[], runtimeOnly = false) {
 			'TOKEN_HASH_PEPPER',
 			'JWT_SECRET',
 			'OAUTH_STATE_SECRET',
-			'KMS_ENCRYPTION_KEY',
 			'KMS_ENCRYPTION_KEYRING',
 			'STRIPE_WEBHOOK_SECRET',
 		]) {
@@ -279,10 +278,10 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	);
 	await writeFile(join(fixture.app, 'grant-contract.ts'), contract);
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
-	const legacy =
+	const overBroadGrants =
 		'GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO strata_app; GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO strata_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO strata_app; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO strata_app';
 
-	await admin.unsafe(legacy);
+	await admin.unsafe(overBroadGrants);
 	assert.equal(
 		(
 			await admin.unsafe<{ allowed: boolean }[]>(
@@ -322,7 +321,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		.replaceAll('dev-strata-operations-change-me', operations.password)
 		.replaceAll("PASSWORD 'dev-strata-app-change-me'", `PASSWORD '${ownedPassword}'`);
 
-	await admin.unsafe(legacy);
+	await admin.unsafe(overBroadGrants);
 	try {
 		await admin.unsafe(configured);
 	} catch (error) {

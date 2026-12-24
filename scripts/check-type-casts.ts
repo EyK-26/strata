@@ -32,12 +32,6 @@ const PUBLISHED_CAST_LIMITS: Readonly<Record<PublishedSourceId, CastCounts | nul
 	starter: { double: 1, single: 11 },
 };
 
-const DOUBLE_CAST = /\bas\s+unknown\s+as\b/g;
-
-export function countDoubleCasts(source: string): number {
-	return source.match(DOUBLE_CAST)?.length ?? 0;
-}
-
 type AstNode = { type: string; [key: string]: unknown };
 
 const CAST_NODES = new Set(['TSAsExpression', 'TSTypeAssertion']);
@@ -173,10 +167,7 @@ type CastReport = {
 	singles: Array<[string, number]>;
 };
 
-async function measureCasts(
-	files: readonly string[],
-	legacyDoubleCount = false,
-): Promise<CastReport> {
+async function measureCasts(files: readonly string[]): Promise<CastReport> {
 	const doubles: CastReport['doubles'] = [];
 
 	const singles: CastReport['singles'] = [];
@@ -190,17 +181,15 @@ async function measureCasts(
 
 		const counts = countCastAssertions(source, file);
 
-		const double = legacyDoubleCount ? countDoubleCasts(source) : counts.double;
-
-		if (double) {
-			doubles.push([file, double]);
+		if (counts.double) {
+			doubles.push([file, counts.double]);
 		}
 
 		if (counts.single) {
 			singles.push([file, counts.single]);
 		}
 
-		doubleTotal += double;
+		doubleTotal += counts.double;
 		singleTotal += counts.single;
 	}
 
@@ -232,7 +221,7 @@ if (import.meta.main) {
 
 	const cwd = process.cwd();
 
-	const core = await measureCasts(Array.from(new Bun.Glob('src/**/*.ts').scanSync(cwd)), true);
+	const core = await measureCasts(Array.from(new Bun.Glob('src/**/*.ts').scanSync(cwd)));
 
 	const sourceDoubleFailed = reportCastFailures(
 		checkDoubleCastRatchet(core.totals.double, DOUBLE_CAST_LIMIT),

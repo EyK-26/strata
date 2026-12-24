@@ -185,7 +185,7 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 			userAgent: null,
 			request: requestB,
 			csrfToken: proofB.token,
-			cspNonce: 'nonce-b',
+			resolveCspNonce: () => 'nonce-b',
 			flash: { level: 'info', message: 'only-b' },
 		},
 		async () => {
@@ -213,7 +213,7 @@ test('layout without a request cannot adopt unbound request metadata', async () 
 	} as unknown as ServiceContainer;
 
 	const data = await runWithRequestMeta(
-		{ ipAddress: null, userAgent: null, cspNonce: 'unbound' },
+		{ ipAddress: null, userAgent: null, resolveCspNonce: () => 'unbound' },
 		() => resolveWebLayoutData(container),
 	);
 

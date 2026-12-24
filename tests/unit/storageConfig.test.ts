@@ -58,14 +58,14 @@ describe('storage configuration', () => {
 		).toThrow('Unknown storage driver.');
 	});
 
-	test('resolveS3Config falls back to S3_* endpoint and session token without a region', () => {
+	test('resolveS3Config reads endpoint and session token without a region', () => {
 		expect(
 			resolveS3Config({
 				AWS_ACCESS_KEY_ID: ' key ',
 				AWS_SECRET_ACCESS_KEY: 'secret',
 				AWS_BUCKET: 'bucket',
-				S3_ENDPOINT: ' http://minio.internal:9000 ',
-				S3_SESSION_TOKEN: 'session',
+				AWS_ENDPOINT: ' http://minio.internal:9000 ',
+				AWS_SESSION_TOKEN: 'session',
 			}),
 		).toEqual({
 			...credentials,
@@ -119,7 +119,6 @@ describe('storage configuration', () => {
 				...credentials,
 				region: 'us-east-1',
 				endpoint: 'https://s3.us-east-1.amazonaws.com',
-				sessionToken: '',
 			},
 		});
 		expect(Object.isFrozen(snapshot)).toBe(true);

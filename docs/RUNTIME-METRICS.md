@@ -6,9 +6,8 @@ HTTP observations remain bounded and available through `createMetricsRoutes()` w
 
 Each application owns its HTTP registry. `defineApp` wires the same registry into its
 HTTP middleware and metrics route, so two applications in one Bun process do not mix
-request counters or histograms. Root and subpath exports retain the same
-`PrometheusRegistry` class and duration buckets; the process-global
-`prometheusRegistry` export has been removed.
+request counters or histograms. Root and subpath exports share one
+`PrometheusRegistry` class and its duration buckets.
 
 Standalone composition passes one explicit registry to both consumers:
 
@@ -56,7 +55,7 @@ Set `queries: true` for attempted database statement counts and aggregate elapse
 
 ## Generated collector ownership
 
-The metrics extra now generates a typed `BootstrapOptions.runtimeMetrics` option. Defaults remain HTTP-only. In the generated HTTP entrypoint (`src/bootstrap/server.ts`), opt in explicitly:
+The metrics extra generates a typed `BootstrapOptions.runtimeMetrics` option. Defaults remain HTTP-only. In the generated HTTP entrypoint (`src/bootstrap/server.ts`), opt in explicitly:
 
 ```ts
 const redisUrl = process.env.REDIS_URL;

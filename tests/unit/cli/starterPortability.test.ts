@@ -857,7 +857,6 @@ describe('generated deploy files', () => {
 
 		expect(env).toContain('# TRUSTED_PROXIES=10.0.0.0/8');
 		expect(env).toContain('TRUSTED_PROXY_HOPS=1');
-		expect(env).not.toContain('TRUST_FORWARDED_FOR');
 	});
 });
 

@@ -35,7 +35,7 @@ function sqlState(error: unknown): string {
 /** Every database/role is freshly created by this contract and removed in finally. */
 export async function observePostgresRuntimeGrants(
 	adminUrl: string,
-	options: { legacy?: boolean; delegated?: boolean } = {},
+	options: { overBroad?: boolean; delegated?: boolean } = {},
 ) {
 	const id = crypto.randomUUID().replaceAll('-', '');
 
@@ -117,7 +117,7 @@ export async function observePostgresRuntimeGrants(
 			},
 		];
 
-		await migrateDatabase(migrationDb, migrations.slice(0, 1), { advisoryLock: true });
+		await migrateDatabase(migrationDb, migrations.slice(0, 1));
 		await admin.unsafe(
 			"INSERT INTO notes(tenant_id,body) VALUES (1,'tenant-one-private'),(2,'tenant-two-private')",
 		);
@@ -132,7 +132,7 @@ export async function observePostgresRuntimeGrants(
 
 		let atomicRevokeRollback: boolean | null = null;
 
-		if (options.legacy) {
+		if (options.overBroad) {
 			await migration.unsafe(
 				`GRANT CONNECT ON DATABASE ${database} TO ${role}; GRANT USAGE ON SCHEMA public TO ${role}; GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${role}; GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${role}; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${role}; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${role}`,
 			);
@@ -367,7 +367,7 @@ export async function observePostgresRuntimeGrants(
 
 		const currentTruncate = await truncateProbe('notes');
 
-		await migrateDatabase(migrationDb, migrations, { advisoryLock: true });
+		await migrateDatabase(migrationDb, migrations);
 		await admin.unsafe(
 			"INSERT INTO later_notes(tenant_id,body) VALUES (1,'later-one'),(2,'later-two')",
 		);

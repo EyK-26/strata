@@ -39,11 +39,17 @@ joins its list.
 | `STORAGE_DRIVER`                                           | `local` by default, or `s3` for S3-compatible object storage.                                                 |
 | `STORAGE_PATH`                                             | Local directory, default `storage`. Generated applications resolve relative paths from the project directory. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_BUCKET` | Required with `STORAGE_DRIVER=s3`.                                                                            |
-| `AWS_REGION` or `S3_REGION`                                | S3 region, defaults to `us-east-1`.                                                                           |
-| `AWS_ENDPOINT` or `S3_ENDPOINT`                            | Optional endpoint for S3-compatible providers. The default uses the configured region’s AWS S3 endpoint.      |
-| `AWS_SESSION_TOKEN` or `S3_SESSION_TOKEN`                  | Optional session token for temporary credentials.                                                             |
+| `AWS_REGION`                                               | S3 region, defaults to `us-east-1`.                                                                           |
+| `AWS_ENDPOINT`                                             | Optional endpoint for S3-compatible providers. The default uses the configured region’s AWS S3 endpoint.      |
+| `AWS_SESSION_TOKEN`                                        | Optional session token for temporary credentials.                                                             |
 
-When both forms are set, `AWS_` takes precedence for region, endpoint and session token. Boot reads and snapshots configuration from the supplied environment. The S3 adapter requires explicit credentials in that environment.
+Boot reads and snapshots configuration from the supplied environment. The S3 adapter requires explicit credentials in that environment.
+
+Bun's S3 client also reads a session token from the process environment, `.env` files
+included, when the process starts, and sends it with every request and presigned URL whenever
+the configuration has none. Neither the supplied environment nor a later change to
+`process.env` stops this. Do not start a process that uses static keys for another account or
+an S3-compatible provider with `AWS_SESSION_TOKEN` or `S3_SESSION_TOKEN` set.
 
 Production startup warns when local storage is selected or falls back to the default. Local files survive container replacement only on a persistent mount. Replicas need a shared mount to see the same files. In the generated image, `/app/storage` is writable by the non-root runtime user, and a mounted directory must grant that user write access.
 

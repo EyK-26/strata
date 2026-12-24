@@ -3,7 +3,7 @@ import type { ModelDefinition } from '@getstrata/core/database/definitions';
 import type { Model } from './model';
 import type { AuthoredModelClass } from './modelAuthoring';
 import type { ModelAttributes } from './modelQuery';
-import type { AnyRelationQuery, RelatedRecord } from './relationQuery';
+import type { AnyRelationQuery, RelatedRecord } from './relations/shared';
 import type { ModelWhere } from './types';
 
 type DeclaredRelationMethod<TModel> = {

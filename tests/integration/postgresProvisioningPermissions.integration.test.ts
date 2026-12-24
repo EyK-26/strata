@@ -94,28 +94,24 @@ postgresAdminTest(
 			expect(await capturePostgresFailure(() => f.owner.unsafe(`CREATE ROLE ${forbidden}`))).toBe(
 				'42501',
 			);
-			const applied = await migrateDatabase(
-				f.owner,
-				[
-					{
-						name: 'owned_schema',
-						async up(db) {
-							await Schema.run(db, (s) => {
-								s.create('owned_items', (t) => {
-									t.id();
-									t.string('value');
-								});
+			const applied = await migrateDatabase(f.owner, [
+				{
+					name: 'owned_schema',
+					async up(db) {
+						await Schema.run(db, (s) => {
+							s.create('owned_items', (t) => {
+								t.id();
+								t.string('value');
 							});
-						},
-						async down(db) {
-							await Schema.run(db, (s) => {
-								s.drop('owned_items');
-							});
-						},
+						});
 					},
-				],
-				{ advisoryLock: true },
-			);
+					async down(db) {
+						await Schema.run(db, (s) => {
+							s.drop('owned_items');
+						});
+					},
+				},
+			]);
 
 			expect(applied).toBe(1);
 			await grantPostgresAppRolePrivileges(f.owner, {

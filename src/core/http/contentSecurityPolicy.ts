@@ -11,8 +11,6 @@ interface ContentSecurityPolicyOptions {
 	readonly production?: boolean;
 	/** Full HTML Content-Security-Policy. Replaces the default policy for pages. */
 	csp?: string;
-	/** Alias for `csp`. */
-	htmlCsp?: string;
 	/** Merge extra sources into the HTML baseline. `false` removes a directive. */
 	directives?: ContentSecurityPolicyDirectives;
 }
@@ -141,7 +139,7 @@ function pageContentSecurityPolicy(nonce?: string): string {
 function resolveHtmlContentSecurityPolicy(
 	options: ResolveContentSecurityPolicyOptions = {},
 ): string {
-	const override = options.htmlCsp ?? options.csp;
+	const override = options.csp;
 
 	if (override) {
 		return override;

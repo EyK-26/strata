@@ -250,7 +250,7 @@ console.log('Packed outbound consumers use injected resolvers, address pinning a
 		membershipProbe,
 		`import assert from 'node:assert/strict';
 import {loadMembershipSnapshot,runWithMembershipContext,runWithMembershipSnapshot,currentOrganizationIds,currentOrgRole} from '@getstrata/core/auth/membershipContext';
-import {createMembershipMiddleware} from '@getstrata/core/auth/membershipMiddleware';
+import {createMembershipContextMiddleware} from '@getstrata/core/auth/membershipContextMiddleware';
 import MembershipService from '@getstrata/core/auth/membershipService';
 const row=(user,org)=>({id:user,organization_id:org,user_id:user,role:'member',created_at:new Date(0)});
 const rowsA=[row(4,7),row(5,9)],rowsB=[row(4,107),row(5,109)];
@@ -273,7 +273,7 @@ assert.deepEqual(await serviceA.listOrganizationIdsForUser(4),[700],'The injecte
 assert.deepEqual(a4,[{organization_id:7,role:'member'}]);
 function gate(){let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};}
 const enteredA=gate(),enteredB=gate();
-function request(snapshot,own,other){return createMembershipMiddleware(snapshot)(new Request('https://app.example.test/member'),async()=>{
+function request(snapshot,own,other){return createMembershipContextMiddleware(snapshot)(new Request('https://app.example.test/member'),async()=>{
   const before=currentOrganizationIds();own?.resolve();if(other)await other.promise;await Promise.resolve();
   assert.deepEqual(currentOrganizationIds(),before);return Response.json(currentOrganizationIds());
 });}

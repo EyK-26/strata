@@ -8,7 +8,7 @@ import {
 	hasOrgMembership,
 	runWithMembershipContext,
 } from '@getstrata/core/auth/membershipContext';
-import { createMembershipMiddleware } from '@getstrata/core/auth/membershipMiddleware';
+import { createMembershipContextMiddleware } from '@getstrata/core/auth/membershipContextMiddleware';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 
@@ -71,15 +71,15 @@ describe('membershipContext', () => {
 test('exported membership middleware restores nested snapshots and isolates overlapping requests', async () => {
 	const request = new Request('http://example.test/memberships');
 
-	const outer = createMembershipMiddleware(
+	const outer = createMembershipContextMiddleware(
 		Object.freeze([{ organization_id: 11, role: 'owner' as const }]),
 	);
 
-	const inner = createMembershipMiddleware(
+	const inner = createMembershipContextMiddleware(
 		Object.freeze([{ organization_id: 22, role: 'admin' as const }]),
 	);
 
-	const competing = createMembershipMiddleware(
+	const competing = createMembershipContextMiddleware(
 		Object.freeze([{ organization_id: 33, role: 'member' as const }]),
 	);
 

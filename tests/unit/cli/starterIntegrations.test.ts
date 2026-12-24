@@ -105,7 +105,7 @@ describe('create-strata integration extras', () => {
 		expect(login).toContain('/auth/github');
 	});
 
-	test('--oidc writes PKCE cookie routes and does not call getAuthorizationUrl', async () => {
+	test('--oidc writes PKCE cookie routes that start through createAuthorization', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [

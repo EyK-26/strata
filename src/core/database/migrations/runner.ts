@@ -344,9 +344,8 @@ async function runPendingMigrations(
 async function migrateDatabase(
 	db: MigrationDatabase,
 	migrations: readonly Migration[],
-	options: MigrationApplyOptions & { advisoryLock?: boolean } = {},
+	options: MigrationApplyOptions = {},
 ): Promise<number> {
-	// Every migration owns its lock; the former opt-in cannot disable writer exclusion.
 	return runPendingMigrations(db, migrations, options);
 }
 
@@ -515,7 +514,6 @@ async function freshDatabase(
 	db: MigrationDatabase,
 	migrations: readonly Migration[],
 	options: MigrationApplyOptions & {
-		advisoryLock?: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
 	} = {},
 ): Promise<void> {

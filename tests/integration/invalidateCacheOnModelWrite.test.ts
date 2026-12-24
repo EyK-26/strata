@@ -239,7 +239,7 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		expect(await cache.get('/organizations')).toBeDefined();
 
-		await job.handle({ tags: [CACHE_TAGS.organizations] });
+		await job.handle({ tags: [CACHE_TAGS.organizations], scope: null });
 
 		expect(await cache.get('/organizations')).toBeUndefined();
 	});

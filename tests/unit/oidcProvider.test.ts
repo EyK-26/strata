@@ -132,12 +132,6 @@ describe('OidcProvider', () => {
 		},
 	);
 
-	test('refuses getAuthorizationUrl so PKCE cannot be discarded', () => {
-		const provider = oidcProvider(options);
-
-		expect(() => provider.getAuthorizationUrl('state-123')).toThrow('createAuthorization');
-	});
-
 	test('rejects a negative or non-finite clock tolerance at construction', () => {
 		for (const clockToleranceSeconds of [-1, Number.NaN, Infinity]) {
 			expect(() => oidcProvider({ ...options, clockToleranceSeconds })).toThrow(

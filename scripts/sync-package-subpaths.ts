@@ -26,7 +26,7 @@ const CORE_SUBPATHS = [
 	'auth/basicAuthGuard',
 	'auth/tokenAbilityChecker',
 	'auth/membershipContext',
-	'auth/membershipMiddleware',
+	'auth/membershipContextMiddleware',
 	'auth/membershipService',
 	'auth/oauth/oidcProvider',
 	'auth/oauth/providers',

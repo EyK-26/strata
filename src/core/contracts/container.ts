@@ -278,7 +278,7 @@ interface ConfigStoreLike {
 	has(key: string): boolean;
 }
 
-/** Legacy mutable configuration; target applications inject validated immutable settings. */
+/** Mutable key/value configuration of one application context. */
 class ConfigStore implements ConfigStoreLike {
 	private readonly values = new Map<string, unknown>();
 

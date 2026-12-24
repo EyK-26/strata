@@ -109,10 +109,10 @@
 			"import": "./dist/entries/auth/membershipContext.js",
 			"default": "./dist/entries/auth/membershipContext.js"
 		},
-		"./auth/membershipMiddleware": {
-			"types": "./dist/core/auth/membershipMiddleware.d.ts",
-			"import": "./dist/entries/auth/membershipMiddleware.js",
-			"default": "./dist/entries/auth/membershipMiddleware.js"
+		"./auth/membershipContextMiddleware": {
+			"types": "./dist/core/auth/membershipContextMiddleware.d.ts",
+			"import": "./dist/entries/auth/membershipContextMiddleware.js",
+			"default": "./dist/entries/auth/membershipContextMiddleware.js"
 		},
 		"./auth/membershipService": {
 			"types": "./dist/core/auth/membershipService.d.ts",

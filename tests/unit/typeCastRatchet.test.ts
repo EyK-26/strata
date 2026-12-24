@@ -4,18 +4,15 @@ import {
 	checkDoubleCastRatchet,
 	checkSingleCastRatchet,
 	countCastAssertions,
-	countDoubleCasts,
 	countSingleCasts,
 } from '../../scripts/check-type-casts.ts';
 
 describe('double cast ratchet', () => {
 	test('counts every `as unknown as`, including line-broken ones', () => {
-		expect(countDoubleCasts('const a = b as unknown as C;\nconst d = e as\n\tunknown as F;')).toBe(
-			2,
-		);
-		expect(countDoubleCasts('const a = b as Unknown as C; const c = d as unknownValue as E;')).toBe(
-			0,
-		);
+		const count = (source: string) => countCastAssertions(source, 'src/example.ts').double;
+
+		expect(count('const a = b as unknown as C;\nconst d = e as\n\tunknown as F;')).toBe(2);
+		expect(count('const a = b as Unknown as C; const c = d as unknownValue as E;')).toBe(0);
 	});
 
 	test('passes only when the count equals the limit', () => {

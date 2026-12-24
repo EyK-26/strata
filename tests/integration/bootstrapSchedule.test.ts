@@ -73,7 +73,7 @@ async function insertPendingAuditLogs(count: number): Promise<void> {
 		for (let index = 0; index < count; index++) {
 			await database.execute({
 				text: "INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES (1,'task.created','task',$1,$2,1,CURRENT_TIMESTAMP)",
-				params: [10 + index, JSON.stringify({ title: `Schedule export ${index}` })],
+				params: [10 + index, { title: `Schedule export ${index}` }],
 			});
 		}
 	});
@@ -163,7 +163,7 @@ describe('bootstrap schedule', () => {
 			await startIsolatedPostgresApplication(app, [isolated]);
 			await runSql((database) =>
 				database.execute({
-					text: 'CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id INTEGER, action TEXT, subject_type TEXT, subject_id INTEGER, payload TEXT, tenant_id INTEGER, created_at TIMESTAMPTZ, exported_at TIMESTAMPTZ, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)',
+					text: 'CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id INTEGER, action TEXT, subject_type TEXT, subject_id INTEGER, payload JSONB, tenant_id INTEGER, created_at TIMESTAMPTZ, exported_at TIMESTAMPTZ, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)',
 					params: [],
 				}),
 			);

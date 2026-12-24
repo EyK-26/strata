@@ -9,18 +9,16 @@ import type { AnyModelClass } from './modelAuthoring';
 import { modelStatics, morphClassOf, resolveRelated } from './modelFacade.ts';
 import type { RelatedRef } from './modelRelationTypes';
 import { resolveSoftDeleteColumn } from './query.ts';
-import type { RelatedModelClass } from './relationQuery.ts';
-import {
-	BelongsToManyRelationQuery,
-	BelongsToRelationQuery,
-	HasManyRelationQuery,
-	HasManyThroughRelationQuery,
-	HasOneRelationQuery,
-	MorphManyRelationQuery,
-	MorphOneRelationQuery,
-	MorphToRelationQuery,
-	runtimeColumn,
-} from './relationQuery.ts';
+import { BelongsToRelationQuery } from './relations/belongsTo.ts';
+import { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
+import { HasManyRelationQuery } from './relations/hasMany.ts';
+import { HasManyThroughRelationQuery } from './relations/hasManyThrough.ts';
+import { HasOneRelationQuery } from './relations/hasOne.ts';
+import { MorphManyRelationQuery } from './relations/morphMany.ts';
+import { MorphOneRelationQuery } from './relations/morphOne.ts';
+import { MorphToRelationQuery } from './relations/morphTo.ts';
+import type { RelatedModelClass } from './relations/shared.ts';
+import { runtimeColumn } from './relations/shared.ts';
 import {
 	belongsTo,
 	belongsToMany,

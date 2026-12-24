@@ -9,7 +9,6 @@ import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/mak
 import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
 import { renderRlsModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderRlsModule';
 import baselines from '../../fixtures/scaffolds/module-rendering-canonical.sha256.json';
-import historical from '../../fixtures/scaffolds/module-rendering.sha256.json';
 
 import { captureConsole } from './helpers';
 
@@ -120,7 +119,6 @@ test('rendering produces independent in-memory manifests without writing to disk
 
 test('canonical module inventory retains the three existing profiles', () => {
 	expect(baselines).toHaveLength(3);
-	expect(baselines.map(({ profile }) => profile)).toEqual(historical.map(({ profile }) => profile));
 });
 
 test('emitted module declaration typechecks and carries its genuine typed policy', async () => {

@@ -156,7 +156,7 @@ test('two app providers and interleaved requests retain isolated shared data', a
 						request: new Request(`http://test/${actor}`, {
 							headers: { cookie: proof.cookie },
 						}),
-						cspNonce: `nonce${index}`,
+						resolveCspNonce: () => `nonce${index}`,
 						csrfToken: proof.token,
 						flash: { level: 'info', message: `flash${index}` },
 					},

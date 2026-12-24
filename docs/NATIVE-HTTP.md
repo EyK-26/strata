@@ -44,9 +44,9 @@ The server takes CORS origins and extra request headers, the body and upload lim
 
 When both are passed, `responsePolicy` wins and `env` is not read.
 
-`handle(request, server)` receives the actual Bun server. With a WebSocket handler configured, `undefined` preserves Bun's successful-upgrade contract; return `null` for the framework 404. Existing one-argument handlers remain compatible. WebSocket upgrades belong in the fallback `handle`; application native route maps keep their Response/404 contract. Native `error` uses Bun's error-handler contract. Experimental controls inherited from Bun's types are not independently qualified by Strata.
+`handle(request, server)` receives the actual Bun server. With a WebSocket handler configured, `undefined` preserves Bun's successful-upgrade contract; return `null` for the framework 404. A handler may take only the request. WebSocket upgrades belong in the fallback `handle`; application native route maps keep their Response/404 contract. Native `error` uses Bun's error-handler contract. Experimental controls inherited from Bun's types are not independently qualified by Strata.
 
-`onRequest` now covers native registered routes as well as fallback/asset requests, with socket metadata already installed and route templates available for native dispatch. Explicit OPTIONS and synthesized CORS preflights also run the hook once. Bun transport rejection before dispatch cannot execute this hook. This corrects the previous native-route omission; audit existing hooks for unintended duplicated business work. A hook is not a substitute for authentication, tenant resolution or CORS policy.
+`onRequest` covers native registered routes as well as fallback/asset requests, with socket metadata already installed and route templates available for native dispatch. Explicit OPTIONS and synthesized CORS preflights also run the hook once. Bun transport rejection before dispatch cannot execute this hook. Keep business work out of the hook: it runs for every dispatched request. A hook is not a substitute for authentication, tenant resolution or CORS policy.
 
 ## Route methods
 

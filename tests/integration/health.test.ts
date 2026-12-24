@@ -2,10 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import {
-	checkDatabase,
-	createHealthRoutes as buildHealthRoutes,
-} from '@getstrata/bootstrap/health';
+import { createHealthRoutes as buildHealthRoutes, pingDatabase } from '@getstrata/bootstrap/health';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -136,12 +133,12 @@ describe('createHealthRoutes', () => {
 		expect(await response.json()).toEqual({ status: 'ok' });
 	});
 
-	test('pings the explicitly selected canonical database from checkDatabase', async () => {
+	test('pings the explicitly selected canonical database from pingDatabase', async () => {
 		const queries: string[] = [];
 
 		queryLog = queries;
 
-		expect(await checkDatabase(createMockDependencies(new ServiceContainer()).invoke)).toBe(true);
+		expect(await pingDatabase(createMockDependencies(new ServiceContainer()).invoke)).toBe(true);
 		expect(queries).toEqual(['SELECT 1']);
 	});
 

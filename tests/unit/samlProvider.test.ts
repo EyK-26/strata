@@ -98,7 +98,6 @@ describe('SamlProvider', () => {
 		});
 
 		expect(provider.name).toBe('saml');
-		expect(() => provider.getAuthorizationUrl('state')).toThrow('authorization is async');
 		await expect(provider.exchangeCode('saml:user@example.com:Jane')).rejects.toThrow(
 			'consumePost()',
 		);

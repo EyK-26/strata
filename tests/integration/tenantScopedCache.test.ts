@@ -330,16 +330,19 @@ describe('InvalidateCacheTagsJob tenant scope', () => {
 		expect(await asTenant(2, () => cache.get('/orgs'))).toBeUndefined();
 	});
 
-	test('payloads queued before scoping flush wherever the job runs', async () => {
+	test('rejects a payload without a scope instead of flushing', async () => {
 		const cache = new CacheRepository(
 			createCacheStore({ driver: 'array', ttlMs: 60_000, maxEntries: 10 }),
 		);
 
 		await seed(cache);
-		await asTenant(2, () => new InvalidateCacheTagsJob(cache).handle({ tags: ['orgs'] }));
+		const payload = JSON.parse('{"tags":["orgs"]}');
 
-		expect(await asTenant(2, () => cache.get('/orgs'))).toBeUndefined();
-		expect(await asTenant(1, () => cache.get('/orgs'))).toBe('one');
+		await expect(
+			asTenant(2, () => new InvalidateCacheTagsJob(cache).handle(payload)),
+		).rejects.toThrow('Invalid tenant cache scope.');
+
+		expect(await asTenant(2, () => cache.get('/orgs'))).toBe('two');
 	});
 
 	test('rejects a forged scope', async () => {

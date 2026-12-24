@@ -13,10 +13,6 @@ class SamlProvider implements OAuthProvider {
 		this.provider = createSamlServiceProvider(options);
 	}
 
-	getAuthorizationUrl(_state: string): string {
-		throw new Error('SAML authorization is async. Use SamlServiceProvider.authorizationUrl().');
-	}
-
 	async exchangeCode(_code: string): Promise<OAuthProfile> {
 		throw new Error('SAML login uses consumePost() with a signed SAMLResponse, not an OAuth code.');
 	}

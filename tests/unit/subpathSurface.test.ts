@@ -81,7 +81,7 @@ test('adapter internals remain available only on their dedicated subpaths', asyn
 		[await import('@getstrata/core/http/requestMetaContext'), ['requestMetaContext']],
 		[await import('@getstrata/core/tenant/tenantContext'), ['tenantContext']],
 		[await import('@getstrata/core/tracing/traceContext'), ['traceContextStorage']],
-		[await import('@getstrata/core/auth/scimAuthMiddleware'), ['createScimAuthMiddleware']],
+		[await import('@getstrata/core/auth/scimAuthMiddleware'), ['createScimAuthenticator']],
 		[
 			await import('@getstrata/core/runtime/appKeyPrefix'),
 			['otelServiceName', 'siemEventType', 'smtpEhloHost'],
@@ -122,10 +122,6 @@ test('adapter internals remain available only on their dedicated subpaths', asyn
 			expect(name in module, name).toBe(true);
 		}
 	}
-
-	const scim = await import('@getstrata/core/auth/scimAuthMiddleware');
-
-	expect(scim.createScimAuthMiddleware).toBe(scim.createScimAuthenticator);
 });
 
 test('bootstrap exposes one root name per queue token and database health check', async () => {
@@ -136,9 +132,8 @@ test('bootstrap exposes one root name per queue token and database health check'
 	const health = await import('@getstrata/bootstrap/health');
 
 	expect('CORE_QUEUE_TOKEN' in bootstrap).toBe(false);
-	expect('checkDatabase' in bootstrap).toBe(false);
 	expect(bootstrap.APPLICATION_QUEUE).toBe(config.CORE_QUEUE_TOKEN);
-	expect(bootstrap.pingDatabase).toBe(health.checkDatabase);
+	expect(bootstrap.pingDatabase).toBe(health.pingDatabase);
 });
 
 test.each([

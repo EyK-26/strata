@@ -54,7 +54,7 @@ retain their existing semantics. Dialect and capability descriptions are frozen.
 
 ## Explicit SQL compilation
 
-Dialect-dependent helpers from `@getstrata/core/database/query` now require a
+Dialect-dependent helpers from `@getstrata/core/database/query` require a
 `SqlDialect` as their first argument. Pass the executing session's `dialect`:
 
 ```ts
@@ -64,8 +64,7 @@ const statement = buildSelectQuery(db.dialect, notesTable, { where: { id: 42 } }
 const rows = await db.execute(statement);
 ```
 
-This replaces calls such as `buildSelectQuery(notesTable, options)`. The compiler
-uses the supplied descriptor throughout nested conditions and relation queries;
+The compiler uses the supplied descriptor throughout nested conditions and relation queries;
 it never selects a connection or reads an ambient dialect.
 `parseQualifiedColumn` and `resolveSoftDeleteColumn` are independent of dialect.
 Pass the dialect as the second argument to `assertSafeProjectionExpression` so it

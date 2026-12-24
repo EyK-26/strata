@@ -17,20 +17,16 @@ describe('resolveLoginRateLimit', () => {
 
 	const previousWindow = process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS;
 
-	const previousWindowMs = process.env.LOGIN_RATE_LIMIT_WINDOW_MS;
-
 	afterEach(() => {
 		restoreEnvVar('APP_ENV', previousEnv);
 		restoreEnvVar('LOGIN_RATE_LIMIT_PER_WINDOW', previousMax);
 		restoreEnvVar('LOGIN_RATE_LIMIT_WINDOW_SECONDS', previousWindow);
-		restoreEnvVar('LOGIN_RATE_LIMIT_WINDOW_MS', previousWindowMs);
 	});
 
 	test('uses relaxed defaults in local env', () => {
 		process.env.APP_ENV = 'local';
 		delete process.env.LOGIN_RATE_LIMIT_PER_WINDOW;
 		delete process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS;
-		delete process.env.LOGIN_RATE_LIMIT_WINDOW_MS;
 
 		expect(resolveLoginRateLimit(process.env)).toEqual(LOCAL_LOGIN_RATE_LIMIT);
 	});
@@ -39,7 +35,6 @@ describe('resolveLoginRateLimit', () => {
 		process.env.APP_ENV = 'production';
 		delete process.env.LOGIN_RATE_LIMIT_PER_WINDOW;
 		delete process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS;
-		delete process.env.LOGIN_RATE_LIMIT_WINDOW_MS;
 
 		expect(resolveLoginRateLimit(process.env)).toEqual(PRODUCTION_LOGIN_RATE_LIMIT);
 	});
@@ -48,7 +43,6 @@ describe('resolveLoginRateLimit', () => {
 		const defaults = {
 			LOGIN_RATE_LIMIT_PER_WINDOW: undefined,
 			LOGIN_RATE_LIMIT_WINDOW_SECONDS: undefined,
-			LOGIN_RATE_LIMIT_WINDOW_MS: undefined,
 		};
 
 		expect(resolveLoginRateLimit({ ...defaults, NODE_ENV: 'production' })).toEqual(
@@ -70,18 +64,6 @@ describe('resolveLoginRateLimit', () => {
 			decaySeconds: 120,
 		});
 	});
-
-	test('accepts deprecated LOGIN_RATE_LIMIT_WINDOW_MS as an alias', () => {
-		process.env.APP_ENV = 'local';
-		delete process.env.LOGIN_RATE_LIMIT_PER_WINDOW;
-		delete process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS;
-		process.env.LOGIN_RATE_LIMIT_WINDOW_MS = '45000';
-
-		expect(resolveLoginRateLimit(process.env)).toEqual({
-			maxAttempts: LOCAL_LOGIN_RATE_LIMIT.maxAttempts,
-			decaySeconds: 45,
-		});
-	});
 });
 
 describe('malformed rate-limit variables', () => {
@@ -89,7 +71,7 @@ describe('malformed rate-limit variables', () => {
 		for (const [name, value] of [
 			['LOGIN_RATE_LIMIT_PER_WINDOW', '5O'],
 			['LOGIN_RATE_LIMIT_WINDOW_SECONDS', '1.5'],
-			['LOGIN_RATE_LIMIT_WINDOW_MS', '-1'],
+			['REGISTER_RATE_LIMIT_WINDOW_SECONDS', '-1'],
 			['REGISTER_RATE_LIMIT_PER_WINDOW', '0'],
 		] as const) {
 			expect(() => resolveLoginRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(
@@ -101,18 +83,14 @@ describe('malformed rate-limit variables', () => {
 		}
 	});
 
-	test('registration takes its own window, seconds before milliseconds', () => {
+	test('registration takes its own window', () => {
 		expect(
 			resolveRegisterRateLimit({
 				APP_ENV: 'local',
 				REGISTER_RATE_LIMIT_PER_WINDOW: '3',
 				REGISTER_RATE_LIMIT_WINDOW_SECONDS: '30',
-				REGISTER_RATE_LIMIT_WINDOW_MS: '90000',
 			}),
 		).toEqual({ maxAttempts: 3, decaySeconds: 30 });
-		expect(
-			resolveRegisterRateLimit({ APP_ENV: 'local', REGISTER_RATE_LIMIT_WINDOW_MS: '500' }),
-		).toEqual({ maxAttempts: 100, decaySeconds: 1 });
 	});
 
 	test('the API limit defaults to 120 a minute', () => {

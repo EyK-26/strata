@@ -38,11 +38,11 @@ test('two applications execute the same cache job definition against their own c
 		const jobA = new InvalidateCacheTagsJob(),
 			jobB = new InvalidateCacheTagsJob();
 
-		await queueA.dispatch(jobA, { tags: ['shared'] });
+		await queueA.dispatch(jobA, { tags: ['shared'], scope: null });
 		await queueA.close();
 		expect(await cacheA.get('entry')).toBeUndefined();
 		expect(await cacheB.get('entry')).toBe('B');
-		await queueB.dispatch(jobB, { tags: ['shared'] });
+		await queueB.dispatch(jobB, { tags: ['shared'], scope: null });
 		await queueB.close();
 		expect(await cacheB.get('entry')).toBeUndefined();
 	} finally {

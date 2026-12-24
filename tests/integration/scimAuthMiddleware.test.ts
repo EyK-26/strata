@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createScimAuthMiddleware } from '@getstrata/core/auth/scimAuthMiddleware';
+import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -41,7 +41,7 @@ afterEach(async () => {
 	expect((await app.stop()).successful).toBe(true);
 });
 
-const middleware = createScimAuthMiddleware({
+const middleware = createScimAuthenticator({
 	resolveToken: (token) =>
 		token === 'valid-token' ? 1 : token === 'missing-tenant-token' ? 999 : null,
 	resolveTenant: async (database, id) => {
@@ -60,7 +60,7 @@ function authenticate(request: Request) {
 	);
 }
 
-describe('createScimAuthMiddleware explicit authenticator', () => {
+describe('createScimAuthenticator explicit authenticator', () => {
 	test('rejects requests without bearer tokens', async () => {
 		const response = await authenticate(new Request('http://example.test/scim/Users'));
 
@@ -149,7 +149,7 @@ test('SCIM tenant resolver mismatch rejects before consumer admission and preser
 
 	let consumers = 0;
 
-	const authenticate = createScimAuthMiddleware({
+	const authenticate = createScimAuthenticator({
 		resolveToken: (token) => (token === 'fixture-token' ? 1 : null),
 		resolveTenant: async (database, id) => {
 			lookedUp.push(id);
@@ -199,7 +199,7 @@ test('SCIM tenant resolver mismatch rejects before consumer admission and preser
 test('every refused SCIM credential records a provisioning security event, and an accepted one none', async () => {
 	const warnings: unknown[] = [];
 
-	const authenticate = createScimAuthMiddleware({
+	const authenticate = createScimAuthenticator({
 		authEvents: new AuthEvents({
 			info: () => {
 				throw new Error('No success event is expected.');

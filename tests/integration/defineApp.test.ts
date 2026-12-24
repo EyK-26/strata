@@ -914,13 +914,6 @@ test.each([
 		),
 	],
 	[
-		'a removed proxy setting',
-		{ TRUST_FORWARDED_FOR: 'true', TRUSTED_PROXIES: undefined, TRUSTED_PROXY_HOPS: undefined },
-		new Error(
-			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES to your proxy addresses or CIDR ranges, or TRUSTED_PROXY_HOPS to the number of proxies in front of the app.',
-		),
-	],
-	[
 		'an invalid tracing endpoint',
 		{ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'invalid' },
 		new TypeError('Invalid tracing collector endpoint.'),
@@ -2567,7 +2560,6 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		'SCIM_BEARER_TOKEN',
 		'JWT_SECRET',
 		'OAUTH_STATE_SECRET',
-		'KMS_ENCRYPTION_KEY',
 		'KMS_ENCRYPTION_KEYRING',
 		'STRIPE_WEBHOOK_SECRET',
 		'METRICS_TOKEN',

@@ -463,7 +463,7 @@ test("GET CSRF scopes the explicit request without mutating or relabeling anothe
 		userAgent: null,
 		request: requestB,
 		csrfToken: second.token,
-		cspNonce: 'nonce-b',
+		resolveCspNonce: () => 'nonce-b',
 		flash: { level: 'info', message: 'flash-b' },
 	};
 
@@ -471,7 +471,7 @@ test("GET CSRF scopes the explicit request without mutating or relabeling anothe
 		const response = await middleware(requestA, async () => {
 			expect(currentRequestMeta().request).toBe(requestA);
 			expect(resolveCsrfTokenForRequest(requestA, policy)).toBe(first.token);
-			expect(currentRequestMeta().cspNonce).toBeUndefined();
+			expect(currentRequestMeta().resolveCspNonce).toBeUndefined();
 			expect(currentRequestMeta().flash).toBeUndefined();
 
 			return middleware(requestA, async () => {
@@ -486,7 +486,7 @@ test("GET CSRF scopes the explicit request without mutating or relabeling anothe
 		expect(response.headers.getSetCookie()).toHaveLength(0);
 		expect(currentRequestMeta()).toBe(outer);
 		expect(outer.csrfToken).toBe(second.token);
-		expect(outer.cspNonce).toBe('nonce-b');
+		expect(outer.resolveCspNonce()).toBe('nonce-b');
 		expect(outer.flash.message).toBe('flash-b');
 	});
 });

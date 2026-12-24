@@ -75,8 +75,7 @@ function renderKernelErrorChrome(input: WebErrorViewInput): string {
 
 	const meta = currentRequestMeta();
 
-	const nonce =
-		input.request === meta.request ? (meta.resolveCspNonce?.() ?? meta.cspNonce) : undefined;
+	const nonce = input.request === meta.request ? meta.resolveCspNonce?.() : undefined;
 
 	const styles = nonce
 		? `<style nonce="${Bun.escapeHTML(nonce)}">body{font:1rem/1.5 system-ui,sans-serif;margin:2rem auto;max-width:48rem;padding:0 1rem}a{color:inherit}</style>`

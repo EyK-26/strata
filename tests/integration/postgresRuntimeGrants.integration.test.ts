@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { observePostgresRuntimeGrants } from '../helpers/postgresRuntimeGrantContract';
 
-for (const options of [{}, { legacy: true }, { legacy: true, delegated: true }]) {
+for (const options of [{}, { overBroad: true }, { overBroad: true, delegated: true }]) {
 	test(`runtime grants reserve maintenance for migrations: ${JSON.stringify(options)}`, async () => {
 		const url = process.env.MIGRATION_DATABASE_URL;
 
@@ -23,7 +23,7 @@ for (const options of [{}, { legacy: true }, { legacy: true, delegated: true }])
 		expect(result.crud).toBe(true);
 		expect(result.migrationTruncate).toBe(true);
 		expect(result.sequenceMutationDenial).toBe('42501');
-		expect(result.atomicRevokeRollback).toBe(options.legacy ? true : null);
+		expect(result.atomicRevokeRollback).toBe(options.overBroad ? true : null);
 
 		if (options.delegated) {
 			expect(result.migrationIdentity).toEqual({

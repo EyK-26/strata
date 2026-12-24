@@ -91,7 +91,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/auth/jwt`
 - `@getstrata/core/auth/jwtGuard`
 - `@getstrata/core/auth/membershipContext`
-- `@getstrata/core/auth/membershipMiddleware`
+- `@getstrata/core/auth/membershipContextMiddleware`
 - `@getstrata/core/auth/membershipService`
 - `@getstrata/core/auth/oauth/oidcProvider`
 - `@getstrata/core/auth/oauth/providers`

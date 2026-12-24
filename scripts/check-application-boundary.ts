@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-/** Application ownership and its private journal stay independent of legacy adapters. */
+/** Application ownership and its private journal stay independent of adapters. */
 import { readFile } from 'node:fs/promises';
 import { posix, resolve } from 'node:path';
 
@@ -119,7 +119,6 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	cacheToken: ['cache/tokens'],
 	databaseToken: ['database/tokens'],
 	modelClass: ['database/model'],
-	relationFacade: ['database/relationQuery'],
 	container: ['contracts/container'],
 	executionContextToken: ['contracts/executionContext'],
 	executionOperationsToken: ['contracts/executionOperations'],
@@ -346,7 +345,7 @@ const layerDependencies: Readonly<
 			'modelAuthoring',
 			'modelAttributes',
 			'modelOperations',
-			'relationFacade',
+			'relations',
 			'dialect',
 			'sqlTypes',
 			'transactionSession',
@@ -425,7 +424,7 @@ const layerDependencies: Readonly<
 			'tableOperations',
 			'modelAuthoring',
 			'sqlCompiler',
-			'relationFacade',
+			'relations',
 			'modelLeaves',
 			'modelLoader',
 		],
@@ -460,7 +459,7 @@ const layerDependencies: Readonly<
 		types: ['dialect', 'sqlTypes', 'modelLeaves', 'ormDefinitions'],
 	},
 	modelLoader: {
-		values: ['modelClass', 'relationFacade', 'tableOperations', 'modelTypes'],
+		values: ['modelClass', 'relations', 'tableOperations', 'modelTypes'],
 		types: [],
 	},
 	modelAttributes: { values: ['password'], types: [] },
@@ -480,11 +479,10 @@ const layerDependencies: Readonly<
 			'modelAuthoring',
 			'modelOperations',
 			'querySnapshot',
-			'relationFacade',
+			'relations',
 		],
 		types: ['tableOperations', 'relationTypes', 'modelLeaves', 'sqlTypes', 'persistenceTypesPort'],
 	},
-	relationFacade: { values: ['relations'], types: [] },
 	container: { values: ['token', 'services'], types: [] },
 	executionContextToken: { values: ['token'], types: ['applicationTypes'] },
 	executionOperationsToken: { values: ['token'], types: [] },
@@ -500,7 +498,7 @@ const layerDependencies: Readonly<
 			'modelClass',
 			'modelAuthoring',
 			'modelOperations',
-			'relationFacade',
+			'relations',
 			'sqlTypes',
 		],
 	},

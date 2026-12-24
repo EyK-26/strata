@@ -10,7 +10,6 @@ import * as discoverModules from '@getstrata/bootstrap/discoverModules';
 import * as httpResponsePolicy from '@getstrata/bootstrap/httpResponsePolicy';
 import { resolveMembershipService } from '@getstrata/bootstrap/membershipService';
 import { createDefaultMiddleware } from '@getstrata/bootstrap/middleware';
-import * as modules from '@getstrata/bootstrap/modules';
 import { prefixRouteMap } from '@getstrata/bootstrap/prefixRouteMap';
 import * as publicApi from '@getstrata/bootstrap/public-api';
 import * as web from '@getstrata/bootstrap/web/index';
@@ -23,9 +22,7 @@ import { Schedule } from '@getstrata/core/scheduler/schedule';
 import { createMockDependencies } from '../unit/testHelpers';
 
 describe('bootstrap re-export modules', () => {
-	test('thin re-export modules expose the source implementations', () => {
-		expect(modules.createModuleDiscovery).toBe(discoverModules.createModuleDiscovery);
-		expect(modules.ensureModulesLoaded).toBe(discoverModules.ensureModulesLoaded);
+	test('the membership service resolver is the core one', () => {
 		expect(resolveMembershipService).toBe(coreResolveMembershipService);
 	});
 

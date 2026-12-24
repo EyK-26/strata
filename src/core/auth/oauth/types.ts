@@ -8,7 +8,6 @@ interface OAuthProfile {
 
 interface OAuthProvider {
 	readonly name: string;
-	getAuthorizationUrl(state: string, redirectUri?: string): string;
 	exchangeCode(code: string, redirectUri?: string): Promise<OAuthProfile>;
 }
 

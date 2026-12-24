@@ -133,7 +133,7 @@ CSRF_TARGET_ORIGIN=https://app.example.com
 HOST=0.0.0.0
 ```
 
-`CSRF_TARGET_ORIGIN` must be one HTTP(S) origin without credentials, a non-root path, query, fragment, or wildcard. Empty or invalid explicit values refuse kernel construction. Current generated configuration binds it before routes are assembled. Existing app-owned providers must deliberately register `CSRF_TARGET_ORIGIN_CONFIG_KEY` if they do not already do so.
+`CSRF_TARGET_ORIGIN` must be one HTTP(S) origin without credentials, a non-root path, query, fragment, or wildcard. Empty or invalid explicit values refuse kernel construction. Generated configuration binds it before routes are assembled. App-owned providers register it under `CSRF_TARGET_ORIGIN_CONFIG_KEY`.
 
 With this policy, both request URL authority and the actual `Host` header must match the configured authority, including its port. Backend HTTP or HTTPS is allowed. Host admission runs on safe methods too, before token issuance and existing CSRF exemptions. It applies where that middleware runs; it is not a server-wide virtual-host firewall for health probes, static assets, or preflights.
 

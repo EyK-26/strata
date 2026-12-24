@@ -377,7 +377,7 @@ stored under their own `global:` namespace, so a global key that happens to spel
 - Automatic model-cache invalidation records the writer's partition in the
   `cache.invalidate-tags` job payload as `scope`. The system job flushes that partition
   through `runInCacheScope`, even though the system job carries no tenant context.
-  A payload without `scope` flushes from the worker's current context.
+  A payload must carry `scope` (`null` outside any tenant); the job rejects one without it.
 - A scoped entry stores each application tag twice (in its partition and as a
   cross-partition alias) plus one membership tag. Every driver allows 32 tags per entry,
   which leaves 15 application tags per scoped entry.
@@ -419,7 +419,7 @@ application-wide cache.
 
 ### Application metadata and quota policies
 
-Core tenant context now requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
+Core tenant context requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
 
 With tenancy enabled, bind `CORE_TENANT_RESOLVER_TOKEN` from `@getstrata/core/contracts/serviceTokens` to an asynchronous application resolver before constructing routes. The kernel uses it after authentication selects the tenant ID. It must return that same ID; null produces 403 rather than falling back to a different tenant, and returning another identity is rejected. Direct middleware callers can pass `createTenantMiddleware({ resolveTenant })`. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers have their own `resolveTenant` option; supply the same application resolver there when listeners require metadata.
 

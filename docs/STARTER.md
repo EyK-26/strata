@@ -66,8 +66,8 @@ The bootstrap package owns credential lookup, row locking, scoped writes,
 guard assembly, encryption codecs and account HTTP handlers. Keep application
 permissions, route declarations and page layout in the app. See
 [customizing account routes](AUTH.md#customize-account-routes).
-The CLI rejects `--no-mfa` and `--no-email-verification` because either would
-prevent an initial administrator from completing setup.
+Every generated app with accounts includes MFA and email verification, which an
+initial administrator needs to complete setup.
 
 ## Add capabilities to a generated app
 

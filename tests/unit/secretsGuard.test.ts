@@ -66,7 +66,7 @@ describe('assertProductionSecrets', () => {
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
-		).toThrow(/KMS_ENCRYPTION_KEY/);
+		).toThrow(/KMS_ENCRYPTION_KEYRING/);
 	});
 
 	test('blocks AUTH_DEV_HEADERS in production', () => {

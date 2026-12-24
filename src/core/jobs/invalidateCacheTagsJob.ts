@@ -6,7 +6,7 @@ interface InvalidateCacheTagsPayload {
 	tags: string[];
 	/**
 	 * Cache partition of the write that enqueued this job; null flushes the tags in every
-	 * partition. Omitted by producers that predate tenant-scoped caching.
+	 * partition.
 	 *
 	 * This is an unsigned system job, so the scope is not authenticated. It needs no
 	 * authentication: the job can only invalidate (never read or write values), and a null
@@ -14,7 +14,7 @@ interface InvalidateCacheTagsPayload {
 	 * forged scope therefore grants nothing beyond what queue write access already does;
 	 * protect the queue transport itself.
 	 */
-	scope?: string | null;
+	scope: string | null;
 }
 
 class InvalidateCacheTagsJob extends Job<InvalidateCacheTagsPayload> {
@@ -35,7 +35,7 @@ class InvalidateCacheTagsJob extends Job<InvalidateCacheTagsPayload> {
 		};
 
 		// System jobs run without tenant context, so flush where the write happened.
-		await (payload.scope === undefined ? flush() : runInCacheScope(payload.scope, flush));
+		await runInCacheScope(payload.scope, flush);
 	}
 }
 

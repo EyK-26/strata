@@ -2,11 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
-import { createCacheStore } from '../../src/core/cache/createCacheStore';
-import RedisCacheStore, {
-	DEFAULT_CACHE_NAMESPACE,
-	type RedisCacheOptions,
-} from '../../src/core/cache/redisCacheStore';
+import RedisCacheStore, { type RedisCacheOptions } from '../../src/core/cache/redisCacheStore';
 import { ScopedCacheStore } from '../../src/core/cache/scopedCacheStore';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -231,50 +227,4 @@ suite('Redis cache generation protocol', () => {
 			}
 		},
 	);
-
-	test('namespace cutover does not read or clear the retired container format', async () => {
-		const prefix = `cache-cutover-${crypto.randomUUID()}`;
-
-		const previous = `${prefix}:cache:v4:`;
-
-		const namespace = DEFAULT_CACHE_NAMESPACE.replace('strata:', `${prefix}:`);
-
-		const hash = (value: string) => new Bun.CryptoHasher('sha256').update(value).digest('hex');
-
-		const retired = `${previous}{${hash(previous)}}:entries`;
-
-		const base = `${namespace}{${hash(namespace)}}:`;
-
-		const redis = new RedisClient(redisUrl);
-
-		const cache = createCacheStore({
-			driver: 'redis',
-			redisUrl,
-			ttlMs: 1000,
-			namespace,
-			tenantScoped: false,
-		});
-
-		const raw = JSON.stringify({ payload: JSON.stringify('old'), tags: [] });
-
-		try {
-			expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v5:');
-			await redis.send('HSET', [retired, 'e:item', raw]);
-			expect(await cache.get('item')).toBeUndefined();
-			await cache.set('item', 'new');
-			expect(await cache.get('item')).toBe('new');
-			await cache.clear();
-			expect(await cache.get('item')).toBeUndefined();
-			expect(await redis.send('HGET', [retired, 'e:item'])).toBe(raw);
-		} finally {
-			await cache.close?.();
-			await redis.del(
-				retired,
-				`${base}generation`,
-				`${base}e:${hash('item')}`,
-				`${base}g:prefix:${hash('item')}`,
-			);
-			redis.close();
-		}
-	});
 });

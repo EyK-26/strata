@@ -130,7 +130,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 											{
 												ipAddress: '127.0.0.1',
 												userAgent: `caller-${id}`,
-												cspNonce: `nonce-${id}`,
+												resolveCspNonce: () => `nonce-${id}`,
 											},
 											() =>
 												appContext.run(`app-${id}`, () =>
@@ -144,7 +144,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 																	expect(currentCredentialSource()).toBe('bearer');
 																	expect(currentTenantId()).toBe(id);
 																	expect(currentRequestMeta().userAgent).toBe(`caller-${id}`);
-																	expect(currentRequestMeta().cspNonce).toBe(`nonce-${id}`);
+																	expect(currentRequestMeta().resolveCspNonce?.()).toBe(
+																		`nonce-${id}`,
+																	);
 																	expect(appContext.getStore()).toBe(`app-${id}`);
 																};
 

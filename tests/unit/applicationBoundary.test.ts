@@ -748,7 +748,7 @@ describe('extracted private database module boundaries', () => {
 		['src/core/database/modelQuery.ts', 'import {eagerLoadOnModels} from "./modelRelationLoader";'],
 		[
 			'src/core/database/modelRelationLoader.ts',
-			'import type TableQuery from "./tableQuery"; import type {AnyRelationQuery} from "./relationQuery";',
+			'import type TableQuery from "./tableQuery"; import type {AnyRelationQuery} from "./relations/shared";',
 		],
 	])('accepts only the declared extraction edges in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);

@@ -231,17 +231,14 @@ test('native throttle digests preserve the exact namespaced key across the upgra
 	}
 });
 
-test('custom rendering only falls back to a supplied nonce outside the request policy', () => {
+test('custom rendering reads the nonce only from the active provider', () => {
 	expect(currentCspNonce()).toBeUndefined();
 	expect(
-		runWithRequestMeta({ ...currentRequestMeta(), cspNonce: 'explicit' }, currentCspNonce),
-	).toBe('explicit');
-	expect(
 		runWithRequestMeta(
-			{ ...currentRequestMeta(), cspNonce: 'stale', resolveCspNonce: () => 'fresh' },
+			{ ...currentRequestMeta(), resolveCspNonce: () => 'provided' },
 			currentCspNonce,
 		),
-	).toBe('fresh');
+	).toBe('provided');
 	expect(currentCspNonce()).toBeUndefined();
 });
 

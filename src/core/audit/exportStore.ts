@@ -66,7 +66,6 @@ async function readPendingAuditLogs(
 			user_id: readIdentifier(row.user_id),
 			subject_id: readIdentifier(row.subject_id),
 			created_at: new Date(row.created_at),
-			payload: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload,
 		}));
 	}, signal);
 }

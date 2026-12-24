@@ -101,7 +101,7 @@ async function bootQueueApplication(
 ): Promise<WorkerBootstrappedApp | CommandBootstrappedApp> {
 	const environment = Object.freeze({ ...(bootOptions.environment ?? process.env) });
 
-	// Explicit keyring settings are validated in every environment, as before this boot.
+	// Explicit keyring settings are validated in every environment, before this boot.
 	assertProductionSecrets(environment);
 
 	const { bootstrapApp } = defineApp(

@@ -214,7 +214,6 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			KMS_ENCRYPTION_KEYRING: keyring,
 			FEATURE_FIELD_ENCRYPTION: 'false',
 		});
-		delete process.env.KMS_ENCRYPTION_KEY;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 		admin = new SQL(postgresUrlOptions(adminUrl.href));
 		const { bootstrapApp, migrations } = await import(join(app, 'src/bootstrap/createApp.ts'));

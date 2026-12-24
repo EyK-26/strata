@@ -21,38 +21,22 @@ interface RateLimitEnvironment {
 	APP_ENV?: string;
 	LOGIN_RATE_LIMIT_PER_WINDOW?: string;
 	LOGIN_RATE_LIMIT_WINDOW_SECONDS?: string;
-	LOGIN_RATE_LIMIT_WINDOW_MS?: string;
 	REGISTER_RATE_LIMIT_PER_WINDOW?: string;
 	REGISTER_RATE_LIMIT_WINDOW_SECONDS?: string;
-	REGISTER_RATE_LIMIT_WINDOW_MS?: string;
 }
 
 const positive = { integer: true, minimum: 1 } as const;
 
 /** Every rate-limit variable the framework reads. Unset login and registration limits
- * take the environment's defaults; a window in seconds wins over one in milliseconds. */
+ * take the environment's defaults. */
 const rateLimitEnvSchema = defineEnvSchema({
 	RATE_LIMIT_PER_MINUTE: { ...positive, default: '120' },
 	THROTTLE_MAX_BUCKETS: { ...positive, maximum: 1_000_000, default: '10000' },
 	LOGIN_RATE_LIMIT_PER_WINDOW: positive,
 	LOGIN_RATE_LIMIT_WINDOW_SECONDS: positive,
-	LOGIN_RATE_LIMIT_WINDOW_MS: positive,
 	REGISTER_RATE_LIMIT_PER_WINDOW: positive,
 	REGISTER_RATE_LIMIT_WINDOW_SECONDS: positive,
-	REGISTER_RATE_LIMIT_WINDOW_MS: positive,
 });
-
-function windowSeconds(
-	seconds: number | undefined,
-	milliseconds: number | undefined,
-	fallback: number,
-): number {
-	if (seconds !== undefined) {
-		return seconds;
-	}
-
-	return milliseconds === undefined ? fallback : Math.max(1, Math.trunc(milliseconds / 1000));
-}
 
 function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {
 	const defaults = isProductionEnv(env) ? PRODUCTION_LOGIN_RATE_LIMIT : LOCAL_LOGIN_RATE_LIMIT;
@@ -61,11 +45,7 @@ function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitCo
 
 	return {
 		maxAttempts: values.LOGIN_RATE_LIMIT_PER_WINDOW ?? defaults.maxAttempts,
-		decaySeconds: windowSeconds(
-			values.LOGIN_RATE_LIMIT_WINDOW_SECONDS,
-			values.LOGIN_RATE_LIMIT_WINDOW_MS,
-			defaults.decaySeconds,
-		),
+		decaySeconds: values.LOGIN_RATE_LIMIT_WINDOW_SECONDS ?? defaults.decaySeconds,
 	};
 }
 
@@ -78,11 +58,7 @@ function resolveRegisterRateLimit(env: RateLimitEnvironment = {}): LoginRateLimi
 
 	return {
 		maxAttempts: values.REGISTER_RATE_LIMIT_PER_WINDOW ?? defaults.maxAttempts,
-		decaySeconds: windowSeconds(
-			values.REGISTER_RATE_LIMIT_WINDOW_SECONDS,
-			values.REGISTER_RATE_LIMIT_WINDOW_MS,
-			defaults.decaySeconds,
-		),
+		decaySeconds: values.REGISTER_RATE_LIMIT_WINDOW_SECONDS ?? defaults.decaySeconds,
 	};
 }
 

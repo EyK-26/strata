@@ -623,12 +623,11 @@ describe('migration preflight', () => {
 			const definitions: Migration[] = entries as Migration[];
 
 			for (const operation of [
-				() => migrateDatabase(denied, definitions, { advisoryLock: true, onMigration: callback }),
+				() => migrateDatabase(denied, definitions, { onMigration: callback }),
 				() => runPendingMigrations(denied, definitions, { onMigration: callback }),
 				() => rollbackDatabase(denied, definitions, { onMigration: callback }),
 				() =>
 					freshDatabase(denied, definitions, {
-						advisoryLock: true,
 						onMigration: callback,
 					}),
 				() => getMigrationStatus(denied, definitions),

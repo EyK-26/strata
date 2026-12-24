@@ -70,7 +70,7 @@ Global maintenance events require the separately validated operations capability
 
 Only include useful domain fields. Password, secret, token, authorization, cookie,
 credential and private-key fields are redacted recursively before storage and
-again before export, including legacy rows. Redaction does not recognize sensitive
+again before export, including rows the writer did not create. Redaction does not recognize sensitive
 values hidden under unrelated field names. Payloads must be plain JSON records,
 with dense arrays, at most 20 object levels and 10,000 values. The writer limits
 current and previous payloads together to 65,536 UTF-8 bytes. Text metadata is

@@ -11,7 +11,7 @@ Configure `KMS_ENCRYPTION_KEYRING` as a JSON object:
 }
 ```
 
-Generate each key independently, for example with `openssl rand -hex 32`. Store actual values in your secret provider, never source control or logs. The lookup key must differ from every retained encryption key. Bootstrap and `secrets:check` reject malformed, oversized, unknown or obsolete configuration without printing it. `KMS_ENCRYPTION_KEY`, `legacyV1Key` and `writeVersion` are unsupported. No v1 ciphertext or plaintext MFA fallback is supported.
+Generate each key independently, for example with `openssl rand -hex 32`. Store actual values in your secret provider, never source control or logs. The lookup key must differ from every retained encryption key. Bootstrap and `secrets:check` reject malformed, oversized, unknown or obsolete configuration without printing it. Only `enc:v2` ciphertext is read, and a stored plaintext MFA secret is rejected.
 
 The keyring is optional when both field encryption and MFA are disabled. Enabling either feature requires it, including in local development. A configured keyring enables email encryption by default; `FEATURE_FIELD_ENCRYPTION=false` explicitly keeps plaintext email writes and lookups. Generated MFA apps set that flag to false and receive random, independent local encryption and lookup keys per generation. Keep those local keys with the local database; replacing them makes existing encrypted MFA data unreadable. Supply independently managed production keys. MFA always encrypts regardless of the email flag and never accepts stored plaintext.
 

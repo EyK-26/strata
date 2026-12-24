@@ -145,18 +145,6 @@ test('PostgreSQL JSON and JSONB preserve scalar strings and native values throug
 			expect(saved.get('json_value')).toBe('{"still":"a string"}');
 			expect(saved.get('jsonb_value')).toEqual({ changed: true });
 			expect(saved.get('text_value')).toEqual({ plain: 'text-backed JSON' });
-
-			// Reproduce an older writer that passed serialized JSON to a native JSONB binding.
-			const legacy = JSON.stringify({ nested: true });
-
-			await db.execute({
-				text: 'INSERT INTO json_cast_entries(id,jsonb_value,text_value) VALUES(100,to_jsonb($1::text),$1)',
-				params: [legacy],
-			});
-			const historical = await Entry.findOrFail(100);
-
-			expect(historical.get('jsonb_value')).toBe(legacy);
-			expect(historical.get('text_value')).toEqual({ nested: true });
 		},
 	);
 });

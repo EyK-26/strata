@@ -224,7 +224,7 @@ export {
 	runWithMembershipContext,
 	runWithMembershipSnapshot,
 } from '../core/auth/membershipContext.ts';
-export { createMembershipMiddleware } from '../core/auth/membershipMiddleware.ts';
+export { createMembershipContextMiddleware } from '../core/auth/membershipContextMiddleware.ts';
 export {
 	default as MembershipService,
 	resolveMembershipService,

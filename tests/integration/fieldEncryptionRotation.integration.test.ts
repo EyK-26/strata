@@ -196,12 +196,11 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 			expect(() => target.decrypt(row.email ?? '', 'email')).toThrow();
 		}
 
-		const names = ['KMS_ENCRYPTION_KEY', 'KMS_ENCRYPTION_KEYRING', 'FEATURE_FIELD_ENCRYPTION'];
+		const names = ['KMS_ENCRYPTION_KEYRING', 'FEATURE_FIELD_ENCRYPTION'];
 
 		const previous = names.map((name) => process.env[name]);
 
 		try {
-			delete process.env.KMS_ENCRYPTION_KEY;
 			process.env.FEATURE_FIELD_ENCRYPTION = 'true';
 			process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify({
 				activeKeyId: 'next',

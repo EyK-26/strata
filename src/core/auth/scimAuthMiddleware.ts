@@ -54,9 +54,6 @@ export function createScimAuthenticator(options: ScimAuthenticationOptions) {
 	};
 }
 
-/** Breaking alias: this is an explicit metadata authenticator, not a next()-based transaction wrapper. */
-export const createScimAuthMiddleware = createScimAuthenticator;
-
 export function jsonScimError(
 	detail: string,
 	status: number,

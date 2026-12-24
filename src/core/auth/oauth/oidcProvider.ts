@@ -125,12 +125,6 @@ class OidcProvider implements OAuthProvider {
 		this.client = createOidcClient(options.networkPolicy);
 	}
 
-	getAuthorizationUrl(_state: string, _redirectUri = this.options.redirectUri): string {
-		throw new Error(
-			'OidcProvider.getAuthorizationUrl cannot complete PKCE. Use createAuthorization() and pass the handshake to exchangeCode().',
-		);
-	}
-
 	async createAuthorization(
 		state = createOidcHandshake().state,
 		redirectUri = this.options.redirectUri,

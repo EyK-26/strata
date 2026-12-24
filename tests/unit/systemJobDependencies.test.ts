@@ -38,7 +38,7 @@ test('cache tag invalidation refuses to run without a constructor or invocation 
 	const job = new InvalidateCacheTagsJob();
 
 	for (const context of [undefined, bareContext()]) {
-		await expect(job.handle({ tags: ['reports'] }, context)).rejects.toThrow(
+		await expect(job.handle({ tags: ['reports'], scope: null }, context)).rejects.toThrow(
 			'Cache invalidation requires an explicit invocation cache.',
 		);
 	}

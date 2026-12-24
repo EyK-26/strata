@@ -89,8 +89,7 @@ Ordinary reads, writes and invalidations never scan.
 | `generationRetentionMs` | 86400000 |
 
 All are positive safe integers. Lease duration is at least 30 ms, fill timeout covers the lease,
-and generation retention covers fill timeout plus lease. Unknown options reject. The former
-`metadataLimit`, `metadataTtlMs` and constructor entry-capacity argument are removed.
+and generation retention covers fill timeout plus lease. Unknown options reject.
 
 Entries/fills support 32 distinct tags. Tenant entries keep per-tenant and cross-tenant tags
 plus a membership tag, allowing 15 application tags. Invalidations have no tag-count limit,
@@ -131,12 +130,10 @@ Normal-operation Redis ACLs need `EVAL`, `EVAL_RO`, `TYPE`, `GET`, `SET`, `EXIST
 `PEXPIRE`, `DEL` and `TIME` in the namespace. `KEYS` and `SCAN` can stay denied unless
 administrative `size()` is used. Read-only identities need `EVAL_RO`, `GET` and `TYPE`.
 
-## Namespace cutover
+## Namespace
 
-The default format is `strata:cache:v5:`; environment-selected namespaces use
-`APP_KEY_PREFIX:cache:v5:`. Old formats are neither read nor migrated. Drain old processes,
-deploy writers and invalidators together, and expect a cold cache. Operators may remove only
-the retired cache namespace during maintenance, preserving queues and other infrastructure.
+The default namespace is `strata:cache:v5:`; environment-selected namespaces use
+`APP_KEY_PREFIX:cache:v5:`.
 
 ## Committed writes
 

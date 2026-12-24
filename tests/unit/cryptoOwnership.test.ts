@@ -60,7 +60,7 @@ test('interleaved crypto owners retain keyrings and feature flags and reject pla
 
 	expect(() => productionMfa.revealMfaSecret('legacy-plaintext')).toThrow('must be encrypted');
 	expect(() => developmentMfa.revealMfaSecret('legacy-plaintext')).toThrow('must be encrypted');
-	expect(() => createFieldEncryptionCodec(firstEnv)).toThrow('KMS_ENCRYPTION_KEY');
+	expect(() => createFieldEncryptionCodec(firstEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 	expect(() => createMfaSecretCodec(secondEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 });
 
@@ -93,9 +93,9 @@ test("Basic authentication receives each application's captured MFA codec despit
 		});
 	});
 
-	const previous = process.env.KMS_ENCRYPTION_KEY;
+	const previous = process.env.KMS_ENCRYPTION_KEYRING;
 
-	process.env.KMS_ENCRYPTION_KEY = 'invalid-after-assembly';
+	process.env.KMS_ENCRYPTION_KEYRING = 'invalid-after-assembly';
 	try {
 		for (const index of [0, 1, 0, 1]) {
 			const authenticated = await guards[index]?.resolve(
@@ -110,6 +110,6 @@ test("Basic authentication receives each application's captured MFA codec despit
 			expect(authenticated?.id).toBe(index + 1);
 		}
 	} finally {
-		restoreEnvVar('KMS_ENCRYPTION_KEY', previous);
+		restoreEnvVar('KMS_ENCRYPTION_KEYRING', previous);
 	}
 });

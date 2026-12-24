@@ -4,10 +4,14 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { createCacheStore } from '../../src/core/cache/createCacheStore';
+import { CacheRepository } from '../../src/core/cache/repository';
 import { createServiceToken, ServiceContainer } from '../../src/core/contracts/container';
+import { InvalidateCacheTagsJob } from '../../src/core/jobs/invalidateCacheTagsJob';
 import type { QueueIdentity } from '../../src/core/queue/createAppQueue';
 import { Job } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
+import type { QueueRetryPolicy } from '../../src/core/queue/queueConfig';
 import { createQueueHandoff, type QueueHandoff } from '../../src/core/queue/queueHandoff';
 import {
 	createRedisQueueQuarantine,
@@ -27,6 +31,7 @@ import {
 	streamDeadLetterKey,
 	streamQueueKey,
 } from '../../src/core/queue/redisStreams';
+import { ResilientQueue } from '../../src/core/queue/resilientQueue';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 /**
@@ -573,6 +578,129 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 			}
 		});
 	}
+});
+
+/** Seeds one tagged entry, lets `deliver` run the job without a scope, and reads it back. */
+async function flushWithoutScope(
+	deliver: (fixture: {
+		registry: JobRegistry;
+		services: ReturnType<typeof createSystemQueueServices>;
+		handoff: QueueHandoff;
+		policy: QueueRetryPolicy;
+	}) => Promise<void>,
+) {
+	const cache = new CacheRepository(
+		createCacheStore({ driver: 'array', ttlMs: 60_000, maxEntries: 10 }),
+	);
+
+	await cache.tags('reports').remember('/reports', async () => 'kept');
+
+	return withQueuePersistence(async ({ invoke }) => {
+		const handoff = createQueueHandoff({ key: KEY, audience: 'admission' });
+
+		const services = createSystemQueueServices(invoke, { handoff });
+
+		const registry = new JobRegistry();
+
+		registry.attachServices(new ServiceContainer());
+		let attempts = 0;
+
+		registry.register(InvalidateCacheTagsJob.jobName, () => {
+			attempts++;
+
+			return new InvalidateCacheTagsJob(cache);
+		});
+
+		await deliver({ registry, services, handoff, policy: { maxAttempts: 3, backoffMs: 0 } });
+
+		return {
+			attempts,
+			cached: await cache.get('/reports'),
+			failures: (await services.listRecent()).map((record) => record.exception),
+		};
+	});
+}
+
+describe.skipIf(!redisUrl)('a cache invalidation message without a scope', () => {
+	const payload = { tags: ['reports'] };
+
+	const recorded = {
+		attempts: 3,
+		cached: 'kept',
+		failures: [expect.stringContaining('Invalid tenant cache scope.')],
+	};
+
+	test('is recorded after its bounded attempts on Streams and flushes nothing', async () => {
+		const prefix = `strata:queue-admission:${crypto.randomUUID()}`;
+
+		const keys: [string, string, string] = [`${prefix}:high`, `${prefix}:default`, `${prefix}:low`];
+
+		const redis = new RedisClient(redisUrl);
+
+		let pending: number | undefined;
+
+		const result = await flushWithoutScope(async ({ registry, services, handoff, policy }) => {
+			const name = InvalidateCacheTagsJob.jobName;
+
+			const worker = new RedisStreamsWorker(
+				redisUrl,
+				services,
+				registry,
+				0,
+				keys,
+				policy,
+				VISIBILITY_MS,
+			);
+
+			try {
+				await redis.send('XADD', [
+					streamQueueKey(keys[1]),
+					'*',
+					'payload',
+					JSON.stringify({
+						name,
+						jobId: JOB_ID,
+						payload,
+						attempts: 0,
+						handoff: handoff.seal(name, payload, { actor: SYSTEM }),
+					}),
+				]);
+
+				for (let pass = 0; pass < policy.maxAttempts + 1; pass++) {
+					await worker.processNext();
+				}
+
+				pending = Number(
+					(await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]))[0],
+				);
+			} finally {
+				worker.close();
+				await redis.send('DEL', [
+					...keys,
+					...keys.map(streamQueueKey),
+					...keys.map(streamDeadLetterKey),
+				]);
+				redis.close();
+			}
+		});
+
+		expect(result).toEqual(recorded);
+		expect(pending).toBe(0);
+	});
+
+	test('is recorded after its bounded attempts on the sync driver and flushes nothing', async () => {
+		const result = await flushWithoutScope(async ({ registry, services, handoff, policy }) => {
+			const queue = new ResilientQueue(services, registry, policy);
+
+			// The type requires a scope; a stored payload is only data.
+			await queue.dispatch(new InvalidateCacheTagsJob(), JSON.parse(JSON.stringify(payload)), {
+				handoff: handoff.seal(InvalidateCacheTagsJob.jobName, payload, { actor: SYSTEM }),
+			});
+			await queue.close();
+		});
+
+		expect(result).toEqual(recorded);
+	});
 });
 
 describe('queue admission failure inventory', () => {

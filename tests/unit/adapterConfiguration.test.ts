@@ -229,7 +229,7 @@ test('environment SMTP assembly captures EHLO and returns immutable settings', (
 	expect(new Mailer(createMailDriver({ MAIL_DRIVER: 'log' }))).toBeInstanceOf(Mailer);
 });
 
-test('S3 application assembly snapshots endpoint, region and credentials despite native environment defaults', async () => {
+test('S3 application assembly snapshots endpoint, region and credentials against later changes', async () => {
 	const requests: { url: string; headers: Headers }[] = [];
 
 	const server = Bun.serve({
@@ -242,14 +242,7 @@ test('S3 application assembly snapshots endpoint, region and credentials despite
 		},
 	});
 
-	const keys = [
-		'S3_ENDPOINT',
-		'AWS_ENDPOINT',
-		'S3_REGION',
-		'AWS_REGION',
-		'S3_SESSION_TOKEN',
-		'AWS_SESSION_TOKEN',
-	] as const;
+	const keys = ['AWS_ENDPOINT', 'AWS_REGION'] as const;
 
 	const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 
@@ -268,28 +261,20 @@ test('S3 application assembly snapshots endpoint, region and credentials despite
 	try {
 		options.s3.endpoint = 'http://127.0.0.1:1';
 		options.s3.accessKeyId = 'redirected-key';
-		process.env.S3_ENDPOINT = 'http://127.0.0.1:1';
 		process.env.AWS_ENDPOINT = 'http://127.0.0.1:1';
-		process.env.S3_REGION = 'redirected-region';
 		process.env.AWS_REGION = 'redirected-region';
-		process.env.S3_SESSION_TOKEN = 'ambient-token';
-		process.env.AWS_SESSION_TOKEN = 'ambient-token';
 		await app.start();
 		await app.run((scope) => scope.resolve(CORE_STORAGE_TOKEN).put('fixture.txt', 'data'));
 		expect(requests).toHaveLength(1);
-		const signedUrl = new URL(requests[0]?.url ?? 'http://missing.invalid');
-
 		expect(requests[0]?.headers.get('authorization')).toContain('Credential=original-key/');
 		expect(requests[0]?.headers.get('authorization')).toContain('/us-east-1/s3/');
-		expect(requests[0]?.headers.get('x-amz-security-token')).toBeNull();
-		expect(signedUrl.searchParams.get('X-Amz-Security-Token')).toBeNull();
 		const defaultConfig = snapshotStorageConfig({
 			driver: 's3',
 			s3: { accessKeyId: 'fixture', secretAccessKey: 'fixture', bucket: 'owned' },
 		});
 
 		expect(defaultConfig).toMatchObject({
-			s3: { region: 'us-east-1', endpoint: 'https://s3.us-east-1.amazonaws.com', sessionToken: '' },
+			s3: { region: 'us-east-1', endpoint: 'https://s3.us-east-1.amazonaws.com' },
 		});
 	} finally {
 		await app.stop();

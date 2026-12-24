@@ -688,9 +688,8 @@ same-origin scripts and stylesheets, and a `<script nonce={data.cspNonce}>` or
 `<style nonce={data.cspNonce}>` when `data.cspNonce` is narrowed to a string. JSX
 `style={{ ... }}` attributes need an explicit CSP change. Prefer stylesheet classes.
 
-In 13.0, custom HTML renderers that read `currentRequestMeta().cspNonce` directly
-should call `currentRequestMeta().resolveCspNonce?.()` while rendering the request.
-The first call creates the nonce. Later calls and the response policy share it.
+Custom HTML renderers call `currentRequestMeta().resolveCspNonce?.()` while
+rendering the request. The first call creates the nonce. Later calls and the response policy share it.
 Never cache a nonce between requests. Generated views still receive `data.cspNonce`.
 Ordinary JSON responses do not need a nonce.
 

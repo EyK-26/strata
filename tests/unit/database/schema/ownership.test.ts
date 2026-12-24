@@ -23,14 +23,8 @@ describe('schema dialect ownership', () => {
 
 		expect(Schema.builder().toSql()).toEqual([]);
 		expect(createSchemaBuilder(db).toSql()).toEqual([]);
-		for (const advisoryLock of [false, true]) {
-			await expect(migrateDatabase(db, [], { advisoryLock })).rejects.toThrow(
-				'transaction-capable connection',
-			);
-			await expect(freshDatabase(db, [], { advisoryLock })).rejects.toThrow(
-				'transaction-capable connection',
-			);
-		}
+		await expect(migrateDatabase(db, [])).rejects.toThrow('transaction-capable connection');
+		await expect(freshDatabase(db, [])).rejects.toThrow('transaction-capable connection');
 
 		expect(effects).toBe(0);
 	});

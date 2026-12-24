@@ -248,7 +248,6 @@ try {
 		OTEL_SDK_DISABLED: 'true',
 	});
 	delete process.env.STRATA_SCHEMA;
-	delete process.env.KMS_ENCRYPTION_KEY;
 	delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 	process.chdir(fixture.app);
 	const migration = Bun.spawn(

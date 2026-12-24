@@ -51,7 +51,7 @@ import type {
 import { assertWriteData, isDatabaseScalar } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { assertWhereObject } from './queryWhere.ts';
-import type { RelatedModelClass } from './relationQuery.ts';
+import type { RelatedModelClass } from './relations/shared.ts';
 import { TableQuery } from './tableQuery.ts';
 import type { ModelMatch, ModelWhere, ModelWriteValues, QueryWhere } from './types.ts';
 

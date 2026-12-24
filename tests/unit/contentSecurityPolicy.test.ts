@@ -179,8 +179,8 @@ test('explicit CSP directives preserve removal, nonce, alias and non-HTML restri
 	expect(custom).toContain("script-src 'self' https://a.test https://b.test");
 	expect(custom).not.toContain('frame-ancestors');
 	expect(custom).toContain('sandbox');
-	expect(resolveHtmlContentSecurityPolicy({ htmlCsp: 'default-src https://alias.test' })).toBe(
-		'default-src https://alias.test',
+	expect(resolveHtmlContentSecurityPolicy({ csp: 'default-src https://override.test' })).toBe(
+		'default-src https://override.test',
 	);
 	expect(resolveContentSecurityPolicy(Response.json({}), { csp: 'default-src *' })).toBe(
 		strictApiContentSecurityPolicy(),

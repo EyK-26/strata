@@ -77,7 +77,13 @@ describe('established request metadata', () => {
 		const request = new Request('http://example.test/dashboard');
 
 		const data = await runWithRequestMeta(
-			{ ipAddress: null, userAgent: null, request, csrfToken: 'issued-token', cspNonce: 'n-1' },
+			{
+				ipAddress: null,
+				userAgent: null,
+				request,
+				csrfToken: 'issued-token',
+				resolveCspNonce: () => 'n-1',
+			},
 			() => resolveWebLayoutData(emptyContainer, request),
 		);
 

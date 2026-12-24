@@ -574,8 +574,6 @@ function createHealthRoutes(
 	return new HealthRoutes(dependencies, options);
 }
 
-const checkDatabase = pingDatabase;
-
 export type {
 	CreateHealthRoutesOptions,
 	HealthProbeOptions,
@@ -584,7 +582,6 @@ export type {
 	SchemaReport,
 };
 export {
-	checkDatabase,
 	checkRedis,
 	createHealthProbeBindings,
 	createHealthProbeRuntime,

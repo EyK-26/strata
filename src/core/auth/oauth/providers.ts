@@ -81,12 +81,6 @@ class GitHubOAuthProvider implements OAuthProvider {
 		this.options = Object.freeze({ ...options });
 	}
 
-	getAuthorizationUrl(_state: string, _redirectUri = this.options.redirectUri): string {
-		throw new Error(
-			'GitHubOAuthProvider.getAuthorizationUrl cannot complete PKCE. Use createAuthorization() and pass its codeVerifier to exchangeCode().',
-		);
-	}
-
 	/** Starts an authorization code flow with PKCE (RFC 7636, S256). Keep the verifier server-side. */
 	createAuthorization(
 		state: string,
@@ -197,10 +191,6 @@ class MockOAuthProvider implements OAuthProvider {
 	readonly name = 'mock';
 
 	constructor(private readonly profile: OAuthProfile) {}
-
-	getAuthorizationUrl(state: string): string {
-		return `https://mock.oauth/authorize?state=${encodeURIComponent(state)}`;
-	}
 
 	async exchangeCode(code: string): Promise<OAuthProfile> {
 		if (code !== 'valid-code') {

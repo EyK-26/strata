@@ -70,7 +70,7 @@ message parser. The HTTP server/middleware body limit must also permit the inten
 upload size plus framing. This helper does not loosen that outer limit.
 
 `parseMultipartUpload()` remains the buffered convenience API and returns
-`{ fileName, mimeType, size, contents }`. It now consumes the same bounded parser.
+`{ fileName, mimeType, size, contents }`. It consumes the same bounded parser.
 `validateUploadFile()` validates an existing native `File`, including byte-content
 classification, and intentionally buffers it.
 
