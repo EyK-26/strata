@@ -24,6 +24,8 @@ interface TableForeignKeyDefinition {
 	referencesColumns: string[];
 	name?: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
+	/** Between tables of different ownership: the tenant isolation check accepts it as written. */
+	acrossTenants?: boolean;
 }
 
 interface TableCheckDefinition {
@@ -290,7 +292,11 @@ class Blueprint {
 		columns: string[],
 		referencesTable: string,
 		referencesColumns: string[],
-		options: { name?: string; onDelete?: 'cascade' | 'set null' | 'restrict' } = {},
+		options: {
+			name?: string;
+			onDelete?: 'cascade' | 'set null' | 'restrict';
+			acrossTenants?: boolean;
+		} = {},
 	): void {
 		if (!columns.length || columns.length !== referencesColumns.length) {
 			throw new Error('Foreign key columns must be nonempty and match referenced columns.');

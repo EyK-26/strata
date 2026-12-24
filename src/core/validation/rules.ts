@@ -99,6 +99,63 @@ type FieldValue<TRules extends readonly ValidationRule[]> =
 
 type Sometimes = ValidationRule & { readonly sometimes: true };
 
+type Nullable = ValidationRule & { readonly nullable: true };
+
+/** Accept an explicit `null` and keep it, so a request can clear a nullable column. */
+function nullable(): Nullable {
+	return Object.assign(() => undefined, { nullable: true as const });
+}
+
+/**
+ * Require any value but `undefined` and `null`: `[]`, `""`, `0` and `false` are values of a JSON
+ * column, which `required()` would refuse as empty.
+ */
+function present(): RequiredValidationRule {
+	const rule: ValidationRule = (field, value) =>
+		value === undefined || value === null ? `"${field}" is required.` : undefined;
+
+	return Object.assign(rule, { required: true as const });
+}
+
+/** `day` is the date `text` states, and in a year PostgreSQL accepts: it has no year zero. */
+function isCalendarDay(day: Date, text: string): boolean {
+	return day.toISOString().startsWith(text) && !text.startsWith('0000');
+}
+
+/** The instant falls in the years 0001 to 9999 UTC, which every reader of the column can take. */
+function isStorableInstant(text: string): boolean {
+	const year = new Date(text).getUTCFullYear();
+
+	return year >= 1 && year <= 9999;
+}
+
+/** ISO 8601 with a time zone: without one, the instant depends on the database session. */
+function dateTimeRule(): ValueValidationRule<string, 'string'> {
+	return parsedRule(
+		'string',
+		'an ISO 8601 date and time with a time zone',
+		(value) => {
+			const text = normalizedString(value);
+
+			const match =
+				text &&
+				/^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.exec(
+					text,
+				);
+
+			const day = match && new Date(`${match[1]}T00:00:00Z`);
+
+			return day &&
+				Number.isFinite(day.getTime()) &&
+				isCalendarDay(day, match[1] ?? '') &&
+				isStorableInstant(text)
+				? text
+				: undefined;
+		},
+		{ type: 'string', format: 'date-time' },
+	);
+}
+
 function sometimes(): Sometimes {
 	return Object.assign(() => undefined, { sometimes: true as const });
 }
@@ -140,10 +197,13 @@ type RequiredFields<TSchema extends ValidationSchema> = {
 		: never;
 }[keyof TSchema];
 
+type OutputValue<TRules extends readonly ValidationRule[]> =
+	FieldValue<TRules> | (Extract<TRules[number], Nullable> extends never ? never : null);
+
 type ValidatedObject<TSchema extends ValidationSchema> = {
-	-readonly [TField in RequiredFields<TSchema>]: FieldValue<RulesFor<TSchema[TField]>>;
+	-readonly [TField in RequiredFields<TSchema>]: OutputValue<RulesFor<TSchema[TField]>>;
 } & {
-	-readonly [TField in Exclude<keyof TSchema, RequiredFields<TSchema>>]?: FieldValue<
+	-readonly [TField in Exclude<keyof TSchema, RequiredFields<TSchema>>]?: OutputValue<
 		RulesFor<TSchema[TField]>
 	>;
 };
@@ -442,9 +502,7 @@ function dateRule(): ValueValidationRule<string, 'string'> {
 
 			const date = new Date(`${text}T00:00:00Z`);
 
-			return Number.isFinite(date.getTime()) && date.toISOString().startsWith(text)
-				? text
-				: undefined;
+			return Number.isFinite(date.getTime()) && isCalendarDay(date, text) ? text : undefined;
 		},
 		{ type: 'string', format: 'date' },
 	);
@@ -690,6 +748,11 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 
 		const supplied = Object.hasOwn(payload, field) ? payload[field] : undefined;
 
+		if (supplied === null && rules.some((rule) => 'nullable' in rule)) {
+			output.push([field, null]);
+			continue;
+		}
+
 		const fallback = isMissing(supplied) ? rules.find((rule) => 'defaultValue' in rule) : undefined;
 
 		const rawValue = fallback ? fallback.defaultValue : supplied;
@@ -841,9 +904,13 @@ function validationObjectSchema(schema: ValidationSchema): RuleSchema {
 
 		const fieldSchema = constraints.length > 1 ? { allOf: constraints } : (constraints[0] ?? {});
 
+		const accepted = rules.some((rule) => 'nullable' in rule)
+			? { anyOf: [fieldSchema, { type: 'null' }] }
+			: fieldSchema;
+
 		properties.push([
 			field,
-			defaultValue === undefined ? fieldSchema : { ...fieldSchema, default: defaultValue },
+			defaultValue === undefined ? accepted : { ...accepted, default: defaultValue },
 		]);
 	}
 
@@ -867,6 +934,7 @@ export {
 	booleanRule,
 	confirmed,
 	dateRule,
+	dateTimeRule,
 	decimal,
 	sometimes,
 	emailRule,
@@ -877,6 +945,8 @@ export {
 	maxLength,
 	message,
 	minLength,
+	nullable,
+	present,
 	numberRule,
 	objectRule,
 	optional,

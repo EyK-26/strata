@@ -1,6 +1,13 @@
 import { join, relative, sep } from 'node:path';
 
-import { renderTableMigration } from './renderTableMigration.ts';
+import { modelColumns, modelTable } from '@getstrata/core/database/model';
+
+import { findModelSources } from '../modelFiles.ts';
+
+import { declaredFields, takeOption } from './declaredFields.ts';
+import type { FieldSpec } from './fields.ts';
+import { printInverseRelations } from './inverseRelations.ts';
+import { renderAlterMigration, renderTableMigration } from './renderTableMigration.ts';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile.ts';
 import {
 	assertUnreservedTableName,
@@ -11,7 +18,65 @@ import {
 	toKebabCase,
 } from './utils.ts';
 
-async function makeMigrationCommand(...args: string[]): Promise<void> {
+/** The table and operation a migration name states, as Laravel reads them. */
+function migrationTarget(name: string) {
+	const created = /^create_(.+?)(_table)?$/.exec(name)?.[1];
+
+	if (created) {
+		return { table: created, operation: 'create' } as const;
+	}
+
+	// The column names may contain "to" or "from": the table follows the last one.
+	const added = /^add_.+_to_(.+?)(?:_table)?$/.exec(name)?.[1];
+
+	if (added) {
+		return { table: added, operation: 'add' } as const;
+	}
+
+	const dropped = /^(?:remove|drop)_.+_from_(.+?)(?:_table)?$/.exec(name)?.[1];
+
+	return dropped ? ({ table: dropped, operation: 'drop' } as const) : undefined;
+}
+
+async function modelOfTable(table: string) {
+	return (await findModelSources()).find(({ model }) => modelTable(model).name === table);
+}
+
+/** A required column has no value for the rows the table already holds. */
+function warnAboutRequired(name: string, fields: readonly FieldSpec[]): void {
+	for (const spec of fields) {
+		if (spec.nullable || spec.default !== undefined) {
+			continue;
+		}
+
+		const column = spec.relation
+			? `${spec.relation.method}:belongsTo`
+			: `${spec.name}:${spec.type}`;
+
+		const fix = spec.relation
+			? `make it nullable (${column}?)`
+			: `give it a default (${column}=value) or make it nullable (${column}?)`;
+
+		console.warn(
+			`Warning: ${name} adds the required column ${spec.name} without a default, so it fails on a table that holds rows. To fix it, ${fix}.`,
+		);
+	}
+}
+
+/** Whether rows of an existing table belong to a tenant: its model says, else the app's mode. */
+async function tenantTable(table: string): Promise<boolean> {
+	if ((await scaffoldChoices())?.tenancy !== 'rls') {
+		return false;
+	}
+
+	const source = await modelOfTable(table);
+
+	return source ? 'tenant_id' in modelColumns(source.model) : true;
+}
+
+async function makeMigrationCommand(...input: string[]): Promise<void> {
+	const { value: fieldList, rest: args } = takeOption(input, '--fields');
+
 	const parsed = scaffoldArguments('make:migration', args);
 
 	if (!parsed) {
@@ -26,7 +91,16 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 		throw new Error('make:migration requires a valid migration name.');
 	}
 
-	const table = /^create_(.+)$/.exec(normalizedName)?.[1];
+	const target = migrationTarget(normalizedName);
+
+	// Without --fields only a create migration has anything to write.
+	const table = target?.operation === 'create' ? target.table : undefined;
+
+	if (fieldList !== undefined && !target) {
+		throw new Error(
+			'--fields needs a name that states the table: create_products_table, add_price_to_products or remove_price_from_products.',
+		);
+	}
 
 	if (table) {
 		assertUnreservedTableName(table, 'make:migration');
@@ -45,16 +119,33 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 		throw new Error('Migration identifiers must fit the PostgreSQL 63-byte limit.');
 	}
 
-	const content = table
-		? renderTableMigration({
+	const fields = fieldList === undefined ? undefined : await declaredFields(fieldList);
+
+	const alter = fields && target && target.operation !== 'create' ? target : undefined;
+
+	if (alter && (alter.table.length > 63 || !/^[a-z_][a-z0-9_]*$/.test(alter.table))) {
+		throw new Error(`Invalid table name in ${normalizedName}.`);
+	}
+
+	const content = alter
+		? renderAlterMigration({
 				name: fileBaseName,
-				table,
-				key: 'id',
-				keyType: 'serial',
-				timestamps: true,
-				tenantKey,
+				table: alter.table,
+				operation: alter.operation === 'drop' ? 'drop' : 'add',
+				fields: fields ?? [],
+				tenant: await tenantTable(alter.table),
 			})
-		: `import { defineMigration } from "@getstrata/core/database/migrations";
+		: table
+			? renderTableMigration({
+					fields,
+					name: fileBaseName,
+					table,
+					key: 'id',
+					keyType: 'serial',
+					timestamps: true,
+					tenantKey,
+				})
+			: `import { defineMigration } from "@getstrata/core/database/migrations";
 
 export default defineMigration({
   name: "${fileBaseName}",
@@ -78,6 +169,18 @@ export default defineMigration({
 		table ? tableCreationGuard(table, fileBaseName) : undefined,
 	);
 	console.log(`Created migration: ${segments.join('/')}`);
+
+	if (alter?.operation === 'add') {
+		warnAboutRequired(fileBaseName, fields ?? []);
+
+		const source = await modelOfTable(alter.table);
+
+		if (source) {
+			const segments = relative(process.cwd(), source.file).split(sep);
+
+			printInverseRelations(source.className, segments, fields, { existing: true });
+		}
+	}
 }
 
 export { makeMigrationCommand };

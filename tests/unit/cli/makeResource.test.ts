@@ -73,7 +73,7 @@ test('grouped resource files agree on model, validation, projection and policy',
 		expect(controller).toContain('.orderBy({ id: "asc" })');
 		const request = await readFile('src/http/requests/Shop/StoreProductRequest.ts', 'utf8');
 
-		expect(request).toContain('name: [required(), stringRule(), minLength(1), maxLength(120)]');
+		expect(request).toContain('name: [required(), stringRule(), maxLength(255)]');
 		const policy = await readFile('src/policies/Shop/ProductPolicy.ts', 'utf8');
 
 		expect(policy.match(/return false;/g)).toHaveLength(5);

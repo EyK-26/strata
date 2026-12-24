@@ -1005,6 +1005,14 @@ class ModelQuery<
 		});
 	}
 
+	/** PostgreSQL's plan for this query; see {@link TableQuery.explain}. */
+	explain(options: { readonly analyze?: boolean } = {}): Promise<string> {
+		return this.terminal(
+			(plan, analyze) => plan.#query.explain({ analyze }),
+			options.analyze === true,
+		);
+	}
+
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
 			return delegateOrmTerminal(plan.#query, plan.#query.count, TableQuery.prototype.count);

@@ -1,8 +1,12 @@
 import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-import { renderModuleScaffold } from './renderModule';
-import { renderRlsModuleScaffold } from './renderRlsModule';
+import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
+import { NAME_FIELD } from './fields.ts';
+import { printInverseRelations } from './inverseRelations.ts';
+import { applyModuleFields } from './moduleFields.ts';
+import { moduleTable, renderModuleScaffold } from './renderModule';
+import { renderRlsModuleScaffold, rlsModuleTable } from './renderRlsModule';
 import { renderTableMigration } from './renderTableMigration';
 import { appRelativePath, scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
@@ -26,7 +30,9 @@ function moduleFiles(directory: string, files: ReadonlyMap<string, string>, labe
 	}));
 }
 
-async function makeModuleCommand(...args: string[]): Promise<void> {
+async function makeModuleCommand(...input: string[]): Promise<void> {
+	const { value: fieldList, rest: args } = takeOption(input, '--fields');
+
 	const parsed = scaffoldArguments('make:module', args, ['--web', '--with-web', '--rls']);
 
 	if (!parsed) {
@@ -74,6 +80,30 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		}
 	}
 
+	const ownTable = withRls ? rlsModuleTable(moduleSlug) : moduleTable(moduleSlug);
+
+	const declared =
+		fieldList === undefined
+			? undefined
+			: await declaredFields(fieldList, {
+					className: moduleName,
+					segments: [
+						...relative(process.cwd(), directory).split(sep),
+						'models',
+						`${moduleName}.ts`,
+					],
+					table: ownTable,
+					key: 'id',
+					keyType: 'number',
+					tenant: withRls,
+				});
+
+	const fields = declared ?? [NAME_FIELD];
+
+	assertRequestable(fields, 'make:module');
+
+	const directorySegments = relative(process.cwd(), directory).split(sep);
+
 	const options = {
 		moduleSlug,
 		moduleName,
@@ -87,7 +117,18 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		const { files, migration, webFiles, viewFiles, collection, table } = renderRlsModuleScaffold(
 			options,
 			migrationName,
+			fields,
 		);
+
+		if (declared) {
+			applyModuleFields(files, viewFiles, {
+				moduleName,
+				directory: directorySegments,
+				table,
+				fields: declared,
+				rls: true,
+			});
+		}
 
 		const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
 
@@ -106,6 +147,11 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		);
 		console.log(`Created RLS module scaffold in: ${appRelativePath(directory)}/`);
 		console.log(`Created migration: ${appRelativePath(migrationFile)}`);
+		printInverseRelations(
+			moduleName,
+			[...directorySegments, 'models', `${moduleName}.ts`],
+			declared,
+		);
 		console.log(
 			'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
 		);
@@ -119,6 +165,16 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	const { files, webFiles, viewFiles, pluralSlug, tableName } = renderModuleScaffold(options);
 
 	assertUnreservedTableName(tableName, 'make:module in a non-RLS app');
+
+	if (declared) {
+		applyModuleFields(files, viewFiles, {
+			moduleName,
+			directory: directorySegments,
+			table: tableName,
+			fields: declared,
+			rls: false,
+		});
+	}
 
 	const createdViewsDirectory = withWeb ? webViewsDirectory(pluralSlug) : undefined;
 
@@ -140,7 +196,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 					table: tableName,
 					key: 'id',
 					keyType: 'serial',
-					nameColumn: true,
+					fields,
 				}),
 				label: 'Migration',
 			},
@@ -159,6 +215,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		`The module registers ${moduleName} and grants administrators ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
 	);
 	console.log(`Created migration: ${appRelativePath(migrationFile)}`);
+	printInverseRelations(moduleName, [...directorySegments, 'models', `${moduleName}.ts`], declared);
 	console.log(
 		`Review the migration, then run bun strata migrate. Its rollback refuses while ${tableName} holds rows.`,
 	);

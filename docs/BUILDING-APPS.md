@@ -8,7 +8,8 @@ own project. Models describe attributes; migrations describe the database schema
 
 Start with the [generator guide](GENERATORS.md). For a resource with a model,
 factory, seeder, migration and controller, run
-`bun strata make:model Product -a`. Review the generated validation,
+`bun strata make:model Product -a`, adding
+[`--fields`](GENERATORS.md#declare-the-fields) to declare its columns. Review the generated validation,
 response fields, migration and access policies before exposing the routes.
 
 | Task                   | Application code                                                                                       | When to extend the framework                                              |
@@ -865,9 +866,23 @@ database explicitly and always await application shutdown.
 Import the following rules from `@getstrata/core/validation/rules`. Sibling checks use
 the original, explicitly supplied values and strict equality. Pair a condition with a
 type rule. `sometimes()` skips all checks and defaults only for an absent key.
+`present()` requires any value but an absent one or `null`: `[]`, `""`, `0` and `false` pass,
+which `required()` refuses as empty. It is the rule for a required JSON value.
+`nullable()` keeps an explicit `null`, so an update can clear a column. `dateTimeRule()` accepts
+an ISO 8601 date and time with a time zone, such as `2026-01-02T03:04:05Z`.
 `decimal(2)` preserves two decimal places as a string. `multipleOf(0.05)` works on
 decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
 Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
+
+`databaseRules(request)` on a form request returns rules that query, run after the others:
+`exists(lookup)`, `unique(lookup)` and, in an application with workspace (RLS) tenancy,
+`activeWorkspaceMember()` from `@getstrata/bootstrap/membershipService`. It accepts a value only
+when it is the id of an account with an active membership of the current workspace. A suspended
+member, an account of another workspace, no account and a malformed id all get the same message.
+It checks membership, not whether the account can sign in: a deactivated account keeps its
+memberships, so suspend the membership where that matters (see
+[tenancy](TENANCY.md#authentication-before-tenant-resolution)). It locks no row, so a membership can end between the
+check and the write. Generators add it for `users` references, and omit it with `--tenancy=none`.
 
 Normalize inputs used by sibling checks in `prepareForValidation`. For example,
 `enumRule` trims a string for its own output. Without preparation, `"business "`

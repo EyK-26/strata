@@ -5,6 +5,7 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	diagnoseFailure,
 	presentError,
+	presentVerbose,
 	safeCause,
 } from '../../../packages/strata-cli/src/presentError';
 
@@ -135,4 +136,67 @@ test('safeCause keeps only what classifies a failure', () => {
 	expect(kept).toMatchObject({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '42501' });
 	expect(Object.hasOwn(kept ?? {}, 'query')).toBe(false);
 	expect(safeCause(new Error('secret'))).toBeUndefined();
+});
+
+test('the tenant schema check says what it refused, however it is wrapped', () => {
+	const sentence =
+		'PostgreSQL tenant schema validation failed: notes.notes_parent_fkey (foreign key between tenant tables must pair their tenant columns).';
+
+	const printed = presentError(
+		new Error('Migration 0200_notes failed during up.', { cause: new Error(sentence) }),
+		{ command: 'migrate', env: {} },
+	);
+
+	expect(printed).toContain('Migration 0200_notes failed during up.\n');
+	expect(printed).toContain(`${sentence} Force RLS`);
+});
+
+// C0 but the line break, DEL, C1, the separators and the bidirectional controls.
+const HOSTILE = 'fk\u001b[31mred\u0007\r\u007f\u009b\u061c\u200f\u2028\u2029\u202e\u2066';
+
+const CONTROL = /(?!\n)[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+
+test('nothing a command prints for a failure can drive the terminal', () => {
+	const sentence = `PostgreSQL tenant schema validation failed: ${HOSTILE} (view).`;
+
+	const context = { command: 'model:check', env: {} };
+
+	const outputs = [
+		// The diagnosis is the message: said once.
+		presentError(new Error(sentence), context),
+		// The diagnosis comes from a cause.
+		presentError(new Error(`Failed ${HOSTILE}`, { cause: new Error(sentence) }), context),
+		presentError(HOSTILE, context),
+		presentVerbose(
+			new Error(HOSTILE, {
+				cause: Object.assign(new Error(sentence), { constraint: HOSTILE }),
+			}),
+		),
+	];
+
+	for (const output of outputs) {
+		expect(CONTROL.test(output)).toBe(false);
+		expect(output).toContain('fk\\u001b[31mred');
+	}
+
+	expect(outputs[0]?.split('tenant schema validation failed')).toHaveLength(2);
+	expect(outputs[3]).toContain('constraint');
+});
+
+test('a key to a parent without the unique constraint names the parent and what it needs', () => {
+	const refused = Object.assign(
+		new Error(
+			'there is no unique constraint matching given keys for referenced table "api_tokens"',
+		),
+		{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '42830' },
+	);
+
+	const printed = presentError(new Error('Migration 0002 failed during up.', { cause: refused }), {
+		command: 'migrate',
+		env: {},
+	});
+
+	expect(printed).toContain('api_tokens needs a unique constraint on the referenced columns');
+	// Nothing here knows the application has tenants.
+	expect(printed).not.toContain('tenant');
 });

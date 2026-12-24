@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
+import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
+import { NAME_FIELD } from './fields.ts';
+import { printInverseRelations } from './inverseRelations.ts';
 import { templateMaker } from './makeApplication';
 import {
 	assertModelName,
@@ -9,9 +12,12 @@ import {
 	modelFactory,
 	modelScaffold,
 	modelSeeder,
+	modelSegments,
 } from './makeModel';
 import { policyScaffold } from './makePolicy';
-import { requestScaffold } from './makeRequest';
+import { parentFixtures } from './relations.ts';
+import { presenterFields, renderRequest } from './renderFields.ts';
+import { importPath as sourcePath } from './renderModel.ts';
 import { renderResourceTest } from './renderResourceTest';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
@@ -34,28 +40,32 @@ function importPath(from: string[], to: string[]): string {
 	return JSON.stringify(path.startsWith('../') ? path : `./${path}`);
 }
 
-async function makeResourceCommand(...args: string[]): Promise<void> {
+async function makeResourceCommand(...input: string[]): Promise<void> {
+	const { value: fieldList, rest: args } = takeOption(input, '--fields');
+
 	const parsed = scaffoldArguments(command, args, [crud, '--register']);
 
 	if (!parsed) {
 		return;
 	}
 
-	const [input] = parsed;
+	const [name] = parsed;
 
 	if (new Set(args).size !== args.length) {
 		throw new Error('Specify --crud only once and --register only once.');
 	}
 
 	if (!args.includes(crud)) {
-		if (args.includes('--register')) {
-			throw new Error('--register requires --crud.');
+		if (args.includes('--register') || fieldList !== undefined) {
+			throw new Error(
+				`${args.includes('--register') ? '--register' : '--fields'} requires --crud.`,
+			);
 		}
 
 		return (await templateMaker(command)())(...args);
 	}
 
-	const parts = input.split('/');
+	const parts = name.split('/');
 
 	assertModelName(parts, `${command} ${crud}`);
 
@@ -73,15 +83,35 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 
 	const groups = classParts.slice(0, -1);
 
+	const declared =
+		fieldList === undefined
+			? undefined
+			: await declaredFields(fieldList, {
+					className: classParts.join(''),
+					segments: modelSegments(classParts),
+					table,
+					key: 'id',
+					keyType: 'number',
+					tenant: rls,
+				});
+
+	const fields = declared ?? [NAME_FIELD];
+
+	assertRequestable(fields, `${command} ${crud}`);
+
 	const leaf = classParts.at(-1);
 
 	const model = modelScaffold(classParts, table, 'id', 'number', {
 		migration: true,
 		resource: true,
 		rls,
+		fields: declared,
 	});
 
-	const migration = migrationScaffold(table, 'id', 'number', tenancy, `${command} ${crud}`);
+	const migration = migrationScaffold(table, 'id', 'number', tenancy, {
+		fields: declared,
+		command: `${command} ${crud}`,
+	});
 
 	const requestName = `Store${leaf}Request`;
 
@@ -97,15 +127,16 @@ async function makeResourceCommand(...args: string[]): Promise<void> {
 
 	const route = toKebabCase(table);
 
-	const requestFile = requestScaffold(groups, requestName);
+	const requestFile = {
+		label: 'Request',
+		segments: ['src', 'http', 'requests', ...groups, `${requestName}.ts`],
+		content: renderRequest(requestName, fields, { tenant: rls }),
+	};
 
 	const update = {
 		label: 'Request',
 		segments: ['src', 'http', 'requests', ...groups, `${updateName}.ts`],
-		content: `import ${requestName} from "./${requestName}.ts";
-
-export default class ${updateName} extends ${requestName} {}
-`,
+		content: renderRequest(updateName, fields, { partial: true, tenant: rls }),
 	};
 
 	const policy = policyScaffold(groups, policyName);
@@ -126,14 +157,21 @@ export default class ${updateName} extends ${requestName} {}
 
 	const test = ['tests', 'feature', ...groups, `${leaf}Resource.test.ts`];
 
+	const presented = presenterFields(
+		fields,
+		'  id: { schema: { type: "integer" }, read: (record) => record.id },',
+	);
+
+	const parents = await parentFixtures(fields);
+
 	const files = [
 		model,
 		migration,
 		requestFile,
 		update,
 		policy,
-		modelFactory(classParts, 'id', 'number', rls, true, true),
-		modelSeeder(input, model.name, model.segments),
+		modelFactory(classParts, 'id', 'number', rls, true, true, declared),
+		modelSeeder(name, model.name, model.segments, undefined, declared),
 		{
 			label: 'Feature test',
 			segments: test,
@@ -144,6 +182,9 @@ export default class ${updateName} extends ${requestName} {}
 				policy: importPath(test, policy.segments),
 				rls,
 				cookies: choices?.views === true,
+				fields,
+				parents,
+				specifier: (file) => sourcePath(join(process.cwd(), ...test), file),
 			}),
 		},
 		{
@@ -168,12 +209,11 @@ export default {
 		{
 			label: 'Presenter',
 			segments: presenter,
-			content: `import { defineJsonResource } from "@getstrata/core/http/resources";
+			content: `import { defineJsonResource${presented.dates ? ', serializeDate' : ''} } from "@getstrata/core/http/resources";
 import type { ${model.name} as ResourceModel } from ${importPath(presenter, model.segments)};
 
 export const ${presenterName} = defineJsonResource<ResourceModel>()({
-  id: { schema: { type: "integer" }, read: (record) => record.id },
-  name: { schema: { type: "string" }, read: (record) => record.get("name") },
+${presented.entries}
 });
 `,
 		},
@@ -245,6 +285,7 @@ export function ${routeName}({ apiPrefix = "", kernel }: ModuleRouteContext) {
 	console.log(
 		`${manifest.join('/')} registers ${model.name}, ${policyName} and ${routeName}, and grants members the API token abilities ${route}:list, :view, :create, :update and :delete. The policy denies every action until you implement it.`,
 	);
+	printInverseRelations(model.name, model.segments, declared);
 	console.log('Review the generated schema before bun strata migrate.');
 }
 

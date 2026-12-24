@@ -10,8 +10,10 @@ import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 
 import packageJson from '../../package.json' with { type: 'json' };
 import { withCommandCleanup } from '../commandCleanup.ts';
+import { describeTables } from '../databaseInspection.ts';
 import { printRoutes } from '../openapi.ts';
 import { isBootRefusal } from '../presentError.ts';
+import { textTable } from '../textTable.ts';
 import type { StrataAppConfig } from '../types.ts';
 
 import { advisory, bootFailure, failed, renderChecks, runDoctorChecks } from './doctor.ts';
@@ -21,7 +23,6 @@ export type Diagnostic =
 	| 'config:show'
 	| 'doctor'
 	| 'route:list'
-	| 'model:show'
 	| 'event:list'
 	| 'policy:list'
 	| 'db:table'
@@ -34,31 +35,44 @@ function output(value: unknown) {
 	console.log(JSON.stringify(value, null, 2));
 }
 
-// Runtime connections only. Never read application rows or include SQL defaults, expressions or grants.
-async function describeDatabase(app: Runtime, table?: string) {
-	return app.invoke({ kind: 'command' }, async ({ database }) => {
-		const rows = await database.execute<{ name: string; rls: boolean; forced_rls: boolean }>({
-			text: `SELECT c.relname AS name, c.relrowsecurity AS rls,
-c.relforcerowsecurity AS forced_rls,
-CASE WHEN $1::text IS NOT NULL THEN (
- SELECT json_agg(json_build_object('name',a.attname,'type',pg_catalog.format_type(a.atttypid,a.atttypmod),'nullable',NOT a.attnotnull) ORDER BY a.attnum)
- FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-) END AS columns,
-CASE WHEN $1::text IS NOT NULL THEN ARRAY(
- SELECT i.indexname FROM pg_catalog.pg_indexes i WHERE i.schemaname='public' AND i.tablename=c.relname ORDER BY i.indexname
-) END AS indexes,
-CASE WHEN $1::text IS NOT NULL THEN ARRAY(
- SELECT con.conname FROM pg_catalog.pg_constraint con WHERE con.conrelid=c.oid ORDER BY con.conname
-) END AS constraints
-FROM pg_catalog.pg_class c WHERE c.relnamespace='public'::regnamespace
-AND c.relkind IN ('r','p') AND ($1::text IS NULL OR c.relname=$1)
-AND has_schema_privilege('public','USAGE') AND has_table_privilege(c.oid,'SELECT')
-ORDER BY c.relname`,
-			params: [table ?? null],
-		});
+/** `enabled` without `FORCE` still lets the table's owner read every row. */
+const rowSecurity = ({ rls, forced_rls }: { rls: boolean; forced_rls: boolean }) =>
+	rls ? (forced_rls ? 'forced' : 'enabled, not forced') : 'off';
 
-		return rows;
-	});
+/** What `db:show` and `db:table` print: only tables the runtime role can read. */
+async function describeDatabase(app: Runtime, table?: string) {
+	const tables = await describeTables(app, table === undefined ? undefined : [table]);
+
+	return tables
+		.filter(({ readable }) => readable)
+		.map(({ name, rls, forced_rls, columns, indexes, constraints }) => ({
+			name,
+			rls,
+			forced_rls,
+			columns: columns?.map(({ name, type, nullable }) => ({ name, type, nullable })) ?? null,
+			indexes,
+			constraints,
+		}));
+}
+
+function describeTable(table: Awaited<ReturnType<typeof describeDatabase>>[number]): string {
+	const columns = textTable(
+		['column', 'type', 'nullable'],
+		(table.columns ?? []).map(({ name, type, nullable }) => [name, type, nullable ? 'yes' : 'no']),
+	);
+
+	const names = (title: string, list: readonly string[] | null) =>
+		textTable(
+			[title],
+			(list ?? []).map((name) => [name]),
+		);
+
+	return [
+		textTable(['table', table.name], [['row-level security', rowSecurity(table)]]),
+		columns,
+		names('index', table.indexes),
+		names('constraint', table.constraints),
+	].join('\n\n');
 }
 
 function redisSnapshot(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
@@ -145,9 +159,9 @@ export async function runDiagnostic(
 		throw new Error('--max must be a non-negative integer.');
 	}
 
-	const [requested] = args;
+	const requested = args.find((arg) => !arg.startsWith('-'));
 
-	if ((name === 'db:table' || name === 'model:show') && !requested) {
+	if (name === 'db:table' && !requested) {
 		throw new Error(`${name} requires a name.`);
 	}
 
@@ -183,9 +197,24 @@ export async function runDiagnostic(
 						throw new Error();
 					}
 
+					const [described] = tables;
+
+					if (!args.includes('--json')) {
+						console.log(
+							requested && described
+								? describeTable(described)
+								: textTable(
+										['table', 'row-level security'],
+										tables.map((table) => [table.name, rowSecurity(table)]),
+									),
+						);
+
+						return;
+					}
+
 					output(
 						requested
-							? tables[0]
+							? described
 							: {
 									database: 'PostgreSQL',
 									schema: 'public',
@@ -221,17 +250,6 @@ export async function runDiagnostic(
 
 		if (name === 'config:show') {
 			return output(config);
-		}
-
-		if (name === 'model:show') {
-			const model = models.find((item) => item.name === requested);
-
-			if (!model) {
-				stage = 'registered model';
-				throw new Error();
-			}
-
-			return output(model);
 		}
 
 		const summary = doctorSummary(project, {

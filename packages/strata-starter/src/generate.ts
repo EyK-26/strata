@@ -203,7 +203,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
 	writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
-	writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel());
+	writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel(plan));
 
 	if (decisions.token) {
 		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel(plan));

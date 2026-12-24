@@ -1317,6 +1317,40 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		resolveBootConfiguration(definition, resolveBootEnvironment(definition, environment), schema);
 	}
 
+	/**
+	 * Give `work` the models this application registers and a connection of the runtime role,
+	 * without booting: no provider registers or boots, and no queue, cache, Redis or server starts.
+	 * Module files are imported for the models they declare. The connection closes on every path.
+	 */
+	async function readModels<T>(
+		environment: Readonly<Record<string, string | undefined>>,
+		work: (registered: RegisteredModels) => Promise<T>,
+	): Promise<T> {
+		const { dbOptions } = resolveBootConfiguration(
+			definition,
+			resolveBootEnvironment(definition, environment),
+			schema,
+		);
+
+		const models = Object.freeze([
+			...composeModuleModels(modelDefinitions, await loadAppModules()),
+		]);
+
+		const { createBunSqlPool } = await import('@getstrata/core/database/bunSql');
+
+		const connection = createBunSqlPool({ ...dbOptions, max: 1 });
+
+		try {
+			return await work({
+				models,
+				execute: async <Row>({ text, params }: { text: string; params: unknown[] }) =>
+					await connection.unsafe<Row[]>(text, params),
+			});
+		} finally {
+			await connection.close();
+		}
+	}
+
 	const accounts = definition.auth.accounts;
 
 	/** The account commands run against a command boot of this application. */
@@ -1370,9 +1404,15 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		createApp,
 		createAppServer,
 		inspectRoutes,
-		migrations,
+		migrations: Object.freeze({ ...migrations, readModels }),
 		accountCommands,
 	});
+}
+
+/** What `migrations.readModels` of `defineApp` hands its callback. */
+export interface RegisteredModels {
+	readonly models: NonNullable<DatabaseDefinition['models']>;
+	execute<Row>(query: { text: string; params: unknown[] }): Promise<readonly Row[]>;
 }
 
 /** What `strata auth:provision-admin` and `strata encryption:rotate` run. */

@@ -98,8 +98,19 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	}),
 	tool('event:list', 'List registered listeners and durable events'),
 	tool('policy:list', 'List registered policy resources'),
-	tool('model:show', 'Show a registered model’s table, key and columns', {
-		usage: '<Model>',
+	tool('model:show', 'Show a model’s table, fields, relations, tenancy and timestamps', {
+		usage: '<Model> [--json]',
+		flags: ['--json'],
+		maxPositionals: 1,
+	}),
+	tool('model:check', 'Compare registered models with their database tables', {
+		usage: '[Model] [--json]',
+		flags: ['--json'],
+		maxPositionals: 1,
+	}),
+	tool('model:sync', 'Rewrite a model’s fields block to match its table', {
+		usage: '[Model] [--dry-run]',
+		flags: ['--dry-run'],
 		maxPositionals: 1,
 	}),
 	tool('route:list', 'List registered HTTP routes', {
@@ -108,9 +119,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		inline: ['--path'],
 		flags: ['--json'],
 	}),
-	tool('db:show', 'List public tables readable by the runtime role'),
+	tool('db:show', 'List public tables readable by the runtime role', {
+		usage: '[--json]',
+		flags: ['--json'],
+	}),
 	tool('db:table', 'Inspect a public table’s columns, indexes and constraints', {
-		usage: '<table>',
+		usage: '<table> [--json]',
+		flags: ['--json'],
 		maxPositionals: 1,
 	}),
 	tool('queue:monitor', 'Inspect shared queue depth and failures', {

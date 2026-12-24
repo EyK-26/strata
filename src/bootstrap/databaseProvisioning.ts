@@ -60,6 +60,25 @@ export function sharedPostgresRelations(environment: Environment): string[] {
 		.filter(Boolean);
 }
 
+/**
+ * The refusal of a schema that fails tenant validation. Its names come from the catalog, where
+ * a quoted identifier may hold anything, so control and bidirectional characters are escaped
+ * before the message reaches a terminal or a log.
+ */
+export function tenantSchemaFailure(
+	problems: readonly { readonly name: string; readonly reason: string }[],
+): Error {
+	const listed = problems
+		.map(({ name, reason }) => `${name} (${reason})`)
+		.join(', ')
+		.replace(
+			/[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu,
+			(unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`,
+		);
+
+	return new Error(`PostgreSQL tenant schema validation failed: ${listed}. See the tenancy guide.`);
+}
+
 /** Migration grants and local operations provisioning share the schema command's connection. */
 export async function grantMigrationDatabaseRoles(
 	connection: Parameters<typeof grantPostgresAppRolePrivileges>[0],

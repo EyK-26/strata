@@ -95,7 +95,9 @@ The primary key defaults to `id`; set `primaryKey` for another declared field.
 `field.nullable(field.string())` permits nulls. Boolean fields are `boolean`,
 as PostgreSQL returns them, and timestamps/dates retain `Date | string`.
 JSON fields apply JSON casts. Add explicit casts or domain conversion when needed.
-These declarations neither create columns nor validate HTTP input.
+These declarations neither create columns nor validate HTTP input. Generators write them from
+[`--fields`](GENERATORS.md#declare-the-fields), and `model:check` and `model:sync`
+[keep them in step with the database](GENERATORS.md#keep-models-in-step-with-the-database).
 
 `$fillable` and `$guarded` govern mass assignment. Declare only intended writable
 fields; derive ownership/tenant values from trusted context. Enable `$timestamps`

@@ -1,6 +1,8 @@
 import { classifyPostgresFailure, isPostgresError } from '@getstrata/core/database/errors';
 import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 
+import { escapeTerminal } from './scaffold/literals.ts';
+
 /** How every command words a failure an operator can act on. */
 
 const VERBOSE_HINT = 'Run the command again with --verbose to print the underlying error.';
@@ -132,6 +134,18 @@ function diagnosePostgres(node: unknown, context: FailureContext): FailureDiagno
 		};
 	}
 
+	// PostgreSQL names the parent but not the columns the key references.
+	const parent = /unique constraint matching given keys for referenced table "([^"]+)"/.exec(
+		node.message ?? '',
+	)?.[1];
+
+	if (sqlState === '42830' && parent) {
+		return {
+			reason: `PostgreSQL ${detail}.`,
+			fix: `${parent} needs a unique constraint on the referenced columns: add it in a migration that runs before this one.`,
+		};
+	}
+
 	if (failure?.kind === 'authentication') {
 		const { name } = databaseLogin(context);
 
@@ -179,10 +193,31 @@ function diagnoseRedis(node: unknown): FailureDiagnosis | undefined {
 	return undefined;
 }
 
+/**
+ * The tenant schema check's own sentence, which names each relation and the rule it breaks. A
+ * migration runner or the database may raise it, wrapped in a failure that says neither.
+ */
+function diagnoseTenantSchema(node: unknown): FailureDiagnosis | undefined {
+	const message = property(node, 'message');
+
+	const found =
+		typeof message === 'string' &&
+		/tenant schema validation failed|fails tenant isolation validation/.test(message);
+
+	return found
+		? {
+				// It names relations as the catalog spells them.
+				reason: escapeTerminal(message),
+				fix: 'Force RLS, declare a deliberately shared relation, or pair the tenant columns of the foreign key.',
+			}
+		: undefined;
+}
+
 /** A recognised operator problem behind `error`; undefined for any other failure. */
 function diagnoseFailure(error: unknown, context: FailureContext): FailureDiagnosis | undefined {
 	for (const node of failureNodes(error)) {
-		const diagnosis = diagnosePostgres(node, context) ?? diagnoseRedis(node);
+		const diagnosis =
+			diagnoseTenantSchema(node) ?? diagnosePostgres(node, context) ?? diagnoseRedis(node);
 
 		if (diagnosis) {
 			return diagnosis;
@@ -218,21 +253,31 @@ function safeCause(error: unknown): Error | undefined {
 /** What a command prints for `error` without --verbose. */
 function presentError(error: unknown, context: FailureContext): string {
 	if (!(error instanceof Error)) {
-		return String(error);
+		return escapeTerminal(String(error));
 	}
 
 	const diagnosis = isBootRefusal(error) ? undefined : diagnoseFailure(error, context);
 
-	return [
-		error.message,
-		diagnosis && `${diagnosis.reason} ${diagnosis.fix}`,
-		diagnosis || error.cause !== undefined || error instanceof AggregateError
-			? VERBOSE_HINT
-			: undefined,
-	]
-		.filter(Boolean)
-		.join('\n');
+	// A diagnosis may be the message itself: then only what to do about it is new.
+	const said = diagnosis?.reason === escapeTerminal(error.message);
+
+	return escapeTerminal(
+		[
+			error.message,
+			diagnosis && (said ? diagnosis.fix : `${diagnosis.reason} ${diagnosis.fix}`),
+			diagnosis || error.cause !== undefined || error instanceof AggregateError
+				? VERBOSE_HINT
+				: undefined,
+		]
+			.filter(Boolean)
+			.join('\n'),
+	);
+}
+
+/** What --verbose prints: the error with its causes, properties and stack. */
+function presentVerbose(error: unknown): string {
+	return escapeTerminal(Bun.inspect(error, { colors: false }));
 }
 
 export type { FailureContext, FailureDiagnosis, Login };
-export { diagnoseFailure, grantGuide, isBootRefusal, presentError, safeCause };
+export { diagnoseFailure, grantGuide, isBootRefusal, presentError, presentVerbose, safeCause };

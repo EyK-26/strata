@@ -159,6 +159,48 @@ function assertLockSession<R extends object, K extends keyof R & string>(
 	}
 }
 
+/**
+ * PostgreSQL's plan for the row selection these options describe. `analyze` runs the query, in a
+ * transaction that is rolled back so that nothing a function in it wrote survives, and is refused
+ * for a locking read.
+ */
+export async function explainRows<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	binding: TableBinding<TEntity, PrimaryKey>,
+	options: QueryOptions<TEntity> & { readonly whereNodes?: WhereNode<TEntity>[] },
+	analyze: boolean,
+): Promise<string> {
+	return await withDatabaseErrorHandling(async () => {
+		if (analyze && options.lock) {
+			throw new Error('explain({ analyze: true }) runs the query and accepts only a plain read.');
+		}
+
+		const { whereNodes, ...queryOptions } = options;
+
+		const select = buildSelectQuery(binding.dialect, binding.table, queryOptions, whereNodes ?? []);
+
+		const statement = {
+			text: `EXPLAIN ${analyze ? '(ANALYZE) ' : ''}${select.text}`,
+			params: select.params,
+		};
+
+		const plan = analyze
+			? await binding.session.transaction(async (transaction) => {
+					const rows = await transaction.execute<Record<string, string>>(statement);
+
+					// The query ran: whatever a function in it wrote is undone.
+					transaction.requestRollback();
+
+					return rows;
+				})
+			: await binding.session.execute<Record<string, string>>(statement);
+
+		return plan.map((row) => row['QUERY PLAN']).join('\n');
+	});
+}
+
 export async function findAllRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,

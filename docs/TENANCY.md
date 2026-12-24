@@ -94,6 +94,11 @@ Policies filter what a query reads and writes. PostgreSQL does not apply them to
   `enableTenantRls` records custom tenant columns in the policy comment. For a
   hand-written policy, the convention is `tenant_id` or a `tenant_isolation`
   policy comment of the form `strata:tenant-column=workspace_id`.
+  A `belongsTo` generator also reads these comments. Where a migration applies
+  row-level security to a table without naming a tenant column, in a loop or
+  under a policy of another shape, declare a table that every workspace shares with
+  `COMMENT ON TABLE countries IS 'strata:shared'`. It affects only generation:
+  it changes no policy, and a policy or column the generator can read wins.
   Models whose relationship intentionally crosses ownership domains can declare
   this decision with `COMMENT ON CONSTRAINT ... ON ... IS 'strata:cross-domain'`.
   Review the relationship's application policy and cascade behavior before using
@@ -182,6 +187,22 @@ Inside a trusted tenant transaction, use the helpers from
 the authenticated actor and the desired action. An owner may change another
 member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
 account under its identified-account policy, as the generated accept route does.
+
+A request that stores another account's id, an assignee for instance, checks it with the
+`activeWorkspaceMember()` database rule from the same module. It accepts the id of an account with
+an active membership of the current workspace and refuses everything else with one message. Account
+ids are integers. The rule exists only for workspace (RLS) tenancy, so generators omit it with
+`--tenancy=none`. It takes no row lock: an application whose write must not outlive the membership
+selects that `workspace_memberships` row `FOR SHARE` in the same transaction.
+
+The rule checks membership of the workspace, not whether the account can sign in. Deactivating an
+account (`users.is_active = false`, which SCIM `active=false` and SCIM `DELETE` do) revokes its
+credentials but keeps its memberships `active`, so the rule still accepts it. An application that
+needs members who can sign in suspends the membership as well (`{ "action": "suspend", userId }`,
+below) and resumes it on reactivation: SCIM does neither. Only an owner can suspend an admin, so a
+deactivated admin stays accepted until an owner suspends them. An owner's membership cannot be
+suspended and the `role` action cannot change an owner's role, so a deactivated owner stays accepted
+until ownership is transferred, which is a separate operation.
 
 The generated API accepts membership changes on `POST /api/v1/workspace/memberships`
 with `workspace:manage`.

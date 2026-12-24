@@ -14,7 +14,7 @@ import {
 	postgresTenantSchemaProblemsSql,
 } from '@getstrata/core/tenant/enableTenantRls';
 
-import { sharedPostgresRelations } from './databaseProvisioning';
+import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -113,9 +113,7 @@ export function createDatabaseReadinessBindings(
 						const problems = await inspectTenantSchema?.(pool);
 
 						if (problems?.length) {
-							throw new Error(
-								`PostgreSQL tenant schema validation failed: ${problems.map(({ name, reason }) => `${name} (${reason})`).join(', ')}. See the tenancy guide.`,
-							);
+							throw tenantSchemaFailure(problems);
 						}
 
 						return { ok: true as const, value: true };

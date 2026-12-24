@@ -222,7 +222,7 @@ test('make:model bundles nested companions with an inferred record and matching 
 		const factory = await read('db/factories/Shop/ProductFactory.ts');
 
 		expect(factory).toContain('ShopProduct } from "../../../models/Shop/Product.ts"');
-		expect(factory).toContain('type ShopProductRecord = ModelAttributes<ShopProduct>');
+		expect(factory).toContain('type ShopProductRecord = ModelAttributes<ShopProduct>;');
 		expect(await read('db/seeders/Shop/ProductSeeder.ts')).toContain('function ProductSeeder(');
 		const controller = await read('http/controllers/Shop/ProductController.ts');
 
@@ -235,7 +235,7 @@ test('make:model bundles nested companions with an inferred record and matching 
 
 		expect(schema).toContain('schema.create("shop_products", (table) => {');
 		expect(schema).toContain('table.text("sku").primary();');
-		expect(schema).toContain('table.string("name", 120);');
+		expect(schema).toContain('table.string("name", 255);');
 		expect(schema).toContain('table.timestamps();');
 		expect(schema).not.toContain('tenant_id');
 		expect(schema).toContain('schema.dropIfEmpty("shop_products", context);');

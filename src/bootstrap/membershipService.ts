@@ -2,6 +2,7 @@ import { resolveUserId, roleAllows } from '@getstrata/core/auth/accessControl';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
 import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
+import { DB } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { ForbiddenError, HttpError, ValidationError } from '@getstrata/core/errors/http';
 import {
@@ -54,6 +55,13 @@ export function workspaceMetadata(
 	};
 }
 
+/**
+ * The current workspace's active membership of one account: what both a role check and a member
+ * reference mean by "member".
+ */
+const ACTIVE_MEMBERSHIP = `SELECT role FROM workspace_memberships
+	WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'`;
+
 /** Use inside a tenant transaction. The actor comes from the authenticated
  * request or a trusted command/job envelope, never the action payload. */
 export async function requireWorkspaceRole(
@@ -66,9 +74,7 @@ export async function requireWorkspaceRole(
 	}
 
 	const [row] = await db.execute<{ role: OrganizationMemberRole }>({
-		text: `SELECT role FROM workspace_memberships
-			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'
-			FOR SHARE`,
+		text: `${ACTIVE_MEMBERSHIP}\n\tFOR SHARE`,
 		params: [resolveUserId(actor)],
 	});
 
@@ -81,6 +87,40 @@ export async function requireWorkspaceRole(
 	}
 
 	return role;
+}
+
+/** `workspace_memberships.user_id` is INTEGER: anything else names no account. */
+function accountId(value: unknown): number | undefined {
+	const id =
+		typeof value === 'number' || (typeof value === 'string' && /^[1-9][0-9]*$/.test(value))
+			? Number(value)
+			: 0;
+
+	return Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : undefined;
+}
+
+/**
+ * A `databaseRules()` rule for a column that references an account: the value must be the id of
+ * an account with an active membership of the current workspace. Every other value, a malformed
+ * one included, gets the same message. Account ids are integers only, as
+ * `workspace_memberships.user_id` is. It checks membership, not whether the account can sign in: a
+ * deactivated account keeps its memberships. For workspace (RLS) tenancy only, and it locks no
+ * row, so a membership may end before the write it guards commits.
+ */
+export function activeWorkspaceMember(text = 'The selected value does not exist.') {
+	return async (value: unknown): Promise<string | undefined> => {
+		const userId = accountId(value);
+
+		if (userId === undefined) {
+			return text;
+		}
+
+		const memberships = await DB.transaction((db) =>
+			db.execute({ text: ACTIVE_MEMBERSHIP, params: [userId] }),
+		);
+
+		return memberships.length === 1 ? undefined : text;
+	};
 }
 
 const memberActions = ['remove', 'suspend', 'resume'] as const;

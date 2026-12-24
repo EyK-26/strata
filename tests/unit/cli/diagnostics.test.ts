@@ -41,9 +41,9 @@ if(broken.models==='query'&&query.text.includes('AS unreadable'))throw new Error
 if(broken.models==='refused'&&query.text.includes('AS unreadable'))throw Object.assign(new Error('permission denied for table pg_class'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});
 if(query.text.includes('AS unreadable'))return [{role:'app_runtime',schema:broken.models!=='schema',unreadable:broken.models?[...(broken.models==='absent'?[]:[{table:'products',absent:false}]),{table:'absent',absent:true}]:null}];
 if(query.text.includes('failed_job')){if(broken.failedJobs==='query')throw new Error('confidential');return [{role:'app_operations',missing:broken.failedJobs==='grant'?['SELECT','INSERT']:null,sequence:broken.failedJobs==='grant'}]}
-return query.params[0]===null||query.params[0]==='products'?[{name:'products',columns:['id']}]:[];
+const wanted=query.params[0];return wanted===null||wanted.includes('products')?[{name:'products',readable:true,columns:wanted?[{name:'id',type:'integer',nullable:false,base:'integer',enumerated:false}]:null,indexes:wanted?['products_pkey']:null}]:[];
 }}});
-return {operations:env.rls?invoke:undefined,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
+return {models:env.models??[],operations:env.rls?invoke:undefined,application:{run:fn=>fn(container)},queueServices:{countForMetrics:async()=>{if(broken.failedJobs==='grant')throw Object.assign(new Error('permission denied for table failed_job'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'});if(invalid)throw new Error('confidential');return 2}},
 queueCapabilities:{controller:env.redis},config:{appKeyPrefix:'inventory'},
 invoke,
 context:{container,dispose(){state.disposed++;if(broken.dispose)throw new TypeError('confidential')}}};
@@ -89,14 +89,12 @@ test('inspection uses offline registration data, filters routes and does not pri
 	await run('config:show');
 	await run('event:list');
 	await run('policy:list');
-	await run('model:show', ['Product']);
 	await run('route:list', ['--path=admin', '--json']);
 	expect(logs.map((line) => JSON.parse(line))).toMatchObject([
 		{ bun: Bun.version, models: 1, policies: 1, routes: 2 },
 		{ mail: 'smtp' },
 		['stock.listener'],
 		['catalog'],
-		{ name: 'Product', columns: ['id'] },
 		[{ path: '/admin', method: 'GET', middleware: ['auth'] }],
 	]);
 	expect(logs.join('')).not.toContain('confidential');
@@ -107,8 +105,6 @@ test('inspection uses offline registration data, filters routes and does not pri
 		'POST    /help',
 		'No routes registered.',
 	]);
-	await expect(run('model:show')).rejects.toThrow('requires');
-	await expect(run('model:show', ['None'])).rejects.toThrow('registered model');
 	await expect(run('about', [], { missing: true })).rejects.toThrow('configuration');
 	await expect(run('config:show', [], { invalid: true })).rejects.toThrow(
 		'Check application configuration and registrations.',
@@ -121,20 +117,27 @@ test('database commands parameterize catalog queries under the runtime role and 
 
 	const { run, state, logs } = app;
 
-	await run('db:show');
+	await run('db:show', ['--json']);
 	expect(state.query.params).toEqual([null]);
-	await run('db:table', ['products']);
+	await run('db:table', ['products', '--json']);
+	await expect(run('db:table')).rejects.toThrow('requires a name');
 	expect(logs.map((line) => JSON.parse(line))).toMatchObject([
 		{ schema: 'public', tables: [{ name: 'products' }] },
-		{ name: 'products', columns: ['id'] },
+		{ name: 'products', columns: [{ name: 'id', type: 'integer', nullable: false }] },
 	]);
 	const input = "private' OR true";
 
 	await expect(run('db:table', [input])).rejects.toThrow('readable public table');
-	expect(state.query.params).toEqual([input]);
+	expect(state.query.params).toEqual([[input]]);
 	expect(state.query.text).not.toContain(input);
 	expect(state.query.text).toContain('has_table_privilege');
 	expect(state.disposed).toBe(3);
+	await run('db:table', ['products']);
+	expect(logs.at(-1)).toContain('table               products\n  row-level security  off');
+	expect(logs.at(-1)).toContain('column  type     nullable\n  id      integer  no');
+	expect(logs.at(-1)).toContain('index\n  products_pkey');
+	await run('db:show');
+	expect(logs.at(-1)).toBe('  table     row-level security\n  products  off');
 });
 
 /** The `--json` report of the last doctor run. */
@@ -168,6 +171,7 @@ test('doctor reports every check ok, or why it is not, without messages or crede
 		'schema',
 		'migrations',
 		'models',
+		'model-drift',
 		'storage',
 		'failed-jobs',
 	]);
@@ -414,4 +418,34 @@ test('doctor reports what stops it around the checks under its own name', async 
 	await run('doctor', [], { invalid: true });
 	expect(logs.at(-1)).toStartWith('Not ready: ');
 	expect(logs.join('')).not.toContain('confidential');
+});
+
+test('doctor warns, and stays ready, when a model and its table disagree', async () => {
+	await using app = await application();
+
+	const { run, logs } = app;
+
+	const model = (columns: string[]) => ({
+		name: 'Product',
+		table: { name: 'products', primaryKey: 'id', columns },
+	});
+
+	await run('doctor', ['--json'], { models: [model(['id', 'ghost'])] });
+	expect(report(logs).ready).toBe(true);
+	expect(problems(logs)).toContainEqual(
+		expect.objectContaining({
+			name: 'model-drift',
+			status: 'warning',
+			reason: 'Product: field ghost has no column in products; run bun strata model:sync Product.',
+		}),
+	);
+
+	// A model that cannot be read is a warning too, never a failed run.
+	await run('doctor', ['--json'], { models: [null] });
+	expect(problems(logs)).toContainEqual(
+		expect.objectContaining({
+			name: 'model-drift',
+			reason: 'Models could not be compared with their tables.',
+		}),
+	);
 });

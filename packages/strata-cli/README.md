@@ -26,6 +26,11 @@ Before a release, `APP_ENV=production bun strata secrets:check` applies the prod
 
 Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
+`make:model`, `make:resource --crud`, `make:module` and `make:migration` accept
+`--fields="name:string,price:decimal,shop:belongsTo"`, and `make:model --from-table products`
+writes the model of an existing table. See
+[the field grammar](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md#declare-the-fields).
+
 Use `bun strata make:model Product -mfsc` for a model with a migration, factory, seeder and controller. Add `--resource` for resource actions. Run `bun strata make:test ProductTest --unit` for a unit test. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) lists all commands, registration steps and output paths.
 
 For a complete feature, use `bun strata make:model Product -a` or `bun strata make:resource Product --crud`. The module registers its model, policy and routes on boot. Run `bun strata migrate`, then `bun strata test Product`.
@@ -42,13 +47,15 @@ For a complete feature, use `bun strata make:model Product -a` or `bun strata ma
 ```bash
 bun strata route:list --path=admin --json
 bun strata model:show Product
+bun strata model:check
+bun strata model:sync Product --dry-run
 bun strata policy:list
 bun strata event:list
 ```
 
 `bun strata doctor` adds live database, Redis and schema checks, migration status, model table readability, storage, queue and failed-job table checks. It fails exactly for what the server's `/ready` fails for (database, Redis, schema) and for a missing database grant the application needs, such as reading a model's table. Everything else is at most a warning, with exit code 0. Each check prints the reason and how to fix it when not `ok`, failures first. `--json` prints `ready`, `checks` (`name`, `status` of `ok`, `warning` or `failed`, `readiness` for those `/ready` covers, and `reason` and `fix` when not `ok`) and the queue counts. It applies the boot environment's secrets and mail configuration checks without sending mail. It probes storage with a read only when files are not workspace-scoped. Production secret validation requires the actual deployment environment.
 
-`bun strata db:show` lists public tables readable by the runtime role. `bun strata db:table products` adds column metadata, indexes and constraints. Neither command reads application records. `bun strata queue:monitor --max 100` shows shared Redis Streams counts per priority, plus the failed-job count. It exits unsuccessfully when unfinished jobs across priorities exceed 100. Omit `--max` to inspect without a threshold.
+`bun strata db:show` lists public tables readable by the runtime role. `bun strata db:table products` adds column metadata, indexes and constraints. `db:show`, `db:table`, `model:show`, `model:check` and `doctor` print for people, and JSON with `--json`. Neither command reads application records. `bun strata queue:monitor --max 100` shows shared Redis Streams counts per priority, plus the failed-job count. It exits unsuccessfully when unfinished jobs across priorities exceed 100. Omit `--max` to inspect without a threshold.
 
 `resourceController` binds generated CRUD methods to the controller and handles validation and serialization. For standalone controllers, keep detached handlers bound with arrow fields. Construct a controller once with its stable services and keep request-scoped state inside the action. Validate bodies with `FormRequest` classes, and authorize loaded records with `securedBindRouteModel`.
 

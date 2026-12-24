@@ -20,7 +20,7 @@ import {
 
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
-import { sharedPostgresRelations } from './databaseProvisioning';
+import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
 import { resolveOperationsDatabase } from './operationsDatabase';
 import {
 	assertRuntimeConnection,
@@ -219,9 +219,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			const problems = await db.unsafe<{ name: string; reason: string }>(query);
 
 			if (problems.length) {
-				throw new Error(
-					`PostgreSQL tenant schema validation failed: ${problems.map(({ name, reason }) => `${name} (${reason})`).join(', ')}. See the tenancy guide.`,
-				);
+				throw tenantSchemaFailure(problems);
 			}
 		};
 	}

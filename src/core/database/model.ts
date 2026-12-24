@@ -122,7 +122,6 @@ type ClassBinding<C extends AnyModelClass> = BoundModel<
 	ClassModelInstance<C>
 >;
 
-/** Select an existing execution-owned session, for the duration of a callback. */
 export const DB = Object.freeze({
 	detectNPlusOne,
 	expectsDatabaseQueryCount,
@@ -1123,10 +1122,12 @@ export type {
 	ClassModelRow,
 	InferModelFields,
 	ModelClassOptions,
+	ModelColumn,
 	ModelField,
 	ModelFields,
+	ModelFieldType,
 } from './modelAuthoring';
-export { field, isModelClass, modelFieldKind, modelTable } from './modelAuthoring';
+export { field, isModelClass, modelColumns, modelFieldKind, modelTable } from './modelAuthoring';
 export { defineModel } from './modelDeclaration.ts';
 export { BoundModelFacade, createBoundModel, modelFacade, modelStatics } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';

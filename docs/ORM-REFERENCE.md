@@ -104,6 +104,21 @@ const products = await Product.query()
 	.get();
 ```
 
+`explain()` returns PostgreSQL's plan for the query as text. `explain({ analyze: true })` runs
+the query to add actual timings, in a transaction it rolls back, and refuses a locking read.
+It recognizes the locks the builder adds (`lockForUpdate`, `sharedLock`); a `FOR UPDATE` written
+inside a raw `whereExists` fragment is not refused, and takes its locks until that rollback.
+
+With `analyze`, PostgreSQL reports the work it did, not only what you may see. Under row-level
+security, `Rows Removed by Filter` counts include other tenants' rows that the policy filtered
+out. Treat a plan as operator output and do not show it to tenants.
+
+```ts
+console.log(await Product.query().where({ active: true }).explain({ analyze: true }));
+```
+
+In `bun strata tinker`, the same call works on any registered model.
+
 `firstOr(() => fallback)` calls the fallback only on a miss. `sole()` reads up to
 two rows from the selected window and requires exactly one. Zero matches raise
 `RecordNotFoundError`; multiple matches raise `RangeError`.
@@ -470,6 +485,9 @@ column (`ON DELETE SET NULL (task_id)`). The parent needs `unique(['tenant_id', 
 `schema.createTenantTable(name, callback, tenantColumn?)` creates the tenant key, adds the
 tenant-qualified uniqueness constraint and enables forced RLS. Pass independently named
 tenant columns as the second and third arguments to `constrainedToTenant` when needed.
+A key that intentionally crosses ownership, such as one to the account directory, is
+`foreignKey(['user_id'], 'users', ['id'], { acrossTenants: true })`, which the
+[schema check](TENANCY.md) accepts.
 
 Table methods include `primary(columns)` for composite keys, `unique(columns, name?)`,
 `index(columns, { name?, order?, concurrently? })`,

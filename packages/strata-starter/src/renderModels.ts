@@ -147,7 +147,7 @@ function renderApiTokenModel(plan: StarterFeaturePlan): string {
 	);
 }
 
-function renderAuthOneTimeTokenModel(): string {
+function renderAuthOneTimeTokenModel(plan: StarterFeaturePlan): string {
 	return renderModel(
 		'AuthOneTimeToken',
 		'auth_one_time_tokens',
@@ -158,6 +158,8 @@ function renderAuthOneTimeTokenModel(): string {
 			token_hash: 'field.string()',
 			expires_at: 'field.timestamp()',
 			consumed_at: 'field.nullable(field.timestamp())',
+			// Set by a trigger from the user's home workspace; row-level security reads it.
+			...(plan.decisions.rls ? { owner_tenant_id: 'field.number()' } : {}),
 		},
 		['purpose', 'user_id', 'token_hash', 'expires_at', 'consumed_at'],
 	);

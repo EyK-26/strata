@@ -86,7 +86,7 @@ import { maxLength, minLength, required, stringRule } from "@getstrata/core/vali
 import ${imported} from ${JSON.stringify(modelImport)};
 
 export class ${request} extends FormRequest.rules({
-  ${propertyName(field)}: [required(), stringRule(), minLength(1), maxLength(120)],
+  ${propertyName(field)}: [required(), stringRule(), minLength(1), maxLength(255)],
 }) {}
 
 export function ${present}(record: ${record}) {

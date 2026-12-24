@@ -9,7 +9,8 @@ const FORMATTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.json', '.m
  * Format new scaffold content with the application's formatter settings, so generated files
  * pass `bun run format:check`. Bun 1.5.0 still needs a second pass for some nested chains.
  */
-function formatScaffoldContent(path: string, content: string): string {
+/** `root` is the application whose formatter settings apply. */
+function formatScaffoldContent(path: string, content: string, root = process.cwd()): string {
 	if (!FORMATTED_EXTENSIONS.has(extname(path))) {
 		return content;
 	}
@@ -19,7 +20,7 @@ function formatScaffoldContent(path: string, content: string): string {
 	for (let pass = 0; pass < 2; pass++) {
 		const result = Bun.spawnSync(
 			[process.execPath, 'fmt', '--no-script', `--stdin-filepath=${path}`],
-			{ cwd: process.cwd(), stdin: Buffer.from(formatted), stdout: 'pipe', stderr: 'pipe' },
+			{ cwd: root, stdin: Buffer.from(formatted), stdout: 'pipe', stderr: 'pipe' },
 		);
 
 		if (!result.success) {
@@ -379,7 +380,13 @@ async function writeWithRollback<T>(
 	return result;
 }
 
-export { appRelativePath, scaffoldNameParts, writeScaffoldFile, writeScaffoldFiles };
+export {
+	appRelativePath,
+	scaffoldNameParts,
+	writeScaffoldFile,
+	writeScaffoldFiles,
+	formatScaffoldContent,
+};
 
 function scaffoldArguments(
 	command: string,

@@ -1,5 +1,8 @@
 import { foreignKeyFromTable } from '@getstrata/core/database/inflection';
 
+import type { FieldSpec } from './fields.ts';
+import { migrationColumns } from './renderFields.ts';
+
 interface TableMigration {
 	/** The migration's name, also its file name. */
 	readonly name: string;
@@ -7,16 +10,29 @@ interface TableMigration {
 	readonly key: string;
 	/** `serial`: an auto-incrementing integer key; `text`: a caller-chosen text key. */
 	readonly keyType: 'serial' | 'text';
-	/** Adds the `name VARCHAR(120) NOT NULL` column of a module resource. */
-	readonly nameColumn?: boolean;
+	/** The declared columns, after the key and the tenant. */
+	readonly fields?: readonly FieldSpec[];
 	readonly timestamps?: boolean;
 	/** RLS: the name of the unique (tenant_id, key) constraint that child tables reference. */
 	readonly tenantKey?: string;
 }
 
+function defineMigrationSource(name: string, up: string, down: string): string {
+	return `import { defineMigration } from "@getstrata/core/database/migrations";
+
+export default defineMigration({
+  name: "${name}",
+
+${up}
+
+${down}
+});
+`;
+}
+
 /**
- * The create-table migration of `make:model -m` and `make:module`, through the schema builder.
- * Rollback refuses while the table holds rows; `migrate:fresh` drops it.
+ * The create-table migration of the generators, through the schema builder. Rollback refuses
+ * while the table holds rows; `migrate:fresh` drops it.
  */
 function renderTableMigration(migration: TableMigration): string {
 	const { table, key, tenantKey } = migration;
@@ -32,7 +48,7 @@ function renderTableMigration(migration: TableMigration): string {
 					'table.foreignId("tenant_id", "integer").defaultRaw("app_current_tenant_id()").constrained("tenant");',
 				]
 			: []),
-		...(migration.nameColumn ? ['table.string("name", 120);'] : []),
+		...migrationColumns(migration.fields ?? [], tenantKey !== undefined),
 		...(migration.timestamps ? ['table.timestamps();'] : []),
 		...(tenantKey
 			? [
@@ -45,24 +61,59 @@ function renderTableMigration(migration: TableMigration): string {
 			: []),
 	];
 
-	return `import { defineMigration } from "@getstrata/core/database/migrations";
-
-export default defineMigration({
-  name: "${migration.name}",
-
-  up(schema) {
+	return defineMigrationSource(
+		migration.name,
+		`  up(schema) {
     schema.create("${table}", (table) => {
 ${columns.map((line) => `      ${line}`).join('\n')}
     });${tenantKey ? `\n    schema.enableTenantRls("${table}");` : ''}
-  },
-
-  down(schema, _db, context) {
+  },`,
+		`  down(schema, _db, context) {
     // Refuses while ${table} holds rows; migrate:fresh drops it.
     schema.dropIfEmpty("${table}", context);
-  },
-});
-`;
+  },`,
+	);
 }
 
-export type { TableMigration };
-export { renderTableMigration };
+interface AlterMigration {
+	readonly name: string;
+	readonly table: string;
+	/** `add`: up adds the columns and down drops them; `drop`: the reverse. */
+	readonly operation: 'add' | 'drop';
+	readonly fields: readonly FieldSpec[];
+	/** The table's rows belong to a tenant. */
+	readonly tenant: boolean;
+}
+
+function renderAlterMigration(migration: AlterMigration): string {
+	const { table, fields, operation } = migration;
+
+	const alter = (lines: readonly string[]) => `    schema.table("${table}", (table) => {
+${lines.map((line) => `      ${line}`).join('\n')}
+    });`;
+
+	const add = alter(migrationColumns(fields, migration.tenant));
+
+	const drop = alter(fields.map(({ name }) => `table.dropColumn("${name}");`));
+
+	const required = fields.some((spec) => !spec.nullable && spec.default === undefined);
+
+	const note = required
+		? '    // PostgreSQL refuses a required column while the table holds rows: give it a\n    // .default(...) or make it nullable.\n'
+		: '';
+
+	const [up, down] = operation === 'add' ? [add, drop] : [drop, add];
+
+	return defineMigrationSource(
+		migration.name,
+		`  up(schema) {
+${operation === 'add' ? note : ''}${up}
+  },`,
+		`  down(schema) {
+${operation === 'drop' ? note : ''}${down}
+  },`,
+	);
+}
+
+export type { AlterMigration, TableMigration };
+export { renderAlterMigration, renderTableMigration };

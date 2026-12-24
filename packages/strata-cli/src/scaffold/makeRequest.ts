@@ -6,7 +6,7 @@ function requestScaffold(groups: string[], className: string) {
 import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
 
 class ${className} extends FormRequest.rules({
-  name: [required(), stringRule(), minLength(1), maxLength(120)],
+  name: [required(), stringRule(), minLength(1), maxLength(255)],
 }) {}
 
 type ${className}Data = ReturnType<${className}["validatePayload"]>;

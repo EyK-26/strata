@@ -6,6 +6,7 @@ import {
 	booleanRule,
 	confirmed,
 	dateRule,
+	dateTimeRule,
 	emailRule,
 	enumRule,
 	integerRange,
@@ -13,11 +14,13 @@ import {
 	maxLength,
 	message,
 	minLength,
+	nullable,
 	numberRule,
 	objectRule,
 	optional,
 	pattern,
 	positiveIntegerRule,
+	present,
 	required,
 	stringRule,
 	urlRule,
@@ -517,4 +520,82 @@ test('describes canonical JSON defaults and leaves application-only defaults out
 			method: { allOf: [{ type: 'string' }, { type: 'string', enum: ['pickup', 'delivery'] }] },
 		},
 	});
+});
+
+test('dates refuse the year zero, which PostgreSQL does not have', () => {
+	for (const rules of [{ at: [dateRule()] }, { at: [dateTimeRule()] }]) {
+		for (const at of ['0000-01-01', '0000-01-01T00:00:00Z']) {
+			expect(() => validateObject({ at }, rules)).toThrow(ValidationError);
+		}
+	}
+
+	expect(validateObject({ at: '0001-01-01' }, { at: [dateRule()] })).toEqual({ at: '0001-01-01' });
+});
+
+test('a date and time is held to the years 0001 to 9999 as an instant, whatever its offset', () => {
+	const rules = { at: [dateTimeRule()] };
+
+	for (const at of ['9999-12-31T23:59:59-14:00', '0001-01-01T00:00:00+14:00']) {
+		expect(() => validateObject({ at }, rules)).toThrow(ValidationError);
+	}
+
+	for (const at of ['9999-12-31T23:59:59+14:00', '0001-01-01T00:00:00-14:00']) {
+		expect(validateObject({ at }, rules)).toEqual({ at });
+	}
+});
+
+test('present() refuses only an absent or null value', () => {
+	const rules = { data: [present()] } as const;
+
+	for (const data of [[], {}, '', 0, false]) {
+		expect(validateObject({ data }, rules)).toEqual({ data });
+	}
+
+	for (const payload of [{}, { data: null }]) {
+		expect(() => validateObject(payload, rules)).toThrow(ValidationError);
+	}
+
+	expect(validationObjectSchema(rules)).toMatchObject({ required: ['data'] });
+});
+
+describe('nullable and dateTimeRule', () => {
+	const rules = { due: [nullable(), dateRule()], at: [required(), dateTimeRule()] } as const;
+
+	test('keep an explicit null and describe it', () => {
+		expect(validateObject({ due: null, at: '2026-01-02T03:04:05Z' }, rules)).toEqual({
+			due: null,
+			at: '2026-01-02T03:04:05Z',
+		});
+		expect(validateObject({ at: '2026-01-02T03:04:05Z' }, rules)).not.toHaveProperty('due');
+		expect(() => validateObject({ due: 'soon', at: null }, rules)).toThrow(ValidationError);
+		expect(validationObjectSchema(rules)).toMatchObject({
+			properties: {
+				due: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] },
+				at: { type: 'string', format: 'date-time' },
+			},
+		});
+	});
+
+	for (const [value, accepted] of [
+		['2026-01-02T03:04:05.123456Z', true],
+		['2026-01-02T03:04+05:30', true],
+		[' 2026-01-02T03:04:05Z ', true],
+		['2026-01-02T03:04:05', false],
+		['2026-01-02', false],
+		['2026-02-30T00:00:00Z', false],
+		['2026-13-01T00:00:00Z', false],
+		['2026-01-02T24:00:00Z', false],
+		['2026-01-02T03:04:05+15:00', false],
+		[5, false],
+	] as const) {
+		test(`dateTimeRule ${accepted ? 'accepts' : 'rejects'} ${JSON.stringify(value)}`, () => {
+			const run = () => validateObject({ at: value }, { at: [required(), dateTimeRule()] });
+
+			if (accepted) {
+				expect(run().at).toBe(String(value).trim());
+			} else {
+				expect(run).toThrow(ValidationError);
+			}
+		});
+	}
 });

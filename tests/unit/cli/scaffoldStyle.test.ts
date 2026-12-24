@@ -8,6 +8,7 @@ import { ESLint } from 'eslint';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { templateMaker } from '../../../packages/strata-cli/src/scaffold/makeApplication';
 import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
+import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
 
@@ -46,6 +47,24 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		['make:module', 'Warehouse'],
 		['make:module', 'Catalog', '--with-web'],
 		['make:factory', 'Catalog'],
+		['make:model', 'Depot', '-a', '--fields=name:string:unique,notes:text?'],
+		[
+			'make:model',
+			'Parcel',
+			'-a',
+			'--fields=depot:belongsTo,weight:decimal,sent_at:timestamp?,due:date,seen:timestamp:unique,scan:binary?,meta:json?,extra:json,count:integer:unique,ratio:float:unique,when:date:unique,ref:uuid:index,ok:boolean,origin_depot:string?',
+		],
+		['make:model', 'Crate', '-mfsc', '--fields', 'label:string,depot:belongsTo,parcel:belongsTo'],
+		[
+			'make:module',
+			'Pallet',
+			'--with-web',
+			'--fields=sku:string:unique,stacked:date?,depot:belongsTo',
+		],
+		['make:resource', 'Sticker', '--crud', '--fields=name:string,printed:date?'],
+		['make:migration', 'add_stock_to_depots', '--fields=stock:integer,depot:belongsTo'],
+		['make:migration', 'remove_stock_from_depots_table', '--fields=stock:integer'],
+		['make:migration', 'create_bins_table', '--fields=code:string'],
 	] as const;
 
 	expect(new Set<string>(scenarios.map(([command]) => command))).toEqual(
@@ -60,6 +79,8 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			join(directory, '.editorconfig'),
 			await readFile(join(repoRoot, 'packages/strata-starter/templates/.editorconfig'), 'utf8'),
 		);
+		// A belongsTo field imports the application's models.
+		await writeSourceTsconfig(join(directory, 'tsconfig.json'));
 		const previousCwd = process.cwd();
 
 		const output = captureConsole();
@@ -82,6 +103,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			await mkdir('src/config', { recursive: true });
 			await writeFile('src/config/app.ts', 'export default { tenancy: "rls" };\n');
 			await makeModuleCommand('Ticket', '--rls');
+			await makeModuleCommand('Locker', '--fields=code:string,depot:belongsTo,opened:timestamp?');
 		} finally {
 			process.chdir(previousCwd);
 			output.restore();
@@ -117,6 +139,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			}
 		}
 
+		await rm(join(directory, 'tsconfig.json'));
 		await visit();
 		expect(lintedFiles).toBeGreaterThan(0);
 		expect(lintDiagnostics).toEqual([]);
@@ -134,7 +157,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 	} finally {
 		await rm(directory, { recursive: true });
 	}
-});
+}, 30_000);
 
 test('a view collision rolls back the ordinary module and permits retry', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'module-conflict-'));

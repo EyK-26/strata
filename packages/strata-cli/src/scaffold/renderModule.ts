@@ -31,10 +31,10 @@ function renderModuleFormRequest(
 	const store = action === 'Store';
 
 	return `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, minLength, ${store ? 'required, ' : ''}stringRule } from "@getstrata/core/validation/rules";
+import { maxLength, required, ${store ? '' : 'sometimes, '}stringRule } from "@getstrata/core/validation/rules";
 
 export ${defaultExport ? 'default ' : ''}class ${name}Request extends FormRequest.rules({
-  name: [${store ? 'required(), ' : ''}stringRule(), minLength(1), maxLength(120)],
+  name: [${store ? '' : 'sometimes(), '}required(), stringRule(), maxLength(255)],
 }) {}${
 		defaultExport
 			? `
@@ -44,6 +44,8 @@ export type ${name}Data = ReturnType<${name}Request["validatePayload"]>;
 			: '\n'
 	}`;
 }
+
+const moduleTable = (moduleSlug: string) => pluralize(moduleSlug).replaceAll('-', '_');
 
 function renderModuleScaffold({
 	moduleSlug,
@@ -55,7 +57,7 @@ function renderModuleScaffold({
 
 	const pluralSlug = pluralize(moduleSlug);
 
-	const tableName = pluralSlug.replaceAll('-', '_');
+	const tableName = moduleTable(moduleSlug);
 
 	const policyModel = moduleModelImport(moduleName, ['AuthUser', 'Policy']);
 
@@ -416,4 +418,5 @@ export {
 	renderModuleFormRequest,
 	renderModuleScaffold,
 	renderModuleWebScaffold,
+	moduleTable,
 };

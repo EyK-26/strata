@@ -1,4 +1,13 @@
+import type { FieldSpec } from './fields.ts';
+import type { ParentFixture } from './relations.ts';
+import { isRequestField, testValue } from './renderFields.ts';
+
 interface ResourceTestOptions {
+	readonly fields: readonly FieldSpec[];
+	/** Records the belongsTo fields reference, by column. */
+	readonly parents: readonly (readonly [string, ParentFixture])[];
+	/** The quoted import specifier, relative to the test file, of an application source file. */
+	readonly specifier: (file: string) => string;
 	readonly route: string;
 	readonly policyName: string;
 	/** Import specifiers, relative to the test file, already quoted. */
@@ -7,6 +16,77 @@ interface ResourceTestOptions {
 	readonly rls: boolean;
 	/** React apps sign in with a session cookie; API apps with a bearer token. */
 	readonly cookies: boolean;
+}
+
+/** Only `id` is a property of a model instance. */
+const readKey = (key: string) => (key === 'id' ? '.id' : `.get("${key}")`);
+
+/** The statements that create the parent records, and what they need imported. */
+function renderParents(options: ResourceTestOptions) {
+	const imports = new Set<string>();
+
+	const statements: string[] = [];
+
+	const ids = new Map<string, string>();
+
+	let count = 0;
+
+	const create = ([column, fixture]: readonly [string, ParentFixture]): string => {
+		if (fixture.related.accountDirectory) {
+			// The signed-in user, which the test creates and deletes itself.
+			ids.set(column, 'id');
+
+			return 'id';
+		}
+
+		const parentIds = fixture.parents.map((parent) => [parent[0], create(parent)] as const);
+
+		const { className, table, key } = fixture.related;
+
+		const variable = `${className[0]?.toLowerCase()}${className.slice(1)}${++count}`;
+
+		let expression: string;
+
+		if (fixture.factory) {
+			imports.add(
+				`import { create${className}Factory } from ${options.specifier(fixture.factory.file)};`,
+			);
+
+			const factoryArguments = [
+				...(fixture.factory.tenant ? ['1'] : []),
+				...parentIds.map(([, id]) => id),
+			];
+
+			expression = `create${className}Factory(${factoryArguments.join(', ')}).create()`;
+		} else {
+			imports.add(`import { ${className} } from ${options.specifier(fixture.related.file)};`);
+
+			const values = [
+				...fixture.values.map(([name, value]) => `${name}: ${value}`),
+				...parentIds.map(([name, id]) => `${name}: ${id}`),
+			];
+
+			expression = `${className}.create({}, {${values.length ? ` ${values.join(', ')} ` : ''}})`;
+		}
+
+		statements.push(
+			`    const ${variable} = (await inScope((session) => DB.run(session, () => ${expression})))${readKey(key)};`,
+			`    cleanup.push(() =>
+      inScope((session) =>
+        session.execute({ text: 'DELETE FROM "${table}" WHERE "${key}" = $1', params: [${variable}] }),
+      ),
+    );`,
+		);
+		ids.set(column, variable);
+
+		return variable;
+	};
+
+	for (const parent of options.parents) {
+		create(parent);
+	}
+
+	return { imports: [...imports], statements, ids };
 }
 
 /** An HTTP test of the generated resource that passes before the application edits anything. */
@@ -33,15 +113,67 @@ function renderResourceTest(options: ResourceTestOptions): string {
 
     client.actingAs({ bearer: token });`;
 
+	const parents = renderParents(options);
+
+	const fields = options.fields.filter(isRequestField);
+
+	const object = (name: 'create' | 'update') =>
+		fields
+			.map((spec) => {
+				const parent = parents.ids.get(spec.name);
+
+				const value =
+					parent === undefined
+						? testValue(spec)[name]
+						: name === 'update' && spec.nullable
+							? 'null'
+							: parent;
+
+				return `      ${spec.name}: ${value},`;
+			})
+			.join('\n');
+
+	// The generated requests hold an account reference to the workspace's members.
+	const refusals = (rls ? fields.filter((spec) => spec.relation?.related.accountDirectory) : [])
+		.map(
+			({ name }, index) => `
+    // No member has this id: it is refused as an account of another workspace would be.
+    const refusal${index} = await client.postJson(path, { ...values, ${name}: 2_147_483_647 });
+
+    expect(refusal${index}.status).toBe(422);
+    expect(await refusal${index}.json()).toMatchObject({ details: { ${name}: expect.any(Array) } });
+`,
+		)
+		.join('');
+
+	const scope = parents.statements.length
+		? `
+    const inScope = <T>(work: (session: TransactionSession) => Promise<T>) =>
+      ${
+				rls
+					? 'fixtures.workspaces.run(1, work);'
+					: 'app.app.invoke({ kind: "command" }, ({ database }) => database.transaction(work));'
+			}
+
+${parents.statements.join('\n\n')}
+`
+		: '';
+
+	const extraImports = parents.statements.length
+		? `
+import { DB } from "@getstrata/core/database/model";
+import type { TransactionSession } from "@getstrata/core/database/session";`
+		: '';
+
 	return `import { expect, spyOn, test } from "bun:test";
-import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";${
+import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";${extraImports}${
 		cookies
 			? ''
 			: `
 import { resourceAbilities } from "@getstrata/core/http/resources";`
 	}
 import { createApp } from ${options.createApp};
-import ${policyName} from ${options.policy};
+import ${policyName} from ${options.policy};${parents.imports.map((line) => `\n${line}`).join('')}
 
 // Needs the migrated test database (\`bun run db:migrate:test\`).
 const environment = testEnvironment(process.env, { rls: ${rls} });
@@ -65,6 +197,8 @@ test.skipIf(!environment)("${route} over HTTP", async () => {
 
   let userId: number | undefined;
 
+  const cleanup: (() => Promise<unknown>)[] = [];
+
   try {
     expect((await app.get(path)).status).toBe(401);
 
@@ -75,9 +209,17 @@ test.skipIf(!environment)("${route} over HTTP", async () => {
     const client = app.client();
 
 ${signIn}
+${scope}
+    const values = {
+${object('create')}
+    };
+
+    const changes = {
+${object('update')}
+    };
 
     expect((await client.get(path)).status).toBe(403);
-    expect((await client.postJson(path, { name: "Example" })).status).toBe(403);
+    expect((await client.postJson(path, values)).status).toBe(403);
     // The refusals came from the policy, not from the credential.
     expect(policy[0]).toHaveBeenCalled();
     expect(policy[2]).toHaveBeenCalled();
@@ -85,14 +227,18 @@ ${signIn}
     for (const spy of policy) {
       spy.mockReturnValue(true);
     }
-
+${refusals}
     let record: string | undefined;
 
     try {
-      const created = await client.postJson(path, { name: "Example" });
+      const created = await client.postJson(path, values);
 
       expect(created.status).toBe(201);
-      record = path + "/" + ((await created.json()) as { id: number }).id;
+
+      const body = (await created.json()) as { id: number };
+
+      record = path + "/" + body.id;
+      expect(body).toMatchObject(values);
 
       const listed = await client.get(path);
 
@@ -101,16 +247,14 @@ ${signIn}
 
       const shown = await client.get(record);
 
-      expect(await shown.json()).toMatchObject({ name: "Example" });
+      expect(await shown.json()).toMatchObject(values);
 
       // Writes to one record are conditional on the version that was read.
-      const updated = await client.patchJson(
-        record,
-        { name: "Renamed" },
-        { headers: { "If-Match": shown.headers.get("etag")! } },
-      );
+      const updated = await client.patchJson(record, changes, {
+        headers: { "If-Match": shown.headers.get("etag")! },
+      });
 
-      expect(await updated.json()).toMatchObject({ name: "Renamed" });
+      expect(await updated.json()).toMatchObject(changes);
 
       const current = await client.get(record);
 
@@ -142,6 +286,10 @@ ${signIn}
       spy.mockRestore();
     }
 
+    for (const remove of cleanup.reverse()) {
+      await remove();
+    }
+
     if (userId !== undefined) {
       await fixtures.users.delete(userId);
     }
@@ -152,4 +300,4 @@ ${signIn}
 `;
 }
 
-export { renderResourceTest };
+export { readKey, renderResourceTest };

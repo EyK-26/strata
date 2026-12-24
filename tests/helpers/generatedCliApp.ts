@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -13,6 +13,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { encryptionKeyring } from './encryptionKeyring';
 import { createIsolatedPostgres } from './isolatedPostgres';
+import { writeSourceTsconfig } from './sourceTsconfig';
 
 const repository = resolve(import.meta.dir, '../..');
 
@@ -27,28 +28,18 @@ function dotenvValues(source: string): Record<string, string> {
 	return values;
 }
 
-/** A tsconfig resolving `@getstrata/*` to this repository's sources from any directory. */
-async function sourceTsconfig(directory: string): Promise<string> {
-	const config = JSON.parse(await readFile(join(repository, 'tsconfig.json'), 'utf8'));
-
-	const paths: Record<string, string[]> = config.compilerOptions.paths;
-
-	for (const [alias, targets] of Object.entries(paths)) {
-		paths[alias] = targets.map((target) => resolve(repository, target));
-	}
-
-	const path = join(directory, 'source-tsconfig.json');
-
-	await writeFile(path, JSON.stringify(config));
-
-	return path;
-}
-
 /**
- * A generated RLS API application on its own migrated PostgreSQL database, with a runtime login
- * and an operations login holding only the workspace lookup, driven through the real CLI.
+ * A generated application (RLS and API-only unless `profile` says otherwise) on its own migrated
+ * PostgreSQL database, with a runtime login and an operations login holding only the workspace
+ * lookup, driven through the real CLI.
  */
-async function createGeneratedCliApp() {
+async function createGeneratedCliApp({
+	frontend = 'api',
+	tenancy = 'rls',
+}: {
+	frontend?: 'api' | 'react';
+	tenancy?: 'rls' | 'none';
+} = {}) {
 	const database = await createIsolatedPostgres('generated_cli');
 
 	const parent = await mkdtemp(join(tmpdir(), 'strata-generated-cli-'));
@@ -96,16 +87,24 @@ async function createGeneratedCliApp() {
 		`CREATE ROLE ${roles.operations} LOGIN PASSWORD '${passwords.operations}' BYPASSRLS NOINHERIT`,
 	);
 
-	generateProject({
-		projectName: 'cli-app',
-		targetDir: directory,
-		layers: layersFromFlags(
-			parseCreateStrataArgs(['cli-app', '--frontend=api', '--tenancy=rls', '--yes']),
-		),
-		templateRoot: resolveTemplateRoot(),
-	});
+	generateProject(
+		{
+			projectName: 'cli-app',
+			targetDir: directory,
+			layers: layersFromFlags(
+				parseCreateStrataArgs([
+					'cli-app',
+					`--frontend=${frontend}`,
+					`--tenancy=${tenancy}`,
+					'--yes',
+				]),
+			),
+			templateRoot: resolveTemplateRoot(),
+		},
+		'bun',
+	);
 
-	const tsconfig = await sourceTsconfig(parent);
+	const tsconfig = await writeSourceTsconfig(join(parent, 'source-tsconfig.json'));
 
 	const env: Record<string, string> = {
 		...dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')),
@@ -114,7 +113,7 @@ async function createGeneratedCliApp() {
 		DATABASE_URL: loginUrl('runtime'),
 		APP_DATABASE_URL: loginUrl('runtime'),
 		MIGRATION_DATABASE_URL: database.url,
-		OPERATIONS_DATABASE_URL: loginUrl('operations'),
+		...(tenancy === 'rls' ? { OPERATIONS_DATABASE_URL: loginUrl('operations') } : {}),
 		REDIS_URL: process.env.REDIS_URL ?? '',
 		QUEUE_DRIVER: 'redis',
 		APP_KEY_PREFIX: `cli-${suffix}`,
@@ -140,6 +139,8 @@ async function createGeneratedCliApp() {
 				stdin: new TextEncoder().encode(options.stdin ?? ''),
 				stdout: 'pipe',
 				stderr: 'pipe',
+				// A command that leaves a handle open fails its test instead of outliving it.
+				timeout: 60_000,
 			},
 		);
 
@@ -160,19 +161,21 @@ async function createGeneratedCliApp() {
 		}
 
 		// Migrating a local database grants the operations login everything; keep only the lookup.
-		await admin(
-			`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roles.operations}`,
-			`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roles.operations}`,
-			`GRANT USAGE ON SCHEMA public TO ${roles.operations}`,
-			`GRANT SELECT (id, slug, status) ON public.tenant TO ${roles.operations}`,
-			"INSERT INTO tenant (slug) VALUES ('approved')",
-		);
+		if (tenancy === 'rls') {
+			await admin(
+				`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roles.operations}`,
+				`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roles.operations}`,
+				`GRANT USAGE ON SCHEMA public TO ${roles.operations}`,
+				`GRANT SELECT (id, slug, status) ON public.tenant TO ${roles.operations}`,
+				"INSERT INTO tenant (slug) VALUES ('approved')",
+			);
+		}
 	} catch (error) {
 		await close();
 		throw error;
 	}
 
-	return { directory, env, roles, passwords, admin, strata, close };
+	return { directory, tsconfig, env, roles, passwords, admin, strata, close };
 }
 
 export { createGeneratedCliApp };

@@ -18,7 +18,7 @@ selects the same behavior. If you have replaced directory discovery with an
 explicit manifest, include this module in your manifest.
 
 1. Review the schema and run `bun strata migrate`. The generated table has a
-   numeric `id`, `name` and timestamps. The list is paginated in ascending `id`
+   numeric `id`, `name` and timestamps, or the columns of [`--fields`](#declare-the-fields). The list is paginated in ascending `id`
    order. The API supports create, read, update and delete. The collection
    uses the configured API prefix such as `/api/v1/products`.
 2. Run `bun run db:migrate:test` and `bun test tests/feature/ProductResource.test.ts`.
@@ -32,7 +32,7 @@ explicit manifest, include this module in your manifest.
    token can request them at login. A token without the ability gets 403, for example
    `{ "abilities": ["products:list", "products:view"] }` reads but cannot write. [Resource abilities](BUILDING-APPS.md#resource-abilities)
 3. Customize `StoreProductRequest` and `UpdateProductRequest`. The update
-   request inherits the store rules until you choose different constraints.
+   request checks the same rules for the fields a client sends.
    OpenAPI uses the request and presenter definitions from the feature.
    Import the seeder in `src/db/seed.ts` only when you want example data.
 
@@ -47,6 +47,161 @@ Use a name like `Shop/Product` to group the files and generate the
 points unchanged. If an output file or a create migration for the table already
 exists, the command refuses the bundle. `make:resource Product` alone still
 creates a standalone presenter.
+
+## Declare the fields
+
+`make:model`, `make:resource --crud`, `make:module` and `make:migration` accept one list of
+columns:
+
+```bash
+bun strata make:model Product -a \
+  --fields="name:string,price:decimal,active:boolean,published_at:timestamp?,sku:string:unique"
+```
+
+Each item is `name:type[?][=default][:unique|:index]`, or `relation:belongsTo[:Model][?]`:
+
+- `?` makes the column nullable.
+- `=default` gives the column a default: `stock:integer=0`, `active:boolean=true`,
+  `status:string=draft`. The value must suit the type; a `timestamp` needs a time zone, and no
+  default holds a comma, which ends the item. A `binary` field, a relation and a `:unique` field
+  take none. The factory uses the default, and a create request may leave the field out.
+- One modifier may follow, `:unique` or `:index`.
+- `shop:belongsTo` declares `shop_id`, a foreign key to the model `Shop`, and a `belongsTo`
+  relation on the model. `author:belongsTo:User` names the model when the relation's name does
+  not. A model may reference itself, `parent:belongsTo:Category?`, only as a nullable column.
+  Generate any other target first.
+
+After a relation the command prints the `hasMany` method, and its import, to add to the parent
+model. It does not edit the parent. A `make:migration add_...` relation prints the `belongsTo`
+method for the child model too, since that model already exists. After pasting, run the `bun fmt <files>` command it prints: it names only
+the files pasted into, because formatting a whole project can rewrite an applied migration. The inverse of a self-reference
+named `parent` is `children`; any other is named after the relation.
+
+| Type        | PostgreSQL column  | Model field         | Request rule                  |
+| ----------- | ------------------ | ------------------- | ----------------------------- |
+| `string`    | `VARCHAR(255)`     | `field.string()`    | `stringRule()`, `maxLength()` |
+| `text`      | `TEXT`             | `field.string()`    | `stringRule()`                |
+| `integer`   | `INTEGER`          | `field.number()`    | `integerRange()`              |
+| `float`     | `DOUBLE PRECISION` | `field.number()`    | `numberRule()`                |
+| `decimal`   | `NUMERIC(20, 6)`   | `field.string()`    | `decimal(0, 6)`, `pattern()`  |
+| `boolean`   | `BOOLEAN`          | `field.boolean()`   | `booleanRule()`               |
+| `uuid`      | `UUID`             | `field.string()`    | `pattern()`                   |
+| `date`      | `DATE`             | `field.date()`      | `dateRule()`                  |
+| `timestamp` | `TIMESTAMPTZ`      | `field.timestamp()` | `dateTimeRule()`              |
+| `json`      | `JSONB`            | `field.json()`      | any JSON value                |
+| `binary`    | `BYTEA`            | `field.binary()`    | not accepted from requests    |
+
+A required `json` field is validated with `present()`, so `{}`, `[]`, `""`, `0` and `false` are
+accepted; only an absent or `null` value is refused.
+
+A name is a lowercase identifier. `id`, `tenant_id`, `created_at`, `updated_at` and `deleted_at`
+are reserved, and so is a name given with `--primary-key`. A `decimal` is a string from the
+database to the response, which keeps every digit, and reads back padded to six places: `9.5` is
+`9.500000`. It holds up to 14 digits before the point. A `binary` field stays out of `$fillable`,
+requests and responses, so `make:model -a`, `--crud` and `make:module` require it to be nullable.
+
+The list writes the model's `fields` and `$fillable`, the migration's columns and constraints, the
+factory's values, the create and update requests, the presenter and the HTTP test's payloads. In a
+PostgreSQL RLS app, unique constraints and indexes start with `tenant_id`, and a reference to a
+tenant-owned table includes it. A nullable field accepts `null`, which clears the column.
+Every generated update request, with or without `--fields`, is partial: it checks only the fields a
+client sends. A `string` column holds 255 characters.
+
+A required relation adds a parameter to the factory, such as
+`createProductFactory(tenantId, shopId)`. The HTTP test creates the parent records it needs and
+deletes them afterwards. The seeder looks up an existing parent. A generated factory carries a
+`// strata:factory` line naming its parameters; a test calls only such a factory, and builds the
+parent from its required columns when the line is missing or the signature changed. A `user`
+relation reuses the account the test signs in with.
+
+In an RLS application, a reference to a tenant-owned table is the composite
+`(tenant_id, <column>)` key, so it stays inside the workspace. A parent is tenant-owned when its
+model declares `tenant_id`, or when a migration enables row-level security on it with a tenant
+column the generator can read (`enableTenantRls`, `createTenantTable`, or the
+`strata:tenant-column=` policy comment). When a migration applies row-level security in a way that
+names no column, in a loop for instance, the command refuses, names the migration and says what to
+declare; a table every workspace shares is declared with `COMMENT ON TABLE <table> IS
+'strata:shared'`. `users` is the account directory, where `tenant_id` is only the home workspace, so a
+reference to it is a plain foreign key marked `strata:cross-domain`. The generated requests hold
+it to the workspace instead, with `activeWorkspaceMember()` (see the
+[database rules](BUILDING-APPS.md#conditional-input-and-live-validation)), and the generated test
+asserts the refusal.
+
+A row that references an account can live in a workspace that whoever deletes the account cannot
+see. A nullable user relation is therefore `ON DELETE SET NULL`. A required one refuses the
+delete, and its migration says so.
+
+`make:model --resource` writes a controller for one `name` field; use `-a` with `--fields` for a
+controller over every field.
+
+### Migrations from a name
+
+With `--fields`, `make:migration` reads the table and the operation from the name:
+
+| Name                                          | Writes                              |
+| --------------------------------------------- | ----------------------------------- |
+| `create_products`, `create_products_table`    | creates the table; `down` drops it¹ |
+| `add_stock_to_products`                       | adds the columns; `down` drops them |
+| `remove_stock_from_products`, `drop_…_from_…` | drops the columns; `down` adds them |
+
+¹ Every generated create migration's `down` refuses while the table holds rows, so a rollback
+never discards data. Empty the table first, or use `migrate:fresh` on a development database.
+
+For a removal, give the types the columns have now, so that `down` can restore them. PostgreSQL
+refuses a new required column while the table holds rows: give it `=default` or `?`. The command
+warns about a required column without a default. A name that states no table is an error with `--fields` and an empty migration without.
+
+### A model for an existing table
+
+`bun strata make:model Product --from-table products` writes the model of a table the runtime role
+can read, with its columns, nullability, primary key, timestamps and soft deletes. `$fillable`
+starts empty and the command lists the columns to choose from. A column whose type no
+`field.*` declares, such as an array, `point` or `money`, or whose name is not a plain
+identifier, is listed in the output and left as a comment in the `fields` block.
+
+## Keep models in step with the database
+
+The database is the source of truth: change the schema in a migration, then bring the model along.
+Nothing generates a migration from a model, and nothing migrates by itself.
+
+```bash
+bun strata make:migration add_stock_to_products --fields="stock:integer?"
+bun strata migrate        # Product: column stock is not in the model; run bun strata model:sync Product
+bun strata model:check    # exit 1 while a model and its table disagree
+bun strata model:sync Product
+```
+
+- `model:check [Model] [--json]` compares every registered model with its table: a missing or
+  unreadable table, a column without a field, a field without a column, and a type or nullability
+  that differs. It reads the catalog only, as the runtime role. A column with a `$casts` entry is
+  not compared by type, and a model declared over table metadata is compared by column names.
+- `model:sync [Model] [--dry-run]` rewrites the `fields: { ... }` object of the model and no other
+  byte of the file. It does not change `$fillable`, requests, presenters, factories or
+  seeders: exposing a column is your decision. Instead it prints, for each added column, the lines
+  to paste into each of those files that exists and into the resource test, and for each removed
+  column every line under `src/` and `tests/` that still names it (migrations aside). `--dry-run`
+  prints the same. A generated factory's record type requires every column, so `bun run check`
+  fails until the factory lists a new one. After `add_stock_to_products`, follow the printed lines,
+  then run `bun run check` and `bun test`.
+  For a computed (`GENERATED ALWAYS AS`) column it prints the record type without it, since no
+  write may set it; the column appears in the presenter only. It refuses, prints what differs and exits 1 when an entry is not a
+  plain `name: field.kind()` declaration (a spread, computed key or helper call), or when a
+  removed column is still listed in `$fillable`, `$guarded` or `$casts`.
+  The file is replaced in one step and keeps its line endings. A comment above a removed field
+  stays, and the output names it.
+- `bun strata migrate` ends with one line for each drifted model in a development environment:
+  `APP_ENV` is `local`, `development` or `dev`, or `APP_ENV` is unset and `NODE_ENV` is
+  `development`, and `NODE_ENV` is never `production`. It prints nothing elsewhere, `test`, `ci`
+  and production included. It does not boot the application: it imports the model registry and the
+  modules, and reads the catalog as the runtime role, so no provider runs. A module index file that
+  opens a listener, starts a timer or rejects a promise when it is imported affects `migrate` in
+  development as it affects `help`, `route:list` and `model:check`: module files declare, they do
+  not start work. A comparison that cannot
+  run says why and leaves the exit status of `migrate` alone. `bun strata doctor` reports the same
+  drift as a warning.
+- `model:show Product` prints the table, key, fields, mass assignment, relations, tenancy, soft
+  deletes and timestamps as aligned tables, or as JSON with `--json`. A relation is listed when its method is `return this.belongsTo(...)`
+  or another relation call.
 
 ## Start a feature
 

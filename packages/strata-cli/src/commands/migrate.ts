@@ -5,6 +5,8 @@ import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import type { StrataAppConfig } from '../types.ts';
 
+import { reportModelDrift } from './models.ts';
+
 type Environment = Readonly<Record<string, string | undefined>>;
 
 const MIGRATION_OPERATIONS = ['migrate', 'rollback', 'status', 'fresh'] as const;
@@ -151,6 +153,7 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 				: `Applied ${applied} migration(s).`
 			: 'Migrations applied.',
 	);
+	await reportModelDrift(app, environment);
 }
 
 async function migrateFreshCommand(app: StrataAppConfig, args: string[]): Promise<void> {

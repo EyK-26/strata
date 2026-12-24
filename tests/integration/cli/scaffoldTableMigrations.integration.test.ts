@@ -8,6 +8,7 @@ import type { Migration } from '@getstrata/core/database/migrations/types';
 import { RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { NAME_FIELD } from '../../../packages/strata-cli/src/scaffold/fields';
 import {
 	renderTableMigration,
 	type TableMigration,
@@ -50,7 +51,7 @@ const cases: readonly { migration: TableMigration; insert: string }[] = [
 			table: 'module_tickets',
 			key: 'id',
 			keyType: 'serial',
-			nameColumn: true,
+			fields: [NAME_FIELD],
 			tenantKey: 'module_tickets_tenant_id_id_idx',
 		},
 		insert: "INSERT INTO module_tickets (tenant_id, name) VALUES (1, 'kept')",

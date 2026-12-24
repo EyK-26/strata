@@ -93,3 +93,24 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 		'Cannot infer referenced table from column task',
 	);
 });
+
+test('a foreign key across tenants says so in the catalog', () => {
+	const create = new Blueprint('notes', 'create');
+
+	create.integer('user_id');
+	create.foreignKey(['user_id'], 'users', ['id'], { acrossTenants: true });
+
+	const [table, comment] = compileBlueprint(create);
+
+	expect(table).toContain('CONSTRAINT "notes_user_id_fkey" FOREIGN KEY ("user_id")');
+	expect(comment).toBe(
+		'COMMENT ON CONSTRAINT "notes_user_id_fkey" ON "notes" IS \'strata:cross-domain\'',
+	);
+
+	const alter = new Blueprint('notes', 'alter');
+
+	alter.foreignKey(['author_id'], 'users', ['id'], { name: 'notes_author', acrossTenants: true });
+	expect(compileBlueprint(alter).at(-1)).toBe(
+		'COMMENT ON CONSTRAINT "notes_author" ON "notes" IS \'strata:cross-domain\'',
+	);
+});

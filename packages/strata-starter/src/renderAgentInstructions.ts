@@ -64,6 +64,9 @@ For coordinated CRUD use bun strata make:resource Product --crud. Review the
 migration and implement the deny-by-default policy. The generated module registers
 the model, policy and routes. Include it explicitly if using a module manifest. Test denied access and conditional writes.
 
+Pass --fields="name:string,price:decimal,shop:belongsTo" to declare columns. The database is the
+source of truth: change it in a migration, run bun strata model:sync, then add the lines it prints.
+
 For individual files, use the local CLI from this directory; inspect each command's help before guessing flags:
 
 \`\`\`sh

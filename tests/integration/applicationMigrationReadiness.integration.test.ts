@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { SQL } from 'bun';
 
 import {
 	type AppDefinition,
@@ -192,4 +193,54 @@ test('only HTTP inventory and explicit file operations require an explicit migra
 		} finally {
 			expect((await boot.application.stop()).successful).toBe(true);
 		}
+	}));
+
+test('readModels hands over the registered models and a connection it closes, booting nothing', () =>
+	withReadinessApp(async (definition, environment) => {
+		let ran = 0;
+
+		const app = defineApp({
+			...definition,
+			createContextProviders: () => [{ name: 'witness', register: () => void ran++ }],
+		});
+
+		// The backend the work ran on, which must be gone once readModels has answered.
+		const backends: number[] = [];
+
+		const read = (sql: string) =>
+			app.migrations.readModels(environment, async ({ models, execute }) => {
+				expect(models).toEqual([]);
+
+				const [backend] = await execute<{ pid: number }>({
+					text: 'SELECT pg_backend_pid() AS pid',
+					params: [],
+				});
+
+				backends.push(backend?.pid ?? 0);
+
+				return execute<{ count: number }>({ text: sql, params: [['a', 'b']] });
+			});
+
+		const [row] = await read('SELECT cardinality($1::text[]) AS count');
+
+		expect(row?.count).toBe(2);
+		await expect(read('SELECT missing_column, $1::text[]')).rejects.toThrow('missing_column');
+
+		const observer = new SQL({ url: environment.DATABASE_URL ?? '', max: 1 });
+
+		try {
+			const alive = async () =>
+				(await observer`SELECT 1 FROM pg_stat_activity WHERE pid IN ${observer(backends)}`).length;
+
+			for (let attempt = 0; attempt < 100 && (await alive()); attempt++) {
+				await Bun.sleep(50);
+			}
+
+			expect(backends).toHaveLength(2);
+			expect(await alive()).toBe(0);
+		} finally {
+			await observer.close();
+		}
+
+		expect(ran).toBe(0);
 	}));

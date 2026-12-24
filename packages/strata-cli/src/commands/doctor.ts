@@ -4,6 +4,7 @@ import { CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 import { RedisClient } from 'bun';
 
+import { driftLines, findDrift, syncable } from '../modelSchema.ts';
 import {
 	diagnoseFailure,
 	type FailureContext,
@@ -207,6 +208,27 @@ WHERE c.oid IS NULL OR NOT has_table_privilege(c.oid,'SELECT')) AS unreadable`,
 	}
 }
 
+/** Fields that disagree with their columns. Missing and unreadable tables are `models` findings. */
+async function modelDriftCheck(app: Runtime): Promise<DoctorCheck> {
+	try {
+		const drift = (await findDrift(app)).drift.filter(syncable);
+
+		return drift.length
+			? warning(
+					'model-drift',
+					`${driftLines(drift).join(' | ')}.`,
+					'Run `bun strata model:check`, then `bun strata model:sync`.',
+				)
+			: ok('model-drift');
+	} catch {
+		return warning(
+			'model-drift',
+			'Models could not be compared with their tables.',
+			'Run `bun strata model:check --verbose`.',
+		);
+	}
+}
+
 /**
  * The failed-job table is optional to serving requests, so a missing grant on it is a warning, as
  * it leaves `/ready` successful.
@@ -328,6 +350,7 @@ async function runDoctorChecks(
 	checks.push(
 		await migrationsCheck(project, env),
 		await modelsCheck(app, env, tables),
+		await modelDriftCheck(app),
 		await storageCheck(app),
 	);
 

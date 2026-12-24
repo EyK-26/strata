@@ -9,7 +9,7 @@ import {
 } from './commandArguments.ts';
 import { cliCommands, commandDefinition, scaffoldHandlers } from './commandDefinitions.ts';
 import { printHelp } from './commands/help.ts';
-import { presentError } from './presentError.ts';
+import { presentError, presentVerbose } from './presentError.ts';
 import {
 	parseApplicationCommand,
 	printApplicationCommandHelp,
@@ -204,7 +204,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	} catch (error) {
 		console.error(
 			verbose || argv[0] === '--verbose'
-				? error
+				? presentVerbose(error)
 				: presentError(error, { command, env: await commandEnvironment(command, argv) }),
 		);
 
@@ -221,7 +221,9 @@ async function runCli(options: RunCliOptions = {}): Promise<number> {
 		const command = argv.find((arg) => !arg.startsWith('-')) ?? 'help';
 
 		console.error(
-			argv.includes('--verbose') ? error : presentError(error, { command, env: process.env }),
+			argv.includes('--verbose')
+				? presentVerbose(error)
+				: presentError(error, { command, env: process.env }),
 		);
 
 		if (options.exitProcess ?? true) {

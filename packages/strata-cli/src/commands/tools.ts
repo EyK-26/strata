@@ -14,9 +14,10 @@ import type { StrataAppConfig } from '../types.ts';
 
 import type { Diagnostic } from './diagnostics.ts';
 import { seedEntry } from './migrate.ts';
+import type { ModelCommand } from './models.ts';
 import type { TinkerStreams } from './tinker.ts';
 
-export type Tool = Diagnostic | 'down' | 'up' | 'tinker' | 'db:seed' | 'test';
+export type Tool = Diagnostic | ModelCommand | 'down' | 'up' | 'tinker' | 'db:seed' | 'test';
 
 function maintenance(root: string, down: boolean, args: string[]) {
 	const {
@@ -133,6 +134,12 @@ export async function runTool(
 ) {
 	if (name === 'down' || name === 'up') {
 		return maintenance(app.root, name === 'down', args);
+	}
+
+	if (name === 'model:show' || name === 'model:check' || name === 'model:sync') {
+		const { runModelCommand } = await import('./models.ts');
+
+		return runModelCommand(name, app, args, env);
 	}
 
 	if (name !== 'test' && name !== 'tinker' && name !== 'db:seed') {

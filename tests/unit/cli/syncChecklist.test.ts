@@ -1,0 +1,204 @@
+import { expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { columnSamples } from '../../../packages/strata-cli/src/columnSamples';
+import type { ColumnDescription } from '../../../packages/strata-cli/src/databaseInspection';
+import type { ModelSource } from '../../../packages/strata-cli/src/modelFiles';
+import { requestRules } from '../../../packages/strata-cli/src/scaffold/renderFields';
+import { addedChecklist, columnSpec } from '../../../packages/strata-cli/src/syncChecklist';
+
+const column = (
+	name: string,
+	base: string,
+	more: Partial<ColumnDescription> = {},
+): ColumnDescription => ({ name, base, type: base, nullable: false, enumerated: false, ...more });
+
+test('the checklist renders each kind of column into a module', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-checklist-'));
+
+	try {
+		const module = join(root, 'src/modules/gadget');
+
+		for (const file of ['http/requests/StoreGadgetRequest.ts', 'resources.ts']) {
+			await mkdir(dirname(join(module, file)), { recursive: true });
+			await writeFile(join(module, file), '');
+		}
+
+		await mkdir(join(root, 'src/db/factories'), { recursive: true });
+		const factory = join(root, 'src/db/factories/GadgetFactory.ts');
+
+		await writeFile(factory, 'type GadgetRecord = Omit<A, "id"> & {\n  id?: number;\n};\n\n');
+		const source = {
+			className: 'Gadget',
+			exportName: 'Gadget',
+			file: join(module, 'models/Gadget.ts'),
+		} as Omit<ModelSource, 'model'> as ModelSource;
+
+		const text = addedChecklist(
+			source,
+			[
+				column('code', 'character varying', { type: 'character varying(4)', unique: true }),
+				column('price', 'numeric', { type: 'numeric(8,2)' }),
+				column('size', 'bigint'),
+				column('shop_id', 'integer', { references: 'shops' }),
+				column('owner_id', 'integer', { references: 'owners', nullable: true }),
+				column('total', 'integer', { generated: true }),
+				column('raw', 'bytea', { nullable: true }),
+				column('updated_at', 'timestamp with time zone'),
+			],
+			root,
+		).join('\n');
+
+		for (const line of [
+			'code: [required(), stringRule(), maxLength(4)],',
+			'price: [required(), decimal(0, 2), pattern(/^[+-]?[0-9]{1,6}(?:[.]|$)/)],',
+			'src/db/factories/GadgetFactory.ts, in the definition:',
+			'shop_id: 1, // TODO: the key of a shops record',
+			'owner_id: null,',
+			'size: "1",',
+			'raw: null,',
+			'src/modules/gadget/resources.ts, in the resource:',
+			'total: { schema: { type: "integer" }',
+			'src/db/factories/GadgetFactory.ts, in place of type GadgetRecord:\n    type GadgetRecord = Omit<Omit<A, "id"> & { id?: number; }, "total">;',
+		]) {
+			expect(text).toContain(line);
+		}
+
+		// Computed by the database, so no write sets it; maintained columns are not listed.
+		expect(text).not.toContain('total: 1,');
+		expect(text).not.toContain('updated_at');
+		expect(text).toContain('Then run: bun fmt src/modules/gadget/models/Gadget.ts ');
+		expect(addedChecklist(source, [column('tenant_id', 'integer')], root)).toEqual([]);
+		// Reshaped by hand: say what to do without guessing the line.
+		await writeFile(factory, '');
+		expect(
+			addedChecklist(source, [column('total', 'integer', { generated: true })], root).join('\n'),
+		).toContain('leave the computed column(s) "total" out of the record type.');
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('sample values and rules suit the column they are for', () => {
+	const at = (type: string, base: string, extra = {}) => {
+		const described = column('c', type, { base, ...extra });
+
+		return columnSamples(described, columnSpec(described));
+	};
+
+	expect(at('character(3)', 'character')).toEqual({
+		factory: '"AAA"',
+		create: '"AAA"',
+		update: '"BBB"',
+	});
+	expect(at('character varying(2)', 'character varying').create).toBe('"Ex"');
+	expect(at('character varying(8)', 'character varying', { unique: true }).create).toBe(
+		'crypto.randomUUID().replaceAll("-", "").slice(0, 8)',
+	);
+	expect(at('mood', 'mood', { enumerated: true, labels: ['sad', 'happy'] })).toMatchObject({
+		create: '"sad"',
+		update: '"happy"',
+		rules: ['enumRule(["sad", "happy"])'],
+	});
+	expect(at('smallint', 'smallint', { unique: true })).toMatchObject({
+		factory: 'Math.floor(Math.random() * 30_000)',
+		rules: ['integerRange(-32_768, 32_767)'],
+	});
+	expect(at('numeric(3,2)', 'numeric')).toMatchObject({ create: '"9.50"', update: '"4.25"' });
+	expect(at('numeric(2,2)', 'numeric').create).toBe('"0.50"');
+	expect(at('numeric(4,0)', 'numeric').update).toBe('"24"');
+	expect(at('time without time zone', 'time without time zone').create).toBe('"03:04:05"');
+	expect(at('point', 'point').create).toBe('"TODO: a valid point value"');
+	expect(at('text', 'text')).toEqual({});
+	// The generators' own values already fit these.
+	for (const unconstrained of [
+		at('character varying(255)', 'character varying'),
+		at('character varying(255)', 'character varying', { unique: true }),
+		at('numeric', 'numeric'),
+	]) {
+		expect(unconstrained).toEqual({});
+	}
+
+	expect(at('numeric(4,1)', 'numeric', { unique: true }).create).toBe(
+		'String(Math.floor(Math.random() * 1000))',
+	);
+});
+
+test('an added account reference gets the member rule only where rows are isolated', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-checklist-'));
+
+	try {
+		const request = join(root, 'src/http/requests/StoreGadgetRequest.ts');
+
+		await mkdir(dirname(request), { recursive: true });
+		await writeFile(request, '');
+		const source = {
+			file: join(root, 'src/models/Gadget.ts'),
+			className: 'Gadget',
+		} as Omit<ModelSource, 'model'> as ModelSource;
+
+		const added = [column('owner_id', 'integer', { references: 'users' })];
+
+		const fresh = addedChecklist(source, added, root, true).join('\n');
+
+		expect(fresh).toContain('in the class body (import activeWorkspaceMember from');
+		expect(fresh).toContain('return { owner_id: activeWorkspaceMember() };');
+		expect(fresh).toContain('in the rules (import integerRange, required from');
+		expect(addedChecklist(source, added, root).join('\n')).not.toContain('activeWorkspaceMember');
+
+		// A request that already holds a member rule takes one more entry, and no second import.
+		await writeFile(
+			request,
+			`import { activeWorkspaceMember } from "somewhere";
+import {
+  integerRange,
+  required,
+} from "@getstrata/core/validation/rules";
+
+class Request {
+  protected override databaseRules() {
+    return { user_id: activeWorkspaceMember() };
+  }
+}
+`,
+		);
+		const merged = addedChecklist(source, added, root, true).join('\n');
+
+		expect(merged).toContain(
+			'src/http/requests/StoreGadgetRequest.ts, in the object databaseRules() returns:\n    owner_id: activeWorkspaceMember(),',
+		);
+		expect(merged).not.toContain('class body');
+		expect(merged).toContain('in the rules:\n');
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('a decimal rule compiles and matches what the column holds, whatever its digits', () => {
+	const rule = (type: string) => {
+		const text = requestRules(columnSpec(column('c', type, { base: 'numeric' })), false).at(-1);
+
+		const source = /^pattern\(\/(.*)\/\)$/.exec(text ?? '')?.[1];
+
+		return new RegExp(source ?? '(');
+	};
+
+	for (const [type, fits, overflows] of [
+		['numeric(2,2)', ['0.25', '.25', '-0.99', '0'], ['1.00', '10', '00.5']],
+		['numeric(3,0)', ['0', '999', '-12'], ['1000']],
+		['numeric(5,2)', ['1.25', '999.99'], ['1000.00', '.5']],
+	] as const) {
+		const pattern = rule(type);
+
+		expect(fits.filter((value) => !pattern.test(value))).toEqual([]);
+		expect(overflows.filter((value) => pattern.test(value))).toEqual([]);
+	}
+
+	const spec = columnSpec(column('c', 'numeric(2,2)', { base: 'numeric', unique: true }));
+
+	expect(columnSamples(column('c', 'numeric(2,2)', { base: 'numeric' }), spec).create).toBe(
+		'"0." + String(Math.floor(Math.random() * 100)).padStart(2, "0")',
+	);
+});

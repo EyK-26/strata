@@ -1,5 +1,6 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
+import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import {
 	moduleAbilities,
 	moduleModelImport,
@@ -16,11 +17,15 @@ interface RlsModuleNames {
 	withWeb?: boolean;
 }
 
+const rlsModuleTable = (moduleSlug: string) =>
+	`${RLS_MODULE_TABLE_PREFIX}${moduleSlug.replaceAll('-', '_')}`;
+
 function renderRlsModuleScaffold(
 	{ moduleSlug, moduleName, moduleIdentifier, withWeb = false }: RlsModuleNames,
 	migrationName: string,
+	fields: readonly FieldSpec[] = [NAME_FIELD],
 ) {
-	const table = `${RLS_MODULE_TABLE_PREFIX}${moduleSlug.replaceAll('-', '_')}`;
+	const table = rlsModuleTable(moduleSlug);
 
 	const index = `${table}_tenant_id_id_idx`;
 
@@ -195,7 +200,7 @@ export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
 		table,
 		key: 'id',
 		keyType: 'serial',
-		nameColumn: true,
+		fields,
 		tenantKey: index,
 	});
 
@@ -208,4 +213,4 @@ export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
 	};
 }
 
-export { renderRlsModuleScaffold };
+export { renderRlsModuleScaffold, rlsModuleTable };

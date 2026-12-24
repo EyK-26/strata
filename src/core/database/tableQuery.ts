@@ -35,6 +35,7 @@ import {
 	chunkRowsById,
 	countRows,
 	cursorPaginateRows,
+	explainRows,
 	findAllRows,
 	findRowById,
 	findRowByIdOrThrow,
@@ -929,6 +930,16 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			}
 
 			return sumRowsBy(plan.#binding, groupColumn, column, plan.buildOptions());
+		});
+	}
+
+	/**
+	 * PostgreSQL's plan for this query's row selection, without eager loads. `analyze` also runs
+	 * the query and reports actual rows and timings.
+	 */
+	explain(options: { readonly analyze?: boolean } = {}): Promise<string> {
+		return this.runTerminal([options.analyze === true], async (plan, analyze) => {
+			return await explainRows(plan.#binding, plan.buildOptions(), analyze);
 		});
 	}
 

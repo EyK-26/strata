@@ -185,6 +185,10 @@ bun strata make:request StoreProductRequest
 bun strata make:policy ProductPolicy
 ```
 
+Add `--fields="name:string,price:decimal"` to declare the columns, and run
+`bun strata model:check` after changing the schema. See
+[fields and model drift](GENERATORS.md#declare-the-fields).
+
 The `-m` option writes the create migration. Omit it if you already have
 one, including a migration from `make:migration create_products`.
 Declare model fields once, register the class, review the migration and connect
