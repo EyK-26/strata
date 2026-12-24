@@ -113,7 +113,7 @@ describe('jwt helpers', () => {
 	});
 });
 
-test('verifyJwt takes an options object, never a bare secret', () => {
+test('verifyJwt rejects a bare secret string as invalid input', () => {
 	const secret = 'synthetic-bare-secret-of-32-bytes-or-more';
 
 	const token = signJwt({ sub: 1 }, { secret });

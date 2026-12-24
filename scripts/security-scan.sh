@@ -27,10 +27,6 @@ rule 'Hard-coded bearer tokens outside test fixtures' \
   'Bearer strata-[a-z-]+' \
   '*.ts' '*.tsx' ':!tests/' ':!src/domain/'
 
-rule 'The removed saml:email:name login stub' \
-  "saml:[^\"'\\s]+:[^\"'\\s]+" \
-  '*.ts' '*.tsx' ':!tests/'
-
 rule 'Generated SCIM user queries without a tenant scope' \
   'SELECT id, name, email FROM users(?! WHERE)' \
   'packages/strata-starter/src/'

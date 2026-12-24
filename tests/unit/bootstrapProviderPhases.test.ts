@@ -32,7 +32,7 @@ function dependencies(): ServiceProvider {
 	};
 }
 
-test('canonical and legacy providers finish their phases before route assembly and transports', async () => {
+test('canonical and register/boot providers finish their phases before route assembly and transports', async () => {
 	const trace: string[] = [];
 
 	let ready = false;
@@ -66,11 +66,11 @@ test('canonical and legacy providers finish their phases before route assembly a
 			{
 				name: 'fixture.module',
 				register() {
-					trace.push('legacy.register');
+					trace.push('provider.register');
 				},
 				boot() {
 					expect(ready).toBe(true);
-					trace.push('legacy.boot', 'routes');
+					trace.push('provider.boot', 'routes');
 				},
 			},
 		],
@@ -80,16 +80,16 @@ test('canonical and legacy providers finish their phases before route assembly a
 
 	expect(trace).toEqual([
 		'canonical.setup',
-		'legacy.register',
+		'provider.register',
 		'canonical.boot',
-		'legacy.boot',
+		'provider.boot',
 		'routes',
 		'transport.setup',
 	]);
 	await context.dispose();
 });
 
-test('a canonical boot failure closes registered legacy and canonical resources before transport admission', async () => {
+test('a canonical boot failure closes registered provider and canonical resources before transport admission', async () => {
 	const trace: string[] = [];
 
 	const failure = new Error('canonical boot failed');
@@ -98,15 +98,15 @@ test('a canonical boot failure closes registered legacy and canonical resources 
 		[
 			dependencies(),
 			{
-				name: 'fixture.legacy',
+				name: 'fixture.second',
 				register({ onCleanup }) {
-					trace.push('legacy.register');
+					trace.push('provider.register');
 					onCleanup(() => {
-						trace.push('legacy.close');
+						trace.push('provider.close');
 					});
 				},
 				boot() {
-					trace.push('legacy.boot');
+					trace.push('provider.boot');
 				},
 			},
 		],
@@ -148,13 +148,13 @@ test('a canonical boot failure closes registered legacy and canonical resources 
 	expect(completion.successful).toBe(true);
 	expect(completion.snapshot.boot).toBe('failed');
 	expect(completion.snapshot.errors.some((item) => item.error === failure)).toBe(true);
-	expect(trace).toEqual(['legacy.register', 'legacy.close', 'canonical.close']);
+	expect(trace).toEqual(['provider.register', 'provider.close', 'canonical.close']);
 	await owner.application.stop();
-	expect(trace).toEqual(['legacy.register', 'legacy.close', 'canonical.close']);
+	expect(trace).toEqual(['provider.register', 'provider.close', 'canonical.close']);
 });
 
-test('legacy resources stay retained when cleanup fails after a canonical boot failure', async () => {
-	const cleanupFailure = new Error('legacy close failed');
+test('provider resources stay retained when cleanup fails after a canonical boot failure', async () => {
+	const cleanupFailure = new Error('provider close failed');
 
 	let closes = 0;
 
@@ -164,7 +164,7 @@ test('legacy resources stay retained when cleanup fails after a canonical boot f
 		[
 			dependencies(),
 			{
-				name: 'fixture.legacy',
+				name: 'fixture.second',
 				register({ onCleanup }) {
 					onCleanup(() => {
 						closes++;

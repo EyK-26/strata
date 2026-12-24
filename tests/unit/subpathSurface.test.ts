@@ -94,15 +94,11 @@ test('adapter internals remain available only on their dedicated subpaths', asyn
 	}
 });
 
-test('bootstrap exposes one root name per queue token and database health check', async () => {
+test('bootstrap exposes the database health check under one root name', async () => {
 	const bootstrap = await import('../../src/bootstrap/public-api.ts');
-
-	const config = await import('@getstrata/bootstrap/config');
 
 	const health = await import('@getstrata/bootstrap/health');
 
-	expect('CORE_QUEUE_TOKEN' in bootstrap).toBe(false);
-	expect(bootstrap.APPLICATION_QUEUE).toBe(config.CORE_QUEUE_TOKEN);
 	expect(bootstrap.pingDatabase).toBe(health.pingDatabase);
 });
 

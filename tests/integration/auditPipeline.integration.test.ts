@@ -110,7 +110,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 							})),
 						);
 						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
-						await createAuditLogMigration('fixture_audit', { rls: tenancy === 'rls' }).up(selected);
 						await grantPostgresAppRolePrivileges(selected, {
 							database: database.name,
 							role: decodeURIComponent(runtime.username),

@@ -98,16 +98,6 @@ describe('@getstrata/core published bundle singletons', () => {
 		});
 		await bus.dispatch(name, {});
 		expect(calls).toBe(1);
-		for (const name of [
-			'eventBus',
-			'readSharedEventBus',
-			'dispatchModelEvent',
-			'runWithDeferredModelEvents',
-		]) {
-			expect(name in events).toBe(false);
-		}
-
-		expect(await Bun.file(join(CORE_DIST, 'entries/database/transaction.js')).exists()).toBe(false);
 	});
 
 	test('main and view subpath share createWebErrorView', async () => {

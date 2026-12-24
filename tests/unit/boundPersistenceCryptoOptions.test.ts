@@ -25,9 +25,9 @@ import {
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { absoluteTemporarySignedUrl, hasValidSignature } from '@getstrata/core/http/signedUrl';
 import {
-	clearOAuthStateCookie,
-	createOAuthStateCookie,
-	verifyOAuthState,
+	clearOAuthPkceCookie,
+	readOAuthPkceCookie,
+	sealOAuthPkceCookie,
 } from '@getstrata/core/security/oauthState';
 
 import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
@@ -69,7 +69,9 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 
 	try {
 		process.env.SESSION_SECRET = 'unrelated-ambient-before';
-		const oauth = createOAuthStateCookie(one);
+		const handshake = { state: 'oauth-state-one', codeVerifier: 'v'.repeat(43) };
+
+		const oauth = sealOAuthPkceCookie(handshake, one);
 
 		const confirm = createPasswordConfirmCookie(1, 3, confirmOne);
 
@@ -91,8 +93,10 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 		assert.equal(new URL(signed).origin, 'https://one.test');
 		assert.equal(hasValidSignature(signed, one.secret), true);
 		assert.equal(hasValidSignature(signed, two.secret), false);
-		assert.equal(verifyOAuthState(cookieRequest(oauth.cookie), oauth.state, one), true);
-		assert.equal(verifyOAuthState(cookieRequest(oauth.cookie), oauth.state, two), false);
+		assert.deepEqual(readOAuthPkceCookie(cookieRequest(oauth), handshake.state, one), {
+			codeVerifier: handshake.codeVerifier,
+		});
+		assert.equal(readOAuthPkceCookie(cookieRequest(oauth), handshake.state, two), null);
 		assert.equal(hasFreshPasswordConfirmation(cookieRequest(confirm), 1, 3, confirmOne), true);
 		assert.equal(
 			hasFreshPasswordConfirmation(cookieRequest(confirm), 1, 3, {
@@ -265,10 +269,10 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			'Explicit absent production secret cannot fall back to ambient credentials',
 		);
 		for (const header of [
-			oauth.cookie,
+			oauth,
 			confirm,
 			pending,
-			clearOAuthStateCookie(one),
+			clearOAuthPkceCookie(one),
 			clearPendingMfaCookie(pendingOne),
 		]) {
 			assert.match(header, /^__Host-/);
@@ -278,10 +282,10 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 		}
 
 		for (const header of [
-			createOAuthStateCookie(two).cookie,
+			sealOAuthPkceCookie(handshake, two),
 			createPasswordConfirmCookie(2, 4, confirmTwo),
 			createPendingMfaCookie(2, 4, pendingTwo),
-			clearOAuthStateCookie(two),
+			clearOAuthPkceCookie(two),
 			clearPendingMfaCookie(pendingTwo),
 		]) {
 			assert.doesNotMatch(header, /; Secure/);

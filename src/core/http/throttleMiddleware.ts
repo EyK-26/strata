@@ -248,7 +248,7 @@ function createCredentialAdmission(
 
 		const normalized = account?.trim().toLowerCase();
 
-		// v3 stores each window as a hash; v2 strings are never read with the wrong type.
+		// Each window is a hash. The version in the prefix changes with the stored shape.
 		const prefix = purpose ? `credential-v3-${purpose}` : 'credential-v3';
 
 		const refunds: ThrottleRefund[] = [];

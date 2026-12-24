@@ -1461,7 +1461,6 @@ function effectiveQueueCapabilities(
 }
 
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
-export { CORE_QUEUE_TOKEN as APPLICATION_QUEUE } from '@getstrata/core/contracts/serviceTokens';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
 export { APPLICATION_OUTBOX } from './moduleServices';
 export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';

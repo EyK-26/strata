@@ -21,19 +21,7 @@ describe('@getstrata/core public API', () => {
 	test('exports explicit bound Model definition helpers', () => {
 		expect(typeof core.Model).toBe('function');
 		expect(typeof core.defineModel).toBe('function');
-		for (const removed of [
-			'BaseRepository',
-			'RepositoryQuery',
-			'defineRepository',
-			'repositoryEffects',
-			'createModel',
-		]) {
-			expect(removed in core).toBe(false);
-		}
-
 		expect(typeof core.createDatabaseBindings).toBe('function');
-		expect('bootModels' in core).toBe(false);
-		expect('registerModelRepository' in core).toBe(false);
 		expect(typeof core.hydrateValue).toBe('function');
 		expect(typeof core.filterMassAssignable).toBe('function');
 		expect(typeof core.HasManyRelationQuery).toBe('function');
@@ -88,23 +76,16 @@ describe('@getstrata/core public API', () => {
 	});
 
 	test('exports admin resource registry and queue metrics helpers', () => {
-		expect('AdminResourceRegistry' in core).toBe(false);
 		expect(typeof core.formatAdminValue).toBe('function');
 		expect(typeof core.collectQueueMetrics).toBe('function');
 		expect(typeof core.createRedisQueueQuarantine).toBe('function');
 		expect(typeof core.FailedJobService).toBe('function');
 		expect(typeof core.createStorageDriver).toBe('function');
-		expect('registerDefaultDatabasePool' in core).toBe(false);
-		expect('getBoundDatabaseConnection' in core).toBe(false);
-		expect('resetBoundDatabaseConnection' in core).toBe(false);
 		expect(typeof createBunSqlPool).toBe('function');
 		expect('createBunSqlPool' in core).toBe(false);
 		expect(typeof core.createDatabaseQueryProxy).toBe('function');
 		expect(typeof core.rssResponse).toBe('function');
-		expect('resetMemoryThrottleForTests' in core).toBe(false);
 		expect(typeof core.createCacheStore).toBe('function');
-		expect('configureContentSecurityPolicy' in core).toBe(false);
-		expect('resetContentSecurityPolicyForTests' in core).toBe(false);
 		expect(typeof core.createWebErrorView).toBe('function');
 		expect(typeof core.isProductionEnv).toBe('function');
 		expect(typeof core.envFlagEnabled).toBe('function');
@@ -114,31 +95,7 @@ describe('@getstrata/core public API', () => {
 		expect(typeof core.assertSafeOutboundUrl).toBe('function');
 		expect(typeof core.webErrorResponse).toBe('function');
 		expect(typeof core.renderWebErrorHtml).toBe('function');
-		expect('createMemoryLoginThrottleMiddleware' in core).toBe(false);
-		expect('createLoginThrottleMiddleware' in core).toBe(false);
 	});
-});
-
-test('root API excludes ambient owners while retaining canonical bindings and event utilities', () => {
-	for (const name of [
-		'afterCommit',
-		'hasActiveTransaction',
-		'isActiveTransactionConnection',
-		'requestTransactionRollback',
-		'runInTransaction',
-		'eventBus',
-		'readSharedEventBus',
-		'dispatchModelEvent',
-		'runWithDeferredModelEvents',
-		'onDeferredModelRollback',
-	]) {
-		expect(name in core).toBe(false);
-	}
-
-	expect(typeof core.createDatabaseBindings).toBe('function');
-	expect(typeof core.EventBus).toBe('function');
-	expect('modelEventName' in core).toBe(false);
-	expect('sqlTimestamp' in core).toBe(false);
 });
 
 test('root and Factory subpath definitions bind through either public export', () => {

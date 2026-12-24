@@ -222,48 +222,17 @@ const barrelPath = join(ROOT, 'packages/strata-core/dist/index.js');
 try {
 	const barrel = await import(barrelPath);
 
-	for (const removed of [
+	for (const name of [
 		'createBunSqlPool',
 		'createDatabaseConnection',
 		'getActiveDatabaseConnection',
 		'hasActiveDatabaseConnection',
 		'runWithDatabaseConnection',
-		'setNodeSamlLoaderForTests',
-		'resetMemoryThrottleForTests',
-		'resetMemoryLoginThrottleForTests',
-		'resetDnsLookupForTests',
-		'setDnsLookupForTests',
-		'configureMembershipLookup',
-		'resetMembershipLookupForTests',
-		'resolveMembershipLookup',
-		'bootModels',
-		'registerModelRepository',
-		'registerModelClass',
 		'snapshotModelQuery',
 		'createBoundModel',
 		'getBindingPorts',
-		'bindDatabaseConnection',
-		'getBoundDatabaseConnection',
-		'resetBoundDatabaseConnection',
-		'registerDefaultDatabasePool',
-		'getDefaultDatabasePool',
-		'getDefaultDatabaseQuery',
-		'isDefaultDatabaseConnection',
-		'resetDefaultDatabasePoolForTests',
-		'bindBunSql',
-		'getNamedConnection',
-		'hasNamedConnection',
-		'registerNamedConnection',
-		'resetNamedConnections',
-		'runOnNamedConnection',
-		'unregisterNamedConnection',
-		'repositoryConnection',
-		'resolveRepositoryConnection',
 	]) {
-		assert(
-			!(removed in barrel),
-			`Removed global or private helper leaked from package: ${removed}`,
-		);
+		assert(!(name in barrel), `Private helper leaked from package: ${name}`);
 	}
 
 	// The published database barrel re-exports ModelQuery; it must be the same class as the

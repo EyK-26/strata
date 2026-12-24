@@ -152,7 +152,7 @@ async function loadMigrationsFromDirectory(
 			(entry) =>
 				(entry.endsWith('.ts') || entry.endsWith('.js')) &&
 				!entry.endsWith('.d.ts') &&
-				!['types', 'index', 'runner', 'advisoryLock', 'migrationDatabase', 'execution'].some(
+				!['types', 'index', 'runner'].some(
 					(name) => entry === `${name}.ts` || entry === `${name}.js`,
 				),
 		)

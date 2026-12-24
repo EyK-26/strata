@@ -180,15 +180,7 @@ try {
       assert.equal(grant?.allowed,privilege!=='UPDATE');
     }
   }
-  const [server] = await sql.unsafe<{ version: number }[]>(
-    "SELECT current_setting('server_version_num')::int AS version",
-  );
-  const maintenance = [
-    "TRUNCATE",
-    "REFERENCES",
-    "TRIGGER",
-    ...(server && server.version >= 170000 ? ["MAINTAIN"] : []),
-  ];
+  const maintenance = ["TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"];
   for (const table of ["notes", "acl_future_notes"]) {
     for (const privilege of maintenance) {
       const [row] = await sql.unsafe<{ allowed: boolean }[]>(

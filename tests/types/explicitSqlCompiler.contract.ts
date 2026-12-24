@@ -67,10 +67,6 @@ export function explicitCompilerContracts(session: DatabaseSession) {
 	Query.assertSafeProjectionExpression('COUNT(*)', dialect);
 	// @ts-expect-error Projection validation requires the compiler's identifier quoting.
 	Query.assertSafeProjectionExpression('COUNT(*)');
-	// @ts-expect-error Removed ambient SELECT signature has no compatibility overload.
-	Query.buildSelectQuery(table, { where: { id: 1 } });
-	// @ts-expect-error Removed ambient INSERT signature has no compatibility overload.
-	Query.buildInsertQuery(table, { label: 'ready' });
 	// @ts-expect-error Identifier formatting requires an explicit descriptor first.
 	Query.quoteIdentifier('widgets');
 	// @ts-expect-error A driver name alone is not a SqlDialect descriptor.

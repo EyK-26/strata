@@ -113,7 +113,6 @@ try {
 		HOST: '127.0.0.1',
 	};
 
-	delete env.DOGFOOD_APP;
 	delete env.STRATA_SCHEMA;
 
 	if (productionRls) {

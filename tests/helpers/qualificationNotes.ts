@@ -57,10 +57,11 @@ export default {name:'0002_qualification_notes',async up(db){${statements.map((s
 import {service} from '@getstrata/core/contracts/services';
 import {createServiceToken} from '@getstrata/core/contracts/token';
 import {modelEffects,type AfterCommitModelListener} from '@getstrata/core/database/definitions';
-import {APPLICATION_QUEUE,APPLICATION_WEBHOOKS} from '@getstrata/bootstrap/application';
+import {APPLICATION_WEBHOOKS} from '@getstrata/bootstrap/application';
+import {CORE_QUEUE_TOKEN} from '@getstrata/core/contracts/serviceTokens';
 import {Note,type NoteRecord} from '../models/Note.ts';
 const created=createServiceToken<AfterCommitModelListener<NoteRecord>>('qualification.notes.created');
-export default {services:[service(created,{lifetime:'application',dependencies:[APPLICATION_QUEUE,APPLICATION_WEBHOOKS],create:(queue,webhooks)=>async(data,{database})=>{await webhooks.dispatch(database,queue,'notes.created',data);}})],modelEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
+export default {services:[service(created,{lifetime:'application',dependencies:[CORE_QUEUE_TOKEN,APPLICATION_WEBHOOKS],create:(queue,webhooks)=>async(data,{database})=>{await webhooks.dispatch(database,queue,'notes.created',data);}})],modelEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
 `,
 		);
 		// A native sink fault: delivery rows for the "recording" event fail after the delivery.

@@ -144,15 +144,6 @@ export async function verifyGeneratedAuthHttp(
 	await me({ cookie }, 200);
 	await me({ authorization: `Bearer ${body.token}` }, 200);
 	await me({ authorization: `Basic ${btoa(`${credentials.email}:${credentials.password}`)}` }, 200);
-	// Starters no longer generate the JWT mint route.
-	const minted = await request('/api/auth/token', {
-		method: 'POST',
-		headers: csrf.headers,
-		body: JSON.stringify(credentials),
-	});
-
-	assert.equal(minted.status, 404);
-	await minted.text();
 	await me({ authorization: 'Bearer invalid', cookie }, 401);
 
 	async function issue(email: string) {

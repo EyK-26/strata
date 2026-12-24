@@ -101,15 +101,14 @@ function isOAuthEnabled(env: Record<string, string | undefined>): boolean {
 		envFlagEnabled(env.FEATURE_SAML) ||
 		Boolean(env.GITHUB_CLIENT_ID?.trim()) ||
 		Boolean(env.OIDC_ISSUER?.trim()) ||
-		Boolean(env.SAML_IDP_SSO_URL?.trim()) ||
-		Boolean(env.SAML_LOGIN_URL?.trim())
+		Boolean(env.SAML_IDP_SSO_URL?.trim())
 	);
 }
 
 function isHeaderOnlyAuth(env: Record<string, string | undefined>): boolean {
 	const frontend = env.FRONTEND_MODE?.trim() ?? '';
 
-	return env.AUTH_MODE === 'headers' || (frontend === 'api' && env.AUTH_DEV_HEADERS === 'true');
+	return frontend === 'api' && env.AUTH_DEV_HEADERS === 'true';
 }
 
 function isCorsConfigured(env: Record<string, string | undefined>): boolean {

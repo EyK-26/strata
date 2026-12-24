@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import { queueFailedCommand } from '@getstrata/cli/queueFailed';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
 import { RedisStreamsWorker } from '@getstrata/core/queue/redisQueue';
 import { SQL } from 'bun';
@@ -111,7 +112,7 @@ test('the starter schema indexes failed jobs by failure time', async () => {
 	}, 'queue_storage_migration');
 });
 
-test('the fixture migration requires a job id on every failed job and indexes failure time', async () => {
+test('the fixture migration requires a job id, one row per delivery key and keeps a large handoff', async () => {
 	await withIsolatedPostgres(async ({ url }) => {
 		const sql = new SQL(url);
 
@@ -126,6 +127,38 @@ test('the fixture migration requires a job id on every failed job and indexes fa
 			expect(
 				await sql.unsafe("SELECT to_regclass('idx_failed_job_failed_at')::text AS storage_index"),
 			).toEqual([{ storage_index: 'idx_failed_job_failed_at' }]);
+
+			const handoff = createQueueHandoff({
+				key: new Uint8Array(32).fill(37),
+				audience: 'fixture-storage',
+			});
+
+			const payload = { nested: { value: 7 } };
+
+			const identity = {
+				actor: { kind: 'principal' as const, claims: { id: 7, data: 'x'.repeat(16000) } },
+				tenant: { id: 1 },
+			};
+
+			const sealed = handoff.seal('owned-job', payload, identity);
+
+			const delivery = (jobId: string) =>
+				sql.unsafe(
+					`INSERT INTO failed_job (job_name, job_id, handoff, delivery_key, payload, exception)
+						VALUES ('owned-job', $1, $2, 'entry', $3::jsonb, 'failed')`,
+					[jobId, sealed, payload],
+				);
+
+			await delivery('first');
+			await expect(delivery('second')).rejects.toThrow('duplicate key');
+
+			const [row] = await sql.unsafe<{ handoff: string }[]>('SELECT handoff FROM failed_job');
+
+			expect(sealed.length).toBeGreaterThan(16000);
+			expect(row?.handoff).toBe(sealed);
+			expect(handoff.verify({ name: 'owned-job', payload, handoff: row?.handoff ?? '' })).toEqual(
+				identity,
+			);
 		} finally {
 			await sql.close();
 		}

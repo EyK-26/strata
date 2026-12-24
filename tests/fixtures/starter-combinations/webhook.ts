@@ -7,10 +7,9 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
 import { RedisClient } from 'bun';
 
-const {
-	APPLICATION_WEBHOOKS: STARTER_WEBHOOK_OPTIONS_TOKEN,
-	APPLICATION_QUEUE: STARTER_QUEUE_TOKEN,
-} = await import('@getstrata/bootstrap/application');
+const { APPLICATION_WEBHOOKS: STARTER_WEBHOOK_OPTIONS_TOKEN } =
+	await import('@getstrata/bootstrap/application');
+const { CORE_QUEUE_TOKEN } = await import('@getstrata/core/contracts/serviceTokens');
 const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 const { default: Dispatch } = await import(resolve('src/jobs/dispatchOutboundWebhookJob.ts'));
@@ -50,9 +49,7 @@ try {
 	console.log(JSON.stringify({ ownedRedisPattern: redis ? pattern : null, baselineEmpty: true }));
 	const worker = redisUrl ? app.worker : undefined;
 	if (redisUrl) assert.ok(worker, 'Redis fixture requires the app-owned worker transport');
-	const queue = await app.application.run((scope: CommandScope) =>
-		scope.resolve(STARTER_QUEUE_TOKEN),
-	);
+	const queue = await app.application.run((scope: CommandScope) => scope.resolve(CORE_QUEUE_TOKEN));
 	const webhooks = await app.application.run((scope: CommandScope) =>
 		scope.resolve(STARTER_WEBHOOK_OPTIONS_TOKEN),
 	);

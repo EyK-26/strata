@@ -87,14 +87,9 @@ describe('web bootstrap barrel', () => {
 		expect(web.parseFormBody).toBe(parseFormBody);
 		expect(web.createCsrfProtection).toBe(coreCreateCsrfProtection);
 		expect(web.slugify).toBe(slugify);
-		expect('createRouteKernel' in web).toBe(false);
 		expect(web.routeParams).toBe(routing.routeParams);
 		expect(web.toRouteRequest).toBe(routing.toRouteRequest);
 		expect(web.wrapSecuredRouteModelByKey).toBe(routing.wrapSecuredRouteModelByKey);
-		expect('wrapWebLogin' in web).toBe(false);
-		expect('wrapWebLogin' in routing).toBe(false);
-		expect('wrapWebRegister' in web).toBe(false);
-		expect('wrapWebRegister' in routing).toBe(false);
 		expect(web.convertAppRoutesToBunRoutes).toBe(server.convertAppRoutesToBunRoutes);
 		expect(web.createWebServer).toBe(server.createWebServer);
 		expect(web.CookieSessionAuthManager).toBe(session.CookieSessionAuthManager);

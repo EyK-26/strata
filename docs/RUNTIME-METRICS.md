@@ -126,7 +126,7 @@ Applications that compose their own metrics routes can pass a worker transport a
 
 Priorities are fixed `high`, `default`, `low`. These are shared application-namespace gauges: if multiple processes scrape the same Redis namespace, use `max` or one designated target, **not sum across replicas**. HTTP request counters remain per process and can be summed across replicas. Snapshot reads are observational and require only access to the relevant queue protocol keys/commands, not database privileges or a tenant bypass.
 
-`collectQueueMetrics()` remains available. Its `failedCount` is a sample capped at 1,000 SQL failures and its pending depth semantics differ; do not treat it as an exact failed total. This new scrape deliberately does not expose that value as an authoritative gauge.
+`collectQueueMetrics()` is a separate collector. Its `failedCount` is a sample capped at 1,000 SQL failures and its pending depth semantics differ; do not treat it as an exact failed total. The scrape deliberately does not expose that value as an authoritative gauge.
 
 ## Operational limits
 

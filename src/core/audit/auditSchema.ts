@@ -3,7 +3,7 @@ import { enableTenantRlsSql, RLS_HELPER_SQL } from '../tenant/enableTenantRls';
 
 function auditLogStatements(rls = false): string[] {
 	return [
-		`CREATE TABLE IF NOT EXISTS audit_log (
+		`CREATE TABLE audit_log (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT,
     action TEXT NOT NULL,
@@ -19,10 +19,10 @@ function auditLogStatements(rls = false): string[] {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     exported_at TIMESTAMPTZ
   )`,
-		'CREATE INDEX IF NOT EXISTS idx_audit_log_pending ON audit_log (id) WHERE exported_at IS NULL',
+		'CREATE INDEX idx_audit_log_pending ON audit_log (id) WHERE exported_at IS NULL',
 		...(rls
 			? [
-					'CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
+					'CREATE INDEX idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
 					RLS_HELPER_SQL,
 					enableTenantRlsSql('audit_log'),
 				]

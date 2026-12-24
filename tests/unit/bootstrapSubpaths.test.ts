@@ -85,12 +85,6 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(typeof view.createViewProvider).toBe('function');
 	});
 
-	test('the provider-based startup subpaths are not shipped', async () => {
-		for (const removed of ['context', 'dependencies', 'providers']) {
-			expect(await Bun.file(join(BOOTSTRAP_DIST, `entries/${removed}.js`)).exists()).toBe(false);
-		}
-	});
-
 	test('secretsGuard exports assertProductionSecrets without app domain or config', async () => {
 		const secretsGuard = await import(join(BOOTSTRAP_DIST, 'entries/secretsGuard.js'));
 
@@ -106,8 +100,6 @@ describe('@getstrata/bootstrap published subpaths', () => {
 
 		expect(typeof discover.createModuleDiscovery).toBe('function');
 		expect(typeof discover.ensureModulesLoaded).toBe('function');
-		expect('discoverModules' in discover).toBe(false);
-		expect('configureModulesDirectory' in discover).toBe(false);
 	});
 
 	test('discoverListeners exports listener registrars', async () => {

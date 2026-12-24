@@ -87,11 +87,6 @@ for (const name of ['resolveQueueConfig', 'snapshotQueueRetryPolicy', 'readQueue
 	assert.equal(typeof queuePolicy[name], 'function', `Queue policy artifact is missing ${name}`);
 }
 
-assert.equal(
-	'queueConfig' in queuePolicy,
-	false,
-	'Queue policy must not expose the removed ambient getter',
-);
 const capturedPolicy = queuePolicy.resolveQueueConfig({
 	QUEUE_MAX_ATTEMPTS: '2',
 	QUEUE_BACKOFF_MS: '0',

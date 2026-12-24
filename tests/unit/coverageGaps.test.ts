@@ -24,11 +24,6 @@ import { EventBus } from '@getstrata/core/events';
 import { Job } from '@getstrata/core/queue';
 import { FailedJobService } from '@getstrata/core/queue/failedJobService';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import {
-	clearOAuthStateCookie,
-	createOAuthStateCookie,
-	verifyOAuthState,
-} from '@getstrata/core/security/oauthState';
 import { guestCanViewResource, isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { assertSafeOutboundUrl, isBlockedHostname } from '@getstrata/core/security/safeUrl';
 import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
@@ -148,44 +143,6 @@ describe('coverage gap helpers', () => {
 				sessionCookieOptionsFromEnvironment(process.env),
 			),
 		).toBeNull();
-
-		const oauth = createOAuthStateCookie();
-
-		expect(
-			verifyOAuthState(
-				new Request('http://example.test/', {
-					headers: { cookie: `other=1; ${oauth.cookie}; another=2` },
-				}),
-				oauth.state,
-			),
-		).toBe(true);
-
-		const originalNow = Date.now;
-
-		Date.now = () => originalNow() + 11 * 60 * 1000;
-		try {
-			expect(
-				verifyOAuthState(
-					new Request('http://example.test/', {
-						headers: { cookie: oauth.cookie.split(';')[0] ?? '' },
-					}),
-					oauth.state,
-				),
-			).toBe(false);
-		} finally {
-			Date.now = originalNow;
-		}
-
-		expect(
-			verifyOAuthState(
-				new Request('http://example.test/', {
-					headers: { cookie: 'oauth_state=only.two' },
-				}),
-				'only',
-			),
-		).toBe(false);
-
-		expect(clearOAuthStateCookie()).toContain('Max-Age=0');
 	});
 
 	test('covers safe url, scim token parsing, and encryption helpers', () => {

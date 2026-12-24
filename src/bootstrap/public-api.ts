@@ -1,7 +1,6 @@
 export {
 	APPLICATION_BILLING,
 	APPLICATION_OUTBOX,
-	APPLICATION_QUEUE,
 	APPLICATION_WEBHOOKS,
 	type AppDefinition,
 	type ApplicationAuthOptions,

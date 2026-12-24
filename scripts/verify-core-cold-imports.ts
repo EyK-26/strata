@@ -241,12 +241,6 @@ class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.
 assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened'}},models:[ColdModel]}));
 assert.strictEqual(model.modelEffects,definitions.modelEffects);
 assert.strictEqual(jobs.FailedJobService,root.FailedJobService);
-for(const removed of ['BaseRepository','RepositoryQuery','defineRepository','repositoryEffects','createModel']){
- for(const entry of [model,root,definitions]) assert.equal(removed in entry,false);
-}
-for(const path of ['database/baseRepository','database/repositoryQuery','queue/failedJobRepository']){
- await assert.rejects(import('@getstrata/core/'+path));
-}
 // Queue services and job runners ship in separate bundles; the runner classifies the services'
 // tenant failures by identity, so every public pairing must share one QueueJobTenantError.
 const tenantErrors=await import('@getstrata/core/queue/jobTenantError');

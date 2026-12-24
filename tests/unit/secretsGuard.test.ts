@@ -1068,7 +1068,7 @@ describe('production feature and token checks', () => {
 			{ FEATURE_OAUTH: 'true' },
 			{ GITHUB_CLIENT_ID: 'gh-client' },
 			{ OIDC_ISSUER: 'https://idp.example' },
-			{ SAML_LOGIN_URL: 'https://idp.example/login' },
+			{ SAML_IDP_SSO_URL: 'https://idp.example/login' },
 		];
 
 		for (const signal of signals) {
@@ -1104,9 +1104,9 @@ describe('production feature and token checks', () => {
 	});
 
 	test('blocks header-only authentication', () => {
-		expect(() => assertProductionSecrets({ ...base, AUTH_MODE: 'headers' })).toThrow(
-			/header-only authentication is not allowed/,
-		);
+		expect(() =>
+			assertProductionSecrets({ ...base, FRONTEND_MODE: 'api', AUTH_DEV_HEADERS: 'true' }),
+		).toThrow(/header-only authentication is not allowed/);
 	});
 
 	test('rls tenancy accepts a non-PostgreSQL runtime URL without a role check', () => {

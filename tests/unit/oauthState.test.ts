@@ -3,16 +3,14 @@ import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 
 import {
 	clearOAuthPkceCookie,
-	clearOAuthStateCookie,
 	clearOidcPkceCookie,
 	clearSamlStateCookie,
-	createOAuthStateCookie,
+	createOAuthState,
 	createSamlStateCookie,
 	readOAuthPkceCookie,
 	readOidcPkceCookie,
 	sealOAuthPkceCookie,
 	sealOidcPkceCookie,
-	verifyOAuthState,
 	verifySamlState,
 	verifySignedOAuthStateValue,
 } from '@getstrata/core/security/oauthState';
@@ -70,32 +68,22 @@ function sealedPayload(payload: unknown): string {
 }
 
 describe('oauth browser state', () => {
-	test('signature verification alone does not establish browser binding', () => {
-		const issued = createOAuthStateCookie(options);
-
-		const other = createOAuthStateCookie(options);
+	test('signature verification accepts only a whole signed state', () => {
+		const issued = createOAuthState(options);
 
 		expect(verifySignedOAuthStateValue(issued.state, options)).toBe(true);
 		expect(verifySignedOAuthStateValue('wrong-state', options)).toBe(false);
 		expect(verifySignedOAuthStateValue('x'.repeat(161), options)).toBe(false);
-		expect(verifyOAuthState(request(), issued.state, options)).toBe(false);
-		expect(verifyOAuthState(request(pair(other.cookie)), issued.state, options)).toBe(false);
-		expect(verifyOAuthState(request(pair(issued.cookie)), issued.state, options)).toBe(true);
-		expect(verifyOAuthState(request(pair(issued.cookie)), null, options)).toBe(false);
-		expect(verifyOAuthState(request(pair(issued.cookie)), '   ', options)).toBe(false);
-		expect(verifyOAuthState(request(pair(issued.cookie)), ` ${issued.state} `, options)).toBe(
-			false,
-		);
+		expect(verifySignedOAuthStateValue(` ${issued.state} `, options)).toBe(false);
 	});
 
 	test('OAuth and SAML signatures cannot be substituted even with renamed matching cookies', () => {
-		const oauth = createOAuthStateCookie(options);
+		const oauth = createOAuthState(options);
 
 		const saml = createSamlStateCookie(options);
 
 		expect(verifySamlState(request(pair(saml.cookie)), saml.state, options)).toBe(true);
 		expect(verifySignedOAuthStateValue(saml.state, options)).toBe(false);
-		expect(verifyOAuthState(request(`oauth_state=${saml.state}`), saml.state, options)).toBe(false);
 		expect(verifySamlState(request(`saml_state=${oauth.state}`), oauth.state, options)).toBe(false);
 		expect(saml.cookie).toContain('SameSite=None; Max-Age=600; Secure');
 		const second = createSamlStateCookie(options);
@@ -126,12 +114,12 @@ describe('oauth browser state', () => {
 
 			const valid = signed(String(now));
 
-			const legacy = createHmac('sha256', options.secret).update(`${nonce}.${now}`).digest('hex');
+			const bareKey = createHmac('sha256', options.secret).update(`${nonce}.${now}`).digest('hex');
 
 			expect(verifySignedOAuthStateValue(valid, options)).toBe(true);
 			expect(verifySignedOAuthStateValue(signed(String(now + 60_000)), options)).toBe(true);
 			for (const invalid of [
-				`${nonce}.${now}.${legacy}`,
+				`${nonce}.${now}.${bareKey}`,
 				'abc.def.ghi',
 				'only.two',
 				`${valid}.extra`,
@@ -156,7 +144,6 @@ describe('oauth browser state', () => {
 				`${nonce}.${now}.${'0'.repeat(64)}`,
 			]) {
 				expect(verifySignedOAuthStateValue(invalid, options)).toBe(false);
-				expect(verifyOAuthState(request(`oauth_state=${invalid}`), invalid, options)).toBe(false);
 			}
 		});
 	});
@@ -164,16 +151,16 @@ describe('oauth browser state', () => {
 	test('state expiry and SAML expiry reject at the boundary', () => {
 		const now = 1_800_000_000_000;
 
-		const oauth = at(now, () => createOAuthStateCookie(options));
+		const oauth = at(now, () => createOAuthState(options));
 
 		const saml = at(now, () => createSamlStateCookie(options));
 
 		at(now + lifetime - 1, () => {
-			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state, options)).toBe(true);
+			expect(verifySignedOAuthStateValue(oauth.state, options)).toBe(true);
 			expect(verifySamlState(request(pair(saml.cookie)), saml.state, options)).toBe(true);
 		});
 		at(now + lifetime, () => {
-			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state, options)).toBe(false);
+			expect(verifySignedOAuthStateValue(oauth.state, options)).toBe(false);
 			expect(verifySamlState(request(pair(saml.cookie)), saml.state, options)).toBe(false);
 		});
 	});
@@ -184,14 +171,11 @@ describe('oauth browser state', () => {
 
 			const prefix = production ? '__Host-' : '';
 
-			const oauth = createOAuthStateCookie(settings);
-
 			const saml = createSamlStateCookie(settings);
 
 			const pkce = sealOidcPkceCookie(handshake, settings);
 
 			for (const [cookie, cleared, name] of [
-				[oauth.cookie, clearOAuthStateCookie(settings), 'oauth_state'],
 				[saml.cookie, clearSamlStateCookie(saml.state, settings) ?? '', `saml_state_${saml.state}`],
 				[pkce, clearOidcPkceCookie(settings), 'oidc_pkce'],
 			] as const) {
@@ -210,7 +194,6 @@ describe('oauth browser state', () => {
 				}
 			}
 
-			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state, settings)).toBe(true);
 			expect(verifySamlState(request(pair(saml.cookie)), saml.state, settings)).toBe(true);
 			expect(readOidcPkceCookie(request(pair(pkce)), handshake.state, settings)).toEqual({
 				nonce: handshake.nonce,
@@ -218,7 +201,6 @@ describe('oauth browser state', () => {
 			});
 			const otherMode = { ...settings, production: !production };
 
-			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state, otherMode)).toBe(false);
 			expect(verifySamlState(request(pair(saml.cookie)), saml.state, otherMode)).toBe(false);
 			expect(readOidcPkceCookie(request(pair(pkce)), handshake.state, otherMode)).toBeNull();
 		}
@@ -244,11 +226,6 @@ describe('oauth browser state', () => {
 		process.env.APP_ENV = 'production';
 		process.env.OAUTH_STATE_SECRET = options.secret;
 		try {
-			const oauth = createOAuthStateCookie();
-
-			expect(oauth.cookie.startsWith('__Host-oauth_state=')).toBe(true);
-			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state)).toBe(true);
-			expect(clearOAuthStateCookie().startsWith('__Host-oauth_state=')).toBe(true);
 			const saml = createSamlStateCookie();
 
 			expect(clearSamlStateCookie(saml.state)).toStartWith(`__Host-saml_state_${saml.state}=;`);
@@ -319,21 +296,21 @@ describe('oauth browser state', () => {
 			).toBeNull();
 		}
 
-		const legacyBody = Buffer.from(JSON.stringify({ ...handshake, iat: Date.now() })).toString(
+		const unsealedBody = Buffer.from(JSON.stringify({ ...handshake, iat: Date.now() })).toString(
 			'base64url',
 		);
 
-		const legacySignature = createHmac('sha256', options.secret)
-			.update(legacyBody)
+		const unsealedSignature = createHmac('sha256', options.secret)
+			.update(unsealedBody)
 			.digest('base64url');
 
 		for (const invalid of [
-			`oidc_pkce=${legacyBody}.${legacySignature}`,
+			`oidc_pkce=${unsealedBody}.${unsealedSignature}`,
 			'',
 			'other=1',
 			'oidc_pkce=%',
 			'oidc_pkce=nodot',
-			'oidc_pkce=e30.signature', // The old readable signed JSON format is never accepted.
+			'oidc_pkce=e30.signature', // A readable signed payload is not a sealed cookie.
 			cookie.replace('v1.', 'v2.'),
 			`${cookie}=`,
 			`${cookie}.extra`,
@@ -500,25 +477,29 @@ describe('oauth browser state', () => {
 	});
 
 	test('noncanonical cookie encodings and duplicate state cookies fail closed', () => {
-		const oauth = createOAuthStateCookie(options);
-
 		const saml = createSamlStateCookie(options);
 
-		for (const [issued, verify] of [
-			[oauth, verifyOAuthState],
-			[saml, verifySamlState],
-		] as const) {
-			const cookie = pair(issued.cookie);
+		const github = sealOAuthPkceCookie({ state: handshake.state, codeVerifier: verifier }, options);
 
-			const separator = cookie.indexOf('=');
+		for (const [issued, verify] of [
+			[saml.cookie, (header: string) => verifySamlState(request(header), saml.state, options)],
+			[
+				github,
+				(header: string) => readOAuthPkceCookie(request(header), handshake.state, options) !== null,
+			],
+		] as const) {
+			const cookie = pair(issued);
+
+			const separator = cookie.indexOf('=') + 1;
 
 			const encoded =
-				cookie.slice(0, separator + 1) +
-				`%${issued.state.charCodeAt(0).toString(16)}` +
-				issued.state.slice(1);
+				cookie.slice(0, separator) +
+				`%${cookie.charCodeAt(separator).toString(16)}` +
+				cookie.slice(separator + 1);
 
-			expect(verify(request(encoded), issued.state, options)).toBe(false);
-			expect(verify(request(`${cookie}; ${cookie}`), issued.state, options)).toBe(false);
+			expect(verify(cookie)).toBe(true);
+			expect(verify(encoded)).toBe(false);
+			expect(verify(`${cookie}; ${cookie}`)).toBe(false);
 		}
 	});
 });

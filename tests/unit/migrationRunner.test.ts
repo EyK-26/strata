@@ -689,16 +689,10 @@ describe('migration preflight', () => {
 				'types.ts',
 				'index.ts',
 				'runner.ts',
-				'advisoryLock.ts',
 				'types.js',
 				'index.js',
 				'runner.js',
-				'advisoryLock.js',
 				'migration.d.ts',
-				'migrationDatabase.ts',
-				'migrationDatabase.js',
-				'execution.ts',
-				'execution.js',
 			]) {
 				await Bun.write(
 					join(dir, name),

@@ -68,11 +68,9 @@ test('subpath generation preserves runtime defaults and omits erased type defaul
 test('public ORM facades retain defaults and omit unrelated or private capabilities', async () => {
 	const { ormEntry } = await import('../../scripts/build-core');
 
-	expect(ormEntry('database/baseRepository', './base', './definitions')).toBeUndefined();
 	const model = ormEntry('database/model', './model', './definitions');
 
 	expect(model).toContain('defineModel');
-	expect(model).not.toContain('defineRepository');
 	expect(model).toContain('modelEffects');
 	for (const name of ['signJwt', 'createBoundModel', 'getModelBinding', 'modelFacade']) {
 		expect(model).not.toContain(name);

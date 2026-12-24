@@ -833,18 +833,6 @@ END
 $strata_audit_grants$;`;
 }
 
-/** Refuses, before any grant, an audit log the exporter could not mark as exported. */
-const AUDIT_LOG_SHAPE_CHECK = `DO $strata_audit_shape$
-BEGIN
-  IF to_regclass('public.audit_log') IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_attribute
-    WHERE attrelid = to_regclass('public.audit_log') AND attname = 'exported_at' AND NOT attisdropped) THEN
-    RAISE EXCEPTION 'Table public.audit_log is missing the column exported_at, which the starter schema migration and createAuditLogMigration create. Add exported_at TIMESTAMPTZ in a migration, then provision again.';
-  END IF;
-END
-$strata_audit_shape$;
-`;
-
 function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 	const databaseName = assertPostgresApplicationDatabase(
 		assertPostgresIdentifier(options.database, 'database name'),
@@ -883,7 +871,7 @@ ${appendOnlyAuditLogSql(role)}`;
 
 	// TEMPORARY (granted to PUBLIC by default) lets a pooled runtime session create a temporary
 	// table that shadows an unqualified table name for later requests on that connection.
-	return `${tables ? '' : AUDIT_LOG_SHAPE_CHECK}GRANT CONNECT ON DATABASE ${database} TO ${role};
+	return `GRANT CONNECT ON DATABASE ${database} TO ${role};
 REVOKE TEMPORARY ON DATABASE ${database} FROM PUBLIC;
 REVOKE TEMPORARY ON DATABASE ${database} FROM ${role};
 GRANT USAGE ON SCHEMA public TO ${role};

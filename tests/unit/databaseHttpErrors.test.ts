@@ -52,15 +52,15 @@ describe('mapDatabaseHttpError', () => {
 	});
 
 	test('maps driver codes that are not a SQLSTATE to a generic 500', () => {
-		// The removed SQLite driver's constraint codes are no longer classified as 4xx.
-		const removed = mapDatabaseHttpError({
+		// Another driver's constraint code is not a SQLSTATE.
+		const mapped = mapDatabaseHttpError({
 			code: 'SQLITE_CONSTRAINT_UNIQUE',
 			errno: 2067,
 			message: 'UNIQUE constraint failed: users.email',
 		});
 
-		expect(removed.status).toBe(500);
-		expect(removed.message).toBe('Internal server error.');
+		expect(mapped.status).toBe(500);
+		expect(mapped.message).toBe('Internal server error.');
 	});
 
 	test('maps postgres unique violations to conflict errors', () => {

@@ -64,7 +64,7 @@ for (const rls of [false, true]) {
 }
 
 postgresAdminTest(
-	'provisioning refuses an audit log without exported_at before granting anything',
+	'provisioning an audit log without exported_at names the column and grants nothing',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
@@ -78,9 +78,7 @@ postgresAdminTest(
 					database: f.databases[0],
 					role: f.runtimeRole,
 				}),
-			).rejects.toThrow(
-				'Table public.audit_log is missing the column exported_at, which the starter schema',
-			);
+			).rejects.toThrow('column "exported_at" of relation "audit_log" does not exist');
 			expect(
 				await admin.unsafe(
 					`SELECT has_table_privilege('${f.runtimeRole}', 'audit_log', 'SELECT') AS allowed`,

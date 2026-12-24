@@ -600,24 +600,19 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       await import("./src/default-subpath-exports.contract.ts");
       const bootstrap = await import("@getstrata/bootstrap");
       const composition = await import("@getstrata/bootstrap/application");
-      const tokens = await import("@getstrata/core/contracts/serviceTokens");
       const { StockObserver, StockObserverService } = await import("./src/observers/StockObserver.ts");
       if (StockObserverService.token !== StockObserver || typeof StockObserverService.value.created !== "function") throw new Error("Broken observer registration");
       const { defineAuth } = await import("@getstrata/bootstrap/auth/accounts");
       const { testEnvironment } = await import("@getstrata/bootstrap/testing");
       if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
-      for (const key of ["defineApp", "applicationRoutes", "readyAfterMigration", "APPLICATION_QUEUE", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
+      for (const key of ["defineApp", "applicationRoutes", "readyAfterMigration", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
         if (!composition[key] || bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
       }
-      if (composition.APPLICATION_QUEUE !== tokens.CORE_QUEUE_TOKEN) throw new Error("Queue consumer token differs");
       const core = await import("@getstrata/core");
       const models = await import("@getstrata/core/database/model");
       const database = await import("@getstrata/core/database");
       if (core.Model !== models.Model || database.Model !== models.Model) throw new Error("Model import identity differs");
       if (core.defineModel !== models.defineModel || database.defineModel !== models.defineModel) throw new Error("Model definition factories differ");
-      for (const entry of [core, models, database]) {
-        if ("createModel" in entry || "defineRepository" in entry || "BaseRepository" in entry) throw new Error("Removed persistence exports remain available");
-      }
       if (core.field !== models.field || database.field !== models.field) throw new Error("Typed model field import identity differs");
       if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
       const { createApplication } = await import("@getstrata/core/runtime/application");

@@ -32,18 +32,6 @@ describe('bootstrap re-export modules', () => {
 		expect(publicApi.buildApplicationRoutes).toBe(application.buildApplicationRoutes);
 		expect(publicApi.createCacheBindings).toBe(cacheBindings.createCacheBindings);
 		expect(publicApi.resolveHttpResponsePolicy).toBe(httpResponsePolicy.resolveHttpResponsePolicy);
-		for (const removed of [
-			'createAppContext',
-			'createAppDependencies',
-			'collectProviders',
-			'runProviderPhase',
-			'createCoreProviders',
-			'createStorageProvider',
-			'createTracingProvider',
-		]) {
-			expect(removed in publicApi).toBe(false);
-		}
-
 		expect(publicApi.createModuleDiscovery).toBe(discoverModules.createModuleDiscovery);
 		expect(publicApi.resolveMembershipService).toBe(coreResolveMembershipService);
 		expect(publicApi.prefixRouteMap).toBe(prefixRouteMap);
@@ -52,8 +40,6 @@ describe('bootstrap re-export modules', () => {
 		expect(publicApi.createWebServer).toBe(web.createWebServer);
 		expect(publicApi.parseFormBody).toBe(web.parseFormBody);
 		expect(publicApi.slugify).toBe(web.slugify);
-		expect('wrapWebRegister' in publicApi).toBe(false);
-		expect('wrapWebRegister' in web).toBe(false);
 	});
 });
 

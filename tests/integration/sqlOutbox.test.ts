@@ -567,7 +567,6 @@ describe('durable SQL outbox', () => {
 			});
 			expect((await delivery()).length).toBe(1);
 			await expect(fixture.migration('down')).rejects.toThrow('undelivered');
-			await fixture.migration('up');
 		});
 	});
 	test('a foreign application selection cannot access the outbox or block its worker', async () => {
@@ -2425,7 +2424,7 @@ test('delivery reader refuses malformed stored snapshots from actual selected re
 
 		await fixture.publish(outbox);
 		// Text counters can hold the nonintegral/nonnumeric values that the official integer
-		// columns and positivity CHECKs reject. These are explicit legacy/corrupt-row fixtures.
+		// columns and positivity CHECKs reject. These are explicit corrupt-row fixtures.
 		await loosenDeliveryCounters(fixture.db, 'TEXT');
 		for (const [attempts, maxAttempts] of [
 			['0.5', '5'],
@@ -2458,15 +2457,15 @@ test('delivery reader refuses malformed stored snapshots from actual selected re
 				throw new Error('Missing genuine coordinator');
 			}
 
-			// Explicit alternate legacy schema: official migration rejects invalid status.
+			// A hand-made table: the official migration rejects an invalid status.
 			// This proves the public reader boundary, not production-schema write behavior.
 			await fixture.db.unsafe(
 				'CREATE TABLE strata_outbox_delivery (event_id TEXT,listener_name TEXT,status TEXT,attempts INTEGER,max_attempts INTEGER)',
 			);
 			await fixture.db.unsafe(
-				"INSERT INTO strata_outbox_delivery VALUES ('legacy','receipt','unrecognized',0,5)",
+				"INSERT INTO strata_outbox_delivery VALUES ('corrupt','receipt','unrecognized',0,5)",
 			);
-			await expect(fixture.inspect(outbox, 'legacy', 'receipt')).rejects.toThrow(
+			await expect(fixture.inspect(outbox, 'corrupt', 'receipt')).rejects.toThrow(
 				'Invalid outbox delivery snapshot.',
 			);
 			expect(await fixture.inspect(outbox, 'absent', 'receipt')).toBeNull();

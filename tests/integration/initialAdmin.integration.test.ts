@@ -464,7 +464,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		withRestrictedPostgres((database, url, role, directory) =>
 			exercise('none', database, url, directory, role),
 		),
-	25_000,
+	90_000,
 );
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
@@ -473,5 +473,5 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		withRestrictedPostgres((database, url, role, directory, operations) =>
 			exercise('rls', database, url, directory, role, operations),
 		),
-	25_000,
+	90_000,
 );

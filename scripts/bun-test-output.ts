@@ -1,7 +1,6 @@
 /**
- * Shared helpers for coverage gates. Bun test + MAIL_DRIVER=log used to dump
- * full HTML into the captured stream, so a naive `\\n 0 fail\\n` search either
- * false-failed or drowned GitHub logs.
+ * Shared helpers for coverage gates. Tests that run with MAIL_DRIVER=log put full HTML into
+ * the captured stream, so the summary is parsed from Bun's counters and logs are trimmed.
  */
 
 async function readPipedText(

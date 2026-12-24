@@ -12,8 +12,6 @@ import { requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPre
 
 import { browserCookieName, type Purpose, purposeKey } from './purposeKey';
 
-const OAUTH_STATE_COOKIE = 'oauth_state';
-
 const SAML_STATE_COOKIE = 'saml_state';
 
 const OIDC_PKCE_COOKIE = 'oidc_pkce';
@@ -189,52 +187,6 @@ function createOAuthState(options?: OAuthStateOptions): { state: string } {
 	return createState('oauth-state', options);
 }
 
-function createOAuthStateCookie(options?: OAuthStateOptions): { state: string; cookie: string } {
-	const { state } = createOAuthState(options);
-
-	return {
-		state,
-		cookie: `${cookieName(OAUTH_STATE_COOKIE, options)}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${production(options) ? '; Secure' : ''}`,
-	};
-}
-
-/** Require signed state to match the initiating browser's OAuth state cookie. */
-function verifyOAuthState(
-	request: Request,
-	returnedState: string | null,
-	options?: OAuthStateOptions,
-): boolean {
-	return verifyBrowserState(request, returnedState, OAUTH_STATE_COOKIE, 'oauth-state', options);
-}
-
-function verifyBrowserState(
-	request: Request,
-	returnedState: string | null,
-	name: string,
-	purpose: StatePurpose,
-	options?: OAuthStateOptions,
-): boolean {
-	if (!returnedState || returnedState.length > 160) {
-		return false;
-	}
-
-	const cookie = readStateCookie(request, cookieName(name, options));
-
-	if (!cookie || cookie.length > 160) {
-		return false;
-	}
-
-	const expected = Buffer.from(cookie);
-
-	const actual = Buffer.from(returnedState);
-
-	return (
-		expected.length === actual.length &&
-		timingSafeEqual(expected, actual) &&
-		verifySignedState(returnedState, purpose, options)
-	);
-}
-
 /** Short RelayState and one signed host-only cookie per browser flow. */
 function createSamlStateCookie(options?: OAuthStateOptions): { state: string; cookie: string } {
 	const state = randomBytes(24).toString('hex');
@@ -274,10 +226,6 @@ function clearSamlStateCookie(state: string, options?: OAuthStateOptions): strin
 	}
 
 	return `${cookieName(`${SAML_STATE_COOKIE}_${state}`, options)}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`;
-}
-
-function clearOAuthStateCookie(options?: OAuthStateOptions): string {
-	return `${cookieName(OAUTH_STATE_COOKIE, options)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${production(options) ? '; Secure' : ''}`;
 }
 
 function oauthCookieSuffix(options?: OAuthStateOptions): string {
@@ -479,21 +427,17 @@ function readOAuthPkceCookie(
 export type { OAuthPkceSeal, OAuthStateOptions, OidcPkceSeal };
 export {
 	clearOAuthPkceCookie,
-	clearOAuthStateCookie,
 	clearOidcPkceCookie,
 	clearSamlStateCookie,
 	createOAuthState,
-	createOAuthStateCookie,
 	createSamlStateCookie,
 	OAUTH_PKCE_COOKIE,
-	OAUTH_STATE_COOKIE,
 	OIDC_PKCE_COOKIE,
 	readOAuthPkceCookie,
 	readOidcPkceCookie,
 	SAML_STATE_COOKIE,
 	sealOAuthPkceCookie,
 	sealOidcPkceCookie,
-	verifyOAuthState,
 	verifySamlState,
 	verifySignedOAuthStateValue,
 };

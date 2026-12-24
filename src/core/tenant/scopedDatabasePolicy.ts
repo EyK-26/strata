@@ -119,7 +119,7 @@ export function createScopedPolicy(
 					const { value, joined } = await scoped(child);
 
 					if (joined) {
-						// SET LOCAL expires at transaction end; retain the former restore admission check.
+						// SET LOCAL expires at transaction end; still refuse a changed session selection.
 						assertSameSessionSelection(selectedRoot, child, true);
 					}
 

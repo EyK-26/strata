@@ -15,7 +15,7 @@ const migration: Migration = {
 			});
 
 			schema.table('organization', (table) => {
-				table.foreignId('tenant_id', 'integer').nullable().constrained('tenant');
+				table.foreignId('tenant_id', 'integer').constrained('tenant');
 			});
 		});
 
@@ -24,19 +24,6 @@ const migration: Migration = {
       INSERT INTO tenant (id, name, slug, plan)
       VALUES (1, 'Default Tenant', 'default', 'enterprise')
       ON CONFLICT (id) DO NOTHING
-    `,
-			[],
-		);
-		await db.unsafe(
-			`
-      UPDATE organization SET tenant_id = 1 WHERE tenant_id IS NULL
-    `,
-			[],
-		);
-		await db.unsafe(
-			`
-      ALTER TABLE organization
-      ALTER COLUMN tenant_id SET NOT NULL
     `,
 			[],
 		);

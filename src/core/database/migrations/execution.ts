@@ -7,11 +7,8 @@ import {
 import { MIGRATION_LOCK_KEY, withMigrationLock } from './advisoryLock';
 import type { Migration, MigrationDatabase } from './types';
 
-/** History admission failed before any individual migration ran. */
-export class MigrationHistoryError extends Error {}
-
 /** An applied migration's file no longer matches what ran. */
-class MigrationChecksumError extends MigrationHistoryError {}
+class MigrationChecksumError extends Error {}
 
 /** Native begin pins every statement, including the lock and history, to the same connection. */
 async function withMigrationTransaction<T>(
@@ -120,7 +117,7 @@ function migrationFailure(
 	cause: unknown,
 	note = '',
 ): Error {
-	if (cause instanceof MigrationHistoryError) {
+	if (cause instanceof MigrationChecksumError) {
 		return cause;
 	}
 

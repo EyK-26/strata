@@ -331,12 +331,8 @@ postgresAdminTest(
 		await withPostgresProvisioningFixture(async (f) => {
 			const fresh = await postgresIdentity(f.runtime);
 
-			const modern = Number(fresh.version) >= 150000;
-
-			expect(fresh.schema_create).toBe(!modern);
-			const administrator = await postgresIdentity(f.admin);
-
-			expect(fresh.schema_owner).toBe(modern ? 'pg_database_owner' : administrator.current_user);
+			expect(fresh.schema_create).toBe(false);
+			expect(fresh.schema_owner).toBe('pg_database_owner');
 			evidence('fresh-cluster-defaults', {
 				identity: fresh,
 				acl: await postgresSchemaAcl(f.admin),
@@ -364,13 +360,9 @@ postgresAdminTest(
 			);
 			expect((await postgresIdentity(f.runtime)).schema_create).toBe(false);
 
-			if (Number(fresh.version) >= 160000) {
-				await f.admin.unsafe(`GRANT ${group} TO ${f.runtimeRole} WITH INHERIT TRUE`);
-			} else {
-				await f.admin.unsafe(`ALTER ROLE ${f.runtimeRole} INHERIT`);
-			}
+			await f.admin.unsafe(`GRANT ${group} TO ${f.runtimeRole} WITH INHERIT TRUE`);
 
-			// A live session sees role-level INHERIT changes immediately; old versions may cache it at login.
+			// Membership inheritance is read through a session opened after the grant.
 			const inheriting = f.connection(f.runtimeRole);
 
 			expect((await postgresIdentity(inheriting)).schema_create).toBe(true);
@@ -382,11 +374,7 @@ postgresAdminTest(
 				),
 			});
 
-			if (Number(fresh.version) >= 160000) {
-				await f.admin.unsafe(`GRANT ${group} TO ${f.runtimeRole} WITH INHERIT FALSE`);
-			} else {
-				await f.admin.unsafe(`ALTER ROLE ${f.runtimeRole} NOINHERIT`);
-			}
+			await f.admin.unsafe(`GRANT ${group} TO ${f.runtimeRole} WITH INHERIT FALSE`);
 
 			const noInheritance = f.connection(f.runtimeRole);
 
@@ -403,7 +391,7 @@ postgresAdminTest(
 			});
 			await f.admin.unsafe(`REVOKE ${group} FROM ${f.runtimeRole}`);
 			await f.admin.unsafe(`ALTER DATABASE ${f.databases[0]} OWNER TO ${f.runtimeRole}`);
-			expect((await postgresIdentity(f.connection(f.runtimeRole))).schema_create).toBe(modern);
+			expect((await postgresIdentity(f.connection(f.runtimeRole))).schema_create).toBe(true);
 			await f.admin.unsafe(`ALTER SCHEMA public OWNER TO ${f.runtimeRole}`);
 			expect((await postgresIdentity(f.connection(f.runtimeRole))).schema_create).toBe(true);
 			evidence('schema-owner-create', await postgresIdentity(f.runtime));
