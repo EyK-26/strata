@@ -12,7 +12,11 @@ The starter defaults to `none` with `--yes`. When configuring core directly, set
 HTTP handlers and jobs run inside an owned execution. Use
 `policy.run(database, { kind: "tenant", tenantId }, work)` with its selected
 database session. The tenant scope lasts for the transaction. A nested scope
-restores the previous settings when it finishes.
+restores the previous settings when it finishes. On PostgreSQL, the statement
+that sets the scope can travel with `BEGIN` in one round trip. It does so once
+both statements are prepared on the connection; the first use on a connection,
+`prepare=false` (the PgBouncer setting) and nested scopes keep them separate. If
+it fails, the callback does not run and the transaction is rolled back.
 
 ## PostgreSQL connections for RLS
 

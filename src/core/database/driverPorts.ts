@@ -106,6 +106,8 @@ type DisposeAck =
 	| Readonly<{ ok: false; error: unknown; ownership: 'retained' | 'unknown' }>;
 
 interface RawTransaction {
+	/** Rows of the opening statement, when the driver sent it together with BEGIN. */
+	readonly opened?: Promise<readonly unknown[]>;
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 	savepoint<R>(
 		work: (child: RawTransaction) => Promise<Decision<R>>,
@@ -116,6 +118,11 @@ interface RawPin {
 	begin<R>(
 		work: (tx: RawTransaction) => Promise<Decision<R>>,
 		options?: TransactionCharacteristics,
+		/**
+		 * The first statement the callback will run. A driver may send it behind BEGIN without
+		 * waiting and then expose it as `opened`; otherwise the callback executes it.
+		 */
+		opening?: SqlStatement,
 	): Promise<Terminal<R>>;
 	release(): Promise<DisposeAck>;
 	discard(): Promise<DisposeAck>;

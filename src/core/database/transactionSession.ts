@@ -325,7 +325,17 @@ class TransactionRuntime {
 		}
 	}
 
-	private facade(branch: Branch, boundary: OwnedBoundary): TransactionSession {
+	private facade(
+		branch: Branch,
+		boundary: OwnedBoundary,
+	): {
+		session: TransactionSession;
+		/** Run a checked statement whose rows `send` yields. */
+		issue<Row>(
+			statement: SqlStatement,
+			send: () => Promise<readonly Row[]>,
+		): Promise<readonly Row[]>;
+	} {
 		let registry: BoundRegistry;
 
 		const assertActive = () => {
@@ -357,6 +367,32 @@ class TransactionRuntime {
 			}
 		};
 
+		const issue = <Row>(
+			statement: SqlStatement,
+			send: () => Promise<readonly Row[]>,
+		): Promise<readonly Row[]> =>
+			this.operations.operation(() => {
+				assertActive();
+				const failed = (error: unknown): never => {
+					const mapped = mapDatabaseError(error);
+
+					branch.sqlFailure ??= failure(mapped);
+					throw mapped;
+				};
+
+				const finish = recordDatabaseQuery(statement.text);
+
+				try {
+					const result = Promise.resolve(send()).catch(failed);
+
+					return finish ? result.finally(finish) : result;
+				} catch (error) {
+					finish?.();
+
+					return failed(error);
+				}
+			});
+
 		const session: TransactionSession = {
 			table: (definition) => registry.table(definition),
 			get model() {
@@ -371,27 +407,7 @@ class TransactionRuntime {
 
 					assertBusinessTransactionSql(statement.text);
 
-					return this.operations.operation(() => {
-						assertActive();
-						const failed = (error: unknown): never => {
-							const mapped = mapDatabaseError(error);
-
-							branch.sqlFailure ??= failure(mapped);
-							throw mapped;
-						};
-
-						const finish = recordDatabaseQuery(statement.text);
-
-						try {
-							const result = Promise.resolve(branch.raw.execute<Row>(statement)).catch(failed);
-
-							return finish ? result.finally(finish) : result;
-						} catch (error) {
-							finish?.();
-
-							return failed(error);
-						}
-					});
+					return issue(statement, () => branch.raw.execute<Row>(statement));
 				} catch (error) {
 					return rejected(error);
 				}
@@ -469,7 +485,7 @@ class TransactionRuntime {
 			},
 		);
 
-		return Object.freeze(session);
+		return { session: Object.freeze(session), issue };
 	}
 
 	private async business<T>(
@@ -477,6 +493,7 @@ class TransactionRuntime {
 		raw: RawTransaction,
 		work: (tx: TransactionSession) => T | Promise<T>,
 		attempt: Attempt<T>,
+		opening?: SqlStatement,
 	): Promise<Business<T>> {
 		const branch: Branch = {
 			pool,
@@ -496,7 +513,17 @@ class TransactionRuntime {
 			const observation = await this.ownership.joined(
 				(task) => {
 					try {
-						const session = this.facade(branch, task);
+						const { session, issue } = this.facade(branch, task);
+
+						const body = opening
+							? async (tx: TransactionSession) => {
+									const sent = branch.raw.opened;
+
+									await issue(opening, () => sent ?? branch.raw.execute(opening));
+
+									return work(tx);
+								}
+							: work;
 
 						return commitRegistration.run(
 							(effect) => {
@@ -506,7 +533,7 @@ class TransactionRuntime {
 
 								session.afterCommit(effect);
 							},
-							() => runTransactionModels(session, work),
+							() => runTransactionModels(session, body),
 						);
 					} finally {
 						branch.phase = 'joining';
@@ -558,6 +585,7 @@ class TransactionRuntime {
 		) => Promise<Terminal<Business<T>> | SavepointTerminal<Business<T>>>,
 		work: (tx: TransactionSession) => T | Promise<T>,
 		admission?: AbortSignal,
+		opening?: SqlStatement,
 	): Promise<void> {
 		let continuation: Promise<Decision<Business<T>>> | undefined;
 
@@ -570,7 +598,7 @@ class TransactionRuntime {
 			continuation = (async () => {
 				try {
 					checkSignal(admission);
-					const business = await this.business(pool, raw, work, attempt);
+					const business = await this.business(pool, raw, work, attempt, opening);
 
 					attempt.business = business;
 					const decision: Decision<Business<T>> = Object.freeze({
@@ -920,6 +948,7 @@ class TransactionRuntime {
 		pool: RawPool,
 		work: (tx: TransactionSession) => T | Promise<T>,
 		options: TransactionOptions = {},
+		first?: SqlStatement,
 	): Promise<T> {
 		try {
 			this.assertOutside();
@@ -929,6 +958,8 @@ class TransactionRuntime {
 			}
 
 			const settings = snapshotTransactionOptions(options);
+
+			const opening = first === undefined ? undefined : snapshotStatement(first);
 
 			if (
 				(settings.acquisitionSignal !== undefined && !pool.capabilities.cancellableCheckout) ||
@@ -991,9 +1022,10 @@ class TransactionRuntime {
 						task,
 						attempt,
 						pool,
-						(callback) => pin.begin(callback, settings),
+						(callback) => pin.begin(callback, settings, opening),
 						work,
 						admission,
+						opening,
 					);
 
 					if (attempt.terminal?.data === 'rolled-back') {

@@ -10,6 +10,7 @@ import type { DatabaseManager } from './manager';
 import { createBoundRegistryFactory, type PreparedRegistry } from './modelRegistry';
 import { recordDatabaseQuery } from './queryDiagnostics';
 import type { DatabaseSession } from './session';
+import { registerTransactionOpening } from './transactionOpening';
 import {
 	snapshotStatement,
 	TransactionRuntime,
@@ -164,7 +165,11 @@ function createDatabaseSession(
 			},
 		);
 
-		return markFrameworkAuthority(Object.freeze(session));
+		const selected = markFrameworkAuthority(Object.freeze(session));
+
+		registerTransactionOpening(selected, runtime, pool);
+
+		return selected;
 	}
 
 	// Factories initialize before body admission; selection itself is resource-free.

@@ -23,6 +23,7 @@ import {
 	createNativePostgresPool,
 	isPostgresConstraintReply,
 	poolTimeoutMilliseconds,
+	sendBehindBegin,
 } from './postgresNative';
 import { postgresDialect } from './sqlDialects';
 
@@ -127,6 +128,26 @@ function postgresPin(lease: PostgresLease): RawPin {
 
 	let aborted = false;
 
+	const confirmed = async (sql: string, sent: PromiseLike<PostgresNativeRows>) => {
+		const reply = await sent;
+
+		const expected = sql.startsWith('ROLLBACK')
+			? ['ROLLBACK']
+			: sql.startsWith('RELEASE')
+				? ['RELEASE']
+				: sql.startsWith('SAVEPOINT')
+					? ['SAVEPOINT']
+					: sql === 'COMMIT'
+						? ['COMMIT', 'ROLLBACK']
+						: ['BEGIN'];
+
+		if (!reply.command || !expected.includes(reply.command)) {
+			throw new Error('PostgreSQL transaction control acknowledgement was not confirmed.');
+		}
+
+		return { command: reply.command };
+	};
+
 	const protocol = nativeTransaction({
 		async abort() {
 			await lease.close({ timeout: 0 });
@@ -135,24 +156,11 @@ function postgresPin(lease: PostgresLease): RawPin {
 		execute: async <Row>(statement: SqlStatement) =>
 			driverRows<Row>(await lease.native.unsafe(statement.text, [...statement.params])),
 		commitRolledBack: (error) => isPostgresConstraintReply(lease.native, error),
-		async control(sql) {
-			const reply = await lease.native.unsafe(sql, []);
+		control: (sql) => confirmed(sql, lease.native.unsafe(sql, [])),
+		beginWith(sql, opening) {
+			const sent = sendBehindBegin(lease.native, sql, opening);
 
-			const expected = sql.startsWith('ROLLBACK')
-				? ['ROLLBACK']
-				: sql.startsWith('RELEASE')
-					? ['RELEASE']
-					: sql.startsWith('SAVEPOINT')
-						? ['SAVEPOINT']
-						: sql === 'COMMIT'
-							? ['COMMIT', 'ROLLBACK']
-							: ['BEGIN'];
-
-			if (!reply.command || !expected.includes(reply.command)) {
-				throw new Error('PostgreSQL transaction control acknowledgement was not confirmed.');
-			}
-
-			return { command: reply.command };
+			return sent && { begun: confirmed(sql, sent.begun), opened: sent.opened };
 		},
 	});
 
@@ -190,6 +198,7 @@ function postgresPin(lease: PostgresLease): RawPin {
 		async begin<R>(
 			work: (tx: RawTransaction) => Promise<Decision<R>>,
 			options?: TransactionCharacteristics,
+			opening?: SqlStatement,
 		) {
 			if (disposal || running) {
 				throw new Error('PostgreSQL pin is no longer available.');
@@ -197,7 +206,7 @@ function postgresPin(lease: PostgresLease): RawPin {
 
 			running = true;
 			try {
-				return await protocol.begin(work, options);
+				return await protocol.begin(work, options, opening);
 			} finally {
 				running = false;
 			}

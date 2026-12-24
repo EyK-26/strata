@@ -23,6 +23,16 @@ type NativeControl = {
 	/** Local native evidence only; never derive this from an error's payload. */
 	state?(): NativeState;
 	beginSql?: string;
+	/** Send `opening` right behind `sql` without waiting for its reply, when the driver can. */
+	beginWith?(
+		sql: string,
+		opening: SqlStatement,
+	):
+		| Readonly<{
+				begun: Promise<{ command?: string | null }>;
+				opened: Promise<readonly unknown[]>;
+		  }>
+		| undefined;
 };
 
 const failure = (error: unknown): FailureTag => Object.freeze({ error });
@@ -73,6 +83,7 @@ function nativeTransaction(control: NativeControl) {
 		settle: (reply: ControlReply) => Settled,
 		savepoint?: string,
 		beginSql?: string,
+		opening?: SqlStatement,
 	): Promise<Outcome<R, Settled>> {
 		const phases: ControlEvidence[] = [];
 
@@ -88,9 +99,9 @@ function nativeTransaction(control: NativeControl) {
 
 		let rolledBackAtCommit = false;
 
-		const phase = async (name: ControlPhase, sql: string) => {
+		const phase = async (name: ControlPhase, sql: string, sent?: Promise<ControlReply>) => {
 			try {
-				const reply = await control.control(sql);
+				const reply = await (sent ?? control.control(sql));
 
 				phases.push(
 					Object.freeze({ phase: name, acknowledgement: 'confirmed-reply', failure: null }),
@@ -132,20 +143,40 @@ function nativeTransaction(control: NativeControl) {
 				failure: terminalFailure,
 			});
 
+		const startSql = savepoint
+			? `SAVEPOINT ${savepoint}`
+			: (beginSql ?? control.beginSql ?? 'BEGIN');
+
+		let opened: Promise<readonly unknown[]> | undefined;
+
 		try {
-			await phase(
-				savepoint ? 'savepoint' : 'begin',
-				savepoint ? `SAVEPOINT ${savepoint}` : (beginSql ?? control.beginSql ?? 'BEGIN'),
-			);
+			let sent: Promise<ControlReply> | undefined;
+
+			if (opening) {
+				assertBusinessTransactionSql(opening.text);
+				const together = control.beginWith?.(startSql, opening);
+
+				if (together) {
+					sent = together.begun;
+					opened = together.opened;
+					// Observed here: a transaction that ends early never reads it.
+					void opened.catch(() => {});
+				}
+			}
+
+			await phase(savepoint ? 'savepoint' : 'begin', startSql, sent);
 			state = 'transaction-active';
 			open = true;
 		} catch (error) {
 			terminalFailure = failure(error);
 			data = state === 'idle' && !savepoint ? 'not-started' : 'unknown';
+			// The pin is released only after everything sent on it has settled.
+			await opened?.catch(() => {});
 
 			return result();
 		}
 		const transaction: RawTransaction = Object.freeze({
+			...(opened ? { opened } : {}),
 			execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
 				if (!open || childActive) {
 					return Promise.reject(new Error('Native transaction branch is not active.'));
@@ -257,6 +288,7 @@ function nativeTransaction(control: NativeControl) {
 		async begin<R>(
 			work: (tx: RawTransaction) => Promise<Decision<R>>,
 			options?: TransactionCharacteristics,
+			opening?: SqlStatement,
 		): Promise<Terminal<R>> {
 			if (running) {
 				throw new Error('Native pin already has an active transaction.');
@@ -271,6 +303,7 @@ function nativeTransaction(control: NativeControl) {
 					options?.isolation !== undefined || options?.readOnly !== undefined
 						? transactionBeginSql(options)
 						: undefined,
+					opening,
 				);
 			} finally {
 				running = false;

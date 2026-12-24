@@ -174,6 +174,28 @@ function isPostgresConstraintReply(connection: unknown, error: unknown): boolean
 	);
 }
 
+/**
+ * BEGIN and one statement in a single flight. Only Bun's extended protocol is pipelined, which a
+ * tagged template uses even without parameters (`unsafe('BEGIN')` waits for its own reply).
+ * Both queries are started here, in this order. `undefined` when the handle cannot do that.
+ */
+function sendBehindBegin(
+	connection: unknown,
+	beginSql: string,
+	opening: { readonly text: string; readonly params: readonly unknown[] },
+) {
+	// A parameterless statement would be a simple query as well.
+	if (!(connection instanceof SQL) || beginSql !== 'BEGIN' || opening.params.length === 0) {
+		return undefined;
+	}
+
+	const begun = connection`BEGIN`.execute();
+
+	const opened = connection.unsafe(opening.text, [...opening.params]).execute();
+
+	return { begun, opened };
+}
+
 export type { CreateBunSqlPoolOptions };
 export {
 	assertBunSqlPoolOptions,
@@ -183,4 +205,5 @@ export {
 	postgresUrlOptions,
 	poolTimeoutMilliseconds,
 	resolveNativePostgresOptions,
+	sendBehindBegin,
 };

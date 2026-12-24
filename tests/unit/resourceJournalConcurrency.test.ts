@@ -934,3 +934,169 @@ test('a live child blocks its parent’s resource release until the child closes
 	assert.deepEqual(events.slice(-3), ['child.close', 'parent.flush', 'parent.close']);
 	assert.deepEqual(journal.view().retainedResources, []);
 });
+
+function journalOverProvider() {
+	const provider = Object.freeze({
+		key: Symbol('provider'),
+		name: 'provider',
+		requires: Object.freeze([]),
+	});
+
+	const journal = new ResourceJournal([provider], { record() {}, changed() {} });
+
+	return { journal, provider, signal: new AbortController().signal };
+}
+
+test('journal keeps a task group that owns nothing out of its indexes', async () => {
+	const { journal, signal } = journalOverProvider();
+
+	const context: CleanupContext = Object.freeze({ signal, reason: 'task-complete' });
+
+	const added = spyOn(Set.prototype, 'add');
+
+	try {
+		const root = journal.createTaskGroup();
+
+		const child = journal.createTaskGroup(root);
+
+		assert.equal(journal.view().taskGroupCount, 2, 'open groups stay countable');
+		journal.sealGroup(child);
+		await journal.finalizeGroup(child, context);
+		journal.sealGroup(root);
+		await journal.finalizeGroup(root, context);
+		assert.equal(added.mock.calls.length, 0);
+	} finally {
+		added.mockRestore();
+	}
+
+	assert.equal(journal.view().taskGroupCount, 0);
+	assert.equal(journal.view().groupCount, 1);
+});
+
+test('journal closes task resources in reverse group creation order, not acquisition order', async () => {
+	const { journal, signal } = journalOverProvider();
+
+	const events: string[] = [];
+
+	const first = journal.createTaskGroup();
+
+	const second = journal.createTaskGroup();
+
+	await journal.acquire(second, resource('second', events), signal);
+	await journal.acquire(first, resource('first', events), signal);
+	await journal.flushAndClose(Object.freeze({ signal, reason: 'global-stop' }));
+
+	assert.deepEqual(
+		events.filter((event) => event.endsWith('.close')),
+		['second.close', 'first.close'],
+	);
+});
+
+test('a retained resource under task groups that own nothing still keeps its provider open', async () => {
+	const { journal, provider, signal } = journalOverProvider();
+
+	const events: string[] = [];
+
+	const context: CleanupContext = Object.freeze({ signal, reason: 'task-complete' });
+
+	await journal.acquire(provider, resource('pool', events), signal);
+	const root = journal.createTaskGroup();
+
+	const empty = journal.createTaskGroup(root);
+
+	const leaf = journal.createTaskGroup(empty);
+
+	await journal.acquire(
+		leaf,
+		resource('pin', events, {
+			close() {
+				throw new Error('release failed');
+			},
+		}),
+		signal,
+	);
+	for (const group of [leaf, empty, root]) {
+		journal.sealGroup(group);
+		await journal.finalizeGroup(group, context);
+	}
+
+	await journal.flushAndClose(Object.freeze({ signal, reason: 'global-stop' }));
+
+	assert.equal(events.includes('pool.close'), false);
+});
+
+test('journal counts a task group once when a child prunes it before it finalizes', async () => {
+	const { journal, signal } = journalOverProvider();
+
+	const context: CleanupContext = Object.freeze({ signal, reason: 'task-complete' });
+
+	const parent = journal.createTaskGroup();
+
+	const child = journal.createTaskGroup(parent);
+
+	await journal.acquire(child, resource('owned', []), signal);
+	journal.sealGroup(parent);
+	await journal.finalizeGroup(child, context);
+	await journal.finalizeGroup(parent, context);
+
+	assert.equal(journal.view().taskGroupCount, 0);
+	assert.equal(journal.view().groupCount, 1);
+});
+
+test('journal closes an empty task group finalized without a seal', async () => {
+	let changes = 0;
+
+	const journal = new ResourceJournal([], {
+		record() {},
+		changed() {
+			changes++;
+		},
+	});
+
+	const signal = new AbortController().signal;
+
+	const group = journal.createTaskGroup();
+
+	await journal.finalizeGroup(group, Object.freeze({ signal, reason: 'task-complete' }));
+
+	assert.equal(changes, 1);
+	await assert.rejects(
+		journal.acquire(group, resource('late', []), signal),
+		/not admitting acquisitions/,
+	);
+});
+
+test('tasks that outlive their parents leave no task group counted', async () => {
+	const app = createApplication({ services: [], providers: [] });
+
+	await app.start();
+	const counts = () => {
+		const { journal } = app as unknown as { journal: ResourceJournal };
+
+		const { groupCount, taskGroupCount } = journal.view();
+
+		return { groupCount, taskGroupCount };
+	};
+
+	const before = counts();
+
+	const events: string[] = [];
+
+	const released = Promise.withResolvers<void>();
+
+	const run = app.run({ kind: 'command' }, (scope) => {
+		void scope.spawn((task) => {
+			void task.spawn(async (child) => {
+				await released.promise;
+				await child.acquire(resource('outlived', events));
+			});
+		});
+		setImmediate(released.resolve);
+	});
+
+	await run;
+
+	assert.equal(events.includes('outlived.close'), true);
+	assert.deepEqual(counts(), before);
+	await app.stop();
+});

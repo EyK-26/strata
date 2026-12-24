@@ -38,6 +38,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	poolManager: ['database/manager'],
 	sessionFactory: ['database/sessionFactory'],
 	queryDiagnostics: ['database/queryDiagnostics'],
+	transactionOpening: ['database/transactionOpening'],
 	transactionSession: ['database/transactionSession'],
 	persistenceTypesPort: ['database/session', 'database/driverPorts'],
 	sqlTypes: ['database/table', 'database/types', 'database/keyset'],
@@ -259,9 +260,11 @@ const layerDependencies: Readonly<
 		types: ['persistenceTypesPort', 'ormIdentity'],
 	},
 	queryDiagnostics: { values: [], types: [] },
+	transactionOpening: { values: [], types: ['persistenceTypesPort'] },
 	sessionFactory: {
 		values: [
 			'queryDiagnostics',
+			'transactionOpening',
 			'persistenceErrors',
 			'handlerScope',
 			'transactionSession',
@@ -372,7 +375,7 @@ const layerDependencies: Readonly<
 		],
 	},
 	scopedPolicy: {
-		values: ['ormIdentity'],
+		values: ['ormIdentity', 'transactionOpening'],
 		types: [
 			'applicationTypes',
 			'executionOwnershipToken',

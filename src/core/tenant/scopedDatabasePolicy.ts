@@ -8,6 +8,7 @@ import type { ExecutionContext } from '../contracts/application';
 import type { OwnedExecution } from '../contracts/executionOwnership';
 import type { EstablishedDatabasePolicy, ScopedPolicy } from '../contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '../database/session';
+import { transactionOpenedWith } from '../database/transactionOpening';
 
 export type { EstablishedDatabasePolicy, ScopedPolicy } from '../contracts/persistence';
 export function assertBypassIdentifier(identifier: string | number): void {
@@ -82,17 +83,59 @@ export function createScopedPolicy(
 					: { kind: 'identifier', identifier: String(policy.identifier).trim() },
 			);
 
+			const setting =
+				applied.kind === 'tenant'
+					? {
+							text: `SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', '', true)`,
+							params: [String(applied.tenantId)],
+						}
+					: {
+							text: `SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)`,
+							params: [String(applied.identifier).trim()],
+						};
+
+			const scoped = async (child: TransactionSession) => {
+				const observation = await ownership.joined(() =>
+					applied.kind === 'tenant'
+						? runTenantModelScope(child, () => work(child))
+						: suppressModelScope(() => work(child)),
+				);
+
+				if (!observation.body.ok) {
+					throw observation.body.error;
+				}
+
+				// Strict descendant failures already belong to the controller's tree. Returning
+				// the body value does not authorize commit; never reinsert its error summary.
+				return {
+					value: observation.body.value,
+					joined: !observation.strictFailed && !observation.retained,
+				};
+			};
+
+			// The setting is the transaction's first statement: it can share the BEGIN round trip.
+			if (!nested) {
+				return transactionOpenedWith(selected, setting, async (child) => {
+					const { value, joined } = await scoped(child);
+
+					if (joined) {
+						// SET LOCAL expires at transaction end; retain the former restore admission check.
+						assertSameSessionSelection(selectedRoot, child, true);
+					}
+
+					return value;
+				});
+			}
+
 			return selected.transaction(async (child) => {
-				const [previous] = nested
-					? await child.execute<{
-							tenant_id: string | null;
-							bypass_identifier: string | null;
-						}>({
-							text: `SELECT current_setting('app.tenant_id', true) AS tenant_id,
+				const [previous] = await child.execute<{
+					tenant_id: string | null;
+					bypass_identifier: string | null;
+				}>({
+					text: `SELECT current_setting('app.tenant_id', true) AS tenant_id,
           current_setting('app.bypass_identifier', true) AS bypass_identifier`,
-							params: [],
-						})
-					: [];
+					params: [],
+				});
 
 				// A system execution enters tenants one after another: never a different tenant
 				// inside another tenant's transaction, whose writes would then commit together.
@@ -107,48 +150,18 @@ export function createScopedPolicy(
 					);
 				}
 
-				if (applied.kind === 'tenant') {
+				await child.execute(setting);
+				const { value, joined } = await scoped(child);
+
+				if (joined) {
 					await child.execute({
-						text: `SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', '', true)`,
-						params: [String(applied.tenantId)],
-					});
-				} else {
-					await child.execute({
-						text: `SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)`,
-						params: [String(applied.identifier).trim()],
-					});
-				}
-
-				const observation = await ownership.joined(() =>
-					applied.kind === 'tenant'
-						? runTenantModelScope(child, () => work(child))
-						: suppressModelScope(() => work(child)),
-				);
-
-				if (!observation.body.ok) {
-					throw observation.body.error;
-				}
-
-				// Strict descendant failures already belong to the controller's tree. Returning
-				// the body value does not authorize commit; never reinsert its error summary.
-				if (observation.strictFailed || observation.retained) {
-					return observation.body.value;
-				}
-
-				if (!nested) {
-					// SET LOCAL expires at transaction end; retain the former restore admission check.
-					assertSameSessionSelection(selectedRoot, child, true);
-
-					return observation.body.value;
-				}
-
-				await child.execute({
-					text: `SELECT set_config('app.tenant_id', $1, true),
+						text: `SELECT set_config('app.tenant_id', $1, true),
           set_config('app.bypass_identifier', $2, true)`,
-					params: [previous?.tenant_id ?? '', previous?.bypass_identifier ?? ''],
-				});
+						params: [previous?.tenant_id ?? '', previous?.bypass_identifier ?? ''],
+					});
+				}
 
-				return observation.body.value;
+				return value;
 			});
 		},
 	});
