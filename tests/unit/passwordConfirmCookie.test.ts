@@ -139,6 +139,25 @@ describe('passwordConfirmCookie', () => {
 			}
 		}
 
+		// A clock that moves between two readings must not separate the reported expiry from
+		// the signed time.
+		const realNow = Date.now;
+
+		let ticks = 1_800_000_000_000;
+
+		Date.now = () => ticks++;
+
+		try {
+			const { confirmation, expiresAt } = issue('bearer', 7, 'Bearer first');
+
+			Date.now = () => expiresAt.getTime();
+			expect(fresh('bearer', 7, request('Bearer first', confirmation))).toBe(true);
+			Date.now = () => expiresAt.getTime() + 1;
+			expect(fresh('bearer', 7, request('Bearer first', confirmation))).toBe(false);
+		} finally {
+			Date.now = realNow;
+		}
+
 		for (const [source, authorization] of [
 			['basic', 'Basic '],
 			['bearer', ''],

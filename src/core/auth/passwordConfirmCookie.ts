@@ -231,12 +231,13 @@ function signProof(
 	authVersion: number,
 	options: PasswordConfirmWriteOptions,
 	credential: string | undefined,
+	confirmedAt: number,
 ): string {
 	if (!isValidAuthVersion(authVersion)) {
 		throw new Error('Invalid authentication version.');
 	}
 
-	const payload = proofPayload(userId, Date.now(), authVersion);
+	const payload = proofPayload(userId, confirmedAt, authVersion);
 
 	return `${payload}.${proofSignature(payload, options.secret, credential)}`;
 }
@@ -254,9 +255,13 @@ function createPasswordConfirmToken(
 		throw new ForbiddenError('Password confirmation requires an Authorization credential.');
 	}
 
-	const expiresAt = new Date(Date.now() + options.ttlSeconds * 1000);
+	// The reported expiry and the signed time come from one reading of the clock.
+	const confirmedAt = Date.now();
 
-	return { confirmation: signProof(userId, authVersion, options, credential), expiresAt };
+	return {
+		confirmation: signProof(userId, authVersion, options, credential, confirmedAt),
+		expiresAt: new Date(confirmedAt + options.ttlSeconds * 1000),
+	};
 }
 
 function createPasswordConfirmCookie(
@@ -271,7 +276,7 @@ function createPasswordConfirmCookie(
 		throw new ForbiddenError('Password confirmation requires a browser session.');
 	}
 
-	const value = signProof(userId, authVersion, options, credential);
+	const value = signProof(userId, authVersion, options, credential, Date.now());
 
 	const secure = options.production ? '; Secure' : '';
 
