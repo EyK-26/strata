@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed API and web module cachedJson: cache, ETag, invalidation and failure recovery', async () => {
+test('installed module cached reads: cache, ETag, invalidation and failure recovery', async () => {
 	const child = Bun.spawn(
 		[
 			process.execPath,

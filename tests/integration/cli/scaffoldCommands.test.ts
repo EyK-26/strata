@@ -163,11 +163,9 @@ export const observerDefinitions = [NoteObserver];
 
 			expect(index).toContain('import { Invoice } from "./models/Invoice.ts";');
 			expect(index).toContain('models: [Invoice],');
-			expect(index).toContain(
-				'  abilities: {\n    admin: [\n      "invoices:list",\n      "invoices:view",\n      "invoices:create",\n      "invoices:update",\n      "invoices:delete",\n    ],\n  },\n',
-			);
+			expect(index).toContain('abilities: { member: resourceAbilities("invoices") },');
 			expect(output.logs).toContain(
-				'The module registers Invoice and grants administrators invoices:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement InvoicePolicy.',
+				'The module registers Invoice and grants members the API token abilities invoices:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement InvoicePolicy.',
 			);
 			expect(output.logs.join('\n')).not.toContain('register.ts');
 			expect(output.logs.join('\n')).not.toContain('roleAbilities');
@@ -216,11 +214,9 @@ export const observerDefinitions = [NoteObserver];
 				const index = await Bun.file(join(module, 'index.ts')).text();
 
 				expect(index).toContain('models: [Ticket],');
-				expect(index).toContain(
-					'    workspace: {\n      admin: [\n        "tickets:list",\n        "tickets:view",\n        "tickets:create",\n        "tickets:update",\n        "tickets:delete",\n      ],\n    },\n',
-				);
+				expect(index).toContain('abilities: { member: resourceAbilities("tickets") },');
 				expect(output.logs).toContain(
-					'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
+					'The module registers its model and grants members its API token abilities in index.ts.',
 				);
 
 				expect(await Bun.file(join(module, 'models/Ticket.ts')).text()).toContain('tenant_id');
@@ -253,13 +249,11 @@ export const observerDefinitions = [NoteObserver];
 			await makeModuleCommand('Ticket', '--rls', '--web');
 			const directory = join(workspace, 'src/modules/ticket');
 
-			expect(await Bun.file(join(directory, 'index.ts')).text()).toContain(
-				'createTicketWebRoutes(services.views, kernel)',
-			);
+			expect(await Bun.file(join(directory, 'index.ts')).text()).toContain('  webRoutes,');
 			const routes = await Bun.file(join(directory, 'webRoutes.ts')).text();
 
 			expect(routes).toContain('ability: "tickets:list"');
-			expect(routes).toContain('policy: routePolicy(policies, "tickets", "viewAny")');
+			expect(routes).toContain('policy: { resource: "tickets", action: "viewAny" }');
 			expect(await Bun.file(join(workspace, 'resources/js/Pages/Tickets/Index.tsx')).exists()).toBe(
 				true,
 			);
@@ -695,7 +689,7 @@ test('module compatibility checks selected app choices before writes or boot', a
 			if (choices.tenancy === 'rls') {
 				await makeModuleCommand('Product', '--web');
 				expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).text()).toContain(
-					'workspace:',
+					'abilities: { member: resourceAbilities("products") },',
 				);
 				expect(
 					await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists(),

@@ -54,7 +54,7 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 	const page = parts.map(toKebabCase).join('/');
 
 	console.log(
-		`In src/routes/web.ts, render with views.withPages<{ "${page}": { title: string; message: string } }>().render("${page}", { title: "Title", message: "Message" }, { request }).`,
+		`Return view("${page}", { title: "Title", message: "Message" }) from a route in src/routes/web.ts.`,
 	);
 }
 

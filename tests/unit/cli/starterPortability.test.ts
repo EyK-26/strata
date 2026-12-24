@@ -605,7 +605,7 @@ describe('production defaults', () => {
 		expect(env).toContain('auth: "public-read"');
 		expect(readme).toContain('FEATURE_PUBLIC_READS');
 		expect(readme).toContain('default requires login');
-		expect(readme).toContain('kernel.route(handler, { auth: "public-read" })');
+		expect(readme).toContain('Routes declared with `auth: "public-read"`');
 		// Only a tenancy app has a host resolver to configure.
 		expect(readme).not.toContain('createPublicTenancy');
 		expect(readme).toContain('TENANT_DEV_HEADERS=false');

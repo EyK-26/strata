@@ -31,31 +31,26 @@ function propertyName(name: string): string {
 function renderResourceSkeleton(className: string) {
 	const actions = ['index', 'store', 'show', 'update', 'destroy'];
 
-	return `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
-
-// Implement each action with your domain service and authorize it when registering the route.
+	return `// Implement each action with your domain service.
 export class ${className} {
-${actions.map((action) => `  readonly ${action}: BusinessRouteHandler = () => new Response(null, { status: 501 });`).join('\n')}
+${actions.map((action) => `  ${action}() {\n    return new Response(null, { status: 501 });\n  }`).join('\n\n')}
 }
 `;
 }
 
-// Standalone controllers receive an already bound model. Their caller chooses
-// the parameter name (for example :sku), unlike the fixed :id of kernel.resource.
+/** A controller for `resource(...)`: the route binds, authorizes and serializes the record. */
 function renderModelController(className: string, segments: string[], model: ResourceModel) {
 	const local = model.name;
 
 	const request = `Save${className.slice(0, -'Controller'.length)}Request`;
 
-	const record = [className, 'BusinessRouteHandler', 'FormRequest', 'Request', request].includes(
-		local,
-	)
+	const record = [className, 'Context', 'FormRequest', request].includes(local)
 		? `Resource${local}`
 		: local;
 
 	const { field } = model;
 
-	const present = `${model.name}Resource`;
+	const present = `to${local}Resource`;
 
 	const modelImport = relative(dirname(join(...segments)), join(...model.segments))
 		.split(sep)
@@ -66,22 +61,13 @@ function renderModelController(className: string, segments: string[], model: Res
 			? record
 			: `{ ${local}${record === local ? '' : ` as ${record}`} }`;
 
-	const create = `${record}.create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`;
+	const create = `${record}.create(input${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`;
 
-	const json = model.rls ? 'privateJsonResponse' : 'jsonResponse';
+	const keyType = model.stringKey ? 'string' : 'integer';
 
-	const responseImports = model.rls
-		? 'noContentResponse, privateJsonResponse'
-		: 'createdResponse, jsonResponse, noContentResponse';
-
-	const created = model.rls
-		? `privateJsonResponse(${present}(record), { status: 201 })`
-		: `createdResponse(${present}(record))`;
-
-	return `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
+	return `import type { Context } from "@getstrata/bootstrap/routes";
 import { FormRequest } from "@getstrata/core/http/formRequest";
-import { parsePaginationQuery } from "@getstrata/core/http/pagination";
-import { ${responseImports} } from "@getstrata/core/http/response";
+import { defineJsonResource } from "@getstrata/core/http/resources";
 import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
 import ${imported} from ${JSON.stringify(modelImport)};
 
@@ -89,40 +75,31 @@ export class ${request} extends FormRequest.rules({
   ${propertyName(field)}: [required(), stringRule(), minLength(1), maxLength(255)],
 }) {}
 
-export function ${present}(record: ${record}) {
-  return { ${propertyName(model.key)}: record.id, ${propertyName(field)}: record.get(${JSON.stringify(field)}) };
-}
+export const ${present} = defineJsonResource<${record}>()({
+  ${propertyName(model.key)}: { schema: { type: "${keyType}" }, read: (record) => record.id },
+  ${propertyName(field)}: { schema: { type: "string" }, read: (record) => record.get(${JSON.stringify(field)}) },
+});
 
 export class ${className} {
-  readonly index: BusinessRouteHandler = async (request) => {
-    const page = parsePaginationQuery(request);
+  index({ page }: Context) {
+    return ${record}.query().paginate(page);
+  }
 
-    const result = await ${record}.query().paginate(page);
+  store({ input }: Context<{ input: typeof ${request} }>) {
+    return ${create};
+  }
 
-    return ${json}({ data: result.data.map(${present}), meta: result.meta });
-  };
+  show({ record }: Context<{ record: ${record} }>) {
+    return record;
+  }
 
-  readonly store: BusinessRouteHandler = async (request) => {
-    const values = await new ${request}().validate(request);
+  update({ record, input }: Context<{ record: ${record}; input: typeof ${request} }>) {
+    return record.update(input);
+  }
 
-    const record = await ${create};
-
-    return ${created};
-  };
-
-  readonly show = (_request: Request, record: ${record}) => ${json}(${present}(record));
-
-  readonly update = async (request: Request, record: ${record}) => {
-    const values = await new ${request}().validate(request);
-
-    return ${json}(${present}(await record.update(values)));
-  };
-
-  readonly destroy = async (_request: Request, record: ${record}) => {
+  async destroy({ record }: Context<{ record: ${record} }>) {
     await record.delete();
-
-    return noContentResponse();
-  };
+  }
 }
 `;
 }
@@ -140,14 +117,11 @@ function controllerScaffold(input: string, resource: boolean, model?: ResourceMo
 		? model
 			? renderModelController(className, segments, model)
 			: renderResourceSkeleton(className)
-		: `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
-import { jsonResponse } from "@getstrata/core/http/response";
-
-class ${className} {
-  readonly index: BusinessRouteHandler = () => jsonResponse({ message: "${className}" });
+		: `export class ${className} {
+  index() {
+    return { message: "${className}" };
+  }
 }
-
-export { ${className} };
 `;
 
 	return {
@@ -321,14 +295,17 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 	const path = await writeScaffoldFile(segments, content, label);
 
 	console.log(`Created controller: ${appRelativePath(path)}`);
+	const [first = ''] = input.split('/');
+
+	const declare = model
+		? `Declare resource("/...", ${segments.at(-1)?.slice(0, -3)}, { model: ${model.name}, input: { store, update }, output }) in src/routes/api.ts, with a policy named after the path${model.key === 'id' ? '' : ` and key: "${model.key}"`}. Allow ${field} in the model's mass-assignment rules.`
+		: `Declare its routes in src/routes/web.ts or src/routes/api.ts, such as get("/${first.toLowerCase()}", [${segments.at(-1)?.slice(0, -3)}, "index"]).`;
+
 	console.log(
-		model
-			? `Allow ${field} in the model's mass-assignment rules. Register collection policies and bind authorized records for show, update and destroy.`
-			: resource
-				? 'Implement the resource actions with your domain service before registering them with authorization. Use --resource --model for working model-backed actions.'
-				: 'Register its methods in src/routes/web.ts or src/routes/api.ts.',
+		resource && !model
+			? 'Implement the resource actions with your domain service, or use --resource --model for working model-backed actions.'
+			: declare,
 	);
-	console.log('Construct it once in the route file and inject any application services it uses.');
 }
 
 export { controllerScaffold, makeControllerCommand };

@@ -68,7 +68,7 @@ test('installed generated modules enforce create policy and use their boot API p
 	}
 
 	try {
-		// Each generated module registers its model and grants its abilities to administrators in
+		// Each generated module registers its model and grants members its token abilities in
 		// its own declaration. Only the policies are edited: the module declarations, the model
 		// registry and the auth composition stay as generated.
 		const generatedFiles = [
@@ -121,8 +121,8 @@ test('installed generated modules enforce create policy and use their boot API p
 			`GRANT USAGE, SELECT ON SEQUENCE articles_id_seq, badges_id_seq TO "${runtimeRole}"`,
 		);
 
-		// Administrators hold the generated grants. The last account is a member whose token
-		// claims them and whom the policy would admit: only its role's abilities deny it.
+		// The last account is a member whose token names every write ability and whom the policy
+		// does not admit: the abilities never stand in for the policy.
 		for (const [name, permissions, isAdmin] of [
 			['Denied', ['articles:create'], true],
 			[
@@ -131,7 +131,7 @@ test('installed generated modules enforce create policy and use their boot API p
 				true,
 			],
 			['Allowed', [], true],
-			['Allowed', ['articles:create', 'articles:update', 'articles:delete'], false],
+			['Member', ['articles:create', 'articles:update', 'articles:delete'], false],
 		] as const) {
 			const token = crypto.randomUUID();
 

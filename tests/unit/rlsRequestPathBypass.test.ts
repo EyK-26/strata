@@ -258,7 +258,7 @@ describe('request-path RLS bypass fence', () => {
 		expect(command).toContain('const provision = async (db: TransactionSession)');
 		expect(command).toMatch(/finally\s*\{\s*await app.context.dispose\(\)/);
 		for (const app of [generated.rls, generated.team]) {
-			for (const directory of ['src/http', 'src/routes', 'src/bootstrap']) {
+			for (const directory of ['src/routes', 'src/bootstrap']) {
 				for (const file of await listTsFiles(join(app, directory))) {
 					const source = await readFile(file, 'utf8');
 

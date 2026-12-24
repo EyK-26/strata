@@ -299,6 +299,7 @@ const SHARED_FIELDS = [
 	'queueServices',
 	'registry',
 	'routes',
+	'url',
 ];
 
 for (const mode of ['http', 'command', 'worker', 'outbox-worker'] as const) {

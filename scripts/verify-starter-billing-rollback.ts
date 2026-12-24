@@ -87,7 +87,7 @@ const probe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
-import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
+import {getRouteInventory} from '@getstrata/bootstrap/routePlan';
 import {bootstrapApp} from '${applicationSpecifier()}';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
@@ -105,7 +105,7 @@ let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
  if(process.argv[2]==='present'){
-  const hooks=getRouteInventory(compileRouteMap(app.routes)).filter(r=>r.path.startsWith('/api/v1/webhooks')&&!r.implicitHead);
+  const hooks=getRouteInventory(app.routes).filter(r=>r.path.startsWith('/api/v1/webhooks')&&!r.implicitHead);
   assert.deepEqual(hooks.map(r=>r.method+' '+r.path).sort(),${webhooks} ? [
    'DELETE /api/v1/webhooks/:id','GET /api/v1/webhooks','GET /api/v1/webhooks/:id/deliveries',
    'POST /api/v1/webhooks','POST /api/v1/webhooks/:id/test',

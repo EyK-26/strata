@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
@@ -9,10 +8,11 @@ import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';
 
-test('RLS read and ordinary routes each establish metadata and one PostgreSQL tenant transaction', async () => {
+test('an RLS route establishes metadata and one PostgreSQL tenant transaction', async () => {
 	await withIsolatedPostgres(async (database) => {
 		const app = createApplication({
 			providers: [],
@@ -79,26 +79,24 @@ test('RLS read and ordinary routes each establish metadata and one PostgreSQL te
 
 		try {
 			await app.start();
-			for (const route of [kernel.read(work), kernel.route(work)]) {
-				invocations.length = 0;
-				appliedTenants.length = 0;
-				const response = await route(
-					new Request('https://app.example.test/api/orders', {
-						headers: { authorization: 'Bearer fixture' },
-					}),
-				);
+			const route = kernel.route(work);
 
-				expect(response.status).toBe(200);
-				expect(await response.json()).toEqual({ user: 21, tenant: 6 });
-				expect(invocations).toEqual([
-					['metadata', undefined],
-					['business', 6],
-				]);
-				expect(appliedTenants).toEqual(['6']);
-			}
+			const response = await route(
+				new Request('https://app.example.test/api/orders', {
+					headers: { authorization: 'Bearer fixture' },
+				}),
+			);
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ user: 21, tenant: 6 });
+			expect(invocations).toEqual([
+				['metadata', undefined],
+				['business', 6],
+			]);
+			expect(appliedTenants).toEqual(['6']);
 		} finally {
 			kernel.dispose();
 			await app.stop();
 		}
-	}, 'kernel_read');
+	}, 'kernel_route');
 });

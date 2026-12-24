@@ -82,7 +82,7 @@ test(
 						routes: (dependencies) => ({
 							'/workspace': createHttpKernel(dependencies).route(
 								async (_request, { established }) => Response.json(established.tenant),
-								{ auth: 'public-read', allowAnonymous: true },
+								{ auth: 'public-read' },
 							),
 						}),
 						auth: {
@@ -98,6 +98,7 @@ test(
 						migrate: false,
 						environment: {
 							APP_ENV: 'test',
+							FEATURE_PUBLIC_READS: 'true',
 							APP_URL: 'http://localhost',
 							DATABASE_URL: runtimeUrl,
 							OPERATIONS_DATABASE_URL: fixture.connectionUrl(operationsRole),

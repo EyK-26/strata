@@ -1,6 +1,6 @@
 import type { Application } from '@getstrata/core/contracts/application';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
-import type { AppRouteDeclarations } from '../contracts';
 import { createInProcessHandler } from '../web/server';
 
 interface TestApplication {

@@ -112,6 +112,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 		'policy:list',
 		'queue:monitor',
 		'route:list',
+		'route:show',
 		'run',
 		'secrets:check',
 		'start',

@@ -11,7 +11,6 @@ import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import type { AppRouteMap } from '../contracts';
 import type { HttpKernel } from '../httpKernel';
-import { defineRoutes } from '../namedRoutes';
 import { APPLICATION_WEBHOOKS, type OutboundWebhooks } from '../webhooks';
 
 /** Publish `webhook.publish` with `{ event, data }` inside the business transaction. */
@@ -57,22 +56,6 @@ function subscriptionId(request: Request): number {
 
 	return positiveId(params && typeof params === 'object' && 'id' in params ? params.id : undefined);
 }
-
-const webhookRoutePaths = defineRoutes(
-	{
-		list: { method: 'GET', path: '/' },
-		store: { method: 'POST', path: '/' },
-		subscription: {
-			prefix: '/:id',
-			routes: {
-				remove: { method: 'DELETE', path: '/' },
-				deliveries: { method: 'GET', path: '/deliveries' },
-				test: { method: 'POST', path: '/test' },
-			},
-		},
-	},
-	'/api/v1/webhooks',
-);
 
 const identifier = { type: 'integer', minimum: 1, maximum: 2147483647 } as const;
 
@@ -152,129 +135,123 @@ export function webhookRoutes(
 
 	const write = { tokenAbility: 'webhooks:write' } as const;
 
-	return webhookRoutePaths.group(
-		kernel,
-		{
-			list: {
-				handle: controller.list,
-				options: {
-					...read,
-					openApi: {
-						summary: 'List webhook subscriptions',
-						parameters: [
-							{
-								name: 'after',
-								in: 'query',
-								schema: identifier,
-								description: 'List subscriptions after this identifier.',
-							},
-						],
-						responses: {
-							200: {
-								description: 'Webhook subscriptions',
-								content: {
-									'application/json': { schema: { type: 'array', items: subscriptionSchema } },
-								},
-							},
-							400: invalid,
+	return {
+		'/api/v1/webhooks': {
+			GET: kernel.route(controller.list, {
+				...policy,
+				...read,
+				openApi: {
+					summary: 'List webhook subscriptions',
+					parameters: [
+						{
+							name: 'after',
+							in: 'query',
+							schema: identifier,
+							description: 'List subscriptions after this identifier.',
 						},
+					],
+					responses: {
+						200: {
+							description: 'Webhook subscriptions',
+							content: {
+								'application/json': { schema: { type: 'array', items: subscriptionSchema } },
+							},
+						},
+						400: invalid,
 					},
 				},
-			},
-			store: {
-				handle: controller.store,
-				options: {
-					...write,
-					openApi: {
-						summary: 'Create a webhook subscription',
-						requestBody: {
-							required: true,
-							content: { 'application/json': { schema: webhooks.subscriptionInputSchema } },
-						},
-						responses: {
-							201: {
-								description: 'Subscription and one-time signing secret',
-								content: {
-									'application/json': {
-										schema: {
-											allOf: [
-												subscriptionSchema,
-												{
-													type: 'object',
-													properties: { signingSecret: { type: 'string' } },
-													required: ['signingSecret'],
-												},
-											],
-										},
+			}),
+			POST: kernel.route(controller.store, {
+				...policy,
+				...write,
+				openApi: {
+					summary: 'Create a webhook subscription',
+					requestBody: {
+						required: true,
+						content: { 'application/json': { schema: webhooks.subscriptionInputSchema } },
+					},
+					responses: {
+						201: {
+							description: 'Subscription and one-time signing secret',
+							content: {
+								'application/json': {
+									schema: {
+										allOf: [
+											subscriptionSchema,
+											{
+												type: 'object',
+												properties: { signingSecret: { type: 'string' } },
+												required: ['signingSecret'],
+											},
+										],
 									},
 								},
 							},
-							400: { description: 'Invalid subscription' },
 						},
+						400: { description: 'Invalid subscription' },
 					},
 				},
-			},
-			'subscription.remove': {
-				handle: controller.remove,
-				options: {
-					...write,
-					openApi: {
-						summary: 'Remove a webhook subscription',
-						parameters: [idParameter],
-						responses: {
-							204: { description: 'Subscription removed' },
-							400: invalid,
-							404: missing,
-						},
-					},
-				},
-			},
-			'subscription.deliveries': {
-				handle: controller.diagnostics,
-				options: {
-					...read,
-					openApi: {
-						summary: 'Read delivery attempts',
-						parameters: [idParameter],
-						responses: {
-							200: {
-								description: 'Latest delivery attempts',
-								content: {
-									'application/json': { schema: { type: 'array', items: { type: 'object' } } },
-								},
-							},
-							400: invalid,
-						},
-					},
-				},
-			},
-			'subscription.test': {
-				handle: controller.sendTest,
-				options: {
-					...write,
-					openApi: {
-						summary: 'Queue a test delivery',
-						parameters: [idParameter],
-						responses: {
-							202: {
-								description: 'Test accepted',
-								content: {
-									'application/json': {
-										schema: {
-											type: 'object',
-											properties: { accepted: { const: true } },
-											required: ['accepted'],
-										},
-									},
-								},
-							},
-							400: invalid,
-							404: missing,
-						},
-					},
-				},
-			},
+			}),
 		},
-		policy,
-	);
+		'/api/v1/webhooks/:id': {
+			DELETE: kernel.route(controller.remove, {
+				...policy,
+				...write,
+				openApi: {
+					summary: 'Remove a webhook subscription',
+					parameters: [idParameter],
+					responses: {
+						204: { description: 'Subscription removed' },
+						400: invalid,
+						404: missing,
+					},
+				},
+			}),
+		},
+		'/api/v1/webhooks/:id/deliveries': {
+			GET: kernel.route(controller.diagnostics, {
+				...policy,
+				...read,
+				openApi: {
+					summary: 'Read delivery attempts',
+					parameters: [idParameter],
+					responses: {
+						200: {
+							description: 'Latest delivery attempts',
+							content: {
+								'application/json': { schema: { type: 'array', items: { type: 'object' } } },
+							},
+						},
+						400: invalid,
+					},
+				},
+			}),
+		},
+		'/api/v1/webhooks/:id/test': {
+			POST: kernel.route(controller.sendTest, {
+				...policy,
+				...write,
+				openApi: {
+					summary: 'Queue a test delivery',
+					parameters: [idParameter],
+					responses: {
+						202: {
+							description: 'Test accepted',
+							content: {
+								'application/json': {
+									schema: {
+										type: 'object',
+										properties: { accepted: { const: true } },
+										required: ['accepted'],
+									},
+								},
+							},
+						},
+						400: invalid,
+						404: missing,
+					},
+				},
+			}),
+		},
+	};
 }

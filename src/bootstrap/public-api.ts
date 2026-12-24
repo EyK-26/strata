@@ -44,12 +44,9 @@ export {
 	SchedulerLeaseLostError,
 	SchedulerRunError,
 } from '@getstrata/core/scheduler/schedule';
-export type { BuildModuleRoutesOptions } from './buildModuleRoutes.ts';
+export type { BuildModuleRoutesOptions, RouteSurface } from './buildModuleRoutes.ts';
 export { buildModuleRoutes } from './buildModuleRoutes.ts';
-export type { BuildWebModuleRoutesOptions } from './buildWebModuleRoutes.ts';
-export { buildWebModuleRoutes } from './buildWebModuleRoutes.ts';
 export { cacheTagsForModelWrite, discoverModelTableNames } from './cache/modelCacheTags.ts';
-export { createCachedJson } from './cachedJson.ts';
 export {
 	APP_PORT_CONFIG_KEY,
 	CORE_ABILITY_CHECKER_TOKEN,
@@ -82,17 +79,14 @@ export type {
 	ApplicationHttpExtensions,
 	AppNativeRouteValue,
 	AppRouteCallback,
-	AppRouteDeclarations,
 	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
 	AppRouteMethodMap,
 	AppRouteValue,
 	BeforeAuthenticationRequest,
-	CachedJson,
 	ConfigStore,
 	ModuleAbilities,
-	ModuleRouteContext,
 	ModuleServices,
 	ModuleWorkspaceAbilities,
 	MutableAppDependencies,
@@ -117,12 +111,6 @@ export type { DiscoverModulesOptions } from './discoverModules.ts';
 export { createModuleDiscovery, ensureModulesLoaded } from './discoverModules.ts';
 export type { CreateHealthRoutesOptions } from './health.ts';
 export { checkRedis, createHealthRoutes, pingDatabase } from './health.ts';
-export {
-	createHttpKernel,
-	type HttpKernel,
-	type HttpRouteOptions,
-	readHttpRoutePolicy,
-} from './httpKernel.ts';
 export { resolveMembershipService } from './membershipService.ts';
 export type {
 	MetricsRoutesOptions,
@@ -133,7 +121,7 @@ export { createMetricsRoutes, createMetricsRuntime } from './metricsRoutes.ts';
 export { resolveHttpResponsePolicy } from './httpResponsePolicy.ts';
 export { prefixRouteMap } from './prefixRouteMap.ts';
 export { registerDefaultJobs } from './queue/defaultJobs.ts';
-export { compileRouteMap, composeRouteMaps, getRouteInventory } from './routePlan.ts';
+export { getRouteInventory } from './routePlan.ts';
 export { assertProductionSecrets } from './secretsGuard.ts';
 export {
 	CookieSessionAuthManager,

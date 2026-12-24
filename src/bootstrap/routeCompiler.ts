@@ -1,5 +1,6 @@
 import type {
 	AppRouteCallback,
+	AppRouteDeclarations,
 	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
@@ -10,6 +11,7 @@ import type {
 	RegisteredRoute,
 } from '@getstrata/core/openapi/registeredRoute';
 
+import { bootRefusal } from './bootRefusal';
 import { readHttpRoutePolicy } from './httpRoutePolicy';
 import { immutableCopy, readRouteContract } from './routeContract';
 import {
@@ -35,6 +37,8 @@ const inventoryKey = Symbol.for('@getstrata/owned-route-inventory');
 interface RouteMapIndex {
 	inventory: readonly RegisteredRoute[];
 	methodsByPath: Readonly<Record<string, readonly string[] | undefined>>;
+	/** Which source declared each method of a path, so a later collision still names it. */
+	ownersByPath: Readonly<Record<string, ReadonlyMap<string, string> | undefined>>;
 	inventoryByPath: Readonly<Record<string, readonly RegisteredRoute[] | undefined>>;
 }
 
@@ -92,7 +96,7 @@ function normalizeRoutePath(path: string, prefix = '', source?: string): string 
 		result.includes('//') ||
 		result.split('/').some((part) => part === '.' || part === '..')
 	) {
-		throw new Error(`Invalid route path: ${path}${source ? ` (${source})` : ''}`);
+		throw bootRefusal(`Invalid route path: ${path}${source ? ` (${source})` : ''}`);
 	}
 
 	return result;
@@ -145,15 +149,15 @@ function routeMethods(handler: unknown, declaration: string, path: string): Clas
 				const method = rawMethod.toUpperCase();
 
 				if (!isRouteMethod(method)) {
-					throw new Error(`Unsupported route method: ${rawMethod} ${declaration}`);
+					throw bootRefusal(`Unsupported route method: ${rawMethod} ${declaration}`);
 				}
 
 				if (Object.hasOwn(methods, method)) {
-					throw new Error(`Duplicate route method: ${method} ${declaration}`);
+					throw bootRefusal(`Duplicate route method: ${method} ${declaration}`);
 				}
 
 				if (!isRouteMethodHandler(value)) {
-					throw new Error(`Invalid route handler: ${method} ${declaration}`);
+					throw bootRefusal(`Invalid route handler: ${method} ${declaration}`);
 				}
 
 				methods[method] = value;
@@ -174,10 +178,10 @@ function routeMethods(handler: unknown, declaration: string, path: string): Clas
 			return { methods: ['*'], handler: Object.freeze({ ...handler }) };
 		}
 
-		throw new Error(`Invalid route method map or native route declaration: ${declaration}`);
+		throw bootRefusal(`Invalid route method map or native route declaration: ${declaration}`);
 	}
 
-	throw new Error(`Invalid route handler: ${declaration}`);
+	throw bootRefusal(`Invalid route handler: ${declaration}`);
 }
 
 function operationHandler(handler: unknown, method: string): unknown {
@@ -254,7 +258,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 
 		for (const path of Object.keys(source.metadata ?? {})) {
 			if (!Object.hasOwn(source.routes, path)) {
-				throw new Error(`OpenAPI metadata has no API route: ${source.name} ${path}`);
+				throw bootRefusal(`OpenAPI metadata has no API route: ${source.name} ${path}`);
 			}
 		}
 
@@ -275,7 +279,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 					: routeMethods(rawHandler, declaration, path);
 
 			if (!compiledMethods && isDirectoryRoute(handler) && !isFallbackPath(path)) {
-				throw new Error(`Directory route must end in /*: ${path} (${source.name})`);
+				throw bootRefusal(`Directory route must end in /*: ${path} (${source.name})`);
 			}
 
 			if (methods.includes('HEAD')) {
@@ -288,11 +292,13 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			const canonicalPath = canonicalPaths.get(collisionPath);
 
 			if (canonicalPath && canonicalPath !== path) {
-				throw new Error(`Ambiguous route parameter names: ${canonicalPath} and ${path}`);
+				throw bootRefusal(`Ambiguous route parameter names: ${canonicalPath} and ${path}`);
 			}
 
 			canonicalPaths.set(collisionPath, path);
 			const previous = owners.get(path) ?? new Map<string, string>();
+
+			const declaredBy = index?.ownersByPath[rawPath];
 
 			// Callable, file and directory routes own their path outright: they cannot be merged
 			// with a method map, so they conflict with any other declaration for the path.
@@ -305,8 +311,10 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 					previous.has(EXCLUSIVE_OWNER) ||
 					(exclusive && previous.size)
 				) {
-					throw new Error(
-						`Duplicate route: ${method} ${path} (${[...previous.values()][0]} and ${source.name})`,
+					const incoming = declaredBy?.get(method) ?? source.name;
+
+					throw bootRefusal(
+						`Duplicate route: ${method} ${path} (${previous.get(method) ?? [...previous.values()][0]} and ${incoming})`,
 					);
 				}
 			}
@@ -322,7 +330,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 						!methods.includes(method) &&
 						!(method === 'HEAD' && methods.includes('GET')))
 				) {
-					throw new Error(
+					throw bootRefusal(
 						`OpenAPI metadata has no API handler: ${method} ${path} (${source.name})`,
 					);
 				}
@@ -388,6 +396,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 					implicitHead: !metadata?.HEAD && (inheritedHead?.implicitHead ?? true),
 					...(get.credentials ? { credentials: get.credentials } : {}),
 					...(get.model ? { model: get.model } : {}),
+					...(get.declared ? { declared: get.declared } : {}),
 					middleware: get.middleware.length ? get.middleware : middleware,
 					...(get.responseStatus !== undefined ? { responseStatus: get.responseStatus } : {}),
 					...(openApi ? { openApi } : {}),
@@ -395,11 +404,11 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			}
 
 			for (const method of methods) {
-				previous.set(method, source.name);
+				previous.set(method, declaredBy?.get(method) ?? source.name);
 			}
 
 			if (exclusive) {
-				previous.set(EXCLUSIVE_OWNER, source.name);
+				previous.set(EXCLUSIVE_OWNER, declaredBy?.get(EXCLUSIVE_OWNER) ?? source.name);
 			}
 
 			owners.set(path, previous);
@@ -410,7 +419,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 				// Only method maps merge: callable, file and directory routes own their path, so the
 				// duplicate check above has already rejected them; HTML bundles and `false` cannot.
 				if (!isRouteMethodMap(existing) || !isRouteMethodMap(handler)) {
-					throw new Error(`Cannot merge native bundle route: ${path}`);
+					throw bootRefusal(`Cannot merge native bundle route: ${path}`);
 				}
 
 				routes[path] = Object.freeze({ ...existing, ...handler });
@@ -457,6 +466,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 	const index = Object.freeze({
 		inventory: snapshot,
 		methodsByPath: Object.freeze(methodsByPath),
+		ownersByPath: Object.freeze(Object.fromEntries(owners)),
 		inventoryByPath: Object.freeze(inventoryByPath),
 	});
 
@@ -467,6 +477,7 @@ function attachRouteMapIndex(routes: AppRouteMap, index: RouteMapIndex): AppRout
 	const attached: AttachedRouteMapIndex = Object.freeze({
 		inventory: index.inventory,
 		methodsByPath: index.methodsByPath,
+		ownersByPath: index.ownersByPath,
 		inventoryByPath: index.inventoryByPath,
 		routes,
 	});
@@ -516,6 +527,38 @@ export {
 	getRouteInventory,
 	immutableCopy,
 	isFallbackPath,
-	normalizeRoutePath,
 	readCompiledRoutePlan,
 };
+
+/** Validate and snapshot an owned route map, preserving any existing attached contracts. */
+export function compileRouteMap(
+	routes: AppRouteDeclarations,
+	options: { middleware?: string[]; metadata?: OpenApiRouteMap } = {},
+): AppRouteMap {
+	if (
+		(options.middleware !== undefined || options.metadata !== undefined) &&
+		readCompiledRoutePlan(routes)
+	) {
+		throw new Error('Cannot replace contracts or middleware on an already compiled route map');
+	}
+
+	return compileRoutePlan([{ name: 'routes', routes, ...options }]).routes;
+}
+
+interface NamedRouteMap {
+	readonly name: string;
+	readonly routes: AppRouteDeclarations;
+}
+
+function isNamedRouteMap(map: AppRouteDeclarations | NamedRouteMap): map is NamedRouteMap {
+	return typeof map.name === 'string';
+}
+
+/** Compose raw or compiled maps. Supply source names for diagnostics on conflicting routes. */
+export function composeRouteMaps(...maps: (AppRouteDeclarations | NamedRouteMap)[]): AppRouteMap {
+	return compileRoutePlan(
+		maps.map((map, index) =>
+			isNamedRouteMap(map) ? map : { name: `routes ${index + 1}`, routes: map },
+		),
+	).routes;
+}

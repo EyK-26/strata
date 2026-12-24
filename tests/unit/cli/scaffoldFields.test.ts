@@ -27,6 +27,9 @@ async function workspace(
 		await writeSourceTsconfig(join(directory, 'tsconfig.json'));
 		process.chdir(directory);
 
+		await mkdir('src/routes', { recursive: true });
+		await writeFile('src/routes/api.ts', 'export default defineRoutes({});\n');
+
 		if (rls) {
 			await mkdir('src/config', { recursive: true });
 			await writeFile('src/config/app.ts', 'export default { tenancy: "rls" };');

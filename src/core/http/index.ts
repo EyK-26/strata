@@ -55,7 +55,6 @@ export {
 	JsonResource,
 	ResourceCollection,
 	paginateResource,
-	resourceController,
 	whenLoaded,
 	serializeDate,
 	toPaginatedResourceCollection,
@@ -68,13 +67,8 @@ export {
 	noContentResponse,
 	withErrorHandling,
 } from './response';
-export type {
-	ResourceActions,
-	ResourceMemberHandler,
-	ResourceRouteMap,
-	RouteRequest,
-} from './route';
-export { getRouteParams, mergeRouteMaps, resourceRoutes } from './route';
+export type { RouteRequest } from './route';
+export { getRouteParams } from './route';
 export { withMiddleware } from './routeMiddleware';
 export { bindRouteModel } from './routeModelBinding';
 export { securedBindRouteModel, securedBindRouteModelByKey } from './securedRouteModelBinding';

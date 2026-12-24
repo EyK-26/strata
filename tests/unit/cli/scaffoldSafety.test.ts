@@ -87,12 +87,12 @@ test('module uses configured directory and ordinary model without pass-through s
 	expect(files).not.toContain('provider.ts');
 	const index = await Bun.file(join(workspace, 'app/features/product/index.ts')).text();
 
-	expect(index).toContain('import { createProductRoutes, policies } from "./routes.ts";');
-	expect(index).toContain('  policies,');
+	expect(index).toContain('import { routes } from "./routes.ts";');
+	expect(index).toContain('policies: definePolicies({ products: new ProductPolicy() }),');
 	const routes = await Bun.file(join(workspace, 'app/features/product/routes.ts')).text();
 
-	expect(routes).toMatch(/definePolicies\(\{\s*products: new ProductPolicy\(\)/);
-	expect(routes).toMatch(/show:\s*\{\s*ability: "products:view",\s*etag: true,/);
+	expect(routes).toMatch(/show: \{ etag: true \}/);
+	expect(routes).not.toContain('requireIfMatch');
 });
 
 test('a migration write failure rolls back the module and web views and allows retry', async () => {
@@ -343,7 +343,7 @@ test('controller, request and policy use conventional nested names and preserve 
 	const source = await Bun.file(controller).text();
 
 	expect(source).toContain('class ProductController');
-	expect(source).toContain('readonly index: BusinessRouteHandler = () =>');
+	expect(source).toContain('  index() {');
 	expect(source).not.toContain('constructor(');
 	expect(source).not.toContain('_request');
 	expect(

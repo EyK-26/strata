@@ -9,6 +9,7 @@ import {
 } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
+import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { createAppSchedule } from '@getstrata/bootstrap/schedule';
 import { createMailRecorder, runTestSchedule, testEnvironment } from '@getstrata/bootstrap/testing';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
@@ -248,12 +249,10 @@ test('route inspection compiles the inventory and disposes its context without r
 						durableListeners: [
 							{ name: 'send-mail', event: 'receipt.created', handle: async () => {} },
 						],
-						routes: ({ apiPrefix }) => ({
-							[`${apiPrefix}/receipts`]: {
-								GET: () => {
-									throw new Error('Route inspection must not execute a handler.');
-								},
-							},
+						routes: defineRoutes({
+							index: get('/receipts', () => {
+								throw new Error('Route inspection must not execute a handler.');
+							}),
 						}),
 					},
 				],

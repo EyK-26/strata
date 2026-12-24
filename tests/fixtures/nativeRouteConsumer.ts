@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { InitializedAppContext } from '@getstrata/bootstrap';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { buildWebModuleRoutes } from '@getstrata/bootstrap/buildWebModuleRoutes';
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
+import { asset, type Context, defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { routeParams, toRouteRequest } from '@getstrata/bootstrap/web/routing';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import type { Application } from '@getstrata/core/contracts/application';
@@ -15,19 +14,20 @@ import type { BunRequest, Server } from 'bun';
 const template = new Response('static body', { status: 201, headers: { 'x-static': 'yes' } });
 const seen: string[] = [];
 let admitted: Request | undefined;
-const businessHandler = async (request: BunRequest<'/things/:id'>, ports: BusinessRequestPorts) => {
-	assert.equal(request, admitted);
-	assert.equal(typeof ports.database.execute, 'function');
-	assert.equal(typeof ports.policy.run, 'function');
-	assert.ok(ports.auth);
-	assert.ok(ports.established);
-	assert.deepEqual(await ports.auth.resolveWithSource(request), ports.established.auth);
+/** Module endpoints are served under the configured prefix. */
+const api = '/api/v1';
+const businessHandler = async (context: Context) => {
+	assert.equal(context.request, admitted);
 	assert.equal(
-		(await ports.database.execute<{ value: number }>({ text: 'SELECT 1 AS value', params: [] }))[0]
-			?.value,
+		(
+			await context.database.execute<{ value: number }>({
+				text: 'SELECT 1 AS value',
+				params: [],
+			})
+		)[0]?.value,
 		1,
 	);
-	return Response.json({ id: request.params.id, livePorts: true });
+	return Response.json({ id: context.params.id, livePorts: true });
 };
 // This URL resolves only after copying into the generated app. Its bootstrap is
 // typechecked there; use its real providers and the already migrated runtime URL.
@@ -48,44 +48,33 @@ try {
 		},
 	});
 	const file = Bun.file(new URL('../bootstrap/createApp.ts', import.meta.url));
-	assert.throws(
-		() =>
-			buildModuleRoutes(app.context.dependencies, {
-				modules: [
-					{
-						name: 'invalid-method-map',
-						routes: () => ({
-							'/invalid': { GET: () => new Response('valid method'), inert: false },
-						}),
-					},
-				],
-			}),
-		/Unsupported route method: inert/,
-		'Mixed method maps must reject unsupported keys before binding.',
-	);
 	const routes = buildModuleRoutes(app.context.dependencies, {
 		modules: [
 			{
 				name: 'response-contract',
-				routes: () => ({
-					'/csrf': { GET: () => new Response(currentRequestMeta().resolveCsrfToken?.()) },
-					'/module': new Response('module body', { status: 201 }),
-					'/mixed': { GET: new Response('mixed body'), POST: new Response('mixed write') },
-					'/wrapped/:id': { GET: businessHandler },
-					'/file': file,
-					'/partial': {
-						GET: () => new Response('partial read'),
-						POST: () => new Response('partial write'),
-					},
+				routes: defineRoutes({
+					csrf: get('/csrf', () => new Response(currentRequestMeta().resolveCsrfToken?.()), {
+						auth: 'guest',
+					}),
+					module: asset('/module', new Response('module body', { status: 201 })),
+					mixed: asset('/mixed', new Response('mixed body')),
+					wrapped: get('/wrapped/:id', businessHandler, { auth: 'guest' }),
+					file: asset('/file', file),
+					read: get('/partial', () => new Response('partial read'), { auth: 'guest' }),
+					write: post('/partial', () => new Response('partial write'), { auth: 'guest' }),
 				}),
 			},
 		],
 	});
-	const web = buildWebModuleRoutes(app.context.dependencies, {
+	const web = buildModuleRoutes(app.context.dependencies, {
+		surfaces: ['web'],
 		modules: [
 			{
 				name: 'web-response-contract',
-				webRoutes: () => ({ '/web-static': new Response('web body'), '/web-file': file }),
+				webRoutes: defineRoutes({
+					page: asset('/web-static', new Response('web body')),
+					file: asset('/web-file', file),
+				}),
 			},
 		],
 	});
@@ -98,10 +87,10 @@ try {
 		},
 	});
 	moduleServer = selectedModuleServer;
-	assert.equal(routes['/file'], file);
+	assert.equal(routes[`${api}/file`], file);
 	assert.equal(web['/web-file'], file);
-	assert.deepEqual(Object.keys(routes['/partial'] ?? {}).sort(), ['GET', 'POST']);
-	const partialRejection = await fetch(new URL('/partial', selectedModuleServer.url), {
+	assert.deepEqual(Object.keys(routes[`${api}/partial`] ?? {}).sort(), ['GET', 'POST']);
+	const partialRejection = await fetch(new URL(`${api}/partial`, selectedModuleServer.url), {
 		method: 'POST',
 	});
 	assert.equal(partialRejection.status, 403);
@@ -109,17 +98,19 @@ try {
 		error: 'Invalid or missing CSRF token.',
 		code: 'csrf_token_mismatch',
 	});
-	const read = await fetch(new URL('/module', selectedModuleServer.url));
+	const read = await fetch(new URL(`${api}/module`, selectedModuleServer.url));
 	assert.equal(read.status, 201);
 	assert.equal(await read.text(), 'module body');
 	assert.ok(read.headers.get('x-request-id'));
 	assert.deepEqual(read.headers.getSetCookie(), []);
-	const issued = await fetch(new URL('/csrf', selectedModuleServer.url));
+	const issued = await fetch(new URL(`${api}/csrf`, selectedModuleServer.url));
 	const csrfCookie = issued.headers.getSetCookie()[0]?.split(';')[0];
 	assert.ok(csrfCookie);
 	const token = await issued.text();
 	assert.equal(token, decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)));
-	const rejected = await fetch(new URL('/module', selectedModuleServer.url), { method: 'POST' });
+	const rejected = await fetch(new URL(`${api}/module`, selectedModuleServer.url), {
+		method: 'POST',
+	});
 	assert.equal(rejected.status, 403);
 	assert.deepEqual(await rejected.json(), {
 		error: 'Invalid or missing CSRF token.',
@@ -132,20 +123,23 @@ try {
 	};
 	for (const [path, body] of [
 		['/module', 'module body'],
-		['/mixed', 'mixed write'],
+		['/mixed', 'mixed body'],
 		['/partial', 'partial write'],
 	] as const) {
-		const result: Response = await fetch(new URL(path, selectedModuleServer.url), {
+		const result: Response = await fetch(new URL(`${api}${path}`, selectedModuleServer.url), {
 			method: 'POST',
 			headers: csrfHeaders,
 		});
 		assert.ok(result.headers.get('x-request-id'));
 		assert.equal(await result.text(), body);
 	}
-	assert.deepEqual(await (await fetch(new URL('/wrapped/12', selectedModuleServer.url))).json(), {
-		id: '12',
-		livePorts: true,
-	});
+	assert.deepEqual(
+		await (await fetch(new URL(`${api}/wrapped/12`, selectedModuleServer.url))).json(),
+		{
+			id: '12',
+			livePorts: true,
+		},
+	);
 	const webRead = await fetch(new URL('/web-static', selectedModuleServer.url));
 	assert.equal(await webRead.text(), 'web body');
 	assert.ok(webRead.headers.get('x-request-id'));

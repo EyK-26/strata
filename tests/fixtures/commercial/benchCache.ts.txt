@@ -1,32 +1,19 @@
 import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
 
 export const loads = { public: 0, private: 0 };
 export default {
 	name: 'bench-cache',
 	abilities: { member: ['bench:read'] },
-	routes({ kernel, cachedJson }) {
-		return {
-			'/api/v1/public-cache': {
-				GET: kernel.route(
-					(request) =>
-						cachedJson('welcome', async () => ({ welcome: ++loads.public }), [], request),
-					{ auth: 'public-read', allowAnonymous: true },
-				),
+	routes: defineRoutes({
+		publicCache: get('/public-cache', () => ({ welcome: ++loads.public }), { cache: {} }),
+		privateCache: get(
+			'/private-cache',
+			({ user }: Context) => ({ id: user.id, count: ++loads.private }),
+			{
+				ability: 'bench:read',
+				cache: {},
 			},
-			'/api/v1/private-cache': {
-				GET: kernel.route(
-					async (request, { auth }) => {
-						const user = await auth.requireUser(request);
-						return cachedJson(
-							'user.' + user.id,
-							async () => ({ id: user.id, count: ++loads.private }),
-							[],
-							request,
-						);
-					},
-					{ auth: 'required', ability: 'bench:read' },
-				),
-			},
-		};
-	},
+		),
+	}),
 } satisfies AppModule;

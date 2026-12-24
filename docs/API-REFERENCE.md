@@ -27,9 +27,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/auth/passkeys`
 - `@getstrata/bootstrap/auth/runtimeConfig`
 - `@getstrata/bootstrap/buildModuleRoutes`
-- `@getstrata/bootstrap/buildWebModuleRoutes`
 - `@getstrata/bootstrap/cache/modelCacheTags`
-- `@getstrata/bootstrap/cachedJson`
 - `@getstrata/bootstrap/config`
 - `@getstrata/bootstrap/contracts`
 - `@getstrata/bootstrap/createWebRoutes`
@@ -41,7 +39,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/discoverModules`
 - `@getstrata/bootstrap/events`
 - `@getstrata/bootstrap/health`
-- `@getstrata/bootstrap/httpKernel`
 - `@getstrata/bootstrap/integrations/schema`
 - `@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite`
 - `@getstrata/bootstrap/membershipService`
@@ -50,6 +47,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/persistenceInvocation`
 - `@getstrata/bootstrap/queue/defaultJobs`
 - `@getstrata/bootstrap/routePlan`
+- `@getstrata/bootstrap/routes`
 - `@getstrata/bootstrap/schedule`
 - `@getstrata/bootstrap/secretsGuard`
 - `@getstrata/bootstrap/testing`

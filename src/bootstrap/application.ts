@@ -7,11 +7,7 @@ import {
 	passwordResetMaxPending,
 	type TenantRunner,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
-import type {
-	AppRouteDeclarations,
-	AppRouteMap,
-	ServiceProvider,
-} from '@getstrata/bootstrap/contracts';
+import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
 import {
 	createDatabaseReadinessBindings,
 	createTenantSchemaCheck,
@@ -33,7 +29,7 @@ import {
 	createMetricsRuntime,
 	type MetricsRuntimeOptions,
 } from '@getstrata/bootstrap/metricsRoutes';
-import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
 import type { AuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { apiTokenScheme } from '@getstrata/core/auth/guard';
@@ -43,8 +39,10 @@ import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/au
 import { composeEnvSchemas, type EnvSchema } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import { createDeferredServices } from '@getstrata/core/contracts/container';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_CACHE_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
@@ -137,6 +135,7 @@ import {
 	type ApplicationQueueIdentity,
 	createApplicationProviders,
 	createApplicationServices,
+	frameworkAbilityChecker,
 } from './application/services';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import type {
@@ -153,18 +152,18 @@ import {
 import type { MetadataAuthOptions } from './auth/metadataAuthManager';
 import { bootRefusal } from './bootRefusal';
 import { buildModuleRoutes } from './buildModuleRoutes';
-import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule, ModuleServices } from './contracts';
 import { frameworkEnvSchema } from './env';
 import type { IntegrationSelection } from './integrations/compose';
 import { composeIntegrations } from './integrations/compose';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import { composeMigrationCommands, type MigrationCommands } from './migrationCommands';
-import { composeModuleModels } from './moduleComposition';
+import { assertGrantedAbilities, composeModuleModels } from './moduleComposition';
 import {
 	APPLICATION_ENVIRONMENT,
 	APPLICATION_INVOKE,
 	APPLICATION_OUTBOX,
+	APPLICATION_URL,
 	createModuleServices,
 } from './moduleServices';
 import { assertOperationsDatabase, operationsTenantAccessSql } from './operationsDatabase';
@@ -175,6 +174,8 @@ import type {
 } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
+import { routeUrls } from './router/registry';
+import type { UrlFor } from './router/types';
 import type { ApplicationSchedule } from './schedule';
 import { createPrivilegedTenantResolver } from './tenantResolution';
 import { selectedTestDatabase } from './testDatabase';
@@ -284,6 +285,8 @@ export interface BootstrappedAppFields {
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
 	context: InitializedAppContext;
 	routes: AppRouteMap;
+	/** The URL of a named route, for jobs, listeners, commands and mail. */
+	readonly url: UrlFor;
 	config: ReturnType<typeof loadApplicationConfig>;
 	queue: QueueDispatcher;
 	/**
@@ -361,6 +364,8 @@ export type BootstrappedAppFor<M extends BootMode> = Extract<BootstrappedApp, { 
 /** Application-owned choices. Pools, transports and lifecycle assembly stay in the package. */
 export interface ApplicationAuthServices {
 	readonly metadata: HttpPersistenceOptions['metadata'];
+	/** Every ability a role can hold, where the account services can list them. */
+	readonly grantedAbilities?: readonly string[];
 	readonly config: {
 		readonly signatureSecret: string;
 		readonly sessionEnabled?: boolean;
@@ -907,11 +912,25 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 			renderJsonError: httpExtensions.renderError,
 			serverOptions: options.server,
 			healthProbes: () => healthProbes,
-			buildRoutes: (dependencies) =>
-				integrations.routes(
+			buildRoutes: (dependencies) => {
+				const routes = integrations.routes(
 					dependencies,
 					buildRoutes(dependencies, modules, { frontend: frontendMode }),
-				),
+				);
+
+				// An application's own `roleAbilities` or ability checker may grant what no list shows.
+				const ownResolution =
+					definition.auth.roleAbilities ||
+					dependencies.container.resolve(CORE_ABILITY_CHECKER_TOKEN) !== frameworkAbilityChecker;
+
+				if (!ownResolution && auth.grantedAbilities) {
+					assertGrantedAbilities(getRouteInventory(routes), auth.grantedAbilities, {
+						tokens: Boolean(auth.config.tokenEnabled || auth.config.jwtEnabled),
+					});
+				}
+
+				return routes;
+			},
 			createMetrics: definition.metrics
 				? () => {
 						const { failedJobs, outbox, ...runtime } = options.runtimeMetrics ?? {};
@@ -1057,6 +1076,14 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 
 		let coordinator!: SqlOutbox;
 
+		/** The route names are those of the container that the providers fill. */
+		let routeOwner!: object;
+
+		const url = routeUrls(() => routeOwner);
+
+		// What APPLICATION_URL holds once services exist: `url`, unless a test replaces it.
+		let resolvedUrl = url;
+
 		const modeAssembly = assembleMode({
 			logger,
 			http,
@@ -1148,6 +1175,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 				coordinator = scope.resolve(outbox.token);
 
 				publisher = scope.resolve(APPLICATION_OUTBOX);
+				resolvedUrl = scope.resolve(APPLICATION_URL);
 				mail = scope.resolve(CORE_MAIL_TOKEN);
 
 				return [
@@ -1192,6 +1220,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 					{
 						name: 'app.outbox',
 						register({ container }) {
+							routeOwner = container;
+							container.set(APPLICATION_URL, resolvedUrl);
 							container.set(APPLICATION_OUTBOX, publisher);
 
 							if (operationsToken) {
@@ -1287,6 +1317,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 							// One public token per framework service, so application services can depend
 							// on them. The queue, event bus and logger declare theirs below.
 							service(APPLICATION_ENVIRONMENT, { create: () => env }),
+							service(APPLICATION_URL, { create: () => url }),
 							service(APPLICATION_INVOKE, {
 								create: (): PersistenceInvocation => (envelope, work, invocation) =>
 									handle.invoke(envelope, work, invocation),
@@ -1420,6 +1451,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 				outbox: publisher,
 				context,
 				routes: http.routes,
+				url: resolvedUrl,
 				config,
 				queue,
 				queueCapabilities,
@@ -1653,7 +1685,12 @@ function effectiveQueueCapabilities(
 
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
-export { APPLICATION_ENVIRONMENT, APPLICATION_INVOKE, APPLICATION_OUTBOX } from './moduleServices';
+export {
+	APPLICATION_ENVIRONMENT,
+	APPLICATION_INVOKE,
+	APPLICATION_OUTBOX,
+	APPLICATION_URL,
+} from './moduleServices';
 export type { BillingOptions, StripeWebhookEvent } from './integrations/billing';
 export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';
 
@@ -1662,7 +1699,9 @@ export function applicationRoutes({
 	api,
 	web,
 }: {
+	/** What `src/routes/api.ts` exports. */
 	readonly api: NonNullable<AppModule['routes']>;
+	/** What `src/routes/web.ts` exports. */
 	readonly web: NonNullable<AppModule['webRoutes']>;
 }): typeof buildApplicationRoutes {
 	return (dependencies, modules, options) =>
@@ -1692,8 +1731,7 @@ export function buildApplicationRoutes(
 	modules: readonly AppModule[],
 	options: { frontend: FrontendMode },
 ): AppRouteMap {
-	return composeRouteMaps(
-		...(isViewsMode(options.frontend) ? [buildWebModuleRoutes(dependencies, { modules })] : []),
-		buildModuleRoutes(dependencies, { modules }),
-	);
+	const views = isViewsMode(options.frontend);
+
+	return buildModuleRoutes(dependencies, { modules, surfaces: views ? ['web', 'api'] : ['api'] });
 }

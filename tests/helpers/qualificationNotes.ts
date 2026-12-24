@@ -80,22 +80,23 @@ export default {name:'9000_qualification_webhook_fault',async up(db){await db.un
 			join(app, 'src/modules/qualificationWebhooks/index.ts'),
 			`import type { AppModule } from "@getstrata/bootstrap/contracts";
 import { APPLICATION_WEBHOOKS } from "@getstrata/bootstrap/application";
+import { defineRoutes, post, type Context, type ModuleServices } from "@getstrata/bootstrap/routes";
+
+class OrderController {
+  constructor(private readonly services: ModuleServices) {}
+
+  async store({ request, database }: Context) {
+    const order = (await request.json()) as { id: number };
+    await this.services.resolve(APPLICATION_WEBHOOKS).dispatch(database, this.services.queue, "orders.paid", order);
+    return Response.json(order, { status: 201 });
+  }
+}
 
 export default {
   name: "qualification.webhook-route",
-  routes(context) {
-    const webhooks = context.dependencies.container.resolve(APPLICATION_WEBHOOKS);
-
-    return {
-      "/qualification/orders": {
-        POST: context.kernel.route(async (request, ports) => {
-          const order = (await request.json()) as { id: number };
-          await webhooks.dispatch(ports.database, context.services.queue, "orders.paid", order);
-          return Response.json(order, { status: 201 });
-        }, { csrf: "exempt" }),
-      },
-    };
-  },
+  routes: defineRoutes({
+    store: post("/qualification/orders", [OrderController, "store"], { csrf: "exempt" }),
+  }),
 } satisfies AppModule;
 `,
 		);
@@ -106,7 +107,7 @@ export default {
 
 export function qualificationNotesModule(tenant: boolean): string {
 	return `import type {AppModule} from '@getstrata/bootstrap/contracts';
-import {jsonResponse} from '@getstrata/core/http/response';
+import {defineRoutes,get,type Context} from '@getstrata/bootstrap/routes';
 import {Note} from '../../models/Note.ts';
-export default {name:'notes',routes({kernel}){return {'/api/v1/notes':{GET:kernel.route(async(_request,ports)=>{const rows=await ports.database.model(Note).query()${tenant ? '.where({tenant_id:ports.established.tenant.id})' : ''}.orderBy({column:'id',direction:'DESC'}).limit(100).get();return jsonResponse({data:rows.map(row=>row.toObject())});}, { auth: 'required' })}};}} satisfies AppModule;`;
+export default {name:'notes',routes:defineRoutes({list:get('/notes',async({database${tenant ? ',tenant' : ''}}:Context)=>{const rows=await database.model(Note).query()${tenant ? '.where({tenant_id:tenant.id})' : ''}.orderBy({column:'id',direction:'DESC'}).limit(100).get();return {data:rows.map(row=>row.toObject())};},{auth:'required'})})} satisfies AppModule;`;
 }

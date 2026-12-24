@@ -77,10 +77,15 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 				description: 'Register the module by discovery; the default with --crud.',
 			},
 			fields: FIELDS,
+			parent: {
+				type: 'string',
+				description: 'With --crud, nest the resource under this existing model.',
+			},
 		},
 		examples: [
 			'bun strata make:resource Product',
 			'bun strata make:resource Product --crud --fields name:string,price:decimal',
+			'bun strata make:resource Review --crud --parent=Product',
 		],
 		handler: async () => makeResourceCommand,
 	}),

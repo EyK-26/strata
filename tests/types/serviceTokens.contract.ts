@@ -1,6 +1,5 @@
 import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
 import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
-import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createServiceToken as rootToken } from '@getstrata/core';
 /** Compiled by check; intentionally not executed. */
 import {
@@ -72,7 +71,7 @@ export function serviceTokenContracts(dependencies: AppDependencies): void {
 	resolveService(dependencies, 'legacy');
 }
 
-export function namedHandlerServices(queue: QueueDispatcher, kernel: HttpKernel) {
+export function namedHandlerServices(queue: QueueDispatcher) {
 	const role = createServiceToken<{ name: string }>('app.role');
 
 	const Notify = defineJob({
@@ -119,6 +118,4 @@ export function namedHandlerServices(queue: QueueDispatcher, kernel: HttpKernel)
 			void [label, event.id];
 		},
 	});
-
-	kernel.routeWithServices({ role }, (_request, _ports, { role }) => new Response(role.name));
 }

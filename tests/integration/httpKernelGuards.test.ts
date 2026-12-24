@@ -7,7 +7,6 @@ import {
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
@@ -18,6 +17,7 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
@@ -183,25 +183,22 @@ describe('HttpKernel authenticated web wrappers', () => {
 		).toBe(200);
 	});
 
-	test('public reads require sign-in unless anonymous access is allowed', async () => {
-		const kernel = createHttpKernel(dependencies());
+	test('public reads require sign-in unless the application enables them', async () => {
+		const withPublicReads = (publicReadsEnabled: boolean) =>
+			createHttpKernel(dependencies({ features: { publicReadsEnabled } as never }));
 
 		const guest = () => new Request('http://example.test/projects');
 
-		const closed = await kernel.route(handler, {
+		const closed = await withPublicReads(false).route(handler, {
 			surface: 'web',
 			auth: 'public-read',
-			allowAnonymous: false,
 		})(guest());
 
 		expect(closed.status).toBe(302);
 		expect(closed.headers.get('Location')).toBe('/login?redirect=%2Fprojects');
 		expect(
-			(
-				await kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: true })(
-					guest(),
-				)
-			).status,
+			(await withPublicReads(true).route(handler, { surface: 'web', auth: 'public-read' })(guest()))
+				.status,
 		).toBe(200);
 	});
 

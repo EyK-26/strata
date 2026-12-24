@@ -403,7 +403,7 @@ Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one t
 can neither read nor flush another tenant's entries. Application-wide keys and tags are
 stored under their own `global:` namespace, so a global key that happens to spell
 `tenant:5:report` is still application-wide, not tenant 5's `report`. This applies to
-`cachedJson` too.
+cached reads too.
 
 - Work with no tenant context, such as boot, CLI commands and system jobs, uses the
   application-wide cache, which no tenant can reach.
@@ -489,11 +489,11 @@ Local and Redis throttles group attempts by application namespace, tenant, metho
 
 ### One throttle store per application
 
-HTTP kernels in one application share a throttle store. The application opens it on first use and closes it at shutdown. Set `REDIS_URL` to share limits across replicas. Without Redis the application uses one bounded memory store. API, login, registration and SCIM limits have separate scopes within the store. A standalone kernel owns its own store.
+An application's routes share one throttle store. The application opens it on first use and closes it at shutdown. Set `REDIS_URL` to share limits across replicas. Without Redis the application uses one bounded memory store. API, login, registration and SCIM limits have separate scopes within the store.
 
-A throttled route counts each request once. The kernel applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. API routes declared through `kernel.route(handler)` (or `{ surface: "api" }`), `kernel.routes(map)` and API module routes are throttled; nesting them does not count a request twice. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. An application names its own limits with `defineThrottles({ uploads: { maxAttempts: 10, decaySeconds: 60 } })` (from `@getstrata/core/http/throttleMiddleware`), registered under `CORE_HTTP_THROTTLES_TOKEN` (from `@getstrata/core/contracts/serviceTokens`), and selects one with `throttle: "uploads"`. A named throttle replaces the API quota on its route and counts per route, tenant and caller under its own `route-throttle:<name>` key prefix, so it never shares counters with the API, credential or SCIM limits. The kernel reads the registered limits once, on the first route that names one; an unregistered name fails when the route is declared. `login` and `register` are reserved: they keep their limits and storage keys. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
+A throttled route counts each request once. The framework applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. Every API route is under the request limit, shown as `throttle:api` in the route inventory, unless it names a throttle of its own; a web route takes it with `throttle: "api"`, as the framework's single sign-on routes do. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. An application names its own limits with `defineThrottles({ uploads: { maxAttempts: 10, decaySeconds: 60 } })` (from `@getstrata/core/http/throttleMiddleware`), registered under `CORE_HTTP_THROTTLES_TOKEN` (from `@getstrata/core/contracts/serviceTokens`), and selects one with `throttle: "uploads"`. A named throttle replaces the API quota on its route and counts per route, tenant and caller under its own `route-throttle:<name>` key prefix, so it never shares counters with the API, credential or SCIM limits. The registered limits are read once, on the first route that names one; an unregistered name fails when the route is declared. `api`, `login` and `register` are reserved: they keep their limits and storage keys. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
 
-The generated kernel registers disposal with its application context, after HTTP drain and telemetry flush. Custom disposable throttles can join that lifecycle through `kernel.ownThrottle(throttle)`. Generated SCIM routes use `kernel.scimThrottle()` for registration. Direct kernel users without an application context call `kernel.dispose()`, and direct middleware users call `dispose()` themselves.
+The application disposes its throttles after HTTP drain and telemetry flush. Direct middleware users call `dispose()` themselves.
 
 Distributed throttles do not fall back to memory during a Redis outage.
 
@@ -507,7 +507,7 @@ Use the same application namespace and bucket configuration on every replica. Th
 
 ## Trusted public tenancy and public-read admission
 
-`kernel.route(handler, { surface: "web", auth: "public-read", allowAnonymous: true })` and `kernel.route(handler, { auth: "public-read", allowAnonymous: true })` explicitly admit public HTML/JSON reads. Omit the option to use the exact-string `FEATURE_PUBLIC_READS=true` default policy; set `allowAnonymous: false` to require authentication regardless of that default. JSON routes still compose the normal API group, and writes/admin routes retain their authentication, CSRF, ability and policy checks. Public-read admission does not authorize arbitrary business resources.
+A route declared with `auth: "public-read"` admits anonymous HTML or JSON reads when `FEATURE_PUBLIC_READS` is exactly `true`, and requires authentication otherwise. JSON routes still compose the normal API group, and writes/admin routes retain their authentication, CSRF, ability and policy checks. Public-read admission does not authorize arbitrary business resources.
 
 When tenancy is enabled, pass `publicTenancy` to `defineApp` in your generated app's `src/bootstrap/createApp.ts`. For example, supply an explicit map of approved hostnames to existing tenant IDs:
 

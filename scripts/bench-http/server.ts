@@ -1,9 +1,10 @@
 // Run from the temporary consumer directory against each checkout's built packages.
 import assert from 'node:assert/strict';
 
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -12,15 +13,14 @@ import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/contain
 import { CORE_CONFIG_TOKEN, CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
-import type { RouteRequest } from '@getstrata/core/http/route';
 import { Logger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
-// The installed kernel and its private composition token must come from the same build.
+// The installed package and its private composition token must come from the same build.
 const internal = new URL(
 	'../internal/ownedHttpRoute.js',
-	import.meta.resolve('@getstrata/bootstrap/httpKernel'),
+	import.meta.resolve('@getstrata/bootstrap/routes'),
 );
 
 const { HTTP_PERSISTENCE_OPTIONS } = await import(internal.href);
@@ -60,16 +60,14 @@ const owner = createApplication({
 });
 
 await owner.start();
-const kernel = createHttpKernel({
+const dependencies = {
 	container,
 	invoke: createPersistenceInvocation(owner, 'main'),
 	cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 32))),
 	storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
-});
+};
 
 const hello = () => Response.json({ ok: true });
-
-const item = (request: RouteRequest<{ id: string }>) => Response.json({ id: request.params.id });
 
 async function echo(request: Request) {
 	const input: unknown = await request.json();
@@ -97,14 +95,19 @@ const server = createWebServer({
 	native: { hostname: '127.0.0.1' },
 	logger,
 	env: { APP_ENV: 'production', FRONTEND_MODE: 'api', APP_URL: 'https://bench.example' },
-	routes: {
-		'/read': { GET: kernel.read(hello) },
-		'/read/:id': { GET: kernel.read(item) },
-		'/business': { GET: kernel.route(hello) },
-		'/business/:id': { GET: kernel.route(item) },
-		// Anonymous validation workload only. No user or session state is changed.
-		'/echo': { POST: kernel.route(echo, { csrf: 'exempt' }) },
-	},
+	routes: buildModuleRoutes(dependencies, {
+		modules: [
+			{
+				name: 'application',
+				routes: defineRoutes({
+					hello: get('/business', hello),
+					item: get('/business/:id', ({ params }) => Response.json({ id: params.id })),
+					// Anonymous validation workload only. No user or session state is changed.
+					echo: post('/echo', ({ request }) => echo(request), { csrf: 'exempt' }),
+				}),
+			},
+		],
+	}),
 });
 
 console.log(server.port);
@@ -120,7 +123,6 @@ for await (const line of console) {
 }
 
 await server.stop(true);
-kernel.dispose();
 await owner.run((scope) => {
 	const pool = scope.resolve(DATABASE_POOL_METRICS_TOKEN).snapshot()[0];
 

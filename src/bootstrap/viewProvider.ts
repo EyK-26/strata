@@ -21,6 +21,7 @@ import {
 } from '@getstrata/core/view/tokens';
 
 import type { ServiceProvider } from './contracts';
+import { routeUrls } from './router/registry';
 
 interface ViewProviderOptions {
 	env?: Readonly<Record<string, string | undefined>>;
@@ -81,7 +82,13 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 				async render(name, props, options) {
 					const request = options?.request ?? currentRequestMeta().request;
 
-					return renderPage(name, { ...props, ...(await shared(request)) });
+					// Pages link to routes by name.
+					const url = routeUrls(() => container);
+
+					// Outside a request, such as in a mail body, there is no visitor to show.
+					const layout = await shared(request, request ? undefined : null);
+
+					return renderPage(name, { ...props, ...layout, url });
 				},
 			};
 
@@ -114,6 +121,7 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 
 							return renderPage(errorTemplateName(input.status), {
 								...layout,
+								url: routeUrls(() => container),
 								layout: { title: input.title },
 								status: input.status,
 								title: input.title,

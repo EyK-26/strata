@@ -344,7 +344,6 @@ async function verifyHttp(
 		first.send(original.path, { headers: { 'if-none-match': original.tag } }),
 		304,
 	);
-	await expectStatus(first.send(original.path, jsonWrite('PATCH', { name: 'Missing tag' })), 412);
 	const changed = { id: owned.id, name: 'Updated widget' };
 
 	const update = await expectStatus(
@@ -356,6 +355,7 @@ async function verifyHttp(
 	);
 
 	assert.deepEqual(await update.json(), changed);
+	await expectStatus(first.send(original.path, jsonWrite('PATCH', { name: changed.name })), 200);
 	await expectStatus(
 		first.send(original.path, { method: 'DELETE', headers: { 'if-match': original.tag } }),
 		412,
@@ -376,6 +376,7 @@ async function runGeneratedTest(
 	fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>,
 	env: Record<string, string | undefined>,
 	run: (args: string[], extra?: Record<string, string>) => Promise<string>,
+	file = 'tests/feature/WidgetResource.test.ts',
 ) {
 	assert.ok(fixture.operationsUrl);
 
@@ -406,7 +407,7 @@ async function runGeneratedTest(
 
 		await run([cli, 'migrate', '--test'], testDatabases);
 
-		const output = await run(['test', 'tests/feature/WidgetResource.test.ts'], testDatabases);
+		const output = await run(['test', file], testDatabases);
 
 		assert.match(output, /\b1 pass\b/, output);
 		assert.doesNotMatch(output, /\b[1-9]\d* skip\b/, output);
@@ -510,6 +511,9 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 		await run([cli, 'make:resource', 'Widget', '--crud']);
 		// The generated HTTP test runs as generated, before anything else edits the resource.
 		await runGeneratedTest(fixture, env, run);
+		// Nested under a model that exists: its test posts another parent's id, which is not read.
+		await run([cli, 'make:resource', 'Gadget', '--crud', '--parent=Widget']);
+		await runGeneratedTest(fixture, env, run, 'tests/feature/GadgetResource.test.ts');
 		await run([cli, 'make:model', 'SeededNote', '-mfs', '--primary-key=code', '--key-type=string']);
 		await registerWidgetResource(fixture.app);
 		// The same test holds once the application opens the policy.

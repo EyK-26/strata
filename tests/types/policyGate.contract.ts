@@ -1,5 +1,3 @@
-/** Compiled contracts; not executed. */
-import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
 import {
 	definePolicies,
 	Policy,
@@ -12,6 +10,9 @@ import {
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
 } from '@getstrata/core/http/securedRouteModelBinding';
+
+/** Compiled contracts; not executed. */
+import type { HttpKernel } from '../../src/bootstrap/httpKernel';
 
 class DocumentPolicy extends Policy {
 	readonly label = 'documents';

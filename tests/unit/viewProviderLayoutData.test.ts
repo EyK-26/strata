@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
 import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
 import { NotFoundError } from '@getstrata/core/errors/http';
@@ -10,6 +9,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view';
 import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/viewProvider';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
@@ -56,6 +56,39 @@ async function renderShell(
 }
 
 describe('view provider layout data', () => {
+	test('pages and error pages link to routes by name', async () => {
+		const links: unknown[] = [];
+
+		const container = await register(
+			createViewProvider({
+				enabled: true,
+				env: { APP_ENV: 'test' },
+				renderPage: (_name, data) => {
+					links.push(data.url);
+
+					return '';
+				},
+				data: { loadUser: async () => null },
+			}),
+		);
+
+		const request = new Request('https://app.example.test/');
+
+		await container.resolve(CORE_VIEW_RENDERER_TOKEN).render('shell', {}, { request });
+		await container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)({
+			request,
+			status: 404,
+			title: 'Not found',
+			message: 'Missing',
+		});
+
+		expect(links).toHaveLength(2);
+		for (const url of links) {
+			// Nothing is registered, so the name is unknown to the application's routes.
+			expect(() => (url as (name: string) => string)('nowhere')).toThrow('Unknown route');
+		}
+	});
+
 	test('explicit csrf and flash options are captured at construction and used for each request', async () => {
 		const csrf: CsrfTokenOptions = {
 			secret: 'explicit-view-csrf-secret-at-least-32-chars',

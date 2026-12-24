@@ -1296,9 +1296,7 @@ describe('create-strata generate', () => {
 		expect(init).toContain('already-existing volume');
 		expect(init).toContain("WHEN 'failed_job' THEN NULL");
 		expect(init).toContain("WHEN 'tenant' THEN NULL");
-		const site = await readFile(join(app, 'src/http/controllers/HomeController.ts'), 'utf8');
-
-		expect(site).not.toContain('/health');
+		expect(await readFile(join(app, 'src/routes/web.ts'), 'utf8')).not.toContain('/health');
 		const healthBootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(healthBootstrap).toContain('migrations: { directory: "src/db/migrations"');
@@ -1307,7 +1305,6 @@ describe('create-strata generate', () => {
 		);
 		expect(healthBootstrap).toContain('applicationRoutes({ api: apiRoutes, web: webRoutes })');
 		expect(healthBootstrap).not.toContain('runWithMigrationBypass');
-		expect(site).not.toContain('runWithMigrationBypass');
 	});
 
 	test('cookie extras write MFA schema, verify views, and a SCIM module', async () => {
@@ -2239,15 +2236,10 @@ export default probeModule;
 
 			expect(config).toContain('"frontend": "react"');
 			expect(existsSync(join(app, 'src/bootstrap/providers/view.ts'))).toBe(false);
-			const site = await readFile(join(app, 'src/http/controllers/HomeController.ts'), 'utf8');
-
-			expect(site).toContain('constructor(private readonly views: ViewRenderer)');
-			expect(site).not.toContain('container.resolve');
 			const webRoutes = await readFile(join(app, 'src/routes/web.ts'), 'utf8');
 
-			expect(webRoutes).toContain('resolve(CORE_VIEW_RENDERER_TOKEN)');
-			expect(site).toContain('views.render(');
-			expect(site).not.toContain('renderHtmx');
+			expect(webRoutes).toContain('home: get("/", () => view("home"');
+			expect(webRoutes).not.toContain('renderHtmx');
 		}
 
 		const routes = await generatedRouteInventory(['--frontend=react', '--auth=cookie', '--oidc']);
@@ -4305,15 +4297,11 @@ export const policies=definePolicies({inventory:new InventoryPolicy()});
 		await writeFile(
 			join(moduleDirectory, 'index.ts'),
 			`import type {AppModule} from "@getstrata/bootstrap/contracts";
-import {policyResource} from "@getstrata/core/auth/policy";
-import {policies} from "../../policies/register.ts";
-const module:AppModule={name:"policy-fixture",routes(context){
-  const resource=policyResource(policies,"inventory");
-  return {
-    "/policy-fixture":context.kernel.route(async()=>new Response("allowed"),{policy:{resource,action:"viewAny"}}),
-    "/policy-denied":context.kernel.route(async()=>new Response("unreachable"),{policy:{resource,action:"create"}}),
-  };
-}};
+import {defineRoutes,get} from "@getstrata/bootstrap/routes";
+const module:AppModule={name:"policy-fixture",routes:defineRoutes({
+  allowed:get("/policy-fixture",()=>new Response("allowed"),{policy:{resource:"inventory",action:"viewAny"}}),
+  denied:get("/policy-denied",()=>new Response("unreachable"),{policy:{resource:"inventory",action:"create"}}),
+})};
 export default module;
 `,
 		);
@@ -4350,8 +4338,8 @@ export default module;
 			const server = requiredServer(boot.server);
 
 			for (const [path, status] of [
-				['/policy-fixture', 200],
-				['/policy-denied', 403],
+				['/api/v1/policy-fixture', 200],
+				['/api/v1/policy-denied', 403],
 			] as const) {
 				const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
 

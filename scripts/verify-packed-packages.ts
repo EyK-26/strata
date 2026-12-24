@@ -23,7 +23,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { unsupportedRuntimeMessage } from './runtime-guard';
 
@@ -148,7 +148,56 @@ export function undeclaredImports(
 export const DOCS_SAMPLE_FILES = [
 	'docs/RUNTIME-METRICS.md',
 	'docs/application-providers.md',
+	'docs/AUTH.md',
 ] as const;
+
+/** The application's own files that the samples import. */
+const DOCS_SAMPLE_APPLICATION: Readonly<Record<string, string>> = {
+	'src/models/User.ts': `import { defineModel, field } from '@getstrata/core/database/model';
+
+export class User extends defineModel({
+	table: 'users',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		email: field.string(),
+		email_lookup: field.string(),
+		password: field.string(),
+		is_admin: field.boolean(),
+		is_active: field.boolean(),
+		auth_version: field.number(),
+		tenant_id: field.number(),
+		mfa_secret: field.nullable(field.string()),
+		mfa_recovery_codes: field.nullable(field.string()),
+		mfa_last_totp_step: field.nullable(field.string()),
+		mfa_enabled: field.boolean(),
+		session_valid_after: field.nullable(field.timestamp()),
+		email_verified_at: field.nullable(field.timestamp()),
+		created_at: field.timestamp(),
+		updated_at: field.timestamp(),
+	},
+}) {}
+`,
+	'src/models/Project.ts': `import { defineModel, field } from '@getstrata/core/database/model';
+
+class Membership extends defineModel({
+	table: 'memberships',
+	fields: { id: field.number(), project_id: field.number(), user_id: field.number(), status: field.string() },
+}) {}
+
+export class Project extends defineModel({ table: 'projects', fields: { id: field.number() } }) {
+	memberships() {
+		return this.hasMany(() => Membership, 'project_id');
+	}
+}
+`,
+	'src/controllers/ProjectController.ts': `export class ProjectController {
+	archive() {
+		return { archived: true };
+	}
+}
+`,
+};
 
 /** Application values that the samples assume, typed as a generated application provides them. */
 export const DOCS_SAMPLE_PRELUDE = `import {
@@ -429,6 +478,11 @@ export class Checkout extends FormRequest.rules({
 
 		await mkdir(join(consumer, 'src/docs'), { recursive: true });
 
+		for (const [file, source] of Object.entries(DOCS_SAMPLE_APPLICATION)) {
+			await mkdir(dirname(join(consumer, file)), { recursive: true });
+			await writeFile(join(consumer, file), source);
+		}
+
 		for (const document of DOCS_SAMPLE_FILES) {
 			const blocks = typeScriptSamples(await readFile(join(ROOT, document), 'utf8'));
 
@@ -448,7 +502,11 @@ export class Checkout extends FormRequest.rules({
 
 		await writeFile(
 			samplesConfig,
-			JSON.stringify({ compilerOptions: profiles.bundler, files: samples }),
+			JSON.stringify({
+				// The samples import the application's files by their `.ts` names, as it does.
+				compilerOptions: { ...profiles.bundler, allowImportingTsExtensions: true },
+				files: samples,
+			}),
 		);
 		const samplesCompiled = await run(
 			[join(consumer, 'node_modules/.bin/tsc'), '-p', samplesConfig],

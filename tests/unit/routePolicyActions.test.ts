@@ -6,7 +6,6 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
 	definePolicies,
@@ -20,6 +19,7 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 
+import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,

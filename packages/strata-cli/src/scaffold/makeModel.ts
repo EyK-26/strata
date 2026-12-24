@@ -282,7 +282,9 @@ function modelScaffold(
 		timestamps,
 		fillable: [
 			...(keyType === 'string' ? [key] : []),
-			...declared.filter(isRequestField).map((spec) => spec.name),
+			...declared
+				.filter((spec) => isRequestField(spec) && !spec.fromRoute)
+				.map((spec) => spec.name),
 		],
 	});
 

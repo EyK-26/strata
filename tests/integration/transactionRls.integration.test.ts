@@ -2,7 +2,6 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import {
 	currentAuthUser,
 	currentCredentialSource,
@@ -31,6 +30,7 @@ import {
 } from '@getstrata/core/tenant/tenantContext';
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
 import { sessionSql } from '../helpers/nativePersistenceApplication';

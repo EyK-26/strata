@@ -8,7 +8,7 @@ transaction-local workspace and identifier settings to enter its authorized
 RLS scope. Keep raw SQL text under application control, bind all data as
 parameters, and use the selected transaction from the request or invocation.
 Record bindings return 404 for both a missing record and a record denied by
-its policy. Use `conceal: false` on `kernel.bindModel`, `securedBindRouteModel`
+its policy. Use `conceal: false` on a route, `securedBindRouteModel`
 or `securedBindRouteModelByKey` only when callers may learn that the record
 exists. This choice applies to record policy decisions. Authentication, route
 permissions and list visibility have their own rules.

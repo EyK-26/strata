@@ -10,12 +10,13 @@ import {
 	buildApplicationRoutes,
 	defineApp,
 } from '@getstrata/bootstrap/application';
-import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
+import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { absentAuth } from '@getstrata/core/auth/guard';
 import type { Application } from '@getstrata/core/contracts/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
+import { composeRouteMaps } from '../../src/bootstrap/routeCompiler';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 const assetContents = 'Native static fixture: Žluťoučký kůň.\n';
@@ -93,15 +94,13 @@ async function fixture(
 				modules: [
 					{
 						name: 'plain-web-fixture',
-						webRoutes: () => ({
-							'/module-form': {
-								GET: form,
-								POST: () => {
-									counters.module++;
+						webRoutes: defineRoutes({
+							form: get('/module-form', () => form()),
+							submit: post('/module-form', () => {
+								counters.module++;
 
-									return Response.json({ accepted: 'module' });
-								},
-							},
+								return Response.json({ accepted: 'module' });
+							}),
 						}),
 					},
 				],

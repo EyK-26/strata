@@ -3,13 +3,14 @@ import { expect, test } from 'bun:test';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
-import { withRouteRequestPolicy } from '@getstrata/bootstrap/routePlan';
+import { type Context, defineRoutes, patch, post, put } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { Logger } from '@getstrata/core/logging/logger';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { withRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 
 import { createMockDependencies } from './testHelpers';
@@ -33,29 +34,18 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 		responsePolicy: { maxBodyBytes: 8 },
 	});
 
-	const kernel = createHttpKernel(dependencies);
-
-	const read = async (request: Request) => new Response(await request.text());
+	const read = async ({ request }: Context) => new Response(await request.text());
 
 	const routes = buildModuleRoutes(dependencies, {
+		apiPrefix: '/api',
 		modules: [
 			{
-				name: 'uploads',
-				routes: () => ({
-					'/body': {
-						POST: read,
-						PUT: withRouteRequestPolicy(async (request: Request) => read(request), {
-							maxBodyBytes: 'upload',
-						}),
-						PATCH: withRouteRequestPolicy(async (request: Request) => read(request), {
-							maxBodyBytes: 4,
-						}),
-					},
-					'/large': {
-						POST: withRouteRequestPolicy(async (request: Request) => read(request), {
-							maxBodyBytes: 64,
-						}),
-					},
+				name: 'application',
+				routes: defineRoutes({
+					plain: post('/body', read),
+					upload: put('/body', read, { request: { maxBodyBytes: 'upload' } }),
+					small: patch('/body', read, { request: { maxBodyBytes: 4 } }),
+					large: post('/large', read, { request: { maxBodyBytes: 64 } }),
 				}),
 			},
 		],
@@ -65,12 +55,11 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 		port: 0,
 		env,
 		native: { hostname: '127.0.0.1' },
-		respond: (request, work) => kernel.runPublic(request, work),
 		routes,
 	});
 
 	const send = (path: string, method: string, bytes: number) =>
-		fetch(new URL(path, server.url), { method, body: 'x'.repeat(bytes) });
+		fetch(new URL(`/api${path}`, server.url), { method, body: 'x'.repeat(bytes) });
 
 	try {
 		const plain = await send('/body', 'POST', 8);
@@ -99,7 +88,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 		expect(await upload.text()).toBe('x'.repeat(32));
 		expect(await largest.text()).toBe('x'.repeat(64));
 
-		const streamed = await fetch(new URL('/body', server.url), {
+		const streamed = await fetch(new URL('/api/body', server.url), {
 			method: 'POST',
 			body: new ReadableStream<Uint8Array>({
 				start(controller) {

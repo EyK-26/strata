@@ -201,7 +201,10 @@ describe('securedBindRouteModel', () => {
 		).rejects.toThrow(PreconditionFailedError);
 	});
 
-	test('rejects update when If-Match header is missing', async () => {
+	test.each([
+		['demands', true],
+		['does not demand', undefined],
+	])('a write %s If-Match as the route declares', async (_case, requireIfMatch) => {
 		const ports = bootstrapPolicyGate();
 
 		const handler = securedBindRouteModel(
@@ -211,20 +214,25 @@ describe('securedBindRouteModel', () => {
 				name: `Widget ${id}`,
 				updated_at: '2026-01-01T00:00:00.000Z',
 			}),
-			{ resource: 'widget', action: 'update' },
+			{ resource: 'widget', action: 'update', requireIfMatch },
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
 
-		await expect(
-			handler({
-				params: { id: '1' },
-				headers: new Headers({
-					'x-authenticated-user-id': '1',
-					'x-authenticated-user-role': 'admin',
-				}),
-			} as Request & { params: WidgetParams }),
-		).rejects.toThrow(PreconditionFailedError);
+		const written = handler({
+			method: 'PATCH',
+			params: { id: '1' },
+			headers: new Headers({
+				'x-authenticated-user-id': '1',
+				'x-authenticated-user-role': 'admin',
+			}),
+		} as Request & { params: WidgetParams });
+
+		if (requireIfMatch) {
+			await expect(written).rejects.toThrow(PreconditionFailedError);
+		} else {
+			expect((await written).status).toBe(200);
+		}
 	});
 });
 

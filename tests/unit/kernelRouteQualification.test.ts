@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createInProcessHandler, webServerResource } from '@getstrata/bootstrap/web/server';
 import {
@@ -25,6 +24,7 @@ import { currentTraceId } from '@getstrata/core/tracing/traceContext';
 import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 
 import { createMockDependencies } from './testHelpers';
@@ -65,7 +65,7 @@ test('nested transports isolate CSRF demand and apply private caching to plain J
 		return value;
 	};
 
-	const inner = kernel.read(() => Response.json({ token: demand() }));
+	const inner = kernel.route(() => Response.json({ token: demand() }));
 
 	const outer = kernel.route(async () => {
 		const value = demand();
@@ -166,7 +166,7 @@ test('anonymous business routes share only a frozen descriptor for the current t
 	}
 });
 
-test('eligible reads retain method, middleware, streaming and telemetry behavior without persistence', async () => {
+test('routes retain method, middleware, streaming and telemetry behavior', async () => {
 	const exporter = new InMemorySpanExporter();
 
 	const tracing = createTracingRuntime({ exporter, scheduledDelayMillis: 60_000 });
@@ -193,120 +193,104 @@ test('eligible reads retain method, middleware, streaming and telemetry behavior
 		container,
 	);
 
-	const serve = (kind: 'read' | 'route') => {
-		const work = (request: Request) => {
-			visits.push('handler', currentRequestMeta().requestId, currentTraceId());
+	const work = (request: Request) => {
+		visits.push('handler', currentRequestMeta().requestId, currentTraceId());
 
-			if (new URL(request.url).searchParams.has('invalid')) {
-				throw new ValidationError('Invalid order.');
-			}
+		if (new URL(request.url).searchParams.has('invalid')) {
+			throw new ValidationError('Invalid order.');
+		}
 
-			return new Response(
-				new ReadableStream({
-					start(stream) {
-						if (request.method === 'GET') {
-							stream.enqueue(new TextEncoder().encode('order'));
-							stream.close();
-						}
-					},
-					cancel() {
-						headCancelled.push(kind);
-					},
-				}),
-				{ headers: { 'x-order': 'order-1' } },
-			);
-		};
-
-		const middleware = {
-			middleware: [
-				async (_request: Request, next: () => Promise<Response>) => {
-					visits.push('middleware:before');
-					const response = await next();
-
-					visits.push('middleware:after');
-
-					return response;
+		return new Response(
+			new ReadableStream({
+				start(stream) {
+					if (request.method === 'GET') {
+						stream.enqueue(new TextEncoder().encode('order'));
+						stream.close();
+					}
 				},
-			],
-		};
-
-		return kind === 'read' ? kernel.read(work, middleware) : kernel.route(work, middleware);
+				cancel() {
+					headCancelled.push('route');
+				},
+			}),
+			{ headers: { 'x-order': 'order-1' } },
+		);
 	};
+
+	const route = kernel.route(work, {
+		middleware: [
+			async (_request: Request, next: () => Promise<Response>) => {
+				visits.push('middleware:before');
+				const response = await next();
+
+				visits.push('middleware:after');
+
+				return response;
+			},
+		],
+	});
 
 	const handle = createInProcessHandler({
 		environment: {},
-		routes: {
-			'/api/read': { GET: serve('read') },
-			'/api/route': { GET: serve('route') },
-		},
+		routes: { '/api/route': { GET: route } },
 	});
 
 	const traceId = 'a'.repeat(32);
 
 	try {
-		for (const kind of ['read', 'route'] as const) {
-			invocations.length = 0;
-			const path = `/api/${kind}`;
+		invocations.length = 0;
+		const path = '/api/route';
 
-			const headers = {
-				'x-request-id': `fixture-${kind}`,
-				traceparent: `00-${traceId}-${'b'.repeat(16)}-01`,
-			};
+		const headers = {
+			'x-request-id': 'fixture-route',
+			traceparent: `00-${traceId}-${'b'.repeat(16)}-01`,
+		};
 
-			const send = (method: string, search = '') =>
-				handle(new Request(origin + path + search, { method, headers }));
+		const send = (method: string, search = '') =>
+			handle(new Request(origin + path + search, { method, headers }));
 
-			visits.length = 0;
-			const response = await send('GET');
+		visits.length = 0;
+		const response = await send('GET');
 
-			expect(response.status).toBe(200);
-			expect(response.headers.get('x-request-id')).toBe(headers['x-request-id']);
-			expect(response.headers.get('x-trace-id')).toBe(traceId);
-			expect(response.headers.get('x-order')).toBe('order-1');
-			expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-			expect(await response.text()).toBe('order');
-			expect(visits).toEqual([
-				'before authentication',
-				'middleware:before',
-				'handler',
-				headers['x-request-id'],
-				traceId,
-				'middleware:after',
-			]);
+		expect(response.status).toBe(200);
+		expect(response.headers.get('x-request-id')).toBe(headers['x-request-id']);
+		expect(response.headers.get('x-trace-id')).toBe(traceId);
+		expect(response.headers.get('x-order')).toBe('order-1');
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(await response.text()).toBe('order');
+		expect(visits).toEqual([
+			'before authentication',
+			'middleware:before',
+			'handler',
+			headers['x-request-id'],
+			traceId,
+			'middleware:after',
+		]);
 
-			const head = await send('HEAD');
+		const head = await send('HEAD');
 
-			expect(head.status).toBe(200);
-			expect(head.headers.get('x-order')).toBe('order-1');
-			expect(head.body).toBeNull();
-			expect(headCancelled).toContain(kind);
-			const invalid = await send('GET', '?invalid');
+		expect(head.status).toBe(200);
+		expect(head.headers.get('x-order')).toBe('order-1');
+		expect(head.body).toBeNull();
+		expect(headCancelled).toContain('route');
+		const invalid = await send('GET', '?invalid');
 
-			expect(invalid.status).toBe(422);
-			expect(invalid.headers.get('x-request-id')).toBe(headers['x-request-id']);
-			expect(await invalid.json()).toMatchObject({ error: 'Invalid order.' });
-			const beforeMethod = visits.length;
+		expect(invalid.status).toBe(422);
+		expect(invalid.headers.get('x-request-id')).toBe(headers['x-request-id']);
+		expect(await invalid.json()).toMatchObject({ error: 'Invalid order.' });
+		const beforeMethod = visits.length;
 
-			const unsupported = await send('POST');
+		const unsupported = await send('POST');
 
-			expect(unsupported.status).toBe(405);
-			expect(unsupported.headers.get('allow')).toContain('GET');
-			expect(visits).toHaveLength(beforeMethod);
-			expect(invocations).toEqual(kind === 'read' ? [] : ['business', 'business', 'business']);
-			expect(registry.renderMetrics()).toContain(`path="${path}",status="422"} 1`);
-		}
+		expect(unsupported.status).toBe(405);
+		expect(unsupported.headers.get('allow')).toContain('GET');
+		expect(visits).toHaveLength(beforeMethod);
+		expect(invocations).toEqual(['business', 'business', 'business']);
+		expect(registry.renderMetrics()).toContain(`path="${path}",status="422"} 1`);
 
 		await tracing.forceFlush();
 		const names = exporter.getFinishedSpans().map((span) => span.name);
 
-		expect(names.sort()).toEqual([
-			'GET /api/read',
-			'GET /api/read',
-			'GET /api/route',
-			'GET /api/route',
-			'HEAD /api/read',
-			'HEAD /api/route',
-		]);
+		expect(names.sort()).toEqual(['GET /api/route', 'GET /api/route', 'HEAD /api/route']);
 	} finally {
 		await handle.drain();
 		kernel.dispose();
@@ -314,7 +298,7 @@ test('eligible reads retain method, middleware, streaming and telemetry behavior
 	}
 });
 
-test('both route declarations preserve owned scopes for presented credentials and custom identity', async () => {
+test('routes preserve owned scopes for presented credentials and custom identity', async () => {
 	const principal = { id: 21, isActive: true, authVersion: 0 };
 
 	const resolver = () => metadata(async () => authenticatedAuth(principal, 'basic'));
@@ -333,84 +317,77 @@ test('both route declarations preserve owned scopes for presented credentials an
 		const work = () => Response.json({ user: currentAuthUser()?.id, tenant: currentTenant()?.id });
 
 		try {
-			for (const route of [kernel.read(work), kernel.route(work)]) {
-				invocations.length = 0;
-				const response = await route(new Request(origin, { headers: present }));
+			const response = await kernel.route(work)(new Request(origin, { headers: present }));
 
-				expect(response.status).toBe(200);
-				const result = await response.json();
-
-				expect(result).toMatchObject({ user: 21, tenant: 1 });
-				expect(invocations).toEqual(['metadata', 'business']);
-			}
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ user: 21, tenant: 1 });
+			expect(invocations).toEqual(['metadata', 'business']);
 		} finally {
 			kernel.dispose();
 		}
 	}
 });
 
-test('deadline and caller cancellation keep actual read and ordinary work tracked to settlement', async () => {
-	for (const kind of ['read', 'route'] as const) {
-		for (const trigger of ['deadline', 'caller'] as const) {
-			const { kernel, invocations } = instrumentedKernel();
+test('deadline and caller cancellation keep actual route work tracked to settlement', async () => {
+	for (const trigger of ['deadline', 'caller'] as const) {
+		const { kernel, invocations } = instrumentedKernel();
 
-			const entered = deferred<AbortSignal>();
+		const entered = deferred<AbortSignal>();
 
-			const release = deferred();
+		const release = deferred();
 
-			const caller = new AbortController();
+		const caller = new AbortController();
 
-			const lateBodyCancelled = deferred();
+		const lateBodyCancelled = deferred();
 
-			const work = async (request: Request) => {
-				entered.resolve(request.signal);
-				await release.promise;
+		const work = async (request: Request) => {
+			entered.resolve(request.signal);
+			await release.promise;
 
-				return new Response(new ReadableStream({ cancel: () => lateBodyCancelled.resolve() }));
-			};
+			return new Response(new ReadableStream({ cancel: () => lateBodyCancelled.resolve() }));
+		};
 
-			const handle = createInProcessHandler({
-				environment: {},
-				requestDeadlineMs: trigger === 'deadline' ? 600 : false,
-				routes: {
-					'/api/orders': { GET: kind === 'read' ? kernel.read(work) : kernel.route(work) },
-				},
-			});
+		const handle = createInProcessHandler({
+			environment: {},
+			requestDeadlineMs: trigger === 'deadline' ? 600 : false,
+			routes: {
+				'/api/orders': { GET: kernel.route(work) },
+			},
+		});
 
-			try {
-				const result = handle(new Request(`${origin}/api/orders`, { signal: caller.signal }));
+		try {
+			const result = handle(new Request(`${origin}/api/orders`, { signal: caller.signal }));
 
-				const signal = await bounded(entered.promise);
+			const signal = await bounded(entered.promise);
 
-				if (trigger === 'caller') {
-					caller.abort('qualification cancellation');
-				}
-
-				expect((await bounded(result)).status).toBe(trigger === 'deadline' ? 504 : 499);
-				expect(signal.aborted).toBe(true);
-
-				if (trigger === 'caller') {
-					expect(signal.reason).toBe('qualification cancellation');
-				}
-
-				const draining = handle.drain();
-
-				await pending(draining);
-				release.resolve();
-				await bounded(draining);
-				await bounded(lateBodyCancelled.promise);
-				expect(invocations).toEqual(kind === 'read' ? [] : ['business']);
-			} finally {
-				release.resolve();
-				await handle.drain();
-				kernel.dispose();
+			if (trigger === 'caller') {
+				caller.abort('qualification cancellation');
 			}
+
+			expect((await bounded(result)).status).toBe(trigger === 'deadline' ? 504 : 499);
+			expect(signal.aborted).toBe(true);
+
+			if (trigger === 'caller') {
+				expect(signal.reason).toBe('qualification cancellation');
+			}
+
+			const draining = handle.drain();
+
+			await pending(draining);
+			release.resolve();
+			await bounded(draining);
+			await bounded(lateBodyCancelled.promise);
+			expect(invocations).toEqual(['business']);
+		} finally {
+			release.resolve();
+			await handle.drain();
+			kernel.dispose();
 		}
 	}
 });
 
 test.each([false, true])(
-	'native read shutdown waits for admitted work with transport hooks %s',
+	'native route shutdown waits for admitted work with transport hooks %s',
 	async (withHook) => {
 		const entered = deferred();
 
@@ -450,7 +427,7 @@ test.each([false, true])(
 								native: { hostname: '127.0.0.1' },
 								routes: {
 									'/api/orders': {
-										GET: kernel.read(async () => {
+										GET: kernel.route(async () => {
 											entered.resolve();
 											await release.promise;
 											stopEvents.push('handler');
@@ -489,7 +466,7 @@ test.each([false, true])(
 			expect(await app.stop()).toBe(await stopping);
 			expect(hooks).toEqual(withHook ? ['/api/orders'] : []);
 			expect(stopEvents).toEqual(['handler', 'backing.close']);
-			expect(invocations).toEqual(withHook ? ['business'] : []);
+			expect(invocations).toEqual(['business']);
 		} finally {
 			release.resolve();
 			await app.stop();
@@ -498,37 +475,33 @@ test.each([false, true])(
 	},
 );
 
-test('read and ordinary admission refuse a throttled request before business opens', async () => {
-	for (const kind of ['read', 'route'] as const) {
-		const container = new ServiceContainer();
+test('admission refuses a throttled request before business opens', async () => {
+	const container = new ServiceContainer();
 
-		container.set(CORE_CONFIG_TOKEN, new ConfigStore());
-		const { kernel, invocations } = instrumentedKernel(
-			{ responsePolicy: { rateLimitPerMinute: 1 } },
-			container,
-		);
+	container.set(CORE_CONFIG_TOKEN, new ConfigStore());
+	const { kernel, invocations } = instrumentedKernel(
+		{ responsePolicy: { rateLimitPerMinute: 1 } },
+		container,
+	);
 
-		let calls = 0;
+	let calls = 0;
 
-		const work = () => {
-			calls++;
+	const route = kernel.route(() => {
+		calls++;
 
-			return new Response('order');
-		};
+		return new Response('order');
+	});
 
-		const route = kind === 'read' ? kernel.read(work) : kernel.route(work);
+	try {
+		expect((await route(new Request(origin))).status).toBe(200);
+		const refused = await route(new Request(origin));
 
-		try {
-			expect((await route(new Request(origin))).status).toBe(200);
-			const refused = await route(new Request(origin));
-
-			expect(refused.status).toBe(429);
-			expect(refused.headers.has('retry-after')).toBe(true);
-			expect(calls).toBe(1);
-			expect(invocations).toEqual(kind === 'read' ? [] : ['business']);
-		} finally {
-			kernel.dispose();
-		}
+		expect(refused.status).toBe(429);
+		expect(refused.headers.has('retry-after')).toBe(true);
+		expect(calls).toBe(1);
+		expect(invocations).toEqual(['business']);
+	} finally {
+		kernel.dispose();
 	}
 });
 
@@ -546,24 +519,20 @@ test('an anonymous route shadows an outer credential without losing browser CSRF
 		return Response.json({ user: currentAuthUser(), source: currentCredentialSource() });
 	};
 
-	const read = kernel.read(work);
-
 	const business = kernel.route(work);
 
 	try {
 		await runWithAuthContext(principal, 'bearer', async () => {
-			for (const route of [read, business]) {
-				const result = await route(new Request(origin));
+			const result = await business(new Request(origin));
 
-				expect(await result.json()).toEqual({ user: null, source: null });
-				expect(currentAuthUser()).toBe(principal);
-				expect(currentCredentialSource()).toBe('bearer');
-			}
+			expect(await result.json()).toEqual({ user: null, source: null });
+			expect(currentAuthUser()).toBe(principal);
+			expect(currentCredentialSource()).toBe('bearer');
 
 			const post = await business(new Request(origin, { method: 'POST' }));
 
 			expect(post.status).toBe(403);
-			expect(entered).toBe(2);
+			expect(entered).toBe(1);
 			expect(currentCredentialSource()).toBe('bearer');
 		});
 	} finally {
@@ -576,7 +545,7 @@ test('nested JSON renderers follow the route and preserve the outer presentation
 
 	const inner = instrumentedKernel({ extensions: { renderError: () => ({ owner: 'inner' }) } });
 
-	const inside = inner.kernel.read(() => {
+	const inside = inner.kernel.route(() => {
 		throw new ValidationError('invalid inner');
 	});
 

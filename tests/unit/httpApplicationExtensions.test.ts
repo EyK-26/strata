@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type {
 	ApplicationHttpExtensions,
 	RecordPolicyContext,
@@ -14,6 +13,8 @@ import { definePolicies, Policy, PolicyGate, recordPolicy } from '@getstrata/cor
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import type { RouteRequest } from '@getstrata/core/http/route';
+
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 
 import { createMockDependencies } from './testHelpers';
 

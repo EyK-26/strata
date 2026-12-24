@@ -88,7 +88,8 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 			return undefined;
 		}
 
-		const params: Record<string, string> = Object.create(null);
+		// As in Bun, the params are not a plain object.
+		const params: Record<string, string> = Object.create(Object.create(null));
 
 		try {
 			for (const [name, position] of entry.params) {

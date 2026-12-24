@@ -147,6 +147,22 @@ function recordPolicy<
 	return Object.freeze({ resource, action, [RECORD_POLICY]: true as const });
 }
 
+/**
+ * The check of a resource route: the action of a conventional route, or the key of an extra one.
+ * It serves a route with a record and one without; a policy without a method of that name denies.
+ */
+function resourceActionPolicy(
+	resource: string,
+	action: string,
+): CheckedRoutePolicy & CheckedRecordPolicy<never> {
+	return Object.freeze({
+		resource,
+		action,
+		[ROUTE_POLICY]: true as const,
+		[RECORD_POLICY]: true as const,
+	});
+}
+
 function assertPolicyAction(policies: object, resource: string, action: string): void {
 	if (!Object.hasOwn(policies, resource)) {
 		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
@@ -167,7 +183,7 @@ function assertPolicyAction(policies: object, resource: string, action: string):
 	}
 }
 
-function isCheckedRoutePolicy(policy: RoutePolicy): policy is CheckedRoutePolicy {
+function isCheckedRoutePolicy(policy: object): policy is CheckedRoutePolicy {
 	return Object.hasOwn(policy, ROUTE_POLICY);
 }
 
@@ -190,6 +206,19 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 				this.policies.set(resource, policy);
 			}
 		}
+	}
+
+	/** Why no decision about `action` on `resource` can be made, or `undefined` if one can. */
+	problem(resource: string, action: string): string | undefined {
+		const policy = this.policies.get(resource);
+
+		if (!policy) {
+			return `No policy is registered as "${resource}": add it to the policies of defineApp or a module.`;
+		}
+
+		return !BLOCKED_POLICY_ACTIONS.has(action) && typeof Reflect.get(policy, action) === 'function'
+			? undefined
+			: `Policy class ${policy.constructor.name} ("${resource}") has no method "${action}".`;
 	}
 
 	register<Resource extends keyof Policies & string>(
@@ -252,6 +281,13 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 			? Rest
 			: never
 	): Promise<void> {
+		// A misspelled check is a fault in the application, not a denial.
+		const problem = this.problem(resource, action);
+
+		if (problem) {
+			throw new TypeError(problem);
+		}
+
 		if (!(await this.allows(resource, action, user, ...model))) {
 			throw new PolicyDeniedError();
 		}
@@ -274,7 +310,7 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 /** Consumer decisions and composition registration are separate capabilities. */
 type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize' | 'authorizeRecord'>;
 
-type PolicyRegistry = Pick<PolicyGate, 'register'>;
+type PolicyRegistry = Pick<PolicyGate, 'problem' | 'register'>;
 
 export type {
 	CheckedRoutePolicy,
@@ -290,6 +326,7 @@ export type {
 };
 export {
 	definePolicies,
+	resourceActionPolicy,
 	isCheckedRecordPolicy,
 	isCheckedRoutePolicy,
 	Policy,

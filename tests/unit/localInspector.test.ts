@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
 import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
 import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { inspectionMiddleware } from '../../src/bootstrap/localInspector';
 import { recordDatabaseQuery } from '../../src/core/database/queryDiagnostics';
 
@@ -29,7 +29,7 @@ test('local inspection shares final transport status with Prometheus and retains
 
 	const routes = kernel.routes({
 		'/items/:id': {
-			GET: kernel.read(() => {
+			GET: kernel.route(() => {
 				const finish = recordDatabaseQuery("select 'confidential'");
 
 				finish?.();

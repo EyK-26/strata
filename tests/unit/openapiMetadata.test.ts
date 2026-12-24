@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { generateOpenApiSpec, renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
 import type { OpenApiOperation } from '@getstrata/core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
+
+import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 
 const metadata: OpenApiOperation = {
 	summary: 'Create an order',

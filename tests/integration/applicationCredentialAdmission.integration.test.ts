@@ -4,7 +4,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
@@ -19,6 +18,7 @@ import {
 	type ApplicationAuthServices,
 	defineApp,
 } from '../../src/bootstrap/application';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 

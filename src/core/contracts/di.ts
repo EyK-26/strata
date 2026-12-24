@@ -13,7 +13,7 @@ import type {
 import type { PersistenceInvocation } from './persistence';
 
 /**
- * A route callback: a handler from `kernel.route` (callable with the request alone, with its
+ * A route callback: a handler of a compiled route (callable with the request alone, with its
  * ports, or with Bun's server), or a native `(request, server)` handler. A native handler that
  * upgrades the request to a WebSocket returns `undefined`, as Bun allows.
  */
@@ -49,13 +49,6 @@ type AppRouteEntry = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue 
  * with `routeHandler` from `@getstrata/bootstrap/testing`.
  */
 type AppRouteMap = { readonly [path: string]: AppRouteEntry };
-
-type CachedJson = <T>(
-	cacheKey: string,
-	loader: () => Promise<T>,
-	tags?: string[],
-	request?: Request,
-) => Promise<Response>;
 
 interface AppDependencies {
 	readonly invoke: PersistenceInvocation;
@@ -135,7 +128,6 @@ export type {
 	AppRouteMethod,
 	AppRouteMethodMap,
 	AppRouteValue,
-	CachedJson,
 	MutableAppDependencies,
 	ProviderContext,
 	ServiceFactory,

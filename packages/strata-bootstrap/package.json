@@ -26,6 +26,10 @@
 		"#strata-job-discovery": {
 			"types": "./dist/bootstrap/jobDiscoveryState.d.ts",
 			"default": "./dist/internal/jobDiscoveryState.js"
+		},
+		"#strata-http-kernel": {
+			"types": "./dist/bootstrap/httpKernel.d.ts",
+			"default": "./dist/internal/httpKernel.js"
 		}
 	},
 	"exports": {
@@ -99,20 +103,10 @@
 			"import": "./dist/entries/buildModuleRoutes.js",
 			"default": "./dist/entries/buildModuleRoutes.js"
 		},
-		"./buildWebModuleRoutes": {
-			"types": "./dist/bootstrap/buildWebModuleRoutes.d.ts",
-			"import": "./dist/entries/buildWebModuleRoutes.js",
-			"default": "./dist/entries/buildWebModuleRoutes.js"
-		},
 		"./cache/modelCacheTags": {
 			"types": "./dist/bootstrap/cache/modelCacheTags.d.ts",
 			"import": "./dist/entries/cache/modelCacheTags.js",
 			"default": "./dist/entries/cache/modelCacheTags.js"
-		},
-		"./cachedJson": {
-			"types": "./dist/bootstrap/cachedJson.d.ts",
-			"import": "./dist/entries/cachedJson.js",
-			"default": "./dist/entries/cachedJson.js"
 		},
 		"./config": {
 			"types": "./dist/bootstrap/config.d.ts",
@@ -159,11 +153,6 @@
 			"import": "./dist/entries/health.js",
 			"default": "./dist/entries/health.js"
 		},
-		"./httpKernel": {
-			"types": "./dist/bootstrap/httpKernel.d.ts",
-			"import": "./dist/entries/httpKernel.js",
-			"default": "./dist/entries/httpKernel.js"
-		},
 		"./integrations/schema": {
 			"types": "./dist/bootstrap/integrations/schema.d.ts",
 			"import": "./dist/entries/integrations/schema.js",
@@ -208,6 +197,11 @@
 			"types": "./dist/bootstrap/routePlan.d.ts",
 			"import": "./dist/entries/routePlan.js",
 			"default": "./dist/entries/routePlan.js"
+		},
+		"./routes": {
+			"types": "./dist/bootstrap/routes.d.ts",
+			"import": "./dist/entries/routes.js",
+			"default": "./dist/entries/routes.js"
 		},
 		"./schedule": {
 			"types": "./dist/bootstrap/schedule.d.ts",

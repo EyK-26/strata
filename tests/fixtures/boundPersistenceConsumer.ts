@@ -8,7 +8,7 @@ import {
 	type BootstrappedApp,
 	defineApp,
 } from '@getstrata/bootstrap/application';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
 import * as Core from '@getstrata/core';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -40,6 +40,22 @@ import {
 	streamQueueKey,
 } from '@getstrata/core/queue/redisQueue';
 import { RedisClient, SQL } from 'bun';
+
+/** The kernel is internal to the package: routes of a hand-composed server reach it by file. */
+type Kernel = {
+	route(
+		handler: BusinessRouteHandler,
+		options: { readonly auth?: 'required'; readonly signed?: boolean },
+	): (request: Request) => Promise<Response>;
+	dispose(): void;
+};
+
+const { createHttpKernel } = (await import(
+	new URL(
+		'../internal/httpKernel.js',
+		import.meta.resolve('@getstrata/bootstrap/persistenceInvocation'),
+	).href
+)) as { createHttpKernel(dependencies: BootstrappedApp['context']['dependencies']): Kernel };
 
 type Row = { id: number; title: string };
 const Label = createServiceToken<string>('installed.bound.label');
@@ -495,7 +511,7 @@ try {
 					import.meta.resolve('@getstrata/core/database/tableQuery'),
 					import.meta.resolve('@getstrata/core/database/definitions'),
 					import.meta.resolve('@getstrata/bootstrap/application'),
-					import.meta.resolve('@getstrata/bootstrap/httpKernel'),
+					import.meta.resolve('@getstrata/bootstrap/persistenceInvocation'),
 				],
 			}),
 		);

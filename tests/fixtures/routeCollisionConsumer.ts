@@ -5,7 +5,8 @@ import type { InitializedAppContext } from '@getstrata/bootstrap';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
-import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import type { Application } from '@getstrata/core/contracts/application';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
@@ -29,20 +30,25 @@ try {
 	const modules: AppModule[] = [
 		{
 			name: 'read',
-			routes: () => ({
-				shared: {
-					GET: () => {
+			routes: defineRoutes({
+				shared: get(
+					'/shared',
+					() => {
 						assert.ok(currentRequestMeta().resolveCsrfToken?.());
 						return new Response('read');
 					},
-				},
+					{ auth: 'guest', summary: 'Read contract' },
+				),
 			}),
-			openApi: { shared: { GET: { summary: 'Read contract' } } },
 		},
 		{
 			name: 'write',
-			routes: () => ({ '/shared': { POST: () => new Response('write') } }),
-			openApi: { '/shared': { POST: { summary: 'Write contract' } } },
+			routes: defineRoutes({
+				shared: post('/shared', () => new Response('write'), {
+					auth: 'guest',
+					summary: 'Write contract',
+				}),
+			}),
 		},
 	];
 	const apiRoutes = buildModuleRoutes(app.context.dependencies, {
@@ -50,27 +56,25 @@ try {
 		modules,
 	});
 	const apiInventory = getRouteInventory(apiRoutes);
-	const pages = {
-		'/owned-page': {
-			GET: () =>
-				new Response('<!doctype html><p>Owned page</p>', {
-					headers: { 'content-type': 'text/html; charset=utf-8' },
+	const routes = mergeWebRoutes(app.context.dependencies, apiRoutes, {
+		viewsEnabled: true,
+		modules: [
+			{
+				name: 'owned-web',
+				webRoutes: defineRoutes({
+					web: get('/owned-web', () => new Response('web'), { auth: 'guest' }),
+					page: get(
+						'/owned-page',
+						() =>
+							new Response('<!doctype html><p>Owned page</p>', {
+								headers: { 'content-type': 'text/html; charset=utf-8' },
+							}),
+						{ auth: 'guest' },
+					),
 				}),
-		},
-	};
-	const routes = mergeWebRoutes(
-		app.context.dependencies,
-		composeRouteMaps(apiRoutes, pages) as typeof apiRoutes,
-		{
-			viewsEnabled: true,
-			modules: [
-				{
-					name: 'owned-web',
-					webRoutes: () => ({ '/owned-web': { GET: () => new Response('web') } }),
-				},
-			],
-		},
-	);
+			},
+		],
+	});
 	const inventory = getRouteInventory(routes);
 	assert.ok(Object.isFrozen(inventory));
 	assert.equal(Object.getOwnPropertySymbols(routes).length, 1);
@@ -81,7 +85,7 @@ try {
 	);
 	assert.deepEqual(
 		inventory.find((route) => route.path === '/owned-web' && route.method === 'GET')?.middleware,
-		['global', 'web'],
+		['global', 'web', 'csrf', 'token:denied', 'guest'],
 	);
 	assert.ok(inventory.some((route) => route.path === '/owned-page' && route.method === 'GET'));
 	server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
@@ -109,27 +113,36 @@ try {
 	assert.equal(head.status, 200);
 	assert.equal(await head.text(), '');
 	assert.ok(head.headers.get('x-request-id'));
-	assert.deepEqual(getRouteInventory(apiRoutes), [
-		{
-			method: 'GET',
-			path: '/contracts/shared',
-			middleware: ['global', 'api'],
-			openApi: { summary: 'Read contract' },
-		},
-		{
-			method: 'POST',
-			path: '/contracts/shared',
-			middleware: ['global', 'api'],
-			openApi: { summary: 'Write contract' },
-		},
-		{
-			method: 'HEAD',
-			implicitHead: true,
-			path: '/contracts/shared',
-			middleware: ['global', 'api'],
-			openApi: { summary: 'Read contract' },
-		},
-	]);
+	assert.deepEqual(
+		getRouteInventory(apiRoutes).map(({ method, path, implicitHead, middleware, openApi }) => ({
+			method,
+			path,
+			...(implicitHead ? { implicitHead } : {}),
+			middleware,
+			openApi,
+		})),
+		[
+			{
+				method: 'GET',
+				path: '/contracts/shared',
+				middleware: ['global', 'api', 'csrf', 'token:denied', 'guest', 'throttle:api'],
+				openApi: { summary: 'Read contract' },
+			},
+			{
+				method: 'POST',
+				path: '/contracts/shared',
+				middleware: ['global', 'api', 'csrf', 'token:denied', 'guest', 'throttle:api'],
+				openApi: { summary: 'Write contract' },
+			},
+			{
+				method: 'HEAD',
+				implicitHead: true,
+				path: '/contracts/shared',
+				middleware: ['global', 'api', 'csrf', 'token:denied', 'guest', 'throttle:api'],
+				openApi: { summary: 'Read contract' },
+			},
+		],
+	);
 	assert.equal(await (await fetch(new URL('/owned-web', server.url))).text(), 'web');
 	const page = await fetch(new URL('/owned-page', server.url));
 	assert.equal(page.status, 200);
@@ -144,7 +157,7 @@ try {
 					...modules,
 					{
 						name: 'duplicate',
-						routes: () => ({ '/shared': { GET: () => new Response('duplicate') } }),
+						routes: defineRoutes({ shared: get('/shared', () => new Response('duplicate')) }),
 					},
 				],
 			}),

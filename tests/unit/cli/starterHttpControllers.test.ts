@@ -5,7 +5,7 @@ import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { renderWorkTrackerHttp } from '../../helpers/workTracker/renderWorkTracker.ts';
 
-test('controllers accept concrete capabilities and keep service resolution in route composition', () => {
+test('rendered routes and controllers parse and keep service resolution in constructors', () => {
 	for (const frontend of ['api', 'react'] as const) {
 		const plan = compileStarterFeatures(
 			fixtureLayers(parseFixtureArgs([`--frontend=${frontend}`, '--tenancy=rls'])),
@@ -30,6 +30,6 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 
 		// Account routes and controllers are the framework's.
 		expect(Object.values(files).join('\n')).not.toContain('/api/v1/auth/');
-		expect(files['http/controllers/AuthController.ts']).toBeUndefined();
+		expect(Object.keys(files)).not.toContain('http/controllers/AuthController.ts');
 	}
 });

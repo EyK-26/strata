@@ -354,8 +354,15 @@ test.each([false, true])(
 		mkdirSync(moduleDirectory, { recursive: true });
 		writeFileSync(
 			join(moduleDirectory, 'index.ts'),
-			`export const seen:string[]=[];
-export default {name:"owned",routes(){seen.push("api");return {"/api/owned":{GET:()=>new Response("api")}};},webRoutes(){seen.push("web");return {"/owned":{GET:()=>new Response("web")}};}};`,
+			`import { defineRoutes, get } from "@getstrata/bootstrap/routes";
+export const seen: string[] = [];
+class Api { constructor() { seen.push("api"); } show() { return new Response("api"); } }
+class Web { constructor() { seen.push("web"); } show() { return new Response("web"); } }
+export default {
+  name: "owned",
+  routes: defineRoutes({ owned: get("/owned", [Api, "show"]) }),
+  webRoutes: defineRoutes({ owned: get("/owned", [Web, "show"]) }),
+};`,
 		);
 		const repository = join(import.meta.dir, '../../..');
 
@@ -377,7 +384,7 @@ export default {name:"owned",routes(){seen.push("api");return {"/api/owned":{GET
 import {createApp} from "./src/bootstrap/createApp.ts";
 import {seen} from "./src/modules/owned/index.ts";
 const app=await createApp({migrate:false});
-try { assert.ok(app.routes["/api/owned"]);assert.equal(Boolean(app.routes["/owned"]),${views});assert.deepEqual([...seen].sort(),${JSON.stringify(views ? ['api', 'web'] : ['api'])}); }
+try { assert.ok(app.routes["/api/v1/owned"]);assert.equal(Boolean(app.routes["/owned"]),${views});assert.deepEqual([...seen].sort(),${JSON.stringify(views ? ['api', 'web'] : ['api'])}); }
 finally {await app.context.dispose();}
 console.log("owned-route-assembly-pass");`,
 		);

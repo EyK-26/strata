@@ -322,11 +322,16 @@ console.log('installed inflection contract passed');
 		assert.match(await run([cli, 'make:resource', '--help']), /--crud/);
 		assert.match(
 			await run([cli, 'make:resource', 'Shop/Widget', '--crud']),
-			/Created routes: src\/routes\/Shop\/shop-widgets\.ts/,
+			/Added \/shop-widgets to src\/routes\/api\.ts/,
 		);
 		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
-		assert.equal(await readFile(apiRegistry, 'utf8'), apiBefore);
+		const apiAfter = await readFile(apiRegistry, 'utf8');
+
+		assert.equal(apiAfter.split('resource("/shop-widgets"').length, 2);
+		assert.notEqual(apiAfter, apiBefore);
+		// The edited routes file is still what the application's formatter writes.
+		await run(['fmt', '--check', 'src/routes/api.ts']);
 		// The generated HTTP test runs as written, against its own disposable database.
 		await withIsolatedPostgres(async (database) => {
 			const onTestDatabase = (url: string) => {
@@ -422,14 +427,26 @@ export default migration;
 		await writeFile(
 			join(stockModule, 'index.ts'),
 			`import type { AppModule } from "@getstrata/bootstrap/contracts";
-import { StockItemController } from "../../http/controllers/StockItemController.ts";
+import { defineRoutes, get, post } from "@getstrata/bootstrap/routes";
+import {
+  SaveStockItemRequest,
+  StockItemController,
+  toStockItemResource,
+} from "../../http/controllers/StockItemController.ts";
 
-const controller = new StockItemController();
 export default {
   name: "stock-items",
-  routes({ kernel }) {
-    return { "/api/v1/stock-items": { GET: kernel.route(controller.index), POST: kernel.route(controller.store) } };
-  },
+  routes: defineRoutes({
+    list: get("/stock-items", [StockItemController, "index"], {
+      output: toStockItemResource,
+      pagination: true,
+    }),
+    store: post("/stock-items", [StockItemController, "store"], {
+      input: SaveStockItemRequest,
+      output: toStockItemResource,
+      status: 201,
+    }),
+  }),
 } satisfies AppModule;
 `,
 		);
@@ -438,10 +455,11 @@ export default {
 		await mkdir(catalogModule, { recursive: true });
 		await writeFile(
 			join(catalogModule, 'index.ts'),
-			`import type { AppModule, BusinessRequestPorts } from '@getstrata/bootstrap/contracts';
-import { definePolicies, Policy, recordPolicy, routePolicy } from '@getstrata/core/auth/policy';
-import { ContactController } from '../../http/controllers/ContactController.ts';
-import { ItemController } from '../../http/controllers/Ops/ItemController.ts';
+			`import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, del, get, patch, post } from '@getstrata/bootstrap/routes';
+import { definePolicies, Policy } from '@getstrata/core/auth/policy';
+import { ContactController, SaveContactRequest, toContactResource } from '../../http/controllers/ContactController.ts';
+import { ItemController, SaveItemRequest, toShopItemResource } from '../../http/controllers/Ops/ItemController.ts';
 import { Contact } from '../../models/Contact.ts';
 import { ShopItem } from '../../models/Shop/Item.ts';
 
@@ -452,40 +470,22 @@ class CatalogPolicy extends Policy {
   override update() { return true; }
   override delete() { return true; }
 }
-const policies = definePolicies({ catalog: new CatalogPolicy() });
-const contacts = new ContactController();
-const items = new ItemController();
-const findContact = (id: string, _request: Request, { database }: BusinessRequestPorts) =>
-  database.model(Contact).find(id);
-const findItem = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
-  database.model(ShopItem).find(id);
 
 export default {
   name: 'resource-catalog',
-  policies,
-  routes({ kernel, apiPrefix }) {
-    const contactPath = apiPrefix + '/catalog-contacts';
-    const itemPath = apiPrefix + '/catalog-items';
-    const list = { policy: routePolicy(policies, 'catalog', 'viewAny') };
-    const create = { policy: routePolicy(policies, 'catalog', 'create') };
-    const view = { ...recordPolicy(policies, 'catalog', 'view'), etag: true };
-    const update = recordPolicy(policies, 'catalog', 'update');
-    const remove = recordPolicy(policies, 'catalog', 'delete');
-    return {
-      [contactPath]: { GET: kernel.route(contacts.index, list), POST: kernel.route(contacts.store, create) },
-      [contactPath + '/:id']: {
-        GET: kernel.bindModelByKey('id', findContact, view, contacts.show),
-        PATCH: kernel.bindModelByKey('id', findContact, update, contacts.update),
-        DELETE: kernel.bindModelByKey('id', findContact, remove, contacts.destroy),
-      },
-      [itemPath]: { GET: kernel.route(items.index, list), POST: kernel.route(items.store, create) },
-      [itemPath + '/:id']: {
-        GET: kernel.bindModel('id', findItem, view, items.show),
-        PATCH: kernel.bindModel('id', findItem, update, items.update),
-        DELETE: kernel.bindModel('id', findItem, remove, items.destroy),
-      },
-    };
-  },
+  policies: definePolicies({ catalog: new CatalogPolicy() }),
+  routes: defineRoutes({
+    contactsList: get('/catalog-contacts', [ContactController, 'index'], { policy: { resource: 'catalog', action: 'viewAny' }, output: toContactResource, pagination: true }),
+    contactsStore: post('/catalog-contacts', [ContactController, 'store'], { policy: { resource: 'catalog', action: 'create' }, input: SaveContactRequest, output: toContactResource, status: 201 }),
+    contactsShow: get('/catalog-contacts/:id', [ContactController, 'show'], { model: Contact, policy: { resource: 'catalog', action: 'view' }, output: toContactResource, etag: true }),
+    contactsUpdate: patch('/catalog-contacts/:id', [ContactController, 'update'], { model: Contact, policy: { resource: 'catalog', action: 'update' }, requireIfMatch: true, input: SaveContactRequest, output: toContactResource }),
+    contactsDestroy: del('/catalog-contacts/:id', [ContactController, 'destroy'], { model: Contact, policy: { resource: 'catalog', action: 'delete' }, requireIfMatch: true, status: 204 }),
+    itemsList: get('/catalog-items', [ItemController, 'index'], { policy: { resource: 'catalog', action: 'viewAny' }, output: toShopItemResource, pagination: true }),
+    itemsStore: post('/catalog-items', [ItemController, 'store'], { policy: { resource: 'catalog', action: 'create' }, input: SaveItemRequest, output: toShopItemResource, status: 201 }),
+    itemsShow: get('/catalog-items/:id', [ItemController, 'show'], { model: ShopItem, policy: { resource: 'catalog', action: 'view' }, output: toShopItemResource, etag: true }),
+    itemsUpdate: patch('/catalog-items/:id', [ItemController, 'update'], { model: ShopItem, policy: { resource: 'catalog', action: 'update' }, requireIfMatch: true, input: SaveItemRequest, output: toShopItemResource }),
+    itemsDestroy: del('/catalog-items/:id', [ItemController, 'destroy'], { model: ShopItem, policy: { resource: 'catalog', action: 'delete' }, requireIfMatch: true, status: 204 }),
+  }),
 } satisfies AppModule;
 `,
 		);
@@ -502,7 +502,7 @@ import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
 import {StockItem} from './src/models/StockItem.ts';
-import {StockItemController} from './src/http/controllers/StockItemController.ts';
+import {StockItemController,toStockItemResource} from './src/http/controllers/StockItemController.ts';
 import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
 import {StockItemSeeder} from './src/db/seeders/StockItemSeeder.ts';
 import {ShopCategory} from './src/models/Shop/Category.ts';
@@ -592,12 +592,11 @@ try{
   const record=await items.find(listing.data[0].sku);
   assert.ok(record);
   const controller=new StockItemController();
-  const shown=await controller.show(new Request(stockUrl),record);
-  assert.deepEqual(await shown.json(),listing.data[0]);
-  const updated=await controller.update(new Request(stockUrl,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({name:'renamed',sku:'replacement'})}),record);
-  assert.deepEqual(await updated.json(),{sku:listing.data[0].sku,name:'renamed'});
+  assert.equal(controller.show({record} as never),record);
+  const updated=await controller.update({record,input:{name:'renamed'}} as never);
+  assert.deepEqual(toStockItemResource(updated),{sku:listing.data[0].sku,name:'renamed'});
   assert.equal((await items.find(listing.data[0].sku))?.toObject().name,'renamed');
-  assert.equal((await controller.destroy(new Request(stockUrl,{method:'DELETE'}),record)).status,204);
+  await controller.destroy({record} as never);
   assert.equal(await items.find(listing.data[0].sku),null);
  });
  const id=crypto.randomUUID();
@@ -802,10 +801,10 @@ try {
     assert.deepEqual(await record.json(), widget);
     const tag = record.headers.get('etag');
     assert.ok(tag);
-    assert.equal((await send(root, 'PATCH', { name: 'Missing precondition' }, id)).status, 412);
     const updated = await send(root, 'PATCH', { name: 'Updated' }, id, tag);
     assert.equal(updated.status, 200);
     assert.deepEqual(await updated.json(), { id: widget.id, name: 'Updated' });
+    assert.equal((await send(root, 'PATCH', { name: 'Updated' }, id)).status, 200);
     assert.equal((await send(root, 'DELETE', undefined, id, tag)).status, 412);
     const refreshed = await send(root, 'GET', undefined, id);
     const currentTag = refreshed.headers.get('etag');
@@ -833,7 +832,7 @@ console.log('generated resource policy and CRUD passed');
 		assert.match(await run(['resource-contract.ts']), /generated resource policy and CRUD passed/);
 		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),
-			`import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+			`import type { Context } from '@getstrata/bootstrap/routes';
 import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
 import { StockItemController } from './http/controllers/StockItemController.ts';
 
@@ -841,7 +840,7 @@ const sku: string = createStockItemFactory().state({ sku: 'blue-001' }).make().s
 
 // @ts-expect-error The generated key type must remain a string.
 createStockItemFactory().state({ sku: 123 });
-const show: BusinessRouteHandler = new StockItemController().index;
+const show: (context: Context) => Promise<unknown> = new StockItemController().index;
 
 export { sku, show };
 `,

@@ -164,11 +164,6 @@ test('real kernel rejects original malformed handlers before configuration, serv
 
 			return 'public-read';
 		},
-		get allowAnonymous() {
-			counts.option++;
-
-			return true;
-		},
 	};
 
 	const webOptions = {
@@ -181,9 +176,6 @@ test('real kernel rejects original malformed handlers before configuration, serv
 			counts.option++;
 
 			return 'public-read';
-		},
-		get allowAnonymous() {
-			return options.allowAnonymous;
 		},
 	};
 

@@ -213,7 +213,7 @@ For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The ge
 
 Declare the columns with \`--fields="name:string,price:decimal,shop:belongsTo"\`. After a migration changes a table, \`bun strata model:check\` reports what differs and \`bun strata model:sync Product\` rewrites the model's fields and prints the lines that expose each new column.
 
-For individual files, use the commands below. Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and expose actions through the resource controller adapter. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
+For individual files, use the commands below. Declare each route and its access rules in \`src/routes/api.ts\` or \`src/routes/web.ts\` with \`defineRoutes\`. A controller is built once from the application's services, and each action receives the request context.
 
 \`\`\`sh
 bun strata make:model Product -mfs
@@ -222,9 +222,9 @@ bun strata make:policy ProductPolicy
 bun strata make:test ProductTest
 \`\`\`
 
-Review the model, fillable fields and migration. Register Product in \`src/models/register.ts\`, add your policy and run \`bun run db:migrate\`. The resource controller includes request rules and a response projection. Register it with \`context.kernel.resource\`, passing its model and policy. Register the same request classes as OpenAPI bodies. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) covers the bindings, authorization and conditional writes.
+Review the model, fillable fields and migration. Register Product in \`src/models/register.ts\`, add your policy and run \`bun run db:migrate\`. Declare its routes with \`resource("/products", ProductController, { model: Product })\`, which checks your policy before each action. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) covers the bindings, authorization and conditional writes.
 
-Optional modules in \`src/modules/\` remain available for feature composition. They use the same kernel and execution ports.
+Optional modules in \`src/modules/\` compose features from the same route declarations.
 
 ## Docs
 
@@ -365,7 +365,7 @@ Run \`APP_ENV=production bun strata secrets:check\` with the deployment environm
 - Keep migration credentials (\`MIGRATION_DATABASE_URL\`) out of the HTTP and worker environment.
 - Set \`CORS_ALLOWED_ORIGINS\` for cross-origin browsers and \`TRUSTED_PROXIES\` behind a proxy.
 - Keep \`AUTH_DEV_HEADERS=false\` and \`TENANT_DEV_HEADERS=false\`.
-- Routes declared with \`kernel.route(handler, { auth: "public-read" })\` follow \`FEATURE_PUBLIC_READS\`; the \`false\` default requires login.${tenancy}
+- Routes declared with \`auth: "public-read"\` follow \`FEATURE_PUBLIC_READS\`; the \`false\` default requires login.${tenancy}
 
 Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer and, whenever \`REDIS_URL\` is set, Redis ${GENERATED_REDIS_MINIMUM} or newer (boot refuses an older server); later patch, minor and major releases of each are accepted. See [production](${GUIDES}/PRODUCTION.md) and [provisioning](${GUIDES}/POSTGRES-PROVISIONING.md).
 `;

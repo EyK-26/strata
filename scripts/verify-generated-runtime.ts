@@ -604,7 +604,7 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 		probe,
 		`import assert from 'node:assert/strict';
 import {bootstrapApp} from '${applicationSpecifier()}';
-import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
+import {getRouteInventory} from '@getstrata/bootstrap/routePlan';
 import {CORE_TRACING_RUNTIME_TOKEN} from '@getstrata/core/contracts/serviceTokens';
 import {createRequire} from 'node:module';
 let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
@@ -617,7 +617,7 @@ try{
       assert.equal('operations' in app,false,'HTTP boot must not expose command operations');
     }else{
       assert.ok(app.operations,'RLS command boot must expose explicit operations authority');
-      const inventory=getRouteInventory(compileRouteMap(app.routes));
+      const inventory=getRouteInventory(app.routes);
       const routes=inventory.filter(r=>!r.path.includes('*')).map(({method,path,implicitHead})=>({
         method,path:path.replace(/:([A-Za-z0-9_]+)/g,'{$1}'),implicitHead:implicitHead===true,
       }));
@@ -855,7 +855,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await run([cli, 'openapi:check', '--sdk'], { env: contractEnv });
 
 		const htmlPath =
-			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/)/;
+			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
 
 		const documentedOperations = Object.entries(spec.paths).flatMap(([path, operations]) => {
 			assert.ok(!htmlPath.test(path), `HTML path leaked into OpenAPI: ${path}`);

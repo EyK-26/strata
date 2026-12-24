@@ -1,7 +1,6 @@
 /** Compiled in source and installed consumers; never executed. */
 
 import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootstrap';
-import { createCachedJson } from '@getstrata/bootstrap/cachedJson';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN as RootOperations,
 	type ExecutionOperations as RootCapability,
@@ -89,22 +88,6 @@ export function operationContracts(
 	createCacheBindings({ driver: 'other', ttlMs: 1000, maxEntries: 8, namespace: 'explicit' });
 	// @ts-expect-error Required binding settings are readonly snapshots at the API boundary.
 	options.namespace = 'changed';
-	const helper = createCachedJson(cache, policy);
-
-	const response: Promise<Response> = helper(
-		'key',
-		async () => ({ count: 1 }),
-		['tag'],
-		new Request('http://example.test'),
-	);
-
-	void response;
-	// @ts-expect-error The canonical helper requires explicit response policy.
-	createCachedJson(cache);
-	// @ts-expect-error The helper takes the cache itself, not a dependency container.
-	createCachedJson({ cache }, policy);
-	// @ts-expect-error Policy is explicitly boolean.
-	createCachedJson(cache, { etagEnabled: 'false' });
 	// @ts-expect-error Policy is immutable at its API boundary.
 	policy.etagEnabled = false;
 	conditionalJsonResponse(undefined, {}, policy, { status: 201 });

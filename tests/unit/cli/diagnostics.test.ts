@@ -100,11 +100,16 @@ test('inspection uses offline registration data, filters routes and does not pri
 	expect(logs.join('')).not.toContain('confidential');
 	await run('route:list');
 	await run('route:list', ['--path', 'absent']);
-	expect(logs.slice(-3)).toEqual([
-		'GET     /admin [auth]',
-		'POST    /help',
+	expect(logs.slice(-2)).toEqual([
+		[
+			'  method  path    name  action  access',
+			'  GET     /admin  -     -       auth',
+			'  POST    /help   -     -       public',
+		].join('\n'),
 		'No routes registered.',
 	]);
+	await expect(run('route:show', ['absent'])).rejects.toThrow('route:list shows the names');
+	await expect(run('route:show')).rejects.toThrow('route:show requires a name.');
 	await expect(run('about', [], { missing: true })).rejects.toThrow('configuration');
 	await expect(run('config:show', [], { invalid: true })).rejects.toThrow(
 		'Check application configuration and registrations.',

@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
-import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { required, stringRule } from '@getstrata/core/validation/rules';
+
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 
 import { createMockDependencies } from './testHelpers';
 

@@ -13,10 +13,12 @@ const FLAGS = { BUN_JSC_useJIT: '0', BUN_JSC_useGC: '0' };
  * change in either direction is recorded here in the commit that causes it.
  */
 const EXPECTED = {
-	read: { functions: 39, objects: 34, promises: 14, storeRuns: 7 },
-	business: { functions: 137, objects: 97, promises: 26, storeRuns: 15 },
-	signedIn: { functions: 233, objects: 188, promises: 39, storeRuns: 21 },
+	business: { functions: 137, objects: 96, promises: 26, storeRuns: 15 },
+	signedIn: { functions: 233, objects: 187, promises: 39, storeRuns: 21 },
 	echo: { functions: 158, objects: 111, promises: 32, storeRuns: 15 },
+	declared: { functions: 138, objects: 98, promises: 26, storeRuns: 15 },
+	validated: { functions: 160, objects: 113, promises: 32, storeRuns: 15 },
+	declaredInput: { functions: 160, objects: 115, promises: 32, storeRuns: 15 },
 };
 
 test('a request keeps its recorded allocations and opens no database connection', async () => {
@@ -52,4 +54,16 @@ test('a request keeps its recorded allocations and opens no database connection'
 	expect(implausible, report).toEqual([]);
 	expect(measured.requests, report).toEqual(EXPECTED);
 	expect(measured.acquisitions).toBe(0);
+
+	// A declared route costs about what the same `kernel.route` handler costs.
+	for (const [declared, written] of [
+		['declared', 'business'],
+		['declaredInput', 'validated'],
+	] as const) {
+		for (const [kind, count] of Object.entries(measured.requests[declared] ?? {})) {
+			expect(count, `${declared} ${kind}`).toBeLessThanOrEqual(
+				(measured.requests[written]?.[kind] ?? 0) * 1.1,
+			);
+		}
+	}
 }, 60_000);

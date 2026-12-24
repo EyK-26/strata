@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import { applicationRoutes, readyAfterMigration } from '../../src/bootstrap/application';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { ServiceContainer } from '../../src/bootstrap/contracts';
+import { defineRoutes, get } from '../../src/bootstrap/routes';
 import { testEnvironment } from '../../src/bootstrap/testing';
 
 import { createMockDependencies } from './testHelpers';
@@ -45,11 +46,11 @@ test('app and module routes share API prefixes while only React apps mount brows
 	const handler = () => new Response('ok');
 
 	const routes = applicationRoutes({
-		api: () => ({ '/item': { GET: handler } }),
-		web: () => ({ '/home': { GET: handler } }),
+		api: defineRoutes({ item: get('/item', handler) }),
+		web: defineRoutes({ home: get('/home', handler) }),
 	});
 
-	const modules = [{ name: 'shop', routes: () => ({ '/shop': { GET: handler } }) }];
+	const modules = [{ name: 'shop', routes: defineRoutes({ shop: get('/shop', handler) }) }];
 
 	for (const frontend of ['api', 'react'] as const) {
 		const map = routes(createMockDependencies(new ServiceContainer()), modules, { frontend });

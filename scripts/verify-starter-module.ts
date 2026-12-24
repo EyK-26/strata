@@ -11,10 +11,7 @@ import {
 	type ObservedChild,
 	throwFailures,
 } from '../tests/helpers/childSupervisor';
-import {
-	allowRolePolicy,
-	grantModuleAbilitiesToMembers,
-} from '../tests/helpers/generatedModuleAbilities';
+import { allowRolePolicy } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
@@ -33,7 +30,6 @@ const withWeb = process.argv.includes('--with-web');
 
 const cachedJson = process.argv.includes('--cached-json');
 
-assert.ok(!cachedJson || withWeb, 'Cache context qualification needs both API and web builders.');
 const apiPrefix =
 	process.argv.find((arg) => arg.startsWith('--api-prefix='))?.slice(13) ?? '/api/v1';
 
@@ -257,16 +253,6 @@ try {
 
 	await command(['make:module', 'target', ...(withWeb ? ['--web'] : [])]);
 
-	if (process.argv.includes('--typed-handlers')) {
-		await writeFile(
-			join(fixture.app, 'src/modules/target/qualification.contract.ts'),
-			await readFile(
-				new URL('../tests/fixtures/generated-module-handlers.ts.template', import.meta.url),
-				'utf8',
-			),
-		);
-	}
-
 	if (withWeb || crud) {
 		const directory = join(fixture.app, 'src/db/migrations');
 
@@ -289,17 +275,9 @@ try {
 		);
 	}
 
-	if (listGrantOnly) {
-		// This identity has the list ability. Collection routes must still consult the untouched policy.
-		await grantModuleAbilitiesToMembers(fixture.app, 'target', ['targets:list']);
-	}
-
+	// Without this, the untouched policy denies every action, whatever a token's abilities say.
 	if (configured) {
-		await allowRolePolicy(fixture.app, 'Target', 'member');
-		await grantModuleAbilitiesToMembers(fixture.app, 'target', [
-			'targets:list',
-			...(crud ? ['targets:view', 'targets:create', 'targets:update', 'targets:delete'] : []),
-		]);
+		await allowRolePolicy(fixture.app, 'Target', 'member', crud ? 'all' : 'list');
 	}
 
 	assert.deepEqual(
@@ -400,7 +378,9 @@ try {
 		assert.equal(response.status, 404, await response.text());
 	}
 
-	async function mutate(headers: Record<string, string>, expected: number) {
+	// `missing` is the answer to a write of a record that does not exist, where no earlier check
+	// refuses it.
+	async function mutate(headers: Record<string, string>, expected: number, missing = expected) {
 		for (const [method, path] of [
 			['POST', apiBase],
 			['PATCH', `${apiBase}/1`],
@@ -416,7 +396,7 @@ try {
 
 			assert.equal(
 				response.status,
-				expected,
+				method === 'POST' ? expected : missing,
 				`${auth} ${method} ${path}: ${await response.text()}`,
 			);
 		}
@@ -565,8 +545,12 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		});
 	}
 
+	// A token is refused for the ability it lacks before the record is looked up; a session is
+	// asked by the policy, which conceals the record.
+	const boundRefusal = issuedToken ? 403 : 404;
+
 	if (!cookieCrud) {
-		await mutate({ ...writeHeaders, ...identity }, 403);
+		await mutate({ ...writeHeaders, ...identity }, 403, boundRefusal);
 	}
 
 	if (!configured) {
@@ -579,12 +563,15 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			assert.equal(html.status, 403, await html.text());
 		}
 
-		for (const path of [apiBase, `${apiBase}/1`]) {
+		for (const [path, expected] of [
+			[apiBase, 403],
+			[`${apiBase}/1`, boundRefusal],
+		] as const) {
 			const denied = await request(origin + path, {
 				headers: { ...identity, accept: 'application/json' },
 			});
 
-			assert.equal(denied.status, 403, await denied.text());
+			assert.equal(denied.status, expected, await denied.text());
 		}
 	}
 
@@ -768,9 +755,6 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		}
 
 		await visible('Created through scoped API');
-		const precondition = await call(detail, 'PATCH', { name: 'Rejected without condition' });
-
-		assert.equal(precondition.status, 412, await precondition.clone().text());
 		const updated = await call(detail, 'PATCH', { name: 'Updated through ORM' }, originalTag);
 
 		assert.equal(updated.status, 200, await updated.clone().text());
@@ -781,6 +765,9 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		const stale = await call(detail, 'PATCH', { name: 'Stale edit' }, originalTag);
 
 		assert.equal(stale.status, 412, await stale.clone().text());
+		const unconditional = await call(detail, 'PATCH', { name: 'Updated through ORM' });
+
+		assert.equal(unconditional.status, 200, await unconditional.clone().text());
 		const latest = await call(detail);
 
 		assert.equal(latest.status, 200);

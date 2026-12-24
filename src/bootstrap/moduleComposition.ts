@@ -1,5 +1,7 @@
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
+import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
 
+import { bootRefusal } from './bootRefusal';
 import type { AppModule } from './contracts';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 
@@ -247,8 +249,34 @@ function withModuleAbilities(
 	];
 }
 
-export type { ModuleAbilityGrants };
+/**
+ * A route asking for an ability no role holds answers 403 to everyone it asks: refuse the boot.
+ * A token ability is only asked of applications that issue tokens.
+ */
+function assertGrantedAbilities(
+	routes: readonly RegisteredRoute[],
+	granted: readonly string[],
+	{ tokens }: { readonly tokens: boolean },
+): void {
+	const held = new Set(granted);
+
+	const asked = tokens ? /^(?:token-)?ability:(.+)$/ : /^ability:(.+)$/;
+
+	for (const { declared, middleware } of routes) {
+		const missing = middleware
+			.map((label) => asked.exec(label)?.[1])
+			.find((ability) => ability !== undefined && !held.has(ability));
+
+		if (declared && missing !== undefined) {
+			throw bootRefusal(
+				`Route "${declared.name}" requires the ability "${missing}", which no role holds. Grant it in "abilities" of src/modules/${declared.module ?? '<name>'}/index.ts or, for workspace roles, in "workspaceGrants" of src/config/auth.ts.`,
+			);
+		}
+	}
+}
+
 export {
+	assertGrantedAbilities,
 	assertModuleDeclarations,
 	composeModuleAbilities,
 	composeModuleModels,

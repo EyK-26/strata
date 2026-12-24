@@ -52,8 +52,8 @@ Optional folders need not exist until their first feature is added. Larger domai
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
 Generated policies deny access by default. For grouped CRUD with make:module, review the
-migration and implement the module policy. The module registers its own model and grants the
-plural resource's list, view, create, update and delete abilities in its index.ts, to ${plan.decisions.tenantTable ? 'workspace administrators and owners under abilities.workspace' : 'administrators under abilities.admin'}; change them there.
+migration and implement the module policy. The module registers its own model and, in its
+index.ts, grants members the plural resource's API token abilities; the policy decides who may act.
 The view policy without a record controls the whole list. Test allowed and denied requests
 with each supported credential and keep token scopes narrow.
 
@@ -81,12 +81,12 @@ bun strata make:policy ProductPolicy
    Register both model classes.
 2. Review the generated migration, including columns, indexes and rollback. Model declarations
    do not change the database. Keep applied migrations intact.
-3. Extend the generated FormRequest.rules validation and register the same class as
-   openApi.body. Keep output fields explicit in the resource. Authorize the operation
-   through the application policy. Use kernel.resource with the model to bind records. A fillable list
-   is not authorization. Derive identity/ownership values from trusted context.
+3. Extend the generated FormRequest.rules validation and keep output fields explicit in the
+   resource. Declare routes with defineRoutes: resource(path, Controller, { model, input, output })
+   binds records and checks the policy. A fillable list is not authorization. Derive
+   identity/ownership values from trusted context.
 4. Put application behavior in the controller or a service that adds real domain
-   behavior. Register routes through the existing kernel/middleware composition.
+   behavior. Declare access rules on the route or its group.
 5. Use scoped class queries such as Product.where({ name: "Draft" }).get() in business
    controllers. Use DB.transaction(() => Product.create(values)) for related writes.
    In an owned command, use DB.run(database, work) or select database.model(Product) explicitly.
@@ -96,12 +96,9 @@ bun strata make:policy ProductPolicy
    outcomes and rollback when a feature changes data.
 
 Use @getstrata/core/... and @getstrata/bootstrap/... public subpaths. Inspect installed
-types and neighboring app code before inventing an API. Pass narrow dependencies to
-controllers through their constructors; do not pass the whole container. Declare HTTP
-actions as readonly arrow fields so callbacks retain their receiver. Include only
-used request parameters, with native Request or typed RouteRequest parameters.
-Reusable controllers may accept execution ports in an action; never retain them
-across requests. Omit constructors when there are no dependencies. Prefer native Bun HTTP, SQL, streaming
+types and neighboring app code before inventing an API. A controller is constructed once from
+the application's services; each action receives the request context. Never retain the
+context across requests. Prefer native Bun HTTP, SQL, streaming
 and image capabilities through Strata's APIs instead of adding duplicate frameworks.
 
 ## Access and the selected stack
@@ -122,8 +119,8 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
   an owned seed transaction.${decisions.rls ? ' For business data, use the workspace transaction.' : ''}
   Never seed the live database with example data.
 - Use bun strata make:job SendReceipt and dispatch through
-  await services.queue.dispatch(new SendReceiptJob(), { id }) in a route factory's
-  handler. Design retry-safe work and verify the job payload type.
+  await services.queue.dispatch(new SendReceiptJob(), { id }) with the services your
+  controller was constructed with. Design retry-safe work and verify the job payload type.
 - For durable work, generate bun strata make:event OrderPlaced and
   bun strata make:listener SendReceipt --event=order.placed --durable. Register
   the listener in src/outbox/registry.ts. In the same transaction as the order,
@@ -132,7 +129,7 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
 - Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}
 - Start a feature test with bun strata make:test ProductTest. Follow tests/http.test.ts
   for request setup and teardown. Check the actual status, payload and stored state.
-${decisions.serverViews ? '- Use bun strata make:view products/index, render the page from your controller with this.views.withPages<{ "products/index": { title: string; message: string } }>().render("products/index", { title: "Products", message: "Our catalog" }, { request }), and register the GET in src/routes/web.ts. Pass explicit page props.\n' : ''}
+${decisions.serverViews ? '- Use bun strata make:view products/index, return view("products/index", { title: "Products", message: "Our catalog" }) from the handler, and declare the GET in src/routes/web.ts. Pass explicit page props.\n' : ''}
 ## Commands and validation
 
 Use the Bun version in .bun-version. Follow README.md for environment setup and

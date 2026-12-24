@@ -160,15 +160,18 @@ try {
 	await writeFile(
 		join(module, 'index.ts'),
 		`import type { AppModule } from '@getstrata/bootstrap/contracts';
+import {defineRoutes,match,type Context,type ModuleServices} from '@getstrata/bootstrap/routes';
 import {resolveCsrfTokenForRequest} from '@getstrata/core/http/csrfToken';
 import {accountServices} from '${applicationSpecifier('src/modules/target')}';
-const app: AppModule={name:'proxy-form',webRoutes({kernel,dependencies}){
- const csrf=dependencies.container.resolve(accountServices).csrf!;
- const form=kernel.route(async (request: Request & {params?:{id?:string}})=>{
-  if(request.method==='GET')return new Response('<form method="post"><input name="_token" value="'+resolveCsrfTokenForRequest(request,csrf)+'"><input name="email" value="invalid"><button>Submit</button></form>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
-  const body=await request.formData();return Response.json({email:body.get('email'),id:request.params?.id,protocol:new URL(request.url).protocol,origin:request.headers.get('origin')},{status:422});
- }, { surface: "web" });return {'/proxy-form/:id':{GET:form,POST:form}};
-}};export default app;
+class ProxyForm {
+ private readonly csrf;
+ constructor(services: ModuleServices){this.csrf=services.resolve(accountServices).csrf!;}
+ async handle({request,params}: Context){
+  if(request.method==='GET')return new Response('<form method="post"><input name="_token" value="'+resolveCsrfTokenForRequest(request,this.csrf)+'"><input name="email" value="invalid"><button>Submit</button></form>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
+  const body=await request.formData();return Response.json({email:body.get('email'),id:params.id,protocol:new URL(request.url).protocol,origin:request.headers.get('origin')},{status:422});
+ }
+}
+const app: AppModule={name:'proxy-form',webRoutes:defineRoutes({form:match(['GET','POST'],'/proxy-form/:id',[ProxyForm,'handle'])})};export default app;
 `,
 	);
 	const key = join(fixture.app, 'fixture-key.pem');

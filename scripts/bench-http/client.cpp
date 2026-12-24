@@ -38,7 +38,7 @@ Message message(int port, string path, int number) {
   if (path.ends_with("/:id")) {
     path.replace(path.size() - 3, 3, id);
     expected = "{\"id\":\"" + id + "\"}";
-  } else if (path == "/echo") {
+  } else if (path == "/api/v1/echo") {
     expected = body = "{\"id\":" + id + ",\"name\":\"Ada\"}";
   }
   string request = (body.empty() ? "GET " : "POST ") + path +

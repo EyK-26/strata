@@ -1,12 +1,12 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import type { AppRouteDeclarations } from '@getstrata/bootstrap/contracts';
 import { createTestApp, createTestClient } from '@getstrata/bootstrap/testing';
 import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { ApiTokenGuard, AuthManager, CompositeGuard } from '@getstrata/core/auth/guard';
 import { createSessionCookie, readSession } from '@getstrata/core/auth/sessionCookie';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import { ValidationError } from '@getstrata/core/errors/http';
 import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
 import { createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { readClientIp } from '@getstrata/core/http/clientIp';
@@ -14,6 +13,7 @@ import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddlewar
 import { isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 

@@ -1,5 +1,6 @@
 /** Compiled against source and packed declarations; controllers need no internal tokens. */
-import type { AppModule, ModuleRouteContext, ModuleServices } from '@getstrata/bootstrap';
+import type { AppModule, ModuleServices } from '@getstrata/bootstrap';
+import { defineRoutes, post } from '@getstrata/bootstrap/routes';
 import { Job, type QueueDispatcher } from '@getstrata/core/queue';
 
 class SendReceipt extends Job<{ orderId: number }> {
@@ -9,30 +10,24 @@ class SendReceipt extends Job<{ orderId: number }> {
 class ReceiptController {
 	constructor(private readonly services: ModuleServices) {}
 
-	submit = async (): Promise<Response> => {
+	async submit() {
 		await this.services.queue.dispatch(new SendReceipt(), { orderId: 7 });
 
-		return Response.json({ queued: true });
-	};
+		return { queued: true };
+	}
 }
 
 export const receiptModule: AppModule = {
 	name: 'receipts',
-	routes(context) {
-		const controller = new ReceiptController(context.services);
-
-		return { '/receipts': context.kernel.route(controller.submit, { auth: 'required' }) };
-	},
-	webRoutes(context) {
-		const controller = new ReceiptController(context.services);
-
-		return {
-			'/receipts': context.kernel.route(controller.submit, { surface: 'web', auth: 'verified' }),
-		};
-	},
+	routes: defineRoutes({
+		receipts: post('/receipts', [ReceiptController, 'submit'], { auth: 'required' }),
+	}),
+	webRoutes: defineRoutes({
+		receipts: post('/receipts', [ReceiptController, 'submit'], { auth: 'verified' }),
+	}),
 };
 
-export function moduleQueueServicesContract(context: ModuleRouteContext): void {
+export function moduleQueueServicesContract(context: { services: ModuleServices }): void {
 	const queue: QueueDispatcher = context.services.queue;
 
 	const notAny: 0 extends 1 & ModuleServices['queue'] ? never : true = true;
@@ -45,6 +40,6 @@ export function moduleQueueServicesContract(context: ModuleRouteContext): void {
 	context.services.queue.close();
 	// @ts-expect-error Replay belongs to deliberate command recovery, never controllers.
 	context.services.queue.replay(new SendReceipt(), { orderId: 7 }, 'stored-id');
-	// @ts-expect-error Composition owns the selected service, not route factories.
+	// @ts-expect-error Composition owns the selected service, not controllers.
 	context.services.queue = queue;
 }

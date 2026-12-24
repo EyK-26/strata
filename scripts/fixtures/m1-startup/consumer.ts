@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 
-import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 
 import { type Attempt, attempts, begin, captureOwner } from './state.ts';
 import type { ProbeCase } from './types.ts';
@@ -86,8 +86,6 @@ function snapshot(a: Attempt) {
 		events: a.events,
 		factoryCalls: a.factoryCalls,
 		handlers: a.handlers,
-		getters: a.getters,
-		traps: a.traps,
 		resources: a.resources.map((v) => ({ label: v.label, closedByProvider: v.closed })),
 	};
 }
@@ -138,9 +136,6 @@ try {
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
 	};
 
-	const previousRoutes = compileRouteMap({ '/previous-snapshot': { GET: () => new Response() } });
-
-	report.registryBefore = getRouteInventory(previousRoutes);
 	let error: unknown;
 
 	const callerCleanup = false;
@@ -248,7 +243,6 @@ try {
 	};
 	report.fixtureStartupMarkerRetained = leaves(error).includes(first.startupError);
 	report.errors = describe(error);
-	report.registryAfter = getRouteInventory(previousRoutes);
 	report.callerCleanupAfterTransportRejection = callerCleanup;
 	assert.equal(first.factoryCalls, spec.expectedFactoryCalls);
 
@@ -259,8 +253,6 @@ try {
 			'close-failure',
 			'flush-failure',
 			'route-factory-failure',
-			'route-getter',
-			'route-proxy',
 			'startup-drain-failure',
 		].includes(spec.mode)
 	) {
@@ -273,10 +265,6 @@ try {
 
 	if (spec.mode === 'dependency-missing') {
 		assert.ok(leaves(error).some((value) => /dependency "cache"/.test(value.message)));
-	}
-
-	if (spec.mode === 'orphan-metadata') {
-		assert.ok(leaves(error).some((value) => /no API route/.test(value.message)));
 	}
 
 	const drainFailed = ['drain-failure', 'startup-drain-failure'].includes(spec.mode);

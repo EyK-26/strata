@@ -3,7 +3,7 @@ import { Policy } from '@getstrata/core/auth/policy';
 
 import type { Promotion } from '../models/Promotion.ts';
 
-export class PromotionPolicy extends Policy<AuthUser | null, Promotion> {
+export default class PromotionPolicy extends Policy<AuthUser | null, Promotion> {
 	override viewAny(user: AuthUser | null = null) {
 		return user?.abilities?.includes('workspace:manage') === true;
 	}

@@ -114,3 +114,14 @@ test('trusted package modules augment either discovery source with stable priori
 		ensureModulesLoaded({ directory: FIXTURE_MODULES, packages: [{ name: 'reports' }] }),
 	).rejects.toThrow('Duplicate module "reports"');
 });
+
+test('a module hook or route set of the wrong kind is refused', async () => {
+	for (const [field, message] of [
+		['schedule', 'Invalid schedule'],
+		['routes', 'Invalid routes'],
+	] as const) {
+		const owner = createModuleDiscovery({ manifest: [{ name: 'bad', [field]: {} }] });
+
+		await expect(owner.load()).rejects.toThrow(message);
+	}
+});

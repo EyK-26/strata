@@ -196,10 +196,9 @@ The migration creates the table and its RLS policy together
 and fails if the table already exists. An ordinary rollback refuses to drop the
 table while it contains data.
 
-The API starts with a deny-by-default resource policy. The module grants the
-`tasks:list`, `tasks:view`, `tasks:create`, `tasks:update` and `tasks:delete`
-abilities to workspace administrators and owners in its `abilities.workspace`;
-change them there as appropriate, and define the app's policy. The policy's
+The API starts with a deny-by-default resource policy; define the app's policy. The module
+grants members the `tasks:list`, `tasks:view`, `tasks:create`, `tasks:update` and
+`tasks:delete` abilities, which API tokens need. The policy's
 `viewAny(user)` decision authorizes the entire tenant-scoped list, while
 `view(user, record)` governs the detail route. Add an explicit query constraint
 if your app needs per-user filtering within a tenant. The handlers use the
@@ -340,6 +339,28 @@ field from them.
 
 The hidden input is optional, since an unchecked box already means `false`.
 
+A route's `input` answers an invalid post with the 422 error page. To show the form again,
+leave `input` off a web route and validate in the handler:
+
+```ts
+async store({ request }: Context) {
+	const values = Object.fromEntries(await request.clone().formData());
+
+	try {
+		await Task.create(await new StoreTaskForm().validate(request));
+
+		return redirect('/tasks');
+	} catch (error) {
+		if (!(error instanceof ValidationError)) throw error;
+
+		return view('tasks/create', { values, errors: error.details }, { status: 422 });
+	}
+}
+```
+
+`StoreTaskForm` extends `WebFormRequest.rules({ ... })`; `ValidationError` is from
+`@getstrata/core/errors/http`.
+
 A `WebFormRequest` subclass with its own `parse` method receives the last value of a
 repeated field and no files. Pass `{ preserveRepeated: true }` to the constructor to
 receive every field as an array, and check its length in `parse`. Validation does not
@@ -445,71 +466,100 @@ would use the same query key.
 the operation, on other query shapes, on a `$ref` it cannot resolve, on a `default` or
 `4XX` response with a body, and on a component that only refers to itself.
 
-## Write a controller and register routes
+## Declare routes and controllers
 
-Construct one controller per application and give its constructor stable services.
-The request and its ports arrive on every call. Validate bodies with the request
-class from `make:request`, and declare the response fields in a resource.
-
-```ts
-import { defineJsonResource, paginateResource } from '@getstrata/core/http/resources';
-import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
-
-import { Task } from '../../models/Task';
-import StoreTaskRequest from '../requests/StoreTaskRequest';
-
-export const taskResource = defineJsonResource<Task>()({
-	id: { schema: { type: 'integer' }, read: (task) => task.get('id') },
-	title: { schema: { type: 'string' }, read: (task) => task.get('title') },
-});
-
-export class TaskController {
-	index(request: Request) {
-		const tasks = Task.query().orderBy({ id: 'desc' });
-		return paginateResource(request, tasks, taskResource);
-	}
-
-	async store(request: Request) {
-		const values = await new StoreTaskRequest().validate(request);
-		const task = await Task.create(values);
-		return createdResponse(taskResource(task));
-	}
-
-	show(_request: Request, task: Task) {
-		return jsonResponse(taskResource(task));
-	}
-}
-```
-
-Return the resource from `src/routes/api.ts` alongside the application's other routes.
+`src/routes/api.ts`, `src/routes/web.ts` and a module's `routes` and `webRoutes` are
+`defineRoutes({...})` values. A key names its route (`api.tasks.show`, or `home` in `web.ts`;
+in a module `billing.api.invoices.show`, or `api.tickets.show` where the key already names the
+module `ticket`),
+for `url()` and `route:show`. API paths are served under the configured prefix.
 
 ```ts
-import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, get, group, resource } from '@getstrata/bootstrap/routes';
 
-import { TaskController, taskResource } from '../http/controllers/TaskController';
+import { ReportController } from '../http/controllers/ReportController';
+import { TaskController } from '../http/controllers/TaskController';
 import StoreTaskRequest from '../http/requests/StoreTaskRequest';
+import UpdateTaskRequest from '../http/requests/UpdateTaskRequest';
+import { toTaskResource } from '../http/resources/TaskResource';
 import { Task } from '../models/Task';
 
-export function apiRoutes({ kernel }: ModuleRouteContext) {
-	return {
-		...kernel.resource('/api/v1/tasks', {
-			model: Task,
-			controller: new TaskController(),
-			policy: 'tasks',
-			actions: {
-				index: { openApi: { pagination: true, resource: taskResource } },
-				store: { openApi: { body: StoreTaskRequest, resource: taskResource, status: 201 } },
-				show: { openApi: { resource: taskResource } },
-			},
-		}),
-	};
+export default defineRoutes({
+	tasks: resource('/tasks', TaskController, {
+		model: Task,
+		input: { store: StoreTaskRequest, update: UpdateTaskRequest },
+		output: toTaskResource,
+	}),
+	reports: group(
+		{ prefix: '/reports', auth: 'verified', ability: 'reports:read' },
+		{ show: get('/:year', [ReportController, 'show']) },
+	),
+	version: get('/version', () => ({ version: 1 })),
+});
+```
+
+A handler is a function or `[Controller, 'method']`. A controller is constructed once per
+application with its services (`cache`, `events`, `logger`, `mail`, `storage`, `queue`,
+`outbox`, `url`, `views`, `resolve(token)`). Each action receives the request context:
+`request`, `params`, `input`, `query`, `record`, `parent`, `page`, `url`, `user`, `visitor`,
+`tenant`, `database` and `authorize()`. Name what a method uses in its type.
+
+```ts
+import type { Context } from '@getstrata/bootstrap/routes';
+
+export class TaskController {
+	index({ page }: Context) {
+		return Task.query().orderBy({ id: 'desc' }).paginate(page);
+	}
+
+	store({ input }: Context<{ input: typeof StoreTaskRequest }>) {
+		return Task.create(input);
+	}
+
+	show({ record }: Context<{ record: Task }>) {
+		return record;
+	}
+
+	update({ record, input }: Context<{ record: Task; input: typeof UpdateTaskRequest }>) {
+		return record.update(input);
+	}
+
+	async destroy({ record }: Context<{ record: Task }>) {
+		await record.delete();
+	}
 }
 ```
 
-`kernel.resource` registers the actions you select. Use `show: true` to select
-an action with default route options. Each action requires authentication,
-and `auth: 'verified'` also requires a verified email. Use `surface: 'web'`
-for browser routes.
+`input` validates the body before the handler, `output` serializes what it returns, and
+`pagination: true` sends a page as `{ data, meta }`. A web route returns `view(name, data)`,
+`redirect(path)` or a `Response`.
+
+`resource` declares `index`, `store`, `show`, `update` and `destroy`, and `create` and `edit`
+when the controller has them. `only`, `actions` (options per action) and `routes` (extra
+routes naming controller methods) adjust it. Each action requires sign-in,
+`auth: 'verified'` also a verified email, and its responses are `private, no-store`, except
+a cached `index`, which is `private, must-revalidate`.
+
+### Nested resources
+
+`resource('/products/:product/reviews', ReviewController, { model: Review, parent: Product })`
+finds the product, asks its policy `view`, and answers 404 when either fails. On a member route
+the review must also belong to that product. **The collection is yours to scope**: `index` and
+`store` receive `parent`, and without it they list every product's reviews and accept any
+`product_id`.
+
+```ts
+index({ parent, page }: Context<{ parent: Product }>) {
+	return Review.query().where({ product_id: parent.id }).paginate(page);
+}
+
+store({ parent, input }: Context<{ parent: Product; input: typeof StoreReviewRequest }>) {
+	// From the URL, never from the input: keep `product_id` out of the request and `$fillable`.
+	return Review.create(input, { product_id: parent.id });
+}
+```
+
+`bun strata make:resource Review --crud --parent=Product` writes this.
 
 ### Resource abilities
 
@@ -528,25 +578,19 @@ export default {
 } satisfies AppModule;
 ```
 
-`abilities: 'work-items'` on `kernel.resource` names the abilities differently. An
+`abilities: 'work-items'` on a resource names the abilities differently. An
 action's own `ability` replaces the derived one and is required of sessions too;
 `tokenAbility` replaces it for tokens only. Both must be non-empty strings and also
-work on `kernel.route`. `route:list` shows them as `ability:` and `token-ability:`.
+work on any route. `route:list` shows them as `ability:` and `token-ability:`.
 
 A token credential is an API token or any bearer credential, including a JWT. A route
 with no ability and no `token: 'identity'` (any authenticated token) refuses every one
 of them with 403, as do
-`abilities: false` and web resources (`surface: 'web'`) whose actions declare none:
+`abilities: false` and web routes that declare none:
 
 ```ts
 // Sessions only: API tokens and JWTs get 403, whatever abilities they hold.
-kernel.resource('/api/v1/payouts', {
-	model: Payout,
-	policy: 'payouts',
-	controller,
-	actions,
-	abilities: false,
-});
+resource('/payouts', PayoutController, { model: Payout, abilities: false });
 ```
 
 | Action    | Route                                   | Policy decision      |
@@ -559,6 +603,36 @@ kernel.resource('/api/v1/payouts', {
 | `update`  | `PUT /tasks/:id` and `PATCH /tasks/:id` | `update(user, task)` |
 | `destroy` | `DELETE /tasks/:id`                     | `delete(user, task)` |
 
+An extra action is a key under `routes`. It asks the policy method of that name and, of
+API tokens, the ability `tasks:<key>`:
+
+```ts
+// src/routes/api.ts: POST /tasks/:id/archive
+tasks: resource('/tasks', TaskController, {
+	model: Task,
+	input: { store: StoreTaskRequest, update: UpdateTaskRequest },
+	output: toTaskResource,
+	routes: { archive: post('/:id/archive', 'archive') },
+}),
+
+// The module: without a role holding the ability, the boot is refused.
+abilities: { member: [...resourceAbilities('tasks'), 'tasks:archive'] },
+
+// TaskPolicy
+archive(user: AuthUser | null, task: Task) {
+	return user !== null && task.get('owner_id') === user.id;
+}
+
+// TaskController: the record is sent through the resource's output.
+archive({ record }: Context<{ record: Task }>) {
+	return record.update({ title: `[archived] ${record.get('title')}` });
+}
+```
+
+The boot refuses a route whose ability no role holds, naming the route and the ability. It
+checks `defineAuth` applications without a `roleAbilities` or ability checker of their own,
+and token abilities only where tokens are issued.
+
 For each member route, Strata looks up the model through the request's database
 session, then passes it to the policy and the controller. A missing or denied
 record returns 404 by default. To expose denials as 403, set `conceal: false`
@@ -567,82 +641,35 @@ type. A numeric key uses a positive integer. A string key accepts a nonempty
 value. Use `key: 'slug'` to select a different declared column and enforce its
 uniqueness in your resource's database scope. The path parameter remains `:id`.
 
-Individual routes declared with `kernel.route` take their own `auth` options.
-Use `'guest'` for sign-in pages. For `'public-read'`, set
-`FEATURE_PUBLIC_READS=true` to admit anonymous reads. An account route, which
-needs no workspace membership and reaches account data alone, or one that
-handles its own proof declares `identity: true`. Reserve `csrf: 'exempt'` for
-independently authenticated integrations such as signed provider callbacks.
-A module's `order` controls its relative assembly order.
+Other routes take their own access options, and a `group` adds them to every route inside it.
+Use `'guest'` for sign-in pages. For `'public-read'`, set `FEATURE_PUBLIC_READS=true` to admit
+anonymous reads. Reserve `csrf: 'exempt'` for independently authenticated integrations such as
+signed provider callbacks. A module's `order` controls its relative assembly order.
 
-Use `kernel.read` for JSON GET and HEAD endpoints whose handlers need only the
-request, such as a public version endpoint. Declare it under `GET` in the route
-map to get the transport's implicit HEAD response. Use `kernel.route` when the
-endpoint needs database ports or route policies such as `auth` and `ability`.
-Anonymous requests in a non-tenanted app with standard credential resolution
-skip persistence execution. Presented credentials, custom identity resolution,
-RLS tenancy and transport callbacks that receive database ports use owned
-execution. Both declarations apply middleware, admission, request deadlines and
-response policy.
+A route with a `model` and a `policy` (`{ resource: 'tasks', action: 'view' }`) binds the
+record named by its one path parameter; `key` selects another column. `etag: true` sends the
+row's validator and `requireIfMatch: true` demands it on writes: a stale or missing tag returns 412. See [conditional requests](NATIVE-HTTP.md#conditional-requests). `cache: { tags }` stores
+a `GET` response per visitor and workspace until a write to a tagged model drops it, and
+sends it `private, must-revalidate` with an `ETag`. A stored response is sent without running
+the action, so declare `policy` on the route: `authorize()` inside a cached action throws.
 
-For a custom route with a lookup callback or a different path parameter, use
-`kernel.bindModel` for numeric keys and `kernel.bindModelByKey` for string
-keys. The string-key lookup receives a trimmed, nonempty string.
-For example, load a task with
-`(slug) => Task.where({ slug }).first()`.
-The kernel supplies the scoped binding ports and records a string path
-parameter for OpenAPI. The lower-level `securedBindRouteModelByKey` helper
-is exported from `@getstrata/core/http/securedRouteModelBinding`.
+Grant abilities such as `tasks:list` in the owning module's `abilities`, as the generators
+do (`abilities: { member: resourceAbilities('tasks') }`), with or without RLS. To give an
+ability to some workspace roles only, name it under `workspaceGrants` in `src/config/auth.ts`
+instead. A bearer login also requests those names in `abilities`. Register `TaskPolicy` (from `make:policy`) under the `tasks` resource: until then,
+every check denies. See [authentication and policies](AUTH.md).
 
-For a stable row-only view, enable the strong row validator with `etag: true`.
-Send the returned `ETag` as `If-Match` on update or delete. A stale tag returns
-412, as does a missing header on a route that requires it. Composite views can
-supply a validator that covers their complete representation. See [conditional
-requests](NATIVE-HTTP.md#conditional-requests).
-
-`paginateResource` reads `page` (default 1) and `per_page` (default 15,
-maximum 100). It paginates the supplied scoped query and returns `{ data, meta }`.
-Use `parsePaginationQuery` from `@getstrata/core/http/pagination` when you need
-the parsed `{ page, perPage }` for a different response, such as a view. Validate
-any filter and sort parameters your controller accepts.
-
-`AppRouteDeclarations` types each value the route compiler accepts: a handler, a
-method map of handlers or static `Response`s, an HTML bundle, a file, a directory
-(`{ dir }`) or `false`. It is what a module's `routes()` and `webRoutes()` return and
-what `composeRouteMaps`, `compileRouteMap` and `kernel.routes` take. An unknown method
-or a handler that does not return a `Response` (or `undefined`, after a native
-WebSocket upgrade) fails to compile; the compiler still checks every value at boot, so
-a map built in JavaScript is refused there. Compiled and composed maps are
-`AppRouteMap`: the same values, except that a bare `Response` has become a method map.
-To keep a builder's inferred type (so tests can call `routes['/x'].GET`), check its map
-with `satisfies AppRouteDeclarations` instead, as generated module route builders do.
-To call a handler out of an `AppRouteMap`, such as the `routes` a boot returns, use
-`routeHandler(routes, '/x', 'GET')` from `@getstrata/bootstrap/testing`: it returns
-the handler as `(request) => Promise<Response>` and throws if the map has none.
-
-Use your configured API prefix if it differs from `/api/v1`. Configure the
-`tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;
-for an RLS app, grant the ability under `workspaceGrants` in `src/config/auth.ts`
-or under the owning module’s workspace abilities. A bearer login also needs to
-request those names in `abilities`. Implement and register `TaskPolicy` (from
-`make:policy`) under the `tasks` resource: until it is registered, every policy check
-denies. See [authentication and policies](AUTH.md).
-
-Resource member actions can accept `RouteRequest<{ id: string }>` as their first
-argument when they need path parameters. The kernel binds controller methods to
-their instance. When passing methods directly to `kernel.route` or
-`kernel.bindModel`, use an arrow field or bind the method. Keep the request's
-session, actor and transaction in the action arguments. Use transactions for
-multi-write workflows. See [databases](DATABASE.md).
+To call a handler of a booted application's `routes`, use
+`routeHandler(routes, '/x', 'GET')` from `@getstrata/bootstrap/testing`.
+Use transactions for multi-write workflows. See [databases](DATABASE.md).
 
 ## Views and errors
 
 In a React app, run `bun strata make:view tasks/index` to create
-`resources/js/Pages/Tasks/Index.tsx`. Add a web route and inject the view renderer
-into its controller. Return the response from your controller method.
+`resources/js/Pages/Tasks/Index.tsx`. Add a web route that returns the view.
 
 ```ts
-return this.views.render('tasks/index', { tasks }, { request });
+return view('tasks/index', { tasks });
 ```
 
 To check page names and props, give the renderer your page map once, where you
@@ -728,7 +755,7 @@ Render the same form with a 422, field errors and safe submitted values when
 validation fails. Use `flashResponse` for a short message across a redirect.
 Cookie authentication uses the session expiration policy, and account forms keep
 passwords out of rendered values. The framework has no default method-override,
-remember-me, named-route, or locale negotiation conventions. Form parsers expose
+remember-me, or locale negotiation conventions. Form parsers expose
 bracketed field names literally and preserve repeated values when configured.
 Define the page links, localization and view authorization your application needs
 in its controller. If an offset page is past `meta.last_page`, return 404 or
@@ -769,8 +796,8 @@ mail, cache, storage or the application's own tokens from it instead of reading
 `process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
 work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
 
-A route factory receives `services.outbox`. Pass it to the controller when you
-construct it. A generated event includes a typed publisher. For example,
+A controller is constructed with the application's services, `services.outbox`
+among them. A generated event includes a typed publisher. For example,
 `bun strata make:event TaskCreated` provides `publishTaskCreated`. Call it
 within the transaction that creates the task.
 
@@ -936,88 +963,6 @@ catalogs in order and returns the key for an unknown message. Escape output in H
 For uploads, use `validateUploadFile` with a bounded policy, then
 `transformImageContents` with the declared content type to decode and validate the
 actual image before persisting its normalized bytes.
-
-## Named routes and groups
-
-Define paths once. The same names supply URL parameters at compile time, controller
-registration at boot, and local 303 redirects. The URL helper rejects missing,
-unexpected and unsafe path segments. Use query parameters separately.
-
-```ts
-import { defineRoutes } from '@getstrata/bootstrap/routePlan';
-
-const staff = defineRoutes(
-	{
-		list: { method: 'GET', path: '/items' },
-		detail: { method: 'GET', path: '/items/:id' },
-	},
-	'/staff',
-);
-
-const routes = staff.group(
-	kernel,
-	{
-		list: controller.index,
-		detail: { handle: controller.detail, options: { ability: 'items:view' } },
-	},
-	{ auth: 'verified', middleware: [audit] },
-);
-
-const href = staff.url('detail', { id: 42 });
-const redirect = staff.redirect('list');
-```
-
-The example requires application-owned handlers, a kernel and audit middleware.
-Group defaults apply to all handlers. Continue to enforce record ownership through
-policies and the selected database scope. Use `kernel.resource` for standard model binding.
-
-### Nesting route groups
-
-Use a `routes` object when several endpoints share a path or access rule. Each
-group adds a name segment. Its optional `prefix` adds path segments, including
-parameters. For example, inside a module's `routes({ kernel, apiPrefix })` hook:
-
-```ts
-const api = defineRoutes(
-	{
-		projects: {
-			prefix: '/projects/:project',
-			options: { auth: 'required', middleware: [audit] },
-			routes: {
-				show: { method: 'GET', path: '/' },
-				tasks: {
-					prefix: '/tasks',
-					options: { auth: 'verified' },
-					routes: { show: { method: 'GET', path: '/:task' } },
-				},
-			},
-		},
-	},
-	apiPrefix,
-);
-
-const href = api.url('projects.tasks.show', { project: 7, task: 42 });
-// With the default API prefix, href is /api/v1/projects/7/tasks/42.
-
-return api.group(kernel, {
-	'projects.show': projects.show,
-	'projects.tasks.show': tasks.show,
-});
-```
-
-A leaf at `/` uses the exact group path. Omit `prefix` to share a name and
-options without changing the URL. Keep extracted route trees `as const` so
-TypeScript can infer the parameters from every level.
-
-Pass controller actions directly or use `{ handle, options }` for endpoint
-settings such as request validation and OpenAPI. The group calls `kernel.route`
-once per endpoint. Custom middleware enters in order from group defaults to
-outer group, inner group and endpoint, then unwinds in reverse.
-
-Groups can share `auth`, `surface`, `admin`, `ability` and `middleware`. Set
-`surface: 'web'` for browser routes. A child can strengthen `required` to
-`verified`. Conflicting access rules, duplicate names and repeated parameter
-names within a path fail at registration.
 
 ## Installing a package module
 

@@ -150,8 +150,6 @@ export type AuthTokensInput = ({ "email": string; "password": string; "mfa_code"
 
 export type WorkspaceMembershipsInput = { "action": "invite"; "email": string; "role"?: "admin" | "member" } | { "action": "revoke"; "email": string } | { "action": "revoke"; "invitationId": string } | { "action": "remove" | "suspend" | "resume"; "userId": number } | { "action": "role"; "userId": number; "role": "admin" | "member" };
 
-export type AuthSamlAcsInput = { "SAMLResponse": string; "RelayState": string };
-
 type $Request = (path: string, init?: globalThis.RequestInit) => Promise<globalThis.Response>;
 
 /** Backslashes, tabs and line breaks are rewritten by URL parsing and can change the host. */
@@ -368,35 +366,6 @@ function $json(body: unknown, type = 'application/json'): $Payload {
 	return body === undefined ? {} : { body: JSON.stringify(body), type };
 }
 
-function $multipart(body: unknown): $Payload {
-	if (body === undefined) return {};
-	if (body instanceof globalThis.FormData) return { body };
-	if (!$isRecord(body)) throw new TypeError('Expected FormData or an object for the multipart body');
-	const data = new globalThis.FormData();
-	for (const [name, value] of Object.entries(body)) {
-		if (value === undefined) continue;
-		if (typeof value !== 'string' && !(value instanceof globalThis.Blob)) {
-			throw new TypeError('Expected a string or Blob in multipart field ' + name);
-		}
-		data.append(name, value);
-	}
-	return { body: data };
-}
-
-function $form(body: unknown, type: string): $Payload {
-	if (body === undefined) return {};
-	if (!$isRecord(body)) throw new TypeError('Expected an object for the URL-encoded body');
-	const encoded = new globalThis.URLSearchParams();
-	for (const [name, value] of Object.entries(body)) {
-		if (value === undefined) continue;
-		if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
-			throw new TypeError('Expected a scalar value in URL-encoded body field ' + name);
-		}
-		encoded.append(name, String(value));
-	}
-	return { body: encoded.toString(), type };
-}
-
 type $QueryStyle = 'scalar' | 'repeat' | 'array' | 'properties' | 'object' | 'deepObject';
 
 function $query(values: object | undefined, parameters: ReadonlyArray<readonly [name: string, style: $QueryStyle, required: boolean]>): string {
@@ -560,20 +529,6 @@ export function createClient(options: ClientOptions = {}) {
 				/** Change the account password */
 				async update(body: AuthPasswordUpdateInput, options?: CallOptions): Promise<Success<200, AuthPasswordUpdate> | ValidationFailure<ErrorResponse, "current_password" | "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
 					return $call(request, { method: "PATCH", path: "/api/v1/auth/password", options, payload: $json(body), expect: { 200: "json" } });
-				},
-			},
-			saml: {
-				/** Start SAML sign-in */
-				async show(options?: CallOptions): Promise<Success<SuccessStatus, unknown> | Failure<302 | 404 | 503> | OtherFailure<302 | 404 | 503>> {
-					return $call(request, { method: "GET", path: "/auth/saml", options });
-				},
-				/** Complete SAML sign-in */
-				async acs(...[body, options]: [body: AuthSamlAcsInput | globalThis.FormData, options?: CallOptions & { contentType?: "application/x-www-form-urlencoded" }] | [body: globalThis.FormData | { [name: string]: string | globalThis.Blob | undefined }, options: CallOptions & { contentType: "multipart/form-data" }]): Promise<Success<SuccessStatus, unknown> | Failure<302 | 400 | 403 | 404> | OtherFailure<302 | 400 | 403 | 404>> {
-					return $call(request, { method: "POST", path: "/auth/saml/acs", options, payload: options?.contentType === "multipart/form-data" || body instanceof globalThis.FormData ? $multipart(body) : $form(body, "application/x-www-form-urlencoded") });
-				},
-				/** Read SAML service provider metadata */
-				async metadata(options?: CallOptions): Promise<Success<200, string> | Failure<404> | OtherFailure<404>> {
-					return $call(request, { method: "GET", path: "/auth/saml/metadata", options, expect: { 200: "text" } });
 				},
 			},
 		},

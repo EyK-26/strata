@@ -1,64 +1,82 @@
 import { apiPrefix as configuredApiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 
-import { createApplicationCachedJson } from './cachedJson';
 import { APP_API_PREFIX_CONFIG_KEY, CORE_CONFIG_TOKEN } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
-import { createModuleServices } from './moduleServices';
-import type { RouteSource } from './routeCompiler';
-import { compileRoutePlan } from './routeCompiler';
+import { compileRoutePlan, composeRouteMaps } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
+import { compileRouteSet, registerRouteSet } from './router/compile';
+
+/** `api` serves `routes` as JSON under the API prefix; `web` serves `webRoutes` as HTML. */
+type RouteSurface = 'api' | 'web';
 
 interface BuildModuleRoutesOptions {
+	/** Replaces the configured API prefix of this composition. */
 	apiPrefix?: string;
 	modules: readonly AppModule[];
+	/** What to build; the API alone by default. */
+	surfaces?: readonly RouteSurface[];
 }
 
-function buildModuleRoutes(
+/** The route sets of one surface, with where each is served. */
+function routeSets(
 	dependencies: AppDependencies,
-	options: BuildModuleRoutesOptions,
-): AppRouteMap {
-	const { apiPrefix = '', modules } = options;
-
+	{ apiPrefix = '', modules }: BuildModuleRoutesOptions,
+	surface: RouteSurface,
+) {
 	const { container } = dependencies;
 
 	const configuration = container.has(CORE_CONFIG_TOKEN)
 		? container.resolve(CORE_CONFIG_TOKEN)
 		: undefined;
 
-	const modulePrefix = apiPrefix
-		? ''
-		: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix({}));
+	const prefix =
+		surface === 'web' || apiPrefix
+			? ''
+			: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix({}));
+
+	const mount = surface === 'web' ? '' : apiPrefix || prefix;
+
+	return modules.flatMap(({ name, routes, webRoutes }) => {
+		const set = surface === 'web' ? webRoutes : routes;
+
+		return set
+			? [{ routes: set, compile: { dependencies, surface, prefix, mount, module: name } }]
+			: [];
+	});
+}
+
+/** Compile the routes of the modules through one kernel. */
+function buildModuleRoutes(
+	dependencies: AppDependencies,
+	options: BuildModuleRoutesOptions,
+): AppRouteMap {
+	const surfaces = (options.surfaces ?? ['api']).map(
+		(surface) => [surface, routeSets(dependencies, options, surface)] as const,
+	);
+
+	// Every name of both surfaces is known before the first controller is constructed.
+	for (const [, sets] of surfaces) {
+		for (const { routes, compile } of sets) {
+			registerRouteSet(routes, compile);
+		}
+	}
 
 	const kernel = createHttpKernel(dependencies);
 
-	const cachedJson = createApplicationCachedJson(dependencies);
+	const maps = surfaces.map(([surface, sets]) => {
+		const plan = compileRoutePlan(
+			sets.flatMap(({ routes, compile }) => compileRouteSet(routes, { kernel, ...compile })),
+			surface === 'api' ? options.apiPrefix : '',
+		);
 
-	const services = createModuleServices(dependencies);
+		return publishRoutePlan(plan, kernel.routes(plan.routes, { surface }));
+	});
 
-	const sources: RouteSource[] = [];
+	const [only, ...others] = maps;
 
-	for (const module of modules) {
-		if (!module.routes && !module.openApi) {
-			continue;
-		}
-
-		sources.push({
-			name: module.name,
-			routes:
-				module.routes?.({ dependencies, services, cachedJson, kernel, apiPrefix: modulePrefix }) ??
-				{},
-			metadata: module.openApi,
-			middleware: ['global', 'api'],
-		});
-	}
-
-	const plan = compileRoutePlan(sources, apiPrefix);
-
-	const routes = kernel.routes(plan.routes);
-
-	return publishRoutePlan(plan, routes);
+	return only && !others.length ? only : composeRouteMaps(...maps);
 }
 
-export type { BuildModuleRoutesOptions };
+export type { BuildModuleRoutesOptions, RouteSurface };
 export { buildModuleRoutes };

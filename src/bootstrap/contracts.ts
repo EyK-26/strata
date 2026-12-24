@@ -11,13 +11,11 @@ export type {
 	AppDependencies,
 	AppNativeRouteValue,
 	AppRouteCallback,
-	AppRouteDeclarations,
 	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
 	AppRouteMethodMap,
 	AppRouteValue,
-	CachedJson,
 	MutableAppDependencies,
 	ProviderContext,
 	ServiceFactory,
@@ -29,35 +27,24 @@ export {
 	resolveService,
 } from '@getstrata/core/contracts/di';
 
-import type {
-	AppDependencies,
-	AppRouteDeclarations,
-	CachedJson,
-	ServiceProvider,
-} from '@getstrata/core/contracts/di';
+import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 
-import type { HttpKernel } from './httpKernel.ts';
-
-/** Application capabilities supplied directly to module controllers. */
+/** Application capabilities supplied to controllers: a class takes this in its constructor. */
 interface ModuleServices {
+	readonly cache: import('@getstrata/core/cache/tokens').CacheLike;
+	readonly events: import('@getstrata/core/events').EventDispatcher;
+	readonly logger: import('@getstrata/core/logging/logger').LogWriter;
+	readonly mail: import('@getstrata/core/mail/mailer').MailSender;
+	readonly storage: import('@getstrata/core/storage/storage').Storage;
 	readonly queue: QueueDispatcher;
 	readonly outbox: Readonly<Pick<import('@getstrata/core/events/outbox').SqlOutbox, 'publish'>>;
+	/** The URL of a named route of this application. */
+	readonly url: import('./router/types').UrlFor;
 	readonly views: import('@getstrata/core/view').ViewRenderer;
 	/** A framework service, or one the application declares in `providers`. */
 	resolve<T>(token: import('@getstrata/core/contracts/token').ServiceToken<T>): T;
 }
-
-interface ModuleRouteContext {
-	readonly services: ModuleServices;
-	/** Supplied to API route factories. Empty when the composer prefixes every route. */
-	readonly apiPrefix?: string;
-	dependencies: AppDependencies;
-	cachedJson: CachedJson;
-	kernel: HttpKernel;
-}
-
-import type { OpenApiRouteMap } from '@getstrata/core/openapi/registeredRoute';
 
 /**
  * Abilities a module grants to workspace roles in an RLS application with workspace accounts.
@@ -128,7 +115,7 @@ interface ApplicationCommand {
 		): Promise<T>;
 		readonly app: Pick<
 			import('./application').CommandBootstrappedApp,
-			'invoke' | 'queue' | 'outbox' | 'config'
+			'invoke' | 'queue' | 'outbox' | 'url' | 'config'
 		>;
 		readonly services: ModuleServices;
 		readonly args: Readonly<Record<string, string | undefined>>;
@@ -137,8 +124,6 @@ interface ApplicationCommand {
 }
 
 interface AppModule {
-	/** Paths match this module's API route map before apiPrefix is applied. */
-	openApi?: OpenApiRouteMap;
 	name: string;
 	order?: number;
 	tableName?: string;
@@ -159,8 +144,10 @@ interface AppModule {
 		schedule: import('./schedule').ApplicationSchedule,
 		services: ModuleServices,
 	): undefined;
-	routes?(context: ModuleRouteContext): AppRouteDeclarations;
-	webRoutes?(context: ModuleRouteContext): AppRouteDeclarations;
+	/** What `defineRoutes` returns, served as JSON under the API prefix. */
+	routes?: import('./router/types.ts').RouteSet;
+	/** What `defineRoutes` returns, served as HTML. */
+	webRoutes?: import('./router/types.ts').RouteSet;
 }
 
 export type {
@@ -180,7 +167,6 @@ export type {
 	AppModule,
 	ApplicationCommand,
 	ModuleAbilities,
-	ModuleRouteContext,
 	ModuleServices,
 	ModuleWorkspaceAbilities,
 };

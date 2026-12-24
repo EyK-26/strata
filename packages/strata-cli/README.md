@@ -43,10 +43,11 @@ For a complete feature, use `bun strata make:model Product -a` or `bun strata ma
 
 ## Inspect an application
 
-`bun strata about` reports Bun and Strata versions, frontend, tenancy, drivers and registration counts. `bun strata config:show` prints only non-sensitive settings. These commands and the following inventories use the compiled application declarations without starting a server, connecting to services or invoking handlers.
+`bun strata about` reports Bun and Strata versions, frontend, tenancy, drivers and registration counts. `bun strata config:show` prints only non-sensitive settings. These commands and the following inventories use the compiled application declarations without starting a server, connecting to services or invoking handlers. `route:list` prints each route's method, path, name, action and who may call it. `route:show` adds the declaring file, the input and output fields, the throttle and the middleware of one named route.
 
 ```bash
-bun strata route:list --path=admin --json
+bun strata route:list --path=admin --name=users --json
+bun strata route:show projects.show
 bun strata model:show Product
 bun strata model:check
 bun strata model:sync Product --dry-run
@@ -58,7 +59,7 @@ bun strata event:list
 
 `bun strata db:show` lists public tables readable by the runtime role. `bun strata db:table products` adds column metadata, indexes and constraints. `db:show`, `db:table`, `model:show`, `model:check` and `doctor` print for people, and JSON with `--json`. Neither command reads application records. `bun strata queue:monitor --max 100` shows shared Redis Streams counts per priority, plus the failed-job count. It exits unsuccessfully when unfinished jobs across priorities exceed 100. Omit `--max` to inspect without a threshold.
 
-`resourceController` binds generated CRUD methods to the controller and handles validation and serialization. For standalone controllers, keep detached handlers bound with arrow fields. Construct a controller once with its stable services and keep request-scoped state inside the action. Validate bodies with `FormRequest` classes, and authorize loaded records with `securedBindRouteModel`.
+A controller is constructed once with the application's services and each action receives the request context. `make:resource Product --crud` adds one `resource(...)` declaration to `src/routes/api.ts`.
 
 `strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.
 

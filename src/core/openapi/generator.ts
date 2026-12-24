@@ -233,11 +233,11 @@ function operationParameters(route: RegisteredRoute, path: string): OpenApiParam
 			schema: model.keyType === 'string' ? { type: 'string', minLength: 1 } : POSITIVE_INTEGER,
 		});
 
-		if (model.etagEnabled && checksModelPrecondition(model, method)) {
+		if (model.etagEnabled && checksModelPrecondition(method)) {
 			addContract({
 				name: 'If-Match',
 				in: 'header',
-				required: model.requireIfMatch ?? !route.middleware.includes('web'),
+				required: model.requireIfMatch === true,
 				description: 'Strong row ETag from the current resource, or * to require existence.',
 				schema: { type: 'string' },
 			});
@@ -335,9 +335,13 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 		responses['423'] = { description: 'Password confirmation required' };
 	}
 
+	// The API limit covers every API route, so the document does not repeat it on each one.
 	if (
 		middleware.some(
-			(label) => label === 'login' || label === 'register' || label.startsWith('throttle:'),
+			(label) =>
+				label === 'login' ||
+				label === 'register' ||
+				(label.startsWith('throttle:') && label !== 'throttle:api'),
 		)
 	) {
 		responses['429'] = { description: 'Too many requests' };
@@ -361,10 +365,10 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 			responses['403'] ??= { description: 'Forbidden' };
 		}
 
-		if (model.etagEnabled && checksModelPrecondition(model, method)) {
+		if (model.etagEnabled && checksModelPrecondition(method)) {
 			responses['412'] = {
 				description:
-					(model.requireIfMatch ?? !middleware.includes('web'))
+					model.requireIfMatch === true
 						? 'Precondition failed or required If-Match header is missing'
 						: 'Precondition failed',
 			};
@@ -434,7 +438,8 @@ function generateOpenApiSpec(
 		}
 
 		const middleware = route.middleware.filter(
-			(policy) => policy !== 'global' && policy !== 'api' && policy !== 'web',
+			(policy) =>
+				policy !== 'global' && policy !== 'api' && policy !== 'web' && policy !== 'throttle:api',
 		);
 
 		const abilities = [...new Set(middleware.flatMap((policy) => abilityOf(policy) ?? []))];

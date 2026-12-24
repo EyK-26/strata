@@ -284,6 +284,48 @@ describe('cache partitions stay isolated under generated operations', () => {
 	}
 });
 
+for (const driver of ['array', 'redis'] as const) {
+	(driver === 'array' || redisUrl ? test : test.skip)(
+		`${driver} keeps the framework route entries out of reach of application writes`,
+		async () => {
+			const namespace = `reserved-${crypto.randomUUID()}:`;
+
+			const cache = new CacheRepository(
+				createCacheStore({ driver, ttlMs: 60_000, redisUrl, namespace }),
+			);
+
+			const key = 'strata:route:api.stats:abc';
+
+			const load = async () => 'forged';
+
+			try {
+				for (const write of [
+					() => cache.put(key, 'forged'),
+					() => cache.forever(key, 'forged'),
+					() => cache.remember(key, load),
+					() => cache.getOrSet(key, load),
+					() => cache.flexible(key, [1, 1000], load),
+					() => cache.lock(key, 1000, load),
+					() => cache.tags('t').put(key, 'forged'),
+					() => cache.tags('t').forever(key, 'forged'),
+					() => cache.tags('t').remember(key, load),
+				]) {
+					await expect(write()).rejects.toThrow('reserved');
+				}
+
+				expect(await cache.get(key)).toBeUndefined();
+				await cache.frameworkEntries().put(key, 'stored');
+				expect(await cache.get(key)).toBe('stored');
+				// Removing an entry only makes the route compute it again.
+				expect(await cache.forget(key)).toBeTrue();
+			} finally {
+				await cache.clear();
+				await cache.close();
+			}
+		},
+	);
+}
+
 test('the default cache namespace selects the per-entry stored format', () => {
 	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v5:');
 });

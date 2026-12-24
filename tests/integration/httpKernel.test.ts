@@ -9,7 +9,6 @@ import {
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -35,6 +34,7 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
+import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,

@@ -9,7 +9,8 @@ import {
 } from '@getstrata/bootstrap/config';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -32,11 +33,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 
 const fixtureModule: AppModule = {
 	name: 'reports',
-	routes() {
-		return {
-			'/reports/summary': async () => Response.json({ ok: true }),
-		};
-	},
+	routes: defineRoutes({ summary: get('/reports/summary', () => ({ ok: true })) }),
 };
 
 function createTestDependencies() {
@@ -60,24 +57,22 @@ function createTestDependencies() {
 
 const loginModule: AppModule = {
 	name: 'auth',
-	routes({ kernel }) {
-		return {
-			'/api/v1/auth/csrf': {
-				GET: kernel.route(async (request) =>
-					Response.json({
-						token: resolveCsrfTokenForRequest(
-							request,
-							csrfTokenOptionsFromEnvironment(process.env),
-						),
-					}),
-				),
-			},
-			'/api/v1/auth/login': {
-				POST: kernel.route(async () => Response.json({ ok: true })),
-			},
-		};
-	},
+	routes: defineRoutes({
+		csrf: get('/auth/csrf', ({ request }) => ({
+			token: resolveCsrfTokenForRequest(request, csrfTokenOptionsFromEnvironment(process.env)),
+		})),
+		login: post('/auth/login', () => ({ ok: true })),
+	}),
 };
+
+/** Where each operation is served and behind which surface. */
+function served(routes: object) {
+	return getRouteInventory(routes).map(({ method, path, middleware }) => ({
+		method,
+		path,
+		middleware: middleware.filter((name) => name === 'global' || name === 'web' || name === 'api'),
+	}));
+}
 
 describe('buildModuleRoutes', () => {
 	test('composed application browser routes stay outside API-only OpenAPI', async () => {
@@ -86,20 +81,20 @@ describe('buildModuleRoutes', () => {
 			[
 				{
 					name: 'application',
-					routes: () => composeRouteMaps({ '/api/items': { GET: () => Response.json([]) } }),
-					webRoutes: () => composeRouteMaps({ '/login': { GET: () => new Response('login') } }),
+					routes: defineRoutes({ items: get('/items', () => []) }),
+					webRoutes: defineRoutes({ login: get('/login', () => new Response('login')) }),
 				},
 			],
 			{ frontend: 'react' },
 		);
 
-		expect(getRouteInventory(routes).filter((route) => route.path === '/login')).toEqual([
+		expect(served(routes).filter((route) => route.path === '/login')).toMatchObject([
 			{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/login', implicitHead: true, middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/login', middleware: ['global', 'web'] },
 		]);
 		expect(
 			(await registerAppOpenApiRoutes(async () => ({ routes }))).map((route) => route.path),
-		).toEqual(['/api/items', '/api/items']);
+		).toEqual(['/api/v1/items', '/api/v1/items']);
 	});
 	test('maps guest CSRF failures on wrap(api) routes to JSON 403', async () => {
 		const previousTenancy = process.env.TENANCY_DRIVER;
@@ -168,7 +163,7 @@ describe('buildModuleRoutes', () => {
 			modules: [fixtureModule],
 		});
 
-		expect(typeof routes['/api/reports/summary']).toBe('function');
+		expect(Object.keys(routes['/api/reports/summary'] ?? {})).toEqual(['GET']);
 	});
 
 	test.each([
@@ -178,9 +173,7 @@ describe('buildModuleRoutes', () => {
 	] as const)('uses the configured API prefix with %s', async (_label, configured, mount, path) => {
 		const module: AppModule = {
 			name: 'badges',
-			routes({ apiPrefix = '/api/v1' }) {
-				return { [`${apiPrefix}/badges`]: { GET: () => Response.json({ badges: [] }) } };
-			},
+			routes: defineRoutes({ badges: get('/badges', () => ({ badges: [] })) }),
 		};
 
 		const fixture = await defineTestApplication({}, 'module_route_prefix');
@@ -197,9 +190,9 @@ describe('buildModuleRoutes', () => {
 				modules: [module],
 			});
 
-			expect(getRouteInventory(routes)).toEqual([
+			expect(served(routes)).toMatchObject([
 				{ method: 'GET', path, middleware: ['global', 'api'] },
-				{ method: 'HEAD', path, implicitHead: true, middleware: ['global', 'api'] },
+				{ method: 'HEAD', path, middleware: ['global', 'api'] },
 			]);
 
 			const server = Bun.serve({
@@ -235,21 +228,25 @@ describe('buildModuleRoutes', () => {
 
 		const secondCount = buildModuleRoutes(dependencies, {
 			apiPrefix: '/api',
-			modules: [{ name: 'more', routes: () => ({ '/more': () => new Response() }) }],
+			modules: [
+				{ name: 'more', routes: defineRoutes({ more: get('/more', () => new Response()) }) },
+			],
 		});
 
 		expect(Object.keys(firstCount).length).toBeGreaterThan(0);
 		expect(Object.keys(secondCount).length).toBeGreaterThan(0);
 	});
-	test('carries prefixed metadata and rejects orphaned API contracts', () => {
-		const module: AppModule = {
-			...fixtureModule,
-			openApi: { '/reports/summary': { GET: { summary: 'Summary contract' } } },
-		};
-
+	test('carries the contract of a route to its prefixed path', () => {
 		const routes = buildModuleRoutes(createTestDependencies(), {
 			apiPrefix: '/api',
-			modules: [module],
+			modules: [
+				{
+					name: 'reports',
+					routes: defineRoutes({
+						summary: get('/reports/summary', () => null, { summary: 'Summary contract' }),
+					}),
+				},
+			],
 		});
 
 		expect(
@@ -257,42 +254,6 @@ describe('buildModuleRoutes', () => {
 				(route) => route.path === '/api/reports/summary' && route.method === 'GET',
 			)?.openApi?.summary,
 		).toBe('Summary contract');
-		expect(() =>
-			buildModuleRoutes(createTestDependencies(), {
-				modules: [{ ...fixtureModule, openApi: { '/html-only': { GET: { summary: 'Invalid' } } } }],
-			}),
-		).toThrow('no API route');
-		expect(() =>
-			buildModuleRoutes(createTestDependencies(), {
-				modules: [
-					{
-						...fixtureModule,
-						routes: () => ({ '/reports/summary': { GET: () => new Response() } }),
-						openApi: { '/reports/summary': { POST: { summary: 'Invalid' } } },
-					},
-				],
-			}),
-		).toThrow('no API handler');
-	});
-
-	test('rejects metadata on a module with no API route hook', () => {
-		const existing = buildModuleRoutes(createTestDependencies(), { modules: [fixtureModule] });
-
-		const before = getRouteInventory(existing);
-
-		expect(() =>
-			buildModuleRoutes(createTestDependencies(), {
-				modules: [
-					{ name: 'missing-hook', openApi: { '/missing': { GET: { summary: 'Orphan' } } } },
-				],
-			}),
-		).toThrow('no API route');
-		expect(getRouteInventory(existing)).toBe(before);
-		const empty = buildModuleRoutes(createTestDependencies(), {
-			modules: [{ name: 'empty', openApi: {} }],
-		});
-
-		expect(getRouteInventory(empty)).toEqual([]);
 	});
 
 	test('merges disjoint module methods and retains each operation contract', () => {
@@ -301,13 +262,15 @@ describe('buildModuleRoutes', () => {
 			modules: [
 				{
 					name: 'read',
-					routes: () => ({ '/shared': { GET: () => new Response('read') } }),
-					openApi: { '/shared': { GET: { summary: 'Read' } } },
+					routes: defineRoutes({
+						shared: get('/shared', () => new Response('read'), { summary: 'Read' }),
+					}),
 				},
 				{
 					name: 'write',
-					routes: () => ({ shared: { POST: () => new Response('write') } }),
-					openApi: { shared: { POST: { summary: 'Write' } } },
+					routes: defineRoutes({
+						shared: post('/shared', () => new Response('write'), { summary: 'Write' }),
+					}),
 				},
 			],
 		});
@@ -320,26 +283,58 @@ describe('buildModuleRoutes', () => {
 		).toEqual(['Read', 'Write']);
 	});
 
-	test('rejects duplicate paths and normalized aliases without changing existing inventories', () => {
+	test('rejects a path two modules declare without changing existing inventories', () => {
 		const routes = buildModuleRoutes(createTestDependencies(), { modules: [fixtureModule] });
 
 		const before = getRouteInventory(routes);
 
-		for (const path of ['/shared', 'shared']) {
-			expect(() =>
-				buildModuleRoutes(createTestDependencies(), {
-					apiPrefix: '/api/',
-					modules: [
-						{
-							name: 'first',
-							routes: () => ({ '/shared': () => new Response('first') }),
-							openApi: { '/shared': { GET: { summary: 'Original' } } },
-						},
-						{ name: 'second', routes: () => ({ [path]: () => new Response('second') }) },
-					],
-				}),
-			).toThrow('Duplicate route');
-			expect(getRouteInventory(routes)).toEqual(before);
+		const declaring = (name: string): AppModule => ({
+			name,
+			routes: defineRoutes({ shared: get('/shared', () => new Response(name)) }),
+		});
+
+		expect(() =>
+			buildModuleRoutes(createTestDependencies(), {
+				apiPrefix: '/api/',
+				modules: [declaring('first'), declaring('second')],
+			}),
+		).toThrow('Duplicate route');
+		expect(getRouteInventory(routes)).toEqual(before);
+	});
+
+	test('mounts the web routes of the modules that declare them', () => {
+		let built = 0;
+
+		class Counted {
+			constructor() {
+				built++;
+			}
+
+			show() {
+				return new Response('counted');
+			}
 		}
+
+		const routes = buildModuleRoutes(createTestDependencies(), {
+			surfaces: ['web'],
+			modules: [
+				{ name: 'api-only', routes: defineRoutes({ only: get('/only', [Counted, 'show']) }) },
+				{
+					name: 'first',
+					webRoutes: defineRoutes({ read: get('/shared', () => new Response('first')) }),
+				},
+				{
+					name: 'second',
+					webRoutes: defineRoutes({ write: post('/shared', () => new Response('second')) }),
+				},
+			],
+		});
+
+		expect(built).toBe(0);
+		expect(served(routes)).toEqual([
+			{ method: 'GET', path: '/shared', middleware: ['global', 'web'] },
+			{ method: 'POST', path: '/shared', middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/shared', middleware: ['global', 'web'] },
+		]);
 	});
 });

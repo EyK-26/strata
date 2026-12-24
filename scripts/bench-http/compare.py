@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from time import sleep
 
 HERE = Path(__file__).resolve().parent
-ROUTES = ["/read", "/read/:id", "/business", "/business/:id", "/echo"]
+ROUTES = ["/api/v1/business", "/api/v1/business/:id", "/api/v1/echo"]
 
 
 def cores():
@@ -41,7 +41,7 @@ def cpu_times(cpu):
 
 def verify(port):
     for path in ROUTES:
-        body = b'{"id":11,"name":"Ada"}' if path == "/echo" else None
+        body = b'{"id":11,"name":"Ada"}' if path == "/api/v1/echo" else None
         connection = HTTPConnection("127.0.0.1", port, timeout=5)
         try:
             headers = {"Accept": "application/json", "X-Request-Id": "http-benchmark"}

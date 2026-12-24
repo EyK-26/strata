@@ -3,10 +3,7 @@ import { realpath } from 'node:fs/promises';
 
 import * as Bootstrap from '@getstrata/bootstrap';
 import { createCacheBindings } from '@getstrata/bootstrap';
-import { createCachedJson } from '@getstrata/bootstrap/cachedJson';
 import * as Core from '@getstrata/core';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
 import { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 import {
 	CORE_EXECUTION_CONTEXT_TOKEN,
@@ -25,7 +22,7 @@ for (const entry of [
 	'@getstrata/core/runtime/application',
 	'@getstrata/core/cache/tokens',
 	'@getstrata/bootstrap',
-	'@getstrata/bootstrap/cachedJson',
+	'@getstrata/bootstrap/routes',
 ]) {
 	const path = await realpath(new URL(import.meta.resolve(entry)));
 	assert.ok(path.startsWith(`${process.cwd()}/node_modules/@getstrata/`), path);
@@ -329,89 +326,12 @@ try {
 	await handoff.completion;
 }
 
-const fake = new CacheRepository(
-	createCacheStore({ driver: 'array', namespace: 'packed:fake:', ttlMs: 60000, maxEntries: 10 }),
-);
-let fakeCalls = 0;
-const remember = fake.remember.bind(fake);
-fake.remember = (key, loader, ttl) => {
-	fakeCalls++;
-	return remember(key, loader, ttl);
-};
-const override = createApplication({
-	providers: [],
-	services: createCacheBindings({
-		driver: 'array',
-		namespace: 'packed:override:',
-		ttlMs: 60000,
-		maxEntries: 10,
-	}),
-	overrides: [Core.valueService(CORE_CACHE_TOKEN, fake)],
-});
-let identity = false;
-let responses: Response[] = [];
-let loads = 0;
-try {
-	await override.start();
-	await override.run(async (scope) => {
-		const cache = scope.resolve(CORE_CACHE_TOKEN);
-		identity = cache === fake;
-		const policy = { etagEnabled: true };
-		const json = createCachedJson(cache, policy);
-		policy.etagEnabled = false;
-		const first = await json(
-			'json',
-			async () => {
-				loads++;
-				return { answer: 42 };
-			},
-			[],
-			new Request('http://packed.test'),
-		);
-		const second = await json(
-			'json',
-			async () => {
-				loads++;
-				return { answer: 0 };
-			},
-			[],
-			new Request('http://packed.test', {
-				headers: { 'If-None-Match': first.headers.get('etag') ?? 'missing' },
-			}),
-		);
-		const disabled = await Bootstrap.createCachedJson(cache, { etagEnabled: false })(
-			'json',
-			async () => ({}),
-			[],
-			new Request('http://packed.test'),
-		);
-		responses = [first, second, disabled];
-	});
-	assert.equal(identity, true);
-	assert.equal(fakeCalls, 3, 'installed helper must invoke actual overridden cache');
-	assert.equal(loads, 1);
-	assert.equal(responses[0]?.status, 200);
-	assert.ok(responses[0]?.headers.get('etag'));
-	assert.equal(responses[0]?.headers.get('cache-control'), 'private, must-revalidate');
-	assert.match(responses[0]?.headers.get('vary') ?? '', /Authorization/i);
-	assert.match(responses[0]?.headers.get('vary') ?? '', /X-Tenant-Id/i);
-	assert.equal(responses[1]?.status, 304);
-	assert.equal(await responses[1]?.text(), '');
-	assert.equal(responses[2]?.headers.get('etag'), null);
-	assert.deepEqual(await responses[0]?.json(), { answer: 42 });
-} finally {
-	await override.stop();
-	await fake.close();
-}
 console.log(
 	JSON.stringify({
 		operationIdentity: true,
 		canonicalBindings: true,
 		actualLoaderJoined: true,
 		handoff: handoffReport,
-		fakeCalls,
-		loads,
-		responseStatuses: responses.map((response) => response.status),
 		paths,
 	}),
 );

@@ -78,7 +78,7 @@ export function businessPorts(value: BusinessRequestPorts): BusinessRequestPorts
 	return Object.freeze(Object.defineProperty(value, portsBrand, { value }));
 }
 
-export function isBusinessPorts(value: unknown): value is BusinessRequestPorts {
+function isBusinessPorts(value: unknown): value is BusinessRequestPorts {
 	return (
 		!!value &&
 		typeof value === 'object' &&

@@ -1,4 +1,6 @@
-import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+
+import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 
 const routes = compileRouteMap({ '/example': { GET: () => new Response() } });
 

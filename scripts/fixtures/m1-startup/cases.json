@@ -45,21 +45,6 @@
 		"expectedFactoryCalls": 1
 	},
 	{
-		"mode": "route-getter",
-		"classification": "feasibility-observation",
-		"expectedFactoryCalls": 1
-	},
-	{
-		"mode": "route-proxy",
-		"classification": "feasibility-observation",
-		"expectedFactoryCalls": 1
-	},
-	{
-		"mode": "orphan-metadata",
-		"classification": "feasibility-observation",
-		"expectedFactoryCalls": 1
-	},
-	{
 		"mode": "native-bad-pattern",
 		"classification": "feasibility-observation",
 		"expectedFactoryCalls": 1

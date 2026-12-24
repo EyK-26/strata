@@ -65,8 +65,8 @@ one to 200 visible ASCII characters excluding double quotes and backslashes.
 An absent or invalid value gets a generated UUID. The request ID middleware
 echoes the selected value in the response.
 
-Kernel route handlers return a `Response` or `Promise<Response>`. If a
-handler returns any other value, the framework logs the route template and
+A plain function in a route map returns a `Response` or `Promise<Response>`. If
+it returns any other value, the framework logs the route template and
 returns a neutral 500. Application error handling selects the route's error
 format. Errors escaping the entire request pipeline use a neutral JSON 500.
 
@@ -93,8 +93,8 @@ the standard error body is used. SCIM retains its protocol envelope and browser
 error pages use the configured web view. Responses created directly by a route
 or an integration retain their own payloads.
 
-Use the HTTP hooks or the route's `middleware` option to extend requests. Declare
-the additions through the kernel so all route policies stay on the same handler.
+Use the HTTP hooks or a route's `middleware` option to extend requests, so that the
+additions run with the route's access rules.
 
 `composeMiddleware` skips a hole in a sparse middleware list (for example
 `[auth, , audit]`) and continues with the next entry; a hole never ends the chain
@@ -104,13 +104,13 @@ before the handler runs.
 
 `FEATURE_ETAG` is on unless it is set to exactly `false`.
 
-- `cachedJson` and `conditionalJsonResponse` derive a weak `ETag` from the
+- A route's `cache` option and `conditionalJsonResponse` derive a weak `ETag` from the
   complete serialized JSON. A cache miss serializes the payload once. Responses
   default to `Cache-Control: private, must-revalidate` and vary by `Authorization`
   and `X-Tenant-Id`. Application cache restrictions and existing `Vary` fields
   carry through to `304 Not Modified`.
-- `kernel.bindModel` and `kernel.bindModelByKey` handle a validator supplied by
-  the response. A stable row-only view can set `etag: true` on its record policy
+- A route that binds a `model` handles a validator supplied by
+  the response. A stable row-only view can set `etag: true` on the route
   to use the framework's strong row tag. Generated module views select this
   option for their fixed projections. The projection must produce stable bytes
   from the row, including across content negotiation variants. Use `etag: false`
@@ -134,8 +134,8 @@ row data. The composite tag tracks the bytes or version of the composite
 representation. Generated model-backed resource controllers can opt into the
 row validator when their show method is bound with `etag: true`.
 
-API writes require `If-Match` by default. Web form submissions can omit it.
-Set `requireIfMatch` to override the default. `If-Match` uses strong comparison,
+A write is checked whenever the client sends `If-Match`; without the header it
+proceeds. Set `requireIfMatch: true` to demand it. `If-Match` uses strong comparison,
 so `W/` tags never match. `If-None-Match` uses weak comparison, so the same
 opaque value can match with or without `W/`. Both accept a comma-separated
 list of quoted tags or a lone `*` for an existing resource. An invalid
@@ -162,12 +162,11 @@ precondition handling. Headers set by application handlers are retained.
 
 ## Request throttling
 
-Routes declared with `kernel.route(handler)` or `kernel.routes(map)` on the default API
-surface, generated module routes included, apply the API limit once per request. The limit
+API routes, module routes included, apply the API limit once per request. The limit
 is `RATE_LIMIT_PER_MINUTE` requests per API identity, HTTP method and registered route in each 60-second window: a positive
 integer, 120 when unset. An invalid value stops the application at boot. A route receives
 its throttle after authentication and tenant resolution, before business work starts.
-Web-surface routes (`{ surface: 'web' }`) and routes with an explicit `throttle` option
+Web routes and routes with an explicit `throttle` option
 (`'login'`, `'register'` or a name registered with `defineThrottles`; see
 [tenancy](TENANCY.md)) do not take the API limit.
 
@@ -263,7 +262,7 @@ before business writes. Pass `request.signal` to cancellable work.
 
 The server allows 9 seconds to produce response headers. Set
 `createAppServer({ server: { requestDeadlineMs: 12000 } })` to change the default or
-declare `request: { deadlineMs: 2000 }` in `kernel.route` for one route.
+declare `request: { deadlineMs: 2000 }` on one route.
 `deadlineMs: false` disables the application deadline. Idle connection policy
 still applies and can be set with `request.idleTimeoutSeconds`. A deadline
 returns 504, aborts work through `request.signal` and records elapsed time and

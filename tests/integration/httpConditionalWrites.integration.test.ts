@@ -2,7 +2,6 @@ import { expect, mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { defineModel, field, Model } from '@getstrata/core/database/model';
@@ -17,6 +16,7 @@ import { etagFromModel, etagFromResource } from '@getstrata/core/http/etag';
 import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 import { SQL } from 'bun';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -264,9 +264,17 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 						const viewRule = { resource: 'entry', action: 'view', etag: true } as const;
 
-						const updateRule = { resource: 'entry', action: 'update' } as const;
+						const updateRule = {
+							resource: 'entry',
+							action: 'update',
+							requireIfMatch: true,
+						} as const;
 
-						const deleteRule = { resource: 'entry', action: 'delete' } as const;
+						const deleteRule = {
+							resource: 'entry',
+							action: 'delete',
+							requireIfMatch: true,
+						} as const;
 
 						const options = { auth: 'required', csrf: 'exempt' } as const;
 

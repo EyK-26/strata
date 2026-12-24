@@ -1,18 +1,6 @@
-import {
-	ControllerActions,
-	type RenderedHttpFeature,
-} from '../../../packages/strata-starter/src/controllerActions.ts';
 import type { StarterFeaturePlan } from '../../../packages/strata-starter/src/featurePlan.ts';
 
 /** A route's handler: a controller method when the routes have one, else written in place. */
-function renderAction(
-	actions: ControllerActions | undefined,
-	name: string,
-	handler: string,
-): string {
-	return actions ? actions.add(name, handler) : handler;
-}
-
 export function renderWorkTrackerModels(): string {
 	return `import { defineModel, field } from "@getstrata/core/database/model";
 
@@ -289,46 +277,22 @@ export default migration;
 `;
 }
 
-function renderWorkTrackerParts(actions?: ControllerActions) {
-	const support = `import { APPLICATION_OUTBOX } from "@getstrata/bootstrap/application";
-import type { AppModule, ModuleRouteContext, BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
-import { BadRequestError, NotFoundError, UnauthorizedError } from "@getstrata/core/errors/http";
+export function renderWorkTrackerHttp() {
+	const controller = `import type { ModuleServices } from "@getstrata/bootstrap/contracts";
+import type { Context } from "@getstrata/bootstrap/routes";
+import { BadRequestError, NotFoundError } from "@getstrata/core/errors/http";
 import { privateJsonResponse } from "@getstrata/core/http/response";
 import { currentRequestMeta } from "@getstrata/core/http/requestMetaContext";
 import { createWorkTracker, WorkValidationError, WorkNotFoundError, type WorkPublisher } from "../../domain/workTracker.ts";
+import { readWorkFields } from "../requests/WorkRequest.ts";
 
-function identity(ports:BusinessRequestPorts){
-  const user=ports.established.auth.user;
-
-  if (!user) {
-    throw new UnauthorizedError();
-  }
-
-  return {tenantId:ports.established.tenant.id,userId:Number(user.id)};
+function identity(context:Context){
+  return {tenantId:context.tenant.id,userId:Number(context.user.id)};
 }
-${
-	actions
-		? '\nimport { readWorkFields as fields } from "../requests/WorkRequest.ts";\n'
-		: `async function fields(request:Request):Promise<Record<string,unknown>>{
-  const content=request.headers.get("content-type")??"";
 
-  if(content.includes("application/json")){
-    const value:unknown=await request.json();
-
-    if (!value||typeof value!=="object"||Array.isArray(value)) {
-      throw new BadRequestError("Expected an object.");
-    }
-
-    return value as Record<string,unknown>;
-  }
-
-  return Object.fromEntries(await request.formData());
-}
-`
-}
-async function mutate(input:Record<string,unknown>,ports:BusinessRequestPorts,publisher:WorkPublisher){
+async function mutate(input:Record<string,unknown>,context:Context,publisher:WorkPublisher){
   try {
-  const service=createWorkTracker(ports.database,publisher,identity(ports));
+  const service=createWorkTracker(context.database,publisher,identity(context));
 
   const organization=String(input.organization??"");
 
@@ -360,58 +324,30 @@ async function mutate(input:Record<string,unknown>,ports:BusinessRequestPorts,pu
 }
 
 function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]!);}
-`;
 
-	const api = `${
-		actions
-			? `export function workTrackerApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
-    const { kernel, dependencies } = context;
+export class WorkTrackerController {
+  private readonly publisher: WorkPublisher;
 
-    const publisher = dependencies.container.resolve(APPLICATION_OUTBOX);
+  constructor(services: ModuleServices) {
+    this.publisher = services.outbox;
+  }
 
-    const controller = new WorkTrackerController(publisher);`
-			: `const module:AppModule={name:"work-tracker",order:5,
-  routes({kernel,dependencies}){
-    const publisher=dependencies.container.resolve(APPLICATION_OUTBOX);`
-	}
+  async index(context: Context) {
+    const service=createWorkTracker(context.database,this.publisher,identity(context));
 
-    return {"/api/v1/work":{
-      GET:kernel.route(${renderAction(
-				actions,
-				'index',
-				`async(request,ports)=>{
-        const service=createWorkTracker(ports.database,publisher,identity(ports));
+    const organization=new URL(context.request.url).searchParams.get("organization");
 
-        const organization=new URL(request.url).searchParams.get("organization");
+    return privateJsonResponse(organization?await service.tasks(organization):await service.organizations());
+  }
 
-        return privateJsonResponse(organization?await service.tasks(organization):await service.organizations());
-      }`,
-			)}, { auth: "required", ability: "work:access" }),
-      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>privateJsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required", ability: "work:access" }),
-    }};
-  }${actions ? '' : ','}
-`;
+  async store(context: Context) {
+    return privateJsonResponse(await mutate(await readWorkFields(context.request),context,this.publisher));
+  }
 
-	const web = `${
-		actions
-			? `export function workTrackerWebRoutes(context: ModuleRouteContext): AppRouteDeclarations {
-    const { kernel, dependencies } = context;
+  async showPage(context: Context) {
+        const service=createWorkTracker(context.database,this.publisher,identity(context));
 
-    const publisher = dependencies.container.resolve(APPLICATION_OUTBOX);
-
-    const controller = new WorkTrackerController(publisher);`
-			: `  webRoutes({kernel,dependencies}){
-    const publisher=dependencies.container.resolve(APPLICATION_OUTBOX);`
-	}
-
-    return {"/work":{
-      GET:kernel.route(${renderAction(
-				actions,
-				'showPage',
-				`async(request,ports)=>{
-        const service=createWorkTracker(ports.database,publisher,identity(ports));
-
-        const organization=new URL(request.url).searchParams.get("organization")??"";
+        const organization=new URL(context.request.url).searchParams.get("organization")??"";
 
         const organizations=await service.organizations();
 
@@ -426,55 +362,34 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
         const html='<!doctype html><title>Work tracker</title><h1>Work tracker</h1><nav>'+organizations.map(org=>'<a href="/work?organization='+encodeURIComponent(org.id)+'">'+escape(org.name)+'</a> ').join('')+'</nav>'+form('<input name="name" required maxlength="200" placeholder="Organization name"><button name="action" value="organization">Create organization</button>')+(organization?'<h2>Projects</h2>'+form('<input name="name" required maxlength="200" placeholder="Project name"><button name="action" value="project">Create project (owner)</button>')+projects.map(project=>'<h3>'+escape(project.name)+'</h3>'+form('<input type="hidden" name="project" value="'+escape(project.id)+'"><input name="title" required maxlength="200" placeholder="Task title"><button name="action" value="task">Create task</button>')).join('')+'<h2>Tasks</h2><ul>'+tasks.map(task=>'<li>'+escape(task.title)+' ('+escape(task.status)+')'+form('<input type="hidden" name="task" value="'+escape(task.id)+'"><button name="action" value="complete">Complete task</button>')+'</li>').join('')+'</ul>':'');
 
         return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store"}});
-      }`,
-			)}, { surface: "web", auth: "verified" }),
-      POST:kernel.route(${renderAction(
-				actions,
-				'storeFromPage',
-				`async(request,ports)=>{
-        const input=await fields(request);
+  }
 
-        const result=await mutate(input,ports,publisher);
+  async storeFromPage(context: Context) {
+        const input=await readWorkFields(context.request);
+
+        const result=await mutate(input,context,this.publisher);
 
         const organization=input.action==="organization"?(result as {id:string}).id:String(input.organization??"");
 
         return new Response(null,{status:303,headers:{location:"/work?organization="+encodeURIComponent(organization)}});
-      }`,
-			)}, { surface: "web", auth: "verified" }),
-    }};
-  }${actions ? '' : ',\n};\nexport default module;'}
+  }
+}
 `;
-
-	return { support, api, web };
-}
-
-export function renderWorkTrackerModule(): string {
-	const parts = renderWorkTrackerParts();
-
-	return parts.support + parts.api + parts.web;
-}
-
-export function renderWorkTrackerHttp(): RenderedHttpFeature {
-	const actions = new ControllerActions('WorkTrackerController');
-
-	const parts = renderWorkTrackerParts(actions);
-
-	const construction = `  constructor(private readonly publisher: WorkPublisher) {}`;
-
-	const support = parts.support
-		.replace('AppModule, ModuleRouteContext, BusinessRequestPorts', 'BusinessRequestPorts')
-		.replace('import { APPLICATION_OUTBOX } from "@getstrata/bootstrap/application";\n', '');
 
 	return {
 		files: {
 			'http/requests/WorkRequest.ts': renderWorkRequest(),
-			'http/controllers/WorkTrackerController.ts':
-				support +
-				'\nimport type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";\n\n' +
-				actions.render(construction, ['publisher']),
+			'http/controllers/WorkTrackerController.ts': controller,
 		},
-		api: { name: 'workTrackerApiRoutes', source: parts.api },
-		web: { name: 'workTrackerWebRoutes', source: parts.web },
+		/** The entries each route file gains. */
+		routes: {
+			api: `  work: get("/work", [WorkTrackerController, "index"], { auth: "required", ability: "work:access" }),
+  storeWork: post("/work", [WorkTrackerController, "store"], { auth: "required", ability: "work:access" }),
+`,
+			web: `  work: get("/work", [WorkTrackerController, "showPage"], { auth: "verified" }),
+  storeWork: post("/work", [WorkTrackerController, "storeFromPage"], { auth: "verified" }),
+`,
+		},
 	};
 }
 

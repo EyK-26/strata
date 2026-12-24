@@ -268,4 +268,3 @@ export {
 };
 
 export { resourceAbilities } from '../auth/resourceAbilities';
-export { resourceController } from './resourceController';

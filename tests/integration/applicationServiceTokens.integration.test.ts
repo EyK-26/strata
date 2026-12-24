@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { CORE_AUTH_TOKEN, CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
+import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
 	CORE_CACHE_TOKEN,
@@ -38,10 +39,10 @@ import {
 	APPLICATION_ENVIRONMENT,
 	APPLICATION_INVOKE,
 	APPLICATION_OUTBOX,
+	APPLICATION_URL,
 	type ApplicationAuthServices,
 	defineApp,
 } from '../../src/bootstrap/application';
-import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -70,8 +71,8 @@ afterEach(async () => {
 
 const GREETING = createServiceToken<{ text: string }>('probe.greeting');
 
-/** APPLICATION_URL joins this list with the router. */
 const TOKENS = {
+	url: APPLICATION_URL,
 	mail: CORE_MAIL_TOKEN,
 	cache: CORE_CACHE_TOKEN,
 	storage: CORE_STORAGE_TOKEN,
@@ -135,6 +136,25 @@ class Note extends defineModel({
 
 const AUTH = createServiceToken<ApplicationAuthServices>('probe.auth');
 
+class ProbeController {
+	constructor(private readonly services: ModuleServices) {
+		seen.set(
+			'controller',
+			resolveAll((token) => services.resolve(token)),
+		);
+	}
+
+	index(context: Context) {
+		seen.set('controller links', { url: context.url });
+
+		const { cache, events, logger, mail, storage, queue, outbox, url } = this.services;
+
+		seen.set('controller getters', { cache, events, logger, mail, storage, queue, outbox, url });
+
+		return {};
+	}
+}
+
 const probeModule: AppModule = {
 	name: 'probe',
 	schedule(_schedule, services: ModuleServices) {
@@ -145,19 +165,10 @@ const probeModule: AppModule = {
 
 		return undefined;
 	},
-	routes: ({ services }) => ({
-		'/controller': createProbeRoute(() =>
-			seen.set(
-				'controller',
-				resolveAll((token) => services.resolve(token)),
-			),
-		),
+	routes: defineRoutes({
+		probe: get('/controller', [ProbeController, 'index'], { auth: 'public-read' }),
 	}),
 };
-
-let createProbeRoute: (
-	record: () => void,
-) => ReturnType<ReturnType<typeof createHttpKernel>['route']>;
 
 async function fixture(providers: readonly ServiceDeclaration[] = []) {
 	seen.clear();
@@ -215,43 +226,6 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 					},
 				}),
 			],
-		},
-		routes: (dependencies, modules) => {
-			const kernel = createHttpKernel(dependencies);
-
-			const open = { auth: 'public-read', allowAnonymous: true } as const;
-
-			createProbeRoute = (record) =>
-				kernel.route(async () => {
-					record();
-
-					return new Response('ok');
-				}, open);
-
-			const controller = modules[0]?.routes?.({
-				dependencies,
-				kernel,
-				cachedJson: async () => new Response(),
-				services: {
-					queue: dependencies.container.resolve(CORE_QUEUE_TOKEN),
-					outbox: dependencies.container.resolve(APPLICATION_OUTBOX),
-					views: undefined as never,
-					resolve: (token) => dependencies.container.resolve(token),
-				},
-			});
-
-			return {
-				...(controller as Record<string, ReturnType<typeof createProbeRoute>>),
-				'/handler': kernel.routeWithServices(
-					TOKENS,
-					async (_request, _ports, services) => {
-						seen.set('handler', services);
-
-						return new Response('ok');
-					},
-					open,
-				),
-			};
 		},
 		auth: {
 			token: AUTH,
@@ -321,6 +295,13 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 	};
 }
 
+/** The services a controller reads by name are the registered ones. */
+function sameGetters(actual: Resolved | undefined, expected: Resolved) {
+	for (const name of ['cache', 'events', 'logger', 'mail', 'storage', 'queue', 'outbox', 'url']) {
+		expect({ name, same: actual?.[name] === expected[name] }).toEqual({ name, same: true });
+	}
+}
+
 test('every framework and application token resolves wherever the application runs code', async () => {
 	const { app, environment, onConstructed, delivery } = await fixture();
 
@@ -346,15 +327,14 @@ test('every framework and application token resolves wherever the application ru
 		}
 	};
 
-	for (const path of ['/handler', '/controller']) {
-		expect((await fetch(new URL(path, boot.server?.url))).status).toBe(200);
-	}
+	expect((await fetch(new URL('/api/v1/controller', boot.server?.url))).status).toBe(200);
+	sameGetters(seen.get('controller getters'), expected);
 
 	await boot.queue.dispatch(new DefinedProbe(), {});
 	await boot.queue.dispatch(new ClassProbe(), {});
 	await boot.context.container.resolve(CORE_EVENT_BUS_TOKEN).dispatch('probe.event', {});
 
-	for (const place of ['handler', 'controller', 'defined job', 'class job', 'event listener']) {
+	for (const place of ['controller', 'defined job', 'class job', 'event listener']) {
 		same(place);
 	}
 
@@ -437,17 +417,31 @@ test('every replaced service reaches the resolver, dependent services and jobs',
 	for (const [name, token] of Object.entries(replaceable)) {
 		const fake = { send() {}, dispatch() {}, publish() {} };
 
-		const boot = await app.createApp({
+		seen.clear();
+
+		const boot = await app.createAppServer({
 			environment: testing,
+			migrate: false,
 			onConstructed,
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
 			testing: { services: [valueService(token as ServiceToken<unknown>, fake)] },
 		});
 
+		const response = await fetch(new URL('/api/v1/controller', boot.server?.url));
+
+		// The router's controller receives the replacement too.
+		expect({ name, status: response.status }).toEqual({ name, status: 200 });
+		expect({ name, resolved: seen.get('controller')?.[name] === fake }).toEqual({
+			name,
+			resolved: true,
+		});
+		sameGetters(seen.get('controller getters'), boot.context.container.resolve(EVERYTHING));
+
 		expect({
 			name,
-			resolved: boot.services.resolve(token as ServiceToken<unknown>) === fake,
+			resolved: boot.context.container.resolve(token as ServiceToken<unknown>) === fake,
 		}).toEqual({ name, resolved: true });
-		expect({ name, dependent: boot.services.resolve(EVERYTHING)[name] === fake }).toEqual({
+		expect({ name, dependent: boot.context.container.resolve(EVERYTHING)[name] === fake }).toEqual({
 			name,
 			dependent: true,
 		});
@@ -557,4 +551,22 @@ test.each([
 	await expect(
 		app.createApp({ environment: { ...environment, ...extra }, onConstructed }),
 	).rejects.toThrow(`Application service "${serviceTokenName(token)}" is already provided`);
+});
+
+test("a replaced APPLICATION_URL reaches an action's url and the application's", async () => {
+	const { app, testing, onConstructed } = await fixture();
+
+	const replaced = () => 'https://replaced.example.test/';
+
+	const boot = await app.createAppServer({
+		environment: testing,
+		migrate: false,
+		onConstructed,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		testing: { services: [valueService(APPLICATION_URL, replaced)] },
+	});
+
+	expect((await fetch(new URL('/api/v1/controller', boot.server?.url))).status).toBe(200);
+	expect(seen.get('controller links')?.url).toBe(replaced);
+	expect(boot.url).toBe(replaced);
 });

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
-import { buildWebModuleRoutes } from './buildWebModuleRoutes';
+import { buildModuleRoutes } from './buildModuleRoutes';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
@@ -18,8 +18,9 @@ function createWebRoutes(
 	dependencies: AppDependencies,
 	options: CreateWebRoutesOptions = {},
 ): AppRouteMap {
-	const wrappedRoutes = buildWebModuleRoutes(dependencies, {
+	const wrappedRoutes = buildModuleRoutes(dependencies, {
 		modules: options.modules ?? [],
+		surfaces: ['web'],
 	});
 
 	const publicDir = resolve(options.publicDir ?? 'public');

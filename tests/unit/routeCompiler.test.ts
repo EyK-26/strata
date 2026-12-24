@@ -1,14 +1,18 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '../../src/bootstrap/buildModuleRoutes';
 import { ServiceContainer } from '../../src/bootstrap/contracts';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
-import { compileRoutePlan, getRouteInventory } from '../../src/bootstrap/routeCompiler';
+import {
+	compileRouteMap,
+	compileRoutePlan,
+	composeRouteMaps,
+} from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
-import { compileRouteMap, composeRouteMaps } from '../../src/bootstrap/routePlan';
+import { getRouteInventory } from '../../src/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '../../src/bootstrap/web/server';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
+import { kernelRoutes } from '../helpers/kernelRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -56,43 +60,40 @@ test('normalizes prefix, path and methods and merges disjoint operations in decl
 });
 
 test('uses the effective kernel policy for each method and the implicit HEAD', () => {
-	const routes = buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
-		modules: [
-			{
-				name: 'notes',
-				routes: ({ kernel }) => ({
-					'/notes': {
-						GET: kernel.route(handler, { auth: 'required', token: 'identity' }),
-						POST: handler,
-					},
-					'/accepted': { GET: new Response('accepted', { status: 202 }) },
-					'/session': { GET: kernel.route(handler, { auth: 'required' }) },
-				}),
-				openApi: {
-					'/notes': {
-						GET: {
-							operationId: 'readNotes',
-							responses: {
-								'200': {
-									description: 'Notes',
-									content: { 'application/json': { schema: { type: 'array' } } },
-								},
-							},
+	const routes = kernelRoutes(
+		createMockDependencies(new ServiceContainer()),
+		(kernel) => ({
+			'/notes': {
+				GET: kernel.route(handler, { auth: 'required', token: 'identity' }),
+				POST: handler,
+			},
+			'/accepted': { GET: new Response('accepted', { status: 202 }) },
+			'/session': { GET: kernel.route(handler, { auth: 'required' }) },
+		}),
+		'api',
+		{
+			'/notes': {
+				GET: {
+					operationId: 'readNotes',
+					responses: {
+						'200': {
+							description: 'Notes',
+							content: { 'application/json': { schema: { type: 'array' } } },
 						},
 					},
 				},
 			},
-		],
-	});
+		},
+	);
 
 	const inventory = getRouteInventory(composeRouteMaps(routes, { '/health': { GET: handler } }));
 
 	const notes = inventory.filter(({ path }) => path === '/notes');
 
 	expect(notes.map(({ method, middleware }) => [method, middleware])).toEqual([
-		['GET', ['global', 'api', 'csrf', 'token:identity', 'authenticated']],
+		['GET', ['global', 'api', 'csrf', 'token:identity', 'authenticated', 'throttle:api']],
 		['POST', ['global', 'api']],
-		['HEAD', ['global', 'api', 'csrf', 'token:identity', 'authenticated']],
+		['HEAD', ['global', 'api', 'csrf', 'token:identity', 'authenticated', 'throttle:api']],
 	]);
 	expect(Object.isFrozen(notes[0]?.middleware)).toBe(true);
 

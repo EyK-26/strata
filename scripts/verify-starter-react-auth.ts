@@ -480,17 +480,18 @@ try {
 	await writeFile(
 		join(fixture.app, 'src/modules/acceptance/index.ts'),
 		`import type {AppModule} from '@getstrata/bootstrap/contracts';
+import {defineRoutes,get,post,type Context} from '@getstrata/bootstrap/routes';
 import {jsonResponse} from '@getstrata/core/http/response';
 import {parseJsonBody} from '@getstrata/core/http/validation';
 import {Note} from '../../models/Note.ts';
-export default {name:'acceptance',routes({kernel}){return {
-'/api/v1/acceptance-identity':{GET:kernel.route(async(request,ports)=>{const user=await ports.auth.requireUser(request);return jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}});}, { auth: "required" })},
-'/api/v1/acceptance-notes':{POST:kernel.route(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});}, { auth: "required" })}
-};},webRoutes({kernel}){return {
-'/acceptance-cache-policy': {GET: kernel.route(() => new Response('<!DOCTYPE html><title>Cache policy</title>', {
-  headers: {'Content-Type':'text/html','Cache-Control':'private, max-age=60','Vary':'Accept-Language'},
-}), {surface:'web',auth:'required'})}
-};}} satisfies AppModule;`,
+export default {name:'acceptance',routes:defineRoutes({
+identity:get('/acceptance-identity',({user}:Context)=>jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}}),{auth:'required'}),
+notes:post('/acceptance-notes',async({request,database,tenant}:Context)=>{const input=await parseJsonBody(request,value=>value as {body:string});const note=await database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});},{auth:'required'})
+}),webRoutes:defineRoutes({
+cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><title>Cache policy</title>',{
+  headers:{'Content-Type':'text/html','Cache-Control':'private, max-age=60','Vary':'Accept-Language'},
+}),{auth:'required'})
+})} satisfies AppModule;`,
 	);
 	await installQualificationNotes(fixture.app, tenancy);
 	const TENANCY_ENABLED = tenancy !== 'none';

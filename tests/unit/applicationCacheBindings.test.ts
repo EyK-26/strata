@@ -4,14 +4,14 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
-import { createCachedJson } from '@getstrata/bootstrap/cachedJson';
 import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_CACHE_BACKEND_TOKEN, CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 import type { ExecutionOperations } from '@getstrata/core/contracts/executionOperations';
-import { resourceService, valueService } from '@getstrata/core/contracts/services';
+import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { snapshotJsonResponsePolicy } from '@getstrata/core/http/conditionalResponse';
 import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
 
 import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
@@ -584,156 +584,7 @@ test('array clear and successor fill retain actual loader owner and fence old pu
 	}
 });
 
-test('canonical cachedJson uses overridden backend and copied explicit policy through tags and recovery', async () => {
-	const store = new ObservedStore();
-
-	const backend = new CacheRepository(store);
-
-	const app = createApplication({
-		providers: [],
-		services: createCacheBindings(options()),
-		overrides: [valueService(CORE_CACHE_BACKEND_TOKEN, backend)],
-	});
-
-	const entered = deferred();
-
-	const release = deferred();
-
-	const policy = { etagEnabled: true };
-
-	const marker = Symbol('ordinary loader error');
-
-	const previous = process.env.FEATURE_ETAG;
-
-	let loads = 0;
-
-	let unexpected = 0;
-
-	await app.start();
-	const run = app.run(async (scope) => {
-		const cache = scope.resolve(CORE_CACHE_TOKEN);
-
-		const helper = createCachedJson(cache, policy);
-
-		const request = new Request('http://cache.test/json');
-
-		const pendingResponse = helper(
-			'json',
-			async () => {
-				loads++;
-				entered.resolve();
-				await release.promise;
-
-				return { version: 1 };
-			},
-			['tag'],
-			request,
-		);
-
-		const response = await pendingResponse;
-
-		const conditional = await helper(
-			'json',
-			async () => {
-				unexpected++;
-
-				return { version: 99 };
-			},
-			['tag'],
-			new Request('http://cache.test/json', {
-				headers: { 'If-None-Match': response.headers.get('etag') ?? 'missing' },
-			}),
-		);
-
-		const plain = await helper('json', async () => {
-			unexpected++;
-
-			return {};
-		});
-
-		await cache.tags('tag').flush();
-
-		const reloaded = await helper(
-			'json',
-			async () => {
-				loads++;
-
-				return { version: 2 };
-			},
-			['tag'],
-			request,
-		);
-
-		const failed = await helper('failure', async () => {
-			loads++;
-			throw marker;
-		}).then(
-			() => ({ ok: true as const }),
-			(error: unknown) => ({ ok: false as const, error }),
-		);
-
-		return { response, conditional, plain, reloaded, failed };
-	});
-
-	try {
-		await bounded(entered.promise);
-		policy.etagEnabled = false;
-		process.env.FEATURE_ETAG = 'false';
-		release.resolve();
-		const result = await bounded(run);
-
-		assert.equal(result.response.status, 200);
-		assert.ok(
-			result.response.headers.get('etag'),
-			'canonical cachedJson retains copied policy despite env and caller mutation',
-		);
-		assert.equal(result.response.headers.get('cache-control'), 'private, must-revalidate');
-		const vary = result.response.headers.get('vary') ?? '';
-
-		assert.match(vary, /Authorization/i);
-		assert.match(vary, /X-Tenant-Id/i);
-		assert.equal(result.conditional.status, 304);
-		assert.equal(await result.conditional.text(), '');
-		assert.equal(result.plain.status, 200);
-		assert.equal(result.plain.headers.get('etag'), null);
-		assert.deepEqual(await result.reloaded.json(), { version: 2 });
-		assert.equal(result.failed.ok, false);
-
-		if (!result.failed.ok) {
-			assert.equal(result.failed.error, marker);
-		}
-
-		assert.equal(loads, 3);
-		assert.equal(unexpected, 0);
-		assert.ok(store.taggedCalls >= 3, 'canonical helper uses actual overridden cache backend');
-		assert.equal(Object.isFrozen(policy), false);
-		assert.equal(
-			(await app.stop()).successful,
-			true,
-			'caught ordinary cache loader failure remains recoverable through O and L',
-		);
-		assert.equal(
-			store.closes,
-			0,
-			'value override stays caller-owned instead of implicitly adopted',
-		);
-	} finally {
-		release.resolve();
-
-		if (previous === undefined) {
-			delete process.env.FEATURE_ETAG;
-		} else {
-			process.env.FEATURE_ETAG = previous;
-		}
-
-		await app.stop();
-		await backend.close();
-	}
-});
-
-test('cachedJson rejects malformed policy without executing accessors or using ambient defaults', () => {
-	const backend = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
-
+test('a response policy is validated without executing accessors or using ambient defaults', () => {
 	let reads = 0;
 
 	const accessor = Object.defineProperty({}, 'etagEnabled', {
@@ -744,8 +595,8 @@ test('cachedJson rejects malformed policy without executing accessors or using a
 		},
 	});
 
-	assert.throws(() => createCachedJson(backend, accessor as { etagEnabled: boolean }), TypeError);
-	assert.throws(() => createCachedJson(backend, { etagEnabled: 'true' } as never), TypeError);
+	assert.throws(() => snapshotJsonResponsePolicy(accessor as { etagEnabled: boolean }), TypeError);
+	assert.throws(() => snapshotJsonResponsePolicy({ etagEnabled: 'true' } as never), TypeError);
 	assert.equal(reads, 0, 'response policy validation never invokes caller getter');
 });
 

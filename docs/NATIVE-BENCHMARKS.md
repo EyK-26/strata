@@ -70,28 +70,24 @@ the entire map so that asset precedence is preserved.
 ## Minimal HTTP request CPU budget
 
 Use a disposable generated API app with no tenancy, array cache and a sync
-queue. Add this route to the map returned by its `apiRoutes` function, alongside
-the app's other route declarations. Run the migrations and start HTTP as usual.
+queue. Add this route to `src/routes/api.ts`. Run the migrations and start HTTP as usual.
 Set `RATE_LIMIT_PER_MINUTE=10000000` and `LOG_LEVEL=error` for the benchmark so the
 load stays below the rate limit and console output stays off the request path.
 
 ```ts
-"/api/bench/minimal": {
-  GET: context.kernel.route(() => Response.json({ ok: true }), {
-    csrf: "exempt",
-    middleware: [async (_request, next) => {
-      const response = await next();
-      response.headers.set("x-bench", "passed");
-      return response;
-    }],
-  }),
-},
+benchMinimal: get("/bench/minimal", () => Response.json({ ok: true }), {
+  middleware: [async (_request, next) => {
+    const response = await next();
+    response.headers.set("x-bench", "passed");
+    return response;
+  }],
+}),
 ```
 
 On Linux, use the listening Bun process ID and a loopback URL.
 
 ```sh
-bun scripts/bench-http.ts http://127.0.0.1:3000/api/bench/minimal "$SERVER_PID"
+bun scripts/bench-http.ts http://127.0.0.1:3000/api/v1/bench/minimal "$SERVER_PID"
 ```
 
 The client opens up to 32 simultaneous requests, consumes and validates every
@@ -114,7 +110,7 @@ and reports CPU and throughput without applying the application budget.
 bun -e 'Bun.serve({ hostname: "127.0.0.1", port: 33901, fetch: () => Response.json({ ok: true }) })' &
 reference=$!
 trap 'kill "$reference"' EXIT
-bun scripts/bench-http.ts http://127.0.0.1:33901/api/bench/minimal "$reference" --bare
+bun scripts/bench-http.ts http://127.0.0.1:33901/api/v1/bench/minimal "$reference" --bare
 ```
 
 Keep the client and app on
@@ -126,24 +122,13 @@ that use authentication or persistence.
 
 ## Comparing HTTP routes
 
-Run the minimal route first with `kernel.route`. For a second profile, change
-only the declaration to `context.kernel.read` and remove `csrf: "exempt"`.
-Keep the middleware, path and handler identical. Use the same client and
-response checks for both profiles. The second profile accepts GET and HEAD
-handlers with no database ports. Anonymous requests in a non-tenanted app
-using standard credentials skip the persistence execution. Throttling, body
-limits, request deadlines, middleware and response policies still run. A
-credential, custom authentication, RLS or a transport hook requiring ports
-uses the ordinary execution path. Use `kernel.route` for protected endpoints
-and for application code that needs database work.
-
 For a routing reference, install Elysia in a separate scratch directory and
 run the following server with the same Bun executable as the Strata app.
 
 ```sh
 bun add elysia@1.4.34
 bun -e 'import { Elysia } from "elysia";
-new Elysia().get("/api/bench/minimal", () => Response.json({ ok: true }))
+new Elysia().get("/api/v1/bench/minimal", () => Response.json({ ok: true }))
   .listen({ hostname: "127.0.0.1", port: 33901 })'
 ```
 
@@ -176,8 +161,6 @@ Keep the following operation counts visible in ordinary regression tests.
   paths as well as a successful request.
 - A boot that migrates and checks readiness can share one file inventory.
   A subsequent boot must see new migrations.
-- An eligible anonymous read needs no persistence invocation. Presenting
-  credentials or selecting a tenant can change that path.
 - Compare unguarded reads separately from conditional writes. Protecting a
   model update with `If-Match` adds a locking read. A single-tenant route
   can also need a transaction boundary. A route already running in its RLS

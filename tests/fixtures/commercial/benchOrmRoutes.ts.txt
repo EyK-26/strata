@@ -1,4 +1,5 @@
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { type Context, defineRoutes, get, type ModuleServices } from '@getstrata/bootstrap/routes';
 
 import { Product, toCatalogProduct } from '../shop/index.ts';
 
@@ -20,82 +21,79 @@ async function render(
 	return response;
 }
 
+class BenchOrmController {
+	private readonly views: ModuleServices['views'];
+
+	constructor({ views }: ModuleServices) {
+		this.views = views;
+	}
+
+	dashboard({ request }: Context) {
+		return render(
+			this.views,
+			'home',
+			{ layout: { title: 'Workspace dashboard' } },
+			request,
+			performance.now(),
+		);
+	}
+
+	async product({ request, database }: Context) {
+		const start = performance.now();
+		const id = Number(new URL(request.url).searchParams.get('id'));
+		const query = staticModelApi ? Product.query() : database.model(Product).query();
+		const item = await query.with('category').findOrFail(id);
+		return render(
+			this.views,
+			'shop/catalog',
+			{ layout: { title: 'Product details' }, products: [toCatalogProduct(item)] },
+			request,
+			start,
+		);
+	}
+
+	async products({ request, database }: Context) {
+		const start = performance.now();
+		const query = staticModelApi ? Product.query() : database.model(Product).query();
+		const { data, meta } = await query
+			.where({ category_id: 1 })
+			.with('category')
+			.orderBy({ id: 'asc' })
+			.paginate({ page: 1, perPage: 20 });
+		return render(
+			this.views,
+			'shop/catalog',
+			{
+				layout: { title: `Catalog page ${meta.page} of ${meta.last_page}` },
+				products: data.map(toCatalogProduct),
+			},
+			request,
+			start,
+		);
+	}
+
+	async catalog({ request, database }: Context) {
+		const start = performance.now();
+		const query = staticModelApi ? Product.query() : database.model(Product).query();
+		const products = await query.with('category').orderBy({ id: 'asc' }).limit(1000).get();
+		return render(
+			this.views,
+			'shop/catalog',
+			{ layout: { title: 'Full catalog' }, products: products.map(toCatalogProduct) },
+			request,
+			start,
+		);
+	}
+}
+
+const browse = { auth: 'required', ability: 'shop:catalog' } as const;
+
 export default {
 	name: 'bench-orm',
-	webRoutes({ kernel, services: { views } }) {
-		const browse = { auth: 'required', ability: 'shop:catalog', surface: 'web' } as const;
-		return {
-			'/bench/dashboard': kernel.route(
-				(request) =>
-					render(
-						views,
-						'home',
-						{ layout: { title: 'Workspace dashboard' } },
-						request,
-						performance.now(),
-					),
-				browse,
-			),
-			'/bench/product': kernel.route(async (request, { database }) => {
-				const start = performance.now();
-				const id = Number(new URL(request.url).searchParams.get('id'));
-				const query = staticModelApi
-					? Product.query()
-					: database.model(Product).query();
-				const item = await query.with('category').findOrFail(id);
-				return render(
-					views,
-					'shop/catalog',
-					{
-						layout: { title: 'Product details' },
-						products: [toCatalogProduct(item)],
-					},
-					request,
-					start,
-				);
-			}, browse),
-			'/bench/products': kernel.route(async (request, { database }) => {
-				const start = performance.now();
-				const query = staticModelApi
-					? Product.query()
-					: database.model(Product).query();
-				const { data, meta } = await query
-					.where({ category_id: 1 })
-					.with('category')
-					.orderBy({ id: 'asc' })
-					.paginate({ page: 1, perPage: 20 });
-				return render(
-					views,
-					'shop/catalog',
-					{
-						layout: { title: `Catalog page ${meta.page} of ${meta.last_page}` },
-						products: data.map(toCatalogProduct),
-					},
-					request,
-					start,
-				);
-			}, browse),
-			'/bench/catalog': kernel.route(async (request, { database }) => {
-				const start = performance.now();
-				const query = staticModelApi
-					? Product.query()
-					: database.model(Product).query();
-				const products = await query
-					.with('category')
-					.orderBy({ id: 'asc' })
-					.limit(1000)
-					.get();
-				return render(
-					views,
-					'shop/catalog',
-					{
-						layout: { title: 'Full catalog' },
-						products: products.map(toCatalogProduct),
-					},
-					request,
-					start,
-				);
-			}, browse),
-		};
-	},
+	webRoutes: defineRoutes({
+		dashboard: get('/bench/dashboard', [BenchOrmController, 'dashboard'], browse),
+		product: get('/bench/product', [BenchOrmController, 'product'], browse),
+		products: get('/bench/products', [BenchOrmController, 'products'], browse),
+		catalog: get('/bench/catalog', [BenchOrmController, 'catalog'], browse),
+	}),
 } satisfies AppModule;

@@ -10,6 +10,7 @@ import {
 	isSystemError,
 } from './infrastructureDiscovery';
 import { assertModuleDeclarations } from './moduleComposition';
+import { isRouteSet } from './router/define';
 
 type DiscoverModulesOptions = InfrastructureDiscoveryOptions<AppModule> & {
 	readonly packages?: readonly AppModule[];
@@ -33,16 +34,21 @@ function validateModule(value: unknown, location: string): asserts value is AppM
 		throw new TypeError(`Invalid module order at ${location}.`);
 	}
 
-	const hooks = [
+	const routeSets = [
 		['routes', 'routes' in value ? value.routes : undefined],
 		['webRoutes', 'webRoutes' in value ? value.webRoutes : undefined],
-		['schedule', 'schedule' in value ? value.schedule : undefined],
 	] as const;
 
-	for (const [hook, callback] of hooks) {
-		if (callback !== undefined && typeof callback !== 'function') {
-			throw new TypeError(`Invalid ${hook} at ${location}.`);
+	for (const [field, routes] of routeSets) {
+		if (routes !== undefined && !isRouteSet(routes)) {
+			throw new TypeError(`Invalid ${field} at ${location}: export what defineRoutes returns.`);
 		}
+	}
+
+	const schedule = 'schedule' in value ? value.schedule : undefined;
+
+	if (schedule !== undefined && typeof schedule !== 'function') {
+		throw new TypeError(`Invalid schedule at ${location}.`);
 	}
 
 	const providers = 'providers' in value ? value.providers : undefined;

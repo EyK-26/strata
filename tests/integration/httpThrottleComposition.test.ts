@@ -8,9 +8,9 @@ import {
 	CORE_QUEUE_TOKEN,
 	REDIS_URL_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
-import type { AppModule, ServiceProvider } from '@getstrata/bootstrap/contracts';
+import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
@@ -39,11 +39,13 @@ import {
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { kernelRoutes } from '../helpers/kernelRoutes';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { providerContext } from '../helpers/providerContext';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -183,20 +185,36 @@ describe('API throttle composition', () => {
 		}
 	});
 
-	test('module API routes count once, also when the module handler wraps itself', async () => {
+	test('a declared route counts once against the API limit, also when it names it', async () => {
+		const respond = () => new Response('ok');
+
+		const routes = buildModuleRoutes(throttledDependencies(), {
+			modules: [
+				{
+					name: 'application',
+					routes: defineRoutes({
+						plain: get('/plain', respond),
+						named: get('/named', respond, { throttle: 'api' }),
+					}),
+				},
+			],
+		});
+
+		const route = (path: string) => routeHandler(routes, `/api/v1${path}`);
+
+		expect(await statuses(route('/plain'), 3, '203.0.113.51')).toEqual([200, 200, 429]);
+		expect(await statuses(route('/named'), 3, '203.0.113.52')).toEqual([200, 200, 429]);
+	});
+
+	test('route maps count once, also when a handler is already composed', async () => {
 		const container = new ServiceContainer();
 
 		const dependencies = throttledDependencies(container);
 
-		const reports: AppModule = {
-			name: 'reports',
-			routes: ({ kernel }) => ({
-				'/reports/plain': async () => Response.json({ ok: true }),
-				'/reports/wrapped': kernel.route(async () => Response.json({ ok: true })),
-			}),
-		};
-
-		const routes = buildModuleRoutes(dependencies, { modules: [reports] });
+		const routes = kernelRoutes(dependencies, (kernel) => ({
+			'/reports/plain': async () => Response.json({ ok: true }),
+			'/reports/wrapped': kernel.route(async () => Response.json({ ok: true })),
+		}));
 
 		const route = (path: string) => routeHandler(routes, path);
 

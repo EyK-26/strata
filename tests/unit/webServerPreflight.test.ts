@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -14,8 +12,10 @@ import {
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { kernelRoutes } from '../helpers/kernelRoutes';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -60,27 +60,18 @@ describe('native registered-route preflights', () => {
 		);
 		let writes = 0;
 
-		const routes = buildModuleRoutes(dependencies, {
-			modules: [
-				{
-					name: 'payments',
-					routes({ kernel }) {
-						return {
-							'/api/v1/orders': {
-								POST: kernel.route(
-									async () => {
-										writes++;
+		const routes = kernelRoutes(dependencies, (kernel) => ({
+			'/api/v1/orders': {
+				POST: kernel.route(
+					async () => {
+						writes++;
 
-										return Response.json({ paid: false });
-									},
-									{ auth: 'required' },
-								),
-							},
-						};
+						return Response.json({ paid: false });
 					},
-				},
-			],
-		});
+					{ auth: 'required' },
+				),
+			},
+		}));
 
 		const server = createWebServer({
 			responsePolicy: resolveHttpResponsePolicy(process.env),

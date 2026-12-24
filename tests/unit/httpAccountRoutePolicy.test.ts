@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
 import * as membershipService from '@getstrata/bootstrap/membershipService';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { compileRouteMap, defineRoutes, getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { routeHandler } from '@getstrata/bootstrap/testing';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { FormRequest } from '@getstrata/core/http/formRequest';
@@ -14,6 +12,8 @@ import { defineJsonResource } from '@getstrata/core/http/resources';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { integerRange, required } from '@getstrata/core/validation/rules';
 
+import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 import { createMockDependencies } from './testHelpers';
@@ -257,7 +257,12 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 		},
 		'/items/:id': {
 			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view', etag: true }, show),
-			PATCH: routes.bindModel('id', resolve, { resource: 'items', action: 'update' }, show),
+			PATCH: routes.bindModel(
+				'id',
+				resolve,
+				{ resource: 'items', action: 'update', requireIfMatch: true },
+				show,
+			),
 			DELETE: routes.bindModel(
 				'id',
 				resolve,
@@ -410,57 +415,6 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 		workspaceMembershipRole: 'owner',
 	});
 	expect(requests).toEqual([1]);
-});
-
-test('nested verified routes deny anonymous and unverified callers before the action', async () => {
-	const links = defineRoutes({
-		staff: {
-			options: { auth: 'required' },
-			routes: {
-				reports: {
-					prefix: '/reports',
-					options: { auth: 'verified' },
-					routes: { show: { method: 'GET', path: '/' } },
-				},
-			},
-		},
-	});
-
-	const user = { id: 5, isActive: true, authVersion: 0, mfaEnabled: false, role: 'member' };
-
-	let handled = 0;
-
-	for (const [outcome, status] of [
-		[absentAuth, 401],
-		[authenticatedAuth(user, 'session'), 403],
-		[authenticatedAuth({ ...user, emailVerifiedAt: new Date() }, 'session'), 200],
-	] as const) {
-		const routes = links.group(
-			kernel({
-				features: {
-					emailVerificationRequired: true,
-					viewsEnabled: false,
-					publicReadsEnabled: false,
-				},
-				metadata: () => ({ ...details, authenticate: async () => outcome }),
-			}),
-			{
-				'staff.reports.show': () => {
-					handled++;
-
-					return new Response('report');
-				},
-			},
-		);
-
-		const response = await routeHandler(
-			routes,
-			'/reports',
-		)(new Request('http://example.test/reports', { headers: { accept: 'application/json' } }));
-
-		expect(response.status, await response.text()).toBe(status);
-		expect(handled).toBe(status === 200 ? 1 : 0);
-	}
 });
 
 test('identity and guest routes need no workspace membership, unlike other routes', async () => {

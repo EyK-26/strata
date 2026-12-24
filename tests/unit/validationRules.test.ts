@@ -28,6 +28,8 @@ import {
 	validationObjectSchema,
 } from '@getstrata/core/validation/rules';
 
+import * as barrel from '../../src/core/validation';
+
 describe('validateObject', () => {
 	test('returns validated values for a matching payload', () => {
 		const result = validateObject(
@@ -598,4 +600,8 @@ describe('nullable and dateTimeRule', () => {
 			}
 		});
 	}
+});
+
+test('the validation entrypoint offers the rules themselves', () => {
+	expect(barrel.arrayRule).toBe(arrayRule);
 });

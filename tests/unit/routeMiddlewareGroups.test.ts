@@ -7,7 +7,6 @@ import {
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { definePolicies, Policy, PolicyGate, routePolicy } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -16,6 +15,7 @@ import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
 import { composeMiddleware } from '@getstrata/core/http/middleware';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,

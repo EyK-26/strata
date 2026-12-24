@@ -3,7 +3,7 @@
  * `defineAuth({ ... })`, without touching any other byte of the file.
  */
 
-interface Token {
+export interface Token {
 	readonly text: string;
 	readonly start: number;
 	readonly end: number;
@@ -13,7 +13,7 @@ const TOKEN =
 	/(\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`)|([A-Za-z_$][\w$]*|\d[\w.]*)|(\.\.\.|=>|[\s\S])/g;
 
 /** Comments and blank space are dropped; a string is one token, so its text is never read as code. */
-function tokenize(source: string): Token[] {
+export function tokenize(source: string): Token[] {
 	return [...source.matchAll(TOKEN)]
 		.filter((match) => match[1] === undefined)
 		.map((match) => ({

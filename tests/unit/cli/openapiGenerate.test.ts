@@ -4,13 +4,13 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileRouteMap, composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
 import {
 	createOpenApiGenerateCommand,
 	registerAppOpenApiRoutes,
 } from '../../../packages/strata-cli/src/openapi';
+import { compileRouteMap, composeRouteMaps } from '../../../src/bootstrap/routeCompiler';
 
 import { captureConsole, repoRoot } from './helpers';
 
@@ -46,7 +46,7 @@ describe('createOpenApiGenerateCommand', () => {
 			let cleanupRuns = 0;
 
 			const command = createOpenApiGenerateCommand(
-				async () => ({ routes: { '/items': () => Response.json([]) } }),
+				async () => ({ routes: compileRouteMap({ '/items': () => Response.json([]) }) }),
 				() => {
 					cleanupRuns++;
 				},
@@ -80,7 +80,7 @@ describe('createOpenApiGenerateCommand', () => {
 			let cleanupRuns = 0;
 
 			const command = createOpenApiGenerateCommand(
-				async () => ({ routes: { '/items': () => Response.json([]) } }),
+				async () => ({ routes: compileRouteMap({ '/items': () => Response.json([]) }) }),
 				() => {
 					cleanupRuns++;
 				},
@@ -118,7 +118,7 @@ describe('createOpenApiGenerateCommand', () => {
 			await mkdir(join(workspace, 'docs'), { recursive: true });
 
 			const command = createOpenApiGenerateCommand(async () => ({
-				routes: { '/items': () => Response.json([]) },
+				routes: compileRouteMap({ '/items': () => Response.json([]) }),
 			}));
 
 			const output = captureConsole();
@@ -136,7 +136,7 @@ describe('createOpenApiGenerateCommand', () => {
 	test('writes the SDK only when requested', async () => {
 		await withTempWorkspace(async (workspace) => {
 			const bootstrap = async () => ({
-				routes: { '/api/v1/items': { GET: () => Response.json([]) } },
+				routes: compileRouteMap({ '/api/v1/items': { GET: () => Response.json([]) } }),
 			});
 
 			const sdkPath = join(workspace, 'sdk/typescript/client.ts');
@@ -220,15 +220,15 @@ describe('registerAppOpenApiRoutes', () => {
 	test('keeps application paths isolated across concurrent CLI bootstraps', async () => {
 		const [first, second] = await Promise.all([
 			registerAppOpenApiRoutes(async () => ({
-				routes: {
+				routes: compileRouteMap({
 					'/api/v1/products': () => new Response(),
 					'/portal': () => new Response(),
 					'/portal/dashboard': () => new Response(),
 					'/app/legacy': () => new Response(),
-				},
+				}),
 			})),
 			registerAppOpenApiRoutes(async () => ({
-				routes: { '/other': { POST: () => new Response() } },
+				routes: compileRouteMap({ '/other': { POST: () => new Response() } }),
 			})),
 		]);
 
@@ -267,7 +267,7 @@ test('OpenAPI closes after bootstrap or output failure and propagates cleanup fa
 		await Bun.write(join(workspace, 'docs'), 'not a directory');
 		await expect(
 			createOpenApiGenerateCommand(
-				async () => ({ routes: { '/items': () => Response.json([]) } }),
+				async () => ({ routes: compileRouteMap({ '/items': () => Response.json([]) }) }),
 				close,
 			)(),
 		).rejects.toThrow();
@@ -278,7 +278,7 @@ test('OpenAPI closes after bootstrap or output failure and propagates cleanup fa
 
 		await expect(
 			createOpenApiGenerateCommand(
-				async () => ({ routes: { '/items': () => Response.json([]) } }),
+				async () => ({ routes: compileRouteMap({ '/items': () => Response.json([]) }) }),
 				() => {
 					throw failure;
 				},

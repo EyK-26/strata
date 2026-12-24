@@ -16,6 +16,15 @@ interface ResourceTestOptions {
 	readonly rls: boolean;
 	/** React apps sign in with a session cookie; API apps with a bearer token. */
 	readonly cookies: boolean;
+	/** The resource is nested: `<base>/<id of the parent>/<segment>`. */
+	readonly nested?: {
+		readonly column: string;
+		readonly base: string;
+		readonly segment: string;
+		readonly policyName: string;
+		/** Quoted import specifier of the parent's policy. */
+		readonly policy: string;
+	};
 }
 
 /** Only `id` is a property of a model instance. */
@@ -91,7 +100,7 @@ function renderParents(options: ResourceTestOptions) {
 
 /** An HTTP test of the generated resource that passes before the application edits anything. */
 function renderResourceTest(options: ResourceTestOptions): string {
-	const { route, policyName, rls, cookies } = options;
+	const { route, policyName, rls, cookies, nested } = options;
 
 	const signIn = cookies
 		? `    await client.withCsrf();
@@ -115,7 +124,12 @@ function renderResourceTest(options: ResourceTestOptions): string {
 
 	const parents = renderParents(options);
 
-	const fields = options.fields.filter(isRequestField);
+	const fields = options.fields.filter((spec) => isRequestField(spec) && !spec.fromRoute);
+
+	const parent = nested && parents.ids.get(nested.column);
+
+	// Posted with a parent that is not the one in the URL, which the server does not read.
+	const posted = nested ? `{ ...values, ${nested.column}: 2_147_483_647 }` : 'values';
 
 	const object = (name: 'create' | 'update') =>
 		fields
@@ -173,12 +187,19 @@ import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";${
 import { resourceAbilities } from "@getstrata/core/http/resources";`
 	}
 import { createApp } from ${options.createApp};
-import ${policyName} from ${options.policy};${parents.imports.map((line) => `\n${line}`).join('')}
+import ${policyName} from ${options.policy};${
+		nested ? `\nimport ${nested.policyName} from ${nested.policy};` : ''
+	}${parents.imports.map((line) => `\n${line}`).join('')}
 
 // Needs the migrated test database (\`bun run db:migrate:test\`).
 const environment = testEnvironment(process.env, { rls: ${rls} });
 
-const path = "/api/v1/${route}";
+${
+	nested
+		? `// The parent's id is filled in once the test has created one.
+let path = "${nested.base}/1/${nested.segment}";`
+		: `const path = "/api/v1/${route}";`
+}
 
 test.skipIf(!environment)("${route} over HTTP", async () => {
   const app = await createTestApp({
@@ -195,6 +216,13 @@ test.skipIf(!environment)("${route} over HTTP", async () => {
     spyOn(${policyName}.prototype, action).mockReturnValue(false),
   );
 
+${
+	nested
+		? `
+  const parentView = spyOn(${nested.policyName}.prototype, "view").mockReturnValue(true);
+`
+		: ''
+}
   let userId: number | undefined;
 
   const cleanup: (() => Promise<unknown>)[] = [];
@@ -209,7 +237,13 @@ test.skipIf(!environment)("${route} over HTTP", async () => {
     const client = app.client();
 
 ${signIn}
-${scope}
+${scope}${
+		nested
+			? `
+    path = "${nested.base}/" + ${parent} + "/${nested.segment}";
+`
+			: ''
+	}
     const values = {
 ${object('create')}
     };
@@ -231,14 +265,14 @@ ${refusals}
     let record: string | undefined;
 
     try {
-      const created = await client.postJson(path, values);
+      const created = await client.postJson(path, ${posted});
 
       expect(created.status).toBe(201);
 
       const body = (await created.json()) as { id: number };
 
       record = path + "/" + body.id;
-      expect(body).toMatchObject(values);
+      expect(body).toMatchObject(${nested ? `{ ...values, ${nested.column}: ${parent} }` : 'values'});
 
       const listed = await client.get(path);
 
@@ -285,7 +319,7 @@ ${refusals}
     for (const spy of policy) {
       spy.mockRestore();
     }
-
+${nested ? '\n    parentView.mockRestore();\n' : ''}
     for (const remove of cleanup.reverse()) {
       await remove();
     }

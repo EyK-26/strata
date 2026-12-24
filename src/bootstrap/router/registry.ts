@@ -1,0 +1,55 @@
+/** The route names of each application, with the paths they are served under. */
+import { bootRefusal } from '../bootRefusal';
+
+import type { UrlFor } from './types';
+import { buildRouteUrl, parsePathTemplate, type PathTemplate, type RouteValue } from './urls';
+
+interface NamedRoute {
+	readonly path: string;
+	/** The route set and module that declared the name. */
+	readonly routes: object;
+	readonly source: string;
+}
+
+/** A registered name with its path parsed, once. */
+type RegisteredName = NamedRoute & { readonly template: PathTemplate | undefined };
+
+const registries = new WeakMap<object, Map<string, RegisteredName>>();
+
+/** Parsed once; an asset pattern has no template, and `url()` then says what is wrong. */
+function templateOf(path: string): PathTemplate | undefined {
+	try {
+		return parsePathTemplate(path);
+	} catch {
+		return undefined;
+	}
+}
+
+/** Route names are unique across one application's route sets. */
+function registerRoute(application: object, name: string, route: NamedRoute): void {
+	const names = registries.get(application) ?? new Map<string, RegisteredName>();
+
+	registries.set(application, names);
+	const previous = names.get(name);
+
+	if (previous && (previous.routes !== route.routes || previous.source !== route.source)) {
+		throw bootRefusal(`Duplicate route name "${name}" (${previous.source} and ${route.source}).`);
+	}
+
+	names.set(name, { ...route, template: templateOf(route.path) });
+}
+
+/** The application is asked for when a URL is built, so this can be made before it exists. */
+function routeUrls(application: () => object): UrlFor {
+	return (name: string, params: Readonly<Record<string, RouteValue>> = {}) => {
+		const route = registries.get(application())?.get(name);
+
+		if (!route) {
+			throw new Error(`Unknown route "${name}".`);
+		}
+
+		return buildRouteUrl(route.template ?? parsePathTemplate(route.path), params);
+	};
+}
+
+export { registerRoute, routeUrls };

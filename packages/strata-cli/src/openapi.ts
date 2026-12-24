@@ -2,12 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-import {
-	compileRouteMap,
-	getRouteInventory,
-	type RegisteredRoute,
-} from '@getstrata/bootstrap/routePlan';
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
+import { getRouteInventory, type RegisteredRoute } from '@getstrata/bootstrap/routePlan';
 import {
 	generateOpenApiSpec,
 	type OpenApiConfig,
@@ -16,15 +11,16 @@ import {
 	renderTypeScriptSdk,
 	resolveOpenApiConfig,
 } from '@getstrata/core/openapi/generator';
+import type { OpenApiSchema } from '@getstrata/core/openapi/registeredRoute';
 import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
 
 import { withCommandCleanup } from './commandCleanup.ts';
+import { escapeUnprintable } from './scaffold/literals.ts';
+import { textTable } from './textTable.ts';
 
 type AppCleanup = () => void | Promise<void>;
 
-type AppBootstrap = () => Promise<
-	{ routes: AppRouteDeclarations } | { inventory: readonly RegisteredRoute[] }
->;
+type AppBootstrap = () => Promise<{ routes: object } | { inventory: readonly RegisteredRoute[] }>;
 
 const sdkPath = 'sdk/typescript/client.ts';
 
@@ -33,8 +29,7 @@ async function registerAppOpenApiRoutes(
 ): Promise<readonly RegisteredRoute[]> {
 	const app = await bootstrap();
 
-	const registered =
-		'inventory' in app ? app.inventory : getRouteInventory(compileRouteMap(app.routes));
+	const registered = 'inventory' in app ? app.inventory : getRouteInventory(app.routes);
 
 	return Object.freeze(
 		registered.filter(
@@ -212,34 +207,158 @@ function createOpenApiCheckCommand(
 export type { AppBootstrap, AppCleanup };
 export { createOpenApiCheckCommand, createOpenApiGenerateCommand, registerAppOpenApiRoutes };
 
+/** Labels every route of a surface carries, which say nothing about who may call it. */
+const BASE_LABELS = new Set(['global', 'api', 'web', 'csrf', 'token:denied']);
+
+const ACCESS_WORDS: Readonly<Record<string, string>> = {
+	guest: 'guests only',
+	authenticated: 'signed in',
+	verified: 'verified email',
+	admin: 'administrators',
+	signed: 'signed URL',
+	'password-confirm': 'recent password confirmation',
+	'token:identity': 'access tokens without a named ability',
+	scim: 'SCIM token',
+	identity: 'identity credential',
+	'csrf-exempt': 'no CSRF check',
+};
+
+const LABEL_WORDS: readonly (readonly [string, string])[] = [
+	['ability:', 'ability '],
+	['token-ability:', 'token ability '],
+	['policy:', 'policy '],
+	['throttle:', 'throttle '],
+];
+
+/** Who may call a route, in words; labels the framework does not write are shown as they are. */
+function accessRules({ middleware, model }: RegisteredRoute): string[] {
+	const rules = middleware
+		.filter((label) => !BASE_LABELS.has(label))
+		.filter((label) => label !== 'authenticated' || !middleware.includes('verified'))
+		.map((label) => {
+			const known = LABEL_WORDS.find(([prefix]) => label.startsWith(prefix));
+
+			return known ? known[1] + label.slice(known[0].length) : (ACCESS_WORDS[label] ?? label);
+		});
+
+	return model ? [...rules, `record policy ${model.action}`] : rules;
+}
+
 /** Share the compiled route inventory with OpenAPI without printing schemas, cookies or examples. */
 export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) {
 	const {
-		values: { path = '', json },
-	} = parseArgs({ args, options: { path: { type: 'string' }, json: { type: 'boolean' } } });
+		values: { path = '', name, json },
+	} = parseArgs({
+		args,
+		options: { path: { type: 'string' }, name: { type: 'string' }, json: { type: 'boolean' } },
+	});
 
-	const selected = routes
-		.filter((route) => route.path.includes(path))
-		.map(({ method, path, middleware, implicitHead }) => ({
-			method,
-			path,
-			middleware,
-			implicitHead,
-		}));
+	const selected = routes.filter(
+		(route) =>
+			route.path.includes(path) &&
+			(name === undefined || (route.declared?.name.includes(name) ?? false)),
+	);
 
 	if (json) {
-		console.log(JSON.stringify(selected));
+		console.log(
+			JSON.stringify(
+				selected.map(({ method, path, middleware, implicitHead, declared }) => ({
+					method,
+					path,
+					name: declared?.name,
+					action: declared?.action,
+					middleware,
+					implicitHead,
+				})),
+			),
+		);
 
 		return;
 	}
 
 	if (!selected.length) {
 		console.log('No routes registered.');
+
+		return;
 	}
 
-	for (const route of selected) {
-		const middleware = route.middleware.length ? ` [${route.middleware.join(', ')}]` : '';
+	console.log(
+		textTable(
+			['method', 'path', 'name', 'action', 'access'],
+			selected.map((route) => [
+				route.method,
+				route.path,
+				route.declared?.name ?? '-',
+				route.declared?.action ?? '-',
+				accessRules(route).join(', ') || 'public',
+			]),
+		),
+	);
+}
 
-		console.log(`${route.method.padEnd(7)} ${route.path}${middleware}`);
+const members = (value: unknown): [string, unknown][] =>
+	value && typeof value === 'object' ? Object.entries(value) : [];
+
+/** One row per property: its name, type and the rules the schema states. */
+function fieldRows(schema: OpenApiSchema | undefined): string[][] {
+	const top = Object.fromEntries(members(schema));
+
+	const required = new Set(Array.isArray(top.required) ? top.required : []);
+
+	return members(top.properties).map(([field, property]) => {
+		const { type, description, ...rules } = Object.fromEntries(members(property));
+
+		const stated = Object.entries(rules).map(([rule, value]) => `${rule} ${JSON.stringify(value)}`);
+
+		return [
+			field,
+			[type ?? 'any'].flat().join(' or '),
+			[...(required.has(field) ? ['required'] : []), ...stated].join(', '),
+		];
+	});
+}
+
+/** Everything known about one named route. */
+export function showRoute(routes: readonly RegisteredRoute[], args: string[]) {
+	const {
+		positionals: [name],
+	} = parseArgs({ args, allowPositionals: true, options: {} });
+
+	const matches = routes.filter((route) => route.declared?.name === name && !route.implicitHead);
+
+	const [route] = matches;
+
+	if (!route?.declared) {
+		throw new Error('No route has that name; route:list shows the names.');
 	}
+
+	const { action, source, input, query, output, throttle, middleware } = route.declared;
+
+	const inputRows = fieldRows(input?.schema);
+
+	const outputRows = fieldRows(output);
+
+	const operation = route.openApi?.operationId;
+
+	const facts = [
+		route.declared.name,
+		...matches.map((entry) => `${entry.method} ${entry.path}`),
+		`Action: ${action}`,
+		...(source ? [`Declared at: ${source}`] : []),
+		`Access: ${accessRules(route).join(', ') || 'public'}`,
+		...(throttle ? [`Throttle: ${throttle}`] : []),
+		...(middleware ? [`Middleware: ${middleware.join(', ')}`] : []),
+		...(query ? [`Query: ${query}`] : []),
+		...(input ? [`Input: ${input.class}`] : []),
+		`OpenAPI operation: ${operation ?? `${route.method} ${route.path}`}`,
+	].map(escapeUnprintable);
+
+	const table = (title: string, rows: string[][]) =>
+		rows.length ? [`${title}:`, textTable(['field', 'type', 'rules'], rows)] : [];
+
+	console.log(
+		[...facts, ...table('Input fields', inputRows), ...table('Output fields', outputRows)].join(
+			'\n',
+		),
+	);
 }

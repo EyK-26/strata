@@ -11,7 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ControllerActions } from '../../../packages/strata-starter/src/controllerActions.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
@@ -172,25 +171,6 @@ test('generation is deterministic, starts no formatter processes and pins native
 	}
 	expect(() => parseFixtureArgs(['app', '--force'])).toThrow();
 	expect(usage()).not.toContain('--force');
-});
-
-test('unused controller dependencies are not retained and handler factories remain callable', async () => {
-	const actions = new ControllerActions('FixtureController');
-
-	actions.add('index', 'async (_request, _ports) => new Response("ok")');
-	const source = actions.render('  constructor(private readonly unused: object) {}', ['unused']);
-
-	expect(source).not.toContain('private readonly unused');
-	expect(source).not.toContain('const { unused }');
-	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-		source.replace('export class', 'class'),
-	);
-
-	const Fixture: new (unused: object) => { index(): Promise<Response> } = new Function(
-		`${javascript}\nreturn FixtureController;`,
-	)();
-
-	expect(await (await new Fixture({}).index()).text()).toBe('ok');
 });
 
 test('database modules reuse app defaults and preserve caller-owned explicit URLs', async () => {

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { buildWebModuleRoutes } from '@getstrata/bootstrap/buildWebModuleRoutes';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { asset, defineRoutes } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
@@ -22,6 +22,7 @@ import {
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
+import { kernelRoutes } from '../helpers/kernelRoutes';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -48,14 +49,19 @@ describe('native route values at the framework server boundary', () => {
 
 		const directory = { dir: './public' };
 
-		const values = { '/file': file, '/directory/*': directory };
-
-		const api = buildModuleRoutes(dependencies, {
-			modules: [{ name: 'native-values', routes: () => values }],
+		const values = defineRoutes({
+			file: asset('/file', file),
+			directory: asset('/directory/*', directory),
 		});
 
-		const web = buildWebModuleRoutes(dependencies, {
-			modules: [{ name: 'native-values', webRoutes: () => values }],
+		const api = buildModuleRoutes(dependencies, {
+			apiPrefix: '/',
+			modules: [{ name: 'native-values', routes: values }],
+		});
+
+		const web = buildModuleRoutes(dependencies, {
+			surfaces: ['web'],
+			modules: [{ name: 'native-values', webRoutes: values }],
 		});
 
 		for (const routes of [api, web]) {
@@ -72,18 +78,9 @@ describe('native route values at the framework server boundary', () => {
 		const callbacks = { GET: () => new Response('read'), POST: () => new Response('write') };
 
 		expect(() =>
-			buildModuleRoutes(dependencies, {
-				modules: [
-					{
-						name: 'invalid-method-map',
-						routes: () => ({ '/partial': { ...callbacks, inert: false } }),
-					},
-				],
-			}),
+			kernelRoutes(dependencies, () => ({ '/partial': { ...callbacks, inert: false } })),
 		).toThrow('Unsupported route method: inert');
-		const routes = buildModuleRoutes(dependencies, {
-			modules: [{ name: 'validated-method-map', routes: () => ({ '/partial': callbacks }) }],
-		});
+		const routes = kernelRoutes(dependencies, () => ({ '/partial': callbacks }));
 
 		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
 
@@ -126,17 +123,10 @@ describe('native route values at the framework server boundary', () => {
 
 		const dependencies = createMockDependencies(new ServiceContainer());
 
-		const moduleRoutes = buildModuleRoutes(dependencies, {
-			modules: [
-				{
-					name: 'native-values',
-					routes: () => ({
-						'/module': new Response('protected static'),
-						'/mixed': { GET: new Response('protected method'), POST: () => new Response('write') },
-					}),
-				},
-			],
-		});
+		const moduleRoutes = kernelRoutes(dependencies, () => ({
+			'/module': new Response('protected static'),
+			'/mixed': { GET: new Response('protected method'), POST: () => new Response('write') },
+		}));
 
 		const routes = applyMiddlewareToRoutes(moduleRoutes, [
 			async (request, next) => {
@@ -412,7 +402,7 @@ describe('native route values at the framework server boundary', () => {
 });
 
 test('public module route composition wraps actual native callbacks and static Responses without granting identity policy', async () => {
-	const { createHttpKernel } = await import('@getstrata/bootstrap/httpKernel');
+	const { createHttpKernel } = await import('../../src/bootstrap/httpKernel');
 
 	const { runWithRequestMeta } = await import('@getstrata/core/http/requestMetaContext');
 

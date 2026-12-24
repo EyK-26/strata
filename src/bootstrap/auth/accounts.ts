@@ -603,6 +603,12 @@ export function createAccountServices(
 		config,
 		events,
 		roleAbilities: snapshot.roleAbilities,
+		/** Every ability some request can hold. No workspace request carries the platform admin's. */
+		grantedAbilities: Object.freeze(
+			workspace
+				? workspace.credentialCeiling()
+				: [...snapshot.abilities.admin, ...snapshot.abilities.member],
+		),
 		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
 		intendedUrl,
 		mfaSecrets,

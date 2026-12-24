@@ -16,7 +16,7 @@
 		"#strata-job-discovery": "./src/bootstrap/jobDiscoveryState.ts"
 	},
 	"scripts": {
-		"check": "tsc --noEmit",
+		"check": "tsc --noEmit && tsc -p tests/types/registry",
 		"lint:ci": "biome lint --error-on-warnings . && bun run lint:spacing",
 		"lint:spacing": "eslint .",
 		"format": "bun fmt",

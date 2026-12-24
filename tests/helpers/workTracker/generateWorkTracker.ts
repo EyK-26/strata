@@ -34,7 +34,11 @@ const WORK_TRACKER_ARTIFACTS = Object.freeze([
 ]);
 
 /** Replace `search` exactly once, so a template change fails here instead of rendering half-wired. */
-function patch(path: string, search: string | RegExp, replacement: string): void {
+function patch(
+	path: string,
+	search: string | RegExp,
+	replacement: string | ((match: string, ...groups: string[]) => string),
+): void {
 	const source = readFileSync(path, 'utf8');
 
 	const matches =
@@ -48,7 +52,12 @@ function patch(path: string, search: string | RegExp, replacement: string): void
 		);
 	}
 
-	writeFileSync(path, source.replace(search, replacement));
+	writeFileSync(
+		path,
+		typeof replacement === 'string'
+			? source.replace(search, replacement)
+			: source.replace(search, replacement),
+	);
 }
 
 /** Compile the starter plan, refusing layers the reference cannot run on. */
@@ -109,40 +118,16 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 	for (const kind of ['api', 'web'] as const) {
 		const routes = join(src, `routes/${kind}.ts`);
 
-		const route = http[kind];
-
-		if (!route) {
-			throw new Error(`The work tracker renders ${kind} routes.`);
-		}
-
-		if (!readFileSync(routes, 'utf8').includes('AppRouteDeclarations')) {
-			patch(
-				routes,
-				'import type { AppRouteMap,',
-				'import type { AppRouteDeclarations, AppRouteMap,',
-			);
-		}
-
 		patch(
 			routes,
-			'import { composeRouteMaps } from "@getstrata/bootstrap/routePlan";\n',
-			'import { APPLICATION_OUTBOX } from "@getstrata/bootstrap/application";\nimport { composeRouteMaps } from "@getstrata/bootstrap/routePlan";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\n',
-		);
-		patch(routes, '\n/** Register ', `\n${route.source}\n\n/** Register `);
-		patch(
-			routes,
-			/\(_?context: ModuleRouteContext\): AppRouteMap/,
-			'(context: ModuleRouteContext): AppRouteMap',
+			/import \{ ([^}]*) \} from "@getstrata\/bootstrap\/routes";\n/,
+			(_line: string, names: string) =>
+				`import { ${[...new Set([...names.split(', '), 'get', 'post'])].join(', ')} } from "@getstrata/bootstrap/routes";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\n`,
 		);
 		patch(
 			routes,
-			/return composeRouteMaps\(([^)]*(?:\([^)]*\)[^)]*)*)\);/,
-			`return composeRouteMaps($1, ${route.name}(context));`,
-		);
-		// A file that had no routes composed nothing before.
-		writeFileSync(
-			routes,
-			readFileSync(routes, 'utf8').replace('composeRouteMaps(, ', 'composeRouteMaps('),
+			'export default defineRoutes({',
+			`export default defineRoutes({\n${http.routes[kind]}`,
 		);
 	}
 

@@ -18,7 +18,7 @@ Both builds use the same fixture in separate temporary directories with their ow
 
 Each runner pins the two server processes to one CPU and the load generator to another. One server handles requests at a time. Each workload warms both servers for 1.2 seconds each, then measures six pairs with alternating first position.
 
-- Saturation keeps 32 persistent HTTP/1.1 connections busy for two seconds per build. A final test repeats this with 256 active connections for the plain read, business GET and validated POST. Compare requests/s, server CPU microseconds per response and latency under load.
+- Saturation keeps 32 persistent HTTP/1.1 connections busy for two seconds per build. A final test repeats this with 256 active connections for the plain GET and validated POST. Compare requests/s, server CPU microseconds per response and latency under load.
 - Fixed load offers 1,000 requests/s for three seconds with 32 or 256 available connections. Each socket carries one request at a time. Latencies are milliseconds. Scheduled latency includes issuing delay, including any wait for a free socket. `sent95` and `sent99` measure from the actual send. `delay95` and `delay99` measure the time before it. Percentiles cannot be subtracted to decompose latency.
 
 Check `peak` and `mean_busy` for the maximum and time-averaged number of requests in flight. Opening 256 sockets at a fixed request rate can leave most sockets idle.

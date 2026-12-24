@@ -58,7 +58,7 @@ const welcome = service(WELCOME, {
 export const providers = [welcome];
 ```
 
-A token has one owner: a boot refuses a declaration for a token that the framework or another provider already provides. Every boot mode registers these declarations, and their tokens resolve wherever the application runs code: handler, job and listener `dependencies`, `context.services` in jobs and durable listeners, and `services.resolve(token)` in module controllers, commands and module schedules.
+A token has one owner: a boot refuses a declaration for a token that the framework or another provider already provides. Every boot mode registers these declarations, and their tokens resolve wherever the application runs code: job and listener `dependencies`, `context.services` in jobs and durable listeners, and `services.resolve(token)` in controllers, commands and module schedules.
 
 ### Framework services
 
@@ -73,6 +73,7 @@ A token has one owner: a boot refuses a declaration for a token that the framewo
 | `APPLICATION_OUTBOX`      | `publish` durable events                                           | `@getstrata/bootstrap/application`        |
 | `APPLICATION_INVOKE`      | Run one unit of database work under the application's access rules | `@getstrata/bootstrap/application`        |
 | `APPLICATION_ENVIRONMENT` | The frozen environment of this boot                                | `@getstrata/bootstrap/application`        |
+| `APPLICATION_URL`         | The URL of a named route, outside a request                        | `@getstrata/bootstrap/application`        |
 
 A service may keep `APPLICATION_INVOKE` and call it while the application serves, but not in its `open`, `stop`, `drain`, `flush` or `close`.
 
@@ -106,14 +107,13 @@ A provider that throws during `register` or `boot` fails the boot before any tra
 
 ## Injecting services into handlers
 
-Register each service once, in `defineApp`'s `providers`.
-Declare the tokens a handler needs as a named `dependencies` record. TypeScript
-infers the injected values from the tokens. `defineJob`, `defineModelListener`,
-`defineEventListener`, `defineDurableListener` and `kernel.routeWithServices`
-use the same named dependency pattern.
+Register each service once, in `defineApp`'s `providers`. A controller resolves
+its tokens in its constructor. `defineJob`, `defineModelListener`,
+`defineEventListener` and `defineDurableListener` declare the tokens their handler
+needs as a named `dependencies` record, and TypeScript infers the injected values.
 
 ```ts
-import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { type Context, defineRoutes, get, type ModuleServices } from '@getstrata/bootstrap/routes';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
@@ -123,17 +123,21 @@ export const receipts = service(RECEIPTS, {
 	create: () => ({ format: (id) => `Receipt ${id}` }),
 });
 
-// The route factory receives the boot's kernel.
-export function receiptRoute(kernel: HttpKernel) {
-	return kernel.routeWithServices(
-		{ receipts: RECEIPTS },
-		(request, _ports, { receipts }) => {
-			const id = new URL(request.url).searchParams.get('id');
-			return id ? new Response(receipts.format(id)) : new Response(null, { status: 400 });
-		},
-		{ auth: 'required' },
-	);
+class ReceiptController {
+	private readonly receipts: { format(id: string): string };
+
+	constructor(services: ModuleServices) {
+		this.receipts = services.resolve(RECEIPTS);
+	}
+
+	show({ params }: Context) {
+		return { receipt: this.receipts.format(params.id ?? '') };
+	}
 }
+
+export const receiptRoutes = defineRoutes({
+	receipt: get('/receipts/:id', [ReceiptController, 'show'], { auth: 'required' }),
+});
 ```
 
 Business routes and workers resolve dependencies in their admitted execution.

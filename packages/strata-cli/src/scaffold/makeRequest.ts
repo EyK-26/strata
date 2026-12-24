@@ -42,7 +42,9 @@ async function makeRequestCommand(...args: string[]): Promise<void> {
 	const path = await writeScaffoldFile(file.segments, file.content, file.label);
 
 	console.log(`Created request: ${appRelativePath(path)}`);
-	console.log(`Validate in a controller with await new ${className}().validate(request).`);
+	console.log(
+		`Declare input: ${className} on the route; the handler receives the validated input.`,
+	);
 }
 
 export { makeRequestCommand, requestScaffold };

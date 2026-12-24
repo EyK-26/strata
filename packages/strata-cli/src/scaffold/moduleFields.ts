@@ -48,7 +48,7 @@ function applyModuleFields(
 			join('http', 'requests', `${action}${moduleName}Request.ts`),
 			renderRequest(`${action}${moduleName}Request`, fields, {
 				partial: action === 'Update',
-				named: rls,
+				named: true,
 				tenant: rls,
 			}),
 		);

@@ -55,8 +55,8 @@ import paths from "../../strata.config.ts";
 import { databaseOptions } from "./database.ts";
 import auth from "../config/auth.ts";
 import { modelDefinitions } from "../models/register.ts";
-import { apiRoutes } from "../routes/api.ts";
-import { webRoutes } from "../routes/web.ts";
+import apiRoutes from "../routes/api.ts";
+import webRoutes from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
 ${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
@@ -170,12 +170,11 @@ export function createSchedule(app: Pick<CommandBootstrappedApp, "invoke" | "aud
 `;
 }
 
-/** A single application-owned policy map; route factories can use policyResource for typed keys. */
+/** A single application-owned policy map. */
 function renderPoliciesRegisterTs(): string {
 	return `import { definePolicies } from "@getstrata/core/auth/policy";
 
-// Import your policy classes here and add resource keys to this map.
-// Use policyResource(policies, "resource") in routes for checked resource names.
+// Import your policy classes here, under the resource names your routes use.
 const policies = definePolicies({});
 
 export { policies };

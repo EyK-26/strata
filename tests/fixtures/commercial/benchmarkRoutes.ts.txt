@@ -1,4 +1,11 @@
 import type { AppModule } from '@getstrata/bootstrap/contracts';
+import {
+	type Context,
+	defineRoutes,
+	get,
+	type ModuleServices,
+	post,
+} from '@getstrata/bootstrap/routes';
 
 import { workerBenchListeners } from '../../../benchWorkers.ts';
 import { Product, toCatalogProduct } from '../shop/index.ts';
@@ -6,56 +13,56 @@ import { Product, toCatalogProduct } from '../shop/index.ts';
 const staticModelApi = process.env.SHOP_MODEL_API === 'static';
 
 export const fills = new Map<string, number>();
+
+const query = ({ database }: Context) =>
+	staticModelApi ? Product.query() : database.model(Product).query();
+
+class BenchmarkController {
+	constructor(private readonly services: ModuleServices) {}
+
+	probe() {
+		return new Response(null, { status: 204 });
+	}
+
+	async invalidate() {
+		await this.services.cache.tags('bench-item').flush();
+		return new Response(null, { status: 204 });
+	}
+
+	async item(context: Context) {
+		const id = Number(new URL(context.request.url).searchParams.get('id'));
+		return Response.json(toCatalogProduct(await query(context).with('category').findOrFail(id)));
+	}
+
+	async fill(context: Context) {
+		const key = 'item.' + new URL(context.request.url).searchParams.get('batch');
+		fills.set(key, (fills.get(key) ?? 0) + 1);
+		return toCatalogProduct(await query(context).with('category').findOrFail(1));
+	}
+
+	async attachment({ request }: Context) {
+		const file = (await request.formData()).get('attachment');
+		if (!(file instanceof File)) return new Response(null, { status: 422 });
+		return Response.json({ size: file.size, digest: Bun.hash.crc32(await file.bytes()) });
+	}
+}
+
+const browse = { auth: 'required', ability: 'shop:catalog' } as const;
+
 export default {
 	name: 'benchmark',
 	durableListeners: [...workerBenchListeners],
-	routes({ kernel, cachedJson, dependencies }) {
-		const browse = { auth: 'required', ability: 'shop:catalog' } as const;
-		return {
-			'/api/v1/auth-probe': {
-				GET: kernel.route(() => new Response(null, { status: 204 }), browse),
-			},
-			'/api/v1/invalidate': {
-				POST: kernel.route(async () => {
-					await dependencies.cache.forget('item.0');
-					return new Response(null, { status: 204 });
-				}, browse),
-			},
-			'/api/v1/item': {
-				GET: kernel.route(async (request, { database }) => {
-					const query = staticModelApi
-						? Product.query()
-						: database.model(Product).query();
-					const item = await query.with('category')
-						.findOrFail(Number(new URL(request.url).searchParams.get('id')));
-					return Response.json(toCatalogProduct(item));
-				}, browse),
-			},
-			'/api/v1/fill': {
-				GET: kernel.route((request, { database }) => {
-					const key = 'item.' + new URL(request.url).searchParams.get('batch');
-					return cachedJson(
-						key,
-						async () => {
-							fills.set(key, (fills.get(key) ?? 0) + 1);
-							const query = staticModelApi ? Product.query() : database.model(Product).query();
-							return toCatalogProduct(await query.with('category').findOrFail(1));
-						},
-						[],
-						request,
-					);
-				}, browse),
-			},
-			'/api/v1/attachment': {
-				POST: kernel.route(
-					async (request) => {
-						const file = (await request.formData()).get('attachment');
-						if (!(file instanceof File)) return new Response(null, { status: 422 });
-						return Response.json({ size: file.size, digest: Bun.hash.crc32(await file.bytes()) });
-					},
-					{ auth: 'required', ability: 'shop:checkout' },
-				),
-			},
-		};
-	},
+	routes: defineRoutes({
+		probe: get('/auth-probe', [BenchmarkController, 'probe'], browse),
+		invalidate: post('/invalidate', [BenchmarkController, 'invalidate'], browse),
+		item: get('/item', [BenchmarkController, 'item'], browse),
+		fill: get('/fill', [BenchmarkController, 'fill'], {
+			...browse,
+			cache: { tags: ['bench-item'] },
+		}),
+		attachment: post('/attachment', [BenchmarkController, 'attachment'], {
+			auth: 'required',
+			ability: 'shop:checkout',
+		}),
+	}),
 } satisfies AppModule;

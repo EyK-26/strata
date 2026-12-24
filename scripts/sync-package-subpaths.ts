@@ -241,9 +241,7 @@ const BOOTSTRAP_SUBPATHS = [
 	'databaseCommands',
 	'testing',
 	'buildModuleRoutes',
-	'buildWebModuleRoutes',
 	'cache/modelCacheTags',
-	'cachedJson',
 	'config',
 	'contracts',
 	'createWebRoutes',
@@ -253,7 +251,6 @@ const BOOTSTRAP_SUBPATHS = [
 	'discoverJobs',
 	'events',
 	'health',
-	'httpKernel',
 	'integrations/schema',
 	'persistenceContracts',
 	'persistenceInvocation',
@@ -263,6 +260,7 @@ const BOOTSTRAP_SUBPATHS = [
 	'metricsRoutes',
 	'queue/defaultJobs',
 	'routePlan',
+	'routes',
 	'schedule',
 	'secretsGuard',
 	'viewProvider',
@@ -390,6 +388,10 @@ async function updatePackageJson(packageDir: string, exports: PackageExports): P
 
 	packageJson.imports = {
 		...packageJson.imports,
+		'#strata-http-kernel': {
+			types: './dist/bootstrap/httpKernel.d.ts',
+			default: './dist/internal/httpKernel.js',
+		},
 		'#strata-job-discovery': {
 			types: './dist/bootstrap/jobDiscoveryState.d.ts',
 			default: './dist/internal/jobDiscoveryState.js',

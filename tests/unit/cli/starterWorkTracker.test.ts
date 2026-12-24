@@ -83,14 +83,8 @@ for (const [frontend, auth] of [
 			'modelDefinitions = Object.freeze([WorkProject, WorkTask,',
 		);
 		expect(read('src/outbox/registry.ts')).toContain('[workTrackerListener]');
-		for (const [kind, name] of [
-			['api', 'workTrackerApiRoutes'],
-			['web', 'workTrackerWebRoutes'],
-		]) {
-			expect(read(`src/routes/${kind}.ts`)).toMatch(
-				new RegExp(`return composeRouteMaps\\(.*${name}\\(context\\)\\);`),
-			);
-		}
+		expect(read('src/routes/api.ts')).toContain('[WorkTrackerController, "store"]');
+		expect(read('src/routes/web.ts')).toContain('[WorkTrackerController, "storeFromPage"]');
 
 		expect(read('src/domain/workTracker.ts')).toContain(
 			'await gate(tx).authorize("work","mutateTask",principal,organizationId)',
@@ -106,9 +100,7 @@ for (const [frontend, auth] of [
 		expect(read('src/models/workTracker.ts')).toContain(
 			'this.hasMany(() => WorkTask, "project_id")',
 		);
-		expect(read('src/http/controllers/WorkTrackerController.ts')).toContain(
-			'ports.established.tenant.id',
-		);
+		expect(read('src/http/controllers/WorkTrackerController.ts')).toContain('context.tenant.id');
 		expect(read('src/http/controllers/WorkTrackerController.ts')).toContain(
 			'currentRequestMeta().resolveCsrfToken?.()',
 		);

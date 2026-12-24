@@ -349,7 +349,7 @@ import { JobFlows } from '@getstrata/core/queue/publicQueue';
 const invoices = JobFlows.define(APPLICATION_OUTBOX, [ImportInvoice, RecalculateTotals]);
 // In defineApp, include invoices.listener in outbox.listeners.
 
-// In a module route factory, use the application's services.
+// In a controller, use the application's services.
 const flows = invoices.using(services.outbox);
 
 // In an application transaction

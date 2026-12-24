@@ -74,6 +74,21 @@ interface RouteModelContract {
 	readonly conceal?: boolean;
 }
 
+/** What a route declared with `defineRoutes` says about itself. */
+interface RouteDescription {
+	readonly name: string;
+	readonly action: string;
+	/** The file and line of the declaration. */
+	readonly source?: string;
+	/** The module that declares the route; absent for the application's own route files. */
+	readonly module?: string;
+	readonly input?: Readonly<{ class: string; schema?: OpenApiSchema }>;
+	readonly query?: string;
+	readonly output?: OpenApiSchema;
+	readonly throttle?: string;
+	readonly middleware?: readonly string[];
+}
+
 interface RegisteredRoute {
 	readonly method: string;
 	readonly path: string;
@@ -84,6 +99,7 @@ interface RegisteredRoute {
 	/** The status of a statically declared response, where the transport knows it. */
 	readonly responseStatus?: number;
 	readonly openApi?: Readonly<OpenApiOperation>;
+	readonly declared?: RouteDescription;
 }
 
 export type {
@@ -96,5 +112,6 @@ export type {
 	OpenApiSchema,
 	RegisteredRoute,
 	RouteCredentials,
+	RouteDescription,
 	RouteModelContract,
 };

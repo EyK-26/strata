@@ -63,6 +63,8 @@ interface FieldSpec {
 		/** The target is the model that declares the field. */
 		readonly self?: boolean;
 	};
+	/** A nested resource takes it from the route: no request may set it. */
+	readonly fromRoute?: boolean;
 }
 
 /** A parsed field; a `belongsTo` one still names its relation and target only. */

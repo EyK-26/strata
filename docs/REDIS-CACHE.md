@@ -20,7 +20,7 @@ and remove the whole namespace together.
 
 ## API
 
-Use `dependencies.cache` in your route factory, including
+Use a controller's `services.cache`, including
 `cache.tags(...names).remember(key, loader)`. Durations are milliseconds. Writes replace an
 entry's tags; tagged reads return an existing value only if it carries every requested tag.
 Reads never attach tags. Concurrent Redis callers requesting new tags restart ownership with
@@ -37,10 +37,9 @@ for custom adapters. Exact `invalidate` / `forget` retains its boolean result fo
 Prefix invalidation matches the exact key and its `prefix?…` variants. Tenant invalidation stays
 within its partition; a global tag flush reaches global and tenant copies.
 
-In a route factory, use `cachedJson(key, loader, tags?, request?)` from the module
-route context. Include the query parameters that affect the response in `key`
-and pass the incoming request for conditional response handling. Automatic model
-write invalidation uses the model's table name as its default tag.
+A `GET` route declared with `cache: { tags }` stores its JSON per visitor, workspace and URL,
+and answers conditional requests. `tags` may be a function of the path parameters. Automatic
+model write invalidation uses the model's table name as its default tag.
 
 ## Storage and expiration
 

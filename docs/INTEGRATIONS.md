@@ -59,7 +59,7 @@ The framework records the event id and applies the subscription update in the sa
 
 Subscription creation returns `signingSecret` once. Pass it to the receiver and keep it in a secret manager. The database uses the configured `KMS_ENCRYPTION_KEYRING`. Keep the prior keys available until subscriptions using them have been recreated. The delivery log stores the exact signed body as text. The diagnostics response includes status and outcome while leaving the body and secret in database storage.
 
-Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The framework registers the `webhook.publish` listener. Pass `services.outbox` from the route factory to the controller, or use `app.outbox` in commands. Write the event in the business transaction:
+Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The framework registers the `webhook.publish` listener. Use a controller's `services.outbox`, or use `app.outbox` in commands. Write the event in the business transaction:
 
 ```ts
 await outbox.publish(transaction, 'webhook.publish', {

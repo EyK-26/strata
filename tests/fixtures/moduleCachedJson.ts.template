@@ -1,42 +1,47 @@
-import type { AppModule, AppRouteDeclarations, AppRouteValue, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
-import { apiPrefix } from "@getstrata/core/runtime/appKeyPrefix";
+import type { AppModule } from "@getstrata/bootstrap/contracts";
+import { defineRoutes, get, type ModuleServices } from "@getstrata/bootstrap/routes";
 
-function routes({ cachedJson, dependencies }: ModuleRouteContext, mode: string): AppRouteDeclarations {
-  const result: { [path: string]: AppRouteValue } = {};
-  const base = `${mode === "api" ? apiPrefix(process.env) : ""}/qualification-cache/${mode}`;
-  for (const tagged of [false, true]) {
-    let loads = 0;
-    const key = `qualification-json-${mode}-${tagged}`;
-    const tag = `${key}-tag`;
-    const path = `${base}/${tagged ? "tagged" : "plain"}`;
-    result[path] = {
-      GET: (request: Request) => cachedJson(key, async () => ({ loads: ++loads }), tagged ? [tag] : [], request),
-    };
-    result[`${path}/invalidate`] = {
-      GET: async () => {
-        if (!tagged) return Response.json(await dependencies.cache.forget(key));
-        await dependencies.cache.tags(tag).flush();
-        return new Response(null, { status: 204 });
-      },
-    };
+const tag = "qualification-json-tag";
+
+class CacheProbe {
+  private plain = 0;
+  private tagged = 0;
+  private attempts = 0;
+
+  constructor(private readonly services: ModuleServices) {}
+
+  plainRead() {
+    return { loads: ++this.plain };
   }
-  let attempts = 0;
-  result[`${base}/failure`] = {
-    GET: (request: Request) => cachedJson(`qualification-failure-${mode}`, async () => {
-      if (++attempts === 1) throw new Error("expected qualification loader failure");
-      return { attempts };
-    }, [], request),
-  };
-  result[`${base}/without-request`] = {
-    GET: () => cachedJson(`qualification-false-${mode}`, async () => false),
-  };
-  return result;
+
+  taggedRead() {
+    return { loads: ++this.tagged };
+  }
+
+  async invalidate() {
+    await this.services.cache.tags(tag).flush();
+    return new Response(null, { status: 204 });
+  }
+
+  failure() {
+    if (++this.attempts === 1) throw new Error("expected qualification loader failure");
+    return { attempts: this.attempts };
+  }
+
+  falsy() {
+    return false;
+  }
 }
 
 const module: AppModule = {
   name: "qualification-cache",
-  routes: (context) => routes(context, "api"),
-  webRoutes: (context) => routes(context, "web"),
+  routes: defineRoutes({
+    plain: get("/qualification-cache/plain", [CacheProbe, "plainRead"], { cache: {} }),
+    tagged: get("/qualification-cache/tagged", [CacheProbe, "taggedRead"], { cache: { tags: [tag] } }),
+    invalidate: get("/qualification-cache/invalidate", [CacheProbe, "invalidate"]),
+    failure: get("/qualification-cache/failure", [CacheProbe, "failure"], { cache: {} }),
+    falsy: get("/qualification-cache/false", [CacheProbe, "falsy"], { cache: {} }),
+  }),
 };
 
 export default module;

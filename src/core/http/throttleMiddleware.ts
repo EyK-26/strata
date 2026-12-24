@@ -343,7 +343,7 @@ interface NamedThrottle {
 type NamedThrottles = Readonly<Record<string, NamedThrottle>>;
 
 /** Credential throttles the framework owns; an application cannot redefine them. */
-const BUILT_IN_ROUTE_THROTTLES: ReadonlySet<string> = new Set(['login', 'register']);
+const BUILT_IN_ROUTE_THROTTLES: ReadonlySet<string> = new Set(['api', 'login', 'register']);
 
 const THROTTLE_NAME = /^[a-z][a-z0-9-]{0,47}$/;
 

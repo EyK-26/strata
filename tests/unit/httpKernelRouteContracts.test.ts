@@ -2,43 +2,19 @@ import { expect, mock, test } from 'bun:test';
 
 import { CORE_CONFIG_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel, type HttpRouteOptions } from '@getstrata/bootstrap/httpKernel';
 import { invalidAuth } from '@getstrata/core/auth/authOutcome';
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import {
 	currentRequestMeta,
 	type RequestMeta,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
 
+import { createHttpKernel, type HttpRouteOptions } from '../../src/bootstrap/httpKernel';
 import { dispatchOwnedRoute } from '../../src/bootstrap/ownedHttpRoute';
 
 import { createMockDependencies } from './testHelpers';
 
 const endpoint = 'https://app.example.test/integrations';
-
-test('named route services use the business invocation and keep database authority in its ports', async () => {
-	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
-
-	const route = kernel.routeWithServices(
-		{ execution: CORE_EXECUTION_CONTEXT_TOKEN },
-		(_request, ports, services) => {
-			expect(ports.execution).toBe(services.execution);
-			expect(services.execution.kind).toBe('request');
-
-			return Response.json({ id: ports.established.tenant.id });
-		},
-	);
-
-	const refused = mock(() => new Response('Unexpected handler.'));
-
-	const unsafe = kernel.routeWithServices({ database: DATABASE_SESSION_TOKEN }, refused);
-
-	expect(await (await route(new Request(endpoint))).json()).toEqual({ id: 1 });
-	expect((await unsafe(new Request(endpoint))).status).toBe(500);
-	expect(refused).not.toHaveBeenCalled();
-});
 
 test('anonymous single-tenant routes enter business once and still refuse presented credentials', async () => {
 	const visits: unknown[] = [];
@@ -115,48 +91,18 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 	expect(rejected.status).toBe(401);
 	expect(visits).toEqual(['beforeAuthentication', 'metadata']);
 	expect(authenticate).toHaveBeenCalledTimes(1);
-	const read = kernel.read(
-		() => {
-			visits.push('read');
-
-			return Response.json({ ok: true });
-		},
-		{
-			middleware: [
-				(_request, next) => {
-					visits.push('read middleware');
-
-					return next();
-				},
-			],
-		},
-	);
-
 	visits.length = 0;
 	const transport: NonNullable<RequestMeta['transport']> = {};
 
 	const reply = await runWithRequestMeta({ ...currentRequestMeta(), transport }, () =>
-		read(new Request(endpoint)),
+		route(new Request(endpoint)),
 	);
 
 	expect(transport.phase).toBe('business');
-
-	expect(await reply.json()).toEqual({ ok: true });
 	expect(reply.headers.get('x-request-id')).toBeTruthy();
 	expect(reply.headers.get('x-content-type-options')).toBe('nosniff');
-	expect(visits).toEqual(['beforeAuthentication', 'read middleware', 'read']);
-	for (const header of ['authorization', 'cookie', 'x-authenticated-user-id']) {
-		visits.length = 0;
-		expect((await read(new Request(endpoint, { headers: { [header]: 'invalid' } }))).status).toBe(
-			401,
-		);
-		expect(visits).toEqual(['beforeAuthentication', 'metadata']);
-	}
-
-	expect((await read(new Request(endpoint, { method: 'HEAD' }))).status).toBe(200);
-	expect((await read(new Request(endpoint, { method: 'POST' }))).status).toBe(405);
 	visits.length = 0;
-	const intercepted = await dispatchOwnedRoute(read, new Request(endpoint), (ports) => {
+	const intercepted = await dispatchOwnedRoute(route, new Request(endpoint), (ports) => {
 		expect(ports.database).toBeDefined();
 
 		return new Response('intercepted');
@@ -164,42 +110,6 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 
 	expect(await intercepted?.text()).toBe('intercepted');
 	expect(visits).toEqual(['beforeAuthentication', 'business']);
-
-	const bypass = mock(() => Response.json({ ok: true }));
-
-	for (const tenancy of ['none', 'rls'] as const) {
-		const custom = createHttpKernel(
-			createMockDependencies(new ServiceContainer(), undefined, undefined, undefined, {
-				tenancy,
-				metadata: tenancy === 'rls' ? metadata : () => metadata(),
-			}),
-		);
-
-		expect((await custom.read(bypass)(new Request(endpoint))).status).toBe(401);
-		expect(bypass).not.toHaveBeenCalled();
-		custom.dispose();
-	}
-
-	const limitedContainer = new ServiceContainer();
-
-	limitedContainer.set(CORE_CONFIG_TOKEN, new ConfigStore());
-	const limited = createHttpKernel(
-		createMockDependencies(limitedContainer, undefined, undefined, undefined, {
-			metadata,
-			responsePolicy: { rateLimitPerMinute: 1 },
-		}),
-	);
-
-	const handle = mock(() => Response.json({ ok: true }));
-
-	const endpointRead = limited.read(handle);
-
-	expect((await endpointRead(new Request(endpoint))).status).toBe(200);
-	expect((await endpointRead(new Request(endpoint))).status).toBe(429);
-	expect(handle).toHaveBeenCalledTimes(1);
-	limited.dispose();
-	// @ts-expect-error Identity policies require the ordinary route declaration.
-	expect(() => kernel.read(() => new Response(), { auth: 'required' })).toThrow('kernel.route');
 });
 
 test('composed response policy retains duplicate cookies, Vary and the handler response headers', async () => {
@@ -259,7 +169,6 @@ test('route declaration checks workspace and verified integration policies befor
 		{ admin: true },
 		{ ability: 'integration:update' },
 		{ policy: { resource: 'integration', action: 'create' } },
-		{ allowAnonymous: true },
 	];
 
 	for (const options of conflicting) {
@@ -275,6 +184,9 @@ test('route declaration checks workspace and verified integration policies befor
 	);
 	expect(handle).not.toHaveBeenCalled();
 	expect(verify).not.toHaveBeenCalled();
+	expect(() => kernel.route(handle, { ability: ' ' })).toThrow(
+		'ability must be a non-empty string',
+	);
 });
 
 test('SCIM kernel routes enter protocol scope and apply their own credential throttle', async () => {

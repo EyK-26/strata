@@ -2,7 +2,6 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
@@ -25,6 +24,7 @@ import {
 import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import {
 	createIsolatedPostgres,
@@ -179,7 +179,7 @@ for (const kind of ['numeric', 'key'] as const) {
 		const handler = bind(
 			kind,
 			async () => row,
-			{ resource: 'widget', action: 'update' },
+			{ resource: 'widget', action: 'update', requireIfMatch: true },
 			async () => {
 				handlers++;
 
@@ -208,7 +208,7 @@ for (const kind of ['numeric', 'key'] as const) {
 		const scoped = bind(
 			kind,
 			async () => row,
-			{ resource: 'widget', action: 'update' },
+			{ resource: 'widget', action: 'update', requireIfMatch: true },
 			async () => Response.json(row),
 			{ auth: establishedAuthReader, authorize: async () => {}, etagEnabled: true },
 		);
@@ -494,7 +494,12 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 							return record;
 						},
-						{ resource: 'widget', action, etag: action === 'view' },
+						{
+							resource: 'widget',
+							action,
+							etag: action === 'view',
+							requireIfMatch: action === 'update',
+						},
 						async (_request, record) => {
 							handlers++;
 

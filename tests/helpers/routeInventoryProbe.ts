@@ -5,11 +5,10 @@
  */
 import { join } from 'node:path';
 
-import { HttpKernel } from '@getstrata/bootstrap/httpKernel';
-
 import { AccountApiController } from '../../src/bootstrap/auth/accountApiController';
 import { AccountWebController } from '../../src/bootstrap/auth/accountWebController';
 import { SingleSignOnController } from '../../src/bootstrap/auth/enterpriseHttp';
+import { HttpKernel } from '../../src/bootstrap/httpKernel';
 
 const PROBE = 'x-probe';
 

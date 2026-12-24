@@ -19,8 +19,6 @@ export interface Attempt {
 	resources: Resource[];
 	factoryCalls: number;
 	handlers: number;
-	getters: number;
-	traps: number;
 	startupError: Error;
 	cleanupError: Error;
 	drainError: Error;
@@ -38,8 +36,6 @@ export function begin(mode: Mode): Attempt {
 		resources: [],
 		factoryCalls: 0,
 		handlers: 0,
-		getters: 0,
-		traps: 0,
 		startupError: new Error(`owned ${mode} startup`),
 		cleanupError: new Error(`owned ${mode} cleanup`),
 		drainError: new Error(`owned ${mode} drain`),

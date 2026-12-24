@@ -8,12 +8,13 @@ import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_CACHE_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
 	CORE_STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
 import { Job } from '@getstrata/core/queue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
@@ -25,7 +26,6 @@ import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
-	APPLICATION_CACHE,
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_WEBHOOKS,
@@ -213,7 +213,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 				definition: definition(root),
 				env,
 				auth,
-				cache: scope.resolve(APPLICATION_CACHE),
+				cache: scope.resolve(CORE_CACHE_TOKEN),
 				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 				events: scope.resolve(CORE_EVENT_BUS_TOKEN),
@@ -552,7 +552,7 @@ test('application view data renders established users and leaves provider select
 				definition: definition(root),
 				env,
 				auth,
-				cache: scope.resolve(APPLICATION_CACHE),
+				cache: scope.resolve(CORE_CACHE_TOKEN),
 				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 				events: scope.resolve(CORE_EVENT_BUS_TOKEN),
@@ -647,7 +647,8 @@ for (const { name, env, options, partitioned } of [
 		);
 
 		const declaration = services.find(
-			(service) => service.kind === 'resource' && service.token === APPLICATION_CACHE,
+			(service) =>
+				service.kind === 'resource' && serviceTokenName(service.token) === 'application.cache',
 		) as unknown as {
 			create: () => {
 				open: () => { value: import('@getstrata/core/cache/repository').CacheRepository };

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN, CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { runWithAuthContext } from '@getstrata/core/auth/authContext';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import { ForbiddenError } from '@getstrata/core/errors/http';
@@ -17,6 +16,7 @@ import {
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationConfigProvider } from '../../src/bootstrap/application/services';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';

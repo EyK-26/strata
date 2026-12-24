@@ -1,4 +1,5 @@
 import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import { CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 /**
  * What `billing` and `webhooks` in `defineApp` add to an application: routes, the durable
@@ -8,9 +9,9 @@ import type { DurableListener } from '@getstrata/core/events/outbox';
 
 import { APPLICATION_BILLING } from '../application/services';
 import { bootRefusal } from '../bootRefusal';
-import type { AppDependencies, AppRouteDeclarations } from '../contracts';
+import type { AppDependencies } from '../contracts';
 import { createHttpKernel } from '../httpKernel';
-import { composeRouteMaps } from '../routePlan';
+import { composeRouteMaps } from '../routeCompiler';
 import { APPLICATION_WEBHOOKS, DispatchOutboundWebhookJob } from '../webhooks';
 
 import { type BillingOptions, billingRoutes } from './billing';

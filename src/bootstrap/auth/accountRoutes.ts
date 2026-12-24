@@ -11,7 +11,7 @@ import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies, AppRouteMap } from '../contracts';
 import { createHttpKernel } from '../httpKernel';
-import { composeRouteMaps } from '../routePlan';
+import { composeRouteMaps } from '../routeCompiler';
 
 import { accountApiRoutes, scimRoutes } from './accountApiRoutes';
 import { accountBrowserRoutes, accountPages } from './accountBrowserRoutes';

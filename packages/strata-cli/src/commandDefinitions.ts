@@ -167,9 +167,20 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 				value: '<fragment>',
 				description: 'Show routes whose path contains the fragment.',
 			},
+			name: {
+				type: 'string',
+				value: '<fragment>',
+				description: 'Show routes whose name contains the fragment.',
+			},
 			json: JSON_OUTPUT,
 		},
 		examples: ['bun strata route:list', 'bun strata route:list --path /api --json'],
+		guide: 'BUILDING-APPS.md',
+	}),
+	tool('route:show', {
+		description: 'Show one route: its access rules, input, output and source',
+		arguments: [{ name: 'name', description: 'A route name, as route:list shows it' }],
+		examples: ['bun strata route:show api.projects.show'],
 		guide: 'BUILDING-APPS.md',
 	}),
 	tool('db:show', {

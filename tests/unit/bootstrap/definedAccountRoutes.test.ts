@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
+import type { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, post } from '@getstrata/bootstrap/routes';
+import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { defineModel, field } from '@getstrata/core/database/model';
 
 import { defineApp } from '../../../src/bootstrap/application.ts';
@@ -167,4 +170,131 @@ test('SCIM is refused on a users model without the workspace field', () => {
 			auth: defineAuth({ model: Member, guards: ['api'], scim: true } as never),
 		} as never),
 	).toThrow('"scim" needs "tenant_id: field.number()"');
+});
+
+test('a route asking for an ability no role holds refuses the boot, naming where to grant it', async () => {
+	const inspect = (options: {
+		ability?: { ability?: string; tokenAbility?: string };
+		grants?: readonly string[];
+		roleAbilities?: () => string[];
+		guards?: readonly string[];
+	}) =>
+		defineApp({
+			root: tmpdir(),
+			frontend: 'react',
+			renderPage: () => '',
+			tenancy: 'none',
+			database: () => ({ url: environment.APP_DATABASE_URL }),
+			ensureDatabase: async () => {},
+			outbox: { listeners: [] },
+			auth: defineAuth({
+				model: User,
+				guards: options.guards ?? ['session', 'api'],
+				...(options.roleAbilities ? { roleAbilities: options.roleAbilities } : {}),
+			} as never),
+			discovery: {
+				modules: [
+					{
+						name: 'products',
+						...(options.grants ? { abilities: { member: options.grants } } : {}),
+						routes: defineRoutes({
+							archive: post(
+								'/products/archive',
+								async () => new Response(),
+								options.ability ?? { tokenAbility: 'products:archive' },
+							),
+						}),
+					},
+				],
+			},
+		} as never).inspectRoutes(environment);
+
+	const refused =
+		/"products\.api\.archive" requires the ability "products:archive".*src\/modules\/products\/index\.ts/;
+
+	await expect(inspect({})).rejects.toThrow(refused);
+	await expect(inspect({ ability: { ability: 'products:archive' } })).rejects.toThrow(refused);
+	await expect(inspect({ grants: ['products:archive'] })).resolves.toBeDefined();
+	// Nothing to list: the application's resolver may grant it.
+	await expect(inspect({ roleAbilities: () => [] })).resolves.toBeDefined();
+	// An application that issues no tokens is never asked for a token ability.
+	await expect(inspect({ guards: ['session'] })).resolves.toBeDefined();
+});
+
+function inspectAbility(
+	options: {
+		tenancy?: 'none' | 'rls';
+		tokenAbility: string;
+		selection?: Record<string, unknown>;
+		definition?: Record<string, unknown>;
+		providers?: readonly unknown[];
+	} = { tokenAbility: 'products:archive' },
+) {
+	const { tenancy = 'none' } = options;
+
+	return defineApp({
+		root: tmpdir(),
+		frontend: 'react',
+		renderPage: () => '',
+		tenancy,
+		database: () => ({ url: environment.APP_DATABASE_URL }),
+		ensureDatabase: async () => {},
+		outbox: { listeners: [] },
+		auth: defineAuth({ model: User, guards: ['api'], ...options.selection } as never),
+		discovery: {
+			modules: [
+				{
+					name: 'products',
+					...(options.providers ? { providers: options.providers } : {}),
+					routes: defineRoutes({
+						archive: post('/products/archive', async () => new Response(), {
+							tokenAbility: options.tokenAbility,
+						}),
+					}),
+				},
+			],
+		},
+		...options.definition,
+	} as never).inspectRoutes({
+		...environment,
+		...(tenancy === 'rls'
+			? { OPERATIONS_DATABASE_URL: 'postgresql://operations:secret@127.0.0.1:1/routes' }
+			: {}),
+	});
+}
+
+test("an application's own ability checker may grant what no list shows", async () => {
+	const checker = { tokenCan: () => true, requireAbility: () => undefined };
+
+	await expect(
+		inspectAbility({
+			tokenAbility: 'products:archive',
+			providers: [
+				{
+					name: 'products.abilities',
+					register({ container }: { container: ServiceContainer }) {
+						container.set(CORE_ABILITY_CHECKER_TOKEN, checker);
+					},
+				},
+			],
+		}),
+	).resolves.toBeDefined();
+});
+
+test('under row-level security only what a workspace request can hold counts as granted', async () => {
+	const selection = { workspaceGrants: { owner: [], admin: [], member: ['billing:read'] } };
+
+	// The platform admin holds it; no workspace request carries the platform admin's abilities.
+	await expect(
+		inspectAbility({ tenancy: 'rls', tokenAbility: 'audit:read', selection }),
+	).rejects.toThrow('requires the ability "audit:read", which no role holds');
+	// The framework's own routes declare nothing to check, with or without "workspace:manage".
+	await expect(
+		inspectAbility({
+			tenancy: 'rls',
+			tokenAbility: 'billing:read',
+			selection,
+			definition: { billing: true, webhooks: true },
+		}),
+	).resolves.toBeDefined();
 });

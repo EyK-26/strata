@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { composeMiddleware, type Middleware } from '@getstrata/core/http/middleware';
 import { withJsonErrorHandling } from '@getstrata/core/http/response';
 import type { RouteRequest } from '@getstrata/core/http/route';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import { bindRouteModel } from '@getstrata/core/http/routeModelBinding';
+
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 
 import { createMockDependencies } from './testHelpers';
 

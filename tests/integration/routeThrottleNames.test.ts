@@ -8,7 +8,6 @@ import {
 	REDIS_URL_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import {
@@ -25,6 +24,7 @@ import {
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
 
+import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { createMockDependencies } from '../unit/testHelpers';

@@ -1,3 +1,4 @@
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 /**
  * The browser account pages' routes and the single sign-on redirects. The pages themselves are
  * the application's: the controller renders `auth/<name>` through its view renderer.
@@ -9,7 +10,6 @@ import type {
 } from '@getstrata/core/openapi/registeredRoute';
 import type { NamespacedViewRenderer } from '@getstrata/core/view';
 
-import type { AppRouteDeclarations } from '../contracts';
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
@@ -107,10 +107,7 @@ export function accountBrowserRoutes(
 	}
 
 	if (github || oidc || saml) {
-		// Sign-in redirects and callbacks keep the API surface: no page renders from them.
-		const api: BoundRoute = (handler, options = {}) => kernel.route(handler, options);
-
-		Object.assign(routes, singleSignOnRoutes(api, new SingleSignOnController(services), features));
+		Object.assign(routes, singleSignOnRoutes(web, new SingleSignOnController(services), features));
 	}
 
 	return routes;
@@ -157,6 +154,9 @@ function singleSignOnRoutes(
 	sso: SingleSignOnController,
 	{ github, oidc, saml }: AccountRouteFeatures,
 ): AppRouteDeclarations {
+	// The browser surface has no request limit of its own, and these reach a provider.
+	const throttle = 'api';
+
 	const start = (summary: string, unavailable?: string) => ({
 		summary,
 		responses: {
@@ -170,12 +170,14 @@ function singleSignOnRoutes(
 			? {
 					'/auth/saml': {
 						GET: route(sso.startSaml, {
+							throttle,
 							identity: true,
 							openApi: start('Start SAML sign-in', 'SAML sign-in unavailable'),
 						}),
 					},
 					'/auth/saml/metadata': {
 						GET: route(sso.samlMetadata, {
+							throttle,
 							openApi: {
 								summary: 'Read SAML service provider metadata',
 								responses: {
@@ -191,6 +193,7 @@ function singleSignOnRoutes(
 					// The provider posts the response: the state cookie, not CSRF, binds it.
 					'/auth/saml/acs': {
 						POST: route(sso.completeSaml, {
+							throttle,
 							identity: true,
 							csrf: 'exempt',
 							openApi: {
@@ -214,12 +217,14 @@ function singleSignOnRoutes(
 			? {
 					'/auth/github': {
 						GET: route(sso.startGitHub, {
+							throttle,
 							identity: true,
 							openApi: start('Start GitHub sign-in'),
 						}),
 					},
 					'/auth/github/callback': {
 						GET: route(sso.completeGitHub, {
+							throttle,
 							identity: true,
 							openApi: {
 								summary: 'Complete GitHub sign-in',
@@ -235,12 +240,14 @@ function singleSignOnRoutes(
 			? {
 					'/auth/oidc': {
 						GET: route(sso.startOidc, {
+							throttle,
 							identity: true,
 							openApi: start('Start OIDC sign-in', 'OIDC sign-in unavailable'),
 						}),
 					},
 					'/auth/oidc/callback': {
 						GET: route(sso.completeOidc, {
+							throttle,
 							identity: true,
 							openApi: {
 								summary: 'Complete OIDC sign-in',

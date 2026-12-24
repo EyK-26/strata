@@ -74,7 +74,12 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 				},
 			},
 		},
-		{ method: 'PUT', path, middleware: [], model: { ...record, action: 'update' } },
+		{
+			method: 'PUT',
+			path,
+			middleware: [],
+			model: { ...record, action: 'update', requireIfMatch: true },
+		},
 		{
 			method: 'PATCH',
 			path,
@@ -149,4 +154,14 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 			default: { description: 'Negotiated' },
 		},
 	});
+});
+
+test('a route limit of its own is documented, the API limit of every route is not', () => {
+	const spec = generateOpenApiSpec([
+		{ method: 'GET', path: '/general', middleware: ['api', 'throttle:api'] },
+		{ method: 'GET', path: '/named', middleware: ['api', 'throttle:reports'] },
+	]);
+
+	expect(JSON.stringify(spec.paths['/general'])).not.toMatch(/429|throttle/);
+	expect(JSON.stringify(spec.paths['/named'])).toContain('429');
 });

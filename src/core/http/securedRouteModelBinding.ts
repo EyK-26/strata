@@ -32,6 +32,8 @@ type RouteModelAuthorization<Model = unknown> = (
 	{ resource: string; action: 'view' | 'update' | 'delete' } | CheckedRecordPolicy<Model>
 ) & {
 	readonly requireIfMatch?: boolean;
+	/** Set false when a request does not act on the bound record: its validators are ignored. */
+	readonly precondition?: boolean;
 	/** A denied record looks missing by default. Set false to expose a 403. */
 	readonly conceal?: boolean;
 	/** Opt in to a strong row tag for a stable row-only view, or disable conditional reads. */
@@ -40,13 +42,9 @@ type RouteModelAuthorization<Model = unknown> = (
 
 type ModelResponsePolicy = Pick<RouteModelAuthorization, 'action' | 'etag' | 'requireIfMatch'>;
 
-function checksModelPrecondition(authorization: ModelResponsePolicy, method: string): boolean {
-	return (
-		(authorization.requireIfMatch === true ||
-			authorization.action === 'update' ||
-			authorization.action === 'delete') &&
-		!['GET', 'HEAD', 'OPTIONS'].includes(method)
-	);
+/** Every write to a bound record is checked against the validators the client sends. */
+function checksModelPrecondition(method: string): boolean {
+	return !['GET', 'HEAD', 'OPTIONS'].includes(method);
 }
 
 function mayApplyModelEtag(authorization: ModelResponsePolicy, method: string): boolean {
@@ -93,11 +91,11 @@ function enforceWritePrecondition(
 	model: unknown,
 	authorization: ModelResponsePolicy,
 ): boolean {
-	if (!checksModelPrecondition(authorization, request.method)) {
+	if (!checksModelPrecondition(request.method)) {
 		return false;
 	}
 
-	const required = authorization.requireIfMatch ?? currentRequestMeta().errorFormat !== 'web';
+	const required = authorization.requireIfMatch === true;
 
 	const hasCondition = request.headers.has('if-match') || request.headers.has('if-none-match');
 

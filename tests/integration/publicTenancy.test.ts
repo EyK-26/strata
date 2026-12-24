@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import {
 	currentAuthUser,
@@ -26,6 +25,7 @@ import {
 	type TenantMiddlewareOptions,
 } from '@getstrata/core/tenant/tenantMiddleware';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -202,6 +202,13 @@ describe('trusted public tenancy', () => {
 								tenancy: 'rls',
 								production: true,
 								allowTenantDevHeaders: false,
+								features: {
+									publicReadsEnabled: true,
+									sessionEnabled: false,
+									etagEnabled: false,
+									emailVerificationRequired: false,
+									viewsEnabled: true,
+								},
 								publicTenancy: container.resolve(CORE_PUBLIC_TENANCY_TOKEN),
 								metadata: () => ({
 									authenticate: (request) =>
@@ -227,7 +234,7 @@ describe('trusted public tenancy', () => {
 						routes: {
 							'/catalog': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(handler, { auth: 'public-read', allowAnonymous: true }),
+									kernel.route(handler, { auth: 'public-read' }),
 								),
 							},
 							'/web': {
@@ -235,20 +242,19 @@ describe('trusted public tenancy', () => {
 									kernel.route(handler, {
 										surface: 'web',
 										auth: 'public-read',
-										allowAnonymous: true,
 									}),
 								),
 							},
 							'/private': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(handler, { auth: 'public-read', allowAnonymous: false }),
+									kernel.route(handler, { auth: 'required' }),
 								),
 							},
 							'/client': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
 									kernel.route(
 										async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
-										{ auth: 'public-read', allowAnonymous: true },
+										{ auth: 'public-read' },
 									),
 								),
 							},

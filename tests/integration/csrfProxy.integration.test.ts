@@ -9,7 +9,6 @@ import {
 	CSRF_TARGET_ORIGIN_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -28,6 +27,7 @@ import { createStorageDriver, StorageManager } from '@getstrata/core/storage/sto
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { createMockDependencies } from '../unit/testHelpers';

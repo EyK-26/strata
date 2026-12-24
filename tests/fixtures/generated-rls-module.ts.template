@@ -101,16 +101,11 @@ try {
 		await call(undefined, 401);
 		await call(ungranted, 403);
 		await call(ungranted, 403, 'POST', '', { name: 'Denied by the missing ability' });
-		await call(excessive, 403);
-		await call(excessive, 403, 'POST', '', { name: 'Denied by current role' });
-		// The module grants workspace administrators, and so owners, not workspace members.
-		await call(member, 403);
-		await call(member, 403, 'POST', '', { name: 'Denied to a workspace member' });
-		const ownerRecord = await call(owner, 201, 'POST', '', { name: 'Owner' });
+		// The module grants its token abilities to members, and so to every workspace role.
+		const memberRecord = await call(member, 201, 'POST', '', { name: 'Member' });
 
-		await call(member, 403, 'GET', `/${ownerRecord.id}`);
-		await call(member, 403, 'DELETE', `/${ownerRecord.id}`);
-		await call(owner, 204, 'DELETE', `/${ownerRecord.id}`);
+		await call(excessive, 200, 'GET', `/${memberRecord.id}`);
+		await call(owner, 204, 'DELETE', `/${memberRecord.id}`);
 		const owned = await call(first, 201, 'POST', '', { name: 'First', tenant_id: 2 });
 
 		const other = await call(second, 201, 'POST', '', { name: 'Second', tenant_id: 1 });
@@ -128,9 +123,9 @@ try {
 		const etag = strongTag();
 
 		await call(first, 304, 'GET', `/${owned.id}`, undefined, { 'if-none-match': etag });
-		await call(excessive, 403, 'GET', `/${owned.id}`);
-		await call(excessive, 403, 'PATCH', `/${owned.id}`, { name: 'Role cannot update' });
-		await call(excessive, 403, 'DELETE', `/${owned.id}`);
+		await call(ungranted, 403, 'GET', `/${owned.id}`);
+		await call(ungranted, 403, 'PATCH', `/${owned.id}`, { name: 'Missing ability' });
+		await call(ungranted, 403, 'DELETE', `/${owned.id}`);
 		await call(second, 404, 'GET', `/${owned.id}`);
 		await call(second, 404, 'PATCH', `/${owned.id}`, { name: 'Cross-tenant update' });
 		await call(second, 404, 'DELETE', `/${owned.id}`);

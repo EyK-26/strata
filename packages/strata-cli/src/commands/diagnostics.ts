@@ -11,7 +11,7 @@ import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 import packageJson from '../../package.json' with { type: 'json' };
 import { withCommandCleanup } from '../commandCleanup.ts';
 import { describeTables } from '../databaseInspection.ts';
-import { printRoutes } from '../openapi.ts';
+import { printRoutes, showRoute } from '../openapi.ts';
 import { isBootRefusal } from '../presentError.ts';
 import { textTable } from '../textTable.ts';
 import type { StrataAppConfig } from '../types.ts';
@@ -23,6 +23,7 @@ export type Diagnostic =
 	| 'config:show'
 	| 'doctor'
 	| 'route:list'
+	| 'route:show'
 	| 'event:list'
 	| 'policy:list'
 	| 'db:table'
@@ -161,7 +162,7 @@ export async function runDiagnostic(
 
 	const requested = args.find((arg) => !arg.startsWith('-'));
 
-	if (name === 'db:table' && !requested) {
+	if ((name === 'db:table' || name === 'route:show') && !requested) {
 		throw new Error(`${name} requires a name.`);
 	}
 
@@ -232,6 +233,12 @@ export async function runDiagnostic(
 
 		if (name === 'route:list') {
 			return printRoutes(inventory, args);
+		}
+
+		if (name === 'route:show') {
+			stage = 'route name; route:list shows the names';
+
+			return showRoute(inventory, args);
 		}
 
 		if (!details) {

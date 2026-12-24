@@ -1,9 +1,9 @@
 import type { PublishedCoverageBaseline } from './published-coverage.ts';
 import type { PublishedSourceId } from './source-gate-scope.ts';
 
-export const COVERAGE_EXEMPT_FILES = ['src/testing/webViewSmoke.ts'] as const;
+export const COVERAGE_EXEMPT_FILES: readonly string[] = [];
 
-export const COVERAGE_EXEMPT_LIMIT = 1;
+export const COVERAGE_EXEMPT_LIMIT = 0;
 
 export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);
 

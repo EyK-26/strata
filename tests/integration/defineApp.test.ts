@@ -9,8 +9,8 @@ import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
+import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { createViewProvider } from '@getstrata/bootstrap/viewProvider';
 import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
 import { Policy, policyResource } from '@getstrata/core/auth/policy';
@@ -73,6 +73,7 @@ import {
 	defineAccountDirectory,
 	defineAuth,
 } from '../../src/bootstrap/auth/accounts';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
@@ -243,6 +244,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 
 	Object.assign(process.env, {
 		APP_ENV: 'development',
+		FEATURE_PUBLIC_READS: 'true',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		SESSION_SECRET: 'test-application-secret-of-sufficient-length',
@@ -310,7 +312,12 @@ test('application captures configuration before asynchronous provisioning and ho
 	await mkdir(join(root, 'domain/probe'), { recursive: true });
 	await writeFile(
 		join(root, 'domain/probe/index.ts'),
-		'export default {name:"probe",webRoutes:()=>({"/document":()=>new Response("document")}),routes:()=>({"/probe":()=>new Response("probe")})};',
+		`import { defineRoutes, get } from ${JSON.stringify(join(import.meta.dir, '../../src/bootstrap/routes'))};
+export default {
+	name: "probe",
+	webRoutes: defineRoutes({ document: get("/document", () => new Response("document")) }),
+	routes: defineRoutes({ probe: get("/probe", () => new Response("probe")) }),
+};`,
 	);
 	let snapshot: Readonly<Record<string, string | undefined>> | undefined;
 
@@ -349,10 +356,10 @@ test('application captures configuration before asynchronous provisioning and ho
 	expect(boot.config.databaseUrl).toBe(database.url);
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual([
+		'/api/v1/probe',
 		'/document',
 		'/health',
 		'/live',
-		'/probe',
 		'/ready',
 	]);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
@@ -444,7 +451,7 @@ test.each([false, true])(
 
 						return new Response('accepted');
 					},
-					{ auth: 'public-read', allowAnonymous: true },
+					{ auth: 'public-read' },
 				),
 			}),
 			createContextProviders: () => [
@@ -694,7 +701,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 
 					return Response.json(rows[0]);
 				},
-				{ auth: 'public-read', allowAnonymous: true },
+				{ auth: 'public-read' },
 			),
 		}),
 	});
@@ -716,6 +723,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	const first = {
 		APP_ENV: 'test',
 		APP_URL: 'http://first.example.test',
+		FEATURE_PUBLIC_READS: 'true',
 		DATABASE_URL: owned.first.url,
 		REDIS_URL: firstRedis,
 	};
@@ -723,6 +731,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	const second = {
 		APP_ENV: 'test',
 		APP_URL: 'http://second.example.test',
+		FEATURE_PUBLIC_READS: 'true',
 		DATABASE_URL: owned.second.url,
 		REDIS_URL: secondRedis,
 	};
@@ -1230,7 +1239,7 @@ test('per-boot context providers register after framework bindings and boot befo
 			return {
 				'/context-owner': createHttpKernel(dependencies).route(
 					async () => Response.json({ owner }),
-					{ auth: 'public-read', allowAnonymous: true },
+					{ auth: 'public-read' },
 				),
 			};
 		},
@@ -1370,7 +1379,7 @@ test('context providers share application services and their owner lifecycle', a
 			return {
 				'/context-service': createHttpKernel(dependencies).route(
 					async () => Response.json(resource),
-					{ auth: 'public-read', allowAnonymous: true },
+					{ auth: 'public-read' },
 				),
 			};
 		},
@@ -1674,6 +1683,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	const environment = {
 		APP_ENV: 'development',
+		FEATURE_PUBLIC_READS: 'true',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		FEATURE_SCIM: 'true',
@@ -1966,7 +1976,7 @@ async function startPublicTenantServer(
 		routes: (dependencies) => ({
 			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ auth: 'public-read', allowAnonymous: true },
+				{ auth: 'public-read' },
 			),
 		}),
 	});
@@ -2057,7 +2067,7 @@ test('starter guest metadata resolves the tenant directory through operations', 
 		routes: (dependencies) => ({
 			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json(established.tenant),
-				{ auth: 'public-read', allowAnonymous: true },
+				{ auth: 'public-read' },
 			),
 		}),
 	});
@@ -2159,7 +2169,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		routes: (dependencies) => ({
 			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ auth: 'public-read', allowAnonymous: true },
+				{ auth: 'public-read' },
 			),
 		}),
 	});
@@ -2172,6 +2182,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
+				FEATURE_PUBLIC_READS: 'true',
 				RLS_UNISOLATED_TABLES: 'approved_domains',
 				DATABASE_URL: configured[name].connection.url,
 				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
@@ -2942,19 +2953,15 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 	const tickets: AppModule = {
 		name: 'tickets',
 		abilities: { member: ['tickets:list'], workspace: { admin: ['tickets:audit'] } },
-		routes: ({ kernel }) => ({
-			'/tickets': {
-				GET: kernel.route(async () => Response.json({ listed: true }), {
-					auth: 'required',
-					ability: 'tickets:list',
-				}),
-			},
-			'/tickets/audit': {
-				GET: kernel.route(async () => Response.json({ audited: true }), {
-					auth: 'required',
-					ability: 'tickets:audit',
-				}),
-			},
+		routes: defineRoutes({
+			list: get('/tickets', () => ({ listed: true }), {
+				auth: 'required',
+				ability: 'tickets:list',
+			}),
+			audit: get('/tickets/audit', () => ({ audited: true }), {
+				auth: 'required',
+				ability: 'tickets:audit',
+			}),
 		}),
 	};
 
@@ -3037,12 +3044,12 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 	// The module's member grant reaches every workspace role; its workspace admin grant reaches
 	// workspace administrators and owners, and is denied to a workspace member.
 	for (const role of ['member', 'admin', 'owner']) {
-		expect(await visit('/tickets', role)).toBe(200);
+		expect(await visit('/api/v1/tickets', role)).toBe(200);
 	}
 
-	expect(await visit('/tickets/audit', 'member')).toBe(403);
-	expect(await visit('/tickets/audit', 'admin')).toBe(200);
-	expect(await visit('/tickets/audit', 'owner')).toBe(200);
+	expect(await visit('/api/v1/tickets/audit', 'member')).toBe(403);
+	expect(await visit('/api/v1/tickets/audit', 'admin')).toBe(200);
+	expect(await visit('/api/v1/tickets/audit', 'owner')).toBe(200);
 });
 
 test.each([
@@ -3487,21 +3494,10 @@ test.each(['default', 'replacement'] as const)(
 
 		const module: AppModule = {
 			name: 'controller.services',
-			routes(context) {
-				const controller = new DispatchController(context.services);
-
-				return {
-					'/queued': context.kernel.route(controller.submit, {
-						auth: 'public-read',
-						allowAnonymous: true,
-					}),
-				};
-			},
-			webRoutes(context) {
-				const controller = new DispatchController(context.services);
-
-				return { '/queued-web': context.kernel.route(controller.submit, { surface: 'web' }) };
-			},
+			routes: defineRoutes({
+				queued: get('/queued', [DispatchController, 'submit']),
+			}),
+			webRoutes: defineRoutes({ queued: get('/queued-web', [DispatchController, 'submit']) }),
 		};
 
 		const { app } = await fixture({
@@ -3550,7 +3546,7 @@ test.each(['default', 'replacement'] as const)(
 
 		try {
 			ok(boot.server);
-			for (const path of ['/queued', '/queued-web']) {
+			for (const path of ['/api/v1/queued', '/queued-web']) {
 				const response = await fetch(new URL(path, boot.server.url));
 
 				expect(response.status).toBe(200);

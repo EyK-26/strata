@@ -6,7 +6,6 @@ import {
 	REDIS_URL_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
@@ -16,6 +15,7 @@ import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMi
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 
 import { createMockDependencies } from './testHelpers';

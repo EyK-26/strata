@@ -3,10 +3,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileRouteMap } from '@getstrata/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
 import { Logger } from '@getstrata/core/logging/logger';
 import type { BunRequest, Server } from 'bun';
+
+import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 
 const hostname = '127.0.0.1';
 

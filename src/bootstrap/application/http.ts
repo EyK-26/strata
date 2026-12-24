@@ -2,17 +2,15 @@ import { join } from 'node:path';
 
 import {
 	type AppDependencies,
-	type AppRouteDeclarations,
 	type AppRouteMap,
 	assertAppDependenciesComplete,
 	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
 import { createHealthRoutes, type HealthProbeRuntime } from '@getstrata/bootstrap/health';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createMetricsRoutes, type MetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { webServerResource } from '@getstrata/bootstrap/web/server';
 import type { TransportDefinition } from '@getstrata/core/contracts/application';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { JsonErrorRenderer } from '@getstrata/core/http/requestMetaContext';
 import {
@@ -26,7 +24,9 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
 import type { BootstrapOptions } from '../application';
+import { createHttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
+import { composeRouteMaps } from '../routeCompiler';
 import { recordRouteContract } from '../routeContract';
 
 import type { ApplicationConfig } from './config';

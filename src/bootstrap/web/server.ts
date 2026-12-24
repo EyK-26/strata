@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import { NotFoundError } from '@getstrata/core/errors/http';
 import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 import {
@@ -29,10 +30,10 @@ import type { HTMLBundle, Serve, Server } from 'bun';
 
 import { dispatchOwnedRoute, readOwnedRouteDispatch, scimMiddleware } from '#strata-http-route';
 
-import type { AppNativeRouteValue, AppRouteDeclarations } from '../contracts.ts';
+import type { AppNativeRouteValue } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
-import { compileRouteMap } from '../routePlan';
+import { compileRouteMap } from '../routeCompiler';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
 import { assertIdleConnectionGrace, closeIdleConnections } from './idleConnections';

@@ -1,8 +1,5 @@
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
-import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
-import type { HandlerDependencies, HandlerServices } from '@getstrata/core/contracts/services';
-import type { AnyModelClass } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
@@ -64,12 +61,6 @@ import {
 } from './config';
 import type { AppDependencies } from './contracts';
 import { createHttpPersistence, HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
-import {
-	type ModelResourceActions,
-	type ModelResourceOptions,
-	type ModelResourceRouteMap,
-	modelResourceRoutes,
-} from './httpResourceRoutes';
 import {
 	createHttpResponseMiddleware,
 	resolveHttpResponseSettings,
@@ -201,15 +192,6 @@ class HttpKernel {
 		});
 	}
 
-	/** Declare conventional controller routes and resolve members through the selected database. */
-	resource<
-		const P extends string,
-		const C extends AnyModelClass,
-		const A extends ModelResourceActions,
-	>(path: P, options: ModelResourceOptions<C, A>): ModelResourceRouteMap<P, A> {
-		return modelResourceRoutes(this, path, options);
-	}
-
 	/** Declare a record route. Model lookup, policy and the controller receive the same request scope. */
 	bindModel<
 		const Param extends string,
@@ -258,7 +240,10 @@ class HttpKernel {
 			const bound = (req: RouteRequest<Params>, model: Model, database?: TransactionSession) =>
 				handler(req, model, actionPorts(database));
 
-			const binding = this.routeModelBindingPorts(ports.auth, { database: ports.database });
+			const binding = {
+				...this.routeModelBindingPorts(ports.auth, { database: ports.database }),
+				etagEnabled: conditional,
+			};
 
 			const run =
 				'key' in resolve
@@ -280,12 +265,14 @@ class HttpKernel {
 			return run(request);
 		};
 
+		const conditional = this.etagEnabled && policy.precondition !== false;
+
 		const route = this.route<RouteRequest<Params>>((request, ports) => {
 			const database = ports.database;
 
 			if (
-				this.etagEnabled &&
-				checksModelPrecondition(policy, request.method) &&
+				conditional &&
+				checksModelPrecondition(request.method) &&
 				(request.headers.has('if-match') || request.headers.has('if-none-match')) &&
 				!('requestRollback' in database)
 			) {
@@ -303,7 +290,7 @@ class HttpKernel {
 			parameter: param,
 			...('key' in resolve ? { keyType: 'string' as const } : {}),
 			action: policy.action,
-			etagEnabled: this.etagEnabled,
+			etagEnabled: conditional,
 			etag: policy.etag,
 			requireIfMatch: policy.requireIfMatch,
 			conceal: policy.conceal,
@@ -460,58 +447,9 @@ class HttpKernel {
 		return [...this.responses[errorFormat]];
 	}
 
-	/** Read-only API endpoint without database ports. Credentials and RLS still take the full path. */
-	read<T extends Request = Request>(
-		handler: RouteHandler<T>,
-		options: Pick<HttpRouteOptions<T>, 'middleware' | 'request' | 'openApi'> = {},
-	): ComposedRouteHandler<T> {
-		assertHttpHandler(handler);
-		const captured = { ...options };
-
-		for (const key of Object.keys(captured)) {
-			if (!['middleware', 'request', 'openApi'].includes(key)) {
-				throw new TypeError('Use kernel.route for additional route policies.');
-			}
-		}
-
-		const read: RouteHandler<T> = (request) => {
-			if (request.method !== 'GET' && request.method !== 'HEAD') {
-				return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
-			}
-
-			return handler(request);
-		};
-
-		return this.composeRoute(read, captured, read);
-	}
 	route<T extends Request = Request>(
 		handler: BusinessRouteHandler<T>,
 		options: HttpRouteOptions<T> = {},
-	): ComposedRouteHandler<T> {
-		return this.composeRoute(handler, options);
-	}
-	/** Resolve named dependencies after request admission, within the business execution. */
-	routeWithServices<T extends Request, const D extends HandlerDependencies>(
-		dependencies: D,
-		handler: (
-			request: T,
-			ports: BusinessRequestPorts,
-			services: HandlerServices<D>,
-		) => Response | Promise<Response>,
-		options: HttpRouteOptions<T> = {},
-	): ComposedRouteHandler<T> {
-		assertHttpHandler(handler);
-		const { resolve } = compileHandlerDependencies(dependencies);
-
-		return this.route(
-			(request, ports) => handler(request, ports, resolve(ports.execution)),
-			options,
-		);
-	}
-	private composeRoute<T extends Request>(
-		handler: BusinessRouteHandler<T>,
-		options: HttpRouteOptions<T>,
-		read?: RouteHandler<T>,
 	): ComposedRouteHandler<T> {
 		assertHttpHandler(handler);
 		const captured = Object.freeze({ ...options });
@@ -544,7 +482,6 @@ class HttpKernel {
 				captured.ability ||
 				captured.tokenAbility ||
 				captured.policy ||
-				captured.allowAnonymous ||
 				(captured.verifiedTenant && captured.csrf !== 'exempt'))
 		) {
 			throw new TypeError(
@@ -554,9 +491,12 @@ class HttpKernel {
 
 		const format = captured.surface === 'web' ? 'web' : 'json';
 
+		// The API limit: every JSON route without a throttle of its own, and any route naming it.
 		const throttled =
 			scim === undefined &&
-			((format === 'json' && captured.throttle === undefined) || isThrottled(handler));
+			(captured.throttle === 'api' ||
+				(format === 'json' && captured.throttle === undefined) ||
+				isThrottled(handler));
 
 		const compiled = compileHttpRoute(
 			this.routeServices,
@@ -564,8 +504,6 @@ class HttpKernel {
 			captured,
 			this.handlers.has(handler),
 		);
-
-		const serveRead = read && withMiddleware(...compiled.chain)(read);
 
 		const routePersistence = Object.freeze({
 			// Account routes reach account data alone, so they need no workspace membership.
@@ -587,7 +525,6 @@ class HttpKernel {
 				throttled ? (this.admission() ?? undefined) : undefined,
 				verifiedTenant,
 				routePersistence,
-				work === compiled.handler ? serveRead : undefined,
 			);
 		});
 
@@ -603,8 +540,14 @@ class HttpKernel {
 			verifiedTenant,
 		);
 
-		recordHttpRoutePolicy<T>(route, compiled.labels, compiled.guest);
-		recordRouteContract(route, compiled.labels, this.routeServices.http, captured.openApi, handler);
+		// Labelled, so that a route that loses the limit shows in the route inventory.
+		const labels =
+			throttled && !compiled.labels.includes('throttle:api')
+				? [...compiled.labels, 'throttle:api']
+				: compiled.labels;
+
+		recordHttpRoutePolicy<T>(route, labels, compiled.guest);
+		recordRouteContract(route, labels, this.routeServices.http, captured.openApi, handler);
 		this.handlers.add(route);
 
 		return captured.request ? withRouteRequestPolicy(route, captured.request) : route;

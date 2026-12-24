@@ -6,9 +6,9 @@ import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { createAppServer } from './bootstrap/createApp.ts';
 import badgeModule from './modules/badge/index.ts';
 
-const [denied, allowed, ungranted, excessive] = process.argv.slice(2);
+const [denied, allowed, ungranted, member] = process.argv.slice(2);
 
-assert.ok(denied && allowed && ungranted && excessive);
+assert.ok(denied && allowed && ungranted && member);
 
 const boot = await createAppServer({
 	migrate: false,
@@ -43,18 +43,19 @@ try {
 	await call('POST', undefined, 403, 'Unauthenticated article');
 	await call('POST', denied, 403, 'Denied by policy');
 	await call('POST', ungranted, 403, 'Denied by ability');
-	await call('POST', excessive, 403, 'Denied by current role');
+	await call('POST', member, 403, 'Abilities without the policy');
 	const article = await call('POST', allowed, 201, 'Allowed article');
 
 	assert.equal(article.name, 'Allowed article');
 	await call('PATCH', ungranted, 403, 'Cannot update', `/${article.id}`);
-	await call('PATCH', excessive, 403, 'Role cannot update', `/${article.id}`);
+	// The policy conceals a record from a token that holds every ability.
+	await call('PATCH', member, 404, 'Member cannot update', `/${article.id}`);
 	assert.deepEqual(await call('PATCH', allowed, 200, 'Updated article', `/${article.id}`), {
 		id: article.id,
 		name: 'Updated article',
 	});
 	await call('DELETE', ungranted, 403, undefined, `/${article.id}`);
-	await call('DELETE', excessive, 403, undefined, `/${article.id}`);
+	await call('DELETE', member, 404, undefined, `/${article.id}`);
 	await call('DELETE', allowed, 204, undefined, `/${article.id}`);
 } finally {
 	assert.equal((await boot.application.stop({ reason: 'GENERATED_MODULE_TEST_DONE' })).successful, true);

@@ -207,8 +207,8 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(await read('db/seeders/Shop/ProductSeeder.ts')).toContain('function ProductSeeder(');
 		const controller = await read('http/controllers/Shop/ProductController.ts');
 
-		expect(controller).toContain('readonly index');
-		expect(controller).not.toContain('readonly destroy');
+		expect(controller).toContain('index() {');
+		expect(controller).not.toContain('destroy(');
 		const migrations = await readdir(join(root, 'src/db/migrations'));
 
 		expect(migrations).toEqual([expect.stringMatching(/^\d{14}_create_shop_products\.ts$/)]);
@@ -260,11 +260,9 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 			'utf8',
 		);
 
-		expect(controller).toContain('readonly destroy');
-		expect(controller).toContain('privateJsonResponse(InvoiceResource(record), { status: 201 })');
-		expect(controller).not.toContain('createdResponse');
-		expect(controller).not.toContain('readonly edit');
-		expect(controller).not.toContain('readonly create');
+		expect(controller).toContain('async destroy({ record }: Context<{ record: Invoice }>)');
+		expect(controller).not.toContain('  edit(');
+		expect(controller).not.toContain('  create(');
 	}));
 
 test('make:model rejects unsupported tenancy and duplicate flags before writing files', () =>
@@ -316,9 +314,9 @@ export class Product extends defineModel({
 
 		expect(generated).toContain('from "../../models/Sales/Product.ts"');
 		expect(generated).toContain('Product.query().paginate(page)');
-		expect(generated).toContain('Product.create(values, { sku: crypto.randomUUID() })');
+		expect(generated).toContain('Product.create(input, { sku: crypto.randomUUID() })');
 		expect(generated).not.toContain('database.model(');
-		expect(generated).toContain('ProductResource');
+		expect(generated).toContain('toProductResource');
 		expect(generated).toContain('export class SaveProductRequest');
 		expect(generated).toContain('record.get("label")');
 		expect(generated).not.toContain('Collection<');
@@ -408,9 +406,8 @@ export default class SaveReportRequest extends defineModel({
 		);
 
 		expect(generated).toContain('import Product from "../../../models/Product.ts"');
-		expect(generated.match(/request: Request,\s+record: Product/g)).toHaveLength(3);
-		expect(generated).not.toContain('RouteRequest');
-		expect(generated).toContain('Product.create(values)');
+		expect(generated).toContain('show({ record }: Context<{ record: Product }>)');
+		expect(generated).toContain('Product.create(input)');
 		expect(generated).not.toContain('randomUUID');
 		await makeControllerCommand(
 			'Report',
@@ -463,7 +460,7 @@ for (const views of [true, false]) {
 
 			const bundled = await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8');
 
-			expect(bundled).toContain('Order.create(values)');
+			expect(bundled).toContain('Order.create(input)');
 			expect(bundled).not.toContain('501');
 			expect(source).not.toContain('interface');
 			expect(source).not.toContain('constructor(');
@@ -472,12 +469,10 @@ for (const views of [true, false]) {
 
 			const controller = new ProductController();
 
-			const request = new Request('https://example.com/products');
-
 			for (const name of ['index', 'store', 'show', 'update', 'destroy'] as const) {
 				const action = controller[name];
 
-				expect((await action(request)).status).toBe(501);
+				expect(action().status).toBe(501);
 			}
 
 			await expect(command('Invalid', '--resource', '--primary-key=name')).rejects.toThrow(

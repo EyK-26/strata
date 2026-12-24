@@ -1118,6 +1118,7 @@ export { getModelBinding, saveRelatedModel } from './modelAccess.ts';
 export type {
 	AnyModelClass,
 	AuthoredModelClass,
+	ClassModelInstance,
 	ClassModelKey,
 	ClassModelRow,
 	InferModelFields,

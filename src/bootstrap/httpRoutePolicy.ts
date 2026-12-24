@@ -24,15 +24,14 @@ import type { HttpRouteContract } from './routeContract';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
-/** `login`, `register` or an application's registered throttle name. */
-type RouteThrottleName = 'login' | 'register' | (string & {});
+/** `api`, `login`, `register` or an application's registered throttle name. */
+type RouteThrottleName = 'api' | 'login' | 'register' | (string & {});
 
 interface HttpRouteOptions<T extends Request = Request> {
 	/** Choose HTML behavior for a browser route or JSON behavior for an API route. */
 	readonly surface?: 'web' | 'api';
 	/** Set the route's sign-in or verification requirement. Public reads follow the app setting. */
 	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
-	readonly allowAnonymous?: boolean;
 	readonly home?: WebGuestHome;
 	/**
 	 * An account route: it needs no membership of the selected workspace and reaches only account
@@ -53,7 +52,8 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly signed?: boolean | readonly string[];
 	readonly passwordConfirm?: boolean;
 	/**
-	 * A named throttle: the built-in credential throttles `login` and `register`, or one the
+	 * A named throttle: the built-in `api` request limit or the credential throttles `login` and
+	 * `register`, or one the
 	 * application registered with `defineThrottles` under `CORE_HTTP_THROTTLES_TOKEN`.
 	 */
 	readonly throttle?: RouteThrottleName;
@@ -193,8 +193,7 @@ function compileHttpRoute<T extends Request>(
 		throw new Error('Signed routes need a signed URL key: set SIGNED_URL_SECRET.');
 	}
 
-	const publicRead =
-		options.auth === 'public-read' && (options.allowAnonymous ?? publicReadsEnabled);
+	const publicRead = options.auth === 'public-read' && publicReadsEnabled;
 
 	const required =
 		options.ability !== undefined ||
@@ -338,7 +337,8 @@ function compileHttpRoute<T extends Request>(
 
 	const { throttle, onThrottled } = options;
 
-	if (throttle) {
+	// `api` is the request limit, which the route counts once it knows the caller and workspace.
+	if (throttle && throttle !== 'api') {
 		// Built-in credential throttles are labelled by name; registered ones by `throttle:<name>`.
 		labels.push(
 			throttle === 'login' || throttle === 'register' ? throttle : `throttle:${throttle}`,
@@ -387,4 +387,4 @@ function assertRouteAbilities(
 }
 
 export type { GuestRedirect, HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };
-export { assertRouteAbilities, compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };
+export { compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };

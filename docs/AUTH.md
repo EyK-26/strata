@@ -160,6 +160,10 @@ also accept a function of the environment each boot receives, so one build can
 differ between deployments:
 
 ```ts
+import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
+
+import { User } from '../models/User.ts';
+
 export default defineAuth({
 	model: User,
 	registration: (env) => env.ALLOW_REGISTRATION === 'true',
@@ -267,7 +271,7 @@ CORS allowlists `X-CSRF-Token` and `X-Password-Confirmation`. When it reflects a
 
 For an external webhook that authenticates its own requests, declare the
 exemption on that route, for example
-`kernel.route(handleWebhook, { surface: 'web', csrf: 'exempt' })`.
+`post('/hooks/orders', handleWebhook, { csrf: 'exempt' })` in `src/routes/web.ts`.
 Verify the signature over the raw request body and enforce the provider's
 replay checks before performing any work. The exemption bypasses CSRF only.
 The framework's Stripe, SCIM and SAML callback routes declare their own exemptions.
@@ -285,16 +289,15 @@ Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not t
 
 ### Route abilities, resource policies and administrators
 
-JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to require authentication and an ability. The default route surface is `api`. `ability` is required of every credential, so a session user needs it from their role. `tokenAbility` is required of bearer and API tokens only; `kernel.resource` uses it for its [conventional abilities](BUILDING-APPS.md#resource-abilities).
+A route's `ability` requires authentication and that ability. It is required of every credential, so a session user needs it from their role. `tokenAbility` is required of bearer and API tokens only; a `resource` derives its [conventional abilities](BUILDING-APPS.md#resource-abilities).
 
 A `Policy` decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
 
 - A route's `policy` option checks a record-less action, because the route runs before anything is loaded: `policy: { resource: "products", action: "viewAny" }` on a collection, `action: "create"` on a creation route. The record actions `view`, `update` and `delete` are refused there when the route is declared.
-- For the rule “may this user change **this** product”, declare the lookup and `recordPolicy(policies, "products", "update")` with `kernel.bindModel()`. The kernel loads the record and awaits the policy before calling the controller. A missing record maps to 404 and `PolicyDeniedError` maps to HTTP 403.
-  Browser forms allowed by a `surface: 'web'` route can submit without `If-Match`.
-  API writes require it by default. A route may explicitly set `requireIfMatch`
-  for its writes. GET and HEAD use the same authorization without a required
-  precondition.
+- For the rule “may this user change **this** product”, declare `model: Product` and `policy: { resource: "products", action: "update" }` on a route with one path parameter. The record is loaded and the policy awaited before the controller is called. A missing record maps to 404 and `PolicyDeniedError` maps to HTTP 403.
+  A write that carries `If-Match` is checked against the record; without the
+  header it proceeds. Set `requireIfMatch: true` to demand it on a route's writes.
+  GET and HEAD use the same authorization without a required precondition.
 - An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(policies, "products", "exportAll")` from `@getstrata/core/auth/policy`. It checks the resource and action against your policy map when the route is declared.
 
 Custom record actions accept the user and model. A third `RecordPolicyContext`
@@ -303,6 +306,14 @@ and controller. For example, a project policy can consult an active membership
 in the current workspace:
 
 ```ts
+import type { RecordPolicyContext } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, post } from '@getstrata/bootstrap/routes';
+import type { AuthUser } from '@getstrata/core/auth/authContext';
+import { definePolicies, Policy, recordPolicy } from '@getstrata/core/auth/policy';
+
+import { ProjectController } from '../controllers/ProjectController.ts';
+import { Project } from '../models/Project.ts';
+
 class ProjectPolicy extends Policy {
 	override viewAny(user: AuthUser | null) {
 		return user !== null;
@@ -311,7 +322,11 @@ class ProjectPolicy extends Policy {
 	async archive(user: AuthUser | null, project: Project, { database }: RecordPolicyContext) {
 		if (!user) return false;
 
-		return (await this.visibleTo(user, database).where('id', project.get('id')).first()) !== null;
+		return (
+			(await this.visibleTo(user, database)
+				.where({ id: project.get('id') })
+				.first()) !== null
+		);
 	}
 
 	visibleTo(user: AuthUser, database: RecordPolicyContext['database']) {
@@ -319,37 +334,37 @@ class ProjectPolicy extends Policy {
 			.model(Project)
 			.query()
 			.whereHas('memberships', (membership) =>
-				membership.where('user_id', user.id).where('status', 'active'),
+				membership.where({ user_id: Number(user.id), status: 'active' }),
 			);
 	}
 }
 
-const policies = definePolicies({ projects: new ProjectPolicy() });
+export const policies = definePolicies({ projects: new ProjectPolicy() });
 
-const archive = kernel.bindModel(
-	'id',
-	(id, _request, { database }) => database.model(Project).find(id),
-	{ ...recordPolicy(policies, 'projects', 'archive'), requireIfMatch: true },
-	controller.archive,
-	{ auth: 'required' },
-);
+export default defineRoutes({
+	archiveProject: post('/projects/:id/archive', [ProjectController, 'archive'], {
+		model: Project,
+		policy: recordPolicy(policies, 'projects', 'archive'),
+		requireIfMatch: true,
+	}),
+});
 ```
 
-The list controller can use `policies.projects.visibleTo(user, database)` before
-pagination. This keeps the record membership test and the list constraint in the
-same policy. Import `Policy`, `definePolicies` and `recordPolicy` from
-`@getstrata/core/auth/policy` and `RecordPolicyContext` from `@getstrata/bootstrap/contracts`.
+A bound route takes `view`, `update`, `delete` or, for any other method, a
+`recordPolicy()`, which checks the name against your policies. The list controller
+can use `policies.projects.visibleTo(user, database)` before pagination. This keeps
+the record membership test and the list constraint in the same policy.
 
 Opaque API tokens use `Authorization: Bearer …` by default. Set
 `defineApp({ auth: { …, apiTokenScheme: 'Token' } })` to use `Authorization: Token …`.
 Scheme names are case-insensitive. Session authentication, JWT and SCIM keep their
 own credential formats.
 
-For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
+For HTML admin screens limited to `users.is_admin`, declare `{ auth: "verified", admin: true }` on a web route. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 
 The account `platformRole` returned by `/api/v1/auth/me` is `admin` when the account is designated as a platform administrator, has verified its email and has enrolled MFA. An initial administrator who still needs to verify or enroll receives `platformRole: "member"`. The global-admin guard applies the same checks. RLS workspace access also requires membership and uses the selected workspace's grants.
 
-A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnonymous: true }`, JSON writes can combine `ability` and `policy`, and `/admin/products` can require `admin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
+A public HTML catalog can use a web route with `{ auth: "public-read" }` and `FEATURE_PUBLIC_READS=true`, JSON writes can combine `ability` and `policy`, and `/admin/products` can require `admin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
 
 ## Email verification and password confirm
 
@@ -393,7 +408,7 @@ new request. Verification checks a keyed digest of the current email address
 in the signed URL, so a link stops working once the account's email address
 changes; the user then requests a new one.
 
-Declare requirements through `kernel.route(handler, options)`. React starters with cookie authentication and email verification serve `/email/verify`. All generated profiles with email verification also expose `POST /api/v1/auth/verify-email`.
+Declare requirements on the route or its group. React starters with cookie authentication and email verification serve `/email/verify`. All generated profiles with email verification also expose `POST /api/v1/auth/verify-email`.
 
 - When email verification is enabled, `{ surface: "web", auth: "verified" }` sends signed-in HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
 - An unsigned `GET /email/verify` renders the verification page. Opening the signed browser link with GET consumes the one-time token. A browser already signed in to the verified account continues to `/` with a confirmation message. An anonymous browser or a browser signed in to another account goes to `/login`. Verification leaves the browser's session and identity as they were. JSON clients submit the signed query to `POST /api/v1/auth/verify-email`, with CSRF in a cookie-enabled app. Token consumption and the account update are atomic. A database or observer failure leaves the original link retryable. An invalid, expired or reused token cannot verify the account again.

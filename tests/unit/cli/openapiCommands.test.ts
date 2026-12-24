@@ -14,6 +14,7 @@ import {
 	createOpenApiCheckCommand,
 	registerAppOpenApiRoutes,
 } from '../../../packages/strata-cli/src/openapi';
+import { compileRoutePlan } from '../../../src/bootstrap/routeCompiler';
 
 import { captureConsole, mockProcessExit, repoRoot } from './helpers';
 
@@ -21,7 +22,12 @@ const tempDirectories: string[] = [];
 
 // Exercise the public command factories without booting a checked-in application.
 const bootstrap = async () => ({
-	routes: { '/api/acceptance': { GET: async () => Response.json({ ok: true }) } },
+	routes: compileRoutePlan([
+		{
+			name: 'acceptance',
+			routes: { '/api/acceptance': { GET: async () => Response.json({ ok: true }) } },
+		},
+	]).routes,
 });
 
 let cleanupRuns = 0;

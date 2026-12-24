@@ -98,15 +98,12 @@ test('strata install switches every capability on in an edited application', asy
 
 		const routes = await read('src/routes/web.ts');
 
-		const home = '"/": context.kernel.route(controller.index, { surface: "web" })';
+		const home = 'home: get("/", () => view("home", { layout })),';
 
-		expect(routes).toContain(`return { ${home} };`);
+		expect(routes).toContain(home);
 		await writeFile(
 			join(app, 'src/routes/web.ts'),
-			routes.replace(
-				`return { ${home} };`,
-				`return {\n    "/mine": () => new Response("mine"),\n    ${home},\n  };`,
-			),
+			routes.replace(home, `mine: get("/mine", () => new Response("mine")),\n  ${home}`),
 		);
 		for (const file of ['README.md', 'resources/js/Pages/Home.tsx', 'src/config/app.ts']) {
 			await appendFile(join(app, file), '\n// Edited.\n');

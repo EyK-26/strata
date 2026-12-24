@@ -21,6 +21,15 @@ const fast = {
 	pollMs: 10,
 } satisfies RedisCacheOptions;
 
+// For an owner that must still hold its fill while another store waits: a loaded machine
+// can miss the renewals of a 30ms lease, and the waiter would then claim the fill itself.
+const held = {
+	...fast,
+	leaseMs: 10_000,
+	fillTimeoutMs: 20_000,
+	generationRetentionMs: 40_000,
+} satisfies RedisCacheOptions;
+
 const stores: RedisCacheStore[] = [];
 
 const restores: Array<() => void> = [];
@@ -178,7 +187,7 @@ describe('Redis cache input bounds', () => {
 
 describe('Redis cache fill waiting', () => {
 	test('a waiter gives up at its wait deadline while another process holds the fill', async () => {
-		const [owner, waiter] = sharedStores(2, fast);
+		const [owner, waiter] = sharedStores(2, held);
 
 		const limited = new RedisCacheStore(
 			redisUrl,
@@ -215,7 +224,7 @@ describe('Redis cache fill waiting', () => {
 	});
 
 	test('closing a waiting store ends its wait without loading', async () => {
-		const [owner] = sharedStores(1, fast);
+		const [owner] = sharedStores(1, held);
 
 		const waiter = new RedisCacheStore(
 			redisUrl,

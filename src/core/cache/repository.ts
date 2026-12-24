@@ -4,10 +4,29 @@ import type { ExecutionOperations } from '../contracts/executionOperations';
 import type { CacheStore, LockWork } from './store';
 import TaggedCache from './taggedCache';
 
-class CacheRepository {
-	constructor(private readonly store: CacheStore) {}
+/** Keys under this prefix hold what the framework stores for routes. */
+const RESERVED_KEY_PREFIX = 'strata:route:';
 
-	lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+class CacheRepository {
+	constructor(
+		private readonly store: CacheStore,
+		private readonly framework = false,
+	) {}
+
+	/** The same entries, with the framework's reserved keys writable. */
+	frameworkEntries(): CacheRepository {
+		return new CacheRepository(this.store, true);
+	}
+
+	private assertWritable(key: string): void {
+		if (!this.framework && typeof key === 'string' && key.startsWith(RESERVED_KEY_PREFIX)) {
+			throw new RangeError(`Cache keys starting "${RESERVED_KEY_PREFIX}" are reserved.`);
+		}
+	}
+
+	async lock<T>(key: string, leaseMs: number, work: LockWork<T>) {
+		this.assertWritable(key);
+
 		return this.store.lock(key, leaseMs, work);
 	}
 
@@ -25,6 +44,7 @@ class CacheRepository {
 			throw new RangeError('Expected 0 <= freshMs < expiresMs.');
 		}
 
+		this.assertWritable(key);
 		let refresh: Promise<T> | undefined;
 
 		const value = await this.store.getOrSetTagged(key, loader, [], expiresMs, {
@@ -46,10 +66,12 @@ class CacheRepository {
 	}
 
 	async put<T>(key: string, value: T, ttlMs?: number): Promise<void> {
+		this.assertWritable(key);
 		await this.store.set(key, value, ttlMs);
 	}
 
 	async forever<T>(key: string, value: T): Promise<void> {
+		this.assertWritable(key);
 		await this.store.set(key, value, null);
 	}
 
@@ -58,6 +80,8 @@ class CacheRepository {
 		callback: (signal?: AbortSignal) => Promise<T>,
 		ttlMs?: number,
 	): Promise<T> {
+		this.assertWritable(key);
+
 		return this.store.getOrSet(key, callback, ttlMs);
 	}
 
@@ -70,7 +94,7 @@ class CacheRepository {
 	}
 
 	tags(...names: string[]): TaggedCache {
-		return new TaggedCache(this.store, names);
+		return new TaggedCache(this.store, names, (key) => this.assertWritable(key));
 	}
 
 	async getOrSet<T>(

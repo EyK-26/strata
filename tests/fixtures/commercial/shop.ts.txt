@@ -1,8 +1,12 @@
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import type {
-	BusinessRequestPorts,
-	BusinessRouteHandler,
-} from '@getstrata/bootstrap/persistenceContracts';
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+import {
+	type Context,
+	defineRoutes,
+	get,
+	type ModuleServices,
+	patch,
+	post,
+} from '@getstrata/bootstrap/routes';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { defineModel, field } from '@getstrata/core/database/model';
@@ -82,7 +86,7 @@ const toOrder = defineJsonResource<{ id: number }>()({
 	id: { schema: { type: 'integer', minimum: 1 }, read: ({ id }) => id },
 });
 
-async function catalogPage(request: Request, database: BusinessRequestPorts['database']) {
+async function catalogPage({ request, database }: Context) {
 	const category = new URL(request.url).searchParams.get('category');
 	const query = staticModelApi ? Product.query() : database.model(Product).query();
 	const products =
@@ -97,34 +101,66 @@ async function catalogPage(request: Request, database: BusinessRequestPorts['dat
 	return { products: data.map(toCatalogProduct), meta };
 }
 
-const catalog: BusinessRouteHandler = async (request, { database }) => {
-	const { products, meta } = await catalogPage(request, database);
-	return paginatedResponse(products, meta, { headers: { 'cache-control': 'private, no-store' } });
-};
+class ShopController {
+	private readonly outbox: ModuleServices['outbox'];
+	private readonly views;
 
-const upload: BusinessRouteHandler = async (request, { database }) => {
-	const file = (await request.formData()).get('photo');
-	if (!(file instanceof File)) throw new ValidationError('A photo is required.');
-	const product = parsePositiveIntParam(
-		new URL(request.url).searchParams.get('product') ?? '',
-		'product',
-	);
-	const image = await transformImageContents(await file.bytes(), {
-		width: 128,
-		format: 'webp',
-		contentType: file.type,
-	});
-	const products = await database.execute({
-		text: 'UPDATE products SET thumbnail=$1 WHERE id=$2 RETURNING id',
-		params: [image.body, product],
-	});
-	return new Response(null, { status: products.length ? 204 : 404 });
-};
+	constructor({ outbox, views }: ModuleServices) {
+		this.outbox = outbox;
+		this.views = views.withPages<{ 'shop/catalog': { products: CatalogProduct[] } }>();
+	}
 
-function checkout(outbox: ModuleServices['outbox']): BusinessRouteHandler {
-	return async (request, { auth, database, established }) => {
-		const user = await auth.requireUser(request);
-		const { product, reference } = await new CheckoutRequest().validate(request);
+	async catalog(context: Context) {
+		const { products, meta } = await catalogPage(context);
+		return paginatedResponse(products, meta, { headers: { 'cache-control': 'private, no-store' } });
+	}
+
+	async page(context: Context) {
+		const { products } = await catalogPage(context);
+		return this.views.render('shop/catalog', { products }, { request: context.request });
+	}
+
+	async upload({ request, database }: Context) {
+		const file = (await request.formData()).get('photo');
+		if (!(file instanceof File)) throw new ValidationError('A photo is required.');
+		const product = parsePositiveIntParam(
+			new URL(request.url).searchParams.get('product') ?? '',
+			'product',
+		);
+		const image = await transformImageContents(await file.bytes(), {
+			width: 128,
+			format: 'webp',
+			contentType: file.type,
+		});
+		const products = await database.execute({
+			text: 'UPDATE products SET thumbnail=$1 WHERE id=$2 RETURNING id',
+			params: [image.body, product],
+		});
+		return new Response(null, { status: products.length ? 204 : 404 });
+	}
+
+	async categories({ database }: Context) {
+		return (await database.model(Category).query().orderBy({ id: 'asc' }).get()).map(
+			(category) => ({
+				id: category.get('id'),
+				name: category.get('name'),
+			}),
+		);
+	}
+
+	async renameCategory({
+		request,
+		database,
+		input,
+	}: Context<{ input: typeof RenameCategoryRequest }>) {
+		const id = parsePositiveIntParam(new URL(request.url).searchParams.get('id') ?? '');
+		const category = await database.model(Category).findOrFail(id, () => new NotFoundError());
+		await category.update({ name: input.name });
+		return Response.json({ id, name: input.name });
+	}
+
+	checkout({ user, database, tenant, input }: Context<{ input: typeof CheckoutRequest }>) {
+		const { product, reference } = input;
 		return database.transaction(async (tx) => {
 			const sold = await tx.execute({
 				text: 'UPDATE products SET stock=stock-1 WHERE id=$1 AND stock>0 RETURNING id',
@@ -133,22 +169,18 @@ function checkout(outbox: ModuleServices['outbox']): BusinessRouteHandler {
 			if (!sold.length) throw new ConflictError('Unavailable');
 			const [order] = await tx.execute<{ id: number }>({
 				text: 'INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,reference) DO NOTHING RETURNING id',
-				params: [established.tenant.id, product, user.id, reference],
+				params: [tenant.id, product, user.id, reference],
 			});
 			if (!order) throw new ConflictError('Duplicate reference');
-			await publishOrderPlaced(outbox, tx, { id: order.id });
+			await publishOrderPlaced(this.outbox, tx, { id: order.id });
 			return Response.json(toOrder(order), { status: 201 });
 		});
-	};
+	}
 }
 
-const renameCategory: BusinessRouteHandler = async (request, { database }) => {
-	const { name } = await new RenameCategoryRequest().validate(request);
-	const id = parsePositiveIntParam(new URL(request.url).searchParams.get('id') ?? '');
-	const category = await database.model(Category).findOrFail(id, () => new NotFoundError());
-	await category.update({ name });
-	return Response.json({ id, name });
-};
+const manage = { auth: 'verified', ability: 'workspace:manage' } as const;
+
+const browse = { auth: 'required', ability: 'shop:catalog' } as const;
 
 export default {
 	name: 'shop',
@@ -162,54 +194,30 @@ export default {
 			});
 		}),
 	],
-	routes({ apiPrefix = '', cachedJson, kernel, services }) {
-		const manage = { auth: 'verified', ability: 'workspace:manage' } as const;
-		const browse = { auth: 'required', ability: 'shop:catalog' } as const;
-		const categories: BusinessRouteHandler = (request, { database }) =>
-			cachedJson(
-				'shop.categories',
-				async () =>
-					(await database.model(Category).query().orderBy({ id: 'asc' }).get()).map((category) => ({
-						id: category.get('id'),
-						name: category.get('name'),
-					})),
-				['categories'],
-				request,
-			);
-
-		return {
-			[`${apiPrefix}/products`]: {
-				GET: kernel.route(catalog, {
-					...browse,
-					openApi: { pagination: true, resource: toCatalogProduct },
-				}),
-				POST: kernel.route(upload, manage),
-			},
-			[`${apiPrefix}/categories`]: {
-				GET: kernel.route(categories, browse),
-				PATCH: kernel.route(renameCategory, manage),
-			},
-			[`${apiPrefix}/orders`]: {
-				POST: kernel.route(checkout(services.outbox), {
-					auth: 'required',
-					ability: 'shop:checkout',
-					openApi: { body: CheckoutRequest, resource: toOrder, status: 201 },
-				}),
-			},
-		};
-	},
-	webRoutes({ kernel, services }) {
-		const views = services.views.withPages<{ 'shop/catalog': { products: CatalogProduct[] } }>();
-		return {
-			'/catalog': kernel.route(
-				async (request, { database }) => {
-					const { products } = await catalogPage(request, database);
-					return views.render('shop/catalog', { products }, { request });
-				},
-				{ auth: 'required', ability: 'shop:catalog', surface: 'web' },
-			),
-		};
-	},
+	routes: defineRoutes({
+		products: get('/products', [ShopController, 'catalog'], {
+			...browse,
+			openApi: { pagination: true, resource: toCatalogProduct },
+		}),
+		upload: post('/products', [ShopController, 'upload'], manage),
+		categories: get('/categories', [ShopController, 'categories'], {
+			...browse,
+			cache: { tags: ['categories'] },
+		}),
+		renameCategory: patch('/categories', [ShopController, 'renameCategory'], {
+			...manage,
+			input: RenameCategoryRequest,
+		}),
+		checkout: post('/orders', [ShopController, 'checkout'], {
+			auth: 'required',
+			ability: 'shop:checkout',
+			input: CheckoutRequest,
+			openApi: { body: CheckoutRequest, resource: toOrder, status: 201 },
+		}),
+	}),
+	webRoutes: defineRoutes({
+		catalog: get('/catalog', [ShopController, 'page'], browse),
+	}),
 } satisfies AppModule;
 
 type Receipt = { email: string; id: number; reference: string };

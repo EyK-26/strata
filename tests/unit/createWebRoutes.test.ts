@@ -12,6 +12,7 @@ import type { AppDependencies, AppRouteMap } from '@getstrata/bootstrap/contract
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes, mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { defineRoutes, post } from '@getstrata/bootstrap/routes';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -179,7 +180,10 @@ describe('mergeWebRoutes', () => {
 			{
 				viewsEnabled: true,
 				modules: [
-					{ name: 'web', webRoutes: () => ({ '/shared': { POST: () => new Response('web') } }) },
+					{
+						name: 'web',
+						webRoutes: defineRoutes({ shared: post('/shared', () => new Response('web')) }),
+					},
 				],
 			},
 		);

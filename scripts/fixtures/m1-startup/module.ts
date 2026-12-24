@@ -1,5 +1,6 @@
 /** A normal module extension in a fresh generated app, with deliberate failure inputs. */
-import type { AppModule, AppRouteValue, ServiceProvider } from '@getstrata/bootstrap/contracts';
+import type { AppModule, ServiceProvider } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 
 import { acquire, current } from './state.ts';
 
@@ -64,58 +65,44 @@ function provider(label: string): ServiceProvider {
 	};
 }
 
+/** Counts its construction, which is when the routes of the module are built. */
+class ProbeController {
+	constructor() {
+		current.factoryCalls++;
+
+		if (current.mode === 'route-factory-failure') {
+			throw current.startupError;
+		}
+	}
+
+	handle() {
+		current.handlers++;
+
+		if (current.mode === 'late-handler-failure') {
+			throw current.startupError;
+		}
+
+		return new Response('owned-app-handler');
+	}
+}
+
+/** Built per boot, so that one mode can declare a pattern the server refuses to bind. */
+function probeRoutes() {
+	return defineRoutes({
+		probe: get('/startup-probe', [ProbeController, 'handle'], {
+			summary: 'owned-startup-probe',
+		}),
+		...(current.mode === 'native-bad-pattern'
+			? { duplicate: get('/duplicate/:id/:id', [ProbeController, 'handle']) }
+			: {}),
+	});
+}
+
 const module: AppModule = {
 	name: 'owned-startup-probe',
 	providers: [provider('A'), provider('B')],
-	openApi: { '/startup-probe': { GET: { summary: 'owned-startup-probe' } } },
-	routes() {
-		const attempt = current;
-
-		attempt.factoryCalls++;
-		const handler = () => {
-			attempt.handlers++;
-
-			if (attempt.mode === 'late-handler-failure') {
-				throw attempt.startupError;
-			}
-
-			return new Response('owned-app-handler');
-		};
-
-		const routes: { [path: string]: AppRouteValue } = { '/startup-probe': { GET: handler } };
-
-		if (attempt.mode === 'route-factory-failure') {
-			throw attempt.startupError;
-		}
-
-		if (attempt.mode === 'orphan-metadata') {
-			return {};
-		}
-
-		if (attempt.mode === 'route-getter') {
-			Object.defineProperty(routes, '/trap', {
-				enumerable: true,
-				get() {
-					attempt.getters++;
-					throw attempt.startupError;
-				},
-			});
-		}
-
-		if (attempt.mode === 'route-proxy') {
-			return new Proxy(routes, {
-				ownKeys() {
-					attempt.traps++;
-					throw attempt.startupError;
-				},
-			});
-		}
-
-		if (attempt.mode === 'native-bad-pattern') {
-			routes['/duplicate/:id/:id'] = { GET: handler };
-		}
-
-		return routes;
+	get routes() {
+		return probeRoutes();
 	},
 };
 

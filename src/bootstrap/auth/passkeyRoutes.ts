@@ -1,5 +1,6 @@
 /** Passkey management, sign-in and the browser script that drives them. */
 
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import { privateJsonResponse } from '@getstrata/core/http/response';
 import type {
 	OpenApiParameter,
@@ -8,7 +9,6 @@ import type {
 } from '@getstrata/core/openapi/registeredRoute';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
-import type { AppRouteDeclarations } from '../contracts';
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRequestPorts } from '../persistenceContracts';
 

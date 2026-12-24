@@ -7,6 +7,7 @@ import type {
 	OpenApiSchema,
 	RegisteredRoute,
 	RouteCredentials,
+	RouteDescription,
 	RouteModelContract,
 } from '@getstrata/core/openapi/registeredRoute';
 
@@ -29,6 +30,8 @@ interface HttpRouteContract extends OpenApiOperation {
 const contractKey = Symbol.for('@getstrata/route-contract');
 
 const modelContractKey = Symbol.for('@getstrata/route-model-contract');
+
+const descriptionKey = Symbol.for('@getstrata/route-description');
 
 /**
  * Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry.
@@ -79,7 +82,7 @@ type RouteContract = Pick<RegisteredRoute, 'openApi' | 'credentials'>;
 
 function readRouteContract(
 	handler: unknown,
-): (RouteContract & Pick<RegisteredRoute, 'model'>) | undefined {
+): (RouteContract & Pick<RegisteredRoute, 'model' | 'declared'>) | undefined {
 	if (typeof handler !== 'function') {
 		return undefined;
 	}
@@ -94,7 +97,18 @@ function readRouteContract(
 		modelContractKey,
 	)?.value;
 
-	return model ? { ...contract, model } : contract;
+	const declared: RouteDescription | undefined = Object.getOwnPropertyDescriptor(
+		handler,
+		descriptionKey,
+	)?.value;
+
+	return model || declared
+		? { ...contract, ...(model ? { model } : {}), ...(declared ? { declared } : {}) }
+		: contract;
+}
+
+function recordRouteDescription<T extends object>(handler: T, declared: RouteDescription): T {
+	return Object.defineProperty(handler, descriptionKey, { value: immutableCopy(declared) });
 }
 
 function recordModelRouteContract<T extends object>(handler: T, model: RouteModelContract): T {
@@ -228,6 +242,10 @@ function recordRouteContract(
 	if (previous?.model) {
 		recordModelRouteContract(handler, previous.model);
 	}
+
+	if (previous?.declared) {
+		recordRouteDescription(handler, previous.declared);
+	}
 }
 
 function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {
@@ -237,4 +255,10 @@ function cookieNames(browserName: string): NonNullable<RouteCredentials['session
 }
 
 export type { HttpRouteContract };
-export { immutableCopy, readRouteContract, recordModelRouteContract, recordRouteContract };
+export {
+	immutableCopy,
+	readRouteContract,
+	recordModelRouteContract,
+	recordRouteContract,
+	recordRouteDescription,
+};

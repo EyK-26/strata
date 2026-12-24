@@ -37,10 +37,11 @@
 			"@getstrata/cli/schedule": ["./packages/strata-cli/src/schedule.ts"],
 			"#strata-orm-internal": ["./src/core/database/ormInternal.ts"],
 			"#strata-orm-runtime": ["./src/core/database/ormRuntime.ts"],
+			"#strata-http-kernel": ["./src/bootstrap/httpKernel.ts"],
 			"#strata-http-route": ["./src/bootstrap/ownedHttpRoute.ts"],
 			"#strata-job-discovery": ["./src/bootstrap/jobDiscoveryState.ts"]
 		}
 	},
 	"include": ["src", "tests", "scripts"],
-	"exclude": ["templates", "frontend"]
+	"exclude": ["templates", "frontend", "tests/types/registry"]
 }

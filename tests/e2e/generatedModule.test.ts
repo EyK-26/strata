@@ -35,14 +35,9 @@ const profiles = [
 		name: 'token-redis-with-web-scoped-crud',
 		flags: ['--auth=cookie-token', '--redis', '--with-web', '--crud'],
 	},
-	{ name: 'cookie-typed-handlers', flags: ['--auth=cookie', '--typed-handlers'] },
 	{
-		name: 'token-typed-handlers-with-web-scoped-crud',
-		flags: ['--auth=cookie-token', '--with-web', '--crud', '--typed-handlers'],
-	},
-	{
-		name: 'cookie-typed-handlers-custom-prefix',
-		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2', '--typed-handlers'],
+		name: 'cookie-with-web-custom-prefix',
+		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2'],
 	},
 ];
 

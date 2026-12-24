@@ -149,7 +149,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 			declared,
 		);
 		console.log(
-			'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
+			'The module registers its model and grants members its API token abilities in index.ts.',
 		);
 		console.log(
 			'Review the migration and implement the resource policy; it denies every action until you do.',
@@ -208,7 +208,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);
 	console.log(
-		`The module registers ${moduleName} and grants administrators ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
+		`The module registers ${moduleName} and grants members the API token abilities ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
 	);
 	console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 	printInverseRelations(moduleName, [...directorySegments, 'models', `${moduleName}.ts`], declared);

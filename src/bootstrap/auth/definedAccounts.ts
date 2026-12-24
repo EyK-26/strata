@@ -1,3 +1,4 @@
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { modelFieldKind } from '@getstrata/core/database/model';
 /**
@@ -7,8 +8,8 @@ import { modelFieldKind } from '@getstrata/core/database/model';
 import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
 
 import { bootRefusal } from '../bootRefusal';
-import type { AppDependencies, AppModule, AppRouteDeclarations, AppRouteMap } from '../contracts';
-import { composeRouteMaps } from '../routePlan';
+import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';
+import { composeRouteMaps } from '../routeCompiler';
 
 import { type AccountModels, defineAccountDirectory } from './accountDirectory';
 import { ApiToken, AuthOneTimeToken, WorkspaceApiToken } from './accountModels';

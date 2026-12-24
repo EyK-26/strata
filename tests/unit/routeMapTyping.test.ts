@@ -2,9 +2,13 @@ import { describe, expect, test } from 'bun:test';
 
 import { ServiceContainer } from '../../src/bootstrap/contracts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { compileRoutePlan, getRouteInventory } from '../../src/bootstrap/routeCompiler';
+import {
+	compileRouteMap,
+	compileRoutePlan,
+	composeRouteMaps,
+	getRouteInventory,
+} from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
-import { compileRouteMap, composeRouteMaps } from '../../src/bootstrap/routePlan';
 import { routeHandler } from '../../src/bootstrap/testing';
 
 import { createMockDependencies } from './testHelpers';

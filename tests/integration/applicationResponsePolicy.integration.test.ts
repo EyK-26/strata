@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { APP_PORT_CONFIG_KEY } from '@getstrata/bootstrap/config';
+import { defineRoutes, get } from '@getstrata/bootstrap/routes';
+import { createWebServer } from '@getstrata/bootstrap/web/server';
 import type { Application } from '@getstrata/core/contracts/application';
 
-import { createApplicationCachedJson } from '../../src/bootstrap/cachedJson';
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 import { redisTest } from '../helpers/infrastructure';
 
@@ -43,27 +45,42 @@ async function boot(environment: Record<string, string | undefined>) {
 	return booted.context;
 }
 
-async function cachedJsonResponse(context: Awaited<ReturnType<typeof boot>>, value: number) {
-	return createApplicationCachedJson(context.dependencies)(
-		'response-policy',
-		async () => ({ value }),
-		[],
-		new Request('https://fixture.test/'),
-	);
+/** One cached read of the application, answered by its own server. */
+async function cachedRead(context: Awaited<ReturnType<typeof boot>>, value: number) {
+	const routes = buildModuleRoutes(context.dependencies, {
+		modules: [
+			{
+				name: 'response-policy',
+				routes: defineRoutes({
+					read: get(`/response-policy-${value}`, () => ({ value }), { cache: {} }),
+				}),
+			},
+		],
+	});
+
+	const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+
+	try {
+		const response = await fetch(new URL(Object.keys(routes)[0] ?? '', server.url));
+
+		return { headers: response.headers, body: await response.json() };
+	} finally {
+		await server.stop(true);
+	}
 }
 
-test('FEATURE_ETAG=false turns off module cachedJson ETags; each application keeps its own policy', async () => {
+test('FEATURE_ETAG=false turns off the ETags of cached reads; each application keeps its own policy', async () => {
 	const enabled = await boot({ FEATURE_ETAG: 'true', PORT: '4101' });
 
 	const disabled = await boot({ FEATURE_ETAG: 'false', PORT: '4102' });
 
-	const withTag = await cachedJsonResponse(enabled, 1);
+	const withTag = await cachedRead(enabled, 1);
 
-	const withoutTag = await cachedJsonResponse(disabled, 2);
+	const withoutTag = await cachedRead(disabled, 2);
 
 	expect(withTag.headers.get('etag')).not.toBeNull();
 	expect(withoutTag.headers.get('etag')).toBeNull();
-	expect(await withoutTag.json()).toEqual({ value: 2 });
+	expect(withoutTag.body).toEqual({ value: 2 });
 	expect(enabled.config.get(APP_PORT_CONFIG_KEY)).toBe(4101);
 	expect(disabled.config.get(APP_PORT_CONFIG_KEY)).toBe(4102);
 });

@@ -297,7 +297,6 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 
 	if (decisions.serverViews) {
 		artifacts.push(
-			'src/http/controllers/HomeController.ts',
 			'resources/js/Pages/Home.tsx',
 			'resources/js/Pages/Errors/Error.tsx',
 			'resources/js/Pages/Errors/Forbidden.tsx',

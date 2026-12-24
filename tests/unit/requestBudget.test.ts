@@ -1,9 +1,8 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { getEventListeners } from 'node:events';
 
 import { type RequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
-import { checkRequestActive } from '../../src/bootstrap/requestCancellation';
 import { createRequestBudgets, runWithRequestBudget } from '../../src/bootstrap/web/requestBudget';
 
 test('request deadlines disable native idle timeouts only beyond the native time range', () => {
@@ -251,84 +250,4 @@ test('a disconnect during timeout rendering cannot replace the timeout or strand
 	expect(receipt.status).toBe(504);
 	late.reject(new Error('late work failed'));
 	await Promise.resolve();
-});
-
-test('read admission is allocation-free for composed signals until a consumer asks for one', async () => {
-	const peer = new AbortController();
-
-	const request = new Request('http://app.test/api/feed', { signal: peer.signal });
-
-	const any = spyOn(AbortSignal, 'any');
-
-	try {
-		const response = await runWithRequestBudget(
-			request,
-			undefined,
-			createRequestBudgets().resolve(),
-			async () => {
-				checkRequestActive(request);
-
-				return new Response('ok');
-			},
-		);
-
-		expect(await response.text()).toBe('ok');
-		expect(any).not.toHaveBeenCalled();
-	} finally {
-		any.mockRestore();
-	}
-	const reason = new Error('after delivery');
-
-	peer.abort(reason);
-	expect(request.signal.reason).toBe(reason);
-});
-
-test('a late read after admission stalled past the deadline still sees the first timeout', async () => {
-	const peer = new AbortController();
-
-	const request = new Request('http://app.test/api/feed', { signal: peer.signal });
-
-	const ready = Promise.withResolvers<void>();
-
-	const checked = Promise.withResolvers<void>();
-
-	const result = await runWithRequestBudget(
-		request,
-		undefined,
-		createRequestBudgets({ deadlineMs: 5 }).resolve(),
-		async () => {
-			await ready.promise;
-			try {
-				checkRequestActive(request);
-				checked.resolve();
-			} catch (error) {
-				checked.reject(error);
-			}
-
-			return new Response('late');
-		},
-	);
-
-	expect(result.status).toBe(504);
-	peer.abort(new Error('later disconnect'));
-	ready.resolve();
-	await expect(checked.promise).rejects.toBe(request.signal.reason);
-	expect(request.signal.reason.name).toBe('TimeoutError');
-});
-
-test('read admission honors a signal installed by middleware and restores independent signal checks', async () => {
-	const request = new Request('http://app.test/');
-
-	const reason = new Error('middleware abort');
-
-	await runWithRequestBudget(request, undefined, createRequestBudgets().resolve(), async () => {
-		Object.defineProperty(request, 'signal', {
-			configurable: true,
-			value: AbortSignal.abort(reason),
-		});
-		expect(() => checkRequestActive(request)).toThrow(reason);
-
-		return new Response(null);
-	});
-	expect(() => checkRequestActive(request)).toThrow(reason);
 });

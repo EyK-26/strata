@@ -86,8 +86,7 @@ postgresAdminTest(
 			const migrateEnv = { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl };
 
 			await pass([cli, 'migrate'], migrateEnv);
-			// The module registers its model and grants its abilities to workspace administrators
-			// and owners itself: the model registry, the workspace grants in the auth configuration
+			// The module registers its model and grants members its token abilities itself: the model registry, the workspace grants in the auth configuration
 			// and the auth composition stay as generated through the whole run.
 			const centralFiles = ['src/models/register.ts', 'src/config/auth.ts', APPLICATION_ENTRY].map(
 				(path) => join(fixture.app, path),
@@ -209,10 +208,7 @@ postgresAdminTest(
 
 			const ungrantedToken = await issue(1, [], 'admin');
 
-			// A platform administrator whose token overclaims ticket scopes is
-			// still an ordinary workspace member. The generated module grants its
-			// abilities to assured workspace administrators and owners only,
-			// independent of the platform flag.
+			// A platform administrator who is an ordinary member of the workspace.
 			const excessiveToken = await issue(1, abilities, 'member', true);
 
 			const memberToken = await issue(1, abilities, 'member');
@@ -252,7 +248,7 @@ postgresAdminTest(
 			await writeFile(
 				join(fixture.app, 'src/modules/ticket/policies/TicketPolicy.ts'),
 				`import { Policy } from '@getstrata/core/auth/policy';
-export class TicketPolicy extends Policy {
+export default class TicketPolicy extends Policy {
 	override viewAny() { return true; }
 	override view() { return true; }
 	override create() { return true; }
@@ -323,9 +319,10 @@ export class TicketPolicy extends Policy {
 			await mkdir(stockModule, { recursive: true });
 			await writeFile(
 				join(stockModule, 'index.ts'),
-				`import type { AppModule, BusinessRequestPorts } from '@getstrata/bootstrap/contracts';
-import { definePolicies, Policy, routePolicy, recordPolicy } from '@getstrata/core/auth/policy';
-import { SaveStockRequest, StockController } from '../../http/controllers/Inventory/StockController.ts';
+				`import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, resource } from '@getstrata/bootstrap/routes';
+import { definePolicies, Policy } from '@getstrata/core/auth/policy';
+import { SaveStockRequest, StockController, toWarehouseStockResource } from '../../http/controllers/Inventory/StockController.ts';
 import { WarehouseStock } from '../../models/Warehouse/Stock.ts';
 
 class StockPolicy extends Policy {
@@ -335,29 +332,28 @@ class StockPolicy extends Policy {
   override update() { return true; }
   override delete() { return true; }
 }
-const policies = definePolicies({ stock: new StockPolicy() });
-const controller = new StockController();
-const find = (sku: string, _request: Request, { database }: BusinessRequestPorts) =>
-  database.model(WarehouseStock).find(sku);
 
 export default {
   name: 'standalone-stock',
   models: [WarehouseStock],
-  policies,
-  routes({ kernel, apiPrefix }) {
-    const path = apiPrefix + '/warehouse-stock';
-    return {
-      [path]: {
-        GET: kernel.route(controller.index, { auth: 'required', ability: 'tickets:list', policy: routePolicy(policies, 'stock', 'viewAny') }),
-        POST: kernel.route(controller.store, { auth: 'required', ability: 'tickets:create', policy: routePolicy(policies, 'stock', 'create'), openApi: { body: SaveStockRequest } }),
+  policies: definePolicies({ stock: new StockPolicy() }),
+  routes: defineRoutes({
+    stock: resource('/warehouse-stock', StockController, {
+      model: WarehouseStock,
+      policy: 'stock',
+      abilities: 'tickets',
+      requireIfMatch: true,
+      input: { store: SaveStockRequest, update: SaveStockRequest },
+      output: toWarehouseStockResource,
+      actions: {
+        index: { ability: 'tickets:list' },
+        store: { ability: 'tickets:create' },
+        show: { ability: 'tickets:view' },
+        update: { ability: 'tickets:update' },
+        destroy: { ability: 'tickets:delete' },
       },
-      [path + '/:sku']: {
-        GET: kernel.bindModelByKey('sku', find, { ...recordPolicy(policies, 'stock', 'view'), etag: true }, controller.show, { auth: 'required', ability: 'tickets:view' }),
-        PATCH: kernel.bindModelByKey('sku', find, recordPolicy(policies, 'stock', 'update'), controller.update, { auth: 'required', ability: 'tickets:update', openApi: { body: SaveStockRequest } }),
-        DELETE: kernel.bindModelByKey('sku', find, recordPolicy(policies, 'stock', 'delete'), controller.destroy, { auth: 'required', ability: 'tickets:delete' }),
-      },
-    };
-  },
+    }),
+  }),
 } satisfies AppModule;
 `,
 			);

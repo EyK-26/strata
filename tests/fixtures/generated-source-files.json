@@ -18,7 +18,6 @@
 		"src/bootstrap/server.ts",
 		"src/config/app.ts",
 		"src/config/auth.ts",
-		"src/http/controllers/HomeController.ts",
 		"src/routes/api.ts",
 		"src/routes/web.ts"
 	],
@@ -37,7 +36,6 @@
 		"src/bootstrap/server.ts",
 		"src/config/app.ts",
 		"src/config/auth.ts",
-		"src/http/controllers/HomeController.ts",
 		"src/routes/api.ts",
 		"src/routes/web.ts"
 	]

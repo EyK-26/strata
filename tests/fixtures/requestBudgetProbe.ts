@@ -6,9 +6,10 @@ import { heapStats } from 'bun:jsc';
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { convertAppRoutesToBunRoutes } from '@getstrata/bootstrap/web/server';
 import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -18,10 +19,14 @@ import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/contain
 import { CORE_CONFIG_TOKEN, CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
+import { FormRequest } from '@getstrata/core/http/formRequest';
 import { NO_PROXY_TRUST } from '@getstrata/core/http/proxyTrust';
 import { Logger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { required, stringRule } from '@getstrata/core/validation/rules';
+
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 
 const REQUESTS = 100;
 
@@ -77,12 +82,16 @@ container.set(HTTP_PERSISTENCE_OPTIONS, {
 	},
 });
 
-const kernel = createHttpKernel({
+const dependencies = {
 	container,
 	invoke: createPersistenceInvocation(application, 'main'),
 	cache: new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 32))),
 	storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
-});
+};
+
+const kernel = createHttpKernel(dependencies);
+
+class Named extends FormRequest.rules({ name: [required(), stringRule()] }) {}
 
 const hello = () => Response.json({ ok: true });
 
@@ -90,9 +99,28 @@ const echo = async (request: Request) => Response.json(await request.json());
 
 const routes = convertAppRoutesToBunRoutes(
 	{
-		'/read': { GET: kernel.read(hello) },
 		'/business': { GET: kernel.route(hello) },
 		'/echo': { POST: kernel.route(echo, { csrf: 'exempt' }) },
+		'/validated': {
+			POST: kernel.route(
+				async (request: Request) => Response.json(await new Named().validate(request)),
+				{ csrf: 'exempt' },
+			),
+		},
+		...buildModuleRoutes(dependencies, {
+			modules: [
+				{
+					name: 'application',
+					routes: defineRoutes({
+						declared: get('/declared', hello),
+						declaredInput: post('/declaredInput', ({ input }) => input, {
+							input: Named,
+							csrf: 'exempt',
+						}),
+					}),
+				},
+			],
+		}),
 	},
 	{},
 	undefined,
@@ -106,22 +134,33 @@ const server = { requestIP: () => ({ address: '127.0.0.1' }), timeout() {} };
 
 const body = '{"id":11,"name":"Ada"}';
 
+const json = (path: string) => () =>
+	new Request(`https://probe.example${path}`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+		body,
+	});
+
+const paths: Partial<Record<string, string>> = {
+	signedIn: '/business',
+	declared: '/api/v1/declared',
+	declaredInput: '/api/v1/declaredInput',
+};
+
 const requests = {
-	read: () => new Request('https://probe.example/read'),
 	business: () => new Request('https://probe.example/business'),
 	// The same route with a session cookie; credential verification itself is a stub.
 	signedIn: () =>
 		new Request('https://probe.example/business', { headers: { cookie: 'session=probe' } }),
-	echo: () =>
-		new Request('https://probe.example/echo', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
-			body,
-		}),
+	echo: json('/echo'),
+	// A declared route beside the `kernel.route` handler that does the same work.
+	declared: () => new Request('https://probe.example/api/v1/declared'),
+	validated: json('/validated'),
+	declaredInput: json('/api/v1/declaredInput'),
 };
 
 async function once(name: keyof typeof requests): Promise<void> {
-	const path = name === 'signedIn' ? '/business' : `/${name}`;
+	const path = paths[name] ?? `/${name}`;
 
 	const response = await routes[path]?.(requests[name](), server as never);
 
@@ -132,7 +171,7 @@ async function once(name: keyof typeof requests): Promise<void> {
 
 const result: Record<string, Record<string, number>> = {};
 
-for (const name of ['read', 'business', 'signedIn', 'echo'] as const) {
+for (const name of Object.keys(requests) as (keyof typeof requests)[]) {
 	// The first requests build per-route state that later requests reuse.
 	for (let i = 0; i < 20; i++) {
 		await once(name);

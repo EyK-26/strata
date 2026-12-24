@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import {
-	compileRouteMap,
-	composeRouteMaps,
-	getRouteInventory,
-} from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
-import { attachRouteInventory } from '../../src/bootstrap/routeCompiler';
+import {
+	attachRouteInventory,
+	compileRouteMap,
+	composeRouteMaps,
+} from '../../src/bootstrap/routeCompiler';
 
 test('route inventory requires compiled input and omits unsupported OpenAPI methods', () => {
 	expect(() => attachRouteInventory({}, {})).toThrow('Route map has not been compiled');

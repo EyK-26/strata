@@ -82,6 +82,11 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 
 		try {
 			process.chdir(directory);
+			await mkdir('src/routes', { recursive: true });
+			await writeFile(
+				'src/routes/api.ts',
+				'import { defineRoutes } from "@getstrata/bootstrap/routes";\n\nexport default defineRoutes({});\n',
+			);
 
 			for (const [command, ...args] of scenarios) {
 				const load = scaffoldCommands[command];

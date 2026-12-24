@@ -166,7 +166,7 @@ test('web modules render an extensionless namespaced React index page', () => {
 	expect(source).toContain('<li key={index}>{name}</li>');
 	expect(source).not.toContain('dangerouslySetInnerHTML');
 	expect(webFiles.get('http/controllers/InvoiceWebController.ts')).toContain(
-		'this.views.render("index"',
+		'this.views.render(\n      "index",',
 	);
-	expect(webFiles.get('webRoutes.ts')).toContain('.namespace("invoices")');
+	expect(webFiles.get('webRoutes.ts')).toContain('[InvoiceWebController, "index"]');
 });

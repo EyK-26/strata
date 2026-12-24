@@ -5,6 +5,7 @@ import {
 	defineJsonResource,
 	JsonResource,
 	paginatedResourceSchema,
+	paginateResource,
 	serializeDate,
 	toPaginatedResourceCollection,
 	toResourceCollection,
@@ -184,4 +185,48 @@ test('paginated resource schemas describe the serialized item and page metadata'
 			},
 		},
 	});
+});
+
+test('a conditional field is read only when its predicate holds, and is not required', () => {
+	let reads = 0;
+
+	const presenter = defineJsonResource<{ name: string; internal?: boolean }>()({
+		name: { schema: { type: 'string' }, read: (item) => item.name },
+		extra: {
+			schema: { type: 'boolean' },
+			when: (item) => item.internal === true,
+			read: () => {
+				reads++;
+
+				return true;
+			},
+		},
+	});
+
+	expect(presenter.schema.required).toEqual(['name']);
+	expect(presenter({ name: 'a' })).toEqual({ name: 'a' });
+	expect(reads).toBe(0);
+	expect(presenter({ name: 'b', internal: true })).toEqual({ name: 'b', extra: true });
+});
+
+test('a handler writing its own response can paginate the query its request asks for', async () => {
+	const asked: unknown[] = [];
+
+	const response = await paginateResource(
+		new Request('http://localhost/items?page=2&per_page=5'),
+		{
+			paginate: async (options) => {
+				asked.push(options);
+
+				return {
+					data: [{ id: 6, secret: 'x' }],
+					meta: { page: 2, per_page: 5, total: 6, last_page: 2 },
+				};
+			},
+		},
+		({ id }) => ({ id }),
+	);
+
+	expect(asked).toEqual([expect.objectContaining({ page: 2, perPage: 5 })]);
+	expect(await response.json()).toMatchObject({ data: [{ id: 6 }], meta: { total: 6 } });
 });

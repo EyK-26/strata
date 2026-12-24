@@ -94,7 +94,10 @@ import { createApplicationLogging, loggingEnvSchema } from './logging';
 import { createPolicyProvider } from './policy';
 import { createTracingProvider } from './tracing';
 
-export const APPLICATION_CACHE = createServiceToken<CacheRepository>('application.cache');
+/** What a boot checks route abilities against, unless the application binds its own checker. */
+export const frameworkAbilityChecker = createTokenAbilityChecker();
+
+const APPLICATION_CACHE = createServiceToken<CacheRepository>('application.cache');
 
 export const APPLICATION_QUEUE = createServiceToken<ApplicationQueue>('application.queue');
 
@@ -480,7 +483,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 			register({ container }) {
 				container.set(definition.auth.token, auth);
 				container.set(CORE_AUTH_TOKEN, establishedAuthReader);
-				container.set(CORE_ABILITY_CHECKER_TOKEN, createTokenAbilityChecker());
+				container.set(CORE_ABILITY_CHECKER_TOKEN, frameworkAbilityChecker);
 			},
 		},
 		definition.createViewProvider
@@ -571,7 +574,7 @@ export function createApplicationConfigProvider(
 
 	const values = applicationConfigValues({ source: env, app: appConfig, cache, queue });
 
-	// Module `cachedJson` reads this; FEATURE_ETAG=false turns its ETags off.
+	// Cached route reads use this; FEATURE_ETAG=false turns their ETags off.
 	const jsonResponsePolicy = Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' });
 
 	return {

@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { buildWebModuleRoutes } from '@getstrata/bootstrap/buildWebModuleRoutes';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
+import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
@@ -205,11 +204,11 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 						const errors = spyOn(appLogger, 'error').mockImplementation(() => {});
 
 						prometheusRegistry.resetForTests();
-						const effect = async (_request: Request, ports: BusinessRequestPorts) => {
-							await ports.database.model(definition).create({ tenant_id: 1, value: 1 });
+						const effect = async ({ database }: Context) => {
+							await database.model(definition).create({ tenant_id: 1, value: 1 });
 
 							if (failure === 'commit') {
-								await ports.database.model(definition).create({ tenant_id: 1, value: 1 });
+								await database.model(definition).create({ tenant_id: 1, value: 1 });
 							}
 
 							return format === 'api'
@@ -217,30 +216,21 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 								: new Response(null, { status: 302, headers: { location: '/done' } });
 						};
 
-						const modules = [
-							{
-								name: table,
-								routes: ({
-									kernel,
-								}: {
-									kernel: ReturnType<
-										typeof import('@getstrata/bootstrap/httpKernel').createHttpKernel
-									>;
-								}) => ({ [path]: { GET: kernel.route(effect) } }),
-								webRoutes: ({
-									kernel,
-								}: {
-									kernel: ReturnType<
-										typeof import('@getstrata/bootstrap/httpKernel').createHttpKernel
-									>;
-								}) => ({ [path]: { GET: kernel.route(effect, { surface: 'web' }) } }),
-							},
-						];
+						// The API surface serves a route below its prefix.
+						const declared = defineRoutes({
+							effect: get(format === 'web' ? path : `/${failure}`, effect),
+						});
 
 						const routes =
-							format === 'api'
-								? buildModuleRoutes(dependencies, { modules })
-								: buildWebModuleRoutes(dependencies, { modules });
+							format === 'web'
+								? buildModuleRoutes(dependencies, {
+										surfaces: ['web'],
+										modules: [{ name: 'application', webRoutes: declared }],
+									})
+								: buildModuleRoutes(dependencies, {
+										apiPrefix: '/qualification/api',
+										modules: [{ name: 'application', routes: declared }],
+									});
 
 						const server = createWebServer({
 							port: 0,

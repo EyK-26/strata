@@ -59,14 +59,7 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		const inventory = plan.getRouteInventory(routes);
 
 		expect(inventory.some((route: { path: string }) => route.path === '/assets/*')).toBe(true);
-		const composed = plan.composeRouteMaps(routes, {
-			'/unrelated': { POST: () => new Response() },
-		});
-
-		expect(plan.getRouteInventory(composed)).toHaveLength(inventory.length + 1);
 		expect(plan.getRouteInventory(routes)).toBe(inventory);
-		expect(Object.isFrozen(inventory)).toBe(true);
-		expect(Object.keys(routes)).not.toContain('inventory');
 	});
 
 	test('events and viewProvider export the bindings defineApp documents', async () => {
@@ -112,12 +105,6 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		const routes = await import(join(BOOTSTRAP_DIST, 'entries/buildModuleRoutes.js'));
 
 		expect(typeof routes.buildModuleRoutes).toBe('function');
-	});
-
-	test('buildWebModuleRoutes exports web module route builder', async () => {
-		const routes = await import(join(BOOTSTRAP_DIST, 'entries/buildWebModuleRoutes.js'));
-
-		expect(typeof routes.buildWebModuleRoutes).toBe('function');
 	});
 
 	test('contracts types re-export @getstrata/core without duplicating container classes', async () => {

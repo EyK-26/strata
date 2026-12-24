@@ -11,11 +11,12 @@ bun strata make:resource Product --crud
 `bun strata make:model Product -a` (or `--all`) generates the same bundle.
 Use the full model option alone with a name. The bundle includes a model,
 migration, factory, seeder, controller, separate create and update requests,
-JSON presenter, policy, route factory and tests. The generated default
-`src/modules/resource-products/index.ts` registers the model, policy and
-routes through module discovery at boot. `--crud --register` explicitly
-selects the same behavior. If you have replaced directory discovery with an
-explicit manifest, include this module in your manifest.
+JSON presenter, policy and test. The generated
+`src/modules/resource-products/index.ts` registers the model and policy
+through module discovery at boot, and one `resource(...)` declaration is added
+to `src/routes/api.ts`. `--crud --register` explicitly selects the same
+behavior. If you have replaced directory discovery with an explicit manifest,
+include this module in your manifest.
 
 1. Review the schema and run `bun strata migrate`. The generated table has a
    numeric `id`, `name` and timestamps, or the columns of [`--fields`](#declare-the-fields). The list is paginated in ascending `id`
@@ -36,17 +37,31 @@ explicit manifest, include this module in your manifest.
    OpenAPI uses the request and presenter definitions from the feature.
    Import the seeder in `src/db/seed.ts` only when you want example data.
 
-Clients must include the detail route's current `ETag` as `If-Match` on updates
-and deletes. Update the validator if the presenter starts including data outside the
+The detail route answers with an `ETag`. An update or delete that sends it back as
+`If-Match` is refused when the record has changed since; one without the header
+proceeds. To require it, add this line to the resource's options:
+
+```ts
+requireIfMatch: true,
+```
+
+Update the validator if the presenter starts including data outside the
 record. For RLS applications, the migration scopes the table by workspace and
 the controller uses the request's selected database session.
 [Conditional requests](NATIVE-HTTP.md#conditional-requests)
 
 Use a name like `Shop/Product` to group the files and generate the
 `shop_products` table. Generation leaves the application's registries and entry
-points unchanged. If an output file or a create migration for the table already
-exists, the command refuses the bundle. `make:resource Product` alone still
-creates a standalone presenter.
+points unchanged; `src/routes/api.ts` is the one existing file it edits. If an
+output file or a create migration for the table already exists, the command
+refuses the bundle. `make:resource Product` alone still creates a standalone
+presenter.
+
+`--parent=Product` nests the resource under a model that exists and has a
+`ProductPolicy` in the `policies` folder that mirrors its `models` folder: `make:resource Review --crud --parent=Product` adds a
+`product_id` column, serves `/api/v1/products/:product/reviews`, scopes `index`
+to that product and fills `product_id` from the URL in `store`, never from the
+body. See [nested resources](BUILDING-APPS.md#nested-resources).
 
 ## Declare the fields
 
@@ -253,25 +268,15 @@ default and string keys use a server-generated UUID. For other declarations such
 as a custom cast, supply `--key-type` if the command cannot determine the key
 type. Review the generated validation and key creation against your schema.
 
-Instantiate the controller once. `index` and `store` use the request's database
-session, and a typed presenter selects the key and text field for single records
-and paginated results. The controller file exports `SaveProductRequest` for the
-`openApi: { body: SaveProductRequest }` option on `store` and `update` routes.
-Register a policy for `index` and `store`. Bind authorized
-records for `show`, `update` and `destroy` with `kernel.bindModel` for numeric keys
-or `kernel.bindModelByKey` for string keys. For the generated row-only projection,
-configure the view binding with `{ ...recordPolicy(policies, 'products', 'view'),
-etag: true }`. API clients can then send the current tag as `If-Match` on writes.
-If the presenter uses relationships, computed fields or other inputs, choose a
-validator for the complete representation. In an RLS app, the controller uses the selected workspace's
-database session and returns JSON with `Cache-Control: private, no-store`. The migration supplies
-the tenant key from the database scope. [Conditional requests](NATIVE-HTTP.md#conditional-requests)
+The controller file exports `SaveProductRequest` and `toProductResource`. Declare its routes
+with `resource('/products', ProductController, { model: Product, input: { store:
+SaveProductRequest, update: SaveProductRequest }, output: toProductResource })` in
+`src/routes/api.ts`, and register a policy named after the path. A key other than `id` also
+needs `key`.
 
-`make:controller ProductController --resource` without a model accepts a
-collection adapter with `list`, `create` and `present` methods. Use that option
-for a controller backed by an application service. Standalone generators leave
-route registration to the application. `make:module` generates routes, policies
-and a reusable resource presenter alongside its controller.
+`make:controller ProductController --resource` without a model writes actions that answer 501,
+for a controller backed by an application service. `make:module` generates routes, a policy
+and a resource presenter alongside its controller.
 
 ## Command reference
 
@@ -397,85 +402,42 @@ grants its own abilities, so creating it edits no central file. Its `index.ts` d
 const productModule: AppModule = {
 	name: 'product',
 	models: [Product],
-	abilities: {
-		admin: [
-			'products:list',
-			'products:view',
-			'products:create',
-			'products:update',
-			'products:delete',
-		],
-	},
+	// Members may be issued API tokens with these abilities; ProductPolicy decides who may act.
+	abilities: { member: resourceAbilities('products') },
 	policies: { products: new ProductPolicy() },
 	// routes, ...
 };
 ```
 
-The module's policy denies every action by default, so after migrating the table,
-enable each action in **both** places below.
-Standalone `make:policy` files also deny by default and need explicit registration.
+The module's policy denies every action by default. After migrating the table, implement
+`src/modules/product/policies/ProductPolicy.ts`, deciding separately for each of `viewAny`,
+`create`, `view`, `update` and `delete`. In a non-tenanted app, `create(user: AuthUser | null)`
+can return `user?.role === 'admin'`. Use the loaded model for record-specific decisions.
+HTML and API collections call `viewAny(user)`, and that decision authorizes the entire list:
+scope the query and cache to the permitted audience before returning filtered results. The
+detail route calls `view(user, product)` with the loaded model. A policy that does not define
+`viewAny` denies every list.
 
-1. Choose who holds each ability in the module's `abilities`. `admin` abilities go to
-   administrators; `member` abilities go to every member and to administrators. Each
-   ability has one owner: boot refuses an ability that two modules declare, that one
-   module lists twice, or that the application's `roleAbilities` already grants, and a
-   model that two modules, or a module and the application, register.
+On the API, a token also needs the ability of the action (`products:list`, `:view`,
+`:create`, `:update`, `:delete`). The module's `member` abilities let members, and in an RLS
+app every workspace role, be issued tokens with them. Standalone `make:policy` files also
+deny by default and need explicit registration.
 
-   In an RLS app, the module grants those abilities to workspace
-   administrators and owners instead:
-
-   ```ts
-   abilities: {
-   	workspace: {
-   		admin: [
-   			'products:list',
-   			'products:view',
-   			'products:create',
-   			'products:update',
-   			'products:delete',
-   		],
-   	},
-   },
-   ```
-
-   A workspace grant names the least role that receives it: `workspace.admin` reaches
-   workspace administrators and owners, `workspace.owner` owners only. A module's
-   `member` abilities reach every workspace role, since workspace grants extend the
-   member abilities. A request in a workspace carries the selected workspace role's
-   grants, so a module's `admin` abilities would not reach it: boot refuses them in an
-   application with `workspaceGrants`, naming the module, and asks for
-   `abilities.workspace.admin` or `abilities.workspace.owner` instead. If you bring a
-   module from a non-tenanted app, move its abilities when adapting it for RLS.
-   In an application without `workspaceGrants`, `admin` abilities
-   reach platform administrators as before. A platform administrator still needs
-   workspace access. API tokens must also include the required scopes.
-   Boot adds the module's workspace grants to `workspaceGrants` in `src/config/auth.ts`
-   and refuses an ability both declare. It refuses workspace grants in an application
-   whose tenancy is `none` or whose auth defines no `workspaceGrants`, and a custom
-   `auth.create` must merge or refuse the `moduleWorkspaceGrants` it receives.
-
-2. Implement the corresponding methods in `src/modules/product/policies/ProductPolicy.ts`.
-   For example, in the non-tenanted app above, `create(user: AuthUser | null)`
-   can return `user?.role === 'admin'`. Decide separately for each of `viewAny`,
-   `view`, `update` and `delete`. Use the loaded model for record-specific decisions.
-   Both HTML and API collections require `products:list` and call `viewAny(user)`.
-   That decision authorizes the entire list. Scope the query
-   and cache to the permitted audience before returning filtered results.
-   The detail route requires `products:view` and calls `view(user, product)` with
-   the loaded model. A policy that does not define `viewAny` denies every list.
+Module abilities may also name narrower holders: `admin` abilities go to administrators, and
+an RLS app uses `workspace.admin` (workspace administrators and owners) or `workspace.owner`
+([Tenancy](TENANCY.md)). Each ability has one owner: boot refuses an ability that two modules
+declare, that one module lists twice, or that the application's `roleAbilities` already
+grants, and a model that two modules, or a module and the application, register.
 
 ## Generated resource controllers
 
-The generated route calls `resourceController` from `@getstrata/core/http/resources`
-with the controller, `requests: {store: StoreProductRequest, update: UpdateProductRequest}`
-and one `resource` presenter. It produces `controller` and `actions` for
-`kernel.resource`. The kernel still owns model binding, authorization, tenant scope
-and write preconditions, and derives each action's token ability from the policy name.
+`make:resource Product --crud` writes the model, migration, requests, policy, presenter,
+controller and test, registers the model and policy in a module, and adds one `resource(...)`
+declaration to `src/routes/api.ts`. A routes file it cannot edit is left alone: the command
+prints what to add and exits with an error.
 
-Return the scoped query from `index`, the model from `show`, `store` and `update`,
-and await deletion in `destroy`. Store and update receive validated values first.
-The adapter paginates, applies the presenter, returns 201 on creation and 204
-on deletion, and sets private cache headers. The same declarations drive OpenAPI.
-Use a field's `when(record)` predicate to omit it from the JSON unless the predicate
-returns true. Its reader is skipped and its property is optional in the schema.
-For other response formats use the explicit controller API.
+Return the scoped query's page from `index` and the model from `show`, `store` and `update`,
+and await deletion in `destroy`. A resource's responses are `private, no-store` (a cached
+`index` is `private, must-revalidate`), creation
+returns 201 and deletion 204, and the same declarations drive OpenAPI. Use a field's
+`when(record)` predicate to omit it from the JSON unless the predicate returns true.
