@@ -99,12 +99,12 @@ Check these invariants before handing a change over.
    `tests/integration/queueAdmissionFailures.integration.test.ts`.
 2. **Cover every throwing step in an error boundary**, not just the obvious call: property
    reads, `structuredClone`, `JSON.parse`, resolver output normalisation.
-3. **List the stored formats a change touches**: Redis queue messages and handoffs, cache keys and
-   namespaces, `failed_job` and outbox rows, cookies, signed URLs and tokens, encrypted fields.
-   Strata has no deployed consumers or stored data yet, so a change may drop an old format instead
-   of keeping a reader for it. List it as a breaking change, and make sure data in the old format
-   is rejected with a clear error, never misread. For a cache key layout change, move the cache
-   namespace version.
+3. **Keep one stored format.** Redis queue messages and handoffs, cache keys and namespaces,
+   `failed_job` and outbox rows, cookies, signed URLs and tokens, and encrypted fields each have
+   one current shape. When you change one, replace its writer, reader and tests together. Data in
+   any other shape is handled exactly like malformed input and is never misread. If old data could
+   still parse, change its prefix or version tag (for cache keys, the namespace version) and keep
+   no reader for the old one.
 4. **Keep namespaces disjoint by construction** (reserved prefixes), and extend
    `tests/integration/cacheNamespaceIsolation.test.ts` when adding one.
 5. **Pin invariants with tests before refactoring**: frozen or detached copies, ordering,
@@ -134,8 +134,12 @@ Check these invariants before handing a change over.
 
 ## Working agreements
 
-- Breaking changes are acceptable in this prototype. Keep the topical guides
-  accurate for the current framework behavior and document the consumer contract there.
+- Strata has no users, deployed applications or stored data. Replace things outright: no aliases,
+  deprecations, second names, readers for older formats, special errors for removed features or
+  tests that something stays removed. Delete any you find in code you are changing. Key rotation
+  is a feature, not an older format.
+- Write no upgrade, migration or breaking-change notes. The topical guides describe current
+  behavior only; keep them accurate for the contract an application author relies on.
 - Maintainers bump versions and changelogs (`bun run bump`); do not edit package
   versions or `CHANGELOG.md`.
 - Do not poll CI or schedule checks; the maintainer reports CI results.
