@@ -235,13 +235,14 @@ async function bootCommandContext(app: StrataAppConfig, signal?: () => AbortSign
 
 	const application = await createApp({ migrate: false, mode: 'command' });
 
-	const { config, invoke, outbox, queue } = application;
+	const { config, invoke, outbox, queue, services } = application;
 
 	const context: Pick<
 		Parameters<ApplicationCommand['run']>[0],
-		'app' | 'withDatabase' | 'withWorkspace'
+		'app' | 'services' | 'withDatabase' | 'withWorkspace'
 	> = {
 		app: { config, invoke, outbox, queue },
+		services,
 		withDatabase: (work) => invoke({ kind: 'command' }, ({ database }) => work(database)),
 		async withWorkspace(workspaceId, work) {
 			const tenantId = Number(workspaceId);

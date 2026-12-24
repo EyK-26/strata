@@ -8,6 +8,7 @@ import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
 
+import { APPLICATION_ENTRY } from './generated-app.ts';
 import { installerEnvironment } from './installer-environment';
 
 const repo = dirname(import.meta.dir);
@@ -201,11 +202,7 @@ try {
 		const migrate = ['bun', '--no-env-file', 'run', 'db:migrate'];
 
 		run(shop, migrate, migrationEnv);
-		const composition = [
-			'src/bootstrap/createApp.ts',
-			'src/models/register.ts',
-			'src/routes/api.ts',
-		];
+		const composition = [APPLICATION_ENTRY, 'src/models/register.ts', 'src/routes/api.ts'];
 
 		const readComposition = () =>
 			Promise.all(composition.map((path) => Bun.file(join(shop, path)).text()));

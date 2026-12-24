@@ -11,6 +11,7 @@ import type { Browser } from 'playwright';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
+import { applicationSpecifier } from './generated-app.ts';
 import { launchChromium } from './playwright-chromium';
 
 const publishedVersion = process.argv.find((value) => value.startsWith('--published='))?.slice(12);
@@ -160,7 +161,7 @@ try {
 		join(module, 'index.ts'),
 		`import type { AppModule } from '@getstrata/bootstrap/contracts';
 import {resolveCsrfTokenForRequest} from '@getstrata/core/http/csrfToken';
-import {accountServices} from '../../bootstrap/createApp.ts';
+import {accountServices} from '${applicationSpecifier('src/modules/target')}';
 const app: AppModule={name:'proxy-form',webRoutes({kernel,dependencies}){
  const csrf=dependencies.container.resolve(accountServices).csrf!;
  const form=kernel.route(async (request: Request & {params?:{id?:string}})=>{
@@ -204,7 +205,7 @@ const app: AppModule={name:'proxy-form',webRoutes({kernel,dependencies}){
 	await writeFile(
 		probe,
 		`import assert from 'node:assert/strict';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 let server: Awaited<ReturnType<typeof bootstrapApp>>['server'];
 let application: Awaited<ReturnType<typeof bootstrapApp>>['application']|undefined;
 let edge: ReturnType<typeof Bun.serve>|undefined;

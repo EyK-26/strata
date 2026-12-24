@@ -616,12 +616,12 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
       const { createApplication } = await import("@getstrata/core/runtime/application");
       const { defineEventListener } = await import("@getstrata/bootstrap/discoverListeners");
-      const { createEventBindings, APPLICATION_EVENT_BUS_TOKEN } = await import("@getstrata/bootstrap/events");
+      const { createEventBindings, CORE_EVENT_BUS_TOKEN } = await import("@getstrata/bootstrap/events");
       const received = [];
       const listener = defineEventListener("packed.probe", payload => received.push(payload));
       let eventBus;
       const listenerApp = createApplication({
-        providers:[{name:"listener.probe",setup:scope=>{eventBus=scope.resolve(APPLICATION_EVENT_BUS_TOKEN);}}],
+        providers:[{name:"listener.probe",setup:scope=>{eventBus=scope.resolve(CORE_EVENT_BUS_TOKEN);}}],
         services:[...createEventBindings(), ...listener.services],
       });
       try {

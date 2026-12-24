@@ -10,6 +10,7 @@ import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import type { CacheLike } from '@getstrata/core/cache/tokens';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
@@ -18,6 +19,7 @@ import {
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_LOGGER_TOKEN,
+	CORE_STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
 	resourceService,
@@ -52,6 +54,7 @@ import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontend
 import {
 	createStorageDriver,
 	resolveStorageConfig,
+	type Storage,
 	type StorageDriver,
 	StorageManager,
 } from '@getstrata/core/storage/storage';
@@ -90,8 +93,6 @@ import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config
 import { createApplicationLogging, loggingEnvSchema } from './logging';
 import { createPolicyProvider } from './policy';
 import { createTracingProvider } from './tracing';
-
-export const APPLICATION_STORAGE = createServiceToken<StorageManager>('application.storage');
 
 export const APPLICATION_CACHE = createServiceToken<CacheRepository>('application.cache');
 
@@ -313,7 +314,7 @@ export function createApplicationServices(
 			dependencies: [APPLICATION_QUEUE] as const,
 			create: (queue) => queue.capabilities.dispatcher,
 		}),
-		service(APPLICATION_STORAGE, {
+		service(CORE_STORAGE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () =>
@@ -335,7 +336,7 @@ export function createApplicationServices(
 		}),
 		service(APPLICATION_QUEUE_SERVICES, {
 			lifetime: 'application',
-			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
+			dependencies: [CORE_CACHE_TOKEN, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
 				createApplicationQueueServices(invokeJob, {
 					operations,
@@ -345,6 +346,10 @@ export function createApplicationServices(
 				}),
 		}),
 		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, options.webhooks === true)),
+		service(CORE_CACHE_TOKEN, {
+			dependencies: [APPLICATION_CACHE] as const,
+			create: (cache) => cache,
+		}),
 		resourceService(APPLICATION_CACHE, {
 			lifetime: 'application',
 			dependencies: [] as const,
@@ -381,14 +386,14 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	moduleJobs?: readonly import('../discoverJobs').JobManifestEntry[];
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
-	cache: CacheRepository;
+	cache: CacheLike;
 	/** The framework queue's capabilities; its dispatcher is bound to CORE_QUEUE_TOKEN. */
 	queue: ApplicationQueue['capabilities'];
 	queueServices: QueueServices;
-	events: import('@getstrata/core/events').EventBus;
+	events: import('@getstrata/core/events').EventDispatcher;
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
 	webhooks: OutboundWebhooks;
-	storage: StorageManager;
+	storage: Storage;
 	registry: JobRegistry;
 	appConfig?: ReturnType<typeof loadApplicationConfig>;
 	publicTenancy?: PublicTenancyOptions;

@@ -52,6 +52,7 @@ export function connectionIdentity(
 					'username',
 					'service',
 					'options',
+					'path',
 				].includes(key.toLowerCase()),
 			)
 		) {

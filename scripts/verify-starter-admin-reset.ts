@@ -7,6 +7,8 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
+import { applicationSpecifier } from './generated-app.ts';
+
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
@@ -82,7 +84,7 @@ async function successful(args: string[], options: Parameters<typeof run>[1] = {
 const probe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
 import {defineTable} from '@getstrata/core/database/table';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const claims=defineTable<{id:number;email:string;provisioned_at:Date|string},'id'>({name:'initial_admin_provisioning',primaryKey:'id',columns:['id','email','provisioned_at']});

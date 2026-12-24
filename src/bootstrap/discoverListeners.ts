@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
 import {
 	type HandlerDependencies,
@@ -31,6 +30,7 @@ import type {
 } from '@getstrata/core/database/model';
 import type { EventListener } from '@getstrata/core/events';
 
+import { LISTENABLE_EVENT_BUS_TOKEN } from './eventBusToken';
 import {
 	importInfrastructure,
 	type InfrastructureDiscoveryOptions,
@@ -263,7 +263,7 @@ export function defineEventListener<const D extends HandlerDependencies>(
 		services: Object.freeze([
 			resourceService(token, {
 				lifetime: 'application',
-				dependencies: [APPLICATION_EVENT_BUS_TOKEN, ...tokens] as const,
+				dependencies: [LISTENABLE_EVENT_BUS_TOKEN, ...tokens] as const,
 				create: (bus, ...values) => {
 					const handle = prepare(values);
 

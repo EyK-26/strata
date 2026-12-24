@@ -8,6 +8,8 @@ credentials in process. Start with the generated `tests/http.test.ts`.
 Set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` in the private test
 environment. For RLS, also set `TEST_OPERATIONS_DATABASE_URL`. Each connection
 uses its normal separate role and points at the same dedicated test database.
+A URL cannot show that two names reach one server, such as a DNS or Docker alias, or a
+pooler on another port, so give the tests a database name of their own.
 From the app directory, run:
 
 ```sh
@@ -149,6 +151,10 @@ against more workspaces, configure a `createPublicTenancy` resolver in the app
 that maps each test origin to its fixture workspace.
 
 ## Background work
+
+To replace any registered service for one boot, pass
+`testing: { services: [valueService(TOKEN, fake)] }`; see
+[application services](application-providers.md#application-services).
 
 Supply a per-boot mail recorder to assert actual messages produced by the
 application. Access the real boot through `test.app`.

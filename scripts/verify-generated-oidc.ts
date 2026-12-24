@@ -15,6 +15,8 @@ import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.t
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
+import { importApplication } from './generated-app.ts';
+
 const tenancy = process.argv[2];
 
 assert.ok(tenancy === 'rls');
@@ -347,7 +349,7 @@ try {
 		environment({ [name]: undefined });
 	}
 
-	const { bootstrapApp } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
+	const { bootstrapApp } = await importApplication(fixture.app);
 
 	async function bootApplication() {
 		const boot = await bootstrapApp({
@@ -493,7 +495,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
+	const { accounts } = await importApplication(fixture.app);
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));

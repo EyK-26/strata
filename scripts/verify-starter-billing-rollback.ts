@@ -7,6 +7,8 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
+import { applicationSpecifier } from './generated-app.ts';
+
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
 const webhooks = process.argv.includes('--webhooks');
@@ -86,7 +88,7 @@ import type {Application} from '@getstrata/core/contracts/application';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
 const events=defineTable<{id:string;event_type:string},'id'>({name:'stripe_webhook_event',primaryKey:'id',columns:['id','event_type']});
@@ -161,7 +163,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '@getstrata/core/database/schema';import {migrations} from './src/bootstrap/createApp.ts';await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import {Schema} from '@getstrata/core/database/schema';import {migrations} from '${applicationSpecifier()}';await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);

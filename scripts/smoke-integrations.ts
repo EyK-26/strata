@@ -21,6 +21,8 @@ import {
 } from '../tests/helpers/isolatedPostgres.ts';
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 
+import { importApplication } from './generated-app.ts';
+
 const repoRoot = join(import.meta.dir, '..');
 
 function stripeSignature(
@@ -206,7 +208,7 @@ async function main(): Promise<void> {
 
 		process.env.STRIPE_WEBHOOK_SECRET = stripeWebhookSecret;
 
-		const { createAppServer } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
+		const { createAppServer } = await importApplication(app);
 
 		const bootstrapped = await createAppServer({
 			migrate: true,

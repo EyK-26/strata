@@ -48,7 +48,9 @@ logged. The response body stays generic.
 
 Boot owns one bounded buffer, drains admitted work before flushing it, and closes it with the
 application. Its default sink awaits Bun stdout/stderr writes: errors go to stderr and other
-levels go to stdout. CLI progress and command results remain ordinary console output.
+levels go to stdout. When the reader of that pipe has gone, the line is discarded and is not
+a failure, so shutdown still succeeds. CLI progress and command results remain ordinary
+console output.
 
 Defaults are 256 pending entries, 256 KiB including line separators, and a 1-second deadline
 for each flush or sink-close attempt. In-flight writes count toward both limits. Only one

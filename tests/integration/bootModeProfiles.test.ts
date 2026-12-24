@@ -1,6 +1,7 @@
 /**
  * The startup and shutdown order of each boot mode, pinned so the mode profiles keep it: when
- * providers register and boot, when transports open and close, when the application turns
+ * the schema is prepared, when providers register and boot, when transports open and close,
+ * when services shut down, when the application turns
  * ready, and which fields each mode's result carries.
  */
 import { afterEach, expect, test } from 'bun:test';
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 
 import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
 import type { Application } from '@getstrata/core/contracts/application';
+import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineProvider } from '@getstrata/core/runtime/application';
 
@@ -69,12 +71,37 @@ function listening(port: number): Promise<boolean> {
 	);
 }
 
+/** Two application services, the second built on the first, recording their whole lifetime. */
+function resources(record: (name: string) => void, events: string[]) {
+	const FIRST = createServiceToken<string>('probe.first');
+
+	const SECOND = createServiceToken<string>('probe.second');
+
+	const resource = (nth: string) => ({
+		name: `probe.${nth}`,
+		open: () => {
+			record(`service.open.${nth}`);
+
+			return { ok: true as const, value: nth };
+		},
+		stop: () => void events.push(`service.stop.${nth}`),
+		drain: () => void events.push(`service.drain.${nth}`),
+		flush: () => void events.push(`service.flush.${nth}`),
+		close: () => void events.push(`service.close.${nth}`),
+	});
+
+	return [
+		resourceService(SECOND, { dependencies: [FIRST], create: () => resource('second') }),
+		resourceService(FIRST, { create: () => resource('first') }),
+	];
+}
+
 /**
- * Boots `mode` with a recording provider (definition and context) and a recording transport,
+ * Boots `mode` with recording services, providers and a recording transport,
  * and returns the events in order. Each event carries the application phase and, once the
  * health probes exist, whether they report the application available.
  */
-async function bootRecorded(mode: Mode) {
+async function bootRecorded(mode: Mode, migrate = false) {
 	const database = await createIsolatedPostgres('boot_mode_profiles');
 
 	databases.push(database);
@@ -84,14 +111,20 @@ async function bootRecorded(mode: Mode) {
 	roots.push(root);
 
 	if (mode !== 'http') {
-		return await bootAttempt(mode, root, database, 0);
+		return await bootAttempt(mode, root, database, 0, migrate);
 	}
 
 	// The server claims a free port itself; a listen conflict retries on the next one.
-	return (await bootOnFreePort((port) => bootAttempt(mode, root, database, port))).value;
+	return (await bootOnFreePort((port) => bootAttempt(mode, root, database, port, migrate))).value;
 }
 
-async function bootAttempt(mode: Mode, root: string, database: IsolatedPostgres, port: number) {
+async function bootAttempt(
+	mode: Mode,
+	root: string,
+	database: IsolatedPostgres,
+	port: number,
+	migrate: boolean,
+) {
 	const events: string[] = [];
 
 	let owner: Application | undefined;
@@ -105,21 +138,16 @@ async function bootAttempt(mode: Mode, root: string, database: IsolatedPostgres,
 		database: () => isolatedConnection(database),
 		models: [],
 
-		migrate: async () => {},
+		ensureDatabase: async ({ provision }) => {
+			record(`database.ensure:provision=${provision}`);
+		},
+		migrate: async () => {
+			record('database.migrate');
+		},
 		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		providers: [
-			defineProvider({
-				name: 'probe.definition',
-				setup: () => {
-					record('definition.setup');
-				},
-				boot: () => {
-					record('definition.boot');
-				},
-			}),
-		],
+		providers: resources(record, events),
 		createContextProviders: () => [
 			{
 				name: 'probe.context',
@@ -152,7 +180,7 @@ async function bootAttempt(mode: Mode, root: string, database: IsolatedPostgres,
 
 	const app: BootstrappedApp = await bootstrapApp({
 		mode,
-		migrate: false,
+		migrate,
 		environment: {
 			APP_ENV: 'development',
 			APP_URL: 'http://localhost:3000',
@@ -214,11 +242,12 @@ async function bootAttempt(mode: Mode, root: string, database: IsolatedPostgres,
 }
 
 const STARTUP = [
+	'database.ensure:provision=false:none',
 	'constructed:constructed',
-	'definition.setup:starting',
+	'service.open.first:starting',
+	'service.open.second:starting',
 	'option.setup:starting',
 	'context.register:starting',
-	'definition.boot:starting',
 	'context.boot:starting',
 	'resolved:ready',
 ];
@@ -233,10 +262,26 @@ function startup(mode: Mode): string[] {
 	];
 }
 
+/**
+ * Services stop, drain and flush before the caller's transport closes and close after it, each
+ * service before the one it was built on.
+ */
+function shutdown(mode: Mode): string[] {
+	const phase = (name: string) => [`service.${name}.second`, `service.${name}.first`];
+
+	return [
+		...phase('stop'),
+		...phase('drain'),
+		...phase('flush'),
+		`transport.close:stopping:serving=${mode === 'http' ? false : undefined}`,
+		...phase('close'),
+	];
+}
+
 /** The fields each mode's result carries beyond those every mode shares. */
 const OWN_FIELDS: Record<Mode, readonly string[]> = {
 	http: ['server'],
-	command: ['unmetCapabilities', 'models', 'moduleSchedules', 'outboxOperations'],
+	command: ['unmetCapabilities', 'models', 'services', 'moduleSchedules', 'outboxOperations'],
 	worker: ['worker'],
 	'outbox-worker': ['outboxWorker'],
 };
@@ -275,9 +320,17 @@ for (const mode of ['http', 'command', 'worker', 'outbox-worker'] as const) {
 			}
 
 			expect((await owner.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
-			expect(events.slice(STARTUP.length + 1)).toEqual([
-				`transport.close:stopping:serving=${mode === 'http' ? false : undefined}`,
-			]);
+			expect(events.slice(STARTUP.length + 1)).toEqual(shutdown(mode));
 		},
 	);
 }
+
+test('a boot that migrates provisions and migrates before the application exists', async () => {
+	const { events } = await bootRecorded('command', true);
+
+	expect(events.slice(0, 3)).toEqual([
+		'database.ensure:provision=true:none',
+		'database.migrate:none',
+		'constructed:constructed',
+	]);
+});

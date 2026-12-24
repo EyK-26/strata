@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+
+import { importApplication } from './generated-app.ts';
 
 const before = process.memoryUsage().rss;
 
 const start = performance.now();
 
-const { createAppServer } = await import(join(process.cwd(), 'src/bootstrap/createApp.ts'));
+const { createAppServer } = await importApplication(process.cwd());
 
 const imported = performance.now();
 

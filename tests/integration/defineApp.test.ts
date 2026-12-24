@@ -22,12 +22,7 @@ import {
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
-import {
-	aliasService,
-	resourceService,
-	service,
-	valueService,
-} from '@getstrata/core/contracts/services';
+import { aliasService, resourceService, service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import { defineModel, field } from '@getstrata/core/database/model';
@@ -62,6 +57,7 @@ import { RedisClient, SQL } from 'bun';
 import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 import {
 	type AppDefinition,
+	APPLICATION_ENVIRONMENT,
 	APPLICATION_OUTBOX,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
@@ -1063,14 +1059,6 @@ test('canonical provider boot completes before application route factories', asy
 	let ready = false;
 
 	const { app } = await fixture({
-		providers: [
-			defineProvider({
-				name: 'test.ready',
-				boot() {
-					ready = true;
-				},
-			}),
-		],
 		routes() {
 			expect(ready).toBe(true);
 
@@ -1079,6 +1067,14 @@ test('canonical provider boot completes before application route factories', asy
 	});
 
 	const boot = await app.createApp({
+		providers: [
+			defineProvider({
+				name: 'test.ready',
+				boot() {
+					ready = true;
+				},
+			}),
+		],
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
@@ -1198,14 +1194,11 @@ test('defineApp registers one custom view provider per boot and renders its page
 test('per-boot context providers register after framework bindings and boot before native routes', async () => {
 	const label = createServiceToken<string>('fixture.boot-label');
 
-	const publisher = createServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>('fixture.publisher');
-
 	const configured: string[] = [];
 
 	const closed: string[] = [];
 
 	const { app } = await fixture({
-		outbox: { listeners: [], token: publisher },
 		createContextProviders(environment) {
 			expect(Object.isFrozen(environment)).toBe(true);
 
@@ -1218,7 +1211,7 @@ test('per-boot context providers register after framework bindings and boot befo
 				{
 					name: 'fixture.owner',
 					register({ container, onCleanup }) {
-						expect(typeof container.resolve(publisher).publish).toBe('function');
+						expect(typeof container.resolve(APPLICATION_OUTBOX).publish).toBe('function');
 						container.set(label, name);
 						onCleanup(() => {
 							closed.push(name);
@@ -1322,36 +1315,45 @@ test('context provider startup failure cleans up before route assembly or transp
 	expect(events).toEqual(['cleanup']);
 });
 
-test('context providers share selected application services and their owner lifecycle', async () => {
+test('context providers share application services and their owner lifecycle', async () => {
 	const token = createServiceToken<Readonly<{ label: string }>>('fixture.canonical');
 
 	const exposed = createServiceToken<Readonly<{ label: string }>>('fixture.exposed');
-
-	const hidden = createServiceToken<string>('fixture.hidden');
 
 	const opened: string[] = [];
 
 	const closed: string[] = [];
 
-	const selected = [exposed];
-
 	const consumed = new Set<Readonly<{ label: string }>>();
 
 	const { app } = await fixture({
-		contextServices: selected,
+		providers: [
+			resourceService(token, {
+				dependencies: [APPLICATION_ENVIRONMENT],
+				create: (environment) => ({
+					name: 'fixture.resource',
+					open() {
+						const label = String(environment.FIXTURE_OWNER);
+
+						opened.push(label);
+
+						return { ok: true, value: Object.freeze({ label }) };
+					},
+					close(instance) {
+						closed.push(instance.label);
+					},
+				}),
+			}),
+			aliasService(exposed, token),
+		],
 		createContextProviders(environment) {
 			return [
 				{
 					name: 'fixture.consumer',
 					register({ container, onCleanup }) {
-						expect(container.has(hidden)).toBe(false);
-						expect(container.has(token)).toBe(false);
 						const resource = container.resolve(exposed);
 
-						const owner = environment.FIXTURE_OWNER;
-
-						ok(owner);
-						expect(resource.label).toBe(owner);
+						expect(resource.label).toBe(String(environment.FIXTURE_OWNER));
 						consumed.add(resource);
 						onCleanup(() => {
 							expect(closed).not.toContain(resource.label);
@@ -1374,36 +1376,9 @@ test('context providers share selected application services and their owner life
 		},
 	});
 
-	selected.push(token);
 	const start = async (label: string) => {
-		const instance = Object.freeze({ label });
-
 		const boot = await app.createAppServer({
 			migrate: false,
-			providers: [
-				defineProvider({
-					name: 'fixture.services',
-					services: [
-						resourceService(token, {
-							lifetime: 'application',
-							dependencies: [] as const,
-							create: () => ({
-								name: 'fixture.resource',
-								open() {
-									opened.push(label);
-
-									return { ok: true, value: instance };
-								},
-								close() {
-									closed.push(label);
-								},
-							}),
-						}),
-						aliasService(exposed, token),
-						valueService(hidden, label),
-					],
-				}),
-			],
 			environment: {
 				APP_ENV: 'test',
 				CACHE_DRIVER: 'array',
@@ -1417,11 +1392,10 @@ test('context providers share selected application services and their owner life
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 		});
 
-		expect(boot.context.container.resolve(exposed)).toBe(instance);
 		ok(boot.server);
-		expect(await (await fetch(new URL('/context-service', boot.server.url))).json()).toEqual(
-			instance,
-		);
+		expect(await (await fetch(new URL('/context-service', boot.server.url))).json()).toEqual({
+			label,
+		});
 
 		return boot;
 	};
@@ -1436,45 +1410,21 @@ test('context providers share selected application services and their owner life
 	expect(closed).toEqual(['first', 'second']);
 });
 
-test.each(['execution', 'execution alias', 'context collision'] as const)(
-	'context service exposure rejects %s before assembling routes',
-	async (kind) => {
-		const execution = createServiceToken<string>('fixture.execution');
+test('defineApp takes only application-lifetime service declarations', async () => {
+	const { definition } = await fixture();
 
-		const alias = createServiceToken<string>('fixture.execution-alias');
+	const token = createServiceToken<string>('fixture.execution');
 
-		const selected =
-			kind === 'context collision' ? CORE_QUEUE_TOKEN : kind === 'execution' ? execution : alias;
-
-		let routes = 0;
-
-		const { app } = await fixture({
-			contextServices: [selected],
-			routes() {
-				routes++;
-
-				return {};
-			},
-		});
-
-		await expect(
-			app.createApp({
-				services: [
-					service(execution, {
-						lifetime: 'execution',
-						dependencies: [] as const,
-						create: () => 'execution',
-					}),
-					aliasService(alias, execution),
-				],
-				onConstructed(application) {
-					owners.push(application);
-				},
-			}),
-		).rejects.toThrow(kind === 'context collision' ? 'already registered' : 'is not registered');
-		expect(routes).toBe(0);
-	},
-);
+	expect(() =>
+		defineApp({
+			...definition,
+			providers: [service(token, { lifetime: 'execution', create: () => 'execution' })],
+		}),
+	).toThrow('Application service "fixture.execution" must have application lifetime.');
+	expect(() =>
+		defineApp({ ...definition, providers: [{ kind: 'value', token, value: 'forged' } as never] }),
+	).toThrow('Application providers must be made by');
+});
 
 test('native HTTP owns health/metrics, public routes and cleanup independently of ambient env', async () => {
 	let healthy = true;
@@ -1495,12 +1445,7 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 		join(root, 'src/modules/probe/index.ts'),
 		`export default {name:"probe",policies:{probe:{view:()=>true,create:()=>false,update:()=>false,delete:()=>false}},providers:[{name:"probe.provider",register(){}}]};`,
 	);
-	const outboxToken =
-		createServiceToken<
-			Readonly<Pick<import('@getstrata/core/events/outbox').SqlOutbox, 'publish'>>
-		>('test.outbox');
-
-	const app = defineApp({ ...definition, outbox: { listeners: [], token: outboxToken } });
+	const app = defineApp(definition);
 
 	const boot = await app.createAppServer({
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -1510,7 +1455,7 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 		},
 	});
 
-	expect(boot.context.container.resolve(outboxToken)).toBe(boot.outbox);
+	expect(boot.context.container.resolve(APPLICATION_OUTBOX)).toBe(boot.outbox);
 	const url = defined(boot.server).url;
 
 	const healthyResponse = await fetch(new URL('/health', url));
@@ -1884,10 +1829,6 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 		'fixture.outbox.operations',
 	);
 
-	const publisherToken = createServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>(
-		'fixture.outbox.publisher',
-	);
-
 	const listener = 'fixture.effect';
 
 	const operatorAtRegistration: boolean[] = [];
@@ -1895,7 +1836,6 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	const { app, database } = await fixture({
 		outbox: {
 			listeners: [{ name: listener, event: 'fixture.created', async handle() {} }],
-			token: publisherToken,
 			operationsToken,
 		},
 		createContextProviders: () => [
@@ -1919,7 +1859,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 
 	expect(Object.keys(operations).sort()).toEqual(['getDelivery', 'replay']);
 	expect(Object.isFrozen(operations)).toBe(true);
-	expect(command.context.container.resolve(publisherToken)).toBe(command.outbox);
+	expect(command.context.container.resolve(APPLICATION_OUTBOX)).toBe(command.outbox);
 	expect(Object.keys(command.outbox)).toEqual(['publish']);
 	const envelope = { kind: 'command', actor: { kind: 'system', policy: 'fixture' } } as const;
 
@@ -1954,7 +1894,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 
 	for (const other of [http, worker]) {
 		expect(other.context.container.has(operationsToken)).toBe(false);
-		expect(other.context.container.resolve(publisherToken)).toBe(other.outbox);
+		expect(other.context.container.resolve(APPLICATION_OUTBOX)).toBe(other.outbox);
 		expect(Object.keys(other.outbox)).toEqual(['publish']);
 	}
 
@@ -2671,17 +2611,14 @@ test('entrypoint reports an unsuccessful owner shutdown through its installed si
 
 	const { app } = await fixture({
 		providers: [
-			defineProvider({
-				name: 'disposal-fixture',
-				async setup(scope) {
-					await scope.acquire({
-						name: 'fixture resource',
-						open: () => ({ ok: true, value: 1 }),
-						close() {
-							throw released;
-						},
-					});
-				},
+			resourceService(createServiceToken<number>('disposal-fixture'), {
+				create: () => ({
+					name: 'fixture resource',
+					open: () => ({ ok: true, value: 1 }),
+					close() {
+						throw released;
+					},
+				}),
 			}),
 		],
 	});
@@ -3572,22 +3509,6 @@ test.each(['default', 'replacement'] as const)(
 			renderPage: () => '<main>fixture</main>',
 			routes: (dependencies) =>
 				buildApplicationRoutes(dependencies, [module], { frontend: 'react' }),
-			providers: [
-				defineProvider({
-					name: 'fixture.queue-owner',
-					setup(scope) {
-						const owner = scope.resolve(APPLICATION_QUEUE);
-
-						const close = owner.close?.bind(owner);
-
-						owner.close = () => {
-							defaultCloses++;
-
-							return close?.();
-						};
-					},
-				}),
-			],
 			createContextProviders: () => [
 				{
 					name: 'fixture.controller-queue',
@@ -3605,6 +3526,22 @@ test.each(['default', 'replacement'] as const)(
 		});
 
 		const boot = await app.createAppServer({
+			providers: [
+				defineProvider({
+					name: 'fixture.queue-owner',
+					setup(scope) {
+						const owner = scope.resolve(APPLICATION_QUEUE);
+
+						const close = owner.close?.bind(owner);
+
+						owner.close = () => {
+							defaultCloses++;
+
+							return close?.();
+						};
+					},
+				}),
+			],
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 			onConstructed(owner) {
 				owners.push(owner);
@@ -3683,6 +3620,18 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 	let queue: ApplicationQueue | undefined;
 
 	const { app } = await fixture({
+		createContextProviders: () => [
+			{
+				name: 'fixture.select-managed-queue',
+				register({ container }) {
+					ok(queue);
+					container.set(CORE_QUEUE_TOKEN, queue);
+				},
+			},
+		],
+	});
+
+	const boot = await app.createApp({
 		providers: [
 			defineProvider({
 				name: 'fixture.managed-queue',
@@ -3698,18 +3647,6 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 				},
 			}),
 		],
-		createContextProviders: () => [
-			{
-				name: 'fixture.select-managed-queue',
-				register({ container }) {
-					ok(queue);
-					container.set(CORE_QUEUE_TOKEN, queue);
-				},
-			},
-		],
-	});
-
-	const boot = await app.createApp({
 		onConstructed(owner) {
 			owners.push(owner);
 		},

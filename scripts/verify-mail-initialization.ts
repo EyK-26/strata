@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
+import { applicationSpecifier } from './generated-app.ts';
+
 const fixture = await createGeneratedSecurityApp('none', [
 	'--frontend=api',
 	'--tenancy=none',
@@ -21,7 +23,7 @@ try {
 		`import {strict as assert} from "node:assert";
 assert.equal(process.env.MAIL_DRIVER,"smtp");assert.equal(process.env.MAIL_HOST,undefined);
 const {Mailer,createMailDriver}=await import("@getstrata/core/mail/mailer");
-const {createApp}=await import("./src/bootstrap/createApp.ts");assert.equal(typeof createApp,"function");
+const {createApp}=await import("${applicationSpecifier()}");assert.equal(typeof createApp,"function");
 let calls=0;const failure=new Error("owned-provider-error");const signal=AbortSignal.abort();
 const custom=new Mailer({async send(message){calls++;assert.equal(message.signal,signal);if(calls===2)throw failure;}});
 await custom.send({to:"fixture@example.test",subject:"fixture",body:"No network",signal});

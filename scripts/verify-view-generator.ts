@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
+import { APPLICATION_ENTRY } from './generated-app.ts';
+
 const fixture = await createGeneratedSecurityApp('none', [
 	'--frontend=react',
 	'--auth=cookie',
@@ -55,7 +57,7 @@ try {
 
 	async function routeSources(): Promise<readonly (readonly [string, string])[]> {
 		const paths = [
-			'src/bootstrap/createApp.ts',
+			APPLICATION_ENTRY,
 			'src/config/app.ts',
 			'strata.config.ts',
 			'src/cli/register.ts',

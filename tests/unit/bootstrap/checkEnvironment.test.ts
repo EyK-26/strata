@@ -685,3 +685,47 @@ test('only a boot that serves HTTP needs provider settings in production; what i
 		await expect(app.createApp({ environment: { ...bare, ...present } })).rejects.toThrow(message);
 	}
 });
+
+test('a supplied database URL excludes every development database default', () => {
+	const seen: Readonly<Record<string, string | undefined>>[] = [];
+
+	const { checkEnvironment } = defineApp(
+		definition({
+			defaults: {
+				DATABASE_URL: 'postgres://dev@127.0.0.1:1/dev',
+				MIGRATION_DATABASE_URL: 'postgres://admin@127.0.0.1:1/dev',
+			},
+			database: (env) => {
+				seen.push(env);
+
+				return { url: env.APP_DATABASE_URL ?? env.DATABASE_URL ?? '' };
+			},
+		}),
+	);
+
+	checkEnvironment({ APP_ENV: 'local' });
+	checkEnvironment({ APP_ENV: 'local', DATABASE_URL: runtimeUrl });
+	// A blank value is not a supplied one.
+	checkEnvironment({ APP_ENV: 'local', DATABASE_URL: ' ' });
+
+	const defaults = {
+		DATABASE_URL: 'postgres://dev@127.0.0.1:1/dev',
+		MIGRATION_DATABASE_URL: 'postgres://admin@127.0.0.1:1/dev',
+	};
+
+	expect(seen[0]).toMatchObject(defaults);
+	expect(seen[1]?.DATABASE_URL).toBe(runtimeUrl);
+	expect(seen[1]?.MIGRATION_DATABASE_URL).toBeUndefined();
+	expect(seen[2]).toMatchObject(defaults);
+});
+
+test('a definition that cannot be booted is refused where it is declared', () => {
+	const refused = (overrides: Record<string, unknown>) => () =>
+		defineApp(definition(overrides as Partial<AppDefinition<ApplicationAuthServices>>));
+
+	expect(refused({ tenancy: 'schema' })).toThrow('Application tenancy must be none or rls.');
+	expect(refused({ queueIdentity: {} })).toThrow('Queue identity requires a signed handoff.');
+	expect(
+		refused({ queueIdentity: { handoff: { seal() {}, verify() {} }, systemJobs: 'all' } }),
+	).toThrow('Queue system job allowlist must be an array.');
+});

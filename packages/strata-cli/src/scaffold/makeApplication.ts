@@ -131,15 +131,15 @@ export function ${name}(to: string, appName: string) {
 		'Provider',
 		'src/providers',
 		(name, key) =>
-			`import type { ProviderDefinition } from "@getstrata/core/contracts/application";
+			`import { service } from "@getstrata/core/contracts/services";
+import { createServiceToken } from "@getstrata/core/contracts/token";
 
-export const ${name}: ProviderDefinition = {
-  name: "${key}",
-  services: [],
-  setup(_scope) {
-    // Configure startup work here. Declare service bindings in services above.
-  },
-};
+export const ${name}Token = createServiceToken<Readonly<{ name: string }>>("${key}");
+
+export const ${name} = service(${name}Token, {
+  // Tokens listed in dependencies are passed to create.
+  create: () => ({ name: "${key}" }),
+});
 `,
 	),
 	'make:command': template(

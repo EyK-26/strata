@@ -39,8 +39,10 @@ type NonPromisePayload<T> = unknown extends T
 		: never;
 
 interface ServiceOptions<T, D extends readonly AnyServiceToken[]> {
-	readonly lifetime: ServiceLifetime;
-	readonly dependencies: D;
+	/** 'application' when omitted. */
+	readonly lifetime?: ServiceLifetime;
+	/** None when omitted. */
+	readonly dependencies?: D;
 	/** Async initialization yields T; PromiseLike<T> is not itself a service payload. */
 	readonly create: (...dependencies: DependencyValues<D>) => NoInfer<T> | Promise<NoInfer<T>>;
 }
@@ -55,8 +57,10 @@ interface FactoryServiceDeclaration extends DeclarationBrand {
 }
 
 interface ResourceServiceOptions<T, D extends readonly AnyServiceToken[]> {
-	readonly lifetime: ServiceLifetime;
-	readonly dependencies: D;
+	/** 'application' when omitted. */
+	readonly lifetime?: ServiceLifetime;
+	/** None when omitted. */
+	readonly dependencies?: D;
 	/** Assemble a resource-free descriptor; acquisition belongs in ResourceSpec.open. */
 	readonly create: (...dependencies: DependencyValues<D>) => ResourceSpec<NoInfer<T>>;
 }
@@ -145,29 +149,31 @@ function assertServicePayload(value: unknown): void {
 	}
 }
 
-function service<T, const D extends readonly AnyServiceToken[]>(
+function service<T, const D extends readonly AnyServiceToken[] = readonly []>(
 	token: ServiceToken<T> & NonPromisePayload<T>,
 	options: ServiceOptions<T, D>,
 ): FactoryServiceDeclaration {
 	assertServiceToken(token);
 
-	if (options.lifetime !== 'application' && options.lifetime !== 'execution') {
+	const { lifetime = 'application', dependencies = [] } = options;
+
+	if (lifetime !== 'application' && lifetime !== 'execution') {
 		throw new TypeError('Unsupported service lifetime declaration.');
 	}
 
-	if (!Array.isArray(options.dependencies) || typeof options.create !== 'function') {
+	if (!Array.isArray(dependencies) || typeof options.create !== 'function') {
 		throw new TypeError('Services must declare a dependency tuple and factory.');
 	}
 
-	for (const dependency of options.dependencies) {
+	for (const dependency of dependencies) {
 		assertServiceToken(dependency);
 	}
 
 	return declaration({
 		kind: 'factory',
 		token,
-		lifetime: options.lifetime,
-		dependencies: Object.freeze([...options.dependencies]),
+		lifetime,
+		dependencies: Object.freeze([...dependencies]),
 		create: options.create,
 	});
 }
@@ -187,29 +193,31 @@ function valueService<T>(
 	});
 }
 
-function resourceService<T, const D extends readonly AnyServiceToken[]>(
+function resourceService<T, const D extends readonly AnyServiceToken[] = readonly []>(
 	token: ServiceToken<T> & NonPromisePayload<T>,
 	options: ResourceServiceOptions<T, D>,
 ): ResourceServiceDeclaration {
 	assertServiceToken(token);
 
-	if (options.lifetime !== 'application' && options.lifetime !== 'execution') {
+	const { lifetime = 'application', dependencies = [] } = options;
+
+	if (lifetime !== 'application' && lifetime !== 'execution') {
 		throw new TypeError('Unsupported resource service lifetime declaration.');
 	}
 
-	if (!Array.isArray(options.dependencies) || typeof options.create !== 'function') {
+	if (!Array.isArray(dependencies) || typeof options.create !== 'function') {
 		throw new TypeError('Resource services must declare a dependency tuple and factory.');
 	}
 
-	for (const dependency of options.dependencies) {
+	for (const dependency of dependencies) {
 		assertServiceToken(dependency);
 	}
 
 	return declaration({
 		kind: 'resource',
 		token,
-		lifetime: options.lifetime,
-		dependencies: Object.freeze([...options.dependencies]),
+		lifetime,
+		dependencies: Object.freeze([...dependencies]),
 		create: options.create,
 	});
 }

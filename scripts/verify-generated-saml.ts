@@ -12,6 +12,8 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../tests/helpers/samlFixture.ts';
 
+import { applicationSpecifier, importApplication } from './generated-app.ts';
+
 const tenancy = process.argv[2];
 
 assert.ok(tenancy === 'rls');
@@ -125,7 +127,7 @@ try {
 		delete process.env[name];
 	}
 
-	const { bootstrapApp } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
+	const { bootstrapApp } = await importApplication(fixture.app);
 
 	async function startServer() {
 		await stop?.();
@@ -250,7 +252,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
+	const { accounts } = await importApplication(fixture.app);
 
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
 
@@ -440,7 +442,7 @@ try {
 	await Bun.write(
 		replayProbe,
 		`import assert from "node:assert/strict";
-import {bootstrapApp} from "./src/bootstrap/createApp.ts";
+import {bootstrapApp} from "${applicationSpecifier()}";
 import {createSqlSamlAssertionReplayStore} from "@getstrata/core/auth/saml/samlServiceProvider";
 const app=await bootstrapApp({migrate:false,mode:"command"});
 let outcome="consumed";const failures:unknown[]=[];

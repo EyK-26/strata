@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { APPLICATION_ENTRY } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { allowRolePolicy } from '../helpers/generatedModuleAbilities';
@@ -72,7 +73,7 @@ test('installed generated modules enforce create policy and use their boot API p
 		// registry and the auth composition stay as generated.
 		const generatedFiles = [
 			'src/models/register.ts',
-			'src/bootstrap/createApp.ts',
+			APPLICATION_ENTRY,
 			'src/modules/article/index.ts',
 			'src/modules/badge/index.ts',
 		].map((path) => join(fixture.app, path));

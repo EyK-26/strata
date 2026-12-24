@@ -74,7 +74,7 @@ describe('@getstrata/bootstrap published subpaths', () => {
 
 		const view = await import(join(BOOTSTRAP_DIST, 'entries/viewProvider.js'));
 
-		expect(events.APPLICATION_EVENT_BUS_TOKEN).toBeDefined();
+		expect(events.CORE_EVENT_BUS_TOKEN).toBeDefined();
 		expect(typeof events.createEventsProvider).toBe('function');
 		expect(typeof view.createViewProvider).toBe('function');
 	});

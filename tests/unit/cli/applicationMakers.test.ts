@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { resolveApp } from '@getstrata/cli';
+import { isServiceDeclaration } from '@getstrata/core/contracts/services';
 import { EventBus } from '@getstrata/core/events';
 
 import { runApplicationCommand } from '../../../packages/strata-cli/src/projectCommands';
@@ -153,7 +154,9 @@ test('generated observer has one explicit token and provider and command exports
 			join(root, 'src/observers/StockObserver.ts')
 		);
 
-		const { CatalogProvider } = await import(join(root, 'src/providers/CatalogProvider.ts'));
+		const { CatalogProvider, CatalogProviderToken } = await import(
+			join(root, 'src/providers/CatalogProvider.ts')
+		);
 
 		const { default: RefreshCatalogCommand } = await import(
 			join(root, 'src/cli/commands/RefreshCatalogCommand.ts')
@@ -161,8 +164,9 @@ test('generated observer has one explicit token and provider and command exports
 
 		expect(StockObserverService.token).toBe(StockObserver);
 		expect(StockObserverService.value.created).toBeFunction();
-		expect(CatalogProvider.name).toBe('catalog');
-		expect(CatalogProvider.services).toEqual([]);
+		expect(isServiceDeclaration(CatalogProvider)).toBe(true);
+		expect(CatalogProvider.token).toBe(CatalogProviderToken);
+		expect(CatalogProvider.create()).toEqual({ name: 'catalog' });
 		expect(RefreshCatalogCommand.name).toBe('refresh-catalog');
 		expect(RefreshCatalogCommand.run).toBeFunction();
 	});
@@ -223,12 +227,13 @@ if(connection!==database)throw new Error('wrong database');
 calls.push(selection);
 return work(selected);
 }};
+export const services={};
 export async function createApp(){
-return {context:{async dispose(){calls.push('disposed')}},invoke(selection,work){calls.push(selection);return work({database,policy})}};
+return {services,context:{async dispose(){calls.push('disposed')}},invoke(selection,work){calls.push(selection);return work({database,policy})}};
 }
 `,
 		);
-		const { calls } = await import(join(root, 'app.ts'));
+		const { calls, services } = await import(join(root, 'app.ts'));
 
 		const configuration = await resolveApp(root);
 
@@ -261,6 +266,19 @@ return {context:{async dispose(){calls.push('disposed')}},invoke(selection,work)
 			runApplicationCommand(configuration, plain, { args: {}, options: {} }),
 		).rejects.toThrow('expected a selected tenant database');
 		expect(calls.slice(-2)).toEqual([{ kind: 'command' }, 'disposed']);
+		let given: unknown;
+
+		await runApplicationCommand(
+			configuration,
+			{
+				description: 'Read the services',
+				run(input) {
+					given = input.services;
+				},
+			},
+			{ args: {}, options: {} },
+		);
+		expect(given).toBe(services);
 	}));
 
 test('generated jobs require a worker context and respect cancellation before work', () =>

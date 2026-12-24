@@ -5,12 +5,13 @@ import { join } from 'node:path';
 
 import type { ProviderContext } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_EVENT_BUS_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
+	CORE_STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { Job } from '@getstrata/core/queue';
@@ -27,7 +28,6 @@ import {
 	APPLICATION_CACHE,
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
-	APPLICATION_STORAGE,
 	APPLICATION_WEBHOOKS,
 	createApplicationConfigProvider,
 	createApplicationProviders,
@@ -64,7 +64,7 @@ for (const storagePath of [undefined, 'files', 'absolute'] as const) {
 				defineProvider({
 					name: 'fixture.storage',
 					async setup(scope) {
-						await scope.resolve(APPLICATION_STORAGE).put('example.txt', 'owned');
+						await scope.resolve(CORE_STORAGE_TOKEN).put('example.txt', 'owned');
 					},
 				}),
 			],
@@ -216,10 +216,10 @@ test('application providers use captured frontend, config and dispatch capabilit
 				cache: scope.resolve(APPLICATION_CACHE),
 				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
+				events: scope.resolve(CORE_EVENT_BUS_TOKEN),
 				billing: scope.resolve(APPLICATION_BILLING),
 				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-				storage: scope.resolve(APPLICATION_STORAGE),
+				storage: scope.resolve(CORE_STORAGE_TOKEN),
 				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 				appConfig,
 			});
@@ -555,10 +555,10 @@ test('application view data renders established users and leaves provider select
 				cache: scope.resolve(APPLICATION_CACHE),
 				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
+				events: scope.resolve(CORE_EVENT_BUS_TOKEN),
 				billing: scope.resolve(APPLICATION_BILLING),
 				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-				storage: scope.resolve(APPLICATION_STORAGE),
+				storage: scope.resolve(CORE_STORAGE_TOKEN),
 				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 			});
 

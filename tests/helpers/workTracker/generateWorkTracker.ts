@@ -84,18 +84,6 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 	// The workspace capability admits the transport. Organization policies below
 	// independently decide which records and mutations the principal may access.
 	patch(join(src, 'config/auth.ts'), 'member: [],', 'member: ["work:access"],');
-	const createApp = join(src, 'bootstrap/createApp.ts');
-
-	patch(
-		createApp,
-		'import { ensureAppDatabase } from "./ensureDatabase.ts";\n',
-		'import { ensureAppDatabase } from "./ensureDatabase.ts";\nimport { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n',
-	);
-	patch(
-		createApp,
-		'  outbox: { listeners },',
-		'  outbox: { listeners, token: WORK_TRACKER_OUTBOX },',
-	);
 
 	const registry = join(src, 'outbox/registry.ts');
 
@@ -138,7 +126,7 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 		patch(
 			routes,
 			'import { composeRouteMaps } from "@getstrata/bootstrap/routePlan";\n',
-			'import { composeRouteMaps } from "@getstrata/bootstrap/routePlan";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\nimport { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n',
+			'import { APPLICATION_OUTBOX } from "@getstrata/bootstrap/application";\nimport { composeRouteMaps } from "@getstrata/bootstrap/routePlan";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\n',
 		);
 		patch(routes, '\n/** Register ', `\n${route.source}\n\n/** Register `);
 		patch(

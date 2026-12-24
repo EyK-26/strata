@@ -297,7 +297,7 @@ Use independent loaders that do not capture request or transaction state.
 
 ### Outbox delivery inspection and replay
 
-In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstrap/application`. Create an application-owned `ServiceToken<OutboxOperations>` and pass it as `outbox.operationsToken`. Resolve the token from the booted application's context in command mode. The capability belongs to that boot's outbox. The default `app.outbox` and publisher token expose `publish`.
+In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstrap/application`. Create an application-owned `ServiceToken<OutboxOperations>` and pass it as `outbox.operationsToken`. Resolve the token from the booted application's context in command mode. The capability belongs to that boot's outbox. `app.outbox` and `APPLICATION_OUTBOX` expose `publish`.
 
 `await operations.getDelivery(database, eventId, listenerName)` returns a plain readonly `{ status, attempts, maxAttempts }` snapshot, or `null` for missing or inaccessible deliveries. Status is `pending`, `processing`, `failed` or `completed`; counters are safe integers. Lookup uses the compound delivery primary key, two bound identifiers and one bounded read. It exposes no payload, tenant identity, owner token or provider error message, and does not change attempts, scheduling or ownership. Valid retired listener names can be inspected without being in the current listener registry.
 

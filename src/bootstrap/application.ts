@@ -23,7 +23,6 @@ import {
 	type ListenerDeclarations,
 } from '@getstrata/bootstrap/discoverListeners';
 import { createModuleDiscovery } from '@getstrata/bootstrap/discoverModules';
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import {
 	createHealthProbeBindings,
 	HEALTH_PROBES_TOKEN,
@@ -46,14 +45,22 @@ import type { Application, ProviderDefinition } from '@getstrata/core/contracts/
 import { createDeferredServices } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_CACHE_TOKEN,
+	CORE_EVENT_BUS_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_LOGGER_TOKEN,
+	CORE_MAIL_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_QUEUE_TOKEN,
+	CORE_STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
-	type AnyServiceToken,
+	isServiceDeclaration,
+	service,
+	type ServiceDeclaration,
+} from '@getstrata/core/contracts/services';
+import {
 	createServiceToken,
 	eraseServiceToken,
 	type ServiceToken,
@@ -124,10 +131,8 @@ import { bootProfile } from './application/profiles';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
-	APPLICATION_CACHE,
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
-	APPLICATION_STORAGE,
 	APPLICATION_WEBHOOKS,
 	type ApplicationQueueIdentity,
 	createApplicationProviders,
@@ -149,14 +154,19 @@ import type { MetadataAuthOptions } from './auth/metadataAuthManager';
 import { bootRefusal } from './bootRefusal';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
-import type { AppModule } from './contracts';
+import type { AppModule, ModuleServices } from './contracts';
 import { frameworkEnvSchema } from './env';
 import type { IntegrationSelection } from './integrations/compose';
 import { composeIntegrations } from './integrations/compose';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import { composeMigrationCommands, type MigrationCommands } from './migrationCommands';
 import { composeModuleModels } from './moduleComposition';
-import { APPLICATION_OUTBOX } from './moduleServices';
+import {
+	APPLICATION_ENVIRONMENT,
+	APPLICATION_INVOKE,
+	APPLICATION_OUTBOX,
+	createModuleServices,
+} from './moduleServices';
 import { assertOperationsDatabase, operationsTenantAccessSql } from './operationsDatabase';
 import type {
 	ApplicationHttpExtensions,
@@ -165,13 +175,18 @@ import type {
 } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
+import type { ApplicationSchedule } from './schedule';
 import { createPrivilegedTenantResolver } from './tenantResolution';
 import { selectedTestDatabase } from './testDatabase';
 import { createTestFixtures, type TestFixtures } from './testing/fixtures';
 
 export interface BootstrapOptions {
 	/** Enable fixture tools and optionally capture mail in an explicitly selected test database. */
-	testing?: { readonly mail?: MailDriver };
+	testing?: {
+		readonly mail?: MailDriver;
+		/** Replace a registered service by its token. */
+		readonly services?: readonly ServiceDeclaration[];
+	};
 	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
 	logging?: ApplicationLoggingOptions;
 	/** Complete environment input for this boot. Defaults to process.env. */
@@ -180,7 +195,7 @@ export interface BootstrapOptions {
 	migrate?: boolean;
 	transports?: readonly import('@getstrata/core/contracts/application').TransportDefinition[];
 	providers?: readonly ProviderDefinition[];
-	services?: readonly import('@getstrata/core/contracts/services').ServiceDeclaration[];
+	services?: readonly ServiceDeclaration[];
 	persistence?: Pick<
 		import('@getstrata/core/database/bindings').DatabaseDefinition,
 		'models' | 'modelEffects'
@@ -305,7 +320,9 @@ export interface CommandBootstrappedApp
 	/** Every registered model: the application's, its modules' and those of the boot options. */
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** The schedules declared by this application's modules, in module order. */
-	readonly moduleSchedules: readonly NonNullable<AppModule['schedule']>[];
+	readonly moduleSchedules: readonly ((schedule: ApplicationSchedule) => void)[];
+	/** What commands and schedules are given. */
+	readonly services: ModuleServices;
 	/** Failed delivery inspection and replay. */
 	readonly outboxOperations: OutboxCommandOperations;
 	/** The separately validated operations authority; present only with one (RLS). */
@@ -479,7 +496,6 @@ export interface AppDefinition<A extends ApplicationAuthServices>
 		readonly listeners: readonly DurableListener[];
 		readonly maxAttempts?: number;
 		readonly retryDelayMs?: number;
-		readonly token?: ServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>;
 		/** Registered only for command boots. */
 		readonly operationsToken?: ServiceToken<OutboxOperations>;
 	};
@@ -518,9 +534,11 @@ export interface AppDefinition<A extends ApplicationAuthServices>
 	readonly defaults?: Readonly<Record<string, string | undefined>>;
 	/** Additional application settings validated by preflight and by boot. */
 	readonly environmentSchema?: EnvSchema;
-	readonly providers?: readonly ProviderDefinition[];
-	/** Application services made available in the bootstrap context. */
-	readonly contextServices?: readonly AnyServiceToken[];
+	/**
+	 * The application's own services. Every boot mode registers them, and their tokens resolve
+	 * from routes, jobs, listeners, commands and schedules.
+	 */
+	readonly providers?: readonly ServiceDeclaration[];
 	/** Assemble app context providers per boot, before route factories and transports. */
 	readonly createContextProviders?: (
 		environment: Readonly<Record<string, string | undefined>>,
@@ -631,6 +649,20 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 		throw new TypeError('Queue system job allowlist must be an array.');
 	}
 
+	for (const declaration of input.providers ?? []) {
+		if (!isServiceDeclaration(declaration)) {
+			throw new TypeError(
+				'Application providers must be made by service, resourceService, valueService or aliasService.',
+			);
+		}
+
+		if ('lifetime' in declaration && declaration.lifetime === 'execution') {
+			throw new TypeError(
+				`Application service "${serviceTokenName(declaration.token)}" must have application lifetime.`,
+			);
+		}
+	}
+
 	const schema = composeEnvSchemas(
 		frameworkEnvSchema,
 		structuredClone(input.environmentSchema ?? {}),
@@ -673,7 +705,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 		}),
 		defaults: Object.freeze({ ...input.defaults }),
 		providers: Object.freeze([...(input.providers ?? [])]),
-		contextServices: Object.freeze([...(input.contextServices ?? [])]),
 	});
 
 	const integrations = composeIntegrations(definition, definition.tenancy);
@@ -779,6 +810,13 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 			);
 		}
 
+		// The framework's own lines go to the logging buffer, whatever this token holds.
+		if (options.testing?.services?.some(({ token }) => token === CORE_LOGGER_TOKEN)) {
+			throw new TypeError(
+				'testing.services cannot replace the logger. Capture log output with the logging.sink boot option.',
+			);
+		}
+
 		const testMail = options.testing?.mail;
 
 		const drivers = resolveApplicationDrivers(
@@ -793,6 +831,9 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 		const authEvents = new AuthEvents(options.authEventLogger ?? logger);
 
 		let invoke: PersistenceInvocation | undefined;
+
+		// Account mail goes through whatever CORE_MAIL_TOKEN holds once services exist.
+		let mail = drivers.mail;
 
 		const run: PersistenceInvocation = (...args) => {
 			if (!invoke) {
@@ -909,7 +950,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 			resolveTenant: requestTenantResolver,
 			dispatchPasswordReset: passwordResets,
 			runInTenant: createTenantRunner(run),
-			mail: drivers.mail,
+			mail: { send: (message) => mail.send(message) },
 		});
 
 		const redisUrl = env.REDIS_URL?.trim();
@@ -960,7 +1001,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 				: [
 						createModelCacheInvalidationEffects(
 							modules,
-							{ cache: APPLICATION_CACHE, queue: APPLICATION_QUEUE },
+							{ cache: CORE_CACHE_TOKEN, queue: CORE_QUEUE_TOKEN },
 							models,
 							'inline',
 						),
@@ -1009,8 +1050,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 			services: listenerServices.services,
 			resolveTenant: tenantResolver,
 		});
-
-		const { token: publisherToken } = definition.outbox;
 
 		const operationsToken = profile.operator ? definition.outbox.operationsToken : undefined;
 
@@ -1108,7 +1147,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 
 				coordinator = scope.resolve(outbox.token);
 
-				publisher = coordinator.asPublisher();
+				publisher = scope.resolve(APPLICATION_OUTBOX);
+				mail = scope.resolve(CORE_MAIL_TOKEN);
 
 				return [
 					{
@@ -1122,22 +1162,25 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 						moduleJobs: [...integrations.jobs, ...modules.flatMap((module) => module.jobs ?? [])],
 						env,
 						auth,
-						cache: scope.resolve(APPLICATION_CACHE),
-						queue: frameworkQueue.capabilities,
+						cache: scope.resolve(CORE_CACHE_TOKEN),
+						queue: {
+							...frameworkQueue.capabilities,
+							dispatcher: scope.resolve(CORE_QUEUE_TOKEN),
+						},
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-						events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
+						events: scope.resolve(CORE_EVENT_BUS_TOKEN),
 						billing: scope.resolve(APPLICATION_BILLING),
 						webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-						storage: scope.resolve(APPLICATION_STORAGE),
+						storage: scope.resolve(CORE_STORAGE_TOKEN),
 						registry: readyRegistry,
 						appConfig: config,
 						publicTenancy: tenantHosts,
 						serviceConfig,
-						logger,
+						logger: scope.resolve(CORE_LOGGER_TOKEN),
 					}),
 					createApplicationDriverProvider({
-						mail: drivers.mail,
-						storage: scope.resolve(APPLICATION_STORAGE),
+						mail,
+						storage: scope.resolve(CORE_STORAGE_TOKEN),
 					}),
 					{
 						name: 'application.http-metrics',
@@ -1150,10 +1193,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 						name: 'app.outbox',
 						register({ container }) {
 							container.set(APPLICATION_OUTBOX, publisher);
-
-							if (publisherToken) {
-								container.set(publisherToken, publisher);
-							}
 
 							if (operationsToken) {
 								container.set(
@@ -1208,26 +1247,26 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 							}
 						},
 					},
-					...(definition.contextServices.length
-						? ([
-								{
-									name: 'app.context-services',
-									register({ container }) {
-										for (const token of definition.contextServices) {
-											if (container.has(token)) {
-												throw new Error(
-													`Context service "${serviceTokenName(token)}" is already registered.`,
-												);
-											}
+					{
+						name: 'app.services',
+						register({ container }) {
+							for (const token of [
+								APPLICATION_ENVIRONMENT,
+								APPLICATION_INVOKE,
+								...definition.providers.map((declaration) => declaration.token),
+							]) {
+								const selected = eraseServiceToken(token);
 
-											const selected = eraseServiceToken(token);
+								if (container.has(selected)) {
+									throw new Error(
+										`Application service "${serviceTokenName(selected)}" is already provided by the framework or another provider.`,
+									);
+								}
 
-											container.set(selected, scope.resolve(selected));
-										}
-									},
-								},
-							] satisfies ServiceProvider[])
-						: []),
+								container.set(selected, scope.resolve(selected));
+							}
+						},
+					},
 					...(definition.createContextProviders?.(env) ?? []),
 					http.assembly,
 				];
@@ -1236,14 +1275,27 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 				config: { application: { url: config.appUrl, production } },
 				shutdownTimeoutMs: config.shutdownTimeoutMs,
 				postCommitTimeoutMs: config.postCommitTimeoutMs,
+				...(options.testing?.services ? { overrides: options.testing.services } : {}),
 				providers: [
-					...definition.providers,
 					...(options.providers ?? []),
 					defineProvider({
 						name: 'application.services',
 						services: [
+							...definition.providers,
 							...(options.services ?? []),
 							...outbox.services,
+							// One public token per framework service, so application services can depend
+							// on them. The queue, event bus and logger declare theirs below.
+							service(APPLICATION_ENVIRONMENT, { create: () => env }),
+							service(APPLICATION_INVOKE, {
+								create: (): PersistenceInvocation => (envelope, work, invocation) =>
+									handle.invoke(envelope, work, invocation),
+							}),
+							service(APPLICATION_OUTBOX, {
+								dependencies: [outbox.token],
+								create: (outbox) => outbox.asPublisher(),
+							}),
+							service(CORE_MAIL_TOKEN, { create: () => drivers.mail }),
 							...createApplicationServices(env, run, definition.root, {
 								queueIdentity: definition.queueIdentity,
 								operations: isolated && operations,
@@ -1342,6 +1394,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 				context.container.resolve(CORE_FAILED_JOB_REPLAYER_TOKEN),
 			);
 
+			const services = createModuleServices(context.dependencies);
+
 			const fields = modeAssembly.fields({
 				outbox: coordinator,
 				operations: isolated ? operations : undefined,
@@ -1376,9 +1430,12 @@ function composeApplication<A extends ApplicationAuthServices>(input: AppDefinit
 							...fields,
 							models: registeredModels,
 							unmetCapabilities: unconfigured,
+							services,
 							moduleSchedules: Object.freeze(
 								modules.flatMap((module) =>
-									module.schedule ? [module.schedule.bind(module)] : [],
+									module.schedule
+										? [(schedule: ApplicationSchedule) => module.schedule?.(schedule, services)]
+										: [],
 								),
 							),
 						}
@@ -1596,7 +1653,7 @@ function effectiveQueueCapabilities(
 
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
-export { APPLICATION_OUTBOX } from './moduleServices';
+export { APPLICATION_ENVIRONMENT, APPLICATION_INVOKE, APPLICATION_OUTBOX } from './moduleServices';
 export type { BillingOptions, StripeWebhookEvent } from './integrations/billing';
 export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';
 

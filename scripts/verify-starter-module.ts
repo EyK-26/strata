@@ -18,6 +18,8 @@ import {
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
+import { APPLICATION_ENTRY, applicationSpecifier } from './generated-app.ts';
+
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
 assert.ok(['cookie', 'token', 'cookie-token'].includes(auth));
@@ -247,7 +249,7 @@ try {
 	);
 	// The module registers its own model and grants its own abilities: the application's model
 	// registry and auth composition stay as generated through the whole run.
-	const centralFiles = ['src/models/register.ts', 'src/bootstrap/createApp.ts'].map((path) =>
+	const centralFiles = ['src/models/register.ts', APPLICATION_ENTRY].map((path) =>
 		join(fixture.app, path),
 	);
 
@@ -511,7 +513,7 @@ try {
 		await writeFile(
 			grantFile,
 			`import assert from "node:assert/strict";
-import { bootstrapApp } from "./src/bootstrap/createApp.ts";
+import { bootstrapApp } from "${applicationSpecifier()}";
 import type {Application} from '@getstrata/core/contracts/application';
 import { ApiToken } from "@getstrata/bootstrap/auth/accountModels";
 import { User } from "./src/models/User.ts";

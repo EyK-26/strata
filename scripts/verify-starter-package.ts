@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { collectSpawnOutput } from './bun-test-output';
+import { APPLICATION_ENTRY } from './generated-app.ts';
 
 const selected = process.argv[2];
 
@@ -85,7 +86,7 @@ try {
 		const app = join(root, name);
 
 		assert.ok(existsSync(join(app, 'tsconfig.json')), 'Base templates must be copied');
-		assert.ok(existsSync(join(app, 'src/bootstrap/createApp.ts')), 'Application must be generated');
+		assert.ok(existsSync(join(app, APPLICATION_ENTRY)), 'Application must be generated');
 		const generated = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		assert.equal(generated.dependencies['@getstrata/core'], `^${manifest.version}`);

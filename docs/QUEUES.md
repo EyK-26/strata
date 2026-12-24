@@ -124,7 +124,8 @@ fail the attempt under its configured retry policy. Keep database work on
 so the attempt's database policy applies.
 
 Jobs declared with `class extends Job` can continue to use `context.services`
-for the read-only container populated by bootstrap providers and `contextServices`.
+for the read-only application container, with the framework services and the
+ones declared in `providers`.
 A discovered class constructor or an explicit job factory also receives that
 container. A factory that throws fails permanently and the worker records the
 failure once. Construct producer instances without resolving worker services.

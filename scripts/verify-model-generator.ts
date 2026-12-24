@@ -7,6 +7,8 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { withIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
 
+import { applicationSpecifier } from './generated-app.ts';
+
 const databases = ['postgres'] as const;
 
 const passed: string[] = [];
@@ -495,7 +497,7 @@ import type {Application} from '@getstrata/core/contracts/application';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {DB,modelTable} from '@getstrata/core/database/model';
 import {defineTable} from '@getstrata/core/database/table';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
@@ -708,7 +710,7 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {StockItem} from './src/models/StockItem.ts';
 import {StockItemController} from './src/http/controllers/StockItemController.ts';
 const app=await bootstrapApp({migrate:false,mode:'command'});
@@ -725,7 +727,7 @@ console.log('seeder workflow passed');
 			join(fixture.app, 'resource-contract.ts'),
 			`import assert from 'node:assert/strict';
 import { routeHandler } from '@getstrata/bootstrap/testing';
-import { bootstrapApp } from './src/bootstrap/createApp.ts';
+import { bootstrapApp } from '${applicationSpecifier()}';
 import { ShopWidget } from './src/models/Shop/Widget.ts';
 
 const app = await bootstrapApp({ migrate: false, mode: 'command' });

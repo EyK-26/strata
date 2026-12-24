@@ -1976,7 +1976,7 @@ export default probeModule;
 				composition.replace(
 					'  ...config,',
 					`  ...config,
-  providers:[{name:"fixture.starter-boot-order",setup(){},boot(){
+  createContextProviders:()=>[{name:"fixture.starter-boot-order",boot(){
     if(!events.includes("register"))throw new Error("starter boot ran before module registration");
     events.push("starter-boot");
   }}],`,

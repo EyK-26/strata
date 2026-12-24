@@ -11,6 +11,8 @@ import {
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 import { fixtureLayers, parseFixtureArgs } from '../tests/helpers/starterFixture.ts';
 
+import { importApplication } from './generated-app.ts';
+
 const repoRoot = join(import.meta.dir, '..');
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -115,7 +117,7 @@ async function main(): Promise<void> {
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
 
-		const { createAppServer } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
+		const { createAppServer } = await importApplication(app);
 
 		const bootstrapped = await createAppServer({
 			migrate: true,

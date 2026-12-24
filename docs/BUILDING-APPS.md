@@ -102,42 +102,9 @@ They register after the default, module and configured outbox bindings. Their
 provider context's `onCleanup` to release resources on shutdown or failed startup.
 Keep resource acquisition in lifecycle hooks.
 
-Declare application services in `providers`. List the tokens that context
-providers and routes need in `contextServices`. They receive the existing
-instances, with initialization and cleanup still owned by Strata. An
-execution-scoped token, including an alias to one, cannot be exposed. A token
-already registered in the context causes startup to fail.
-
-For example, add a shared banner to an existing app definition:
-
-```ts
-import { defineApp } from '@getstrata/bootstrap/application';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineProvider } from '@getstrata/core/runtime/application';
-
-const banner = createServiceToken<string>('app.banner');
-
-const app = defineApp({
-	...definition,
-	providers: [
-		...(definition.providers ?? []),
-		defineProvider({
-			name: 'app.banner',
-			services: [valueService(banner, 'Welcome')],
-		}),
-	],
-	contextServices: [banner],
-	createContextProviders: () => [
-		{
-			name: 'app.banner-config',
-			register({ container, config }) {
-				config.set('site.banner', container.resolve(banner));
-			},
-		},
-	],
-});
-```
+Declare the services those bindings need in `providers`; their tokens resolve
+from the context container, with initialization and cleanup owned by Strata. See
+[application services](application-providers.md#application-services).
 
 ## Application settings
 
@@ -780,10 +747,8 @@ cookie. `actingAs({ bearer })` accepts a real issued bearer credential.
 
 ### Application events
 
-Each application owns one `EventBus` instance, registered under
-`APPLICATION_EVENT_BUS_TOKEN` from `@getstrata/bootstrap/events`.
-Resolve it from the application's context, register in-process listeners with
-`events.listen(event, handler)` and publish with
+Each application owns one in-process event bus. Declare a listener with
+`defineEventListener` and publish through `CORE_EVENT_BUS_TOKEN` with
 `await events.dispatch(event, payload)`. Dispatch captures
 the current listeners and awaits each in registration order. A failure leaves
 later listeners eligible and dispatch then rejects with `AggregateError`.

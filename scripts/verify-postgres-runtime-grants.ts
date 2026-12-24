@@ -9,6 +9,8 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
+import { applicationSpecifier } from './generated-app.ts';
+
 const fixture = await createGeneratedSecurityApp(
 	'rls',
 	[
@@ -114,7 +116,7 @@ import { createBunSqlPool } from "@getstrata/core/database/bunSql";
 import type { Application } from "@getstrata/core/contracts/application";
 import { createFailedJobService } from "@getstrata/core/queue/createAppQueue";
 import {defineTable} from '@getstrata/core/database/table';
-import { bootstrapApp } from "./src/bootstrap/createApp.ts";
+import { bootstrapApp } from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";
 for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
 const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});

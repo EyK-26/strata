@@ -56,7 +56,6 @@ export class WorkTask extends defineModel({
 
 export function renderWorkTrackerDomain(): string {
 	return `import { Policy, PolicyGate } from "@getstrata/core/auth/policy";
-import { createServiceToken } from "@getstrata/core/contracts/token";
 import type { SelectedSession } from "@getstrata/core/contracts/persistence";
 import { DB } from "@getstrata/core/database/model";
 import type { TransactionSession } from "@getstrata/core/database/session";
@@ -72,8 +71,6 @@ export type WorkRole="owner"|"member"|"viewer";
 export interface WorkActor { readonly tenantId:number; readonly userId:number; }
 
 export type WorkPublisher=Readonly<Pick<SqlOutbox,"publish">>;
-
-export const WORK_TRACKER_OUTBOX=createServiceToken<WorkPublisher>("workTracker.outbox");
 
 function actor(input:WorkActor):WorkActor {
   if (!Number.isSafeInteger(input.tenantId)||input.tenantId<1||!Number.isSafeInteger(input.userId)||input.userId<1) {
@@ -293,11 +290,12 @@ export default migration;
 }
 
 function renderWorkTrackerParts(actions?: ControllerActions) {
-	const support = `import type { AppModule, ModuleRouteContext, BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
+	const support = `import { APPLICATION_OUTBOX } from "@getstrata/bootstrap/application";
+import type { AppModule, ModuleRouteContext, BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
 import { BadRequestError, NotFoundError, UnauthorizedError } from "@getstrata/core/errors/http";
 import { privateJsonResponse } from "@getstrata/core/http/response";
 import { currentRequestMeta } from "@getstrata/core/http/requestMetaContext";
-import { createWorkTracker, WORK_TRACKER_OUTBOX, WorkValidationError, WorkNotFoundError, type WorkPublisher } from "../../domain/workTracker.ts";
+import { createWorkTracker, WorkValidationError, WorkNotFoundError, type WorkPublisher } from "../../domain/workTracker.ts";
 
 function identity(ports:BusinessRequestPorts){
   const user=ports.established.auth.user;
@@ -369,12 +367,12 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 			? `export function workTrackerApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
-    const publisher = dependencies.container.resolve(WORK_TRACKER_OUTBOX);
+    const publisher = dependencies.container.resolve(APPLICATION_OUTBOX);
 
     const controller = new WorkTrackerController(publisher);`
 			: `const module:AppModule={name:"work-tracker",order:5,
   routes({kernel,dependencies}){
-    const publisher=dependencies.container.resolve(WORK_TRACKER_OUTBOX);`
+    const publisher=dependencies.container.resolve(APPLICATION_OUTBOX);`
 	}
 
     return {"/api/v1/work":{
@@ -399,11 +397,11 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 			? `export function workTrackerWebRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
-    const publisher = dependencies.container.resolve(WORK_TRACKER_OUTBOX);
+    const publisher = dependencies.container.resolve(APPLICATION_OUTBOX);
 
     const controller = new WorkTrackerController(publisher);`
 			: `  webRoutes({kernel,dependencies}){
-    const publisher=dependencies.container.resolve(WORK_TRACKER_OUTBOX);`
+    const publisher=dependencies.container.resolve(APPLICATION_OUTBOX);`
 	}
 
     return {"/work":{
@@ -465,7 +463,7 @@ export function renderWorkTrackerHttp(): RenderedHttpFeature {
 
 	const support = parts.support
 		.replace('AppModule, ModuleRouteContext, BusinessRequestPorts', 'BusinessRequestPorts')
-		.replace('createWorkTracker, WORK_TRACKER_OUTBOX,', 'createWorkTracker,');
+		.replace('import { APPLICATION_OUTBOX } from "@getstrata/bootstrap/application";\n', '');
 
 	return {
 		files: {

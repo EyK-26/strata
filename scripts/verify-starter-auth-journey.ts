@@ -29,6 +29,8 @@ import {
 	starterJourneyProfiles,
 } from '../tests/helpers/starterJourneyProfiles';
 
+import { importApplication } from './generated-app.ts';
+
 const internal = process.argv.includes('--internal-guard');
 
 assert.ok(!internal || !process.argv.some((arg) => arg.startsWith('--published=')));
@@ -312,7 +314,7 @@ try {
 		assert.equal(await command.exited, 0, 'initial administrator command');
 	}
 
-	const { bootstrapApp } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
+	const { bootstrapApp } = await importApplication(fixture.app);
 
 	const User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> = (
 		await import(join(fixture.app, 'src/models/User.ts'))
@@ -340,9 +342,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts: accountDirectory } = await import(
-		join(fixture.app, 'src/bootstrap/createApp.ts')
-	);
+	const { accounts: accountDirectory } = await importApplication(fixture.app);
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
 	const accountEmails = accountDirectory.bindEmails(createFieldEncryptionCodec(process.env));

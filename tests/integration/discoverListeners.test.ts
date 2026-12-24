@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { EventBus, type EventListener } from '@getstrata/core/events';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { LISTENABLE_EVENT_BUS_TOKEN } from '../../src/bootstrap/eventBusToken';
 import { bounded, pending } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -85,7 +85,7 @@ test('event helper subscribes only during application lifetime and releases on s
 
 	const app = createApplication({
 		providers: [],
-		services: [valueService(APPLICATION_EVENT_BUS_TOKEN, bus), ...declarations.services],
+		services: [valueService(LISTENABLE_EVENT_BUS_TOKEN, bus), ...declarations.services],
 	});
 
 	await bus.dispatch('order.paid', 1);
@@ -115,7 +115,7 @@ async function startEventListener(form: 'shorthand' | 'named', handle: EventList
 
 	const owner = createApplication({
 		providers: [],
-		services: [valueService(APPLICATION_EVENT_BUS_TOKEN, bus), ...listener.services],
+		services: [valueService(LISTENABLE_EVENT_BUS_TOKEN, bus), ...listener.services],
 	});
 
 	await owner.start();
@@ -262,7 +262,7 @@ test('named event listeners use the registered dependency snapshot', async () =>
 	const owner = createApplication({
 		providers: [],
 		services: [
-			valueService(APPLICATION_EVENT_BUS_TOKEN, bus),
+			valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),
 			valueService(label, 'owned'),
 			...listener.services,
 		],

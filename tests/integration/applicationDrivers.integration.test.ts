@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -150,9 +150,13 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 			const mail: MailSender = container.resolve(CORE_MAIL_TOKEN);
 
 			// Account services and every other sender share the one application sender.
-			expect(received.auth?.mail).toBe(mail);
-			await mail.send({ to: 'member@example.test', subject: 'Reset', body: 'link' });
-			expect(sent).toEqual([{ to: 'member@example.test', subject: 'Reset', body: 'link' }]);
+			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
+
+			const send = spyOn(mail, 'send');
+
+			await received.auth?.mail.send(message);
+			expect(send).toHaveBeenCalledWith(message);
+			expect(sent).toEqual([message]);
 
 			const files = container.resolve(CORE_STORAGE_TOKEN);
 
@@ -195,7 +199,12 @@ test('without application drivers the tokens resolve to the configured log mail 
 		try {
 			const { container, dependencies } = boot.context;
 
-			expect(received.auth?.mail).toBe(container.resolve(CORE_MAIL_TOKEN));
+			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
+
+			const send = spyOn(container.resolve(CORE_MAIL_TOKEN), 'send');
+
+			await received.auth?.mail.send(message);
+			expect(send).toHaveBeenCalledWith(message);
 			expect(dependencies.storage).toBe(container.resolve(CORE_STORAGE_TOKEN));
 		} finally {
 			ok(application);

@@ -16,6 +16,8 @@ import {
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { withIsolatedPostgres } from '../tests/helpers/isolatedPostgres.ts';
 
+import { applicationSpecifier } from './generated-app.ts';
+
 const repoRoot = join(import.meta.dir, '..');
 
 const args = process.argv.slice(2);
@@ -453,8 +455,8 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 			seed,
 			`import assert from 'node:assert/strict';
 import {createFieldEncryptionCodec} from '@getstrata/core/crypto/fieldEncryption';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
-import {accounts} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
+import {accounts} from '${applicationSpecifier()}';
 import {createUserFactory} from './src/db/factories/UserFactory.ts';
 import {User} from './src/models/User.ts';
 
@@ -601,7 +603,7 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 	await Bun.write(
 		probe,
 		`import assert from 'node:assert/strict';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
 import {CORE_TRACING_RUNTIME_TOKEN} from '@getstrata/core/contracts/serviceTokens';
 import {createRequire} from 'node:module';
@@ -637,7 +639,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await Bun.write(
 			data,
 			`import assert from 'node:assert/strict';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});

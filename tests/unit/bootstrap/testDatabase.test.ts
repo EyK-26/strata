@@ -5,6 +5,7 @@ import {
 	assertSeparateTestRedis,
 	assertTestDatabaseTargets,
 } from '../../../src/bootstrap/testDatabase';
+import { testEnvironment } from '../../../src/bootstrap/testing';
 
 const application = {
 	DATABASE_URL: 'postgres://app@pooler/shop',
@@ -156,4 +157,87 @@ test('a resolved maintenance path retains the selected test administrative targe
 			MIGRATION_DATABASE_URL: 'postgres://other@direct/postgres',
 		}),
 	).toThrow('TEST_MIGRATION_DATABASE_URL');
+});
+
+// A boot only sees the rewritten environment, so each of these has to be refused here.
+test.each([
+	['runtime', { APP_DATABASE_URL: 'postgres://app@db/shop_test' }, 'APP_DATABASE_URL'],
+	[
+		'migration',
+		{ MIGRATION_DATABASE_URL: 'postgres://owner@db/shop_test' },
+		'MIGRATION_DATABASE_URL',
+	],
+	[
+		'operations',
+		{ OPERATIONS_DATABASE_URL: 'postgres://ops@db/shop_test' },
+		'OPERATIONS_DATABASE_URL',
+	],
+])('testEnvironment refuses a test database that is the %s database', (_class, used, setting) => {
+	const input = { TEST_DATABASE_URL: 'postgres://test@db/shop_test' };
+
+	expect(testEnvironment(input, { rls: false })?.DATABASE_URL).toBe(input.TEST_DATABASE_URL);
+	expect(() => testEnvironment({ ...input, ...used }, { rls: false })).toThrow(
+		`The test database must be separate from ${setting}.`,
+	);
+});
+
+test('testEnvironment refuses a test Redis server that is the application one', () => {
+	const input = {
+		TEST_DATABASE_URL: 'postgres://test@db/shop_test',
+		TEST_REDIS_URL: 'redis://cache.test:6379/1',
+	};
+
+	const options = { rls: false, redis: { cache: true } };
+
+	expect(testEnvironment(input, options)?.REDIS_URL).toBe(input.TEST_REDIS_URL);
+	expect(() => testEnvironment({ ...input, REDIS_URL: 'redis://cache.test/0' }, options)).toThrow(
+		'TEST_REDIS_URL must use a separate Redis server from REDIS_URL.',
+	);
+});
+
+test.each([
+	'localhost',
+	'localhost.',
+	'127.1',
+	'2130706433',
+	'0x7f.0.0.1',
+	'127.0.0.2',
+	'0.0.0.0',
+	'0',
+	'[::]',
+	'[::1]',
+	'[::ffff:127.1.2.3]',
+	'%2Fvar%2Frun%2Fpostgresql',
+])('a server written %s is this machine, for PostgreSQL and Redis', (host) => {
+	expect(() =>
+		assertTestDatabaseTargets(
+			{ DATABASE_URL: `postgres://app@${host}/shop` },
+			'postgres://test@localhost/shop',
+		),
+	).toThrow('separate from DATABASE_URL');
+
+	// A socket directory is not a Redis URL host.
+	if (!host.startsWith('%')) {
+		expect(() => assertSeparateTestRedis(`redis://${host}:6379/1`, 'redis://localhost/0')).toThrow(
+			'separate Redis server',
+		);
+	}
+});
+
+test('another machine is not mistaken for this one, and a socket path parameter is refused', () => {
+	for (const host of ['128.0.0.1', '10.0.0.1', 'db.internal', '[::2]']) {
+		expect(() =>
+			assertTestDatabaseTargets(
+				{ DATABASE_URL: `postgres://app@${host}/shop` },
+				'postgres://test@localhost/shop',
+			),
+		).not.toThrow();
+	}
+
+	expect(() =>
+		assertTestDatabaseTargets(
+			{},
+			'postgres://test@db/shop_test?path=%2Fvar%2Frun%2Fpostgresql%2F.s.PGSQL.5432',
+		),
+	).toThrow('without connection identity overrides');
 });

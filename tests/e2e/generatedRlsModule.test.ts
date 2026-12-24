@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { APPLICATION_ENTRY } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
@@ -88,11 +89,9 @@ postgresAdminTest(
 			// The module registers its model and grants its abilities to workspace administrators
 			// and owners itself: the model registry, the workspace grants in the auth configuration
 			// and the auth composition stay as generated through the whole run.
-			const centralFiles = [
-				'src/models/register.ts',
-				'src/config/auth.ts',
-				'src/bootstrap/createApp.ts',
-			].map((path) => join(fixture.app, path));
+			const centralFiles = ['src/models/register.ts', 'src/config/auth.ts', APPLICATION_ENTRY].map(
+				(path) => join(fixture.app, path),
+			);
 
 			const central = () => Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
 

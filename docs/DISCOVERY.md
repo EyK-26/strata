@@ -116,8 +116,9 @@ Under `discovery`, set `excludeModules: ['reports']` to exclude a named child
 folder when using directory discovery. The `loadAppModules()` returned by
 `defineApp` exposes the same module list to command discovery without starting
 the app. Declare jobs, listeners and durable listeners in the module; the host
-combines them with its existing registries. A module's `schedule(schedule)`
-adds tasks to the application schedule used by `schedule:list` and `schedule:run`.
+combines them with its existing registries. A module's `schedule(schedule, services)`
+adds tasks to the application schedule used by `schedule:list` and `schedule:run`;
+`services` is what its controllers receive.
 
 ## Public signatures
 

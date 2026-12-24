@@ -7,13 +7,21 @@ import { connectionIdentity } from './operationsDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+/** Loopback and unspecified addresses, as the URL parser writes them. */
+const LOCAL_HOST =
+	/^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\])$/;
+
 /** Treat local aliases as a conflict even when the network could resolve them differently. */
 function conflictHost(host: string): string {
-	const hostname = host.toLowerCase().replace(/\.$/, '');
+	// An encoded directory is a Unix socket on this machine.
+	if (host.toLowerCase().startsWith('%2f')) {
+		return 'localhost';
+	}
 
-	return ['localhost', '127.0.0.1', '[::1]', '[::ffff:7f00:1]'].includes(hostname)
-		? 'localhost'
-		: hostname;
+	// A PostgreSQL or Redis URL keeps the spelling; the HTTP parser reads every IP notation.
+	const hostname = new URL(`http://${host}`).hostname.replace(/\.$/, '');
+
+	return LOCAL_HOST.test(hostname) ? 'localhost' : hostname;
 }
 
 function sameTarget(

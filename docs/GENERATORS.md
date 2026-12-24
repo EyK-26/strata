@@ -353,7 +353,9 @@ A command with a PostgreSQL RLS scaffold uses the supplied workspace ID to enter
 tenant-scoped transaction. Use `await withWorkspace(args["workspace-id"], work)`
 in a command. The CLI checks the positive decimal ID, enters the workspace
 and passes its transaction to `work`. Use `withDatabase(work)` for application
-work outside a tenant. The CLI owns startup and cleanup in both cases.
+work outside a tenant. `services` gives a command the queue, outbox, views and,
+through `services.resolve(token)`, any framework or application service. The CLI
+owns startup and cleanup in all cases.
 
 ### Durable listeners
 

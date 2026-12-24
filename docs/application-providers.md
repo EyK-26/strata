@@ -1,6 +1,6 @@
 # Authoring application providers
 
-Use `defineProvider` to group service declarations with startup work. It produces the `ProviderDefinition` accepted by `createApplication`'s `providers` and by `defineApp` boots' `providers` option.
+Use `defineProvider` to group service declarations with startup work. It produces the `ProviderDefinition` accepted by `createApplication`'s `providers` and by `defineApp` boots' `providers` option. An application defined with `defineApp` declares plain services instead: see [application services](#application-services).
 
 ```ts
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -36,7 +36,47 @@ Startup runs all provider `setup` hooks in `requires` order, then all provider `
 
 Each hook receives a fresh leased `ProviderScope`. Its `resolve` and `acquire` access expires when that hook settles. Use `resourceService` for owned service bindings or `scope.acquire` for startup resources; cleanup, cancellation, retained ownership and shutdown ordering stay with the application that owns the provider. Never open resources inside a pure service factory. Long-running servers and workers belong in transports. Resources acquired by setup and boot share the provider's resource group.
 
-The generated starter delegates service assembly to `defineApp`. Add application providers through its `providers` option using the declaration above; plain `ProviderDefinition` objects, top-level `services`, `overrides` and resource declarations work the same way. `defineProvider` does not replace the bootstrap `ServiceProvider` contract (`register` and `boot` hooks with a `ProviderContext`). Module providers and the providers returned by `defineApp`'s `createContextProviders` and `createViewProvider` use it, and one framework provider runs all of their `register` hooks during setup and all of their `boot` hooks during boot.
+## Application services
+
+`defineApp`'s `providers` lists the application's own service declarations: `service`, `resourceService`, `valueService` and `aliasService`. A service is a token and a `create`; `dependencies` lists the tokens `create` receives, and the lifetime is the application's, the only one `providers` accepts. Use `resourceService` when the service must be opened or shut down: the application calls its `stop`, `drain`, `flush` and `close`, each service before those it depends on.
+
+```ts
+import { APPLICATION_ENVIRONMENT } from '@getstrata/bootstrap/application';
+import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { service } from '@getstrata/core/contracts/services';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+
+export const WELCOME = createServiceToken<(to: string) => Promise<void>>('shop.welcome');
+
+const welcome = service(WELCOME, {
+	dependencies: [CORE_MAIL_TOKEN, APPLICATION_ENVIRONMENT],
+	create: (mail, environment) => (to) =>
+		mail.send({ to, subject: `Welcome to ${environment.APP_NAME}`, body: 'Hello' }),
+});
+
+// Pass to defineApp.
+export const providers = [welcome];
+```
+
+A token has one owner: a boot refuses a declaration for a token that the framework or another provider already provides. Every boot mode registers these declarations, and their tokens resolve wherever the application runs code: handler, job and listener `dependencies`, `context.services` in jobs and durable listeners, and `services.resolve(token)` in module controllers, commands and module schedules.
+
+### Framework services
+
+| Token                     | Service                                                            | Import from                               |
+| ------------------------- | ------------------------------------------------------------------ | ----------------------------------------- |
+| `CORE_MAIL_TOKEN`         | `MailSender`, also used for account mail                           | `@getstrata/core/contracts/serviceTokens` |
+| `CORE_CACHE_TOKEN`        | The application cache                                              | `@getstrata/core/contracts/serviceTokens` |
+| `CORE_STORAGE_TOKEN`      | `Storage`                                                          | `@getstrata/core/contracts/serviceTokens` |
+| `CORE_QUEUE_TOKEN`        | `QueueDispatcher`                                                  | `@getstrata/core/contracts/serviceTokens` |
+| `CORE_EVENT_BUS_TOKEN`    | `EventDispatcher` for in-process events                            | `@getstrata/core/contracts/serviceTokens` |
+| `CORE_LOGGER_TOKEN`       | `LogWriter`                                                        | `@getstrata/core/contracts/serviceTokens` |
+| `APPLICATION_OUTBOX`      | `publish` durable events                                           | `@getstrata/bootstrap/application`        |
+| `APPLICATION_INVOKE`      | Run one unit of database work under the application's access rules | `@getstrata/bootstrap/application`        |
+| `APPLICATION_ENVIRONMENT` | The frozen environment of this boot                                | `@getstrata/bootstrap/application`        |
+
+A service may keep `APPLICATION_INVOKE` and call it while the application serves, but not in its `open`, `stop`, `drain`, `flush` or `close`.
+
+A test replaces any registered service by its token: boot with `testing: { services: [valueService(CORE_MAIL_TOKEN, fake)] }`. A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `CORE_LOGGER_TOKEN`, so capture them with the `logging.sink` boot option.
 
 `defineApp` is the only way to run `ServiceProvider`s: there is no separate provider-based startup path. Each boot runs the framework's own providers first, then the providers of each discovered module in module order, then the boot's `createContextProviders` and `createViewProvider` providers. A module lists its providers in `providers`:
 
@@ -66,7 +106,7 @@ A provider that throws during `register` or `boot` fails the boot before any tra
 
 ## Injecting services into handlers
 
-Register each service once in `defineApp`'s `providers` or the boot's `services`.
+Register each service once, in `defineApp`'s `providers`.
 Declare the tokens a handler needs as a named `dependencies` record. TypeScript
 infers the injected values from the tokens. `defineJob`, `defineModelListener`,
 `defineEventListener`, `defineDurableListener` and `kernel.routeWithServices`
@@ -74,20 +114,13 @@ use the same named dependency pattern.
 
 ```ts
 import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineProvider, service } from '@getstrata/core/runtime/application';
 
 export const RECEIPTS = createServiceToken<{ format(id: string): string }>('shop.receipts');
 
-export const receiptProvider = defineProvider({
-	name: 'shop.receipts',
-	services: [
-		service(RECEIPTS, {
-			lifetime: 'application',
-			dependencies: [],
-			create: () => ({ format: (id) => `Receipt ${id}` }),
-		}),
-	],
+export const receipts = service(RECEIPTS, {
+	create: () => ({ format: (id) => `Receipt ${id}` }),
 });
 
 // The route factory receives the boot's kernel.
@@ -108,7 +141,8 @@ Model listeners resolve them in the post-commit callback and use
 `context.execution.signal` for its cancellation budget. Use the context's
 selected database capability for persistence. The application owns the lifetime
 of every declared service and closes execution-scoped resources after the
-request, attempt or delivery settles.
+request, attempt or delivery settles. Execution-scoped services belong to
+`createApplication` compositions.
 
 In-process listeners declared with `defineEventListener` subscribe during
 application startup and accept application-lifetime dependencies. They run in

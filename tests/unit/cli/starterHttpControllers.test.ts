@@ -23,7 +23,7 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 			if (path.includes('/controllers/')) {
 				expect(source, path).toMatch(/export class \w+Controller/);
 				expect(source, path).not.toMatch(
-					/ModuleRouteContext|\.container\.|CORE_VIEW_RENDERER_TOKEN|STARTER_BILLING_OPTIONS_TOKEN|WORK_TRACKER_OUTBOX/,
+					/ModuleRouteContext|\.container\.|CORE_VIEW_RENDERER_TOKEN|STARTER_BILLING_OPTIONS_TOKEN|APPLICATION_OUTBOX/,
 				);
 			}
 		}

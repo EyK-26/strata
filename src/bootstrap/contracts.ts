@@ -44,6 +44,8 @@ interface ModuleServices {
 	readonly queue: QueueDispatcher;
 	readonly outbox: Readonly<Pick<import('@getstrata/core/events/outbox').SqlOutbox, 'publish'>>;
 	readonly views: import('@getstrata/core/view').ViewRenderer;
+	/** A framework service, or one the application declares in `providers`. */
+	resolve<T>(token: import('@getstrata/core/contracts/token').ServiceToken<T>): T;
 }
 
 interface ModuleRouteContext {
@@ -128,6 +130,7 @@ interface ApplicationCommand {
 			import('./application').CommandBootstrappedApp,
 			'invoke' | 'queue' | 'outbox' | 'config'
 		>;
+		readonly services: ModuleServices;
 		readonly args: Readonly<Record<string, string | undefined>>;
 		readonly options: Readonly<Record<string, string | boolean | undefined>>;
 	}): void | Promise<void>;
@@ -152,7 +155,10 @@ interface AppModule {
 	listeners?: readonly import('./discoverListeners').ListenerDeclarations[];
 	durableListeners?: readonly import('@getstrata/core/events/outbox').DurableListener[];
 	commands?: Readonly<Record<string, ApplicationCommand>>;
-	schedule?(schedule: import('./schedule').ApplicationSchedule): undefined;
+	schedule?(
+		schedule: import('./schedule').ApplicationSchedule,
+		services: ModuleServices,
+	): undefined;
 	routes?(context: ModuleRouteContext): AppRouteDeclarations;
 	webRoutes?(context: ModuleRouteContext): AppRouteDeclarations;
 }

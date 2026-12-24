@@ -13,6 +13,7 @@ import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 import type { LivePostgresRole } from '@getstrata/core/tenant/enableTenantRls';
 
+import { importApplication } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -144,7 +145,7 @@ async function startOwned(
 			}
 		}
 
-		const { createAppServer } = await import(`${appRoot}/src/bootstrap/createApp.ts`);
+		const { createAppServer } = await importApplication(appRoot);
 
 		const app = await createAppServer({
 			migrate: false,
@@ -264,7 +265,7 @@ beforeAll(async () => {
 	process.env.APP_ENV_METRICS = 'local';
 	process.env.METRICS_TOKEN = '';
 
-	const { migrations } = await import(`${appRoot}/src/bootstrap/createApp.ts`);
+	const { migrations } = await importApplication(appRoot);
 
 	await migrations.migrate({ ...process.env });
 	await (await import(`${appRoot}/src/db/seed.ts`)).seed();
@@ -1203,7 +1204,7 @@ describe('Generated application security', () => {
 		const recovery = await getBrowserForm('/forgot-password');
 
 		const { accountServices }: { accountServices: ServiceToken<{ mail: MailSender }> } =
-			await import(`${appRoot}/src/bootstrap/createApp.ts`);
+			await importApplication(appRoot);
 
 		const services = mainApp.context.container.resolve(accountServices);
 
@@ -1509,7 +1510,7 @@ describe('Generated application security', () => {
 						accountServices: ServiceToken<{
 							config: { sessionCookie: { cookieName: string; production: boolean } };
 						}>;
-					} = await import(`${appRoot}/src/bootstrap/createApp.ts`);
+					} = await importApplication(appRoot);
 
 					const cookie = app.context.container.resolve(accountServices).config.sessionCookie;
 

@@ -79,9 +79,6 @@ for (const [frontend, auth] of [
 
 		const read = (path: string) => readFileSync(join(targetDir, path), 'utf8');
 
-		expect(read('src/bootstrap/createApp.ts')).toContain(
-			'outbox: { listeners, token: WORK_TRACKER_OUTBOX }',
-		);
 		expect(read('src/models/register.ts')).toContain(
 			'modelDefinitions = Object.freeze([WorkProject, WorkTask,',
 		);

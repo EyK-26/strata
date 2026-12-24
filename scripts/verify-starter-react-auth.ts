@@ -18,6 +18,7 @@ import {
 	qualificationNotesModule,
 } from '../tests/helpers/qualificationNotes';
 
+import { applicationSpecifier } from './generated-app.ts';
 import { launchChromium } from './playwright-chromium';
 
 const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
@@ -283,7 +284,7 @@ const responseLog = (response: BrowserResponse): void => {
 const accountProbe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
 import type {SelectedSession} from '@getstrata/core/contracts/persistence';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
@@ -531,7 +532,7 @@ export default {name:'acceptance',routes({kernel}){return {
 import type {Application} from '@getstrata/core/contracts/application';
 import type {SelectedSession} from '@getstrata/core/contracts/persistence';
 import {defineTable} from '@getstrata/core/database/table';
-import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {bootstrapApp} from '${applicationSpecifier()}';
 import {Note} from './src/models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});

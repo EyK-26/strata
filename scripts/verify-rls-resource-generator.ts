@@ -11,6 +11,8 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, mergeCookies } from '../tests/helpers/jsonCsrf';
 
+import { APPLICATION_ENTRY, applicationSpecifier } from './generated-app.ts';
+
 const profiles = [
 	{ frontend: 'react', auth: 'cookie' },
 	{ frontend: 'api', auth: 'token' },
@@ -530,7 +532,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 
 		const branch = { id, host: 'localhost', email: 'branch@example.com' };
 
-		await edit(fixture.app, 'src/bootstrap/createApp.ts', (source) => {
+		await edit(fixture.app, APPLICATION_ENTRY, (source) => {
 			const singleHost = `    if (!isProductionEnv(environment)) {
       return undefined; // Outside production every guest uses workspace 1.
     }
@@ -563,7 +565,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 			`import assert from 'node:assert/strict';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { DB } from '@getstrata/core/database/model';
-import { bootstrapApp } from './bootstrap/createApp.ts';
+import { bootstrapApp } from '${applicationSpecifier('src')}';
 import { createSeededNoteFactory } from './db/factories/SeededNoteFactory.ts';
 import { SeededNoteSeeder } from './db/seeders/SeededNoteSeeder.ts';
 import { SeededNote } from './models/SeededNote.ts';

@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { Logger, maskSensitiveText } from '@getstrata/core/logging/logger';
+import { Logger, maskSensitiveText, standardLogSink } from '@getstrata/core/logging/logger';
 
 const spies: Array<{ mockRestore(): void }> = [];
 
@@ -67,4 +67,17 @@ test('masks a connection URL password with or without a user name, and no path',
 		'redis://[redacted]@host/0 postgres://[redacted]@db/x',
 	);
 	expect(maskSensitiveText('http://h:80/x@y')).toBe('http://h:80/x@y');
+});
+
+test('the standard sink drops a line whose reader has gone and reports other failures', async () => {
+	const write = spyOn(Bun, 'write');
+
+	spies.push(write);
+	write.mockRejectedValueOnce(Object.assign(new Error('broken pipe'), { code: 'EPIPE' }));
+
+	await standardLogSink.write('gone', 'info');
+
+	write.mockRejectedValueOnce(Object.assign(new Error('no space'), { code: 'ENOSPC' }));
+
+	await expect(Promise.resolve(standardLogSink.write('full', 'error'))).rejects.toThrow('no space');
 });

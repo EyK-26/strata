@@ -1,15 +1,18 @@
 import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
 import { EventBus, type EventDispatcher } from '@getstrata/core/events';
 
 import { CORE_EVENT_BUS_TOKEN } from './config';
 import type { ServiceProvider } from './contracts';
-
-export const APPLICATION_EVENT_BUS_TOKEN = createServiceToken<EventBus>('bootstrap.events');
+import { LISTENABLE_EVENT_BUS_TOKEN } from './eventBusToken';
 
 /** Non-ORM custom events keep one explicit app-owned dispatcher. */
 export function createEventBindings() {
-	return Object.freeze([valueService(APPLICATION_EVENT_BUS_TOKEN, new EventBus())]);
+	const bus = new EventBus();
+
+	return Object.freeze([
+		valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),
+		valueService(CORE_EVENT_BUS_TOKEN, bus),
+	]);
 }
 
 export function createEventsProvider(bus: EventDispatcher): ServiceProvider {
