@@ -3,9 +3,14 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
 import { loadAppCommands, resolveApp, runCli } from '@getstrata/cli';
 
-import { discoverCommands } from '../../../packages/strata-cli/src/projectCommands.ts';
+import {
+	discoverCommands,
+	parseApplicationCommand,
+	validateProjectCommand,
+} from '../../../packages/strata-cli/src/projectCommands.ts';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
 
 import { captureConsole, repoRoot } from './helpers.ts';
@@ -53,11 +58,11 @@ export default {
   description: "Print a daily report",
   arguments: [
     { name: "date", description: "Day to summarize" },
-    { name: "workspace", optional: true },
+    { name: "workspace", description: "Workspace id", optional: true },
   ],
   options: {
     format: { type: "string", description: "Output format" },
-    quiet: { type: "boolean" },
+    quiet: { type: "boolean", description: "Say less" },
   },
   run({ app, args, options }) {
     console.log(JSON.stringify({ args, options, queue: app.queue }));
@@ -73,11 +78,9 @@ export default {
 
 		try {
 			expect(await invoke(root, 'help')).toBe(0);
-			expect(console.logs.at(-1)).toContain('report:daily — Print a daily report');
+			expect(console.logs.at(-1)).toMatch(/report:daily +Print a daily report/);
 			expect(await invoke(root, 'report:daily', '--help')).toBe(0);
-			expect(console.logs.at(-1)).toContain(
-				'report:daily <date> [workspace] [--format <value>] [--quiet]',
-			);
+			expect(console.logs.at(-1)).toContain('report:daily <date> [workspace] [options]');
 			expect(console.logs.at(-1)).toContain('Day to summarize');
 			expect(console.logs.at(-1)).toContain('Output format');
 			expect(await invoke(root, 'report:daily')).toBe(1);
@@ -118,7 +121,7 @@ test('built-ins are reserved even when disabled', () =>
 			);
 			await writeFile(join(root, 'src/cli/commands/A.ts'), source('make:view'));
 			expect(await invoke(root, 'help')).toBe(0);
-			expect(output.logs.at(-1)).toContain('migrate');
+			expect(output.logs.at(-1)).toContain('make:model');
 			expect(output.errors.at(-2)).toContain('Showing built-ins only');
 			expect(output.errors.at(-1)).toContain('make:view');
 			expect(output.errors.at(-1)).toContain('A.ts');
@@ -207,9 +210,9 @@ export function createApp() { throw new Error("Unexpected application boot"); }
 				'report:weekly',
 			]);
 			expect(await invoke(root, 'help')).toBe(0);
-			expect(output.logs.at(-1)).toContain('report:daily — Report on module data');
+			expect(output.logs.at(-1)).toMatch(/report:daily +Report on module data/);
 			expect(await invoke(root, 'report:daily', '--help')).toBe(0);
-			expect(output.logs.at(-1)).toContain('Usage: bun strata report:daily');
+			expect(output.logs.at(-1)).toContain('Usage:\n  bun strata report:daily');
 		} finally {
 			output.restore();
 		}
@@ -245,18 +248,48 @@ test.each([
 	['name', 'name: "Project:Health"', 'Invalid command "Project:Health".'],
 	[
 		'argument ordering',
-		'arguments: [{name:"optional", optional:true}, {name:"required"}]',
-		'Invalid argument "required" for project:health.',
+		'arguments: [{name:"optional", description:"a", optional:true}, {name:"required", description:"b"}]',
+		'Invalid command "project:health". Invalid argument "required".',
 	],
 	[
 		'argument uniqueness',
-		'arguments: [{name:"target"}, {name:"target"}]',
-		'Invalid argument "target" for project:health.',
+		'arguments: [{name:"target", description:"a"}, {name:"target", description:"b"}]',
+		'Invalid command "project:health". Invalid argument "target".',
 	],
 	[
 		'reserved option',
-		'options: {verbose: {type:"boolean"}}',
-		'Invalid option --verbose for project:health.',
+		'options: {verbose: {type:"boolean", description:"a"}}',
+		'Invalid command "project:health". Invalid option --verbose.',
+	],
+	[
+		'undescribed command',
+		'description: ""',
+		'Invalid command "project:health". The description is missing.',
+	],
+	[
+		'multi-line description',
+		'description: "One.\\nTwo."',
+		'Invalid command "project:health". The description is one line.',
+	],
+	[
+		'undescribed argument',
+		'arguments: [{name:"target"}]',
+		'Invalid command "project:health". Describe the argument target.',
+	],
+	[
+		'undescribed option',
+		'options: {all: {type:"boolean"}}',
+		'Invalid command "project:health". Describe the option --all.',
+	],
+	[
+		'short form',
+		'options: {all: {type:"boolean", description:"a", short:"h"}}',
+		'The short form of --all must be a single letter no other option uses.',
+	],
+	[
+		'example',
+		'examples: [""]',
+		'Invalid command "project:health". Examples are nonempty command lines.',
 	],
 ])(
 	'invalid project command %s prevents help from using the declaration',
@@ -271,7 +304,7 @@ test.each([
 
 			try {
 				expect(await invoke(root, 'help')).toBe(0);
-				expect(output.logs.at(-1)).toContain('migrate');
+				expect(output.logs.at(-1)).toContain('make:model');
 				expect(output.errors.at(-2)).toContain('Showing built-ins only');
 				expect(output.errors.at(-1)).toContain(message);
 				expect(output.logs.at(-1)).not.toContain('project:health');
@@ -291,8 +324,8 @@ test.each([
 		await writeFile(
 			join(root, 'src/cli/commands/Health.ts'),
 			`export default {
-	name: "project:health", description: "Check status", usage: "HOST",
-	arguments: [{name:"host"}],
+	name: "project:health", description: "Check status",
+	arguments: [{name:"host", description: "The host"}],
 	run() { throw new Error("must not dispatch without a booted app"); },
 };`,
 		);
@@ -301,11 +334,9 @@ test.each([
 
 		try {
 			expect(await invoke(root, 'project:health', '--help')).toBe(0);
-			expect(output.logs.at(-1)).toContain('Usage: bun strata project:health HOST\n');
+			expect(output.logs.at(-1)).toContain('bun strata project:health <host>\n');
 			expect(await invoke(root, 'project:health', 'a', 'b')).toBe(1);
-			expect(output.errors.at(-1)).toBe(
-				'project:health received too many arguments. Use --help for usage.',
-			);
+			expect(output.errors.at(-1)).toStartWith('project:health received too many arguments.\n');
 			expect(await invoke(root, 'project:health', 'a')).toBe(1);
 			expect(output.errors.at(-1)).toContain(message);
 			expect(entry === '' || output.errors.at(-1)?.includes(join(root, entry))).toBe(true);
@@ -345,7 +376,7 @@ test.each(invalidModuleDeclarations)(
 
 			try {
 				expect(await invoke(root, 'help')).toBe(0);
-				expect(output.logs.at(-1)).toContain('migrate');
+				expect(output.logs.at(-1)).toContain('make:model');
 				expect(output.errors.at(-2)).toContain('Showing built-ins only');
 				expect(output.errors.at(-1)).toContain(message);
 				expect(output.logs.at(-1)).not.toContain('report:daily');
@@ -384,7 +415,7 @@ test.each([
 			expect(await invoke(root, 'help')).toBe(0);
 
 			if (!duplicate) {
-				expect(output.logs.at(-1)).toContain('report:daily — Report status');
+				expect(output.logs.at(-1)).toMatch(/report:daily +Report status/);
 			} else {
 				expect(output.errors.at(-1)).toBe(
 					'Duplicate application command "report:daily" in src/cli/register.ts and module "reports". Choose unique command names.',
@@ -410,7 +441,7 @@ export async function registerCommands() {
 
 		try {
 			expect(await invoke(root, 'help')).toBe(0);
-			expect(output.logs.at(-1)).toContain('report:daily — Report status');
+			expect(output.logs.at(-1)).toMatch(/report:daily +Report status/);
 			expect(output.logs.at(-1)).not.toContain('obsolete:report');
 		} finally {
 			output.restore();
@@ -483,4 +514,86 @@ test('an unloadable command registry cannot take down built-ins or authorize a n
 		expect(make.exitCode).toBe(1);
 		expect(make.stderr.toString()).toContain('registry unavailable');
 		expect(await Bun.file(join(root, 'src/cli/commands/ExampleCommand.ts')).exists()).toBe(false);
+	}));
+
+test.each([
+	[['-l=5'], '5'],
+	[['-l', '5'], '5'],
+	[['--limit=5'], '5'],
+	[['-l=-5'], '-5'],
+	[['--', '-l=5'], undefined],
+])('an application command reads %p as built-in commands do', (args, limit) => {
+	const command: ApplicationCommand = {
+		description: 'Sync.',
+		arguments: [{ name: 'rest', description: 'Anything.', optional: true }],
+		options: { limit: { type: 'string', short: 'l', description: 'How many.' } },
+		run() {},
+	};
+
+	expect(parseApplicationCommand(command, args).options).toEqual(
+		limit === undefined ? {} : { limit },
+	);
+});
+
+test.each([
+	[
+		'run() {}',
+		'Command "sync" in module "reports" has no description. Add a one-line description.',
+	],
+	['description: "Sync."', 'Invalid command "sync" in module "reports".'],
+])('a module command { %s } is refused with what it lacks', (fields, message) =>
+	withinApp(async (root) => {
+		await mkdir(join(root, 'modules'));
+		await writeFile(
+			join(root, 'app.ts'),
+			`export const loadAppModules = async () => [{ name: 'reports', commands: { sync: { ${fields} } } }];`,
+		);
+
+		await expect(
+			loadAppCommands({
+				root,
+				application: join(root, 'app.ts'),
+				modulesDirectory: join(root, 'modules'),
+			}),
+		).rejects.toThrow(message);
+	}),
+);
+
+test('a command file without a description is told so', () =>
+	withinApp(async (root) => {
+		const directory = join(root, 'src/cli/commands');
+
+		await writeFile(join(directory, 'Sync.ts'), 'export default { name: "sync", run() {} };');
+
+		await expect(discoverCommands(directory)).rejects.toThrow(
+			`The command "sync" in ${join(directory, 'Sync.ts')} has no description. Add a one-line description.`,
+		);
+	}));
+
+test('a command without a run handler is refused', () => {
+	expect(() => validateProjectCommand('sync', { description: 'Sync.' } as never)).toThrow(
+		'Invalid command "sync". Supply run.',
+	);
+});
+
+test('an application command can declare a required option, which the command line enforces', () =>
+	withinApp(async (root) => {
+		const command: ApplicationCommand = {
+			description: 'Sync.',
+			options: { since: { type: 'string', description: 'From when.', required: true } },
+			run() {},
+		};
+
+		await writeFile(
+			join(root, 'src/cli/commands/Sync.ts'),
+			`export default { name: "sync", ...${JSON.stringify(command)}, run() {} };`,
+		);
+		const output = captureConsole();
+
+		try {
+			expect(await invoke(root, 'sync')).toBe(1);
+			expect(output.errors.at(-1)).toContain('sync requires --since <value>.');
+		} finally {
+			output.restore();
+		}
 	}));

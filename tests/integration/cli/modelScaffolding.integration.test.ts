@@ -276,7 +276,7 @@ for (const profile of PROFILES) {
 			await succeed(
 				'make:module',
 				'Gadget',
-				...(profile.frontend === 'react' ? ['--with-web'] : []),
+				...(profile.frontend === 'react' ? ['--web'] : []),
 				'--fields=label:string,launched:date:unique,shop:belongsTo',
 			);
 			await typeCheck();

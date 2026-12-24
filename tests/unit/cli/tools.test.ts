@@ -159,7 +159,11 @@ test('test --database validates the target before spawning and retains the Bun e
 	try {
 		await runTool('test', app, args, configured, async (selected, argv) => {
 			expect(selected).toBe(app);
-			expect(argv).toEqual(['test', 'Product', '--coverage']);
+			expect(argv.filter((arg) => !arg.startsWith('--reporter'))).toEqual([
+				'test',
+				'Product',
+				'--coverage',
+			]);
 
 			return 3;
 		});

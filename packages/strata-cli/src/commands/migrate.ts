@@ -203,7 +203,11 @@ async function migrateStatusCommand(app: StrataAppConfig, args: string[]): Promi
 	}
 }
 
-async function migrateRollbackCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+async function migrateRollbackCommand(app: StrataAppConfig, input: string[]): Promise<void> {
+	const args = input.flatMap((arg) =>
+		arg.startsWith('--step=') ? ['--step', arg.slice('--step='.length)] : [arg],
+	);
+
 	const stepIndex = args.indexOf('--step');
 
 	const step = stepIndex < 0 ? undefined : Number(args[stepIndex + 1]);

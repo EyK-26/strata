@@ -4,10 +4,6 @@ import { toKebabCase, toPascalCase } from './utils';
 async function makeJobCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:job', args);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [name] = parsed;
 
 	const parts = name.split('/').map(toPascalCase);

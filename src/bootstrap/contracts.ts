@@ -83,22 +83,33 @@ interface ModuleAbilities {
 
 /** An application command and its CLI argument contract. */
 interface ApplicationCommand {
+	/** One line, shown by `list` and `help`. */
 	readonly description: string;
-	readonly usage?: string;
 	readonly arguments?: readonly {
 		readonly name: string;
-		readonly description?: string;
+		readonly description: string;
 		readonly optional?: boolean;
 	}[];
+	/** Long option names without the dashes. */
 	readonly options?: Readonly<
 		Record<
 			string,
 			{
 				readonly type: 'string' | 'boolean';
-				readonly description?: string;
+				readonly description: string;
+				/** A command line without this option is refused. */
+				readonly required?: boolean;
+				/** A single letter for the one-dash form. */
+				readonly short?: string;
+				/** The value placeholder `help` shows, such as `<id>`. */
+				readonly value?: string;
+				/** The value of a string option the caller leaves out. */
+				readonly default?: string;
 			}
 		>
 	>;
+	/** Command lines `help` shows. */
+	readonly examples?: readonly string[];
 	run(input: {
 		/** Run against an application database without a tenant. */
 		withDatabase<T>(

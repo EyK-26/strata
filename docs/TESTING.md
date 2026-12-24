@@ -39,6 +39,34 @@ For individual tests, create distinct workspaces and fixture accounts. Fixture
 work commits before the request so handlers can read it through their own
 connections.
 
+## Run tests
+
+`bun strata test` runs Bun's test runner from the application directory. It refuses a
+production or staging environment.
+
+```sh
+bun strata test                          # every test file
+bun strata test Product Order            # files whose path contains either word
+bun strata test -t "creates a product"   # tests whose name matches
+bun strata test --bail                   # stop at the first failure (--bail=3: the third)
+bun strata test --watch                  # rerun when an imported file changes
+bun strata test --failed                 # only the files that failed last time
+```
+
+`--timeout <ms>`, `-u`/`--update-snapshots` and `--coverage` mean what they mean to
+`bun test`. Everything after `--` reaches `bun test` unchanged, for example
+`bun strata test -- --rerun-each=5`. `--database` checks the isolated `TEST_*` settings
+before launching.
+
+`--failed` reads the JUnit report that each run leaves in
+`node_modules/.cache/strata/test-report.xml`: a file failed when a test, a hook or the
+file itself threw. It takes no file filters, and it says so when no run is recorded or
+nothing failed. The record is that of the last run, so a run with path filters records
+only the files it ran, and one with `--bail` only those it reached. A run that ends
+without a report (a crash, a failing preload or no matching file) leaves no results:
+`--failed` then exits non-zero until a run finishes. A `-t` run, a `--watch` run and a
+run with its own `--reporter` after `--` leave the record as it was.
+
 ## Real credentials and workspace fixtures
 
 ```ts

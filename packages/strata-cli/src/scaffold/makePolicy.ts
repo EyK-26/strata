@@ -44,10 +44,6 @@ export default ${className};
 async function makePolicyCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:policy', args);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [input] = parsed;
 
 	const parts = input.split('/').map(toPascalCase);

@@ -152,6 +152,7 @@ export default {
   name: "${key}",
   description: "Run the ${key.replaceAll('-', ' ')} application task",
   ${rls ? 'arguments: [{ name: "workspace-id", description: "Workspace for this command" }],\n  ' : ''}options: { quiet: { type: "boolean", description: "Omit the success message" } },
+  examples: ["bun strata ${key}${rls ? ' 1' : ''} --quiet"],
   async run({ ${rls ? 'withWorkspace, args' : 'withDatabase'}, options }) {
     await ${rls ? 'withWorkspace(args["workspace-id"], ' : 'withDatabase('}async (database) => {
       // Replace this query with the application's command logic.
@@ -265,10 +266,6 @@ function loader(
 		async (...args) => {
 			const parsed = scaffoldArguments(command, args, command === 'make:test' ? ['--unit'] : []);
 
-			if (!parsed) {
-				return;
-			}
-
 			if (args.length > 2) {
 				throw new Error('Specify --unit only once.');
 			}
@@ -303,7 +300,7 @@ function loader(
 
 			if (command === 'make:command') {
 				console.log(
-					'The starter discovers commands in src/cli/commands. Use bun strata help to find its name.',
+					`The starter discovers commands in src/cli/commands. See bun strata help ${key}.`,
 				);
 			} else if (command === 'make:seeder') {
 				console.log(

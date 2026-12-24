@@ -1,6 +1,6 @@
 # Application generators
 
-Run `bun strata help` in your application to list the installed commands. Each generator has its own `--help`. Generated files belong to your application. Review them before registering routes, running migrations or enabling delivery.
+Run `bun strata list` in your application to list the installed commands and `bun strata help <command>` (or `<command> --help`) to see one. Generated files belong to your application. Review them before registering routes, running migrations or enabling delivery.
 
 ## Generate a CRUD API
 
@@ -304,7 +304,7 @@ Prefix each example with `bun strata`. The application generators accept relativ
 `make:command` checks the normalized command name against both built-ins and
 the application registry, including module commands. For example, `QueueWork`
 and `queue/work` both yield `queue-work`. Choose a unique name before retrying.
-If command discovery fails, `help` prints the diagnostic and lists built-ins.
+If command discovery fails, `list` and `help` print the diagnostic and show built-ins.
 Other built-ins such as `migrate` and `start` skip command discovery.
 Repair the registry before generating or invoking an application command.
 
@@ -312,10 +312,13 @@ Events, messages and observers can be generated without provisioning a mail serv
 
 ### Application commands
 
-The starter discovers named default exports under `src/cli/commands`. Declare positional
-arguments in order and mark optional ones with `optional: true`. Long options take
-`type: "string"` for values or `type: "boolean"` for switches. Strata generates the
-usage line from those declarations. Supply `usage` to customize that line.
+The starter discovers named default exports under `src/cli/commands`. A command declares
+its `description`, its positional `arguments` in order (mark optional ones with
+`optional: true`), its long `options` (`type: "string"` for values, `type: "boolean"` for
+switches, with an optional `short` letter, `value` placeholder and `default`) and
+`examples`. `list` and `help` print these, and the CLI refuses a command line they do not
+allow. Every command, argument and option needs a description; a command without one is
+refused by name.
 
 ```ts
 import type { ApplicationCommand } from '@getstrata/cli';
@@ -325,6 +328,7 @@ export default {
 	description: 'Refresh the catalog',
 	arguments: [{ name: 'catalog', description: 'Catalog to refresh' }],
 	options: { quiet: { type: 'boolean', description: 'Omit success output' } },
+	examples: ['bun strata catalog:refresh products --quiet'],
 	async run({ withDatabase, args, options }) {
 		await withDatabase(async (database) => {
 			await database.execute({ text: 'SELECT 1', params: [] });
@@ -337,7 +341,7 @@ export default {
 } satisfies ApplicationCommand & { name: string };
 ```
 
-Run `bun strata catalog:refresh --help` to inspect the contract. Help imports command
+Run `bun strata help catalog:refresh` to inspect the contract. Help imports command
 declarations without booting the app. A successful parse boots once with migrations
 disabled and disposes resources whether the command succeeds or fails. Keep module
 imports free of startup side effects. Built-in names are reserved and duplicate
@@ -374,7 +378,7 @@ primary key and a `name` column through the schema builder, in the same template
 `make:model -m`; its rollback refuses while the table holds rows. Review it before running
 `bun strata migrate`. In an RLS app, the same command generates a migration for
 `module_blog_post`. The command reads the tenancy setting in `src/config/app.ts`.
-Use `--rls` to require RLS configuration explicitly or `--with-web` to add
+Use `--rls` to require RLS configuration explicitly or `--web` to add
 browser routes and views in a React app. The singular `module_` prefix is
 reserved for these per-module RLS tables: `make:model` (derived names and `--table`),
 `make:module` in a non-RLS app and `make:migration create_module_…` refuse a table that

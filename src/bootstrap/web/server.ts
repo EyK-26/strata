@@ -94,6 +94,8 @@ export interface WebServerOptions<T = unknown> {
 	lifecycle?: Pick<LifecycleCoordinator, 'isShuttingDown' | 'register'>;
 	routes?: AppRouteDeclarations;
 	publicDir?: string;
+	/** Where the excerpts of the development error page are read from; the working directory. */
+	applicationRoot?: string;
 	/** Owned renderer for transport fallbacks, including missing public assets. */
 	errorView?: WebErrorView;
 	renderJsonError?: JsonErrorRenderer;
@@ -108,7 +110,10 @@ export interface WebServerOptions<T = unknown> {
 export type WebServerResponsePolicy = Pick<
 	ReturnType<typeof resolveHttpResponsePolicy>,
 	'cors' | 'maxBodyBytes' | 'maxUploadBytes' | 'proxyTrust' | 'securityHeaders'
->;
+> & {
+	/** Absent means off: generic failure responses, on every interface. */
+	readonly development?: boolean;
+};
 
 /** What openWebServer needs from an owner: it registers hooks and never unregisters them. */
 type LifecycleHooks = {
@@ -148,10 +153,22 @@ type TransportEntry<T> = {
 	socket?: true;
 	presentation?: Pick<
 		RequestMeta,
-		'viewsEnabled' | 'webErrorsProduction' | 'webErrorView' | 'jsonErrorRenderer'
+		| 'viewsEnabled'
+		| 'webErrorsProduction'
+		| 'webErrorView'
+		| 'jsonErrorRenderer'
+		| 'developmentErrors'
 	>;
 	logger?: LogWriter;
 };
+
+/** What a development application shows failures with; undefined everywhere else. */
+function developmentErrors(
+	policy: { readonly development?: boolean },
+	applicationRoot = '.',
+): RequestMeta['developmentErrors'] {
+	return policy.development ? { root: resolve(applicationRoot) } : undefined;
+}
 
 function socketAddress<T>(server: Server<T> | undefined, request: Request): string | null {
 	const address = server?.requestIP(request)?.address;
@@ -657,6 +674,7 @@ function openWebServer<T>(
 			webErrorsProduction: responsePolicy.securityHeaders.production,
 			webErrorView: renderError,
 			jsonErrorRenderer: options.renderJsonError,
+			developmentErrors: developmentErrors(responsePolicy, options.applicationRoot),
 		},
 	};
 
@@ -689,6 +707,9 @@ function openWebServer<T>(
 		// The app environment decides the mode. Bun would otherwise run in production unless
 		// started with --hot or --watch.
 		development: !responsePolicy.securityHeaders.production,
+		// A development server describes its failures, so only this machine may reach it.
+		// 127.0.0.1 also answers `localhost`: clients that try ::1 first fall back to it.
+		...(responsePolicy.development ? { hostname: '127.0.0.1' } : {}),
 		...native,
 		error: native.error ?? ((error: Error) => unhandledErrorResponse(error, options.logger)),
 		maxRequestBodySize: budgets.maxRequestBodySize(),
@@ -993,6 +1014,8 @@ export function createInProcessHandler(options: {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly requestDeadlineMs?: number | false;
 	readonly renderJsonError?: JsonErrorRenderer;
+	/** Where the excerpts of the development error page are read from; the working directory. */
+	readonly applicationRoot?: string;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
 
@@ -1027,6 +1050,7 @@ export function createInProcessHandler(options: {
 				viewsEnabled: policy.securityHeaders.frontendMode === 'react',
 				webErrorsProduction: policy.securityHeaders.production,
 				jsonErrorRenderer: options.renderJsonError,
+				developmentErrors: developmentErrors(policy, options.applicationRoot),
 			},
 		},
 		budgets,

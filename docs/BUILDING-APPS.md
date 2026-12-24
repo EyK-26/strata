@@ -47,6 +47,15 @@ option. For a production administrator, use [initial-admin provisioning](INITIAL
 The CLI is installed in the app: run package scripts or `bun strata <command>`.
 See [starter options](STARTER.md) for noninteractive generation and feature flags.
 
+While `bun run dev` serves the app, it also runs the app's TypeScript compiler in
+watch mode without emitting, because Bun runs TypeScript without checking it.
+The compiler starts once the server listens or has failed to start (after 10
+seconds for a server entry that does not use `serveApplication`), and ends with
+`strata dev` however that ends. It
+prints `file:line: message` for each error, or `no type errors` after a clean
+pass. A type error never stops or restarts the server. This needs `typescript`
+installed and a `tsconfig.json`; `bun strata dev --no-typecheck` turns it off.
+
 For tests and programs that boot multiple application instances, pass an explicit
 `environment` to `bootstrapApp`, `createApp`, or `createAppServer` returned by
 `defineApp`. Strata copies it before startup, applies the app's defaults, and
@@ -201,12 +210,13 @@ writing files. Review custom SQL and migrations with other names separately.
 
 Standalone generators leave registration to the application. They never
 overwrite existing files or apply migrations. `make:module Task` is an optional grouped scaffold.
-Run `bun strata help` for the command list and `bun strata <command> --help`
-for the usage that command supports. Add `--verbose` to any command to print the
+Run `bun strata list` for the command list, grouped by namespace (`bun strata list make`
+for one namespace, `--json` for tools), and `bun strata help <command>` or
+`bun strata <command> --help` for one command's arguments, options and examples. Add `--verbose` to any command to print the
 full error, with its causes and stack, when it fails.
 
 In a PostgreSQL RLS app, `bun strata make:module Task` generates an API module
-and a migration for a new `module_task` table. Use `--with-web` to add browser
+and a migration for a new `module_task` table. Use `--web` to add browser
 routes and views in a React app. The command reads the tenancy setting in
 `src/config/app.ts`. Pass `--rls` if you want to require that RLS is configured.
 The singular `module_`
@@ -227,7 +237,7 @@ change them there as appropriate, and define the app's policy. The policy's
 `view(user, record)` governs the detail route. Add an explicit query constraint
 if your app needs per-user filtering within a tenant. The handlers use the
 request's tenant scope. The generated database column defaults ownership to the
-workspace selected by the transaction. Add `--with-web` to include a React list
+workspace selected by the transaction. Add `--web` to include a React list
 page when the application has views enabled. API paths follow `API_PREFIX`.
 
 Edit `src/models/Task.ts`:
@@ -708,6 +718,35 @@ The factory receives the frozen environment for each boot and returns a
 registration slot, before module and context providers. When omitted, Strata
 selects the default provider using the frontend mode and the `renderPage` option.
 
+### The development error page
+
+The server describes a failure in its response only when `APP_ENV` is `local` or
+`development` and `NODE_ENV` is not `production`. Every other value, including
+`test`, `dev` and unset, keeps the generic responses. It applies to a failure that
+answers 5xx and was not thrown as an HTTP error: an `HttpError`, a validation or
+authorization refusal or a missing record answers as it does everywhere.
+
+A page request then gets the error's name and message, its causes, the method,
+path, route pattern and request id, a hint for recognised database and Redis
+failures, and the stack. Frames of your application show the source lines around
+them, read only from source files inside the application root; dependency and
+runtime frames are collapsed. A JSON request gets the usual body with a `debug`
+member holding the name, message, causes, frames and hint, without source. SCIM
+responses are unchanged. The page shows no environment values, headers, cookies,
+query string or body. Messages, function names, hints and source lines are masked
+as log messages are: credentials in a connection URL, `Bearer` and `Basic` values
+and `password=`, `secret=`, `token=` and `api_key=` assignments become
+`[redacted]`. Anything else in a message or an excerpt is shown as written. Status
+codes and logs are the same in every environment.
+
+In `local` and `development` the web server therefore listens on `127.0.0.1` only,
+which `localhost` reaches too. Set `HOST=0.0.0.0` (or pass a `hostname` in the
+server options) to open it to other machines, or to a container's published port.
+Everyone who can reach it then reads error messages, stacks and the source of your
+application around them, so do that only on a network you trust. Every other
+environment listens as Bun does by default, on every interface, unless `HOST` says
+otherwise. The start-up line prints the address that is bound.
+
 Keep browser endpoints in `web.ts` behind the appropriate web/auth middleware.
 Cookie forms need CSRF protection. JSON boundaries retain JSON error responses;
 production errors must not expose secrets or stacks. Authenticated HTML and
@@ -847,7 +886,7 @@ once.
 ## Continue
 
 Run `bun run check` and test authorized, denied and invalid requests. Discover
-commands with `bun strata help`; application commands belong in `src/cli/register.ts`.
+commands with `bun strata list`; application commands belong in `src/cli/register.ts`.
 Configure entrypoints in `strata.config.ts`.
 
 - [Databases](DATABASE.md): models, relationships, transactions and SQL limits.

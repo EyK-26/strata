@@ -141,23 +141,9 @@ for (const name of [
 		}));
 }
 
-test('make:view refuses unknown options and documents its limited scope', () =>
+test('make:view refuses unknown options', () =>
 	workspace(async (root, command) => {
 		await expect(command('welcome', '--force')).rejects.toThrow(/option/i);
-		const previous = console.log,
-			logs: string[] = [];
-
-		try {
-			console.log = (...args: unknown[]) => {
-				logs.push(args.join(' '));
-			};
-			await command('--help');
-		} finally {
-			console.log = previous;
-		}
-		expect(logs.join('\n')).toContain('resources/js/Pages');
-		expect(logs.join('\n')).toContain('routes');
-		expect(existsSync(join(root, 'views'))).toBe(false);
 		expect(existsSync(join(root, 'resources'))).toBe(false);
 	}));
 

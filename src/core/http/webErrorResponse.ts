@@ -10,6 +10,7 @@ import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
+import { developmentErrorPage } from './developmentError';
 import { MailDeliveryHttpError, mapRequestError } from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
@@ -129,6 +130,12 @@ async function webErrorResponse(
 
 	if (mappedError.status === 401 && !(mappedError instanceof InvalidCredentialsError)) {
 		return Response.redirect(loginRedirectLocation(request), 302);
+	}
+
+	const developmentPage = developmentErrorPage(error, mappedError, request);
+
+	if (developmentPage) {
+		return developmentPage;
 	}
 
 	const errors =

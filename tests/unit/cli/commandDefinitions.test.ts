@@ -1,16 +1,21 @@
 import { expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+	parseCommandArguments,
+	validateCommandArguments,
+} from '../../../packages/strata-cli/src/commandArguments';
+import {
 	cliCommands,
 	COMMAND_DEFINITIONS,
-	commandContract,
+	commandDefinition,
 } from '../../../packages/strata-cli/src/commandDefinitions';
 import { provisionAdminCommand } from '../../../packages/strata-cli/src/commands/accounts';
 
-import { captureConsole } from './helpers';
+import { captureConsole, repoRoot } from './helpers';
 
 async function run(
 	commands: ReturnType<typeof cliCommands>,
@@ -32,11 +37,43 @@ test('each command name is defined once, so no definition hides another', () => 
 	const names = COMMAND_DEFINITIONS.map(({ name }) => name);
 
 	expect(new Set(names).size).toBe(names.length);
-	expect(commandContract('make:model', { 'make:model': { description: 'Replaced' } })).toEqual({
-		description: 'Replaced',
-	});
-	expect(commandContract('make:model')?.description).toContain('Model class');
-	expect(commandContract('custom:command')).toBeUndefined();
+	expect(commandDefinition('make:model')?.description).toContain('model');
+	expect(commandDefinition('custom:command')).toBeUndefined();
+});
+
+test('every command, argument and option is described, and every example is accepted', () => {
+	for (const definition of COMMAND_DEFINITIONS) {
+		const { name, description, examples = [], guide } = definition;
+
+		expect(description, name).toMatch(/^[^\n]{10,70}$/);
+		expect(examples.length, name).toBeGreaterThan(0);
+		expect(examples.length, name).toBeLessThanOrEqual(3);
+
+		for (const argument of definition.arguments ?? []) {
+			expect(argument.description.trim(), `${name} ${argument.name}`).not.toBe('');
+		}
+
+		for (const [option, details] of Object.entries(definition.options ?? {})) {
+			expect(details.description.trim(), `${name} --${option}`).not.toBe('');
+		}
+
+		if (guide) {
+			expect(existsSync(join(repoRoot, 'docs', guide)), `${name} ${guide}`).toBe(true);
+		}
+
+		for (const example of examples) {
+			const words = (example.match(/"[^"]*"|\S+/g) ?? []).map((word) => word.replaceAll('"', ''));
+
+			expect(words.slice(0, 3), example).toEqual(['bun', 'strata', name]);
+			const parsed = parseCommandArguments(words.slice(3), definition);
+
+			expect(() =>
+				validateCommandArguments(name, definition, parsed.args, parsed.literalArgs.length, {
+					APP_ENV: 'local',
+				}),
+			).not.toThrow();
+		}
+	}
 });
 
 test('strata.config.ts entries register the commands that need them', () => {
@@ -88,7 +125,9 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 	const commands = cliCommands({ root: '/app', application: '/app/createApp.ts' });
 
 	await expect(run(commands, 'dev')).rejects.toThrow('No server entry found.');
-	await expect(run(commands, 'dev', '--seed')).rejects.toThrow('dev supports only --migrate.');
+	await expect(run(commands, 'dev', '--seed')).rejects.toThrow(
+		'dev supports only --migrate and --no-typecheck.',
+	);
 	await expect(run(commands, 'start')).rejects.toThrow('No server entry found.');
 	await expect(run(commands, 'start', '--seed')).rejects.toThrow('start supports only --migrate.');
 	await expect(run(commands, 'run')).rejects.toThrow('run requires a file path.');
@@ -100,9 +139,6 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 	);
 	await expect(run(commands, 'migrate:rollback', '--seed')).rejects.toThrow(
 		'migrate:rollback supports --force, --test and --step <count>.',
-	);
-	await expect(run(commands, 'encryption:rotate', 'extra')).rejects.toThrow(
-		'Usage: bun strata encryption:rotate',
 	);
 	await expect(run(commands, 'env:init', 'extra')).rejects.toThrow('env:init takes no arguments.');
 });

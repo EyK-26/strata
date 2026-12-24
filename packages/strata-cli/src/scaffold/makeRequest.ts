@@ -25,10 +25,6 @@ export type { ${className}Data };
 async function makeRequestCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:request', args);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [input] = parsed;
 
 	const parts = input.split('/').map(toPascalCase);

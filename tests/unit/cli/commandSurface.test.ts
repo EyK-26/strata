@@ -34,7 +34,7 @@ const ARGUMENTS: readonly (readonly string[])[] = [
 	['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin', '--tenant'],
 	['--', '-event', 'listener'],
 	['script.ts', '--help', '--verbose'],
-	['--with-web', '--rls', 'Billing'],
+	['--web', '--rls', 'Billing'],
 	['--frontend=api', '--database=pg', '--auth=jwt', '--no-mfa', 'app'],
 ];
 
@@ -106,7 +106,7 @@ async function invoke(
 }
 
 function names(listing: string): string[] {
-	return [...listing.matchAll(/^- (\S+) — /gm)].map(([, name]) => name ?? '');
+	return [...listing.matchAll(/^ {2}([a-z][a-z0-9:-]*) {2,}/gm)].map(([, name]) => name ?? '');
 }
 
 async function surface() {
@@ -125,8 +125,8 @@ async function surface() {
 		const registries = {
 			// Generated applications register these two; the published CLI documents them.
 			published: {
-				names: [...published, 'auth:provision-admin', 'encryption:rotate', 'custom:command'],
-				contracts: undefined,
+				names: [...new Set([...published, 'auth:provision-admin', 'custom:command'])],
+				contracts: { 'custom:command': { description: 'A programmatic command' } },
 			},
 			// runCli always registers help and the published generators next to these.
 			reference: {
@@ -152,7 +152,7 @@ async function surface() {
 				]),
 			);
 
-			const general = await invoke(root, [], recorders, commandContracts, calls);
+			const general = await invoke(root, ['list'], {}, undefined, calls);
 
 			commandsSurface[`${registry} (no arguments)`] = { help: general.logs };
 

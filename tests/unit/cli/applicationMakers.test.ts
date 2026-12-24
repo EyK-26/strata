@@ -46,8 +46,6 @@ async function inApp(check: (root: string) => Promise<void>) {
 
 test('feature and unit tests can share a name and explicit suffixes are preserved', async () => {
 	await inApp(async () => {
-		await make('test', '--help');
-		await expect(readdir('tests')).rejects.toMatchObject({ code: 'ENOENT' });
 		await expect(make('test', 'Product', '--unit', '--unit')).rejects.toThrow('only once');
 		await make('test', 'ProductTest');
 		await make('test', '--unit', 'ProductTest');

@@ -29,7 +29,7 @@ for (const { profile } of baselines) {
 			}
 
 			process.chdir(directory);
-			await makeModuleCommand(...(profile.withWeb ? ['--with-web'] : []), profile.name);
+			await makeModuleCommand(...(profile.withWeb ? ['--web'] : []), profile.name);
 			const className = profile.name
 				.split(/[- _]+/)
 				.map((word) => word.charAt(0).toUpperCase() + word.slice(1))

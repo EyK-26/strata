@@ -170,7 +170,9 @@ export async function runTool(
 		}
 	}
 
-	const code = await launch(app, ['test', ...args.filter((arg) => arg !== '--database')]);
+	const { runTests } = await import('./test.ts');
+
+	const code = await runTests(app, args, launch);
 
 	if (code !== 0) {
 		process.exitCode = code;

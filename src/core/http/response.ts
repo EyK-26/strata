@@ -6,6 +6,7 @@ import {
 
 import { jsonScimError } from '../auth/scimAuthMiddleware';
 
+import { developmentErrorDebug } from './developmentError';
 import type { Middleware } from './middleware';
 import { mapRequestError } from './requestError';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
@@ -53,12 +54,19 @@ function errorResponse(
 
 	const init = { status: mappedError.status, headers: { 'Cache-Control': 'no-store' } };
 
+	const debug = developmentErrorDebug(error, mappedError);
+
 	if (jsonErrorRenderer && request) {
 		try {
 			const { status, message, details, code } = mappedError;
 
+			const body = jsonErrorRenderer(Object.freeze({ status, message, details, code }), request);
+
+			// Only an object body has room for another member.
 			return Response.json(
-				jsonErrorRenderer(Object.freeze({ status, message, details, code }), request),
+				debug && body && typeof body === 'object' && !Array.isArray(body)
+					? { ...body, debug }
+					: body,
 				init,
 			);
 		} catch (renderError) {
@@ -72,6 +80,7 @@ function errorResponse(
 			error: mappedError.message,
 			...(mappedError.code === undefined ? {} : { code: mappedError.code }),
 			...(mappedError.details === undefined ? {} : { details: mappedError.details }),
+			...(debug ? { debug } : {}),
 		},
 		init,
 	);

@@ -259,7 +259,7 @@ try {
 
 	const centralBefore = await Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
 
-	await command(['make:module', 'target', ...(withWeb ? ['--with-web'] : [])]);
+	await command(['make:module', 'target', ...(withWeb ? ['--web'] : [])]);
 
 	if (process.argv.includes('--typed-handlers')) {
 		await writeFile(

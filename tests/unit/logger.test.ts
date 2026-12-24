@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { Logger } from '@getstrata/core/logging/logger';
+import { Logger, maskSensitiveText } from '@getstrata/core/logging/logger';
 
 const spies: Array<{ mockRestore(): void }> = [];
 
@@ -60,4 +60,11 @@ test('only errors are written to stderr', () => {
 		['warn', 'app'],
 	]);
 	expect(output.error().map(({ level, message }) => [level, message])).toEqual([['error', 'e']]);
+});
+
+test('masks a connection URL password with or without a user name, and no path', () => {
+	expect(maskSensitiveText('redis://:secret-value@host/0 postgres://app:other@db/x')).toBe(
+		'redis://[redacted]@host/0 postgres://[redacted]@db/x',
+	);
+	expect(maskSensitiveText('http://h:80/x@y')).toBe('http://h:80/x@y');
 });

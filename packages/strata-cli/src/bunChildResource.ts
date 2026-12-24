@@ -14,6 +14,9 @@ import {
 
 import type { StrataAppConfig } from './types.ts';
 
+/** The message `serveApplication` sends to a supervising process once it listens. */
+const SERVER_READY = 'strata:ready';
+
 type ParentSignal = 'SIGINT' | 'SIGTERM';
 
 type ChildSignal = ParentSignal | 'SIGKILL';
@@ -30,6 +33,8 @@ interface NativeSpawnOptions {
 	readonly stdin: 'inherit';
 	readonly stdout: 'inherit';
 	readonly stderr: 'inherit';
+	/** Present when the host waits for the server's ready message. */
+	readonly ipc?: (message: unknown) => void;
 }
 
 type NativeSpawn = (argv: readonly string[], options: NativeSpawnOptions) => NativeChild;
@@ -43,6 +48,8 @@ interface SignalHost {
 interface NativeHost {
 	readonly spawn?: NativeSpawn;
 	readonly signals?: SignalHost;
+	/** Called each time the child reports that its server is listening. */
+	readonly ready?: () => void;
 	readonly shutdownTimeoutMs?: number;
 	readonly exit?: (code: number) => void;
 	/** The clock that tells a repeated delivery of the first signal from a second one. */
@@ -116,6 +123,15 @@ function bunExecutable(): string {
 	return process.execPath.includes('bun') ? process.execPath : 'bun';
 }
 
+function isServerReady(message: unknown): boolean {
+	return (
+		typeof message === 'object' &&
+		message !== null &&
+		'type' in message &&
+		message.type === SERVER_READY
+	);
+}
+
 /** Keep the original rejection observable without changing its value or result. */
 function observe<T>(promise: Promise<T>): Promise<T> {
 	void promise.catch(() => {});
@@ -142,6 +158,15 @@ function createBunChildSupervisor(
 		stdin: 'inherit',
 		stdout: 'inherit',
 		stderr: 'inherit',
+		...(host.ready
+			? {
+					ipc: (message: unknown) => {
+						if (isServerReady(message)) {
+							host.ready?.();
+						}
+					},
+				}
+			: {}),
 	});
 
 	const spawn: NativeSpawn = host.spawn ?? ((args, config) => Bun.spawn([...args], config));

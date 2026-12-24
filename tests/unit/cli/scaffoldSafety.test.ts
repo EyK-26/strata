@@ -43,7 +43,6 @@ test('all scaffold help and malformed arguments avoid filesystem writes', async 
 
 		const required = name === 'make:listener' ? ['--event', 'fixture.completed'] : [];
 
-		await command('--help');
 		await expect(Promise.resolve().then(() => command('!!!', ...required))).rejects.toThrow();
 		await expect(
 			Promise.resolve().then(() => command('Product', '--unknown', ...required)),
@@ -107,7 +106,7 @@ test('a migration write failure rolls back the module and web views and allows r
 	const output = captureConsole();
 
 	try {
-		await expect(makeModuleCommand('Product', '--with-web')).rejects.toThrow('not a directory');
+		await expect(makeModuleCommand('Product', '--web')).rejects.toThrow('not a directory');
 		expect(output.logs).toEqual([]);
 		expect(await readdir(workspace)).toEqual(['src']);
 		expect(await readdir(join(workspace, 'src'))).toEqual(['db']);
@@ -116,7 +115,7 @@ test('a migration write failure rolls back the module and web views and allows r
 		await rm(migrations);
 		await mkdir(migrations);
 		await writeFile(join(migrations, '29900102030405_create_legacy.ts'), '// Existing migration\n');
-		await makeModuleCommand('Product', '--with-web');
+		await makeModuleCommand('Product', '--web');
 		expect((await readdir(migrations)).sort()).toEqual([
 			'29900102030405_create_legacy.ts',
 			'29900102030406_create_products.ts',
@@ -234,7 +233,7 @@ test('model, factory and module journey preserves factory and typechecks emitted
 
 	const before = await Bun.file(factory).text();
 
-	await makeModuleCommand('Product', '--with-web');
+	await makeModuleCommand('Product', '--web');
 	await makeListenerCommand('ProductCreated', '--event', 'products.created');
 	const listener = Bun.file(join(workspace, 'src/listeners/ProductCreated.ts'));
 

@@ -85,7 +85,7 @@ test('installed generated modules enforce create policy and use their boot API p
 
 		await run(cli, 'migrate');
 		await run(cli, 'make:module', 'Article');
-		await run(cli, 'make:module', 'Badge', '--with-web');
+		await run(cli, 'make:module', 'Badge', '--web');
 		const generated = await Promise.all(generatedFiles.map((path) => readFile(path, 'utf8')));
 
 		expect(generated.slice(0, 2)).toEqual(centralBefore);

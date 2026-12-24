@@ -26,7 +26,6 @@ async function workspace(run: () => Promise<void>) {
 
 test('standalone resource maker still produces one presenter', () =>
 	workspace(async () => {
-		await makeResourceCommand('--help');
 		await makeResourceCommand('Product');
 		expect((await readdir('src', { recursive: true })).sort()).toEqual([
 			'http',

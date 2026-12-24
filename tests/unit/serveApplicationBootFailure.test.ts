@@ -84,3 +84,67 @@ test('a server that did not start stops its application and reports it', async (
 	// Without the option, the failure rejects and nothing is printed.
 	await expect(serveApplication(async () => app)).rejects.toThrow('HTTP transport did not start.');
 });
+
+/** Run `serveApplication` over `server`, then remove the signal listeners it installed. */
+async function served(server: unknown, config: Record<string, unknown>): Promise<unknown[][]> {
+	const app = {
+		server,
+		config: { appUrl: 'http://localhost:3000', environment: 'local', ...config },
+		application: { stop: async () => ({ successful: true }) },
+	} as unknown as BootstrappedApp;
+
+	const signals = ['SIGINT', 'SIGTERM'] as const;
+
+	const before = signals.map((signal) => process.listeners(signal));
+
+	const logs = spyOn(console, 'log').mockImplementation(() => {});
+
+	try {
+		await serveApplication(async () => app);
+
+		return [...logs.mock.calls];
+	} finally {
+		logs.mockRestore();
+		signals.forEach((signal, index) => {
+			for (const listener of process.listeners(signal)) {
+				if (!before[index]?.includes(listener)) {
+					process.removeListener(signal, listener);
+				}
+			}
+		});
+	}
+}
+
+test('the start-up line names the interface really bound, not the hostname Bun reports', async () => {
+	// Bun reports `localhost` for a server given no hostname, which listens on every interface.
+	const server = Bun.serve({ port: 0, fetch: () => new Response() });
+
+	try {
+		expect(await served(server, {})).toEqual([
+			[`Listening on 0.0.0.0:${server.port} (local, APP_URL http://localhost:3000)`],
+		]);
+	} finally {
+		server.stop(true);
+	}
+});
+
+test('only a supervised server tells its parent that it listens', async () => {
+	const sent: unknown[] = [];
+
+	const send = process.send;
+
+	process.send = (message: unknown) => {
+		sent.push(message);
+
+		return true;
+	};
+
+	try {
+		await served({ port: 1, hostname: '127.0.0.1' }, {});
+		expect(sent).toEqual([]);
+		await served({ port: 1, hostname: '127.0.0.1' }, { supervisorPid: process.ppid });
+		expect(sent).toEqual([{ type: 'strata:ready' }]);
+	} finally {
+		process.send = send;
+	}
+});

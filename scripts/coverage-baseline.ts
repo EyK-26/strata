@@ -17,10 +17,9 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 		'packages/strata-cli/src/bunChildResource.ts': { funcs: 96.77, lines: 100 },
 		'packages/strata-cli/src/outboxWorker.ts': { funcs: 100, lines: 96.63 },
 		'packages/strata-cli/src/queueWorker.ts': { funcs: 100, lines: 93.15 },
-		'packages/strata-cli/src/scaffold/makeMigration.ts': { funcs: 100, lines: 98.98 },
-		'packages/strata-cli/src/scaffold/makePolicy.ts': { funcs: 100, lines: 96.97 },
-		'packages/strata-cli/src/scaffold/makeView.ts': { funcs: 100, lines: 97.56 },
-		'packages/strata-cli/src/scaffold/scaffoldFile.ts': { funcs: 100, lines: 89.45 },
+		'packages/strata-cli/src/scaffold/scaffoldFile.ts': { funcs: 100, lines: 89.66 },
+		// The entrypoint block runs only in the subprocess that guards the compiler.
+		'packages/strata-cli/src/typecheckGuard.ts': { funcs: 83.33, lines: 94.59 },
 		'packages/strata-cli/src/schedule.ts': { funcs: 100, lines: 97.32 },
 	},
 	starter: {

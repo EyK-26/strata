@@ -44,6 +44,8 @@ type RequestMeta = {
 			effectiveRole: OrganizationMemberRole | null;
 		};
 		expiredSession?: { readonly name: string; readonly expiredHeader: string };
+		/** Replaces the page policy of the response that set it. */
+		contentSecurityPolicy?: string;
 		/** The request was refused because the account is not yet a member of the workspace. */
 		membershipRequired?: boolean;
 	};
@@ -56,6 +58,8 @@ type RequestMeta = {
 	webErrorView?: WebErrorView;
 	viewsEnabled?: boolean;
 	webErrorsProduction?: boolean;
+	/** Set only for a local or development application: unexpected failures are described. */
+	developmentErrors?: { readonly root: string };
 	flash?: { level: string; message: string } | null;
 	csrfToken?: string;
 	/** Request-owned demand accessor; only a form or token response consumes it. */

@@ -317,7 +317,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 
 			if (
 				scaffold.exitCode === 0 ||
-				!scaffold.output.includes('Unknown command: make:view') ||
+				!scaffold.output.includes('strata.config.ts turns off views') ||
 				(await Bun.file(page).exists())
 			) {
 				failures.push(`${testCase.name}: API app accepted make:view`);

@@ -26,15 +26,21 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 
 	let localMfa = false;
 
-	for (let index = 0; index < args.length; index++) {
-		const flag = args[index];
+	const tokens = args.flatMap((arg) => {
+		const separated = /^(--(?:email|name|tenant))=(.*)$/s.exec(arg);
+
+		return separated ? [separated[1] ?? '', separated[2] ?? ''] : [arg];
+	});
+
+	for (let index = 0; index < tokens.length; index++) {
+		const flag = tokens[index];
 
 		if (flag === '--password-stdin' && !passwordStdin) {
 			passwordStdin = true;
 		} else if (flag === '--local-mfa' && !localMfa) {
 			localMfa = true;
 		} else if (flag === '--email' || flag === '--name' || flag === '--tenant') {
-			const value = args[++index];
+			const value = tokens[++index];
 
 			if (!value || value.startsWith('--') || flags.has(flag)) {
 				throw new Error('Initial-admin options must have one explicit value each.');

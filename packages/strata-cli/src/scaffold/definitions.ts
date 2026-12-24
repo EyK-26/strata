@@ -14,142 +14,234 @@ import { makeResourceCommand } from './makeResource.ts';
 import { makeTaskCommand } from './makeTask.ts';
 import { makeViewCommand } from './makeView.ts';
 
-const NAME = { usage: '<Name>', maxPositionals: 1 } as const;
+const GUIDE = 'GENERATORS.md';
 
-function fromTemplate(name: TemplateCommand, description: string): ScaffoldDefinition {
-	return { name, description, ...NAME, mode: 'scaffold', handler: templateMaker(name) };
+function named(description: string) {
+	return { name: 'Name', description };
+}
+
+const GROUPED = named('Class name; Group/Name nests it in a directory');
+
+const FIELDS = {
+	type: 'string',
+	value: '<name:type,...>',
+	description: 'Columns, such as name:string,price:decimal,author:belongsTo:User.',
+} as const;
+
+type TemplateDetails = Partial<Pick<ScaffoldDefinition, 'options' | 'examples'>>;
+
+function fromTemplate(
+	name: TemplateCommand,
+	description: string,
+	example: string,
+	details: TemplateDetails = {},
+): ScaffoldDefinition {
+	return {
+		name,
+		description,
+		arguments: [GROUPED],
+		examples: [`bun strata ${name} ${example}`],
+		guide: GUIDE,
+		mode: 'scaffold',
+		handler: templateMaker(name),
+		...details,
+	};
+}
+
+type Generator = Omit<ScaffoldDefinition, 'guide' | 'mode'>;
+
+function generator(definition: Generator): ScaffoldDefinition {
+	return { guide: GUIDE, mode: 'scaffold', ...definition };
 }
 
 /** The generators: each writes application files and is registered in every application. */
 const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
-	fromTemplate('make:seeder', 'Database seed function in src/db/seeders'),
-	fromTemplate('make:middleware', 'HTTP middleware in src/http/middleware'),
-	fromTemplate('make:event', 'Domain event in src/events'),
-	fromTemplate('make:notification', 'Mail notification in src/notifications'),
-	fromTemplate('make:mail', 'Markdown mail builder in src/mail'),
-	fromTemplate('make:provider', 'Application provider in src/providers'),
-	fromTemplate('make:command', 'CLI command in src/cli/commands'),
-	{
+	fromTemplate('make:seeder', 'Create a database seed function', 'ProductSeeder'),
+	fromTemplate('make:middleware', 'Create an HTTP middleware', 'RequestTimer'),
+	fromTemplate('make:event', 'Create a domain event', 'OrderPlaced'),
+	fromTemplate('make:notification', 'Create a mail notification', 'InvoicePaid'),
+	fromTemplate('make:mail', 'Create a Markdown mail builder', 'Welcome'),
+	fromTemplate('make:provider', 'Create an application provider', 'Billing'),
+	fromTemplate('make:command', 'Create a CLI command in src/cli/commands', 'ReportDaily'),
+	generator({
 		name: 'make:resource',
-		description: 'JSON presenter, or complete model-backed API resource with --crud',
-		...NAME,
-		usage: '<Name|Group/Name> [--crud [--register] [--fields=name:type,...]]',
-		flags: ['--crud', '--register'],
-		values: ['--fields'],
-		inline: ['--fields'],
-		mode: 'scaffold',
+		description: 'Create a JSON presenter, or a whole CRUD feature with --crud',
+		arguments: [GROUPED],
+		options: {
+			crud: {
+				type: 'boolean',
+				description: 'Create the model, migration, controller, policy, routes and tests too.',
+			},
+			register: {
+				type: 'boolean',
+				description: 'Register the module by discovery; the default with --crud.',
+			},
+			fields: FIELDS,
+		},
+		examples: [
+			'bun strata make:resource Product',
+			'bun strata make:resource Product --crud --fields name:string,price:decimal',
+		],
 		handler: async () => makeResourceCommand,
-	},
-	{
-		...fromTemplate('make:test', 'Feature test in tests/feature or --unit for tests/unit'),
-		usage: '<Name> [--unit]',
-		flags: ['--unit'],
-	},
-	fromTemplate('make:rule', 'Validation rule in src/rules'),
-	fromTemplate('make:exception', 'HTTP exception in src/exceptions'),
-	fromTemplate('make:observer', 'Model lifecycle observer in src/observers'),
-	{
+	}),
+	fromTemplate('make:test', 'Create a feature or unit test', 'ProductTest', {
+		options: { unit: { type: 'boolean', description: 'Write a unit test to tests/unit.' } },
+	}),
+	fromTemplate('make:rule', 'Create a validation rule', 'PostalCode'),
+	fromTemplate('make:exception', 'Create an HTTP exception', 'OutOfStock'),
+	fromTemplate('make:observer', 'Create a model lifecycle observer', 'Product'),
+	generator({
 		name: 'make:controller',
-		description:
-			'Controller class in src/http/controllers with optional model-backed resource actions',
-		...NAME,
-		usage:
-			'<Name> [--resource [--model <Name|Group/Name> [--field <column>] [--key-type <number|string>]]]',
-		flags: ['--resource'],
-		values: ['--model', '--field', '--key-type'],
-		inline: ['--model', '--field', '--key-type'],
-		mode: 'scaffold',
+		description: 'Create a controller class, optionally with resource actions',
+		arguments: [GROUPED],
+		options: {
+			resource: { type: 'boolean', description: 'Add the resource actions.' },
+			model: {
+				type: 'string',
+				value: '<Name|Group/Name>',
+				description: 'The model the resource actions read and write; needs --resource.',
+			},
+			field: {
+				type: 'string',
+				value: '<column>',
+				default: 'name',
+				description: 'The model column the actions write; needs --model.',
+			},
+			'key-type': {
+				type: 'string',
+				value: '<number|string>',
+				description: 'The model’s key type; needs --model.',
+			},
+		},
+		examples: [
+			'bun strata make:controller Report',
+			'bun strata make:controller Product --resource --model Product',
+		],
 		handler: async () => makeControllerCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:model',
-		description: 'Model class in src/models with optional -mfsc and --resource',
-		...NAME,
-		usage:
-			'<Name|Group/Name> [--fields=name:type,...] [--from-table <table>] [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]\n-a --all creates a registered CRUD feature. -m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.',
-		flags: ['-a', '--all', '--migration', '--factory', '--seeder', '--controller', '--resource'],
-		values: ['--fields', '--from-table'],
-		inline: ['--table', '--primary-key', '--key-type', '--fields', '--from-table'],
-		shortFlags: 'mfsc',
-		mode: 'scaffold',
+		description: 'Create a model, optionally with its companion files',
+		arguments: [GROUPED],
+		options: {
+			all: {
+				type: 'boolean',
+				short: 'a',
+				description: 'Create a registered CRUD feature; takes only --fields.',
+			},
+			migration: { type: 'boolean', short: 'm', description: 'Also create the migration.' },
+			factory: { type: 'boolean', short: 'f', description: 'Also create a factory.' },
+			seeder: { type: 'boolean', short: 's', description: 'Also create a seeder.' },
+			controller: { type: 'boolean', short: 'c', description: 'Also create a controller.' },
+			resource: { type: 'boolean', description: 'Create a resource controller.' },
+			fields: FIELDS,
+			'from-table': {
+				type: 'string',
+				value: '<table>',
+				description: 'Write the model of an existing table; takes no other option.',
+			},
+			table: { type: 'string', value: '<name>', description: 'The table name.' },
+			'primary-key': {
+				type: 'string',
+				value: '<column>',
+				default: 'id',
+				description: 'The primary key column.',
+			},
+			'key-type': {
+				type: 'string',
+				value: '<number|string>',
+				default: 'number',
+				description: 'The primary key type; UUID keys use string.',
+			},
+		},
+		examples: [
+			'bun strata make:model Product -mf --fields name:string,stock:integer=0',
+			'bun strata make:model Product -a',
+			'bun strata make:model Invoice --from-table invoices',
+		],
+		notes: 'Short flags combine, as in -mfsc. Omit -m when reusing an existing migration.',
 		handler: async () => makeModelCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:task',
-		description: 'Scheduled application task in src/schedule',
-		...NAME,
-		mode: 'scaffold',
+		description: 'Create a scheduled task',
+		arguments: [GROUPED],
+		examples: ['bun strata make:task PruneReports'],
 		handler: async () => makeTaskCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:view',
 		capability: 'views',
 		description: 'Create a server-rendered React page',
-		...NAME,
-		usage: '<name|group/name[.tsx]>',
-		mode: 'scaffold',
+		arguments: [{ name: 'name', description: 'Page name; group/name[.tsx] nests it' }],
+		examples: ['bun strata make:view reports/summary'],
+		notes: 'Writes only the page, in resources/js/Pages. Add the route yourself.',
 		handler: async () => makeViewCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:module',
-		description: 'Optional domain grouping with model, controller, routes and table migration',
-		...NAME,
-		usage: '<Name> [--with-web|--web] [--rls] [--fields=name:type,...]',
-		flags: ['--with-web', '--web', '--rls'],
-		values: ['--fields'],
-		inline: ['--fields'],
-		mode: 'scaffold',
+		description: 'Create a module with model, controller, routes and migration',
+		arguments: [named('Module name')],
+		options: {
+			web: { type: 'boolean', description: 'Also create web routes and pages.' },
+			rls: { type: 'boolean', description: 'Scope the table by workspace.' },
+			fields: FIELDS,
+		},
+		examples: ['bun strata make:module Invoice --web'],
 		handler: async () => makeModuleCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:policy',
-		description: 'Policy class in src/policies',
-		...NAME,
-		mode: 'scaffold',
+		description: 'Create a policy class',
+		arguments: [GROUPED],
+		examples: ['bun strata make:policy Product'],
 		handler: async () => makePolicyCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:job',
-		description: 'Create a discoverable queue job in src/jobs',
-		...NAME,
-		mode: 'scaffold',
+		description: 'Create a queue job',
+		arguments: [GROUPED],
+		examples: ['bun strata make:job SendInvoice'],
 		handler: async () => makeJobCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:listener',
-		description: 'Create an event listener. Use --durable for outbox delivery.',
-		usage: '<Name> --event <dotted.event> [--durable]',
-		flags: ['--durable'],
-		values: ['--event'],
-		inline: ['--event'],
-		maxPositionals: 1,
-		mode: 'scaffold',
+		description: 'Create an event listener',
+		arguments: [named('Listener name')],
+		options: {
+			event: {
+				type: 'string',
+				value: '<dotted.event>',
+				required: true,
+				description: 'The event it listens to.',
+			},
+			durable: { type: 'boolean', description: 'Deliver through the outbox.' },
+		},
+		examples: ['bun strata make:listener SendReceipt --event order.placed --durable'],
 		handler: async () => makeListenerCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:request',
-		description: 'FormRequest class in src/http/requests',
-		...NAME,
-		mode: 'scaffold',
+		description: 'Create a FormRequest class',
+		arguments: [GROUPED],
+		examples: ['bun strata make:request StoreProductRequest'],
 		handler: async () => makeRequestCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:factory',
-		description: 'Typed factory scaffold; supply record defaults and invocation-owned persistence',
-		...NAME,
-		mode: 'scaffold',
+		description: 'Create a typed model factory',
+		arguments: [named('Model name')],
+		examples: ['bun strata make:factory Product'],
 		handler: async () => makeFactoryCommand,
-	},
-	{
+	}),
+	generator({
 		name: 'make:migration',
-		description: 'Create a timestamped migration with up/down methods',
-		...NAME,
-		usage: '<name> [--fields=name:type,...]',
-		values: ['--fields'],
-		inline: ['--fields'],
-		mode: 'scaffold',
+		description: 'Create a timestamped migration',
+		arguments: [{ name: 'name', description: 'Such as create_products_table' }],
+		options: { fields: FIELDS },
+		examples: ['bun strata make:migration create_products_table --fields name:string'],
 		handler: async () => makeMigrationCommand,
-	},
+	}),
 ];
 
 export { SCAFFOLD_DEFINITIONS };

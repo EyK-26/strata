@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
+
+import {
+	createWorkspaceCommand,
+	resetMfaCommand,
+} from '../../../packages/strata-cli/src/commands/accounts.ts';
+import {
+	discoverCommands,
+	validateProjectCommand,
+} from '../../../packages/strata-cli/src/projectCommands.ts';
+import { makePolicyCommand, makeViewCommand } from '../../../packages/strata-cli/src/scaffold';
+import { scaffoldArguments } from '../../../packages/strata-cli/src/scaffold/scaffoldFile.ts';
+
+/**
+ * Handlers check their own arguments: programs call them without the command line that refuses
+ * the same mistakes first.
+ */
+
+const original = process.cwd();
+
+let workspace = '';
+
+beforeEach(async () => {
+	workspace = await mkdtemp(join(tmpdir(), 'strata-refusals-'));
+	process.chdir(workspace);
+});
+
+afterEach(async () => {
+	process.chdir(original);
+	await rm(workspace, { force: true, recursive: true });
+});
+
+test('account commands take exactly one value', async () => {
+	const app = { root: workspace };
+
+	await expect(createWorkspaceCommand(app, [])).rejects.toThrow(
+		'workspace:create takes one workspace slug.',
+	);
+	await expect(resetMfaCommand(app, [])).rejects.toThrow('auth:reset-mfa takes one account email.');
+});
+
+test('generators refuse what they cannot name a file after', async () => {
+	await expect(makeViewCommand('tasks', 'index')).rejects.toThrow(
+		'make:view accepts one view name.',
+	);
+	await expect(makePolicyCommand('Policy')).rejects.toThrow('requires a resource policy name');
+	expect(() => scaffoldArguments('make:job', [])).toThrow('make:job requires a job name.');
+	expect(() => scaffoldArguments('make:job', ['--force'])).toThrow('Unsupported make:job option.');
+	expect(() => scaffoldArguments('make:job', ['a', 'b'])).toThrow(
+		'make:job received too many arguments.',
+	);
+});
+
+test.each([
+	['a short letter used twice', { short: 'f' }, 'short form of --second'],
+	['a short form that is not a letter', { short: '-' }, 'short form of --second'],
+])('a project command with %s is refused', (_name, extra, message) => {
+	const command: ApplicationCommand = {
+		description: 'Sync.',
+		options: {
+			first: { type: 'boolean', short: 'f', description: 'First.' },
+			second: { type: 'boolean', description: 'Second.', ...extra },
+		},
+		run() {},
+	};
+
+	expect(() => validateProjectCommand('sync', command)).toThrow(message);
+});
+
+test('a project command with an empty example is refused', () => {
+	const command: ApplicationCommand = { description: 'Sync.', examples: [' '], run() {} };
+
+	expect(() => validateProjectCommand('sync', command)).toThrow(
+		'Examples are nonempty command lines.',
+	);
+});
+
+test('a named export that is not a command is named in the refusal', async () => {
+	await mkdir('commands');
+	await writeFile('commands/Broken.ts', "export default { name: 'broken' };\n");
+
+	await expect(discoverCommands(join(workspace, 'commands'))).rejects.toThrow(
+		'Check the command "broken".',
+	);
+});

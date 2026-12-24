@@ -26,6 +26,6 @@ describe('cli index unknown entrypoint', () => {
 
 		expect(exit.getCode()).toBe(1);
 		expect(output.errors[0]).toContain('Unknown command: missing-command');
-		expect(output.logs[0]).toContain('Available commands:');
+		expect(output.errors[0]).toContain('bun strata list');
 	});
 });

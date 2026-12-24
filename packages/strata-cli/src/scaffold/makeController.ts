@@ -256,13 +256,11 @@ async function loadResourceModel(
 }
 
 async function makeControllerCommand(...args: string[]): Promise<void> {
-	const help = args.includes('--help') || args.includes('-h');
-
 	const options = new Map<string, string>();
 
 	const positionals: string[] = [];
 
-	for (let index = 0; !help && index < args.length; index++) {
+	for (let index = 0; index < args.length; index++) {
 		const arg = args[index] ?? '';
 
 		const [flag = arg] = arg.split('=', 1);
@@ -292,13 +290,7 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 		options.set(flag, value);
 	}
 
-	const parsed = scaffoldArguments('make:controller', help ? args : positionals, [
-		'--resource [--model <Name|Group/Name> [--field <column>] [--key-type <number|string>]]',
-	]);
-
-	if (!parsed) {
-		return;
-	}
+	const parsed = scaffoldArguments('make:controller', positionals);
 
 	const [input] = parsed;
 

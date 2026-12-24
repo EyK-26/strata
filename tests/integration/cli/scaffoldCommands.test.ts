@@ -82,14 +82,14 @@ describe('makeModuleCommand', () => {
 		});
 	});
 
-	test('creates web scaffolds when --with-web is passed', async () => {
+	test('creates web scaffolds when --web is passed', async () => {
 		await withTempWorkspace(async (workspace) => {
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
 			const output = captureConsole();
 
 			try {
-				await makeModuleCommand('--with-web', 'release note');
+				await makeModuleCommand('--web', 'release note');
 			} finally {
 				output.restore();
 			}
@@ -200,7 +200,7 @@ export const observerDefinitions = [NoteObserver];
 					join(workspace, 'src/config/app.ts'),
 					'export default { tenancy: "rls", frontend: "api" };',
 				);
-				await expect(makeModuleCommand('Ticket', '--rls', '--with-web')).rejects.toThrow(
+				await expect(makeModuleCommand('Ticket', '--rls', '--web')).rejects.toThrow(
 					'requires a configured server view renderer',
 				);
 				const output = captureConsole();
@@ -250,7 +250,7 @@ export const observerDefinitions = [NoteObserver];
 				join(workspace, 'src/config/app.ts'),
 				'export default { tenancy: "rls", frontend: "react" };',
 			);
-			await makeModuleCommand('Ticket', '--rls', '--with-web');
+			await makeModuleCommand('Ticket', '--rls', '--web');
 			const directory = join(workspace, 'src/modules/ticket');
 
 			expect(await Bun.file(join(directory, 'index.ts')).text()).toContain(
@@ -544,7 +544,7 @@ describe('makeListenerCommand', () => {
 		const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
 
 		await expect(makeListenerCommand('--event', 'invoice.paid')).rejects.toThrow(
-			'make:listener <Name> --event',
+			'make:listener takes one name, --event',
 		);
 	});
 
@@ -644,7 +644,7 @@ test('model listeners reference existing standalone and module model classes', a
 		);
 		expect(await Bun.file(join(workspace, 'src/listeners/Missing.ts')).exists()).toBe(false);
 		await expect(makeListenerCommand('NotifyCustomer')).rejects.toThrow(
-			'make:listener <Name> --event',
+			'make:listener takes one name, --event',
 		);
 		for (const [model, table] of [
 			['Category', 'categories'],
@@ -693,7 +693,7 @@ test('module compatibility checks selected app choices before writes or boot', a
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
 			if (choices.tenancy === 'rls') {
-				await makeModuleCommand('Product', '--with-web');
+				await makeModuleCommand('Product', '--web');
 				expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).text()).toContain(
 					'workspace:',
 				);
@@ -704,7 +704,7 @@ test('module compatibility checks selected app choices before writes or boot', a
 				return;
 			}
 
-			await expect(makeModuleCommand('Product', '--with-web')).rejects.toThrow(
+			await expect(makeModuleCommand('Product', '--web')).rejects.toThrow(
 				choices.views ? 'tenancy' : 'server view renderer',
 			);
 			expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(false);

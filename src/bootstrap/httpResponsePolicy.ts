@@ -3,7 +3,7 @@ import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddlewar
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { isDevelopmentEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { type FrontendMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -22,6 +22,11 @@ export function resolveHttpResponsePolicy(
 	readonly proxyTrust: ProxyTrust;
 	/** Streaming upload limit; unset MAX_UPLOAD_BYTES follows MAX_REQUEST_BODY_BYTES. */
 	readonly maxUploadBytes: number;
+	/**
+	 * `APP_ENV` is explicitly local or development: unexpected failures are described in the
+	 * response, and the server listens on loopback unless told otherwise.
+	 */
+	readonly development: boolean;
 	readonly securityHeaders: Readonly<{ frontendMode: FrontendMode; production: boolean }>;
 } {
 	const cors: CorsOptions = Object.freeze({
@@ -45,6 +50,7 @@ export function resolveHttpResponsePolicy(
 
 	return Object.freeze({
 		cors,
+		development: isDevelopmentEnv(source),
 		securityHeaders: Object.freeze({
 			frontendMode: parseFrontendMode(source.FRONTEND_MODE),
 			production: isProductionEnv(source),

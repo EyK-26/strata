@@ -205,6 +205,7 @@ export function createHttpAssembly({
 					},
 					// Resolved once at boot; the server reads no environment of its own.
 					responsePolicy,
+					applicationRoot: root,
 					routes,
 					errorView,
 					renderJsonError,

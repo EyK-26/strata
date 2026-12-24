@@ -45,7 +45,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		['make:factory', 'Product'],
 		['make:view', 'products/index'],
 		['make:module', 'Warehouse'],
-		['make:module', 'Catalog', '--with-web'],
+		['make:module', 'Catalog', '--web'],
 		['make:factory', 'Catalog'],
 		['make:model', 'Depot', '-a', '--fields=name:string:unique,notes:text?'],
 		[
@@ -55,12 +55,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			'--fields=depot:belongsTo,weight:decimal,sent_at:timestamp?,due:date,seen:timestamp:unique,scan:binary?,meta:json?,extra:json,count:integer:unique,ratio:float:unique,when:date:unique,ref:uuid:index,ok:boolean,origin_depot:string?',
 		],
 		['make:model', 'Crate', '-mfsc', '--fields', 'label:string,depot:belongsTo,parcel:belongsTo'],
-		[
-			'make:module',
-			'Pallet',
-			'--with-web',
-			'--fields=sku:string:unique,stacked:date?,depot:belongsTo',
-		],
+		['make:module', 'Pallet', '--web', '--fields=sku:string:unique,stacked:date?,depot:belongsTo'],
 		['make:resource', 'Sticker', '--crud', '--fields=name:string,printed:date?'],
 		['make:migration', 'add_stock_to_depots', '--fields=stock:integer,depot:belongsTo'],
 		['make:migration', 'remove_stock_from_depots_table', '--fields=stock:integer'],
@@ -172,13 +167,13 @@ test('a view collision rolls back the ordinary module and permits retry', async 
 		const view = 'resources/js/Pages/Tickets/Index.tsx';
 
 		await writeFile(view, 'original');
-		await expect(makeModuleCommand('Ticket', '--with-web')).rejects.toThrow('overwrite refused');
+		await expect(makeModuleCommand('Ticket', '--web')).rejects.toThrow('overwrite refused');
 		expect(output.logs).toEqual([]);
 		expect(await readdir(directory)).toEqual(['resources']);
 		expect(await readdir('resources/js/Pages/Tickets')).toEqual(['Index.tsx']);
 		expect(await readFile(view, 'utf8')).toBe('original');
 		await rm(view);
-		await makeModuleCommand('Ticket', '--with-web');
+		await makeModuleCommand('Ticket', '--web');
 		expect(await readdir('src/modules/ticket')).toContain('index.ts');
 		expect(await readdir('src/db/migrations')).toHaveLength(1);
 	} finally {
@@ -217,8 +212,6 @@ test('make:command rejects normalized built-in names before writing any files', 
 		await expect(registered('Admin/Migrate')).rejects.toThrow(
 			'Application command "admin-migrate" already exists',
 		);
-		await make('--help');
-		expect(output.logs.at(-1)).toContain('make:command');
 		const makeTest = await templateMaker('make:test')();
 
 		await expect(makeTest('Foo', '--unit', '--unit')).rejects.toThrow('Specify --unit only once.');

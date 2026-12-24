@@ -22,9 +22,6 @@ import {
 	toPascalCase,
 } from './utils';
 
-const USAGE =
-	'<Name|Group/Name> [--fields=name:type,...] [--from-table <table>] [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]';
-
 function modelIdentifier(value: string, option: string): string {
 	if (
 		!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value) ||
@@ -43,31 +40,46 @@ const shortFlags = new Map([
 	['c', 'controller'],
 ]);
 
-function modelOptions(args: string[]) {
+/** The boolean options of `flags`, with combined short flags spelled out. */
+function modelOptions(flags: string[]) {
 	const options = new Map<string, string>();
 
-	for (const arg of args) {
-		const flags = /^-[mfsc]+$/.test(arg)
+	for (const arg of flags) {
+		const names = /^-[mfsc]+$/.test(arg)
 			? [...arg.slice(1)].map((flag) => `--${shortFlags.get(flag)}`)
 			: [arg];
 
-		for (const flag of flags) {
-			const match =
-				/^--(?:(table|primary-key|key-type)=(.*)|(migration|factory|seeder|controller|resource))$/.exec(
-					flag,
-				);
-
-			const name = match?.[1] ?? match?.[3];
+		for (const flag of names) {
+			const name = /^--(migration|factory|seeder|controller|resource)$/.exec(flag)?.[1];
 
 			if (!name || options.has(name)) {
 				throw new Error(`Unsupported or duplicate make:model option: ${arg}. Use --help.`);
 			}
 
-			options.set(name, match?.[2] ?? '');
+			options.set(name, '');
 		}
 	}
 
 	return options;
+}
+
+/** `args` without the value options, which are keyed by their name without the dashes. */
+function takeValues(args: readonly string[], names: readonly string[]) {
+	const values = new Map<string, string>();
+
+	let rest = [...args];
+
+	for (const name of names) {
+		const taken = takeOption(rest, `--${name}`);
+
+		rest = taken.rest;
+
+		if (taken.value !== undefined) {
+			values.set(name, taken.value);
+		}
+	}
+
+	return { values, rest };
 }
 
 interface MigrationColumns {
@@ -331,31 +343,12 @@ function modelFactory(
 	});
 }
 
-function printHelp(): void {
-	console.log(`Usage: bun strata make:model ${USAGE}`);
-	console.log('Creates a model class in src/models; add fields and $fillable values as needed.');
-	console.log(
-		'-a --all creates a registered CRUD feature. -m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.',
-	);
-	console.log(
-		'--resource creates a resource controller. Omit -m when reusing an existing migration or running make:migration separately.',
-	);
-	console.log(
-		'--fields declares columns, for example name:string,stock:integer=0,published_at:timestamp?,sku:string:unique,shop:belongsTo,author:belongsTo:User.',
-	);
-	console.log('--from-table writes the model of an existing table and takes no other option.');
-}
-
 async function makeModelCommand(...input: string[]): Promise<void> {
-	if (input.includes('--help') || input.includes('-h')) {
-		printHelp();
-
-		return;
-	}
-
 	const { value: fieldList, rest: withoutFields } = takeOption(input, '--fields');
 
-	const { value: fromTable, rest: args } = takeOption(withoutFields, '--from-table');
+	const { value: fromTable, rest: withoutTable } = takeOption(withoutFields, '--from-table');
+
+	const { values, rest: args } = takeValues(withoutTable, ['table', 'primary-key', 'key-type']);
 
 	const names = args.filter((value) => !value.startsWith('-'));
 
@@ -366,7 +359,7 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 	const parts = scaffoldNameParts(names[0], 'make:model');
 
 	if (fromTable !== undefined) {
-		if (args.length !== 1 || fieldList !== undefined) {
+		if (args.length !== 1 || values.size || fieldList !== undefined) {
 			throw new Error('--from-table takes the model name only; the table supplies the rest.');
 		}
 
@@ -378,7 +371,7 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 	}
 
 	if (args.includes('-a') || args.includes('--all')) {
-		if (args.length !== 2) {
+		if (args.length !== 2 || values.size) {
 			throw new Error(
 				'Use -a or --all alone with the model name; --fields is the one option it takes.',
 			);
@@ -393,7 +386,10 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 		);
 	}
 
-	const options = modelOptions(args.filter((value) => value.startsWith('-')));
+	const options = new Map([
+		...modelOptions(args.filter((value) => value.startsWith('-'))),
+		...values,
+	]);
 
 	assertModelName(parts, 'make:model');
 

@@ -50,13 +50,15 @@ export const accountCommands = {
 				const run = (...argv: string[]) => runCli({ cwd: root, argv, exitProcess: false });
 
 				expect(await run('workspace:create')).toBe(1);
-				expect(output.errors.at(-1)).toBe('Usage: bun strata workspace:create <slug>');
-				expect(await run('auth:reset-mfa')).toBe(1);
-				expect(output.errors.at(-1)).toBe('Usage: bun strata auth:reset-mfa <account-email>');
-				expect(await run('auth:reset-mfa', 'operator@example.test', 'extra')).toBe(1);
-				expect(output.errors.at(-1)).toBe(
-					'auth:reset-mfa received too many arguments. Use --help for usage.',
+				expect(output.errors.at(-1)).toStartWith(
+					'workspace:create requires <slug>.\nUsage: bun strata workspace:create <slug>\n',
 				);
+				expect(await run('auth:reset-mfa')).toBe(1);
+				expect(output.errors.at(-1)).toStartWith(
+					'auth:reset-mfa requires <account-email>.\nUsage: bun strata auth:reset-mfa <account-email>\n',
+				);
+				expect(await run('auth:reset-mfa', 'operator@example.test', 'extra')).toBe(1);
+				expect(output.errors.at(-1)).toStartWith('auth:reset-mfa received too many arguments.\n');
 				expect(await run('auth:reset-mfa', 'invalid')).toBe(1);
 				expect(output.errors.at(-1)).toBe('The given data was invalid.');
 

@@ -5,9 +5,6 @@ import type {
 	StrataCommandMap,
 } from '@getstrata/cli';
 
-const ROLLBACK_USAGE =
-	'[--force]\nOutside local, development and test environments, --force confirms the rollback.';
-
 /** A command of this repository's CLI; a contract replaces the published one of the same name. */
 interface RepositoryCommand {
 	readonly load: StrataCommandLoader;
@@ -26,16 +23,23 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 	rollback: {
 		load: async () => (await import('./commands/rollback.ts')).rollbackCommand,
 		contract: {
-			description:
-				'Roll back the most recent migration batch; requires --force outside local and test',
-			usage: ROLLBACK_USAGE,
-			flags: ['--force'],
+			description: 'Roll back the most recent migration batch',
+			options: {
+				force: {
+					type: 'boolean',
+					description: 'Confirm outside local, development and test environments.',
+				},
+			},
+			examples: ['bun strata rollback'],
 			confirmOutsideLocal: true,
 		},
 	},
 	seed: {
 		load: async () => (await import('./commands/seed.ts')).seedCommand,
-		contract: { description: 'Run the application seed entry' },
+		contract: {
+			description: 'Run the application seed entry',
+			examples: ['bun strata seed'],
+		},
 	},
 	'queue:work': { load: async () => (await import('./commands/queueWork.ts')).queueWorkCommand },
 	'queue:failed': {

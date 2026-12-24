@@ -6,10 +6,6 @@ import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
 async function makeFactoryCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:factory', args);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [name] = parsed;
 
 	const classParts = name.split('/').map(toPascalCase);

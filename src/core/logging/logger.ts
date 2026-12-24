@@ -61,12 +61,18 @@ const standardLogSink: LogSink = Object.freeze({
 const sensitive =
 	/password|secret|token|authorization|cookie|credential|api.?key|session|payload|body|headers|email|address|useragent/i;
 
-function text(value: string, maximum = 1024): string {
+/**
+ * Masks connection-URL credentials, bearer values and `password=`-style assignments, and limits
+ * the result to `maximum` characters.
+ */
+function maskSensitiveText(value: string, maximum = 1024): string {
+	// The margin keeps a credential that straddles the limit whole while it is matched.
 	return value
-		.slice(0, maximum)
-		.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[redacted]@')
+		.slice(0, maximum + 1024)
+		.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s/@]+@/gi, '$1[redacted]@')
 		.replace(/\b(Bearer|Basic)\s+[^\s,;]+/gi, '$1 [redacted]')
-		.replace(/\b(password|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
+		.replace(/\b(password|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+		.slice(0, maximum);
 }
 
 function own(value: object, key: string): unknown {
@@ -87,11 +93,11 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 		}
 
 		if (typeof value === 'string') {
-			return text(value);
+			return maskSensitiveText(value);
 		}
 
 		if (typeof value === 'bigint') {
-			return text(value.toString());
+			return maskSensitiveText(value.toString());
 		}
 
 		if (value === null || typeof value === 'boolean') {
@@ -122,7 +128,7 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 					typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'Error',
 				message:
 					details && typeof own(value, 'message') === 'string'
-						? text(String(own(value, 'message')))
+						? maskSensitiveText(String(own(value, 'message')))
 						: '[redacted]',
 			};
 
@@ -148,13 +154,13 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 					const name = own(value, key);
 
 					if (typeof name === 'string' && name) {
-						result[key] = text(name, 128);
+						result[key] = maskSensitiveText(name, 128);
 					}
 				}
 			}
 
 			if (details && typeof own(value, 'stack') === 'string') {
-				result.stack = text(String(own(value, 'stack')), 4096);
+				result.stack = maskSensitiveText(String(own(value, 'stack')), 4096);
 			}
 
 			const cause = own(value, 'cause');
@@ -209,7 +215,7 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 				sensitive.test(key) ||
 				(!details && /^(error|exception|stack|cause)$/i.test(key) && !(field instanceof Error));
 
-			result[text(key, 128)] = hidden ? '[redacted]' : visit(field, depth + 1);
+			result[maskSensitiveText(key, 128)] = hidden ? '[redacted]' : visit(field, depth + 1);
 		}
 
 		return result;
@@ -267,15 +273,17 @@ class Logger implements LogWriter {
 
 			const fixed = {
 				level,
-				channel: text(this.channel, 128),
-				message: text(message, 2048),
+				channel: maskSensitiveText(this.channel, 128),
+				message: maskSensitiveText(message, 2048),
 				timestamp: new Date().toISOString(),
-				requestId: meta.requestId === undefined ? undefined : text(meta.requestId, 200),
-				traceId: trace ? text(trace.traceId, 64) : undefined,
-				spanId: trace ? text(trace.spanId, 32) : undefined,
+				requestId:
+					meta.requestId === undefined ? undefined : maskSensitiveText(meta.requestId, 200),
+				traceId: trace ? maskSensitiveText(trace.traceId, 64) : undefined,
+				spanId: trace ? maskSensitiveText(trace.spanId, 32) : undefined,
 				tenantId:
 					tenant && Number.isSafeInteger(tenant.id) ? tenant.id : meta.logCorrelation?.tenantId,
-				route: meta.routeTemplate === undefined ? undefined : text(meta.routeTemplate, 512),
+				route:
+					meta.routeTemplate === undefined ? undefined : maskSensitiveText(meta.routeTemplate, 512),
 			};
 
 			let line = JSON.stringify({ ...serializeContext(context, this.details), ...fixed });
@@ -284,8 +292,8 @@ class Logger implements LogWriter {
 				line = JSON.stringify({
 					truncated: true,
 					...fixed,
-					message: text(fixed.message, 512),
-					route: fixed.route === undefined ? undefined : text(fixed.route, 256),
+					message: maskSensitiveText(fixed.message, 512),
+					route: fixed.route === undefined ? undefined : maskSensitiveText(fixed.route, 256),
 				});
 			}
 
@@ -331,6 +339,6 @@ const appLogger: LogWriter = {
 };
 
 export type { LogContext, LogLevel, LoggerOptions, LogSink, LogWriter };
-export { appLogger, consoleLogSink, Logger, runWithLogger, standardLogSink };
+export { appLogger, consoleLogSink, Logger, maskSensitiveText, runWithLogger, standardLogSink };
 export type { BufferedLogOptions } from './bufferedLogSink';
 export { BufferedLogSink } from './bufferedLogSink';

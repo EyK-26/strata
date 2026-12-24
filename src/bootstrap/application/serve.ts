@@ -15,6 +15,24 @@ function bootFailureMessage(error: unknown): string {
 	return [text(error), ...inner.map((entry: unknown) => `  - ${text(entry)}`)].join('\n');
 }
 
+/**
+ * The interface the server is bound to. `server.hostname` reports `localhost` for one bound to
+ * every interface; Bun's types do not declare `address`.
+ */
+function boundAddress(server: { readonly hostname?: string }): string | undefined {
+	const socket: unknown = Reflect.get(server, 'address');
+
+	const bound =
+		typeof socket === 'object' &&
+		socket !== null &&
+		'address' in socket &&
+		typeof socket.address === 'string'
+			? socket.address
+			: server.hostname;
+
+	return bound?.includes(':') ? `[${bound}]` : bound;
+}
+
 interface ServeApplicationOptions {
 	/**
 	 * For the process entrypoint: when boot fails, print its message, without a stack, and
@@ -75,8 +93,13 @@ export async function serveApplication(
 		supervisorPid: app.config.supervisorPid,
 	});
 	console.log(
-		`Listening on ${app.server.hostname}:${app.server.port} (${app.config.environment ?? 'production'}, APP_URL ${new URL(app.config.appUrl).origin})`,
+		`Listening on ${boundAddress(app.server)}:${app.server.port} (${app.config.environment ?? 'production'}, APP_URL ${new URL(app.config.appUrl).origin})`,
 	);
+
+	// `strata dev` starts its type check on this; only a supervising wrapper is told.
+	if (app.config.supervisorPid !== undefined) {
+		process.send?.({ type: 'strata:ready' });
+	}
 
 	return app;
 }

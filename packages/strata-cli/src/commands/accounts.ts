@@ -76,7 +76,7 @@ async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Pro
 	const [slug] = args;
 
 	if (args.length !== 1 || !slug) {
-		throw new Error('Usage: bun strata workspace:create <slug>');
+		throw new Error('workspace:create takes one workspace slug.');
 	}
 
 	const { createWorkspace } = await applicationAccounts(app);
@@ -92,7 +92,7 @@ async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Pro
 
 async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<void> {
 	if (args.length !== 1) {
-		throw new Error('Usage: bun strata auth:reset-mfa <account-email>');
+		throw new Error('auth:reset-mfa takes one account email.');
 	}
 
 	const { email } = validateObject(
@@ -110,11 +110,7 @@ async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<vo
 	console.log('MFA reset. The account must sign in and enroll a new factor.');
 }
 
-async function encryptionRotateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	if (args.length > 0) {
-		throw new Error('Usage: bun strata encryption:rotate');
-	}
-
+async function encryptionRotateCommand(app: StrataAppConfig): Promise<void> {
 	const changed = await (
 		await applicationAccounts(app)
 	).rotateEncryption(Object.freeze({ ...process.env }));

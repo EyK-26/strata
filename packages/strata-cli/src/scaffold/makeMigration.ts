@@ -79,17 +79,9 @@ async function makeMigrationCommand(...input: string[]): Promise<void> {
 
 	const parsed = scaffoldArguments('make:migration', args);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [name] = parsed;
 
 	const normalizedName = toKebabCase(name).replace(/-/g, '_');
-
-	if (!normalizedName) {
-		throw new Error('make:migration requires a valid migration name.');
-	}
 
 	const target = migrationTarget(normalizedName);
 

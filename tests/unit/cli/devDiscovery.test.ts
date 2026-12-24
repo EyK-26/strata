@@ -335,7 +335,7 @@ test('discovery polling ignores content edits and joins its timer on close', asy
 
 test('dev rejects unsupported options before migration or spawning', async () => {
 	await expect(devCommand({ root: '/', server: '/missing' }, ['--force'])).rejects.toThrow(
-		'dev supports only --migrate.',
+		'dev supports only --migrate and --no-typecheck.',
 	);
 });
 

@@ -4,10 +4,6 @@ import { scaffoldChoices, toKebabCase, toPascalCase } from './utils.ts';
 async function makeTaskCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:task', args);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [input] = parsed;
 
 	const parts = input.split('/').map(toPascalCase);

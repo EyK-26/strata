@@ -11,7 +11,8 @@ bun add @getstrata/cli
 Run commands from the application directory:
 
 ```bash
-bun strata help
+bun strata list
+bun strata help make:model
 bun strata dev
 bun strata migrate
 bun strata make:model Task
@@ -35,7 +36,7 @@ Use `bun strata make:model Product -mfsc` for a model with a migration, factory,
 
 For a complete feature, use `bun strata make:model Product -a` or `bun strata make:resource Product --crud`. The module registers its model, policy and routes on boot. Run `bun strata migrate`, then `bun strata test Product`.
 
-- `bun strata test [filter] [--coverage]` delegates to Bun. `--database` validates isolated `TEST_*` settings before launch. The child still inherits the original environment, including `DATABASE_URL`. Select the disposable database through `testEnvironment` as the generated tests do. Apply test migrations separately with `bun strata migrate --test`.
+- `bun strata test [filter...]` delegates to Bun, with `-t`, `--watch`, `--bail[=n]`, `--coverage` and `--failed` (the files that failed last time). `--database` validates isolated `TEST_*` settings before launch. The child still inherits the original environment, including `DATABASE_URL`. Select the disposable database through `testEnvironment` as the generated tests do. Apply test migrations separately with `bun strata migrate --test`.
 - `bun strata db:seed` runs the development seed entry. `bun strata db:seed Catalog` runs `src/db/seeders/CatalogSeeder.ts` alone. In RLS apps add `--tenant 42` to select a workspace transaction for a named seeder.
 - `bun strata tinker` runs TypeScript in the booted application, with every registered model in scope: `await Product.query().count()`. It reads a prompt, piped input or `--execute "<code>"`; `help()` lists the names in scope. See [Run code with tinker](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#run-code-with-tinker). These three commands refuse production environments.
 - `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. The HTTP server started by `defineApp` loads the marker on boot and polls once per second. Liveness remains available.
@@ -60,6 +61,8 @@ bun strata event:list
 `resourceController` binds generated CRUD methods to the controller and handles validation and serialization. For standalone controllers, keep detached handlers bound with arrow fields. Construct a controller once with its stable services and keep request-scoped state inside the action. Validate bodies with `FormRequest` classes, and authorize loaded records with `securedBindRouteModel`.
 
 `strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.
+
+With `typescript` installed and a `tsconfig.json`, `strata dev` also runs `tsc --noEmit --watch` beside the server, from the moment the server listens (or has failed to start, and after 10 seconds for an entry that does not use `serveApplication`), and prints one `file:line: message` per type error, or `no type errors`. It never stops or restarts the server, and `--no-typecheck` turns it off.
 
 Migrations remain explicit: `strata dev --migrate` runs them once before the initial launch. Discovery restarts never re-run migrations; after adding one, run `strata migrate` yourself. `strata migrate` prints each migration as it starts, followed by the applied count or `No pending migrations.` on success. An application whose own `migrate` returns no count keeps the generic success message.
 

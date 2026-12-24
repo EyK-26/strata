@@ -163,7 +163,8 @@ function createSecurityHeadersMiddleware(
 					headers.set(
 						'Content-Security-Policy',
 						contentType?.toLowerCase().includes('text/html')
-							? resolveHtmlContentSecurityPolicy({ ...options, nonce: resolveCspNonce() })
+							? (presentation.contentSecurityPolicy ??
+									resolveHtmlContentSecurityPolicy({ ...options, nonce: resolveCspNonce() }))
 							: strictApiContentSecurityPolicy(),
 					);
 

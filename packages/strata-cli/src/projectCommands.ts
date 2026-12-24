@@ -6,23 +6,39 @@ import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
 
 import { withCommandCleanup } from './commandCleanup.ts';
 import { commandDefinition } from './commandDefinitions.ts';
-import { VERBOSE_HELP } from './commands/help.ts';
-import { isApplicationCommand } from './resolveApp.ts';
-import type { ApplicationCommand, ApplicationCommandMap, StrataAppConfig } from './types.ts';
+import { isApplicationCommand, lacksDescription } from './resolveApp.ts';
+import type {
+	ApplicationCommand,
+	ApplicationCommandMap,
+	CommandContract,
+	StrataAppConfig,
+} from './types.ts';
 
 const COMMAND_NAME = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*$/;
 
 const OPTION_NAME = /^[a-z][a-z0-9-]*$/;
 
 function validateProjectCommand(name: string, command: ApplicationCommand): void {
-	if (
-		!COMMAND_NAME.test(name) ||
-		!command.description?.trim() ||
-		typeof command.run !== 'function'
-	) {
-		throw new Error(
-			`Invalid command ${JSON.stringify(name)}. Use a lowercase command name and supply description and run.`,
-		);
+	const described = (text: unknown) => typeof text === 'string' && text.trim() !== '';
+
+	const refuse = (problem: string): never => {
+		throw new Error(`Invalid command ${JSON.stringify(name)}. ${problem}`);
+	};
+
+	if (!COMMAND_NAME.test(name)) {
+		refuse('Use a lowercase command name.');
+	}
+
+	if (!described(command.description)) {
+		refuse('The description is missing.');
+	}
+
+	if (/[\r\n\u2028\u2029]/.test(command.description)) {
+		refuse('The description is one line.');
+	}
+
+	if (typeof command.run !== 'function') {
+		refuse('Supply run.');
 	}
 
 	const argumentsByName = new Set<string>();
@@ -35,14 +51,20 @@ function validateProjectCommand(name: string, command: ApplicationCommand): void
 			argumentsByName.has(argument.name) ||
 			(optional && !argument.optional)
 		) {
-			throw new Error(
-				`Invalid argument ${JSON.stringify(argument.name)} for ${name}. Use unique names and put optional arguments last.`,
+			refuse(
+				`Invalid argument ${JSON.stringify(argument.name)}. Use unique names and put optional arguments last.`,
 			);
+		}
+
+		if (!described(argument.description)) {
+			refuse(`Describe the argument ${argument.name}.`);
 		}
 
 		argumentsByName.add(argument.name);
 		optional ||= argument.optional === true;
 	}
+
+	const letters = new Set(['h']);
 
 	for (const [option, spec] of Object.entries(command.options ?? {})) {
 		if (
@@ -51,11 +73,34 @@ function validateProjectCommand(name: string, command: ApplicationCommand): void
 			option === 'verbose' ||
 			!['boolean', 'string'].includes(spec.type)
 		) {
-			throw new Error(
-				`Invalid option --${option} for ${name}. Use a unique long option other than --help or --verbose and choose boolean or string.`,
+			refuse(
+				`Invalid option --${option}. Use a unique long option other than --help or --verbose and choose boolean or string.`,
 			);
 		}
+
+		if (!described(spec.description)) {
+			refuse(`Describe the option --${option}.`);
+		}
+
+		if (spec.short !== undefined) {
+			if (!/^[A-Za-z]$/.test(spec.short) || letters.has(spec.short)) {
+				refuse(`The short form of --${option} must be a single letter no other option uses.`);
+			}
+
+			letters.add(spec.short);
+		}
 	}
+
+	if (command.examples?.some((example) => !described(example))) {
+		refuse('Examples are nonempty command lines.');
+	}
+}
+
+/** What `help` and the argument parser read from an application command. */
+function applicationCommandContract(command: ApplicationCommand): CommandContract {
+	const { description, arguments: declared, options, examples } = command;
+
+	return { description, arguments: declared, options, examples, literalPositionals: true };
 }
 
 /** Load default exports under the given command directory in lexical path order. */
@@ -94,8 +139,23 @@ async function discoverCommands(directory: string): Promise<ApplicationCommandMa
 			typeof command.name !== 'string' ||
 			!command.name
 		) {
+			const named =
+				typeof command === 'object' &&
+				command !== null &&
+				'name' in command &&
+				typeof command.name === 'string' &&
+				command.name;
+
+			if (lacksDescription(command)) {
+				throw new Error(
+					`The command${named ? ` ${JSON.stringify(named)}` : ''} in ${path} has no description. Add a one-line description.`,
+				);
+			}
+
 			throw new Error(
-				`Expected a default command export with a name, description and handler in ${path}.`,
+				`Expected a default command export with a name, description and handler in ${path}.${
+					named ? ` Check the command ${JSON.stringify(named)}.` : ''
+				}`,
 			);
 		}
 
@@ -119,60 +179,36 @@ async function discoverCommands(directory: string): Promise<ApplicationCommandMa
 	return Object.fromEntries([...discovered].map(([name, { command }]) => [name, command]));
 }
 
-function printApplicationCommandHelp(name: string, command: ApplicationCommand): void {
-	const args = command.arguments ?? [];
-
+/**
+ * `-l=5` as `--limit=5`: `parseArgs` would read the `=` as part of the value, and built-in
+ * commands do not.
+ */
+function longForms(command: ApplicationCommand, args: string[]): string[] {
 	const options = Object.entries(command.options ?? {});
 
-	const usage =
-		command.usage ??
-		[
-			...args.map(({ name, optional }) => (optional ? `[${name}]` : `<${name}>`)),
-			...options.map(([name, spec]) =>
-				spec.type === 'boolean' ? `[--${name}]` : `[--${name} <value>]`,
-			),
-		].join(' ');
+	const end = args.indexOf('--');
 
-	const details = [
-		...args.flatMap(({ name, description }) => (description ? [`  ${name}  ${description}`] : [])),
-		...options.flatMap(([name, { description }]) =>
-			description ? [`  --${name}  ${description}`] : [],
-		),
-	];
+	return args.map((arg, index) => {
+		const match = /^-([A-Za-z])=(.*)$/s.exec(arg);
 
-	console.log(
-		[
-			`Usage: bun strata ${name}${usage ? ` ${usage}` : ''}`,
-			command.description,
-			...details,
-			VERBOSE_HELP,
-		].join('\n'),
-	);
+		const named = options.find(
+			([, option]) => option.type === 'string' && option.short === match?.[1],
+		);
+
+		return match && named && (end < 0 || index < end) ? `--${named[0]}=${match[2]}` : arg;
+	});
 }
 
-function parseApplicationCommand(name: string, command: ApplicationCommand, args: string[]) {
+/** The values of a command line the definition accepts, keyed by argument and option name. */
+function parseApplicationCommand(command: ApplicationCommand, args: string[]) {
 	const { values, positionals } = parseArgs({
-		args,
+		args: longForms(command, args),
 		options: command.options,
 		allowPositionals: true,
 	});
 
-	const declarations = command.arguments ?? [];
-
-	if (positionals.length > declarations.length) {
-		throw new Error(`${name} received too many arguments. Use --help for usage.`);
-	}
-
 	const argumentsByName = Object.fromEntries(
-		declarations.map(({ name: argument, optional }, index) => {
-			const value = positionals[index];
-
-			if (value === undefined && !optional) {
-				throw new Error(`${name} requires <${argument}>. Use --help for usage.`);
-			}
-
-			return [argument, value];
-		}),
+		(command.arguments ?? []).map(({ name }, index) => [name, positionals[index]]),
 	);
 
 	return { args: argumentsByName, options: values };
@@ -240,10 +276,10 @@ async function runApplicationCommand(
 }
 
 export {
+	applicationCommandContract,
 	bootCommandContext,
 	discoverCommands,
 	parseApplicationCommand,
-	printApplicationCommandHelp,
 	runApplicationCommand,
 	validateProjectCommand,
 };

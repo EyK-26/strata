@@ -89,6 +89,6 @@ describe('cli index', () => {
 		}
 
 		expect(result.stderr).toContain('Unknown command: not-a-real-command');
-		expect(result.stdout).toContain('Available commands:');
+		expect(result.stderr).toContain('Run bun strata list to see every command.');
 	});
 });

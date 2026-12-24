@@ -156,25 +156,6 @@ for (const option of [
 		}));
 }
 
-test('make:model help explains separate migrations without creating files', () =>
-	workspace(async (root, command) => {
-		const logs: string[] = [];
-
-		const previous = console.log;
-
-		try {
-			console.log = (...args: unknown[]) => {
-				logs.push(args.join(' '));
-			};
-			await command('--help');
-		} finally {
-			console.log = previous;
-		}
-		expect(logs.join('\n')).toContain('--key-type');
-		expect(logs.join('\n')).toContain('make:migration');
-		expect(existsSync(join(root, 'src/models'))).toBe(false);
-	}));
-
 test('generated registries leave built-in scaffold registration to the package', () => {
 	expect(renderCliRegisterTs()).not.toContain('"make:model"');
 });
@@ -413,7 +394,6 @@ export default class SaveReportRequest extends defineModel({
 			await expect(makeControllerCommand('Nested/Product', ...options)).rejects.toThrow(message);
 		}
 
-		await makeControllerCommand('--help');
 		expect(await readdir(join(root, 'src'))).toEqual(['models']);
 		await makeControllerCommand(
 			'--resource',
@@ -513,7 +493,7 @@ test('make:module infers RLS for a React app and reserves the module_ prefix', (
 			join(root, 'src/config/app.ts'),
 			'export default {tenancy:"rls",frontend:"react"};',
 		);
-		await makeModuleCommand('Tasks', '--with-web');
+		await makeModuleCommand('Tasks', '--web');
 		const [moduleMigration] = await readdir(join(root, 'src/db/migrations'));
 
 		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
@@ -568,7 +548,7 @@ test('every scaffold command reports its output relative to the application root
 		const argumentsFor: Record<string, string[]> = {
 			'make:listener': ['WidgetShipped', '--event', 'widgets.shipped'],
 			'make:view': ['widgets/show'],
-			'make:module': ['Gadget', '--with-web'],
+			'make:module': ['Gadget', '--web'],
 			'make:model': ['Widget', '-mc'],
 			'make:factory': ['Widget'],
 			'make:migration': ['create_parts'],
@@ -621,7 +601,7 @@ test('a create migration blocks every maker before it leaves companion files', (
 		for (const attempt of [
 			() => command('Category', '-mfsc', '--resource'),
 			() => command('Store/Item', '--table=categories', '-m'),
-			() => makeModuleCommand('Category', '--with-web'),
+			() => makeModuleCommand('Category', '--web'),
 			() => makeResourceCommand('Category', '--crud'),
 			() => makeMigrationCommand('create categories'),
 		]) {

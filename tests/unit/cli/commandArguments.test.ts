@@ -88,9 +88,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 					});
 
 					expect(status, `${command} ${flag}`).toBe(0);
-					expect(captured.logs.at(-1)).toContain(
-						command === 'help' ? 'Available commands:' : `Usage: bun strata ${command}`,
-					);
+					expect(captured.logs.at(-1)).toContain(`bun strata ${command}`);
 				}
 
 				expect(
@@ -133,7 +131,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						argv: [command, '--force', '--help'],
 					}),
 				).toBe(0);
-				expect(captured.logs.at(-1)).toContain(`Usage: bun strata ${command} --force`);
+				expect(captured.logs.at(-1)).toContain(`bun strata ${command} --force`);
 			}
 
 			for (const command of ['queue:flush-failed', 'queue:flush-quarantined']) {
@@ -179,7 +177,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						expect(await run('--force'), `${command} ${appEnv} --force`).toBe(1);
 						expect(captured.errors.at(-1)).toContain('must not import application');
 						expect(await run('--force', '--help')).toBe(0);
-						expect(captured.logs.at(-1)).toContain(`Usage: bun strata ${command} [--force]`);
+						expect(captured.logs.at(-1)).toContain(`bun strata ${command} [options]`);
 					}
 
 					for (const appEnv of ['local', 'test', 'development']) {
@@ -282,7 +280,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 			['rollback', '--force'],
 			['make:model', 'Item', '-mfsc', '--table=custom_items'],
 			['outbox:replay', '--', '--old-event', '-listener'],
-			['auth:provision-admin', '--password-stdin', '--name', '-h'],
+			['auth:provision-admin', '--password-stdin', '--email=a@b.test', '--name', '-h'],
 			['custom:command', '--custom-setting=value'],
 		]) {
 			expect(
@@ -290,6 +288,16 @@ test('recognized options and arguments owned by the command reach its handler', 
 					cwd: root,
 					commands,
 					allowBuiltinOverrides: true,
+					contracts: {
+						rollback: {
+							description: 'Roll back',
+							options: { force: { type: 'boolean', description: 'Confirm' } },
+						},
+						'custom:command': {
+							description: 'Take a setting',
+							options: { 'custom-setting': { type: 'string', description: 'Any value' } },
+						},
+					},
 					argv,
 					exitProcess: false,
 				}),
@@ -301,7 +309,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 			['--force'],
 			['Item', '-mfsc', '--table=custom_items'],
 			['--old-event', '-listener'],
-			['--password-stdin', '--name', '-h'],
+			['--password-stdin', '--email=a@b.test', '--name', '-h'],
 			['--custom-setting=value'],
 		]);
 	} finally {
@@ -309,7 +317,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 	}
 });
 
-test('a caller contract can declare short flag groups, a pass-through script and an option hint', async () => {
+test('a caller contract can declare short flags and a pass-through script', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-contract-fields-'));
 
 	const calls: string[][] = [];
@@ -322,13 +330,18 @@ test('a caller contract can declare short flag groups, a pass-through script and
 			calls.push(args);
 		};
 
+	const flag = (short: string) => ({ type: 'boolean' as const, short, description: short });
+
 	const contracts = {
 		'custom:build': {
 			description: 'Build with short flags',
-			shortFlags: 'ab',
-			optionHint: 'custom:build supports only -a and -b.',
+			options: { alpha: flag('a'), beta: flag('b') },
 		},
-		'custom:exec': { description: 'Run a script', maxPositionals: 1, passThrough: true },
+		'custom:exec': {
+			description: 'Run a script',
+			arguments: [{ name: 'file', description: 'The script' }],
+			passThrough: true,
+		},
 	};
 
 	const commands = { 'custom:build': handler, 'custom:exec': handler };
@@ -353,15 +366,11 @@ test('a caller contract can declare short flag groups, a pass-through script and
 
 		for (const option of ['-abc', '-', '--a']) {
 			expect(await invoke(['custom:build', option]), option).toBe(1);
-			expect(captured.errors.at(-1)).toBe(
-				`Unknown option for custom:build: ${option}. custom:build supports only -a and -b. Use --help for usage.`,
-			);
+			expect(captured.errors.at(-1)).toStartWith(`Unknown option for custom:build: ${option}.`);
 		}
 
 		expect(await invoke(['custom:exec', '--flag', 'task.ts'])).toBe(1);
-		expect(captured.errors.at(-1)).toBe(
-			'Unknown option for custom:exec: --flag. Use --help for usage.',
-		);
+		expect(captured.errors.at(-1)).toStartWith('Unknown option for custom:exec: --flag.');
 	} finally {
 		captured.restore();
 		await rm(root, { force: true, recursive: true });

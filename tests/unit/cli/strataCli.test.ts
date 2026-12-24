@@ -124,7 +124,7 @@ describe('published strata CLI', () => {
 
 		expect(logs.join('\n')).toContain('dev');
 		expect(logs.join('\n')).toContain('migrate');
-		expect(logs.join('\n')).toContain('- secrets:check — ');
+		expect(logs.join('\n')).toContain('  secrets:check ');
 		expect(logs.join('\n')).not.toContain('openapi:validate');
 	});
 
@@ -273,7 +273,7 @@ describe('published strata CLI', () => {
 
 		expect(code).not.toBe(0);
 		expect(stdout).not.toContain('must-not-import');
-		expect(stderr).toContain('supports only --seed');
+		expect(stderr).toContain('Unknown option for migrate:fresh: --force.');
 	});
 
 	test('fresh without --seed does not seed', async () => {

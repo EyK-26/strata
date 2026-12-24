@@ -33,13 +33,9 @@ function moduleFiles(directory: string, files: ReadonlyMap<string, string>, labe
 async function makeModuleCommand(...input: string[]): Promise<void> {
 	const { value: fieldList, rest: args } = takeOption(input, '--fields');
 
-	const parsed = scaffoldArguments('make:module', args, ['--web', '--with-web', '--rls']);
+	const parsed = scaffoldArguments('make:module', args, ['--web', '--rls']);
 
-	if (!parsed) {
-		return;
-	}
-
-	const withWeb = args.includes('--web') || args.includes('--with-web');
+	const withWeb = args.includes('--web');
 
 	const [name] = parsed;
 
@@ -55,7 +51,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	if (withWeb && choices?.views === false) {
 		throw new Error(
-			'make:module --with-web requires a configured server view renderer. This app disabled views; use make:module without --with-web or configure views first.',
+			'make:module --web requires a configured server view renderer. This app disabled views; use make:module without --web or configure views first.',
 		);
 	}
 

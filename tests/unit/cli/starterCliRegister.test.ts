@@ -222,7 +222,7 @@ describe('generated src/cli/register.ts', () => {
 
 			expect(help).toContain('queue:work');
 			expect(help).toContain('outbox:work');
-			expect(help).toContain('dev/start do not start workers');
+			expect(help).toContain('for workers, bun strata help queue:work');
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 			expect(readme).toContain('bun strata help');

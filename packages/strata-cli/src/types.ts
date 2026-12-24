@@ -34,26 +34,36 @@ type StrataAppConfig = {
 	seed?: string;
 };
 
-/** How the CLI documents and validates one command's arguments. */
+type CommandArgument = NonNullable<ApplicationCommand['arguments']>[number] & {
+	/** The last argument, taking every remaining positional. */
+	readonly variadic?: boolean;
+};
+
+type CommandOption = NonNullable<ApplicationCommand['options']>[string] & {
+	/** The usage line names it. */
+	readonly required?: boolean;
+	/** A flag that also accepts --option=value. */
+	readonly optionalValue?: boolean;
+};
+
+/** What the CLI documents and validates about one command: `list`, `help` and parsing read it. */
 type CommandContract = {
 	readonly description: string;
-	readonly usage?: string;
-	readonly flags?: readonly string[];
-	/** Options that take a separate argument, optionally also accepting =value. */
-	readonly values?: readonly string[];
-	/** Options that accept only the --option=value form. */
-	readonly inline?: readonly string[];
-	readonly maxPositionals?: number;
+	readonly arguments?: readonly CommandArgument[];
+	readonly options?: Readonly<Record<string, CommandOption>>;
+	readonly examples?: readonly string[];
+	/** What `help` says beyond the description. */
+	readonly notes?: string;
+	/** A file under the repository's docs directory. */
+	readonly guide?: string;
 	/** The command runs only with exactly one --force. */
 	readonly confirmDeletion?: boolean;
 	/** Outside local, development and test environments the command runs only with --force. */
 	readonly confirmOutsideLocal?: boolean;
 	/** Arguments after `--` are positionals even when they start with a dash. */
 	readonly literalPositionals?: boolean;
-	/** Single-letter flags that combine after one dash: `mfsc` accepts -m, -fs and -mfsc. */
-	readonly shortFlags?: string;
-	/** Appended to the error for an unknown option, e.g. the options the command does support. */
-	readonly optionHint?: string;
+	/** `--` and everything after it reaches the handler unparsed. */
+	readonly forwardsRest?: boolean;
 	/** The first positional names a script, which receives every argument after it unparsed. */
 	readonly passThrough?: boolean;
 };
@@ -64,7 +74,7 @@ type RunCliOptions = {
 	argv?: string[];
 	cwd?: string;
 	commands?: StrataCommandMap;
-	/** Help text and argument contracts for programmatic handlers. */
+	/** Definitions of the programmatic handlers; each needs one unless it replaces a built-in. */
 	contracts?: CommandContracts;
 	/** Explicit override for a programmatic CLI embedding. Application registries reserve built-ins. */
 	allowBuiltinOverrides?: boolean;
@@ -75,9 +85,11 @@ type RunCliOptions = {
 export type {
 	ApplicationCommand,
 	ApplicationCommandMap,
+	CommandArgument,
 	CommandCapabilities,
 	CommandContract,
 	CommandContracts,
+	CommandOption,
 	RunCliOptions,
 	StrataAppConfig,
 	StrataCommand,

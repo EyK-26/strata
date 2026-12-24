@@ -392,23 +392,15 @@ function scaffoldArguments(
 	command: string,
 	args: string[],
 	flags: string[] = [],
-): [string, ...string[]] | undefined {
-	if (args.includes('--help') || args.includes('-h')) {
-		console.log(
-			`Usage: bun strata ${command} <Name>${command === 'make:listener' ? ' <event>' : ''}${flags.map((flag) => ` [${flag}]`).join('')}`,
-		);
-
-		return;
-	}
-
+): [string, ...string[]] {
 	const names = args.filter((arg) => !flags.includes(arg));
 
 	if (names.some((arg) => arg.startsWith('-'))) {
-		throw new Error(`Unsupported ${command} option; use --help.`);
+		throw new Error(`Unsupported ${command} option.`);
 	}
 
 	if (names.length > (command === 'make:listener' ? 2 : 1)) {
-		throw new Error(`${command} received too many arguments; use --help.`);
+		throw new Error(`${command} received too many arguments.`);
 	}
 
 	const namesByCommand: Readonly<Record<string, string>> = {

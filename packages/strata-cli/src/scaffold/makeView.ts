@@ -4,20 +4,8 @@ import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffol
 import { scaffoldChoices, toKebabCase, toPascalCase, webViewsDirectory } from './utils';
 
 async function makeViewCommand(...args: string[]): Promise<void> {
-	if (args.includes('--help') || args.includes('-h')) {
-		console.log('Usage: bun strata make:view <name|group/name[.tsx]>');
-		console.log(
-			'Creates a React page in resources/js/Pages. Existing files are never overwritten.',
-		);
-		console.log(
-			'Creates only a server-rendered React page; no routes, controllers, providers or schema changes.',
-		);
-
-		return;
-	}
-
 	if (args.some((arg) => arg.startsWith('-'))) {
-		throw new Error('Unsupported make:view option; use --help. Overwrite is not supported.');
+		throw new Error('Unsupported make:view option. Overwrite is not supported.');
 	}
 
 	if (args.length > 1) {

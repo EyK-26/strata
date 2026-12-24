@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	readlink,
+	realpath,
+	rm,
+	symlink,
+	writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -143,6 +153,103 @@ async function serves(port: number): Promise<boolean> {
 	} catch {
 		return false;
 	}
+}
+
+/** The live processes working in `directory`, with their command lines. */
+async function processesIn(directory: string): Promise<{ pid: number; command: string }[]> {
+	const found: { pid: number; command: string }[] = [];
+
+	for (const entry of await readdir('/proc')) {
+		const pid = Number(entry);
+
+		if (
+			Number.isInteger(pid) &&
+			(await readlink(`/proc/${pid}/cwd`).catch(() => '')) === directory &&
+			(await running(pid))
+		) {
+			const command = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
+
+			found.push({ pid, command: command.replaceAll('\0', ' ') });
+		}
+	}
+
+	return found;
+}
+
+/** Finding the compiler's processes needs Linux's /proc. */
+for (const signal of ['SIGKILL', 'SIGHUP'] as const) {
+	test.skipIf(process.platform !== 'linux')(
+		`dev leaves no type checker behind when ${signal} ends it`,
+		async () => {
+			const root = await realpath(await mkdtemp(join(tmpdir(), 'strata-dev-typecheck-')));
+
+			await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+			await writeFile(join(root, 'tsconfig.json'), '{"include":["strata.config.ts"]}');
+			await mkdir(join(root, 'node_modules'));
+			await symlink(
+				join(import.meta.dir, '../../../node_modules/typescript'),
+				join(root, 'node_modules/typescript'),
+				'dir',
+			);
+			// Reports that it listens, which is what starts the check.
+			await writeFile(
+				join(root, 'server.ts'),
+				`import { serveApplication } from ${JSON.stringify(join(bootstrap, 'application.ts'))};
+import { loadApplicationConfig } from ${JSON.stringify(join(bootstrap, 'application/config.ts'))};
+
+const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+await serveApplication(async () => ({
+  server,
+  config: loadApplicationConfig({ ...process.env, DATABASE_URL: "postgres://unused@127.0.0.1/unused" }),
+  application: { stop: async () => { await server.stop(); return { successful: true }; } },
+}) as never);
+`,
+			);
+			const { BUN_FEATURE_FLAG_NO_ORPHANS: _runnerNoOrphans, ...shell } = process.env;
+
+			const wrapper = Bun.spawn([process.execPath, cli, 'dev'], {
+				cwd: root,
+				env: { ...shell, APP_ENV: 'local' },
+				stdin: 'ignore',
+				stdout: 'pipe',
+				stderr: 'ignore',
+			});
+
+			try {
+				let output = '';
+
+				// A finished first pass: the compiler is up and watching.
+				for await (const chunk of wrapper.stdout) {
+					output += new TextDecoder().decode(chunk);
+
+					if (output.includes('no type errors')) {
+						break;
+					}
+				}
+
+				expect(output).toContain('no type errors');
+				expect(
+					(await processesIn(root)).filter((entry) => entry.command.includes('--watch')),
+				).not.toEqual([]);
+
+				wrapper.kill(signal);
+				await wrapper.exited;
+				await until(
+					async () => ((await processesIn(root)).length ? undefined : true),
+					'the server and the type checker to exit',
+				);
+			} finally {
+				wrapper.kill('SIGKILL');
+
+				for (const { pid } of await processesIn(root)) {
+					await killIfRunning(pid);
+				}
+
+				await rm(root, { recursive: true, force: true });
+			}
+		},
+		60_000,
+	);
 }
 
 for (const command of ['start', 'dev']) {

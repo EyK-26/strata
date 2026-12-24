@@ -128,6 +128,8 @@ async function runDevServer(
 
 			code = await running;
 			child = undefined;
+			// A server that ended without listening has finished starting too.
+			host.ready?.();
 
 			if (generation === observed && !stopping) {
 				if (!app.server || code === 0) {

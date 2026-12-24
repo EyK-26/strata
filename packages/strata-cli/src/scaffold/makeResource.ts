@@ -45,10 +45,6 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const parsed = scaffoldArguments(command, args, [crud, '--register']);
 
-	if (!parsed) {
-		return;
-	}
-
 	const [name] = parsed;
 
 	if (new Set(args).size !== args.length) {

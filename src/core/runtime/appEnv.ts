@@ -39,6 +39,11 @@ function isProductionEnv(env: EnvRecord = process.env): boolean {
 	return !NON_PRODUCTION_APP_ENVS.has(appEnv);
 }
 
+/** Only `APP_ENV=local` or `development`, and never a process that runs as production. */
+function isDevelopmentEnv(env: EnvRecord): boolean {
+	return ['local', 'development'].includes(normalizeEnvValue(env.APP_ENV)) && !isProductionEnv(env);
+}
+
 /** True only for the exact string "true". Unset, "false", "0", "FALSE", and "off" are off. */
 function envFlagEnabled(value: string | undefined): boolean {
 	return value === 'true';
@@ -73,6 +78,7 @@ export {
 	effectiveAppEnv,
 	envFlagEnabled,
 	envFlagOnUnlessFalse,
+	isDevelopmentEnv,
 	isProductionEnv,
 	NON_PRODUCTION_APP_ENVS,
 };

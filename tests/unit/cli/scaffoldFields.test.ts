@@ -1037,7 +1037,7 @@ test('an added column of a shared table is not tenant scoped', () =>
 test('a module shows another column when it has no name', () =>
 	workspace(async (read) => {
 		await mkdir('views', { recursive: true });
-		await makeModuleCommand('Ticket', '--with-web', '--fields=title:string,due:date?');
+		await makeModuleCommand('Ticket', '--web', '--fields=title:string,due:date?');
 		const directory = 'src/modules/ticket';
 
 		expect(await read(`${directory}/models/Ticket.ts`)).toContain(

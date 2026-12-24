@@ -34,9 +34,13 @@ test('outbox pruning validates arguments before boot and forwards retention and 
 	try {
 		const { outboxPruneCommand: prune } = createOutboxFailedCommands(boot);
 
-		await expect(prune('0')).rejects.toThrow('Usage: bun strata outbox:prune');
-		await expect(prune('7', '1e3')).rejects.toThrow('Usage: bun strata outbox:prune');
-		await expect(prune('7', '100', 'unexpected')).rejects.toThrow('Usage: bun strata outbox:prune');
+		await expect(prune('0')).rejects.toThrow('outbox:prune takes retention days and a limit');
+		await expect(prune('7', '1e3')).rejects.toThrow(
+			'outbox:prune takes retention days and a limit',
+		);
+		await expect(prune('7', '100', 'unexpected')).rejects.toThrow(
+			'outbox:prune takes retention days and a limit',
+		);
 		expect(boot).not.toHaveBeenCalled();
 		await application.start();
 		await prune('14', '200');
@@ -158,11 +162,11 @@ test('outbox triage forwards bounded limits and exact delivery identities throug
 			[String(MAX_FAILED_OUTBOX_DELIVERIES + 1)],
 			['1', 'extra'],
 		]) {
-			await expect(list(...args)).rejects.toThrow('Usage: bun strata outbox:failed');
+			await expect(list(...args)).rejects.toThrow('outbox:failed takes at most one limit');
 		}
 
 		await expect(replay('event 17', 'inventory.adjust')).rejects.toThrow(
-			'Usage: bun strata outbox:replay',
+			'outbox:replay takes one event id and one listener name',
 		);
 		expect(boots).toEqual([]);
 

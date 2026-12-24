@@ -197,7 +197,7 @@ controller once with its stable services; its readonly arrow-field actions recei
 request and any required ports, and validate bodies with a `FormRequest`. Omit unused
 request parameters and empty constructors. Ordinary CRUD uses
 the model directly. Larger features can use
-`make:module` and optional `--with-web` scaffolding. See
+`make:module` and optional `--web` scaffolding. See
 [application workflow](BUILDING-APPS.md), [database](DATABASE.md), and
 [uploads/images](MEDIA.md).
 

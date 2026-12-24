@@ -178,6 +178,7 @@ test('a failing command points at --verbose when its error has a cause', async (
 				exitProcess: false,
 				argv,
 				allowBuiltinOverrides: true,
+				contracts: { caused: { description: 'Fail' }, plain: { description: 'Fail' } },
 				commands: {
 					caused: async () => async () => {
 						throw new Error('Migration 0001_x failed during up.', { cause });

@@ -219,9 +219,11 @@ test('packaged outbox keeps its original application transaction and worker shut
 		const output = spyOn(console, 'log').mockImplementation(() => {});
 
 		try {
-			await expect(cli.outboxFailedCommand('0')).rejects.toThrow('Usage: bun strata outbox:failed');
+			await expect(cli.outboxFailedCommand('0')).rejects.toThrow(
+				'outbox:failed takes at most one limit',
+			);
 			await expect(cli.outboxReplayCommand('late-failure')).rejects.toThrow(
-				'Usage: bun strata outbox:replay',
+				'outbox:replay takes one event id and one listener name',
 			);
 			expect(commandApps).toHaveLength(0);
 			await cli.outboxFailedCommand();

@@ -9,6 +9,17 @@ import type {
 	StrataFileConfig,
 } from './types.ts';
 
+/** A command in all but its description. */
+function lacksDescription(value: unknown): boolean {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'run' in value &&
+		typeof value.run === 'function' &&
+		(!('description' in value) || value.description === undefined || value.description === '')
+	);
+}
+
 function isApplicationCommand(value: unknown): value is ApplicationCommand {
 	if (
 		typeof value !== 'object' ||
@@ -16,8 +27,7 @@ function isApplicationCommand(value: unknown): value is ApplicationCommand {
 		!('description' in value) ||
 		typeof value.description !== 'string' ||
 		!('run' in value) ||
-		typeof value.run !== 'function' ||
-		('usage' in value && value.usage !== undefined && typeof value.usage !== 'string')
+		typeof value.run !== 'function'
 	) {
 		return false;
 	}
@@ -202,7 +212,9 @@ async function loadAppCommands(app: StrataAppConfig): Promise<ApplicationCommand
 			for (const [name, command] of entries.sort(([a], [b]) => a.localeCompare(b))) {
 				if (!isApplicationCommand(command)) {
 					throw new Error(
-						`Invalid command "${name}" in ${owner}. Supply a description and run handler.`,
+						lacksDescription(command)
+							? `Command "${name}" in ${owner} has no description. Add a one-line description.`
+							: `Invalid command "${name}" in ${owner}. Supply a description and run handler.`,
 					);
 				}
 
@@ -225,4 +237,4 @@ function appRelativeRegistry(app: StrataAppConfig): string {
 	return app.commandsModule ? relative(app.root, app.commandsModule) : 'application registry';
 }
 
-export { isApplicationCommand, loadAppCommands, resolveApp };
+export { isApplicationCommand, lacksDescription, loadAppCommands, resolveApp };
