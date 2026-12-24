@@ -557,6 +557,37 @@ test('identity and guest routes need no workspace membership, unlike other route
 	expect(missing.status).toBe(404);
 });
 
+test('a token without access to the workspace is refused for the token, not the account', async () => {
+	const refusal = async (identity: { tokenId?: number }) => {
+		const routes = kernel({
+			tenancy: 'rls',
+			publicTenancy: { resolveTenantId: async () => 1 },
+			metadata: () => ({
+				...details,
+				authenticate: async () =>
+					authenticatedAuth({ id: 5, isActive: true, authVersion: 0, ...identity }, 'bearer'),
+				workspaceAbilities: () => [],
+				memberships: async () => [],
+			}),
+		});
+
+		const response = await routes.route(() => new Response('report'), {
+			auth: 'required',
+			token: 'identity',
+		})(new Request('https://workspace.example.test/', { headers: { accept: 'application/json' } }));
+
+		expect(response.status).toBe(403);
+
+		return await response.text();
+	};
+
+	expect(await refusal({ tokenId: 9 })).toContain(
+		'This API token does not give access to this workspace.',
+	);
+	// A JWT is a bearer credential of the account itself.
+	expect(await refusal({})).toContain('Your account is not a member of this workspace yet.');
+});
+
 test('no exported means gives a business route identifier database access', async () => {
 	const routes = kernel({
 		tenancy: 'rls',

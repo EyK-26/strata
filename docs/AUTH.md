@@ -131,20 +131,20 @@ export default defineAuth({
 });
 ```
 
-| Setting             | Default       | When on                                                                                                                  |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `model`             | required      | Your users model. Accounts need a model and at least one guard.                                                          |
-| `guards`            | `['session']` | `session` (browser accounts and pages), `api` (opaque tokens) and `jwt`.                                                 |
-| `registration`      | `false`       | Register routes answer. They are always mounted and answer 404 while off. Also creates accounts on first single sign-on. |
-| `emailVerification` | `true`        | Verification routes and the check behind `auth: 'verified'`.                                                             |
-| `mfa`               | `true`        | TOTP enrollment and challenge. The boot requires `KMS_ENCRYPTION_KEYRING`.                                               |
-| `passkeys`          | `false`       | Passkey routes and the browser script. Needs `@simplewebauthn/server`.                                                   |
-| `github`, `oidc`    | `false`       | The provider's start and callback routes. Need the `session` guard and React.                                            |
-| `saml`              | `false`       | The service provider, metadata and ACS routes. Also needs `@node-saml/node-saml`.                                        |
-| `scim`              | `false`       | `/scim/v2`.                                                                                                              |
-| `workspaceGrants`   | none          | Extra abilities per workspace membership role (RLS applications).                                                        |
-| `roleAbilities`     | framework     | The abilities of each platform role.                                                                                     |
-| `apiTokenScheme`    | `Bearer`      | The HTTP `Authorization` scheme of opaque API tokens.                                                                    |
+| Setting             | Default       | When on                                                                                                                                                                               |
+| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`             | required      | Your users model. Accounts need a model and at least one guard.                                                                                                                       |
+| `guards`            | `['session']` | `session` (browser accounts and pages), `api` (opaque tokens) and `jwt`.                                                                                                              |
+| `registration`      | `false`       | Register routes answer. They are always mounted and answer 404 while off. Also creates accounts on first single sign-on.                                                              |
+| `emailVerification` | `true`        | Verification routes and the check behind `auth: 'verified'`.                                                                                                                          |
+| `mfa`               | `true`        | TOTP enrollment and challenge. The boot requires `KMS_ENCRYPTION_KEYRING`.                                                                                                            |
+| `passkeys`          | `false`       | Passkey routes and the browser script. Needs `@simplewebauthn/server`.                                                                                                                |
+| `github`, `oidc`    | `false`       | The provider's start and callback routes. Need the `session` guard and React.                                                                                                         |
+| `saml`              | `false`       | The service provider, metadata and ACS routes. Also needs `@node-saml/node-saml`.                                                                                                     |
+| `scim`              | `false`       | `/scim/v2`.                                                                                                                                                                           |
+| `workspaceGrants`   | none          | Extra abilities per workspace membership role (RLS applications).                                                                                                                     |
+| `roleAbilities`     | framework     | A function of the platform role. Its result replaces the framework's list, so include `billing:read`, `webhooks:read` and `webhooks:write` when API tokens should reach those routes. |
+| `apiTokenScheme`    | `Bearer`      | The HTTP `Authorization` scheme of opaque API tokens.                                                                                                                                 |
 
 An unknown key, a flag that is not a boolean or an unknown guard stops the
 application where the configuration is read, naming the key and what it accepts.

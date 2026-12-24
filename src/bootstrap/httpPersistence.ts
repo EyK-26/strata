@@ -102,8 +102,11 @@ function workspaceAccess(
 
 	if (!user || !current || !['owner', 'admin', 'member'].includes(current.role)) {
 		if (!accountOnly || !user) {
+			// A token reaches only the workspace it was issued in, whatever its holder belongs to.
 			throw new ForbiddenError(
-				'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
+				user?.tokenId !== undefined
+					? 'This API token does not give access to this workspace. Create one while signed in to this workspace, with the abilities it needs.'
+					: 'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
 			);
 		}
 

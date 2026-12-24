@@ -254,7 +254,7 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				expect(await acceptWorkspaceInvite(db, actor)).toBe(false);
 			});
 			expect(await (await visit(other)).json()).toEqual({ role: 'member', abilities: ['read'] });
-			await expect(visit('one.test', true)).rejects.toThrow('not a member of this workspace yet');
+			await expect(visit('one.test', true)).rejects.toThrow('API token does not give access');
 			await app.tenant(2, async (db) => {
 				await changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role: 'admin' });
 			});
