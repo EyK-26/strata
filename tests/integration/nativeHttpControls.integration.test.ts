@@ -17,13 +17,17 @@ function streamed(value: string) {
 	});
 }
 
-function uploadServer(maxRequestBodySize: number) {
+function uploadServer(maxRequestBodySize: number | undefined) {
 	const statuses: unknown[] = [];
 
 	const server = createWebServer({
 		port: 0,
 		env: { MAX_REQUEST_BODY_BYTES: '1024' },
-		native: { hostname: '127.0.0.1', maxRequestBodySize, development: false },
+		native: {
+			hostname: '127.0.0.1',
+			development: false,
+			...(maxRequestBodySize === undefined ? {} : { maxRequestBodySize }),
+		},
 		logger: {
 			debug() {},
 			warn() {},
@@ -217,6 +221,30 @@ describe('native HTTP controls and streaming consumption limits', () => {
 				expect(response.status).toBe(413);
 				expect(response.headers.get('x-request-id')).toBeTruthy();
 				expect(await response.json()).toMatchObject({ error: 'Payload Too Large' });
+			}
+
+			expect(statuses).toEqual([413, 413]);
+		} finally {
+			server.stop(true);
+		}
+	});
+
+	test('a declared length over the default limit is refused by the framework and logged', async () => {
+		const { server, statuses } = uploadServer(undefined);
+
+		try {
+			for (const body of ['x'.repeat(1025), 'x'.repeat(3_000_000)]) {
+				const response = await fetch(new URL('/upload', server.url), {
+					method: 'POST',
+					headers: { Accept: 'application/json' },
+					body,
+				});
+
+				expect(response.status).toBe(413);
+				expect(await response.json()).toEqual({
+					error: 'Payload Too Large',
+					code: 'PAYLOAD_TOO_LARGE',
+				});
 			}
 
 			expect(statuses).toEqual([413, 413]);

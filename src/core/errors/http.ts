@@ -84,7 +84,7 @@ class InvalidCredentialsError extends UnauthorizedError {}
 
 class PayloadTooLargeError extends HttpError {
 	constructor(message: string = defaultHttpMessage(413), details?: unknown) {
-		super(413, message, details);
+		super(413, message, details, 'PAYLOAD_TOO_LARGE');
 	}
 }
 

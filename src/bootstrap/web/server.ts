@@ -144,6 +144,8 @@ type TransportEntry<T> = {
 		server: Server<T> | undefined,
 	): Response | Promise<Response> | undefined;
 	proxyTrust: ProxyTrust;
+	/** Set by the server that owns the listening socket, never by an embedding host. */
+	socket?: true;
 	presentation?: Pick<
 		RequestMeta,
 		'viewsEnabled' | 'webErrorsProduction' | 'webErrorView' | 'jsonErrorRenderer'
@@ -255,26 +257,41 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			try {
 				const response = await runWithRequestBudget(request, server, budget, () =>
 					track(() =>
-						budget.limitBody<Response | Result>(request, () => {
-							const invalid = transport.validate(request, server);
+						budget.limitBody<Response | Result>(
+							request,
+							() => {
+								const invalid = transport.validate(request, server);
 
-							if (invalid) {
-								return Promise.resolve(invalid);
-							}
+								if (invalid) {
+									return Promise.resolve(invalid);
+								}
 
-							receipt.phase = 'handler';
+								receipt.phase = 'handler';
 
-							return work();
-						}),
+								return work();
+							},
+							// Only a socket has a peer: `server.fetch` passes the server without one.
+							transport.socket === true && peer !== null,
+						),
 					),
 				);
 
 				status = response?.status ?? 101;
 
-				if (response && !response.headers.has('X-Request-Id')) {
+				// Every refusal of an over-limit body passes here. Closing the connection stops
+				// Bun from receiving the rest of it, however much the client still sends.
+				const close = response?.status === 413;
+
+				if (response && (close || !response.headers.has('X-Request-Id'))) {
 					const result = new Response(response.body, response);
 
-					result.headers.set('X-Request-Id', requestId);
+					if (close) {
+						result.headers.set('Connection', 'close');
+					}
+
+					if (!result.headers.has('X-Request-Id')) {
+						result.headers.set('X-Request-Id', requestId);
+					}
 
 					return result;
 				}
@@ -626,6 +643,7 @@ function openWebServer<T>(
 		: (work) => runWithLogger(options.logger ?? appLogger, work);
 
 	const transport: TransportEntry<T> = {
+		socket: true,
 		validate,
 		logger: options.logger,
 		proxyTrust: responsePolicy.proxyTrust,

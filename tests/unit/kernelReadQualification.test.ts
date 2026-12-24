@@ -602,3 +602,44 @@ test('nested JSON renderers follow the route and preserve the outer presentation
 		inner.kernel.dispose();
 	}
 });
+
+test('signed-in routes reuse one frozen descriptor per route and credential kind', async () => {
+	const { kernel, descriptors } = instrumentedKernel({
+		metadata: () =>
+			metadata(async (request) =>
+				authenticatedAuth(
+					{ id: 4, isActive: true, authVersion: 0 },
+					request?.headers.has('cookie') ? 'session' : 'basic',
+				),
+			),
+	});
+
+	const handle = createInProcessHandler({
+		environment: {},
+		routes: { '/api/orders': { GET: kernel.route(() => new Response('ok')) } },
+	});
+
+	try {
+		for (const headers of [
+			new Headers({ cookie: 'a=1' }),
+			new Headers(),
+			new Headers({ cookie: 'a=1' }),
+		]) {
+			const response = await handle(new Request(origin + '/api/orders', { headers }));
+
+			expect([response.status, await response.text()]).toEqual([200, 'ok']);
+		}
+
+		const business = descriptors.filter((_, index) => index % 2 === 1);
+
+		expect(
+			business.map((descriptor) => Reflect.get(Object(descriptor), 'credentialSource')),
+		).toEqual(['session', 'basic', 'session']);
+		expect(business[2]).toBe(business[0]);
+		expect(descriptors[2]).toBe(descriptors[0]);
+		expect(descriptors.every((descriptor) => Object.isFrozen(descriptor))).toBe(true);
+	} finally {
+		await handle.drain();
+		kernel.dispose();
+	}
+});

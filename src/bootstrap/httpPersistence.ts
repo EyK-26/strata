@@ -174,22 +174,36 @@ export function createHttpPersistence(
 
 	// The route declaration belongs to this kernel. Keep one validated descriptor
 	// per live declaration, even when the same handler serves multiple templates.
-	const businessMetadata = new WeakMap<object, ApplicationConfig>();
+	// One detached, frozen snapshot per route and credential kind (and one for identity
+	// lookup): envelope normalization reuses it instead of copying the fields per request.
+	const routeMetadata = new WeakMap<object, Map<string | null, ApplicationConfig>>();
 
-	const forAnonymousRoute = (route: object, routeTemplate: string) => {
-		const previous = businessMetadata.get(route);
+	const snapshotFor = (
+		route: object,
+		routeTemplate: string,
+		credentialSource: string | null,
+		phase: 'metadata' | 'business' = 'business',
+	) => {
+		let snapshots = routeMetadata.get(route);
+
+		if (!snapshots) {
+			snapshots = new Map();
+			routeMetadata.set(route, snapshots);
+		}
+
+		const key = phase === 'metadata' ? phase : credentialSource;
+
+		const previous = snapshots.get(key);
 
 		if (previous && previous.routeTemplate === routeTemplate) {
 			return previous;
 		}
 
-		const prepared = prepareExecutionMetadata({
-			routeTemplate,
-			phase: 'business',
-			credentialSource: null,
-		});
+		const prepared = prepareExecutionMetadata(
+			phase === 'metadata' ? { routeTemplate, phase } : { routeTemplate, phase, credentialSource },
+		);
 
-		businessMetadata.set(route, prepared);
+		snapshots.set(key, prepared);
 
 		return prepared;
 	};
@@ -228,7 +242,7 @@ export function createHttpPersistence(
 					kind: 'request',
 					externalId,
 					signal: request.signal,
-					metadata: { routeTemplate, phase: 'metadata' },
+					metadata: snapshotFor(route, routeTemplate, null, 'metadata'),
 					actor: { kind: 'system', policy: 'http.identity-metadata' },
 				},
 				async (ports) => {
@@ -533,15 +547,11 @@ export function createHttpPersistence(
 				externalId,
 				signal: request.signal,
 				metadata:
-					established === anonymous && !identity
-						? forAnonymousRoute(route, routeTemplate)
+					!verifiedTenant && !identity
+						? snapshotFor(route, routeTemplate, established.auth.credentialSource)
 						: {
 								routeTemplate,
-								phase: verifiedTenant
-									? 'verified-integration'
-									: identity
-										? 'identity-operation'
-										: 'business',
+								phase: verifiedTenant ? 'verified-integration' : 'identity-operation',
 								credentialSource: established.auth.credentialSource,
 							},
 				...(verifiedTenant

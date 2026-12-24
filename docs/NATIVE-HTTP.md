@@ -212,13 +212,14 @@ or apply compression at your asset host if your application needs them.
 
 The default request body limit is `MAX_REQUEST_BODY_BYTES`, or 1 MiB when unset.
 Invalid values fail at boot. An explicit `native.maxRequestBodySize` must be a
-positive safe integer. The native ceiling covers the largest configured route
-body policy. A route can set `request.maxBodyBytes` directly or use `'upload'`
+positive safe integer. Without it, Bun's ceiling is 128 MiB, or the largest route
+body policy when that is higher. With it, the ceiling is the larger of that value
+and the largest route body policy. A route can set `request.maxBodyBytes` directly or use `'upload'`
 to take `MAX_UPLOAD_BYTES` as its total request limit. When `MAX_UPLOAD_BYTES`
 is unset, it follows `MAX_REQUEST_BODY_BYTES` if configured and otherwise uses
 5 MiB. Include multipart framing in the total. See [Uploads](MEDIA.md).
 
-`createBodySizeLimitMiddleware(maxBytes)` keeps its JSON 413 contract, rejects excessive declared lengths early, and also counts actual UTF-8 bytes as the body is consumed. Missing or deceptive length headers do not bypass it. On an untouched body, `json()` and `arrayBuffer()` can collect the bounded payload directly in memory. Allow for buffering and, for JSON, the parsed value too. Accessing `body` or cloning first selects the bounded streaming path. Read `body` incrementally when the entire payload should stay out of memory. Both paths preserve the original request identity, params, cookies, abort signal and byte limit. Normal `text`, `json`, `formData`, `arrayBuffer`, `blob`, `bytes`, `textStream`, direct `body` readers and guarded clones share that limit. `bodyUsed` and clone-after-consumption behavior follow the bounded body. Multiple guards preserve the strictest limit.
+`createBodySizeLimitMiddleware(maxBytes)` keeps its JSON 413 contract, rejects excessive declared lengths early, and also counts actual UTF-8 bytes as the body is consumed. Missing or deceptive length headers do not bypass it. A request that the server framed by `Content-Length` within the limit is read by Bun's own `arrayBuffer()` on `json()`, `arrayBuffer()`, `text()` and `bytes()`, because Bun delivers no more than the declared length; `formData()`, `blob()`, `textStream()`, `body` and clones, chunked bodies and Requests built in process are counted chunk by chunk. On an untouched body, `json()` and `arrayBuffer()` can collect the bounded payload directly in memory. Allow for buffering and, for JSON, the parsed value too. Accessing `body` or cloning first selects the bounded streaming path. Read `body` incrementally when the entire payload should stay out of memory. Both paths preserve the original request identity, params, cookies, abort signal and byte limit. Normal `text`, `json`, `formData`, `arrayBuffer`, `blob`, `bytes`, `textStream`, direct `body` readers and guarded clones share that limit. `bodyUsed` and clone-after-consumption behavior follow the bounded body. Multiple guards preserve the strictest limit.
 
 The guard owns that individual request's consumption methods/body getters; it does not modify global prototypes. Low-level callers should use the request's normal methods rather than calling Request prototype methods directly. Cloned bodies preserve params/cookies access; a clone is a Request copy, not a socket handle for server controls. Cookie access on a guarded clone shares the native cookie map. Framework CSRF and login parsing remain supported.
 
@@ -229,12 +230,30 @@ Bun can also terminate a chunked upload after dispatch when it exceeds
 `maxRequestBodySize`. Bun owns that 413 response too. Strata records 413
 for this abort and 499 for a disconnected client.
 
-Strata's own 405 and 413 responses use the negotiated error representation.
-For a structured 413, set a route limit below the native ceiling. This covers
-requests between those limits. To control responses above the ceiling,
-enforce the limit at ingress. A 405 also carries `Allow`. API errors are JSON, views can render HTML and SCIM uses
+Strata's own 405 and 413 responses use the negotiated error representation. A
+405 also carries `Allow`. API errors are JSON, views can render HTML and SCIM uses
 its own error schema. JSON parsers accept JSON media types and can decode input
 without an explicit Content-Type. A conflicting explicit type receives 415.
+
+A request body over its route limit and within the native ceiling is answered by
+the framework, whether its length was declared or it arrived chunked:
+
+- The response is a 413 with `Connection: close`, and one access log entry with a
+  request ID. Every non-SCIM framework 413 carries `code: "PAYLOAD_TOO_LARGE"`
+  in JSON; SCIM routes answer with the RFC 7644 error shape.
+- Over HTTP/1.1 the server closes the connection after the response and does not
+  receive the rest of the body. A client still uploading can see the connection
+  close; a reverse proxy must not reuse it, and may report its own error if it
+  fails to read the response while it is still sending.
+- A request with `Expect: 100-continue` and a declared length over the limit
+  receives `100 Continue` from Bun, then the 413.
+- A declared length over the native ceiling is refused by Bun before dispatch,
+  with an empty body and no log entry. To control those responses, enforce the
+  limit at ingress.
+
+A Request that did not arrive on the server's socket (`server.fetch`,
+`createInProcessHandler`, or route handlers called by another host) is always
+counted as it is read, whatever `Content-Length` it declares.
 
 Consume the request body before the handler returns. The framework releases an
 unused or partially read body at response time. A handler that passes the

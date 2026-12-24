@@ -1632,12 +1632,14 @@ test('outbox worker acquires and releases its polling resource', async () => {
 
 test('SCIM in an app without RLS resolves the authenticated directory', async () => {
 	const { app, database } = await fixture({
-		routes: (dependencies) => ({
-			'/directory': createHttpKernel(dependencies).route(
+		routes: (dependencies) => {
+			const route = createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json(established.tenant),
 				{ scim: [] },
-			),
-		}),
+			);
+
+			return { '/directory': { GET: route, POST: route } };
+		},
 	});
 
 	await connect(database).unsafe(`
@@ -1671,6 +1673,22 @@ test('SCIM in an app without RLS resolves the authenticated directory', async ()
 	expect(
 		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
 	).toBe(401);
+	const oversized = await fetch(url, {
+		method: 'POST',
+		headers: {
+			authorization: 'Bearer fixture-directory-token',
+			'content-type': 'application/scim+json',
+		},
+		body: 'x'.repeat(2 * 1024 * 1024),
+	});
+
+	expect(oversized.status).toBe(413);
+	expect(oversized.headers.get('content-type')).toContain('application/scim+json');
+	expect(await oversized.json()).toEqual({
+		schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+		status: '413',
+		detail: 'Payload Too Large',
+	});
 });
 
 test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {

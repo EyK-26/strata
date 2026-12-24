@@ -200,7 +200,6 @@ export function createHttpAssembly({
 					requestDeadlineMs: serverOptions?.requestDeadlineMs,
 					idleConnectionGraceMs: serverOptions?.idleConnectionGraceMs,
 					native: {
-						maxRequestBodySize: responsePolicy.maxBodyBytes,
 						...(config.hostname ? { hostname: config.hostname } : {}),
 						...serverOptions?.native,
 					},

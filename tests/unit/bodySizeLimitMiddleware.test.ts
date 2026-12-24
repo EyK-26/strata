@@ -1,7 +1,9 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { ok } from 'node:assert/strict';
 
 import { PayloadTooLargeError } from '@getstrata/core/errors/http';
 import {
+	createBodyLimit,
 	createBodySizeLimitMiddleware,
 	resolveMaxBodyBytes,
 } from '@getstrata/core/http/bodySizeLimitMiddleware';
@@ -346,7 +348,10 @@ describe('bodySizeLimitMiddleware', () => {
 				await response.body?.cancel();
 			} else {
 				expect(cancellations).toBe(1);
-				expect(await response.json()).toEqual({ error: 'Request body exceeds the 4 byte limit.' });
+				expect(await response.json()).toEqual({
+					error: 'Request body exceeds the 4 byte limit.',
+					code: 'PAYLOAD_TOO_LARGE',
+				});
 			}
 		},
 	);
@@ -654,9 +659,189 @@ test('direct and streamed reads agree on split Unicode, repeated consumption and
 					expect(response.status).toBe(413);
 					expect(await response.json()).toEqual({
 						error: `Request body exceeds the ${limit} byte limit.`,
+						code: 'PAYLOAD_TOO_LARGE',
 					});
 				}
 			}
 		}
 	}
+});
+
+describe('a body with a server-framed length', () => {
+	const post = (body: string | ReadableStream<Uint8Array>, length: number | string) =>
+		new Request('http://example.test/projects', {
+			method: 'POST',
+			headers: { 'content-length': String(length) },
+			body,
+		});
+
+	const respond = () => new Response('ok');
+
+	/** A body that never arrives, and records whether it was cancelled. */
+	function stalled() {
+		const cancelled: unknown[] = [];
+
+		const stream = new ReadableStream<Uint8Array>({
+			cancel: (reason) => {
+				cancelled.push(reason);
+			},
+		});
+
+		return { stream, cancelled };
+	}
+
+	test.each([
+		['json', { name: 'Ada' }],
+		['text', '{"name":"Ada"}'],
+		['bytes', new TextEncoder().encode('{"name":"Ada"}')],
+		['arrayBuffer', new TextEncoder().encode('{"name":"Ada"}').buffer],
+	] as const)(
+		'%s() reads natively, without a reader on the request stream',
+		async (method, expected) => {
+			const request = post('{"name":"Ada"}', 14);
+
+			const stream = Reflect.get(Request.prototype, 'body', request);
+
+			ok(stream);
+
+			const reader = spyOn(stream, 'getReader');
+
+			let read: unknown;
+
+			await createBodyLimit(64)(
+				request,
+				async () => {
+					read = await request[method]();
+					expect(request.bodyUsed).toBe(true);
+					expect(request.body?.locked).toBe(true);
+					await expect(request[method]()).rejects.toThrow('Body already used');
+					expect(() => request.clone()).toThrow('disturbed or locked');
+
+					return respond();
+				},
+				true,
+			);
+
+			expect(read).toEqual(expected);
+			expect(reader).not.toHaveBeenCalled();
+		},
+	);
+
+	test.each([
+		['a length the transport did not frame', '1', false],
+		['a chunked length', '1', 'chunked'],
+		['a repeated length', '1, 1', true],
+	] as const)('is counted as it arrives for %s', async (_name, length, framing) => {
+		const request = post('x'.repeat(65), length);
+
+		if (framing === 'chunked') {
+			request.headers.set('transfer-encoding', 'chunked');
+		}
+
+		const response = await createBodyLimit(64)(
+			request,
+			async () => new Response(await request.arrayBuffer()),
+			framing !== false,
+		);
+
+		expect(response.status).toBe(413);
+	});
+
+	test('still obeys a stricter limit installed before or during the read', async () => {
+		const outer = createBodyLimit(64);
+
+		for (const early of [true, false]) {
+			const request = post('x'.repeat(32), 32);
+
+			const response = await outer(
+				request,
+				async () => {
+					const pending = early ? undefined : request.arrayBuffer();
+
+					return createBodySizeLimitMiddleware(16)(request, async () => {
+						await (pending ?? request.arrayBuffer());
+
+						return respond();
+					});
+				},
+				true,
+			);
+
+			expect(response.status).toBe(413);
+		}
+	});
+
+	test('rejects a pending read when the request is aborted', async () => {
+		const controller = new AbortController();
+
+		const request = new Request('http://example.test/projects', {
+			method: 'POST',
+			headers: { 'content-length': '8' },
+			body: stalled().stream,
+			signal: controller.signal,
+		});
+
+		const reason = new Error('client left');
+
+		await createBodyLimit(64)(
+			request,
+			async () => {
+				const pending = request.json();
+
+				controller.abort(reason);
+				await expect(pending).rejects.toBe(reason);
+				await expect(request.arrayBuffer()).rejects.toThrow();
+
+				return respond();
+			},
+			true,
+		);
+	});
+
+	test('keeps the source failure of a native read', async () => {
+		const failure = new Error('connection reset');
+
+		const request = post(new ReadableStream({ pull: (source) => source.error(failure) }), 8);
+
+		await createBodyLimit(64)(
+			request,
+			async () => {
+				await expect(request.arrayBuffer()).rejects.toThrow('connection reset');
+
+				return respond();
+			},
+			true,
+		);
+	});
+
+	test('is unavailable after dispatch and an unread one is cancelled', async () => {
+		const { stream, cancelled } = stalled();
+
+		const request = post(stream, 8);
+
+		await createBodyLimit(64)(request, async () => respond(), true);
+
+		expect(cancelled).toHaveLength(1);
+		await expect(request.arrayBuffer()).rejects.toThrow('Request body is closed.');
+	});
+
+	test('over the limit is refused without running the handler and releases its source', async () => {
+		const { stream, cancelled } = stalled();
+
+		let ran = false;
+
+		const response = await createBodyLimit(4)(
+			post(stream, 8),
+			async () => {
+				ran = true;
+
+				return respond();
+			},
+			true,
+		);
+
+		expect(response.status).toBe(413);
+		expect(ran).toBe(false);
+		expect(cancelled).toHaveLength(1);
+	});
 });

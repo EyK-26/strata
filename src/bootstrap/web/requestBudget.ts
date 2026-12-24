@@ -1,9 +1,6 @@
 import { jsonScimError } from '@getstrata/core/auth/scimAuthMiddleware';
-import { HttpError } from '@getstrata/core/errors/http';
-import {
-	createBodySizeLimitMiddleware,
-	resolveMaxBodyBytes,
-} from '@getstrata/core/http/bodySizeLimitMiddleware';
+import { HttpError, PayloadTooLargeError } from '@getstrata/core/errors/http';
+import { createBodyLimit, resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
@@ -24,6 +21,11 @@ const DEFAULT_REQUEST_DEADLINE_MS = 9_000;
 
 const DEFAULT_BUN_IDLE_TIMEOUT_SECONDS = 10;
 
+// Bun refuses a declared length over its ceiling before dispatch, without a log line or a body.
+// Its own default is kept so that the body limit middleware answers those requests; Bun does
+// not buffer what a handler never reads.
+const BUN_BODY_CEILING_BYTES = 128 * 1024 * 1024;
+
 type PublicResponse = (
 	request: Request,
 	work: () => Response | Promise<Response>,
@@ -41,7 +43,7 @@ interface RequestBudgetOptions {
 interface RequestBudget {
 	deadlineMs: number | false;
 	idleTimeoutSeconds?: number;
-	limitBody: ReturnType<typeof createBodySizeLimitMiddleware>;
+	limitBody: ReturnType<typeof createBodyLimit>;
 	deadlineResponse(request: Request): Promise<Response>;
 }
 
@@ -78,7 +80,7 @@ async function edgeErrorResponse(
 		return jsonScimError(message, status, headers);
 	}
 
-	const error = new HttpError(status, message);
+	const error = status === 413 ? new PayloadTooLargeError(message) : new HttpError(status, message);
 
 	const html = await webErrorResponse(error, request, {
 		production: false,
@@ -143,7 +145,7 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 		let limitBody = bodyLimits.get(maxBodyBytes);
 
 		if (!limitBody) {
-			limitBody = createBodySizeLimitMiddleware(maxBodyBytes, (request, response) =>
+			limitBody = createBodyLimit(maxBodyBytes, (request, response) =>
 				present(request, () => edgeErrorResponse(request, response.status, 'Payload Too Large')),
 			);
 			bodyLimits.set(maxBodyBytes, limitBody);
@@ -160,7 +162,11 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 
 			return policy ? resolvePolicy(policy) : defaultBudget;
 		},
-		maxRequestBodySize: () => ceiling,
+		// An explicit native limit is the transport's hard limit and stays exact.
+		maxRequestBodySize: () =>
+			options.nativeMaxBodyBytes === undefined
+				? Math.max(ceiling, BUN_BODY_CEILING_BYTES)
+				: ceiling,
 		present,
 	};
 }

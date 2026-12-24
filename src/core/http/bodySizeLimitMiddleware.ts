@@ -19,18 +19,44 @@ function releaseBody(body: ReadableStream | null, reason?: unknown): void {
 	}
 }
 
+// Read through the prototype: the guard replaces the instance properties, and touching `body`
+// makes Bun materialize a stream that a direct read never needs.
+function nativeBody(request: Request): ReadableStream<Uint8Array | string> | null {
+	return Reflect.get(Request.prototype, 'body', request);
+}
+
+/**
+ * The length of a body the server framed by `Content-Length`: it delivers no more bytes than
+ * that. Absent for chunked, repeated or malformed lengths, which are counted as they arrive.
+ */
+function framedLength(request: Request): number | undefined {
+	const value = request.headers.get('content-length');
+
+	return value !== null &&
+		/^[1-9]\d*$/.test(value) &&
+		request.method !== 'GET' &&
+		request.method !== 'HEAD' &&
+		!request.headers.has('transfer-encoding')
+		? Number(value)
+		: undefined;
+}
+
 // Keep the native Request identity (requestIP/timeout/upgrade) and route metadata.
 // A zero-sized queue means the wrapper starts reading only when a consumer asks for data.
-function guardBody(
-	request: Request,
-	body: ReadableStream<Uint8Array | string>,
-	maxBytes: number,
-): BodyGuard {
+function guardBody(request: Request, maxBytes: number, declared?: number): BodyGuard {
 	const signal = request.signal;
+
+	// Rejects a pending native read when the request is aborted or closed.
+	let interrupt: ((reason: unknown) => void) | undefined;
 
 	let branches: Set<Request> | undefined;
 
-	const openReader = () => body.getReader();
+	// A framed request without a body reads as empty.
+	const openReader = () => {
+		const stream: ReadableStream<Uint8Array | string> = nativeBody(request) ?? new Blob().stream();
+
+		return stream.getReader();
+	};
 
 	let reader: ReturnType<typeof openReader> | undefined;
 
@@ -66,7 +92,11 @@ function guardBody(
 		closedReason = reason;
 		signal.removeEventListener('abort', onAbort);
 
-		if (reader) {
+		if (interrupt) {
+			// The native read owns the stream; Bun settles it with the connection.
+			interrupt(reason);
+			interrupt = undefined;
+		} else if (reader) {
 			if (cancel) {
 				void reader.cancel(reason).catch(() => undefined);
 			}
@@ -74,7 +104,7 @@ function guardBody(
 			reader.releaseLock();
 			reader = undefined;
 		} else if (cancel) {
-			releaseBody(body, reason);
+			releaseBody(nativeBody(request), reason);
 		}
 	};
 
@@ -126,6 +156,35 @@ function guardBody(
 
 		if (stopped) {
 			throw closedReason;
+		}
+
+		// A declared length within the limit is read natively: the server delivers no more.
+		if (declared !== undefined && declared <= state.maxBytes) {
+			buffering = true;
+
+			try {
+				const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+					interrupt = reject;
+					Request.prototype.arrayBuffer
+						.call(request)
+						.then((value) => (stopped ? reject(closedReason) : resolve(value)), reject);
+				});
+
+				interrupt = undefined;
+				// A stricter limit installed while the bytes arrived still applies.
+				count(new Uint8Array(bytes));
+				stopped = true;
+				signal.removeEventListener('abort', onAbort);
+
+				return bytes;
+			} catch (error) {
+				if (!stopped) {
+					interrupt = undefined;
+					stopSource(error, false);
+				}
+
+				throw error;
+			}
 		}
 
 		reader = openReader();
@@ -246,10 +305,13 @@ function guardBody(
 		return clone;
 	};
 
+	// `text()` and `bytes()` share the native read of a framed body, and otherwise stream.
+	const framed = () => declared !== undefined && !bounded;
+
 	// A prior body or clone access commits the request to the streaming
 	// path, including any tee already created by the native clone operation.
 	Object.defineProperties(request, {
-		body: { configurable: true, get: () => (buffering ? body : streamed().body) },
+		body: { configurable: true, get: () => (buffering ? nativeBody(request) : streamed().body) },
 		bodyUsed: { configurable: true, get: () => buffering || (bounded?.bodyUsed ?? false) },
 		clone: { configurable: true, value: () => decorateClone(streamed().clone()) },
 		json: {
@@ -257,8 +319,14 @@ function guardBody(
 			value: async () => (bounded ? bounded.json() : new Response(await buffer()).json()),
 		},
 		arrayBuffer: { configurable: true, value: () => (bounded ? bounded.arrayBuffer() : buffer()) },
-		text: { configurable: true, value: async () => streamed().text() },
-		bytes: { configurable: true, value: async () => streamed().bytes() },
+		text: {
+			configurable: true,
+			value: async () => (framed() ? new Response(await buffer()).text() : streamed().text()),
+		},
+		bytes: {
+			configurable: true,
+			value: async () => (framed() ? new Uint8Array(await buffer()) : streamed().bytes()),
+		},
 		blob: { configurable: true, value: async () => streamed().blob() },
 		formData: { configurable: true, value: async () => streamed().formData() },
 		textStream: { configurable: true, value: () => streamed().textStream() },
@@ -285,7 +353,12 @@ function resolveMaxBodyBytes(value?: string): number {
 	return resolveEnv(bodySizeEnvSchema, { MAX_REQUEST_BODY_BYTES: value }).MAX_REQUEST_BODY_BYTES;
 }
 
-function createBodySizeLimitMiddleware(
+/**
+ * The limit as the transport applies it. `serverFramed` states that a socket delivered the
+ * request, so Bun framed the body by its `Content-Length`; a Request built in process can
+ * declare any length.
+ */
+function createBodyLimit(
 	maxBytes = resolveMaxBodyBytes(),
 	onRejected: (request: Request, response: Response) => Response | Promise<Response> = (
 		_request,
@@ -299,6 +372,7 @@ function createBodySizeLimitMiddleware(
 	return async <Result extends Response | undefined>(
 		request: Request,
 		next: () => Promise<Result>,
+		serverFramed: boolean,
 	): Promise<Response | Result> => {
 		const tooLarge = () => {
 			const error = new PayloadTooLargeError(`Request body exceeds the ${maxBytes} byte limit.`);
@@ -308,19 +382,23 @@ function createBodySizeLimitMiddleware(
 
 		const existing = guards.get(request);
 
-		const body = existing ? null : request.body;
+		const declared = !existing && serverFramed === true ? framedLength(request) : undefined;
+
+		const body = existing || declared !== undefined ? null : request.body;
 
 		const length = Number(request.headers.get('content-length'));
 
 		if (Number.isFinite(length) && length > maxBytes) {
 			if (!existing) {
-				releaseBody(body);
+				releaseBody(body ?? nativeBody(request));
 			}
 
 			return tooLarge();
 		}
 
-		const state = existing ?? (body ? guardBody(request, body, maxBytes) : undefined);
+		const state =
+			existing ??
+			(body || declared !== undefined ? guardBody(request, maxBytes, declared) : undefined);
 
 		if (state) {
 			state.maxBytes = Math.min(state.maxBytes, maxBytes);
@@ -358,4 +436,16 @@ function createBodySizeLimitMiddleware(
 	};
 }
 
-export { bodySizeEnvSchema, createBodySizeLimitMiddleware, resolveMaxBodyBytes };
+function createBodySizeLimitMiddleware(
+	maxBytes?: number,
+	onRejected?: (request: Request, response: Response) => Response | Promise<Response>,
+) {
+	const limit = createBodyLimit(maxBytes, onRejected);
+
+	return <Result extends Response | undefined>(
+		request: Request,
+		next: () => Promise<Result>,
+	): Promise<Response | Result> => limit(request, next, false);
+}
+
+export { bodySizeEnvSchema, createBodyLimit, createBodySizeLimitMiddleware, resolveMaxBodyBytes };
