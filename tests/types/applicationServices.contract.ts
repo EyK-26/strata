@@ -127,7 +127,7 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	valueService(N, 'wrong');
 	// @ts-expect-error Alias targets must have the same invariant service type.
 	aliasService(N, S);
-	// @ts-expect-error No legacy string resolver exists on application callbacks.
+	// @ts-expect-error Application callbacks have no string resolver.
 	scope.resolve<number>('legacy');
 	// @ts-expect-error Explicit generics cannot bypass an invariant token.
 	scope.resolve<string>(N);

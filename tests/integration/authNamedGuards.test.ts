@@ -113,10 +113,13 @@ describe('JWT tokens', () => {
 				jwtOptionsFromEnvironment(process.env),
 			);
 
-			const payload = verifyJwt(
-				token,
-				requireConfiguredSecret(['JWT_SECRET', 'SESSION_SECRET'], 'jwt-secret', process.env),
-			);
+			const payload = verifyJwt(token, {
+				secret: requireConfiguredSecret(
+					['JWT_SECRET', 'SESSION_SECRET'],
+					'jwt-secret',
+					process.env,
+				),
+			});
 
 			expect(payload?.sub).toBe(42);
 			expect(payload?.role).toBe('recruiter');
@@ -153,8 +156,8 @@ describe('JWT tokens', () => {
 			const issued = signJwt({ sub: 9, authVersion: 0 }, { secret, ttlSeconds: 60 });
 
 			// Issuance keeps millisecond precision; expiry stays on the integer-second boundary.
-			expect(verifyJwt(issued, secret)?.iat).toBe((second + 501) / 1000);
-			expect(verifyJwt(issued, secret)?.exp).toBe(second / 1000 + 60);
+			expect(verifyJwt(issued, { secret })?.iat).toBe((second + 501) / 1000);
+			expect(verifyJwt(issued, { secret })?.exp).toBe(second / 1000 + 60);
 			expect(await guard.resolve(request(issued))).toEqual({
 				isActive: true,
 				id: 9,

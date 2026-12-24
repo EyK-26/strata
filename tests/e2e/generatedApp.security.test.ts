@@ -1816,7 +1816,7 @@ describe('Generated application security', () => {
 		);
 	});
 
-	test('API token issuance requires CSRF and the JWT mint route is gone', async () => {
+	test('API token issuance requires CSRF', async () => {
 		const blocked = await fetch(`${origin}/api/v1/auth/tokens`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -1837,15 +1837,6 @@ describe('Generated application security', () => {
 		const body = (await minted.json()) as { token: string };
 
 		expect(body.token.startsWith('strp_')).toBe(true);
-
-		// Starters no longer generate the JWT mint route.
-		const removed = await fetch(`${origin}/api/auth/token`, {
-			method: 'POST',
-			headers: csrf.headers,
-			body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
-		});
-
-		expect(removed.status).toBe(404);
 	});
 
 	test('cookie login still works for a user in another tenant', async () => {
@@ -1955,7 +1946,7 @@ describe('Generated application security', () => {
 		expect(signedIn.headers.get('location')).toBe('/');
 	});
 
-	test('a transaction-local legacy flag grants no access and resets on checkout', async () => {
+	test('a transaction-local bypass setting grants no access and resets on checkout', async () => {
 		const inside = await mainApp.invoke(commandEnvelope, ({ database }) =>
 			database.transaction(async (child) => {
 				await child.execute({

@@ -271,24 +271,10 @@ describe('outbox worker', () => {
 		}
 	});
 
-	test('removed raw sources and parallel cleanup are rejected before boot', async () => {
-		let boots = 0;
-
-		const boot = async () => {
-			boots++;
-
-			return (await ownedWorker()).boot();
-		};
-
-		// @ts-expect-error Raw listener construction is no longer supported.
-		await expect(runOutboxWorkerCommand({ boot, listeners: [] })).rejects.toThrow(
-			'application-owned',
+	test('a command without a boot function is rejected', async () => {
+		await expect(runOutboxWorkerCommand({ boot: 'run' as never })).rejects.toThrow(
+			'Outbox workers require boot()',
 		);
-		// @ts-expect-error Raw coordinators cannot replace the pre-registered worker.
-		await expect(runOutboxWorkerCommand({ boot, outbox: {} })).rejects.toThrow('application-owned');
-		// @ts-expect-error Canonical application owns cleanup.
-		await expect(runOutboxWorkerCommand({ boot, close() {} })).rejects.toThrow('application-owned');
-		expect(boots).toBe(0);
 	});
 
 	test('real SIGTERM drains an active SQL delivery before infrastructure closes', async () => {

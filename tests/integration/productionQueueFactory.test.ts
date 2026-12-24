@@ -44,7 +44,7 @@ test('createTrackedJob names an otherwise unregistered job instance', () => {
 	expect(registry.resolveName(job)).toBe('orders.ship');
 });
 
-test('the production factory rejects retired driver names', () => {
+test('the production factory rejects an unknown driver name', () => {
 	const registry = new JobRegistry();
 
 	expect(() => createProductionQueue('async' as never, { failedJobs, registry })).toThrow(

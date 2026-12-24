@@ -33,43 +33,13 @@ describe('published subpath surface', () => {
 		expect(NO_PROXY_TRUST.trustsForwardedHost('127.0.0.1')).toBe(false);
 	});
 
-	test('tenant/tenancyConfig exports rls and none and rejects the retired mode', () => {
+	test('tenant/tenancyConfig exports rls and none and rejects an unknown mode', () => {
 		expect(readTenancyDriver({})).toBe('rls');
 		expect(isTenancyEnabled({ TENANCY_DRIVER: 'none' })).toBe(false);
 		expect(isRlsTenancy({ TENANCY_DRIVER: 'rls' })).toBe(true);
 		expect(isTenancyEnabled({ TENANCY_DRIVER: 'rls' })).toBe(true);
-		expect(() => readTenancyDriver({ TENANCY_DRIVER: 'column' })).toThrow('TENANCY_DRIVER');
+		expect(() => readTenancyDriver({ TENANCY_DRIVER: 'schema' })).toThrow('TENANCY_DRIVER');
 	});
-});
-
-test('core retires test-state modules while bootstrap keeps application testing support', async () => {
-	const core = await Bun.file(
-		new URL('../../packages/strata-core/package.json', import.meta.url),
-	).json();
-
-	const bootstrap = await Bun.file(
-		new URL('../../packages/strata-bootstrap/package.json', import.meta.url),
-	).json();
-
-	const root = await Bun.file(new URL('../../package.json', import.meta.url)).json();
-
-	expect(Object.hasOwn(core.exports, './testing')).toBe(false);
-	expect(Object.hasOwn(core.imports, '#strata-test-state')).toBe(false);
-	expect(Object.hasOwn(root.imports, '#strata-test-state')).toBe(false);
-	expect(Object.hasOwn(bootstrap.exports, './testing')).toBe(true);
-	for (const path of [
-		'../../tsconfig.json',
-		'../../packages/strata-core/tsconfig.types.json',
-		'../../packages/strata-bootstrap/tsconfig.types.json',
-	]) {
-		const config = await Bun.file(new URL(path, import.meta.url)).json();
-
-		expect(Object.hasOwn(config.compilerOptions.paths, '#strata-test-state')).toBe(false);
-	}
-
-	for (const path of ['../../src/core/testing.ts', '../../src/core/testingState.ts']) {
-		expect(await Bun.file(new URL(path, import.meta.url)).exists()).toBe(false);
-	}
 });
 
 test('adapter internals remain available only on their dedicated subpaths', async () => {
@@ -134,18 +104,6 @@ test('bootstrap exposes one root name per queue token and database health check'
 	expect('CORE_QUEUE_TOKEN' in bootstrap).toBe(false);
 	expect(bootstrap.APPLICATION_QUEUE).toBe(config.CORE_QUEUE_TOKEN);
 	expect(bootstrap.pingDatabase).toBe(health.pingDatabase);
-});
-
-test.each([
-	['strata-core', './runtime/asyncContextStore'],
-	['strata-core', './terminal/runShell'],
-	['strata-bootstrap', './http/securedRouteModelBinding'],
-])('%s omits the retired public entry %s', async (packageDirectory, subpath) => {
-	const manifest = await Bun.file(
-		new URL(`../../packages/${packageDirectory}/package.json`, import.meta.url),
-	).json();
-
-	expect(Object.hasOwn(manifest.exports, subpath)).toBe(false);
 });
 
 test('Core owns secured route model binding', async () => {

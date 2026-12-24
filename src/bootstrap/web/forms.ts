@@ -10,7 +10,7 @@ export interface ParsedForm {
 	files: Record<string, File>;
 }
 
-/** Compatibility shape; decoding and malformed-body handling belong to the core parser. */
+/** One value per field, split from files; decoding and malformed-body handling belong to the core parser. */
 export async function parseFormBody(request: Request): Promise<ParsedForm> {
 	const entries = await parseCoreFormBody(request, { preserveRepeated: true });
 

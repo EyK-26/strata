@@ -3,11 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	getMigrationStatus,
-	migrateDatabase,
-	rollbackDatabase,
-} from '@getstrata/core/database/migrations/runner';
+import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
@@ -106,42 +102,6 @@ test('ordinary rollback reverses a batch with mixed transaction modes and tied t
 			await db.close();
 		}
 	}, 'migration_rollback_ord'));
-
-test('status, migrate and rollback refuse to invent missing application order', () =>
-	withIsolatedPostgres(async ({ url }) => {
-		const db = new SQL({ ...postgresUrlOptions(url), max: 1 });
-
-		const definitions = ['001_base', '002_early', '003_later'].map((name): Migration => ({
-			name,
-			async up() {},
-			async down() {},
-		}));
-
-		try {
-			await db.unsafe(`
-				CREATE TABLE framework_migrations (
-					name text PRIMARY KEY, batch integer NOT NULL, checksum text,
-					run_on timestamptz NOT NULL DEFAULT now()
-				);
-				INSERT INTO framework_migrations (name, batch) VALUES ('003_later', 1), ('001_base', 1)
-			`);
-			const snapshot = async () =>
-				Array.from(await db.unsafe('SELECT * FROM framework_migrations ORDER BY name'));
-
-			const initial = await snapshot();
-
-			const error = /Incomplete framework_migrations.*application_order/;
-
-			await db.unsafe('SET default_transaction_read_only = on');
-			await expect(getMigrationStatus(db, definitions)).rejects.toThrow(error);
-			await db.unsafe('SET default_transaction_read_only = off');
-			await expect(migrateDatabase(db, definitions)).rejects.toThrow(error);
-			await expect(rollbackDatabase(db, definitions)).rejects.toThrow(error);
-			expect(await snapshot()).toEqual(initial);
-		} finally {
-			await db.close();
-		}
-	}, 'migration_missing_order'));
 
 test(
 	'CLI preview and apply reject drift before a backfill and rollback follows recorded order',

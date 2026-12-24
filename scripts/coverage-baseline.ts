@@ -15,7 +15,7 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 		'packages/strata-cli/cli.ts': null,
 		'packages/strata-cli/src/applicationCommands.ts': { funcs: 70.97, lines: 97.67 },
 		'packages/strata-cli/src/bunChildResource.ts': { funcs: 96.77, lines: 100 },
-		'packages/strata-cli/src/outboxWorker.ts': { funcs: 100, lines: 96.7 },
+		'packages/strata-cli/src/outboxWorker.ts': { funcs: 100, lines: 96.63 },
 		'packages/strata-cli/src/queueWorker.ts': { funcs: 100, lines: 93.15 },
 		'packages/strata-cli/src/scaffold/makeMigration.ts': { funcs: 100, lines: 98.98 },
 		'packages/strata-cli/src/scaffold/makePolicy.ts': { funcs: 100, lines: 96.97 },

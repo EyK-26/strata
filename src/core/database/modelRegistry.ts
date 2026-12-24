@@ -526,7 +526,7 @@ function createBoundRegistryFactory(
 				const binding = makeBinding<R, K>({ model: template });
 
 				// R is the registered physical row; M extends Model<R,K>. The implementation
-				// retains legacy conditional generic overloads whose covariance TS cannot prove.
+				// has conditional generic overloads whose covariance TS cannot prove.
 				const facade = createBoundModel<R, K, M>(binding) as BoundModel<R, K, M>;
 
 				models.set(erased, facade);

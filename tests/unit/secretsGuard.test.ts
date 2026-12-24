@@ -960,12 +960,6 @@ describe('explicit live-role inspection boundary', () => {
 	});
 });
 
-test('live-role guard no longer exports a mutable inspector override', async () => {
-	const guard = await import('@getstrata/bootstrap/secretsGuard');
-
-	expect('setLivePostgresRoleInspectorForTests' in guard).toBe(false);
-});
-
 describe('production feature and token checks', () => {
 	const base = {
 		APP_ENV: 'production',

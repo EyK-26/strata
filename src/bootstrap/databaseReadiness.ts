@@ -1,6 +1,5 @@
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { assertCompatibleMigrationHistory } from '@getstrata/core/database/migrations';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
@@ -69,7 +68,6 @@ export function createDatabaseReadinessBindings(
 	connection: string,
 	env: Environment,
 	inspectTenantSchema?: ReturnType<typeof createTenantSchemaCheck>,
-	checkHistory = false,
 ): readonly ServiceDeclaration[] {
 	const snapshot = Object.freeze({ ...env });
 
@@ -102,13 +100,6 @@ export function createDatabaseReadinessBindings(
 
 							return rows[0] ?? null;
 						});
-
-						if (checkHistory) {
-							await assertCompatibleMigrationHistory(
-								(text) => pool.execute({ text, params: [] }, { signal }),
-								'public',
-							);
-						}
 
 						const problems = await inspectTenantSchema?.(pool);
 

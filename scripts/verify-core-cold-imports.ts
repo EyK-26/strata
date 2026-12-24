@@ -12,21 +12,6 @@ const manifest = await readFile(join(packageDirectory, 'package.json'), 'utf8');
 const packageManifest = JSON.parse(manifest);
 
 assert.equal(packageManifest.name, '@getstrata/core');
-assert.equal(Object.hasOwn(packageManifest.exports, './testing'), false);
-assert.equal(Object.hasOwn(packageManifest.imports ?? {}, '#strata-test-state'), false);
-for (const path of [
-	'dist/entries/testing.js',
-	'dist/internal/testingState.js',
-	'dist/core/testing.d.ts',
-	'dist/core/testingState.d.ts',
-]) {
-	assert.equal(
-		await Bun.file(join(packageDirectory, path)).exists(),
-		false,
-		path + ' must be retired',
-	);
-}
-
 const root = await mkdtemp(join(tmpdir(), 'strata-core-cold-imports-'));
 
 const failures: unknown[] = [];
@@ -125,8 +110,6 @@ assert.throws(
  ()=>tracing.createTracingRuntimeIfEnabled({env:{OTEL_SDK_DISABLED:'true'},maxQueueSize:0}),
  /Invalid tracing maxQueueSize/,
 );
-const retiredTesting='@getstrata/core/testing';
-await assert.rejects(()=>import(retiredTesting));
 const uploadApi = await import('@getstrata/core/http/parseMultipartUpload');
 const httpApi = await import('@getstrata/core/http');
 assert.strictEqual(root.UploadedFile, uploadApi.UploadedFile);

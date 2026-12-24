@@ -101,7 +101,7 @@ export function operationContracts(
 	void response;
 	// @ts-expect-error The canonical helper requires explicit response policy.
 	createCachedJson(cache);
-	// @ts-expect-error Old dependency-container helper construction is confined to private legacy adapter.
+	// @ts-expect-error The helper takes the cache itself, not a dependency container.
 	createCachedJson({ cache }, policy);
 	// @ts-expect-error Policy is explicitly boolean.
 	createCachedJson(cache, { etagEnabled: 'false' });
@@ -110,7 +110,7 @@ export function operationContracts(
 	conditionalJsonResponse(undefined, {}, policy, { status: 201 });
 	// @ts-expect-error Canonical response path cannot omit explicit policy.
 	conditionalJsonResponse(undefined, {});
-	// @ts-expect-error Legacy third-position response init cannot bypass explicit policy.
+	// @ts-expect-error A third-position response init cannot replace the explicit policy.
 	conditionalJsonResponse(undefined, {}, { status: 201 });
 	const tagged = cache.tags('a', 'b');
 

@@ -797,8 +797,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let expectedMigrations = migrationInventoryCheck([]);
 
-		let hasFileMigrations = false;
-
 		// An unsupported Redis refuses the boot before any schema side effect.
 		if (!inspection) {
 			if (redisUrl) {
@@ -819,7 +817,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				options.mode === 'http'
 					? migrationInventoryCheck(inventory)
 					: async (database) => migrationInventoryCheck(await loadMigrations())(database);
-			hasFileMigrations = inventory.length > 0;
 
 			if (privileged) {
 				await assertOperationsDatabase(privileged, undefined, dbOptions, activeTenantsOnly);
@@ -1188,7 +1185,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											APP_DATABASE_URL: dbOptions.url,
 										},
 										inspectTenantSchema,
-										hasFileMigrations,
 									)),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({

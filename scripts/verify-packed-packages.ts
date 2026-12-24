@@ -174,7 +174,7 @@ export function typeScriptSamples(markdown: string): string[] {
 }
 
 export const DISTINCT_EXPORTS: Readonly<Record<string, readonly string[]>> = {
-	// bootstrap/web/forms wraps the core parser and returns its compatibility shape.
+	// bootstrap/web/forms wraps the core parser and splits fields from files.
 	parseFormBody: ['@getstrata/core/http/parseFormBody', '@getstrata/bootstrap/web/forms'],
 };
 

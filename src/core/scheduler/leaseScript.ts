@@ -1,6 +1,6 @@
-// Atomic Redis protocol scripts. Keep key/ARGV order and wire formats compatible.
-// KEYS[3] holds 'completed' or 'failed'; any record makes 'acquire' skip the occurrence
-// (as 7.0 runners do), and only 'retry' may claim a failed one again.
+// Atomic Redis protocol scripts. Callers depend on the key and ARGV order.
+// KEYS[3] holds 'completed' or 'failed'; any record makes 'acquire' skip the occurrence,
+// and only 'retry' may claim a failed one again.
 const LEASE_SCRIPT = `
 for _, key in ipairs(KEYS) do
   local kind = redis.call('TYPE', key).ok

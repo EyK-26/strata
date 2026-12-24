@@ -12,7 +12,6 @@ import {
 	executeMigration,
 	executeMigrationBatch,
 	MigrationChecksumError,
-	MigrationHistoryError,
 	withMigrationTransaction,
 } from './execution.ts';
 import type { Migration, MigrationDatabase, MigrationStatus } from './types.ts';
@@ -26,29 +25,6 @@ type AppliedMigrationRow = {
 type OrderedMigrationRow = AppliedMigrationRow & { application_order: number | string | bigint };
 
 const MIGRATIONS_TABLE = 'framework_migrations';
-
-// A fresh database has no history. Never infer checksums or execution order for an existing table.
-export async function assertCompatibleMigrationHistory(
-	read: (sql: string) => Promise<readonly unknown[]>,
-	scope: 'current' | 'public' = 'current',
-): Promise<void> {
-	const table = scope === 'public' ? 'public.framework_migrations' : MIGRATIONS_TABLE;
-
-	const incompatible = await read(`
-    SELECT 1
-    WHERE to_regclass('${table}') IS NOT NULL AND (
-      SELECT count(*) FROM pg_attribute
-      WHERE attrelid = to_regclass('${table}')
-        AND attname IN ('checksum', 'application_order') AND NOT attisdropped
-    ) <> 2
-  `);
-
-	if (incompatible.length) {
-		throw new MigrationHistoryError(
-			'Incomplete framework_migrations table. Both checksum and application_order are required. Verify the database and restore the original migration history.',
-		);
-	}
-}
 
 type MigrationApplyOptions = {
 	/** How to reset this database, for the message about a changed applied migration. */
@@ -119,8 +95,6 @@ function migrationsRunOnColumn(): string {
 }
 
 async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
-	await assertCompatibleMigrationHistory((sql) => db.unsafe(sql));
-
 	await db.unsafe(`
     CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
       name TEXT PRIMARY KEY,
@@ -228,8 +202,6 @@ async function getMigrationStatus(
 	migrations: readonly Migration[],
 ): Promise<MigrationStatus[]> {
 	validateMigrations(migrations);
-
-	await assertCompatibleMigrationHistory((sql) => db.unsafe(sql));
 
 	const applied = await readAppliedMigrations(db);
 

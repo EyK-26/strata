@@ -22,8 +22,6 @@ export async function queueMetricsContract(): Promise<void> {
 	createMetricsRoutes(options);
 	const ready: number | null | undefined = snapshot.priorities[0]?.ready;
 
-	// @ts-expect-error Transport selection is no longer an input.
-	readRedisQueueSnapshot('redis://localhost', { transport: 'streams' });
 	// @ts-expect-error Redis URL is mandatory for an opt-in collector.
 	createMetricsRoutes({ queue: { timeoutMs: 1000 } });
 	const lateness: number | null | undefined =

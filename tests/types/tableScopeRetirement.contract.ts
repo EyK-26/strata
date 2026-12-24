@@ -27,7 +27,7 @@ export function tableScopeContracts(database: DatabaseSession) {
 		table,
 		dependencies: [],
 		hooks: {
-			// @ts-expect-error Model definitions reject the retired hook.
+			// @ts-expect-error Model definitions have no query transformation hook.
 			transformQuery: () => ({ where: { tenant_id: 7 } }),
 		},
 		attributes: {},

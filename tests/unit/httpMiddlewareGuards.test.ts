@@ -72,7 +72,7 @@ describe('csrfMiddleware token configuration', () => {
 		expect(reached).toBe(false);
 	});
 
-	test('reads only the documented _token field and refuses the removed _csrf field', async () => {
+	test('reads the CSRF token only from the _token field', async () => {
 		const options = csrfTokenOptionsFromEnvironment(process.env);
 
 		const { token, cookie } = createCsrfTokenCookie(options);
@@ -93,10 +93,10 @@ describe('csrfMiddleware token configuration', () => {
 				async () => new Response('created', { status: 201 }),
 			);
 
-		await expect(submit({ _token: '  ', _csrf: ` ${token} ` })).rejects.toBeInstanceOf(
+		await expect(submit({ _token: '  ', csrf_token: ` ${token} ` })).rejects.toBeInstanceOf(
 			ForbiddenError,
 		);
-		await expect(submit({ _csrf: token })).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(submit({ csrf_token: token })).rejects.toBeInstanceOf(ForbiddenError);
 		expect((await submit({ _token: ` ${token} ` })).status).toBe(201);
 	});
 });

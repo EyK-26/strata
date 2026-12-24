@@ -25,7 +25,7 @@ describe('tenancyConfig', () => {
 		expect(isRlsTenancy({ TENANCY_DRIVER: 'rls' })).toBe(true);
 	});
 
-	test('rejects retired column tenancy through every reader', () => {
+	test('rejects an unknown driver through every reader', () => {
 		for (const read of [readTenancyDriver, isTenancyEnabled, isRlsTenancy]) {
 			expect(() => read({ TENANCY_DRIVER: 'column' })).toThrow(/TENANCY_DRIVER/);
 		}

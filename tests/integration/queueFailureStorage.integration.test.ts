@@ -11,9 +11,6 @@ import { compileStarterFeatures } from '../../packages/strata-starter/src/featur
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
 import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
-import addFailedJobIdentity from '../../src/db/migrations/0038_add_failed_job_identity';
-import indexMigration from '../../src/db/migrations/0042_index_failed_job_failed_at';
-import requireFailedJobIdentity from '../../src/db/migrations/0044_require_failed_job_identity';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -70,7 +67,7 @@ test('queue metrics count a bounded sample without reading failed-job payloads',
 	});
 });
 
-test('the starter schema and the fixture migration index failed jobs by failure time', async () => {
+test('the starter schema indexes failed jobs by failure time', async () => {
 	const transpiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(
 		renderStarterSchemaMigration(compileStarterFeatures(defaultLayers())),
 	);
@@ -108,19 +105,13 @@ test('the starter schema and the fixture migration index failed jobs by failure 
 						VALUES ('job', 'second', '{}', 'failed', 'stable')`,
 				),
 			).rejects.toThrow('unique constraint');
-			await indexMigration.down(sql);
-			expect(
-				await sql.unsafe("SELECT to_regclass('idx_failed_job_failed_at') AS storage_index"),
-			).toEqual([{ storage_index: null }]);
-			await indexMigration.up(sql);
-			expect(await newestFirst()).toContain('idx_failed_job_failed_at');
 		} finally {
 			await sql.close();
 		}
 	}, 'queue_storage_migration');
 });
 
-test('the fixture migrations require a job id on every failed job', async () => {
+test('the fixture migration requires a job id on every failed job and indexes failure time', async () => {
 	await withIsolatedPostgres(async ({ url }) => {
 		const sql = new SQL(url);
 
@@ -131,11 +122,10 @@ test('the fixture migrations require a job id on every failed job', async () => 
 
 		try {
 			await createFailedJobs.up(sql);
-			await addFailedJobIdentity.up(sql);
-			await requireFailedJobIdentity.up(sql);
 			await expect(anonymous()).rejects.toThrow('job_id');
-			await requireFailedJobIdentity.down(sql);
-			await anonymous();
+			expect(
+				await sql.unsafe("SELECT to_regclass('idx_failed_job_failed_at')::text AS storage_index"),
+			).toEqual([{ storage_index: 'idx_failed_job_failed_at' }]);
 		} finally {
 			await sql.close();
 		}

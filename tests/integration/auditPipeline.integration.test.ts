@@ -22,7 +22,6 @@ import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import widenRootAudit from '../../src/db/migrations/0043_widen_audit_identifiers';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
@@ -110,18 +109,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 								data_type: 'bigint',
 							})),
 						);
-						await selected.unsafe(
-							"INSERT INTO audit_log (action, subject_type) VALUES ('first','task')",
-						);
-						// The repository fixture's widening migration rolls back and forward on a populated table.
-						await widenRootAudit.down(selected);
-						await widenRootAudit.up(selected);
-						const [first] = await selected.unsafe<{ id: string }>(
-							"SELECT id::text AS id FROM audit_log WHERE action='first'",
-						);
-
-						expect(first).toEqual({ id: '1' });
-						await selected.unsafe("DELETE FROM audit_log WHERE action='first'");
 						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
 						await createAuditLogMigration('fixture_audit', { rls: tenancy === 'rls' }).up(selected);
 						await grantPostgresAppRolePrivileges(selected, {

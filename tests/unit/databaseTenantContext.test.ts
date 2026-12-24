@@ -105,7 +105,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 		});
 		expect(calls).toHaveLength(1);
 	});
-	test('retired unbounded policies reject JavaScript callers before SQL or callback admission', async () => {
+	test('policies of an unknown kind reject JavaScript callers before SQL or callback admission', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
 
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {

@@ -1,4 +1,4 @@
-// Atomic Redis protocol scripts. Keep key/ARGV order and wire formats compatible.
+// Atomic Redis protocol scripts. Callers depend on the key and ARGV order.
 const ENQUEUE_CONTROLLED = `
 local kind = redis.call('TYPE', KEYS[1]).ok
 if kind ~= 'none' and kind ~= 'stream' then return redis.error_reply('Invalid stream admission key type') end

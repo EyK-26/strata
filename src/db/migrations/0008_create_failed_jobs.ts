@@ -12,7 +12,12 @@ const migration: Migration = {
 				table.jsonb('payload');
 				table.text('exception');
 				table.timestamp('failed_at').defaultRaw('NOW()');
+				// Every writer records a failure under its logical job id; replay needs it.
+				table.text('job_id');
+				table.text('handoff').nullable();
+				table.text('delivery_key').nullable().unique();
 				table.index(['job_name'], { name: 'idx_failed_job_name' });
+				table.index(['failed_at'], { name: 'idx_failed_job_failed_at' });
 			});
 		});
 	},

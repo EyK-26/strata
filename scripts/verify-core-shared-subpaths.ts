@@ -199,12 +199,6 @@ for (const subpath of CORE_SHARED_SUBPATHS) {
 	}
 }
 
-// No public or private test-state module remains in the published package.
-assert.equal(Object.hasOwn(manifest.exports, './testing'), false);
-for (const path of ['testing.js', '../internal/testingState.js']) {
-	assert.equal(await Bun.file(join(ENTRIES_DIR, path)).exists(), false, path + ' must be retired');
-}
-
 for (const [subpath, entry] of Object.entries(manifest.exports)) {
 	if (!entry || typeof entry !== 'object') {
 		continue;

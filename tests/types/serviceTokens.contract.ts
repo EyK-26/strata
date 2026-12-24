@@ -44,7 +44,7 @@ export function serviceTokenContracts(dependencies: AppDependencies): void {
 	container.bind(count, () => 'wrong');
 	// @ts-expect-error Instances must match.
 	container.instance(count, 'wrong');
-	// @ts-expect-error An explicit generic cannot bypass the typed key through the legacy overload.
+	// @ts-expect-error An explicit generic cannot bypass the typed key through another overload.
 	container.resolve<string>(count);
 	// @ts-expect-error Get preserves the service type.
 	container.get<string>(count);
@@ -58,15 +58,15 @@ export function serviceTokenContracts(dependencies: AppDependencies): void {
 	const widened: ServiceToken<string | number> = name;
 
 	void widened;
-	// @ts-expect-error String service registration is retired.
+	// @ts-expect-error Services are registered by token, not by string.
 	container.set('legacy', 'value');
-	// @ts-expect-error String resolution is retired.
+	// @ts-expect-error Services are resolved by token, not by string.
 	container.resolve<string>('legacy');
-	// @ts-expect-error String eager initialization is retired.
+	// @ts-expect-error Eager initialization takes a token.
 	container.initialize('legacy', () => 1, new AbortController().signal);
 	// @ts-expect-error Alias targets must carry the same invariant service type.
 	container.alias(count, name);
-	// @ts-expect-error String membership queries are retired.
+	// @ts-expect-error Membership queries take a token.
 	container.has('legacy');
 	// @ts-expect-error Dependency helper requires a typed token.
 	resolveService(dependencies, 'legacy');

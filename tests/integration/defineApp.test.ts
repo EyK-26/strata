@@ -419,7 +419,7 @@ test.each([
 	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe(expected);
 });
 
-// The shape of migrations 0008, 0038, 0039 and 0041.
+// The shape of fixture migration 0008.
 const failedJobSchema =
 	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
 

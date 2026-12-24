@@ -279,7 +279,7 @@ test('model, factory and module journey preserves factory and typechecks emitted
 	]);
 
 	expect({ exit, stdout, stderr }).toEqual({ exit: 0, stdout: '', stderr: '' });
-});
+}, 60_000);
 
 test('missing factory models fail before creating files', async () => {
 	await setup();

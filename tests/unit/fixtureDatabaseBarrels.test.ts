@@ -6,7 +6,6 @@ import createTask from '../../src/db/migrations/0003_create_task';
 import createComment from '../../src/db/migrations/0004_create_comment';
 import addSoftDeletes from '../../src/db/migrations/0005_add_soft_deletes';
 import createUsersAndApiTokens from '../../src/db/migrations/0006_create_users_and_api_tokens';
-import extendApiTokens from '../../src/db/migrations/0007_extend_api_tokens';
 import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
 import * as migrations from '../../src/db/migrations/index';
 import seedFixtureDefault from '../../src/db/seeders/0001_seed_fixture';
@@ -22,7 +21,6 @@ describe('fixture database barrels', () => {
 			createCommentMigration: createComment,
 			addSoftDeletesMigration: addSoftDeletes,
 			createUsersAndApiTokensMigration: createUsersAndApiTokens,
-			extendApiTokensMigration: extendApiTokens,
 			createFailedJobsMigration: createFailedJobs,
 		});
 		expect(migrations.createOrganizationMigration).toBe(createOrganization);

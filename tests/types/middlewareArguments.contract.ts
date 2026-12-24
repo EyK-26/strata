@@ -11,7 +11,7 @@ function contracts(request: Request, server: { port: number }) {
 	const singleWrapped = composeMiddleware()(single);
 
 	singleWrapped(request);
-	// @ts-expect-error Legacy one-argument handlers do not gain arbitrary arguments.
+	// @ts-expect-error One-argument handlers do not gain arbitrary arguments.
 	singleWrapped(request, server);
 
 	const required = composeMiddleware()(

@@ -38,7 +38,7 @@ function signed(payload: string) {
 	return `strata_mfa_pending=${payload}.${createHmac('sha256', purposeKey(secret, 'pending-mfa')).update(`pending-mfa:${payload}`).digest('hex')}`;
 }
 
-test('pending MFA proof binds account version and expires without accepting legacy proofs', () => {
+test('pending MFA proof binds account version and expires and rejects malformed proofs', () => {
 	const local = pendingMfaCookieOptionsFromEnvironment({ APP_ENV: 'local' }, secret);
 
 	const header = createPendingMfaCookie(3, 7, local);

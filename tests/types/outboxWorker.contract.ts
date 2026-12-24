@@ -13,10 +13,6 @@ export function configuredOutboxWorkerContract(
 	void runOutboxWorkerCommand({ boot: async () => ({ application, outboxWorker }) });
 	// @ts-expect-error A boot must return the original application and its worker.
 	void runOutboxWorkerCommand({ boot: () => {} });
-	// @ts-expect-error A coordinator/listener list cannot replace the registered worker.
-	void runOutboxWorkerCommand({ listeners: [], boot: () => ({ application, outboxWorker }) });
-	// @ts-expect-error Parallel cleanup callbacks are no longer supported.
-	void runOutboxWorkerCommand({ close: () => {}, boot: () => ({ application, outboxWorker }) });
 	// @ts-expect-error The worker's actual typed transport is required.
 	void runOutboxWorkerCommand({ boot: () => ({ application, outboxWorker: { start: 'run' } }) });
 	// @ts-expect-error Worker configuration cannot be omitted from a successful boot.

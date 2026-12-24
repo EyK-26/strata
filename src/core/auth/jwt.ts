@@ -240,8 +240,8 @@ function signJwt(payload: JwtPayload, options: SignJwtOptions): string {
 	return `${unsigned}.${signature}`;
 }
 
-function verifyJwt(token: string, options: string | VerifyJwtOptions): JwtPayload | null {
-	const keys = validateJwtOptions(typeof options === 'string' ? { secret: options } : options);
+function verifyJwt(token: string, options: VerifyJwtOptions): JwtPayload | null {
+	const keys = validateJwtOptions(options);
 
 	const parts = token.split('.');
 

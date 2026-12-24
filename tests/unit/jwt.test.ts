@@ -40,11 +40,11 @@ describe('jwt helpers', () => {
 		const exp = Math.floor(Date.now() / 1000) + 60;
 
 		for (const sub of [true, { id: 1 }, [1], null]) {
-			expect(verifyJwt(signedToken({ sub, exp }), secret)).toBeNull();
+			expect(verifyJwt(signedToken({ sub, exp }), { secret })).toBeNull();
 		}
 
-		expect(verifyJwt(signedToken('not-claims'), secret)).toBeNull();
-		expect(verifyJwt(signedToken({ sub: 'user-1', exp }), secret)).toMatchObject({
+		expect(verifyJwt(signedToken('not-claims'), { secret })).toBeNull();
+		expect(verifyJwt(signedToken({ sub: 'user-1', exp }), { secret })).toMatchObject({
 			sub: 'user-1',
 		});
 	});
@@ -63,7 +63,7 @@ describe('jwt helpers', () => {
 			'a..c',
 			signedToken({ sub: null, exp }),
 		]) {
-			expect(verifyJwt(token, secret)).toBeNull();
+			expect(verifyJwt(token, { secret })).toBeNull();
 		}
 
 		const header = Buffer.from(JSON.stringify({ alg: 'HS256', kid: 'default' })).toString(
@@ -79,10 +79,12 @@ describe('jwt helpers', () => {
 		for (const unsigned of [malformedData, badHeader]) {
 			const signature = createHmac('sha256', secret).update(unsigned).digest('base64url');
 
-			expect(verifyJwt(`${unsigned}.${signature}`, secret)).toBeNull();
+			expect(verifyJwt(`${unsigned}.${signature}`, { secret })).toBeNull();
 		}
 
-		expect(verifyJwt(signJwt({ sub: 'candidate-2' }, { secret }), secret)?.sub).toBe('candidate-2');
+		expect(verifyJwt(signJwt({ sub: 'candidate-2' }, { secret }), { secret })?.sub).toBe(
+			'candidate-2',
+		);
 	});
 
 	test('JWT configuration never falls back to the session secret and isolates development keys', () => {
@@ -94,7 +96,7 @@ describe('jwt helpers', () => {
 
 		const token = signJwt({ sub: 7 }, configured);
 
-		expect(verifyJwt(token, sessionSecret)).toBeNull();
+		expect(verifyJwt(token, { secret: sessionSecret })).toBeNull();
 		expect(verifyJwt(token, jwtOptionsFromEnvironment(env))?.sub).toBe(7);
 		expect(
 			verifyJwt(token, jwtOptionsFromEnvironment({ ...env, APP_KEY_PREFIX: 'jwt-helper-other' })),
@@ -109,4 +111,12 @@ describe('jwt helpers', () => {
 			);
 		}
 	});
+});
+
+test('verifyJwt takes an options object, never a bare secret', () => {
+	const secret = 'synthetic-bare-secret-of-32-bytes-or-more';
+
+	const token = signJwt({ sub: 1 }, { secret });
+
+	expect(() => verifyJwt(token, secret as never)).toThrow('Explicit JWT secret is required.');
 });

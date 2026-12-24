@@ -10,6 +10,9 @@ const migration: Migration = {
 				table.string('id').primary();
 				table.foreignId('user_id', 'integer').constrained('users').cascadeOnDelete();
 				table.timestamp('expires_at');
+				table.text('user_agent').nullable();
+				table.text('ip_address').nullable();
+				table.timestamp('last_active_at').nullable();
 				table.index(['user_id'], { name: 'idx_sessions_user_id' });
 				table.index(['expires_at'], { name: 'idx_sessions_expires_at' });
 			});

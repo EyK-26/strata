@@ -1,6 +1,4 @@
 import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
-// @ts-expect-error Process-global route registries have been retired.
-import { routeRegistry } from '@getstrata/bootstrap/routeRegistry';
 
 const routes = compileRouteMap({ '/example': { GET: () => new Response() } });
 
@@ -16,5 +14,3 @@ if (route) {
 	// @ts-expect-error Route identity cannot be changed after compilation.
 	route.path = '/changed';
 }
-
-void routeRegistry;

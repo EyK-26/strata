@@ -43,7 +43,7 @@ async function createQueuePersistenceFixture(declarations: readonly ServiceDecla
 
 		await run((db) =>
 			db.execute({
-				// The shape of migrations 0008, 0038, 0039, 0041 and 0044.
+				// The shape of fixture migration 0008.
 				text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT NOT NULL,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
 				params: [],
 			}),

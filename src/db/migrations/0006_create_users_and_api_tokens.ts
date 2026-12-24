@@ -21,6 +21,8 @@ const migration: Migration = {
 				table.string('token_hash').unique();
 				table.timestamp('last_used_at').nullable();
 				table.timestamp('created_at').defaultRaw('NOW()');
+				table.timestamp('expires_at').nullable();
+				table.jsonb('abilities').defaultRaw('\'["*"]\'::jsonb');
 				table.index(['token_hash'], { name: 'idx_api_token_hash' });
 				table.index(['user_id'], { name: 'idx_api_token_user_id' });
 			});

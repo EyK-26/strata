@@ -25,7 +25,7 @@ const table = defineTable<Row, 'id'>({
 	softDeletes: true,
 });
 
-test('retired query hooks reject definitions before construction or query execution', () => {
+test('unknown model hooks reject definitions before construction or query execution', () => {
 	let constructed = false;
 
 	let transformed = false;

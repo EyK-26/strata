@@ -98,8 +98,8 @@ describe('JWT time and signing key selection', () => {
 		const single = signJwt({ sub: 1 }, { secret: active });
 
 		expect(decodeJwtHeader(single.split('.')[0] ?? '')?.kid).toBe('default');
-		expect(verifyJwt(single, active)?.sub).toBe(1);
-		expect(verifyJwt(signed, active)).toBeNull();
+		expect(verifyJwt(single, { secret: active })?.sub).toBe(1);
+		expect(verifyJwt(signed, { secret: active })).toBeNull();
 	});
 
 	test('validates every key, rejects ambiguous configuration and snapshots the ring', () => {

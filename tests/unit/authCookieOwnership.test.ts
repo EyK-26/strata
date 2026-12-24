@@ -98,14 +98,14 @@ test('two applications keep cookie names, keys, flags and lifetimes when source 
 	).toBe(false);
 	const jwt = signJwt({ sub: 7 }, jwtA);
 
-	const payload = verifyJwt(jwt, jwtA.secret);
+	const payload = verifyJwt(jwt, { secret: jwtA.secret });
 
 	if (typeof payload?.exp !== 'number' || typeof payload.iat !== 'number') {
 		throw new Error('Missing JWT lifetime');
 	}
 
 	expect(payload.exp - Math.floor(payload.iat)).toBe(60);
-	expect(verifyJwt(jwt, jwtB.secret)).toBeNull();
+	expect(verifyJwt(jwt, { secret: jwtB.secret })).toBeNull();
 	const signed = temporarySignedUrl('/download', 60, {}, sessionA.secret);
 
 	expect(hasValidSignature(signed, sessionA.secret)).toBe(true);

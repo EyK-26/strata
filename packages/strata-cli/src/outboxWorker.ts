@@ -28,10 +28,7 @@ interface OutboxWorkerOptions {
 const FINISHED = 'OUTBOX_FINISHED';
 
 async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<void> {
-	if (
-		typeof options.boot !== 'function' ||
-		['listeners', 'outbox', 'close', 'flush', 'drain'].some((key) => Object.hasOwn(options, key))
-	) {
+	if (typeof options.boot !== 'function') {
 		throw new TypeError('Outbox workers require boot() returning an application-owned transport.');
 	}
 

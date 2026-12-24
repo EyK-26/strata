@@ -140,7 +140,7 @@ for (const tenancy of ['none'] as const) {
 	});
 }
 
-test('retired tenancy fails before boot construction or delegated service authority', () => {
+test('an unknown tenancy fails before boot construction or delegated service authority', () => {
 	expect(() => fixture('column' as never)).toThrow('tenancy must be none or rls');
 	const invoke: PersistenceInvocation = async () => {
 		throw new Error('Rejected tenancy cannot invoke persistence.');
