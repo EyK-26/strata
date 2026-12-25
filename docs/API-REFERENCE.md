@@ -52,6 +52,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/routes`
 - `@getstrata/bootstrap/schedule`
 - `@getstrata/bootstrap/secretsGuard`
+- `@getstrata/bootstrap/testDatabase`
 - `@getstrata/bootstrap/testing`
 - `@getstrata/bootstrap/web/routing`
 - `@getstrata/bootstrap/web/server`

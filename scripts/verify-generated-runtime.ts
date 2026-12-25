@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
+import { awaitReady } from '../tests/helpers/awaitReady';
 import { throwFailures } from '../tests/helpers/childSupervisor.ts';
 import {
 	runtimeFixtureAdminEmail,
@@ -903,7 +904,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		assert.equal(liveness.status, 200);
 		assert.equal(await liveness.text(), 'ok');
 		assert.equal(liveness.headers.get('cache-control'), 'no-store');
-		const readiness = await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) });
+		const readiness = await awaitReady(origin);
 
 		assert.equal(readiness.status, 200);
 		const readinessBody: unknown = await readiness.json();

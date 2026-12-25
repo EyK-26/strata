@@ -2,10 +2,13 @@ import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
-import { NAME_FIELD } from './fields.ts';
+import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { applyModuleFields } from './moduleFields.ts';
+import { parentFixtures } from './relations.ts';
+import { importPath as sourcePath } from './renderModel.ts';
 import { moduleTable, renderModuleScaffold } from './renderModule';
+import { renderResourceTest } from './renderResourceTest';
 import { renderRlsModuleScaffold, rlsModuleTable } from './renderRlsModule';
 import { renderTableMigration } from './renderTableMigration';
 import { appRelativePath, scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
@@ -29,6 +32,52 @@ function moduleFiles(directory: string, files: ReadonlyMap<string, string>, labe
 		content,
 		label,
 	}));
+}
+
+/** The feature test of the module's API. */
+async function featureTest(options: {
+	readonly moduleName: string;
+	readonly directory: readonly string[];
+	readonly collection: string;
+	readonly table: string;
+	readonly fields: readonly FieldSpec[];
+	readonly rls: boolean;
+	/** The collection path of the page `--web` adds. */
+	readonly page?: string;
+}) {
+	const { moduleName, collection, fields, page } = options;
+
+	const segments = ['tests', 'feature', `${moduleName}Module.test.ts`];
+
+	const specifier = (file: string) => sourcePath(join(process.cwd(), ...segments), file);
+
+	const model = join(process.cwd(), ...options.directory, 'models', `${moduleName}.ts`);
+
+	return {
+		label: 'Feature test',
+		segments,
+		content: renderResourceTest({
+			routes: `api.${collection}`,
+			table: options.table,
+			model: { name: moduleName, from: specifier(model) },
+			rls: options.rls,
+			fields,
+			parents: await parentFixtures(fields),
+			web: page
+				? {
+						page: {
+							target: `/${page}`,
+							component: {
+								name: `${moduleName}Index`,
+								from: specifier(join(process.cwd(), 'resources', 'js', 'pages', page, 'index.tsx')),
+							},
+							props: '{ records: [] }',
+						},
+					}
+				: undefined,
+			specifier,
+		}),
+	};
 }
 
 async function makeModuleCommand(...input: string[]): Promise<void> {
@@ -135,6 +184,15 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 					content: migration,
 					label: 'Migration',
 				},
+				await featureTest({
+					moduleName,
+					directory: directorySegments,
+					collection,
+					table,
+					fields,
+					rls: true,
+					page: withWeb ? collection : undefined,
+				}),
 			],
 			tableCreationGuard(table, migrationName),
 		);
@@ -149,7 +207,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 			'The module registers its model and grants members its API token abilities in index.ts.',
 		);
 		console.log(
-			'Review the migration and implement the resource policy; it denies every action until you do.',
+			`Review the migration. ${moduleName}Policy allows the administrators of the workspace and refuses everyone else: change it to decide who else may act.`,
 		);
 
 		return;
@@ -193,6 +251,15 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 				}),
 				label: 'Migration',
 			},
+			await featureTest({
+				moduleName,
+				directory: directorySegments,
+				collection: pluralSlug,
+				table: tableName,
+				fields,
+				rls: false,
+				page: withWeb ? pluralSlug : undefined,
+			}),
 		],
 		tableCreationGuard(tableName, migrationName),
 	);
@@ -205,7 +272,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);
 	console.log(
-		`The module registers ${moduleName} and grants members the API token abilities ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
+		`The module registers ${moduleName} and grants members the API token abilities ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. ${moduleName}Policy allows administrators and refuses everyone else: change it to decide who else may act.`,
 	);
 	console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 	printInverseRelations(moduleName, [...directorySegments, 'models', `${moduleName}.ts`], declared);

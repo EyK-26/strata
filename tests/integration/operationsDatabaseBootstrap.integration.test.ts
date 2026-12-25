@@ -4,7 +4,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { routeHandler } from '@getstrata/bootstrap/testing';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -23,6 +22,7 @@ import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postg
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+import { routeHandler } from '../helpers/routeHandler';
 
 async function identity(database: SelectedSession) {
 	const [row] = await database.execute<{ role: string; read_only: string }>({

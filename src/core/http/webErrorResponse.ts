@@ -13,7 +13,11 @@ import { requestPrefersJson } from './contentNegotiation';
 import { developmentErrorPage } from './developmentError';
 import { formFailureResponse } from './formState';
 import type { FormRequestOptions } from './formState';
-import { MailDeliveryHttpError, mapRequestError } from './requestError';
+import {
+	ApplicationUnavailableError,
+	MailDeliveryHttpError,
+	mapRequestError,
+} from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
 import { type FieldErrors, normalizeFieldErrors } from './validationFields';
@@ -129,7 +133,7 @@ async function webErrorResponse(
 			? normalizeFieldErrors(mappedError.details)
 			: undefined;
 
-	return htmlErrorResponse(
+	const page = await htmlErrorResponse(
 		{
 			status: mappedError.status,
 			title: errorPageTitle(mappedError.status, mappedError.message),
@@ -150,6 +154,12 @@ async function webErrorResponse(
 		},
 		options.render,
 	);
+
+	if (mappedError instanceof ApplicationUnavailableError) {
+		page.headers.set('Retry-After', String(mappedError.retryAfterSeconds));
+	}
+
+	return page;
 }
 
 export type { FieldErrors, WebErrorResponseOptions };

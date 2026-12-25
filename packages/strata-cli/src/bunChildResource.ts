@@ -51,6 +51,8 @@ interface NativeHost {
 	/** Called each time the child reports that its server is listening. */
 	readonly ready?: () => void;
 	readonly shutdownTimeoutMs?: number;
+	/** Settings of the child over this process's environment. */
+	readonly env?: Readonly<Record<string, string>>;
 	readonly exit?: (code: number) => void;
 	/** The clock that tells a repeated delivery of the first signal from a second one. */
 	readonly now?: () => number;
@@ -154,7 +156,11 @@ function createBunChildSupervisor(
 	const options: NativeSpawnOptions = Object.freeze({
 		cwd: app.root,
 		// The child stops gracefully when its parent is no longer this process.
-		env: Object.freeze({ ...process.env, STRATA_SUPERVISOR_PID: String(process.pid) }),
+		env: Object.freeze({
+			...process.env,
+			...host.env,
+			STRATA_SUPERVISOR_PID: String(process.pid),
+		}),
 		stdin: 'inherit',
 		stdout: 'inherit',
 		stderr: 'inherit',

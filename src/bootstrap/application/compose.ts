@@ -81,6 +81,7 @@ import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTran
 import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
 import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
 import { type AuthEventLogger, AuthEvents } from '@getstrata/core/security/securityEvents';
+import type { StorageDriver } from '@getstrata/core/storage/storage';
 import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
@@ -154,7 +155,7 @@ import { type ApplicationSchedule, createAppSchedule } from '../schedule';
 import { createSeedRunner } from '../seeding';
 import { createPrivilegedTenantResolver } from '../tenantResolution';
 import { selectedTestDatabase } from '../testDatabase';
-import { createTestFixtures, type TestFixtures } from '../testing/fixtures';
+import type { TestTools } from '../testing/tools';
 
 import type { AssemblyStep } from './assembly';
 import { createBootAuth } from './authentication';
@@ -190,9 +191,12 @@ import {
 } from './services';
 
 export interface BootstrapOptions {
-	/** Enable fixture tools and optionally capture mail in an explicitly selected test database. */
+	/** Enable test tools, and replace drivers, in an explicitly selected test database. */
 	testing?: {
 		readonly mail?: MailDriver;
+		/** Receives the log instead of the process streams. */
+		readonly log?: import('@getstrata/core/logging/logger').LogSink;
+		readonly storage?: StorageDriver;
 		/** Replace a registered service by its token. */
 		readonly services?: readonly ServiceDeclaration[];
 	};
@@ -287,7 +291,7 @@ function applicationInspection(
 export interface BootstrappedAppFields {
 	application: Application;
 	/** Present only when this boot explicitly enables testing on an isolated test database. */
-	readonly testFixtures?: TestFixtures;
+	readonly testTools?: TestTools;
 	auditExport: AuditExporter;
 	invoke: PersistenceInvocation;
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
@@ -856,9 +860,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		}
 
 		if (options.testing && (production || !selectedTestDatabase(env))) {
-			throw new Error(
-				'Testing tools require a dedicated database selected through testEnvironment.',
-			);
+			throw new Error('Testing tools require a dedicated database chosen by useApplication().');
 		}
 
 		// The framework's own lines go to the logging buffer, whatever this token holds.
@@ -868,15 +870,26 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			);
 		}
 
-		const testMail = options.testing?.mail;
+		const { mail: testMail, storage: testStorage } = options.testing ?? {};
 
 		// Describing an application calls none of its factories: they may connect to services.
 		const drivers = resolveApplicationDrivers(
 			env,
-			inspection ? {} : testMail ? { ...definition, mail: () => testMail } : definition,
+			inspection
+				? {}
+				: {
+						...definition,
+						...(testMail ? { mail: () => testMail } : {}),
+						...(testStorage ? { storage: () => testStorage } : {}),
+					},
 		);
 
-		const logging = createApplicationLogging(env, options.logging);
+		const testLog = options.testing?.log;
+
+		const logging = createApplicationLogging(
+			env,
+			testLog ? { ...options.logging, sink: testLog, closeSink: false } : options.logging,
+		);
 
 		const logger = logging.logger;
 
@@ -1483,12 +1496,13 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				application: handle.application,
 				...(options.testing
 					? {
-							testFixtures: createTestFixtures({
+							testTools: Object.freeze({
 								environment: env,
 								invoke: run,
 								operations: isolated ? operations : undefined,
 								resolveTenant: tenantResolver,
 								accounts: definition.auth.accounts,
+								auth,
 								outbox: coordinator,
 							}),
 						}

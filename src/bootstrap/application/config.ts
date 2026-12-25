@@ -28,6 +28,8 @@ export interface ApplicationConfig {
 	readonly postCommitTimeoutMs?: number;
 	/** The `strata start` or `strata dev` process that supervises this server, if any. */
 	readonly supervisorPid?: number;
+	/** The port `strata dev` listens on in front of this server, which is the one to name. */
+	readonly devPort?: number;
 }
 
 export function snapshotPublicTenancy(
@@ -91,5 +93,6 @@ export function loadApplicationConfig(
 		...(lifecycle.STRATA_SUPERVISOR_PID === undefined
 			? {}
 			: { supervisorPid: lifecycle.STRATA_SUPERVISOR_PID }),
+		...(Number(env.STRATA_DEV_PORT) ? { devPort: Number(env.STRATA_DEV_PORT) } : {}),
 	});
 }

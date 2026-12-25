@@ -2,7 +2,7 @@
  * Under row-level security a signed-in identity reaches a workspace's routes only as its member,
  * whatever it signed in with and whether or not `workspaceGrants` adds abilities.
  */
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,12 +13,10 @@ import { SQL } from 'bun';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { createTestApp, resetTestDatabase, testEnvironment } from '../../src/bootstrap/testing';
+import { type TestCalls, type TestHarness, useApplication } from '../../src/bootstrap/testing';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { generateTotp } from '../../src/core/security/totp';
 import { User } from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
 
@@ -75,33 +73,74 @@ function definition(workspaceGrants?: { owner: string[]; admin: string[]; member
 	});
 }
 
-const suffix = crypto.randomUUID().replaceAll('-', '');
+const suffix = crypto.randomUUID().slice(0, 8);
 
-const role = `access_runtime_${suffix}`;
+const name = `strata_access_test_${suffix}`;
 
-const operator = `access_operator_${suffix}`;
+const owner = `strata_access_owner_${suffix}`;
+
+const runtime = `strata_access_app_${suffix}`;
+
+const operator = `strata_access_ops_${suffix}`;
 
 const password = `Access-${crypto.randomUUID()}`;
 
-let root = '';
+const server = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
 
-let database: Awaited<ReturnType<typeof createIsolatedPostgres>>;
+const url = (role: string) => {
+	const target = new URL(server);
 
-let input: Record<string, string>;
+	target.username = role;
+	target.password = password;
+	target.pathname = `/${name}`;
 
-async function administer<T>(statement: string, params: unknown[] = []): Promise<T[]> {
-	const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+	return target.href;
+};
+
+const environment = {
+	APP_ENV: 'test',
+	OTEL_SDK_DISABLED: 'true',
+	SESSION_SECRET: 's'.repeat(48),
+	TOKEN_HASH_PEPPER: 'p'.repeat(48),
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+	AUTH_BASIC_ENABLED: 'true',
+	TEST_DATABASE_URL: url(runtime),
+	TEST_MIGRATION_DATABASE_URL: url(owner),
+	TEST_OPERATIONS_DATABASE_URL: url(operator),
+};
+
+const root = await pageRoot(ACCOUNT_PAGE_FILES);
+
+/** As the server's superuser, in the database the application under test runs on. */
+async function administer(app: TestHarness, statement: string, params: unknown[] = []) {
+	const target = new URL(server);
+
+	target.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+
+	const sql = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 
 	try {
-		return await sql.unsafe<T[]>(statement, params);
+		await sql.unsafe(statement, params);
+	} finally {
+		await sql.close();
+	}
+}
+
+async function asServer(statements: readonly string[]) {
+	const sql = new SQL({ ...postgresUrlOptions(server.href), max: 1 });
+
+	try {
+		for (const statement of statements) {
+			await sql.unsafe(statement);
+		}
 	} finally {
 		await sql.close();
 	}
 }
 
 beforeAll(async () => {
-	root = await pageRoot(ACCOUNT_PAGE_FILES);
 	await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+	await writeFile(join(root, 'src/app.ts'), '');
 	await writeSourceTsconfig(join(root, 'tsconfig.json'));
 	await writeFile(
 		join(root, 'src/db/migrations/0001_framework.ts'),
@@ -121,313 +160,245 @@ export default createAccountSchemaMigration('0002_account_schema', { rls: true }
 export default createWebhooksSchemaMigration('0003_webhooks_schema', { rls: true });
 `,
 	);
-	database = await createIsolatedPostgres('workspace_access');
+	await asServer([
+		`CREATE ROLE ${owner} LOGIN CREATEDB PASSWORD '${password}'`,
+		`CREATE ROLE ${runtime} LOGIN PASSWORD '${password}'`,
+		`CREATE ROLE ${operator} LOGIN BYPASSRLS PASSWORD '${password}'`,
+		`CREATE DATABASE ${name} OWNER ${owner}`,
+	]);
 
-	const secret = crypto.randomUUID();
+	const granted = new SQL({ ...postgresUrlOptions(url(owner)), max: 1 });
 
-	const runtime = new URL(database.url);
-
-	await administer(`CREATE ROLE ${role} LOGIN PASSWORD '${secret}'`);
-	await administer(`CREATE ROLE ${operator} LOGIN PASSWORD '${secret}' BYPASSRLS NOINHERIT`);
-	runtime.username = role;
-	runtime.password = secret;
-
-	const operations = new URL(runtime);
-
-	operations.username = operator;
-	input = {
-		TEST_DATABASE_URL: runtime.href,
-		TEST_MIGRATION_DATABASE_URL: database.url,
-		TEST_OPERATIONS_DATABASE_URL: operations.href,
-		SESSION_SECRET: 's'.repeat(48),
-		TOKEN_HASH_PEPPER: 'p'.repeat(48),
-		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-		AUTH_BASIC_ENABLED: 'true',
-		LOGIN_RATE_LIMIT_MAX_ATTEMPTS: '1000',
-	};
+	try {
+		// What provisioning gives the roles; the migrations grant the runtime its tables.
+		await granted.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtime}, ${operator}`);
+		await granted.unsafe(
+			`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${operator}`,
+		);
+		await granted.unsafe(
+			`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${operator}`,
+		);
+	} finally {
+		await granted.close();
+	}
 });
 
 afterAll(async () => {
-	await administer(`DROP OWNED BY ${role}, ${operator}`);
-	await administer(`DROP ROLE ${role}, ${operator}`);
-	await database?.drop();
+	const sql = new SQL({ ...postgresUrlOptions(server.href), max: 1 });
+
+	try {
+		const copies = await sql.unsafe<{ datname: string }[]>(
+			'SELECT datname FROM pg_database WHERE starts_with(datname, $1)',
+			[name],
+		);
+
+		for (const { datname } of copies) {
+			await sql.unsafe(`DROP DATABASE IF EXISTS ${datname} WITH (FORCE)`);
+		}
+	} finally {
+		await sql.close();
+	}
+
+	await asServer([`DROP ROLE ${runtime}`, `DROP ROLE ${operator}`, `DROP ROLE ${owner}`]);
 	await rm(root, { recursive: true, force: true });
 });
 
 const STATES = ['member', 'admin', 'outsider', 'suspended'] as const;
 
-test.each([
+describe.each([
 	['without workspaceGrants', undefined],
 	['with workspaceGrants', { owner: [], admin: ['extra:read'], member: [] }],
-])(
-	'workspace routes admit members alone %s',
-	async (_label, grants) => {
-		const app = definition(grants);
+])('%s', (_label, grants) => {
+	const app = useApplication({ app: definition(grants), root, environment });
 
-		await resetTestDatabase(app, input, { root });
+	test('workspace routes admit members alone', async () => {
+		const elsewhere = await app.workspace();
 
-		const tested = await createTestApp(app, {
-			environment: testEnvironment(input, app) ?? {},
-			root,
-		});
+		const people: Record<
+			string,
+			{ id: number; session: TestCalls; token: TestCalls; basic: TestCalls }
+		> = {};
 
-		try {
-			await administer("INSERT INTO tenant (id, slug) VALUES (2, 'two') ON CONFLICT DO NOTHING");
+		for (const state of STATES) {
+			const account = await app.user({ password, role: state === 'admin' ? 'admin' : 'member' });
 
-			const people: Record<string, { id: number; session: Client; token: Client; basic: Client }> =
-				{};
+			const session = app.actingAs(account);
 
-			const { testFixtures } = tested.app;
+			const token = app.actingAs(account, {
+				abilities: state === 'admin' ? ['ledger:read', 'ledger:close'] : ['ledger:read'],
+			});
 
-			ok(testFixtures);
+			const authorization = `Basic ${btoa(`${account.email}:${password}`)}`;
 
-			for (const state of STATES) {
-				const email = `${state}@example.test`;
+			// Both credentials are issued now, to a member; membership is what each request is judged by.
+			(await session.get('/api/v1/auth/me')).assertOk();
+			(await token.get('/api/v1/ledger/read')).assertOk();
 
-				const account = await testFixtures.users.create({
-					email,
-					password,
-					verified: true,
-					mfa: state === 'admin',
-				});
-
-				// The session is opened before MFA is on, which would add a second login step.
-				await administer('UPDATE users SET mfa_enabled = FALSE WHERE id = $1', [account.id]);
-
-				const session = await tested.client().withCsrf();
-
-				const signedIn = await session.postJson('/api/v1/auth/login', { email, password });
-
-				expect(signedIn.status).toBe(200);
-
-				// An elevated role counts once the account has MFA.
-				if (state === 'admin') {
-					await administer('UPDATE users SET mfa_enabled = TRUE WHERE id = $1', [account.id]);
-					await administer("UPDATE workspace_memberships SET role = 'admin' WHERE user_id = $1", [
-						account.id,
-					]);
-				}
-
-				await session.withCsrf();
-
-				const code = account.code();
-
-				const issued = await session.postJson('/api/v1/auth/tokens', {
-					email,
-					password,
-					...(code ? { mfa_code: code } : {}),
-					token_name: state,
-					abilities: state === 'admin' ? ['ledger:read', 'ledger:close'] : ['ledger:read'],
-				});
-
-				expect(issued.status).toBe(200);
-
-				const body = (await issued.json()) as { token: string };
-
-				const token = tested.client();
-
-				token.actingAs({ bearer: body.token });
-
-				const basic = tested.client();
-
-				const header = `Basic ${btoa(`${email}:${password}`)}`;
-
-				people[state] = {
-					id: account.id,
-					session,
-					token,
-					basic: {
-						...basic,
-						get: (path) => basic.get(path, { headers: { authorization: header } }),
-					},
-				};
-			}
-
-			// Credentials were issued to members; membership is what each request is judged by.
-			await administer(
-				"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (2, $1, 'owner', 'active')",
-				[people.outsider?.id],
-			);
-			// The outsider's token is one of the other workspace.
-			await administer('UPDATE api_tokens SET tenant_id = 2 WHERE user_id = $1', [
-				people.outsider?.id,
-			]);
-			await administer('DELETE FROM workspace_memberships WHERE tenant_id = 1 AND user_id = $1', [
-				people.outsider?.id,
-			]);
-			await administer("UPDATE workspace_memberships SET status = 'suspended' WHERE user_id = $1", [
-				people.suspended?.id,
-			]);
-
-			const guest = tested.client();
-
-			const routes = ['/api/v1/notes', '/pages/notes', '/api/v1/ledger'];
-
-			const open = ['/api/v1/open', '/pages/open'];
-
-			const seen: Record<string, unknown> = {};
-
-			const expected: Record<string, unknown> = {};
-
-			const visit = async (label: string, client: Client, path: string) => {
-				const response = await client.get(path);
-
-				seen[`${label} ${path}`] =
-					response.status === 200
-						? ((await response.json()) as { user: unknown })
-						: response.status;
+			people[state] = {
+				id: account.id,
+				session,
+				token,
+				basic: { ...app, get: (path) => app.get(path, { headers: { authorization } }) },
 			};
-
-			for (const path of routes) {
-				await visit('guest', guest, path);
-				expected[`guest ${path}`] = path.startsWith('/pages') ? 302 : 401;
-			}
-
-			for (const path of open) {
-				await visit('guest', guest, path);
-				expected[`guest ${path}`] = { user: null };
-			}
-
-			for (const state of STATES) {
-				const person = people[state] as Person;
-
-				const member = state === 'member' || state === 'admin';
-
-				// A password alone does not pass for an account with MFA.
-				const credentials =
-					state === 'admin'
-						? (['session', 'token'] as const)
-						: (['session', 'token', 'basic'] as const);
-
-				for (const credential of credentials) {
-					const client = person[credential];
-
-					// An opaque token reaches only routes that name an ability.
-					const paths = credential === 'token' ? ['/api/v1/ledger/read'] : routes;
-
-					for (const path of paths) {
-						await visit(`${state} ${credential}`, client, path);
-						expected[`${state} ${credential} ${path}`] = member ? { user: person.id } : 403;
-					}
-
-					await visit(`${state} ${credential}`, client, '/api/v1/ledger/close');
-					expected[`${state} ${credential} /api/v1/ledger/close`] =
-						state === 'admin' ? { user: person.id } : 403;
-
-					if (credential === 'token') {
-						continue;
-					}
-
-					for (const path of open) {
-						await visit(`${state} ${credential}`, client, path);
-						// Signing in asks for the membership even where a guest may look.
-						expected[`${state} ${credential} ${path}`] = member ? { user: person.id } : 403;
-					}
-				}
-
-				// Account routes need no membership.
-				const me = await person.session.get('/api/v1/auth/me');
-
-				seen[`${state} account`] = me.status;
-				expected[`${state} account`] = 200;
-			}
-
-			expect(seen).toEqual(expected);
-
-			for (const state of ['outsider', 'suspended'] as const) {
-				const session = people[state]?.session as Client;
-
-				await session.withCsrf();
-				expect((await session.postJson('/api/v1/notes', {})).status).toBe(403);
-			}
-		} finally {
-			await tested.stop();
 		}
-	},
-	60_000,
-);
 
-type Person = { id: number; session: Client; token: Client; basic: Client };
-
-type Client = Awaited<ReturnType<Awaited<ReturnType<typeof createTestApp>>['client']>>;
-
-test('without workspaceGrants the first owner fills the workspace, and members do not manage it', async () => {
-	const app = definition();
-
-	await resetTestDatabase(app, input, { root });
-
-	const environment = testEnvironment(input, app) ?? {};
-
-	const tested = await createTestApp(app, { environment, root });
-
-	try {
-		const { accountCommands } = await buildApplication(app, { root });
-
-		ok(accountCommands?.provisionInitialAdmin);
-		const provisioned = await accountCommands.provisionInitialAdmin(
-			{
-				email: 'owner@example.test',
-				name: 'Owner',
-				password,
-				tenantId: 1,
-				localMfa: true,
-			},
-			environment,
+		await administer(
+			app,
+			"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active')",
+			[elsewhere.id, people.outsider?.id],
+		);
+		// The outsider's token is one of the other workspace.
+		await administer(app, 'UPDATE api_tokens SET tenant_id = $1 WHERE user_id = $2', [
+			elsewhere.id,
+			people.outsider?.id,
+		]);
+		await administer(
+			app,
+			'DELETE FROM workspace_memberships WHERE tenant_id = 1 AND user_id = $1',
+			[people.outsider?.id],
+		);
+		await administer(
+			app,
+			"UPDATE workspace_memberships SET status = 'suspended' WHERE user_id = $1",
+			[people.suspended?.id],
 		);
 
-		const secret = new URL(provisioned?.otpauth ?? '').searchParams.get('secret') ?? '';
+		const routes = ['/api/v1/notes', '/pages/notes', '/api/v1/ledger'];
 
-		const owner = await tested.client().withCsrf();
+		const open = ['/api/v1/open', '/pages/open'];
 
-		const ownerLogin = await owner.postJson('/api/v1/auth/login', {
-			email: 'owner@example.test',
-			password,
-			mfa_code: generateTotp(secret),
-		});
+		const seen: Record<string, unknown> = {};
 
-		expect(ownerLogin.status).toBe(200);
-		await owner.withCsrf();
+		const expected: Record<string, unknown> = {};
 
-		const invited = await owner.postJson('/api/v1/workspace/memberships', {
-			action: 'invite',
-			email: 'joiner@example.test',
-		});
+		const visit = async (label: string, client: TestCalls, path: string) => {
+			const response = await client.get(path);
 
-		expect(invited.status).toBe(202);
+			seen[`${label} ${path}`] = response.status === 200 ? response.json : response.status;
+		};
 
-		const joiner = await tested.client().withCsrf();
+		for (const path of routes) {
+			await visit('guest', app, path);
+			expected[`guest ${path}`] = path.startsWith('/pages') ? 302 : 401;
+		}
 
-		const registered = await joiner.postJson('/api/v1/auth/register', {
-			name: 'Joiner',
-			email: 'joiner@example.test',
-			password,
-		});
+		for (const path of open) {
+			await visit('guest', app, path);
+			expected[`guest ${path}`] = { user: null };
+		}
 
-		expect(registered.status).toBe(201);
-		await administer('UPDATE users SET email_verified_at = NOW() WHERE email_verified_at IS NULL');
-		await joiner.withCsrf();
-		expect(
-			(await joiner.postJson('/api/v1/auth/login', { email: 'joiner@example.test', password }))
-				.status,
-		).toBe(200);
-		expect((await joiner.get('/pages/notes')).status).toBe(403);
+		for (const state of STATES) {
+			const person = people[state] as Person;
 
-		await joiner.withCsrf();
-		expect((await joiner.postJson('/api/v1/auth/workspace-invitation', {})).status).toBe(200);
-		expect((await joiner.get('/pages/notes')).status).toBe(200);
+			const member = state === 'member' || state === 'admin';
 
-		await joiner.withCsrf();
-		const refused = await joiner.postJson('/api/v1/workspace/memberships', {
-			action: 'invite',
-			email: 'third@example.test',
-		});
+			// A password alone does not pass for an account with MFA.
+			const credentials =
+				state === 'admin'
+					? (['session', 'token'] as const)
+					: (['session', 'token', 'basic'] as const);
 
-		expect(refused.status).toBe(403);
-		expect((await joiner.get('/api/v1/workspace/invitations')).status).toBe(403);
-		expect((await joiner.get('/api/v1/webhooks')).status).toBe(403);
-		expect((await owner.get('/api/v1/workspace/invitations')).status).toBe(200);
-		expect((await owner.get('/api/v1/webhooks')).status).toBe(200);
-	} finally {
-		await tested.stop();
-	}
-}, 60_000);
+			for (const credential of credentials) {
+				const client = person[credential];
+
+				// An opaque token reaches only routes that name an ability.
+				const paths = credential === 'token' ? ['/api/v1/ledger/read'] : routes;
+
+				for (const path of paths) {
+					await visit(`${state} ${credential}`, client, path);
+					expected[`${state} ${credential} ${path}`] = member ? { user: person.id } : 403;
+				}
+
+				await visit(`${state} ${credential}`, client, '/api/v1/ledger/close');
+				expected[`${state} ${credential} /api/v1/ledger/close`] =
+					state === 'admin' ? { user: person.id } : 403;
+
+				if (credential === 'token') {
+					continue;
+				}
+
+				for (const path of open) {
+					await visit(`${state} ${credential}`, client, path);
+					// Signing in asks for the membership even where a guest may look.
+					expected[`${state} ${credential} ${path}`] = member ? { user: person.id } : 403;
+				}
+			}
+
+			// Account routes need no membership.
+			seen[`${state} account`] = (await person.session.get('/api/v1/auth/me')).status;
+			expected[`${state} account`] = 200;
+		}
+
+		expect(seen).toEqual(expected);
+
+		for (const state of ['outsider', 'suspended'] as const) {
+			(await (people[state] as Person).session.post('/api/v1/notes', {})).assertForbidden();
+		}
+	}, 60_000);
+});
+
+type Person = { id: number; session: TestCalls; token: TestCalls; basic: TestCalls };
+
+describe('without workspaceGrants', () => {
+	const definitionWithoutGrants = definition();
+
+	const app = useApplication({ app: definitionWithoutGrants, root, environment });
+
+	test('the first owner fills the workspace, and members do not manage it', async () => {
+		const { accountCommands } = await buildApplication(definitionWithoutGrants, { root });
+
+		ok(accountCommands?.provisionInitialAdmin);
+
+		await accountCommands.provisionInitialAdmin(
+			{ email: 'owner@example.test', name: 'Owner', password, tenantId: 1, localMfa: true },
+			app.environment,
+		);
+
+		const [first] = await app.run((db) =>
+			db.execute<{ id: number }>({
+				text: 'SELECT user_id AS id FROM workspace_memberships',
+				params: [],
+			}),
+		);
+
+		ok(first);
+
+		const owner = app.actingAs({ id: first.id, workspaceId: 1 });
+
+		(
+			await owner.post('/api/v1/workspace/memberships', {
+				action: 'invite',
+				email: 'joiner@example.test',
+			})
+		).assertStatus(202);
+
+		// The guest registers and signs in, and is the joiner from here on.
+		(
+			await app.post('/api/v1/auth/register', {
+				name: 'Joiner',
+				email: 'joiner@example.test',
+				password,
+			})
+		).assertStatus(201);
+		await administer(
+			app,
+			'UPDATE users SET email_verified_at = NOW() WHERE email_verified_at IS NULL',
+		);
+		(await app.post('/api/v1/auth/login', { email: 'joiner@example.test', password })).assertOk();
+		(await app.get('/pages/notes')).assertForbidden();
+
+		(await app.post('/api/v1/auth/workspace-invitation', {})).assertOk();
+		(await app.get('/pages/notes')).assertOk();
+
+		(
+			await app.post('/api/v1/workspace/memberships', {
+				action: 'invite',
+				email: 'third@example.test',
+			})
+		).assertForbidden();
+		(await app.get('/api/v1/workspace/invitations')).assertForbidden();
+		(await app.get('/api/v1/webhooks')).assertForbidden();
+		(await owner.get('/api/v1/workspace/invitations')).assertOk();
+		(await owner.get('/api/v1/webhooks')).assertOk();
+	}, 60_000);
+});

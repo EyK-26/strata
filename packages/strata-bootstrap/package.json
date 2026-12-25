@@ -94,6 +94,11 @@
 			"import": "./dist/entries/testing.js",
 			"default": "./dist/entries/testing.js"
 		},
+		"./testDatabase": {
+			"types": "./dist/bootstrap/testDatabase.d.ts",
+			"import": "./dist/entries/testDatabase.js",
+			"default": "./dist/entries/testDatabase.js"
+		},
 		"./buildModuleRoutes": {
 			"types": "./dist/bootstrap/buildModuleRoutes.d.ts",
 			"import": "./dist/entries/buildModuleRoutes.js",

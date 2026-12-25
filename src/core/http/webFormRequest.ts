@@ -19,10 +19,13 @@ function hasKind(rule: ValidationRule, kind: 'array' | 'boolean'): boolean {
 	return 'valueKind' in rule && rule.valueKind === kind;
 }
 
-/** A typed rule (email, enum, number and so on) that cannot take a value from a blank input. */
+/** A typed rule (email, enum, number, a pattern and so on) that cannot take a blank input. */
 function rejectsBlank(rule: ValidationRule): boolean {
 	return (
-		'normalize' in rule && typeof rule.normalize === 'function' && rule.normalize('') === undefined
+		('refusesBlank' in rule && rule.refusesBlank === true) ||
+		('normalize' in rule &&
+			typeof rule.normalize === 'function' &&
+			rule.normalize('') === undefined)
 	);
 }
 
@@ -36,6 +39,22 @@ function isBlank(entry: unknown): boolean {
 
 function rulesOf(definition: ValidationSchema[string]) {
 	return 'rules' in definition ? definition.rules : definition;
+}
+
+/** Where a blank input stands for no value: `null` for a nullable field, and nothing otherwise. */
+function withoutValue(
+	field: string,
+	rules: readonly ValidationRule[],
+): Array<[string, null | undefined]> {
+	if (rules.some((rule) => 'nullable' in rule)) {
+		return [[field, null]];
+	}
+
+	// The form sent the field, so `sometimes` does not skip it: `required` still has its say. A
+	// default belongs to a field that was left out, as one `sometimes` skips is.
+	return rules.some((rule) => 'sometimes' in rule) && !rules.some((rule) => 'defaultValue' in rule)
+		? [[field, undefined]]
+		: [];
 }
 
 /** An unchecked checkbox sends nothing and a checked one sends `on` unless it has a value. */
@@ -97,13 +116,25 @@ function shapeFormValues(
 			const label = 'rules' in definition ? definition.label : field;
 
 			errors.push([field, [`"${label}" must be submitted only once.`]]);
+		} else if (rules.some((rule) => 'json' in rule)) {
+			if (isBlank(entries[0])) {
+				payload.push(...withoutValue(field, rules));
+			} else {
+				try {
+					payload.push([field, JSON.parse(String(entries[0]))]);
+				} catch {
+					const label = 'rules' in definition ? definition.label : field;
+
+					errors.push([field, [`"${label}" must be valid JSON.`]]);
+				}
+			}
 		} else if (!isBlank(entries[0])) {
 			payload.push([field, entries[0]]);
 		} else if (!rules.some(rejectsBlank)) {
 			payload.push([field, '']);
-		} else if (rules.some((rule) => 'nullable' in rule)) {
-			// Emptying the input of a nullable number or date clears it.
-			payload.push([field, null]);
+		} else {
+			// Emptying the input of a number or a date leaves no value to read.
+			payload.push(...withoutValue(field, rules));
 		}
 	}
 

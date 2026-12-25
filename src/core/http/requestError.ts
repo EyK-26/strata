@@ -11,8 +11,26 @@ export class MailDeliveryHttpError extends HttpError {
 	}
 }
 
+/** An application still starting, or already stopping: the request can be sent again. */
+export class ApplicationUnavailableError extends HttpError {
+	readonly retryAfterSeconds = 1;
+
+	constructor() {
+		super(503, 'Service Unavailable', undefined, 'service_unavailable');
+	}
+}
+
+/** By code: an application's own state error is the runtime's, not a class transports share. */
+function isApplicationNotReady(error: unknown): boolean {
+	return Error.isError(error) && 'code' in error && error.code === 'APPLICATION_NOT_READY';
+}
+
 /** Resolve delivery-specific responses before the generic database error mapping. */
 export function mapRequestError(error: unknown): HttpError {
+	if (isApplicationNotReady(error)) {
+		return Object.assign(new ApplicationUnavailableError(), { cause: error });
+	}
+
 	let delivery = error;
 
 	if (

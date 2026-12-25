@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import * as migrationDatabase from '../../../src/bootstrap/databaseCommands.ts';
 import { createMigrationCommands } from '../../../src/bootstrap/migrationCommands.ts';
-import { testEnvironment } from '../../../src/bootstrap/testing.ts';
+import { testEnvironment } from '../../../src/bootstrap/testDatabase';
 import type { DatabaseConnectionOptions } from '../../../src/core/database/session.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;

@@ -8,8 +8,11 @@ import {
 	emailRule,
 	enumRule,
 	integerRule,
+	jsonRule,
 	nullable,
 	optional,
+	pattern,
+	present,
 	required,
 	sometimes,
 	stringRule,
@@ -352,5 +355,68 @@ describe('schema-based web form requests', () => {
 		await expect(json({ name: 'Website', status: 'open', members: '1' })).rejects.toThrow(
 			ValidationError,
 		);
+	});
+});
+
+test('a jsonRule field of a form is read as JSON, and a JSON body is taken as it is', async () => {
+	const Settings = WebFormRequest.rules({
+		required: [present(), jsonRule()],
+		cleared: [nullable(), jsonRule()],
+		defaulted: [sometimes(), present(), jsonRule()],
+	});
+
+	const form = (values: Record<string, string>) =>
+		new Settings().validate(
+			new Request('http://test.local/settings', {
+				method: 'POST',
+				body: new URLSearchParams(values),
+			}),
+		);
+
+	expect(await form({ required: '{"a":[1]}', cleared: ' ' })).toEqual({
+		required: { a: [1] },
+		cleared: null,
+	});
+	await expect(form({ required: '1', cleared: '', defaulted: '' })).rejects.toMatchObject({
+		details: { defaulted: ['"defaulted" is required.'] },
+	});
+	await expect(form({ required: '', cleared: '{', defaulted: 'null' })).rejects.toMatchObject({
+		details: { cleared: ['"cleared" must be valid JSON.'] },
+	});
+	await expect(form({ required: '', cleared: '', defaulted: 'null' })).rejects.toMatchObject({
+		details: {
+			required: ['"required" is required.'],
+			defaulted: ['"defaulted" is required.'],
+		},
+	});
+
+	const posted = new Request('http://test.local/settings', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ required: '{', cleared: null }),
+	});
+
+	expect(await new Settings().validate(posted)).toEqual({ required: '{', cleared: null });
+});
+
+test('a blank input of a pattern that refuses empty text is not filled in', async () => {
+	const Keys = WebFormRequest.rules({
+		cleared: [nullable(), stringRule(), pattern(/^[0-9]+$/)],
+		kept: [nullable(), stringRule(), pattern(/^[0-9]*$/)],
+		needed: [required(), stringRule(), pattern(/^[0-9]+$/g)],
+	});
+
+	const form = (values: Record<string, string>) =>
+		new Keys().validate(
+			new Request('http://test.local/keys', { method: 'POST', body: new URLSearchParams(values) }),
+		);
+
+	expect(await form({ cleared: ' ', kept: '', needed: '1' })).toEqual({
+		cleared: null,
+		kept: '',
+		needed: '1',
+	});
+	await expect(form({ cleared: '', kept: '', needed: '' })).rejects.toMatchObject({
+		details: { needed: ['"needed" is required.'] },
 	});
 });

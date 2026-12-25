@@ -8,7 +8,7 @@ import { jsonScimError } from '../auth/scimAuthMiddleware';
 
 import { developmentErrorDebug } from './developmentError';
 import type { Middleware } from './middleware';
-import { mapRequestError } from './requestError';
+import { ApplicationUnavailableError, mapRequestError } from './requestError';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
 
 function jsonResponse(data: unknown, init: ResponseInit = {}): Response {
@@ -48,11 +48,19 @@ function errorResponse(
 
 	const { scim, jsonErrorRenderer } = currentRequestMeta();
 
+	const retryAfter: Record<string, string> =
+		mappedError instanceof ApplicationUnavailableError
+			? { 'Retry-After': String(mappedError.retryAfterSeconds) }
+			: {};
+
 	if (scim) {
-		return jsonScimError(mappedError.message, mappedError.status);
+		return jsonScimError(mappedError.message, mappedError.status, retryAfter);
 	}
 
-	const init = { status: mappedError.status, headers: { 'Cache-Control': 'no-store' } };
+	const init = {
+		status: mappedError.status,
+		headers: { 'Cache-Control': 'no-store', ...retryAfter },
+	};
 
 	const debug = developmentErrorDebug(error, mappedError);
 

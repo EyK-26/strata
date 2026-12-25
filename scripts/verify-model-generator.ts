@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { withIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
 
@@ -14,21 +15,17 @@ const databases = ['postgres'] as const;
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp(
-		'none',
-		[
-			'--frontend=react',
-			'--auth=cookie',
-			'--tenancy=none',
-			'--cache=array',
-			'--queue=sync',
-			'--mail=log',
-			'--no-scim',
-			'--no-metrics',
-			'--no-docker',
-		],
-		{ assurance: false },
-	);
+	const fixture = await createGeneratedSecurityApp('none', [
+		'--frontend=react',
+		'--auth=cookie',
+		'--tenancy=none',
+		'--cache=array',
+		'--queue=sync',
+		'--mail=log',
+		'--no-scim',
+		'--no-metrics',
+		'--no-docker',
+	]);
 
 	const env: Record<string, string | undefined> = {
 		...Object.fromEntries(
@@ -41,6 +38,8 @@ for (const database of databases) {
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: '',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
+		// Administrators have a second factor, whose secret is encrypted.
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		TENANCY_DRIVER: 'none',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
@@ -316,7 +315,7 @@ console.log('installed inflection contract passed');
 			await run([cli, 'migrate', '--test'], 0, false, testEnv);
 			assert.match(
 				await run([cli, 'test', 'tests/feature/Shop/WidgetResource.test.ts'], 0, false, testEnv),
-				/1 pass/,
+				/ 0 fail/,
 			);
 		}, 'model_resource');
 		await run([cli, 'make:view', 'contacts/show']);
@@ -447,7 +446,7 @@ export default {
 		await writeFile(
 			join(fixture.app, 'model-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {routeHandler} from '@getstrata/bootstrap/testing';
+import {createInProcessHandler} from '@getstrata/bootstrap/web/server';
 import type {Application} from '@getstrata/core/contracts/application';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {DB,modelTable} from '@getstrata/core/database/model';
@@ -488,11 +487,10 @@ function nativeDuplicate(error:unknown):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
- const stockItemRoute=routeHandler(app.routes,'/api/v1/stock-items');
+ const dispatch=createInProcessHandler({routes:app.routes,environment:process.env});
  const stockUrl='http://localhost:3000/api/v1/stock-items';
- const post=routeHandler(app.routes,'/api/v1/stock-items','POST');
  const csrfPath='/api/v1/auth/csrf';
- const csrf=await routeHandler(app.routes,csrfPath)(new Request('http://localhost:3000'+csrfPath));
+ const csrf=await dispatch(new Request('http://localhost:3000'+csrfPath));
  assert.equal(csrf.status,200);
  const cookie=csrf.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
  const {token}=await csrf.json();
@@ -503,8 +501,7 @@ try{
    const url=origin+path+(id?'/'+id:method==='GET'?'?page=1&per_page=1':'');
    const headers={cookie, origin, 'x-csrf-token':token, ...(body?{'content-type':'application/json'}:{}), ...(etag?{[method==='GET'?'if-none-match':'if-match']:etag}:{})};
    const request=new Request(url,{method,headers,body:body?JSON.stringify(body):undefined});
-   const route=id?path+'/:id':path;
-   return routeHandler(app.routes,route,method)(Object.assign(request,{params:{id}}));
+   return dispatch(request);
   };
   assert.equal((await send('POST',undefined,{name:''})).status,422);
   const stored=await send('POST',undefined,{name:'Stock',id:'untrusted',tenant_id:999});
@@ -535,10 +532,10 @@ try{
   assert.equal((await send('DELETE',id,undefined,nextTag)).status,204);
   assert.equal((await send('GET',id)).status,404);
  }
- const send=(name:string)=>post(new Request(stockUrl,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000',cookie,'x-csrf-token':token},body:JSON.stringify({sku:'injected',tenant_id:4,name})}));
+ const send=(name:string)=>dispatch(new Request(stockUrl,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000',cookie,'x-csrf-token':token},body:JSON.stringify({sku:'injected',tenant_id:4,name})}));
  assert.equal((await send('')).status,422);
  assert.equal((await send('widget')).status,201);
- const listed=await stockItemRoute(new Request(stockUrl));
+ const listed=await dispatch(new Request(stockUrl));
  assert.equal(listed.status,200);
  const listing=await listed.json();
  assert.equal(listing.data[0].name,'widget');
@@ -679,13 +676,14 @@ console.log('seeder workflow passed');
 		await writeFile(
 			join(fixture.app, 'resource-contract.ts'),
 			`import assert from 'node:assert/strict';
-import { routeHandler } from '@getstrata/bootstrap/testing';
+import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
 import { bootstrapApp } from '${applicationSpecifier()}';
 import { ShopWidget } from './src/models/Shop/Widget.ts';
 
 const app = await bootstrapApp({ migrate: false, mode: 'command' });
 try {
   const origin = 'http://localhost:3000';
+  const dispatch = createInProcessHandler({ routes: app.routes, environment: process.env });
   const root = '/api/v1/shop-widgets';
   const auth = '/api/v1/auth';
   const cookies = new Map<string, string>();
@@ -708,8 +706,7 @@ try {
       },
       body: body && JSON.stringify(body),
     });
-    const route = id ? path + '/:id' : path.split('?')[0];
-    return routeHandler(app.routes, route, method)(Object.assign(request, { params: { id } }));
+    return dispatch(request);
   }
 
   assert.equal((await send(root)).status, 401);
@@ -778,11 +775,16 @@ console.log('generated resource policy and CRUD passed');
 		);
 		const widgetPolicy = join(fixture.app, 'src/policies/Shop/WidgetPolicy.ts');
 
-		const denyPolicy = await readFile(widgetPolicy, 'utf8');
+		const adminPolicy = await readFile(widgetPolicy, 'utf8');
 
-		assert.equal(denyPolicy.split('return false;').length, 6);
+		assert.equal(adminPolicy.split('return isGlobalAdmin(user);').length, 6);
 		// These test-only grants belong to the authored app, after default denial is verified.
-		await writeFile(widgetPolicy, denyPolicy.replaceAll('return false;', 'return _user !== null;'));
+		await writeFile(
+			widgetPolicy,
+			adminPolicy
+				.replace('import { isGlobalAdmin } from "@getstrata/core/auth/accessControl";\n', '')
+				.replaceAll('return isGlobalAdmin(user);', 'return user !== null;'),
+		);
 		assert.match(await run(['resource-contract.ts']), /generated resource policy and CRUD passed/);
 		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),

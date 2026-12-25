@@ -243,6 +243,8 @@ function typeRules(spec: FieldSpec): string[] {
 			return ['dateRule()'];
 		case 'timestamp':
 			return ['dateTimeRule()'];
+		case 'json':
+			return ['jsonRule()'];
 		default:
 			return [];
 	}

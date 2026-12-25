@@ -1,4 +1,3 @@
-import { routeHandler } from '@getstrata/bootstrap/testing';
 import { Policy, routePolicy } from '@getstrata/core/auth/policy';
 import {
 	composeMiddleware,
@@ -9,6 +8,8 @@ import { withErrorHandling, withJsonErrorHandling } from '@getstrata/core/http/r
 import type { RouteRequest } from '@getstrata/core/http/route';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import { bindRouteModel } from '@getstrata/core/http/routeModelBinding';
+
+import { routeHandler } from '../helpers/routeHandler';
 
 /** Compiled against both source and packed public declarations; not executed. */
 type ItemRequest = RouteRequest<{ id: string }>;

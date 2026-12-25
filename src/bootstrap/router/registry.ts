@@ -49,7 +49,7 @@ function routeUrls(application: () => object): UrlFor {
 			throw new Error(`Unknown route "${name}".`);
 		}
 
-		return buildRouteUrl(route.template ?? parsePathTemplate(route.path), params);
+		return buildRouteUrl(route.template ?? parsePathTemplate(route.path), params, name);
 	};
 }
 

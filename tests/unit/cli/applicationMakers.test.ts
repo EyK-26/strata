@@ -51,7 +51,7 @@ test('feature and unit tests can share a name and explicit suffixes are preserve
 		await make('test', '--unit', 'ProductTest');
 
 		expect(await readFile('tests/feature/ProductTest.test.ts', 'utf8')).toContain(
-			'await createTestApp(',
+			'const app = useApplication();',
 		);
 		expect(await readFile('tests/unit/ProductTest.test.ts', 'utf8')).toContain(
 			'test("ProductTest"',

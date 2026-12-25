@@ -1,7 +1,7 @@
 import { MINIMUM_POSTGRES_MAJOR } from '@getstrata/core/tenant/enableTenantRls';
 
 import type { StarterFeaturePlan } from './featurePlan.ts';
-import { GENERATED_REDIS_MINIMUM } from './renderDocumentation.ts';
+import { FEATURE_TEST_EXAMPLE, GENERATED_REDIS_MINIMUM } from './renderDocumentation.ts';
 
 /** Consumer instructions follow the selected app, never the framework contributor workspace. */
 export function renderAgentInstructions(projectName: string, plan: StarterFeaturePlan): string {
@@ -51,8 +51,9 @@ ${decisions.serverViews ? '- resources/js/pages/ contains the React pages render
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
-Generated policies deny access by default. For grouped CRUD with make:module, review the
-migration and implement the module policy. The module registers its own model and, in its
+Generated policies allow ${decisions.rls ? 'the owners and admins of the current workspace' : 'administrators'} and refuse everyone else: one
+line per action, which you change to decide who else may act. For grouped CRUD with make:module,
+review the migration and the module policy. The module registers its own model and, in its
 index.ts, grants members the plural resource's API token abilities; the policy decides who may act.
 The view policy without a record controls the whole list. Test allowed and denied requests
 with each supported credential and keep token scopes narrow.
@@ -60,7 +61,7 @@ with each supported credential and keep token scopes narrow.
 ## Add a feature
 
 For coordinated CRUD use bun strata make:resource Product --crud. Review the
-migration and implement the deny-by-default policy. The generated module registers
+migration and the policy. The generated module registers
 the model, policy and routes. Test denied access and conditional writes.
 
 Pass --fields="name:string,price:decimal,shop:belongsTo" to declare columns. The database is the
@@ -126,8 +127,13 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
   await publishOrderPlaced(services.outbox, transaction, { id }). Run the outbox worker.
 - Use bun strata make:command and the generated withDatabase helper for commands.${decisions.rls ? ' For tenant data, pass the workspace ID to withWorkspace and use its selected transaction.' : ''}
 - Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}
-- Start a feature test with bun strata make:test ProductTest. Follow tests/http.test.ts
-  for request setup and teardown. Check the actual status, payload and stored state.
+- Start a feature test with bun strata make:test ProductTest. useApplication() boots the
+  application over its own copy of the test database, reset before every test. Check the status,
+  payload and stored state:
+
+\`\`\`ts
+${FEATURE_TEST_EXAMPLE}\`\`\`
+
 ${decisions.serverViews ? '- Use bun strata make:resource Product --crud --web for pages with create, edit and delete forms. For one page use bun strata make:view products/summary, import it in src/routes/web.ts, return view(Summary, { title: "Products" }) from the handler and declare the GET there.\n' : ''}
 ## Commands and validation
 
@@ -148,7 +154,7 @@ bun run dev
 Run migrations against the intended development database after reviewing the changes.
 db:fresh and db:fresh:test (the test database) are destructive; never use them on shared or
 production data. Demo seeds are
-development-only. Use disposable test data. The [testing guide](https://github.com/EyK-26/strata/blob/main/docs/TESTING.md) covers fixtures, isolation and real sign-in.
+development-only. Use disposable test data. The [testing guide](https://github.com/EyK-26/strata/blob/main/docs/TESTING.md) covers users, assertions, fakes and isolation.
 Use bun run format to apply formatting, then inspect the diff. There is no linter by default:
 bun run check typechecks and bun run format:check checks formatting.
 Inspect package.json for additional commands and add application tests where needed.

@@ -53,7 +53,7 @@ export class GeneratedSecurityAppOwner {
 	};
 
 	constructor(readonly databaseName: string) {
-		assert.match(databaseName, /^generated_security_[a-f0-9]{32}$/);
+		assert.match(databaseName, /^generated_security_test_[a-f0-9]{32}$/);
 		process.once('SIGTERM', this.terminate);
 	}
 	admit(): void {

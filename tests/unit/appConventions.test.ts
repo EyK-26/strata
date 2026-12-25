@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { applicationRoutes } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineRoutes, get } from '../../src/bootstrap/routes';
-import { testEnvironment } from '../../src/bootstrap/testing';
+import { testEnvironment } from '../../src/bootstrap/testDatabase';
 import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';

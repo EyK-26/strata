@@ -6,13 +6,46 @@ import {
 	currentOrgRole,
 	hasMinimumOrgRole,
 	hasOrgMembership,
+	isWorkspaceAdmin,
 	runWithMembershipContext,
 } from '@getstrata/core/auth/membershipContext';
 import { createMembershipContextMiddleware } from '@getstrata/core/auth/membershipContextMiddleware';
+import type { MembershipLookup } from '@getstrata/core/contracts/membership';
+import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 
 describe('membershipContext', () => {
+	test('a workspace administrator is an owner or admin of the current workspace with MFA', async () => {
+		const lookup = {
+			listForUser: async () => [
+				{ id: 1, organization_id: 5, user_id: 2, role: 'admin', created_at: new Date() },
+				{ id: 2, organization_id: 6, user_id: 2, role: 'member', created_at: new Date() },
+			],
+		} as unknown as MembershipLookup;
+
+		const administrator = {
+			id: 2,
+			role: 'member',
+			isActive: true,
+			authVersion: 0,
+			mfaEnabled: true,
+			emailVerifiedAt: new Date(),
+		} as const;
+
+		await runWithMembershipContext(lookup, administrator, async () => {
+			const inWorkspace = (id: number, user: Parameters<typeof isWorkspaceAdmin>[0]) =>
+				runWithTenant({ id, slug: 'test' }, () => isWorkspaceAdmin(user));
+
+			expect(await inWorkspace(5, administrator)).toBe(true);
+			expect(await inWorkspace(6, administrator)).toBe(false);
+			expect(await inWorkspace(5, { ...administrator, mfaEnabled: false })).toBe(false);
+			expect(await inWorkspace(5, { ...administrator, emailVerifiedAt: undefined })).toBe(false);
+			expect(await inWorkspace(5, null)).toBe(false);
+			expect(isWorkspaceAdmin(administrator)).toBe(false);
+		});
+	});
+
 	test('loads explicit memberships regardless of platform role and skips anonymous lookup', async () => {
 		const lookup = {
 			listForUser: async (id: number) => {

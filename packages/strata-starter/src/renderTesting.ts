@@ -1,85 +1,69 @@
 import type { StarterFeaturePlan } from './featurePlan';
 
-/** A real application boot, with explicit test infrastructure and no automatic schema effects. */
+/** The generated application's smoke test: a real boot, over a copy of its test database. */
 export function renderHttpTest(plan: StarterFeaturePlan): string {
-	const { rls, redisQueue, serverViews } = plan.decisions;
+	const { redisQueue, serverViews } = plan.decisions;
 
 	const redisCache = plan.layers.cache === 'redis';
 
+	const redis = redisCache || redisQueue;
+
 	return [
-		'import { expect, test } from "bun:test";',
+		serverViews || redis
+			? 'import { expect, test } from "bun:test";'
+			: 'import { test } from "bun:test";',
+		...(redisQueue ? ['import { bootApplication } from "@getstrata/bootstrap/application";'] : []),
+		'import { useApplication } from "@getstrata/bootstrap/testing";',
 		...(redisCache
 			? ['import { CORE_CACHE_TOKEN } from "@getstrata/core/contracts/serviceTokens";']
 			: []),
 		...(redisQueue ? ['import { Job } from "@getstrata/core/queue";'] : []),
-		'import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";',
-		...(redisQueue ? ['import { bootApplication } from "@getstrata/bootstrap/application";'] : []),
-		'import app from "../src/app.ts";',
+		...(redisQueue ? ['import application from "../src/app.ts";'] : []),
 		'',
-		`// Set TEST_DATABASE_URL${rls ? ' and TEST_OPERATIONS_DATABASE_URL' : ''} for a dedicated, migrated test database.`,
+		redis
+			? '// The cache and queue run on the disposable Redis of TEST_REDIS_URL.\nconst app = useApplication({ redis: true });'
+			: 'const app = useApplication();',
 		'',
-		'const environment = testEnvironment(process.env, app);',
-		'',
-		'test.skipIf(!environment)("application HTTP composition", async () => {',
-		'  const http = await createTestApp(app, { environment: environment! });',
-		'',
-		'  try {',
-		'    const response = await http.get("/ready");',
-		'',
-		'    expect(response.status).toBe(200);',
-		'    expect(await response.json()).toMatchObject({ status: "ready" });',
+		'test("the application is ready", async () => {',
+		'  (await app.get("/ready")).assertOk().assertJson({ status: "ready" });',
+		'});',
 		...(serverViews
 			? [
-					'    const page = await http.get("/");',
 					'',
-					'    expect(page.status).toBe(200);',
-					'    expect(page.headers.get("content-type")).toContain("text/html");',
-					'    expect(await page.text()).toContain("<html");',
+					'test("the home page renders", async () => {',
+					'  const page = (await app.get("/", { headers: { accept: "text/html" } })).assertOk();',
+					'',
+					'  expect(page.headers.get("content-type")).toContain("text/html");',
+					'  expect(page.text).toContain("<html");',
+					'});',
 				]
 			: []),
-		'    const browser = http.client();',
 		'',
-		...(plan.decisions.cookie ? ['    await browser.withCsrf();'] : []),
-		'    const invalid = await browser.postJson("/api/v1/auth/login", {});',
+		'test("a user signs in with an email and a password", async () => {',
+		'  const { email, password } = await app.user();',
 		'',
-		'    expect(invalid.status).toBe(422);',
-		'    await invalid.text();',
-		...(rls
-			? [
-					'',
-					'    const fixtures = http.app.testFixtures;',
-					'',
-					'    if (!fixtures) {',
-					'      throw new Error("Missing test fixtures");',
-					'    }',
-					'',
-					'    const { email, password } = await fixtures.users.create({ verified: true });',
-					'',
-					'    const login = await browser.postJson("/api/v1/auth/login", { email, password });',
-					'',
-					'    expect(login.status).toBe(200);',
-					'    await login.text();',
-				]
-			: []),
+		'  (await app.post("/api/v1/auth/login", {})).assertInvalid("email", "password");',
+		'  (await app.post("/api/v1/auth/login", { email, password })).assertOk();',
+		'});',
 		...(redisCache
 			? [
 					'',
-					'    const cache = http.app.context.container.resolve(CORE_CACHE_TOKEN);',
+					'test("the cache keeps a value", async () => {',
+					'  const cache = app.app.context.container.resolve(CORE_CACHE_TOKEN);',
 					'',
-					'    await cache.put("http-smoke-test", 42, 1000);',
-					'    expect(await cache.get("http-smoke-test")).toBe(42);',
-					'    await cache.forget("http-smoke-test");',
+					'  await cache.put("http-smoke-test", 42, 1000);',
+					'  expect(await cache.get("http-smoke-test")).toBe(42);',
+					'});',
 				]
 			: []),
-		'  } finally {',
-		'    await http.stop();',
-		'  }',
-		'});',
 		...(redisQueue
 			? [
 					'',
-					'test.skipIf(!environment?.REDIS_URL)("Redis worker receives a dispatched job", async () => {',
-					'  const worker = await bootApplication(app, { environment, mode: "worker" });',
+					'test("a Redis worker receives a dispatched job", async () => {',
+					'  const worker = await bootApplication(application, {',
+					'    environment: app.environment,',
+					'    mode: "worker",',
+					'  });',
 					'',
 					'  try {',
 					'    let handled = false;',

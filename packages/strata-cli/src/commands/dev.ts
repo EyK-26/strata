@@ -1,3 +1,4 @@
+import { forwardAddress } from '../devForwarder.ts';
 import { runDevServer } from '../devServer.ts';
 import { startTypecheck } from '../typecheck.ts';
 import type { StrataAppConfig } from '../types.ts';
@@ -47,7 +48,7 @@ async function devCommand(
 	let code: number;
 
 	try {
-		code = await launch(app, args, { ready: check });
+		code = await launch(app, args, { ready: check, forward: forwardAddress(process.env) });
 	} finally {
 		pending = false;
 		clearTimeout(fallback);

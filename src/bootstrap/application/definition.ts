@@ -259,6 +259,9 @@ export interface ApplicationBootOptions<M extends BootMode = 'command'> {
 	/** Test tools, in a test database only. */
 	readonly testing?: {
 		readonly mail?: MailDriver;
+		/** Receives the log instead of the process streams. */
+		readonly log?: import('@getstrata/core/logging/logger').LogSink;
+		readonly storage?: import('@getstrata/core/storage/storage').StorageDriver;
 		/** Replace a registered service by its token. */
 		readonly services?: readonly ServiceDeclaration[];
 	};

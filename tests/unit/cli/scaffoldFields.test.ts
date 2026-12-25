@@ -8,7 +8,10 @@ import { makeMigrationCommand } from '../../../packages/strata-cli/src/scaffold/
 import { makeModelCommand } from '../../../packages/strata-cli/src/scaffold/makeModel';
 import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
 import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
-import { migrationColumns } from '../../../packages/strata-cli/src/scaffold/renderFields';
+import {
+	migrationColumns,
+	requestRules,
+} from '../../../packages/strata-cli/src/scaffold/renderFields';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -202,7 +205,7 @@ test('one --fields list drives the model, migration, requests, presenter, factor
 		const feature = await read('tests/feature/ProductResource.test.ts');
 
 		// The parent the reference needs, made by its own factory.
-		expect(feature).toContain('createShopFactory(1).create()');
+		expect(feature).toContain('createShopFactory(workspace).create()');
 		expect(feature).toContain('price: "19.990000",');
 		expect(feature).toContain('shop_id: shop1,');
 		expect(await read('src/db/seeders/ProductSeeder.ts')).toContain('await Shop.query().first()');
@@ -218,6 +221,12 @@ test('a parent without a factory is created from its required columns', () =>
 		expect(feature).toContain('Region.create({}, { code: crypto.randomUUID() })');
 		expect(feature).toContain('Depot.create({}, { opened: "2026-01-02", region_id: region1 })');
 	}, false));
+
+test('a request has no rule for bytes beyond their presence', () => {
+	expect(parseFields('data:binary').map((spec) => requestRules(spec, false))).toEqual([
+		['required()'],
+	]);
+});
 
 test('a nullable relation is left empty and a required binary column has a factory value', () =>
 	workspace(async (read) => {
@@ -235,7 +244,7 @@ test('a parent factory is given the ids of its own parents', () =>
 		await makeModelCommand('Aisle', '-a', '--fields=shop:belongsTo');
 		await makeModelCommand('Item', '-a', '--fields=aisle:belongsTo');
 		expect(await read('tests/feature/ItemResource.test.ts')).toContain(
-			'createAisleFactory(1, shop1).create()',
+			'createAisleFactory(workspace, shop1).create()',
 		);
 	}));
 
@@ -689,8 +698,8 @@ db.unsafe("COMMENT ON POLICY p ON manuals IS 'strata:tenant-column=workspace_id'
 
 		const feature = await read('tests/feature/ItemResource.test.ts');
 
-		expect(feature).toContain('user_id: id,');
-		expect(feature).toContain('Profile.create({}, { user_id: id })');
+		expect(feature).toContain('user_id: user1,');
+		expect(feature).toContain('Profile.create({}, { user_id: user1 })');
 		expect(feature).not.toContain('User.create');
 	}));
 
@@ -740,7 +749,7 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 		const feature = await read('tests/feature/TaskResource.test.ts');
 
 		for (const column of ['user_id', 'editor_id']) {
-			expect(feature).toContain(`${column}: 2_147_483_647`);
+			expect(feature).toContain(`["${column}", 2_147_483_647],`);
 		}
 
 		const created = await migration('_create_tasks.ts');
@@ -1055,4 +1064,9 @@ test('a module shows another column when it has no name', () =>
 		);
 
 		expect(await read(view ?? '')).toContain('String(record.title)');
+		// The page is compared with a stored record, so a list that drops one fails.
+		const feature = await read('tests/feature/TicketModule.test.ts');
+
+		expect(feature).toContain('test("the page lists the records"');
+		expect(feature).toMatch(/records: \[created\.json\]/);
 	}));

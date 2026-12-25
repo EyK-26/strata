@@ -134,9 +134,14 @@ function createHttpExporter(endpoint: string, timeout: number): SpanExporter {
 	return new OTLPTraceExporter({ url: endpoint, timeoutMillis: timeout, concurrencyLimit: 1 });
 }
 
+/** The environment the caller selected, or the process's. */
+function tracingEnvironment(options: TracingOptions) {
+	return options.env ?? process.env;
+}
+
 /** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
 function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
-	const env = Object.freeze({ ...(options.env ?? process.env) });
+	const env = Object.freeze({ ...tracingEnvironment(options) });
 
 	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
 
@@ -154,7 +159,7 @@ function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 }
 
 function tracingRuntimeOptions(options: TracingOptions) {
-	const env = options.env ?? process.env;
+	const env = tracingEnvironment(options);
 
 	const values = resolveEnv(tracingEnvSchema, env);
 

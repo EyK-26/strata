@@ -27,7 +27,7 @@ export function starterLocalFixtureUrl(
 }
 
 export async function createStarterPairwiseDatabase(tenancy: 'none' | 'column' | 'rls' = 'none') {
-	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
+	const databaseName = `generated_security_test_${crypto.randomUUID().replaceAll('-', '')}`;
 
 	const owner = new GeneratedSecurityAppOwner(databaseName);
 

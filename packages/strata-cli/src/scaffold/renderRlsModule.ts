@@ -1,6 +1,7 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
+import { policyActions, policyImports } from './makePolicy';
 import { renderModuleHttp, renderModuleManifest, renderModuleWebScaffold } from './renderModule';
 import { renderTableMigration } from './renderTableMigration';
 import { RLS_MODULE_TABLE_PREFIX } from './utils';
@@ -47,9 +48,10 @@ export class ${moduleName} extends defineModel({
 		],
 		[
 			`policies/${moduleName}Policy.ts`,
-			`import { Policy } from "@getstrata/core/auth/policy";
+			`${policyImports(true)}
 
-export default class ${moduleName}Policy extends Policy {}
+export default class ${moduleName}Policy extends Policy {
+${policyActions(true, collection)}}
 `,
 		],
 		...renderModuleHttp(moduleName, collection, { rls: true }),

@@ -57,6 +57,8 @@ interface MigrationCommandOptions {
 interface MigrationReport {
 	/** Receives one line per migration as it runs; console.log when omitted. */
 	readonly log?: (line: string) => void;
+	/** False for a migration login that may not manage roles: they exist already. */
+	readonly provision?: boolean;
 }
 
 interface MigrationCommands {
@@ -73,7 +75,7 @@ interface MigrationCommands {
 	/** Applied, pending, changed and missing migrations, without granting runtime privileges. */
 	status(environment: Environment): Promise<MigrationStatus[]>;
 	/** Development and test only: replace the public schema and apply the current migration inventory. */
-	fresh(environment: Environment): Promise<void>;
+	fresh(environment: Environment, report?: MigrationReport): Promise<void>;
 	/**
 	 * Run one operation on the migration connection, as a migration would run, then grant the
 	 * runtime role its privileges. For schema work outside a migration file, such as tests.
@@ -135,6 +137,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		operation: (db: MigrationDatabase) => Promise<T>,
 		grantRuntimePrivileges = true,
 		connection?: DatabaseConnectionOptions,
+		mayManageRoles = true,
 	): Promise<T> {
 		const resolved = resolvedConnection(environment, connection);
 
@@ -150,6 +153,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			environment,
 			grantRuntimePrivileges,
 			runtimeGrants,
+			provision: mayManageRoles,
 		});
 	}
 
@@ -241,7 +245,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		return withDatabase(
 			environment,
-			true,
+			report?.provision ?? true,
 			async (db) => {
 				const applied = await migrateDatabase(db, await loadInventory(), {
 					resetHint: resetHint(environment),
@@ -255,6 +259,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			},
 			true,
 			selected,
+			report?.provision,
 		);
 	}
 
@@ -314,7 +319,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		withDatabase<T>(input: Environment, operation: (db: MigrationDatabase) => Promise<T>) {
 			return withDatabase(resolveEnvironment(input), false, operation);
 		},
-		async fresh(input: Environment) {
+		async fresh(input: Environment, report?: MigrationReport) {
 			const environment = resolveEnvironment(input);
 
 			if (isProductionEnv(environment)) {
@@ -326,7 +331,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 			await withDatabase(
 				environment,
-				true,
+				report?.provision ?? true,
 				async (db) => {
 					await freshDatabase(db, await load(), {
 						environment,
@@ -336,6 +341,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 				},
 				true,
 				connection,
+				report?.provision,
 			);
 		},
 	});

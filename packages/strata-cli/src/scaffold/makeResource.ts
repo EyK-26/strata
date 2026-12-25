@@ -21,7 +21,7 @@ import { policyScaffold } from './makePolicy';
 import { parentFixtures } from './relations.ts';
 import { presenterFields, renderRequest } from './renderFields.ts';
 import { importPath as sourcePath } from './renderModel.ts';
-import { renderResourceTest } from './renderResourceTest';
+import { renderResourceTest, type WebPages } from './renderResourceTest';
 import {
 	formFields,
 	renderCreatePage,
@@ -231,10 +231,14 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const route = toKebabCase(table);
 
+	// What `resource()` names the routes of `/${route}`.
+	const routeName = toCamelCase(route);
+
 	const policy = policyScaffold(
 		groups,
 		policyName,
 		pluralize(toKebabCase(leaf ?? '')) === route ? undefined : route,
+		rls,
 	);
 
 	const controller = ['src', 'http', 'controllers', ...groups, `${controllerName}.ts`];
@@ -252,6 +256,33 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const parents = await parentFixtures(fields);
 
+	/** The create page and its form. */
+	function webTest(): WebPages {
+		const component = `Create${leaf}`;
+
+		return {
+			page: {
+				target: `${routeName}.create`,
+				component: {
+					name: component,
+					from: importPath(test, ['resources', 'js', 'pages', route, 'create.tsx']),
+				},
+				props: '{}',
+			},
+			form: {
+				store: `${routeName}.store`,
+				redirect: `/${route}`,
+				back: `/${route}/create`,
+				index: `${routeName}.index`,
+				edit: `${routeName}.edit`,
+				update: `${routeName}.update`,
+				destroy: `${routeName}.destroy`,
+				list: `api.${routeName}.index`,
+				show: `api.${routeName}.show`,
+			},
+		};
+	}
+
 	const files = [
 		model,
 		migration,
@@ -264,21 +295,14 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 			label: 'Feature test',
 			segments: test,
 			content: renderResourceTest({
-				route,
-				policyName,
-				application: importPath(test, ['src', 'app.ts']),
-				policy: importPath(test, policy.segments),
+				routes: `api.${routeName}`,
+				table,
+				model: { name: model.name, from: importPath(test, model.segments) },
 				rls,
-				cookies: choices?.views === true,
 				fields,
 				parents,
-				nested: nesting && {
-					column: nesting.column,
-					base: `/api/v1/${nesting.route}`,
-					segment: route,
-					policyName: nesting.policyName,
-					policy: importPath(test, nesting.policy),
-				},
+				nested: nesting && { column: nesting.column, param: nesting.param },
+				web: withWeb ? webTest() : undefined,
 				specifier: (file) => sourcePath(join(process.cwd(), ...test), file),
 			}),
 		},
@@ -371,7 +395,8 @@ ${
 
 		const names = {
 			leaf: leaf ?? '',
-			route,
+			path: route,
+			route: routeName,
 			record: toCamelCase(leaf ?? ''),
 			presenter: presenterName,
 			presenterFrom: {
@@ -400,22 +425,18 @@ ${
 				view(
 					'Web controller',
 					controller,
-					renderWebController(
-						names,
-						{
-							controller: controllerName,
-							store: requestName,
-							lines: [
-								`import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};`,
-								`import type ${requestName} from ${importPath(controller, requestFile.segments)};`,
-								`import { ${presenterName} } from ${importPath(controller, presenter)};`,
-								`import Create from ${importPath(controller, page('create'))};`,
-								`import Edit from ${importPath(controller, page('edit'))};`,
-								`import Index from ${importPath(controller, page('index'))};`,
-							],
-						},
-						route,
-					),
+					renderWebController(names, {
+						controller: controllerName,
+						store: requestName,
+						lines: [
+							`import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};`,
+							`import type ${requestName} from ${importPath(controller, requestFile.segments)};`,
+							`import { ${presenterName} } from ${importPath(controller, presenter)};`,
+							`import Create from ${importPath(controller, page('create'))};`,
+							`import Edit from ${importPath(controller, page('edit'))};`,
+							`import Index from ${importPath(controller, page('index'))};`,
+						],
+					}),
 				),
 			],
 		};
@@ -428,7 +449,7 @@ ${
 	}
 
 	console.log(
-		`${policyName} denies every action until you implement it. Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
+		`${policyName} allows administrators and refuses everyone else: change it to decide who else may act. Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
 	);
 	printInverseRelations(model.name, model.segments, declared);
 
@@ -443,7 +464,7 @@ ${
 	};
 
 	await addRoute(join(...routes), {
-		key: toCamelCase(route),
+		key: routeName,
 		builder: 'resource',
 		declaration: `resource("${nesting ? `/${nesting.route}/:${nesting.param}` : ''}/${route}", ${bound.controller}, { model: ${bound.model}, ${nesting ? `parent: ${nesting.model}, ` : ''}input: { store: ${bound.store}, update: ${bound.update} }, output: ${bound.presenter}, actions: { show: { etag: true } } })`,
 		imports: [
@@ -471,7 +492,7 @@ ${
 		const webController = `${prefix}${pages.controllerName}`;
 
 		await addRoute(join(...webRoutes), {
-			key: toCamelCase(route),
+			key: routeName,
 			builder: 'resource',
 			declaration: `resource("/${route}", ${webController}, { model: ${bound.model}, input: { store: ${bound.store}, update: ${bound.store} }, only: ["index", "create", "store", "edit", "update", "destroy"] })`,
 			imports: [

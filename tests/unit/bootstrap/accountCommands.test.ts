@@ -11,14 +11,11 @@ import {
 	rotateAccountEncryption,
 } from '../../../src/bootstrap/accountCommands.ts';
 import { defineAccountDirectory } from '../../../src/bootstrap/auth/accountDirectory.ts';
-import { createTestFixtures } from '../../../src/bootstrap/testing/fixtures';
 import { verifyPassword } from '../../../src/core/auth/password.ts';
 import type { ExecutionEnvelope } from '../../../src/core/contracts/application.ts';
 import { createMfaSecretCodec } from '../../../src/core/crypto/mfaSecret';
 import { defineModel, field } from '../../../src/core/database/model.ts';
 import { postgresDialect } from '../../../src/core/database/sqlDialects.ts';
-import { verifyTotp } from '../../../src/core/security/totp';
-import { currentTenant } from '../../../src/core/tenant/tenantContext';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 
 class User extends defineModel({
@@ -376,7 +373,7 @@ describe('account encryption rotation', () => {
 	});
 });
 
-describe('workspace commands and application fixtures', () => {
+describe('workspace commands', () => {
 	const environment = { ...plaintext, KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
 
 	const workspace = { id: 7, slug: 'north-east' };
@@ -387,40 +384,21 @@ describe('workspace commands and application fixtures', () => {
 		'INSERT INTO workspace_memberships': [{ user_id: 20 }],
 	};
 
-	function scoped(rows: Record<string, readonly unknown[]> = records, rls = true) {
-		const fake = fakeBoot(rows);
-
-		return {
-			fake,
-			setup: async () =>
-				createTestFixtures({
-					...(await fake.boot()),
-					environment,
-					accounts: directory({ rls, mfa: true, tenantColumn: rls }),
-					resolveTenant: async () => workspace,
-					outbox: { processNext: async () => false },
-				}),
-		};
-	}
-
-	test('workspace command and fixture creation share slug checks and operations ownership', async () => {
-		const { fake, setup } = scoped();
+	test('the workspace command checks its slug and writes through the operations role', async () => {
+		const fake = fakeBoot(records);
 
 		const command = { boot: fake.boot, accounts: directory({ rls: true }), environment };
 
 		expect(await createWorkspace(command, 'north-east')).toEqual(workspace);
 		expect(fake.disposed()).toBe(1);
 		expect(fake.statements[0]?.params).toEqual(['north-east']);
-		const fixtures = await setup();
+		expect(fake.authorities.every((entry) => entry.authority === 'operations')).toBe(true);
 
 		for (const invalid of ['', 'a--b', 'A', 'a'.repeat(64)]) {
-			await expect(fixtures.workspaces.create(invalid)).rejects.toThrow('Workspace slug');
+			await expect(createWorkspace(command, invalid)).rejects.toThrow('Workspace slug');
 		}
 
 		expect(fake.statements).toHaveLength(1);
-		expect(await fixtures.workspaces.create()).toEqual(workspace);
-		expect(fake.statements[1]?.params[0]).toMatch(/^test-[a-f0-9-]{36}$/);
-		expect(fake.authorities.every((entry) => entry.authority === 'operations')).toBe(true);
 		const duplicate = fakeBoot({});
 
 		await expect(
@@ -428,117 +406,7 @@ describe('workspace commands and application fixtures', () => {
 		).rejects.toThrow('already exists');
 		expect(duplicate.disposed()).toBe(1);
 	});
-	test('workspace test reads use the runtime and cannot silently fall back to another workspace', async () => {
-		const { fake, setup } = scoped();
 
-		const fixtures = await setup();
-
-		await expect(fixtures.workspaces.run(0, () => true)).rejects.toThrow('positive workspace');
-		await expect(fixtures.workspaces.run(9, () => true)).rejects.toThrow('unavailable');
-		expect(
-			await fixtures.workspaces.run(7, (_db, selected) => {
-				expect(currentTenant()).toEqual(workspace);
-				expect(Object.isFrozen(selected)).toBe(true);
-
-				return selected.id;
-			}),
-		).toBe(7);
-		expect(currentTenant()).toBeNull();
-		expect(fake.authorities.map((x) => x.authority)).toEqual([
-			'operations',
-			'operations',
-			'runtime',
-		]);
-	});
-	test('privileged fixtures require verified accounts and a usable protected second factor', async () => {
-		const { fake, setup } = scoped();
-
-		const fixtures = await setup();
-
-		await expect(fixtures.users.create({ role: 'owner', verified: false })).rejects.toThrow(
-			'verification and MFA',
-		);
-		await expect(fixtures.users.create({ role: 'admin', mfa: false })).rejects.toThrow(
-			'verification and MFA',
-		);
-		await expect(fixtures.users.create({ role: 'root' as never })).rejects.toThrow(
-			'Invalid account fixture role',
-		);
-		const disabled = createTestFixtures({
-			...(await fake.boot()),
-			environment,
-			accounts: directory({ rls: false, mfa: false }),
-			resolveTenant: async () => null,
-			outbox: { processNext: async () => false },
-		});
-
-		await expect(disabled.users.create({ mfa: true })).rejects.toThrow('enabled application MFA');
-		await expect(disabled.users.create({ workspaceId: 1 })).rejects.toThrow(
-			'only in an RLS application',
-		);
-		expect(fake.statements).toHaveLength(0);
-		const user = await fixtures.users.create({ role: 'owner', workspaceId: 7 });
-
-		expect(user.id).toBe(20);
-		const values = fake.statements[0]?.params;
-
-		assert.ok(values);
-
-		expect(await verifyPassword(user.password, String(values[2]))).toBe(true);
-		expect(values.slice(3, 7)).toEqual([expect.anything(), 7, true, true]);
-		const protectedSecret = String(values[7]);
-
-		const secret = createMfaSecretCodec(environment).revealMfaSecret(protectedSecret);
-
-		expect(secret).not.toBe(protectedSecret);
-		const code = user.code();
-
-		assert.ok(secret);
-		assert.ok(code);
-		expect(verifyTotp(secret, code)).toBe(true);
-		expect(fake.statements[1]?.params).toEqual(['owner', 7, 20]);
-	});
-	test('ordinary fixtures avoid privileged defaults and refuse missing writes', async () => {
-		const { fake, setup } = scoped(records, false);
-
-		const user = await (await setup()).users.create();
-
-		expect(user.code()).toBeUndefined();
-		expect(fake.statements[0]?.params.slice(3)).toEqual([null, false]);
-		expect(fake.authorities.map((x) => x.authority)).toEqual(['runtime']);
-		await expect((await scoped({}, false).setup()).users.create()).rejects.toThrow(
-			'returned no row',
-		);
-		await expect(
-			(await scoped({ 'INSERT INTO users': [{ id: 20 }] }).setup()).users.create({
-				workspaceId: 7,
-			}),
-		).rejects.toThrow('membership is missing');
-	});
-	test('fixture accounts are deleted on the connection that created them', async () => {
-		for (const [rls, authority] of [
-			[true, 'operations'],
-			[false, 'runtime'],
-		] as const) {
-			const { fake, setup } = scoped({}, rls);
-
-			await (await setup()).users.delete(20);
-
-			expect(fake.statements.map(({ text, params }) => ({ text, params }))).toEqual([
-				{ text: 'DELETE FROM users WHERE id = $1', params: [20] },
-			]);
-			expect(fake.authorities.map((entry) => entry.authority)).toEqual([authority]);
-		}
-
-		const bare = createTestFixtures({
-			...(await fakeBoot({}).boot()),
-			environment,
-			resolveTenant: async () => null,
-			outbox: { processNext: async () => false },
-		});
-
-		await expect(bare.users.delete(20)).rejects.toThrow('defineApplication.auth.accounts');
-	});
 	test('local administrator enrollment returns the same factor stored under encryption', async () => {
 		const fake = fakeBoot({});
 

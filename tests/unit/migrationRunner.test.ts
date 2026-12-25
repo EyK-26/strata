@@ -44,7 +44,7 @@ function createMemoryDb() {
 				return [{ name: 'migration_fixture' }] as unknown as T[];
 			}
 
-			if (query === 'DROP SCHEMA IF EXISTS public CASCADE') {
+			if (query.startsWith('DO $strata_reset$')) {
 				applied.length = 0;
 				tables.clear();
 
@@ -904,7 +904,7 @@ test('fresh verifies the database before resetting it and fails when history can
 
 	const original = db.unsafe.bind(db);
 
-	const drop = 'DROP SCHEMA IF EXISTS public CASCADE';
+	const drop = 'DO $strata_reset$';
 
 	const insert = 'INSERT INTO framework_migrations';
 
@@ -918,7 +918,7 @@ test('fresh verifies the database before resetting it and fails when history can
 			return [];
 		}
 
-		if (query === drop) {
+		if (query.startsWith(drop)) {
 			destructiveStatements.push(query);
 		}
 
@@ -933,7 +933,7 @@ test('fresh verifies the database before resetting it and fails when history can
 	await expect(freshDatabase(db, migrations, { environment })).rejects.toThrow(
 		'Migration 0001_create_widgets was applied but not recorded.',
 	);
-	expect(destructiveStatements).toEqual([drop]);
+	expect(destructiveStatements).toEqual([expect.stringContaining(drop)]);
 	expect(tables.has('widgets')).toBe(true);
 	expect(applied.map(({ name }) => name)).toEqual(['0001_create_widgets', '0002_add_widget_color']);
 });

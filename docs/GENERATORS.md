@@ -22,12 +22,12 @@ the resource's abilities (`products:list`, `:view`, `:create`, `:update` and
    order. The API supports create, read, update and delete. The collection
    uses the configured API prefix such as `/api/v1/products`.
 2. Run `bun run db:migrate:test` and `bun test tests/feature/ProductResource.test.ts`.
-   The test makes real HTTP requests: a guest gets 401, a signed-in member gets 403
-   while the test makes the policy deny, and with the policy allowing, the record is
-   created, listed, read, updated and deleted. It sets the policy's answers itself, so
-   it holds after you edit the policy, and it removes its user and record. It signs in with a session in React apps and
-   with a bearer token in API apps. Edit `ProductPolicy` to authorize individual
-   actions; it denies every one by default. Members may be issued tokens with the
+   The test makes real HTTP requests: a guest gets 401, a member gets 403, an
+   administrator creates, reads, lists, updates and deletes, and invalid input is refused.
+   With RLS it also shows that a record of another workspace is not found.
+   `ProductPolicy` allows administrators (with RLS, the owners and admins of the current
+   workspace, never the platform administrator flag) and refuses everyone else: edit its
+   one line per action, and the test with it. Members may be issued tokens with the
    abilities `products:list`, `:view`, `:create`, `:update` and `:delete`, so an API
    token can request them at login. A token without the ability gets 403, for example
    `{ "abilities": ["products:list", "products:view"] }` reads but cannot write. [Resource abilities](BUILDING-APPS.md#resource-abilities)
@@ -67,7 +67,8 @@ body. See [nested resources](BUILDING-APPS.md#nested-resources).
 `resources/js/pages/products`, the fields they share in `resources/js/components`,
 `ProductWebController`, and one `resource(...)` declaration in `src/routes/web.ts`. Each form
 uses `Field` of `resources/js/components/field.tsx`, written once, and the create and edit
-pages hydrate. The pages are yours to edit; they write their forms with
+pages hydrate. A `json` field is a text area the value is typed into as JSON; a `binary` field
+has no control. The pages are yours to edit; they write their forms with
 [`useForm` and `<Form>`](BUILDING-APPS.md#forms-in-pages). It does not nest under `--parent`.
 
 ## Declare the fields
@@ -110,7 +111,7 @@ named `parent` is `children`; any other is named after the relation.
 | `uuid`      | `UUID`             | `field.string()`    | `pattern()`                   |
 | `date`      | `DATE`             | `field.date()`      | `dateRule()`                  |
 | `timestamp` | `TIMESTAMPTZ`      | `field.timestamp()` | `dateTimeRule()`              |
-| `json`      | `JSONB`            | `field.json()`      | any JSON value                |
+| `json`      | `JSONB`            | `field.json()`      | `jsonRule()`: any JSON value  |
 | `binary`    | `BYTEA`            | `field.binary()`    | not accepted from requests    |
 
 A required `json` field is validated with `present()`, so `{}`, `[]`, `""`, `0` and `false` are
@@ -283,7 +284,8 @@ SaveProductRequest, update: SaveProductRequest }, output: toProductResource })` 
 
 `make:controller ProductController --resource` without a model writes actions that answer 501,
 for a controller backed by an application service. `make:module` generates routes, a policy
-and a resource presenter alongside its controller.
+and a resource presenter alongside its controller. `make:module` also writes
+`tests/feature/<Name>Module.test.ts`, which tests the module's API as the resource test does.
 
 ## Command reference
 
@@ -418,10 +420,10 @@ const productModule: AppModule = {
 };
 ```
 
-The module's policy denies every action by default. After migrating the table, implement
-`src/modules/product/policies/ProductPolicy.ts`, deciding separately for each of `viewAny`,
-`create`, `view`, `update` and `delete`. In a non-tenanted app, `create(user: AuthUser | null)`
-can return `user?.role === 'admin'`. Use the loaded model for record-specific decisions.
+The module's policy allows administrators, or with RLS the administrators of the current
+workspace, and refuses everyone else. After migrating the table, decide in
+`src/modules/product/policies/ProductPolicy.ts` separately for each of `viewAny`, `create`,
+`view`, `update` and `delete`. Use the loaded model for record-specific decisions.
 HTML and API collections call `viewAny(user)`, and that decision authorizes the entire list:
 scope the query and cache to the permitted audience before returning filtered results. The
 detail route calls `view(user, product)` with the loaded model. A policy that does not define
@@ -429,8 +431,7 @@ detail route calls `view(user, product)` with the loaded model. A policy that do
 
 On the API, a token also needs the ability of the action (`products:list`, `:view`,
 `:create`, `:update`, `:delete`). The module's `member` abilities let members, and in an RLS
-app every workspace role, be issued tokens with them. A policy in `src/policies` also
-denies by default.
+app every workspace role, be issued tokens with them.
 
 Module abilities may also name narrower holders: `admin` abilities go to administrators, and
 an RLS app uses `workspace.admin` (workspace administrators and owners) or `workspace.owner`

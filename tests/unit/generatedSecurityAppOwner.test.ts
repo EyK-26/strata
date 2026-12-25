@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { candidatePackage, CandidatePackageOwnershipError } from '../../scripts/candidate-packages';
 import { GeneratedSecurityAppOwner } from '../helpers/generatedSecurityAppOwner';
 
-const databaseName = `generated_security_${'a'.repeat(32)}`;
+const databaseName = `generated_security_test_${'a'.repeat(32)}`;
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;

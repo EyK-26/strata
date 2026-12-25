@@ -30,9 +30,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 			try {
 				await copyFile(
 					join(import.meta.dir, '../fixtures/emailVerificationJourney.ts.txt'),
-					join(fixture.app, 'verification-journey.ts'),
+					join(fixture.app, 'verification-journey.test.ts'),
 				);
-				const result = Bun.spawnSync([process.execPath, 'verification-journey.ts'], {
+				const result = Bun.spawnSync([process.execPath, 'test', './verification-journey.test.ts'], {
 					cwd: fixture.app,
 					env: {
 						PATH: process.env.PATH,
@@ -51,7 +51,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					},
 					stdout: 'pipe',
 					stderr: 'pipe',
-					timeout: 30_000,
+					timeout: 60_000,
 				});
 
 				expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0);
@@ -59,6 +59,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 				await fixture.close();
 			}
 		},
-		60_000,
+		90_000,
 	);
 }

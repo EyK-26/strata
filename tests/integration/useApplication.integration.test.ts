@@ -1,0 +1,1434 @@
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import {
+	CORE_CACHE_TOKEN,
+	CORE_EVENT_BUS_TOKEN,
+	CORE_MAIL_TOKEN,
+	CORE_QUEUE_TOKEN,
+	CORE_STORAGE_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
+import {
+	resourceService,
+	type ServiceDeclaration,
+	valueService,
+} from '@getstrata/core/contracts/services';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+import { defineAccountModel, defineModel, field } from '@getstrata/core/database/model';
+import { defineDurableListener } from '@getstrata/core/events/outbox';
+import { Job } from '@getstrata/core/queue';
+import { safeFetch } from '@getstrata/core/security/safeFetch';
+import { RedisClient, SQL } from 'bun';
+
+import { buildApplication, defineApplication } from '../../src/bootstrap/application/definition';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { defineEventListener } from '../../src/bootstrap/listeners';
+import * as moduleServices from '../../src/bootstrap/moduleServices';
+import { resolveLoginRateLimit, resolveRegisterRateLimit } from '../../src/bootstrap/rateLimit';
+import { defineRoutes, get, post } from '../../src/bootstrap/routes';
+import { useApplication } from '../../src/bootstrap/testing';
+import { prepareTestDatabase } from '../../src/bootstrap/testing/database';
+import { errorLine, startTestApplication } from '../../src/bootstrap/testing/harness';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
+const password = 'dev-harness-password';
+
+const handled: string[] = [];
+
+const ran: string[] = [];
+
+class Greet extends Job<{ name: string }> {
+	static override readonly jobName = 'harness.greet';
+
+	async handle(payload: { name: string }): Promise<void> {
+		handled.push(payload.name);
+	}
+}
+
+class Idle extends Job<Record<string, never>> {
+	static override readonly jobName = 'harness.idle';
+
+	async handle(): Promise<void> {}
+}
+
+/** The databases and roles of one describe block, made before the harness reads them. */
+function testDatabase(rls: boolean) {
+	const suffix = crypto.randomUUID().slice(0, 8);
+
+	const name = `strata_harness_test_${suffix}`;
+
+	const owner = `strata_harness_owner_${suffix}`;
+
+	const runtime = `strata_harness_app_${suffix}`;
+
+	const operations = `strata_harness_ops_${suffix}`;
+
+	const server = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
+
+	const url = (role: string, database = name) => {
+		const target = new URL(server);
+
+		target.username = role;
+		target.password = password;
+		target.pathname = `/${database}`;
+
+		return target.href;
+	};
+
+	const root = mkdtempSync(join(tmpdir(), 'strata-harness-'));
+
+	const environment = {
+		APP_ENV: 'test',
+		OTEL_SDK_DISABLED: 'true',
+		// Left to the definition's name.
+		APP_NAME: '',
+		APP_KEY_PREFIX: '',
+		SESSION_SECRET: 'harness-session-secret-of-sufficient-length',
+		SIGNED_URL_SECRET: 'harness-signing-secret-of-sufficient-length',
+		TOKEN_HASH_PEPPER: 'harness-token-pepper-of-sufficient-length',
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+		TEST_DATABASE_URL: url(runtime),
+		TEST_MIGRATION_DATABASE_URL: url(owner),
+		TEST_OPERATIONS_DATABASE_URL: rls ? url(operations) : '',
+	};
+
+	const administer = async (statements: readonly string[]) => {
+		const admin = new SQL(postgresUrlOptions(server.href));
+
+		try {
+			for (const statement of statements) {
+				await admin.unsafe(statement);
+			}
+		} finally {
+			await admin.close();
+		}
+	};
+
+	const migration = (file: string, source: string) =>
+		writeFile(join(root, 'src/db/migrations', file), source);
+
+	const framework = (path: string) => JSON.stringify(resolve(import.meta.dir, '../../src', path));
+
+	return {
+		root,
+		server,
+		environment,
+		async create() {
+			await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+			// Discovery looks for it; the definition itself is passed to the harness.
+			await writeFile(join(root, 'src/app.ts'), '');
+			await migration(
+				'0001_framework.ts',
+				`import { createFrameworkSchemaMigration } from ${framework('core/database/migrations/runner.ts')};
+export default createFrameworkSchemaMigration('0001_framework', { rls: ${rls} });`,
+			);
+			await migration(
+				'0002_accounts.ts',
+				`import { createAccountSchemaMigration } from ${framework('bootstrap/auth/accountSchema.ts')};
+export default createAccountSchemaMigration('0002_accounts', { rls: ${rls} });`,
+			);
+			await migration(
+				'0003_projects.ts',
+				`import { defineMigration } from ${framework('core/database/migrations/runner.ts')};
+export default defineMigration({
+	name: '0003_projects',
+	up(schema) {
+		schema.create('projects', (table) => {
+			table.id();
+			${rls ? "table.foreignId('tenant_id', 'integer').defaultRaw('app_current_tenant_id()').constrained('tenant');" : ''}
+			table.string('name', 255);
+			table.text('note').nullable();
+		});
+		${rls ? "schema.enableTenantRls('projects');" : ''}
+	},
+	down() {},
+});`,
+			);
+			await administer([
+				// Neither a superuser nor able to switch triggers off.
+				`CREATE ROLE ${owner} LOGIN CREATEDB PASSWORD '${password}'`,
+				`CREATE ROLE ${runtime} LOGIN PASSWORD '${password}'`,
+				`CREATE ROLE ${operations} LOGIN BYPASSRLS PASSWORD '${password}'`,
+				`CREATE DATABASE ${name} OWNER ${owner}`,
+			]);
+			const granted = new SQL(postgresUrlOptions(url(owner)));
+
+			try {
+				// What provisioning gives the roles; the migrations grant the runtime its tables.
+				await granted.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtime}, ${operations}`);
+				await granted.unsafe(
+					`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${operations}`,
+				);
+				await granted.unsafe(
+					`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${operations}`,
+				);
+			} finally {
+				await granted.close();
+			}
+		},
+		async drop() {
+			await administer([
+				`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`,
+				`DROP ROLE IF EXISTS ${runtime}`,
+				`DROP ROLE IF EXISTS ${operations}`,
+				`DROP ROLE IF EXISTS ${owner}`,
+			]);
+			await rm(root, { recursive: true, force: true });
+		},
+	};
+}
+
+class User extends defineAccountModel({ fields: { tenant_id: field.number() } }) {}
+
+class Plain extends defineAccountModel({ fields: {} }) {}
+
+class Project extends defineModel({
+	table: 'projects',
+	fields: { id: field.number(), name: field.string(), note: field.nullable(field.string()) },
+}) {
+	static $fillable = ['name', 'note'] as const;
+	static $timestamps = false;
+}
+
+function definition(rls: boolean) {
+	return defineApplication({
+		name: 'harness',
+		tenancy: rls ? 'rls' : undefined,
+		// The second workspace of a test is served on its own host, every other host by the first.
+		...(rls
+			? { tenants: { publicHost: async (host: string) => (host === 'elsewhere.test' ? 2 : 1) } }
+			: {}),
+		auth: defineAuth({
+			model: rls ? User : Plain,
+			guards: ['session', 'api'],
+			// An application with workspace grants admits only members to a workspace.
+			...(rls ? { workspaceGrants: { owner: [], admin: [], member: ['greetings:read'] } } : {}),
+		}),
+		register: {
+			models: [Project],
+			listeners: [
+				defineEventListener('harness.said', (payload) => void handled.push(`event ${payload}`)),
+				defineDurableListener({
+					name: 'harness.stored',
+					event: 'harness.stored',
+					dependencies: {},
+					handle: () => void handled.push('stored'),
+				}),
+			],
+			modules: [
+				{
+					name: 'greetings',
+					...(rls ? {} : { abilities: { member: ['greetings:read'] } }),
+					jobs: [Greet, Idle],
+					schedule(schedule) {
+						schedule.task('17 * * * *', 'greetings.hourly', async () => {
+							ran.push('hourly');
+						});
+					},
+				},
+			],
+		},
+		routes: {
+			api: defineRoutes({
+				boom: get(
+					'/boom',
+					() => {
+						throw new Error('the wiring is loose');
+					},
+					{},
+				),
+				notes: post('/notes', () => Response.json({ stored: true }, { status: 201 }), {
+					auth: 'required',
+				}),
+				greetings: get('/greetings', () => Response.json({}), {
+					auth: 'required',
+					ability: 'greetings:read',
+				}),
+				projects: get('/projects/:id', ({ params }) => Response.json({ id: params.id }), {
+					auth: 'required',
+				}),
+			}),
+		},
+	});
+}
+
+describe('an application with tenancy, migrated by a role that is no superuser', () => {
+	const database = testDatabase(true);
+
+	beforeAll(database.create);
+
+	const app = useApplication({
+		app: definition(true),
+		root: database.root,
+		environment: database.environment,
+	});
+
+	afterAll(database.drop);
+
+	const create = (workspace = 1) =>
+		app.run(() => Project.create({ name: 'Roof', note: null }), { workspace });
+
+	test('a guest is refused, and a signed-in member passes with a session cookie', async () => {
+		(await app.get('/api/v1/auth/me')).assertUnauthorized();
+		const user = await app.user({ name: 'Ada' });
+
+		const client = app.actingAs(user);
+
+		(await client.get('/api/v1/auth/me'))
+			.assertOk()
+			.assertJson({ email: user.email, workspace: { id: 1 } });
+		(await client.post('/api/v1/notes', {})).assertCreated();
+		// The definition's own defaults count, such as the prefix of the CSRF cookie.
+		expect(app.environment.APP_KEY_PREFIX).toBe('harness');
+		(await client.get(['api.projects', { id: 7 }])).assertOk().assertJsonPath('id', '7');
+		await app.assertDatabaseHas('users', { id: user.id, is_admin: false });
+		await app.assertDatabaseHas('workspace_memberships', { user_id: user.id, role: 'member' });
+	});
+
+	test('the password of a created user signs in through the form of the API', async () => {
+		const user = await app.user();
+
+		(await app.post('/api/v1/auth/login', {})).assertInvalid('email', 'password');
+		(await app.post('/api/v1/auth/login', user)).assertOk();
+		(await app.get('/api/v1/auth/me')).assertOk();
+
+		const chosen = await app.user({ password: 'Another-Horse-9!' });
+
+		(await app.post('/api/v1/auth/login', chosen)).assertOk();
+		expect(chosen.code()).toBeUndefined();
+	});
+
+	test('a suspended user, a revoked session and a missing ability are refused', async () => {
+		const user = await app.user();
+
+		const client = app.actingAs(user);
+
+		(await client.get('/api/v1/auth/me')).assertOk();
+		await app.run((db) =>
+			db.execute({
+				text: 'UPDATE users SET auth_version = auth_version + 1 WHERE id = $1',
+				params: [user.id],
+			}),
+		);
+		(await client.get('/api/v1/auth/me')).assertUnauthorized();
+
+		const suspended = await app.user();
+
+		const signedIn = app.actingAs(suspended);
+
+		(await signedIn.get('/api/v1/auth/me')).assertOk();
+		await app.run((db) =>
+			db.execute({
+				text: 'UPDATE users SET is_active = false WHERE id = $1',
+				params: [suspended.id],
+			}),
+		);
+		(await signedIn.get('/api/v1/auth/me')).assertUnauthorized();
+		await expect(app.actingAs(suspended).get('/api/v1/auth/me')).rejects.toThrow(
+			`User ${suspended.id} is suspended and cannot sign in.`,
+		);
+		const outsider = await app.user({ workspace: await app.workspace('elsewhere') });
+
+		// The APP_URL host serves workspace 1, where the outsider holds no role.
+		(await app.actingAs(outsider).get('/api/v1/auth/me'))
+			.assertOk()
+			.assertJsonPath('workspace.id', 1)
+			.assertJsonPath('workspace.role', null);
+		(await app.actingAs(outsider).get('/api/v1/greetings')).assertForbidden();
+		(
+			await app.actingAs(outsider).get('/api/v1/greetings', { headers: { host: 'elsewhere.test' } })
+		).assertOk();
+
+		const member = await app.user();
+
+		const token = app.actingAs(member, { abilities: [] });
+
+		(await token.get('/api/v1/greetings')).assertForbidden();
+		(await app.actingAs(member).get('/api/v1/greetings')).assertOk();
+		await expect(
+			app.actingAs(member, { abilities: ['users:destroy-everything'] }).get('/api/v1/auth/me'),
+		).rejects.toThrow('cannot be granted users:destroy-everything');
+		await expect(app.actingAs({ id: 999_999 }).get('/api/v1/auth/me')).rejects.toThrow(
+			'no user 999999',
+		);
+	});
+
+	test('rows and reads stay in the workspace they belong to', async () => {
+		const other = await app.workspace('other');
+
+		const outsider = await app.user({ workspace: other });
+
+		expect(outsider.workspaceId).toBe(other.id);
+		await create(other.id);
+		await app.assertDatabaseHas('projects', { name: 'Roof', note: null }, { workspace: other });
+		await app.assertDatabaseMissing('projects', { name: 'Roof' });
+		await app.assertDatabaseCount('projects', 1, {}, { workspace: other.id });
+		await expect(app.assertDatabaseHas('projects', { name: 'Roof' })).rejects.toThrow(
+			'the table holds: nothing',
+		);
+		await expect(app.assertDatabaseMissing('projects', {}, { workspace: other })).rejects.toThrow(
+			'Expected no row',
+		);
+		await expect(app.assertDatabaseCount('projects', 3)).rejects.toThrow('Expected 3 rows, not 0');
+		await expect(app.assertDatabaseHas('projects; DROP', {})).rejects.toThrow(
+			'not a table or column name',
+		);
+		await expect(app.assertDatabaseMissing('projects', { id: undefined })).rejects.toThrow(
+			'Column "id" is undefined',
+		);
+		await expect(app.assertDatabaseCount('projects', 0, { name: undefined })).rejects.toThrow(
+			'Column "name" is undefined',
+		);
+		await expect(app.assertDatabaseHas('projekts', {})).rejects.toThrow(
+			'Table "projekts" does not exist.',
+		);
+		await expect(app.assertDatabaseHas('projects', { title: 'x' })).rejects.toThrow(
+			'Column "title" does not exist in table "projects".',
+		);
+		await expect(app.assertDatabaseHas('projects', { id: 'x' })).rejects.toThrow(
+			'cannot be stored or compared',
+		);
+		await expect(app.run(() => 1, { workspace: 404 })).rejects.toThrow(
+			'Workspace 404 does not exist',
+		);
+	});
+
+	test('administrators have a role in the workspace and a second factor, not the platform flag', async () => {
+		for (const role of ['admin', 'owner'] as const) {
+			const user = await app.user({ role });
+
+			expect(user.code()).toMatch(/^\d{6}$/);
+			(await app.actingAs(user).get('/api/v1/auth/me'))
+				.assertOk()
+				.assertJson({ platformRole: 'member' });
+		}
+
+		await expect(app.user({ role: 'admin', mfa: false })).rejects.toThrow(
+			'verified address and MFA',
+		);
+		await expect(app.user({ role: 'owner', verified: false })).rejects.toThrow(
+			'verified address and MFA',
+		);
+		await expect(app.user({ attributes: { is_admin: true } })).rejects.toThrow('not is_admin');
+	});
+
+	test('every test starts from the migrated database', async () => {
+		await app.assertDatabaseCount('projects', 0);
+		await app.assertDatabaseCount('users', 0);
+		expect((await create()).get('id')).toBe(1);
+	});
+
+	test('mail, jobs, events and files are recorded', async () => {
+		const container = app.app.context.container;
+
+		await app.run(async () => {
+			await container
+				.resolve(CORE_MAIL_TOKEN)
+				.send({ to: 'a@example.test', subject: 'Hi', body: 'Hello' });
+			await container.resolve(CORE_QUEUE_TOKEN).dispatch(new Greet(), { name: 'run' });
+			app.queue.fake();
+			await container.resolve(CORE_QUEUE_TOKEN).dispatch(new Greet(), { name: 'held' });
+			const bus = container.resolve(CORE_EVENT_BUS_TOKEN);
+
+			await bus.dispatch('harness.said', 'once');
+			app.events.fake();
+			await bus.dispatch('harness.said', 'twice');
+			await container.resolve(CORE_STORAGE_TOKEN).put('reports/a.txt', 'a');
+		});
+
+		app.mail.assertSent((message) => message.to === 'a@example.test');
+		app.mail.assertSentTimes((message) => message.subject === 'Hi', 1);
+		app.queue.assertPushed(Greet, { name: 'held' });
+		app.queue.assertPushedTimes(Greet, 2);
+		app.queue.assertNotPushed(Idle);
+		app.events.assertDispatched('harness.said', 'twice');
+		app.events.assertDispatchedTimes('harness.said', 2);
+		expect(handled.splice(0).sort()).toEqual(['event once', 'run']);
+		await app.storage.assertExists('reports/a.txt');
+		await app.storage.assertMissing('reports/b.txt');
+		await expect(app.storage.assertExists('reports/b.txt')).rejects.toThrow('stored: ');
+		await expect(app.storage.assertMissing('reports/a.txt')).rejects.toThrow('Expected no file');
+		expect(() => app.storage.assertNothingStored()).toThrow('Expected no files');
+	});
+
+	test('records are emptied between tests', async () => {
+		app.mail.assertNothingSent();
+		app.queue.assertNothingPushed();
+		app.events.assertNothingDispatched();
+		app.storage.assertNothingStored();
+		app.http.assertNothingSent();
+		await expect(app.storage.assertMissing('x', { workspace: 1 })).resolves.toBeUndefined();
+	});
+
+	test('outbound requests are answered by fakes, also through safeFetch', async () => {
+		app.http.fake('https://weather.invalid/*', { status: 200, json: { degrees: 4 } });
+
+		expect(await (await fetch('https://weather.invalid/oslo')).json()).toEqual({ degrees: 4 });
+		expect((await safeFetch('https://weather.invalid/rome')).status).toBe(200);
+		app.http.assertSent('https://weather.invalid/*');
+	});
+
+	test('the schedule, the outbox and the clock are under the control of the test', async () => {
+		app.travelTo(new Date(2030, 0, 1, 10, 16));
+		expect(new Date().getFullYear()).toBe(2030);
+		expect(await app.schedule.run()).toBe(0);
+		expect(await app.schedule.run(new Date(2030, 0, 1, 10, 17))).toBe(1);
+		expect(ran).toEqual(['hourly']);
+		app.travelBack();
+		expect(new Date().getFullYear()).not.toBe(2030);
+		expect(await app.outbox.drain()).toEqual({ processed: 0, reachedLimit: false });
+		await app.run((db) => app.app.outbox.publish(db, 'harness.stored', {}));
+		expect(await app.outbox.drain({ maxDeliveries: 1 })).toEqual({
+			processed: 1,
+			reachedLimit: true,
+		});
+		expect(handled).toContain('stored');
+	});
+
+	test('a server error says what was thrown and where', async () => {
+		const response = await app.get('/api/v1/boom');
+
+		expect(() => response.assertOk()).toThrow(/server: Error: the wiring is loose\n {4}at /);
+		expect(app.environment.APP_ENV).toBe('test');
+		await app.app.context.container.resolve(CORE_CACHE_TOKEN).put('kept', 1, 1000);
+		app.travelTo(new Date(2040, 0, 1));
+	});
+
+	test('the cache and the clock of the test before are gone', async () => {
+		const cache = app.app.context.container.resolve(CORE_CACHE_TOKEN);
+
+		expect(await cache.get('kept')).toBeUndefined();
+		expect(new Date().getFullYear()).not.toBe(2040);
+	});
+
+	test('a test is not throttled, however many requests it sends', async () => {
+		for (let sent = 0; sent < 130; sent++) {
+			(await app.get('/api/v1/auth/me')).assertUnauthorized();
+		}
+
+		expect(resolveLoginRateLimit(app.environment).maxAttempts).toBeGreaterThan(1_000_000);
+		expect(resolveRegisterRateLimit(app.environment).maxAttempts).toBeGreaterThan(1_000_000);
+	}, 30_000);
+});
+
+describe('an application without tenancy', () => {
+	const database = testDatabase(false);
+
+	beforeAll(database.create);
+
+	const app = useApplication({
+		app: definition(false),
+		root: database.root,
+		environment: database.environment,
+	});
+
+	afterAll(database.drop);
+
+	// Read while the file is collected, before anything has booted.
+	expect(() => app.environment).toThrow('inside tests and their hooks');
+
+	test('an administrator is the administrator of the application', async () => {
+		const admin = await app.user({ role: 'admin' });
+
+		expect(admin.workspaceId).toBeUndefined();
+		(await app.actingAs(admin).get('/api/v1/auth/me'))
+			.assertOk()
+			.assertJson({ platformRole: 'admin' });
+		(await app.actingAs(admin, { abilities: [] }).get('/api/v1/auth/me')).assertOk();
+		await app.run(() => Project.create({ name: 'Roof', note: null }));
+		await app.assertDatabaseCount('projects', 1);
+		await app.storage.assertMissing('nothing');
+	});
+
+	test('a console left open on the test database is closed, or else named', async () => {
+		const environment = {
+			...process.env,
+			...database.environment,
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+		};
+
+		const template = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+		const superuser = new URL(database.server);
+
+		superuser.pathname = template.pathname;
+
+		for (const url of [template.href, superuser.href]) {
+			const open = new SQL({ ...postgresUrlOptions(url), max: 1 });
+
+			try {
+				await open.unsafe('SELECT 1');
+				const prepared = prepareTestDatabase(definition(false), environment, database.root);
+
+				if (url === template.href) {
+					await (await prepared).release();
+				} else {
+					// The migration role may not end a superuser's session.
+					await expect(prepared).rejects.toThrow('Close the connections to');
+				}
+			} finally {
+				await open.close().catch(() => {});
+			}
+		}
+	}, 40_000);
+
+	test('workspaces and owners need tenancy', async () => {
+		await expect(app.user({ workspace: 2 })).rejects.toThrow('no tenancy');
+		await expect(app.workspace()).rejects.toThrow('no tenancy');
+		await expect(app.run(() => 1, { workspace: 1 })).rejects.toThrow('no tenancy');
+		await expect(app.user({ role: 'owner' })).rejects.toThrow('workspace owners');
+	});
+});
+
+describe('rows that migrations insert', () => {
+	const database = testDatabase(false);
+
+	beforeAll(async () => {
+		await database.create();
+		await writeFile(
+			join(database.root, 'src/db/migrations/0004_reference.ts'),
+			`import { defineMigration } from ${JSON.stringify(resolve(import.meta.dir, '../../src/core/database/migrations/runner.ts'))};
+export default defineMigration({
+	name: '0004_reference',
+	async up(schema, db) {
+		for (const statement of [
+			\`CREATE TABLE kinds (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, big bigint, exact numeric,
+				nothing jsonb, bytes bytea, at timestamptz, tags text[],
+				doubled numeric GENERATED ALWAYS AS (big * 2) STORED)\`,
+			\`INSERT INTO kinds (big, exact, nothing, bytes, at, tags)
+				VALUES (9007199254740993, 0.1234567890123456789, 'null', '\\\\x00ff', 'infinity', '{a,NULL}')\`,
+			'CREATE TABLE heads (id int PRIMARY KEY, member_id int)',
+			'CREATE TABLE members (id int PRIMARY KEY, head_id int REFERENCES heads)',
+			'ALTER TABLE heads ADD FOREIGN KEY (member_id) REFERENCES members',
+			'INSERT INTO heads VALUES (1, NULL)',
+			'INSERT INTO members VALUES (1, 1)',
+			'UPDATE heads SET member_id = 1',
+			'CREATE MATERIALIZED VIEW totals AS SELECT count(*)::int AS kinds FROM kinds',
+			'CREATE MATERIALIZED VIEW doubled_totals AS SELECT kinds * 2 AS twice FROM totals',
+			'CREATE MATERIALIZED VIEW later AS SELECT 1 AS one WITH NO DATA',
+			// Rows of a table and of one that inherits from it.
+			'CREATE TABLE parents (id int)',
+			'CREATE TABLE kids () INHERITS (parents)',
+			'INSERT INTO parents VALUES (1)',
+			'INSERT INTO kids VALUES (2)',
+			// A trigger that must not run again for restored rows, and a key checked at commit.
+			'CREATE TABLE seen (kind int)',
+			"CREATE FUNCTION note_kind() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN INSERT INTO seen VALUES (NEW.id); RETURN NEW; END'",
+			'CREATE TRIGGER noted AFTER INSERT ON kinds FOR EACH ROW EXECUTE FUNCTION note_kind()',
+			'CREATE TABLE children (kind_id int REFERENCES kinds DEFERRABLE INITIALLY DEFERRED)',
+			'INSERT INTO children VALUES (1)',
+			'GRANT ALL ON parents, kids, seen, children TO ${new URL(database.environment.TEST_DATABASE_URL).username}',
+			'GRANT ALL ON kinds, heads, members TO ${new URL(database.environment.TEST_DATABASE_URL).username}',
+			'GRANT SELECT ON totals, doubled_totals TO ${new URL(database.environment.TEST_DATABASE_URL).username}',
+		]) {
+			await db.unsafe(statement);
+		}
+	},
+	down() {},
+});`,
+		);
+	});
+
+	const app = useApplication({
+		app: definition(false),
+		root: database.root,
+		environment: database.environment,
+	});
+
+	afterAll(database.drop);
+
+	const execute = (text: string) => app.run((db) => db.execute({ text, params: [] }));
+
+	// An afterEach of a test file still has the application.
+	afterEach(async () => void (await execute('SELECT 1')));
+
+	const held = () =>
+		execute(
+			`SELECT id, big::text, exact::text, nothing::text, encode(bytes, 'hex') AS bytes, at::text,
+				tags::text, doubled::text FROM kinds`,
+		);
+
+	const migrated = {
+		id: 1,
+		big: '9007199254740993',
+		exact: '0.1234567890123456789',
+		nothing: 'null',
+		bytes: '00ff',
+		at: 'infinity',
+		tags: '{a,NULL}',
+		doubled: '18014398509481986',
+	};
+
+	for (const run of ['first', 'second']) {
+		test(`are as they were before the ${run} test`, async () => {
+			expect(await held()).toEqual([migrated]);
+			await app.assertDatabaseHas('heads', { id: 1, member_id: 1 });
+			await app.assertDatabaseHas('members', { id: 1, head_id: 1 });
+			await app.assertDatabaseHas('totals', { kinds: 1 });
+			await app.assertDatabaseHas('doubled_totals', { twice: 2 });
+			await app.assertDatabaseCount('parents', 2);
+			await app.assertDatabaseCount('kids', 1);
+			await app.assertDatabaseCount('seen', 0);
+			await app.assertDatabaseCount('children', 1);
+			await execute(`INSERT INTO kinds (big) VALUES (1)`);
+
+			// Only its owner may refresh it: the reset has to bring the rows back.
+			const owner = new SQL(postgresUrlOptions(app.environment.TEST_MIGRATION_DATABASE_URL ?? ''));
+
+			try {
+				await owner.unsafe('REFRESH MATERIALIZED VIEW totals');
+			} finally {
+				await owner.close();
+			}
+
+			await app.assertDatabaseHas('totals', { kinds: 2 });
+			await execute('UPDATE heads SET member_id = NULL');
+			await execute('DELETE FROM members');
+		});
+	}
+});
+
+describe('a changed migration empties the database and leaves it as it was set up', () => {
+	const database = testDatabase(false);
+
+	const { username: owner } = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+	const { username: runtime } = new URL(database.environment.TEST_DATABASE_URL);
+
+	const template = new URL(database.environment.TEST_MIGRATION_DATABASE_URL).pathname.slice(1);
+
+	const asSuperuser = async <T>(statements: readonly string[]) => {
+		const url = new URL(database.server);
+
+		url.pathname = `/${template}`;
+
+		const admin = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
+
+		try {
+			const results: T[] = [];
+
+			for (const statement of statements) {
+				results.push(...(await admin.unsafe<T[]>(statement)));
+			}
+
+			return results;
+		} finally {
+			await admin.close();
+		}
+	};
+
+	/** What belongs to the database rather than to its migrations. */
+	const kept = () =>
+		asSuperuser([
+			`SELECT d.oid::text, pg_get_userbyid(datdba) AS owner, datacl::text AS grants,
+				(SELECT setconfig::text FROM pg_db_role_setting WHERE setdatabase = d.oid AND setrole = 0) AS settings
+			FROM pg_database d WHERE datname = current_database()`,
+			`SELECT oid::text, nspacl::text AS grants FROM pg_namespace WHERE nspname = 'public'`,
+			`SELECT defaclrole::regrole::text AS role, defaclobjtype::text AS kind, defaclacl::text AS grants
+			FROM pg_default_acl ORDER BY 1, 2`,
+			'SELECT extname FROM pg_extension ORDER BY 1',
+		]);
+
+	beforeAll(database.create);
+
+	afterAll(database.drop);
+
+	test('for a migration role that could not create it anew', async () => {
+		const file = join(database.root, 'src/db/migrations/0004_objects.ts');
+
+		await writeFile(
+			file,
+			`import { defineMigration } from ${JSON.stringify(resolve(import.meta.dir, '../../src/core/database/migrations/runner.ts'))};
+export default defineMigration({
+	name: '0004_objects',
+	async up(schema, db) {
+		for (const statement of [
+			'CREATE SCHEMA billing',
+			'CREATE TABLE billing.invoices (id int)',
+			"CREATE TYPE mood AS ENUM ('calm')",
+			'CREATE DOMAIN positive AS int CHECK (VALUE > 0)',
+			'CREATE TYPE pair AS (first mood, second positive)',
+			'CREATE TYPE span AS RANGE (subtype = int4)',
+			'CREATE COLLATION plain (locale = "C")',
+			'CREATE SEQUENCE numbers',
+			"CREATE FUNCTION doubled(positive) RETURNS int LANGUAGE sql AS 'SELECT $1 * 2'",
+			"CREATE PROCEDURE idle() LANGUAGE sql AS ''",
+			'CREATE AGGREGATE total(int) (sfunc = int4pl, stype = int)',
+			'CREATE TABLE counted (id int GENERATED ALWAYS AS IDENTITY, feeling mood, slot span)',
+			'CREATE VIEW counts AS SELECT count(*) FROM counted',
+			'CREATE MATERIALIZED VIEW kept_counts AS SELECT * FROM counts',
+			'CREATE TABLE parted (id int) PARTITION BY RANGE (id)',
+			'CREATE TABLE low PARTITION OF parted FOR VALUES FROM (0) TO (10)',
+		]) {
+			await db.unsafe(statement);
+		}
+	},
+	down() {},
+});`,
+		);
+
+		const settings = {
+			...process.env,
+			...database.environment,
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+		};
+
+		const prepare = () => prepareTestDatabase(definition(false), settings, database.root);
+
+		await (await prepare()).release();
+		await asSuperuser([
+			'CREATE EXTENSION pg_trgm',
+			`GRANT USAGE ON SCHEMA public TO ${runtime} WITH GRANT OPTION`,
+			// By another role than the migrations', which only it could grant again.
+			`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO ${runtime}`,
+			`ALTER DATABASE ${template} SET statement_timeout = '7s'`,
+			`REVOKE TEMPORARY ON DATABASE ${template} FROM PUBLIC`,
+			'INSERT INTO billing.invoices VALUES (1)',
+			// Another role's schema, and an extension it installed into one of the migrations'.
+			'CREATE SCHEMA theirs',
+			`CREATE SCHEMA tools AUTHORIZATION ${owner}`,
+			'CREATE EXTENSION citext SCHEMA tools',
+			`ALTER ROLE ${owner} NOCREATEDB`,
+		]);
+
+		const before = await kept();
+
+		await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`);
+		// A console left in a transaction, whose locks the reset would wait for.
+		const open = new SQL({
+			...postgresUrlOptions(database.environment.TEST_MIGRATION_DATABASE_URL),
+			max: 1,
+		});
+
+		try {
+			await open.unsafe('BEGIN');
+			await open.unsafe('SELECT * FROM billing.invoices');
+			// Migrated first; only the copy needs CREATEDB.
+			await expect(prepare()).rejects.toThrow('needs CREATEDB');
+		} finally {
+			await open.close().catch(() => {});
+		}
+		expect(await kept()).toEqual(before);
+		expect(
+			await asSuperuser([
+				"SELECT nspname FROM pg_namespace WHERE nspname IN ('theirs', 'tools') ORDER BY 1",
+			]),
+		).toEqual([{ nspname: 'theirs' }, { nspname: 'tools' }]);
+		expect(await asSuperuser(['SELECT id FROM billing.invoices'])).toEqual([]);
+		expect(
+			await asSuperuser(["SELECT name FROM framework_migrations WHERE name = '0004_objects'"]),
+		).toHaveLength(1);
+	}, 60_000);
+});
+
+describe('a wrong setup says what to fix, in one sentence', () => {
+	const database = testDatabase(false);
+
+	const template = () =>
+		new URL(database.environment.TEST_MIGRATION_DATABASE_URL).pathname.slice(1);
+
+	const settings = (changes: Record<string, string> = {}) => ({
+		...process.env,
+		...database.environment,
+		CACHE_DRIVER: 'array',
+		QUEUE_DRIVER: 'sync',
+		...changes,
+	});
+
+	const changed = (name: keyof typeof database.environment, change: (url: URL) => void) => {
+		const url = new URL(database.environment[name]);
+
+		change(url);
+
+		return { [name]: url.href };
+	};
+
+	const prepare = (changes?: Record<string, string>) =>
+		prepareTestDatabase(definition(false), settings(changes), database.root);
+
+	const administer = async (statement: string, name = '') => {
+		const url = new URL(database.server);
+
+		url.pathname = name ? `/${name}` : url.pathname;
+
+		const admin = new SQL(postgresUrlOptions(url.href));
+
+		try {
+			await admin.unsafe(statement);
+		} finally {
+			await admin.close();
+		}
+	};
+
+	beforeAll(database.create);
+
+	afterAll(database.drop);
+
+	test('settings, names and connections', async () => {
+		await expect(prepare({ TEST_DATABASE_URL: '' })).rejects.toThrow('Set TEST_DATABASE_URL to');
+
+		const named = (name: string) => ({
+			...changed('TEST_DATABASE_URL', (url) => {
+				url.pathname = `/${name}`;
+			}),
+			...changed('TEST_MIGRATION_DATABASE_URL', (url) => {
+				url.pathname = `/${name}`;
+			}),
+		});
+
+		await expect(prepare(named('shop_prod'))).rejects.toThrow('its name must contain "test"');
+		await expect(prepare(named(`shop_test_${'x'.repeat(50)}`))).rejects.toThrow('is too long');
+		await expect(prepare(named(`shop_test_${'é'.repeat(26)}`))).rejects.toThrow('is too long');
+		await expect(
+			prepare(
+				changed('TEST_MIGRATION_DATABASE_URL', (url) => {
+					url.password = 'wrong';
+				}),
+			),
+		).rejects.toThrow('refused the password of role');
+		await expect(
+			prepare({
+				...changed('TEST_DATABASE_URL', (url) => {
+					url.port = '1';
+				}),
+				...changed('TEST_MIGRATION_DATABASE_URL', (url) => {
+					url.port = '1';
+				}),
+			}),
+		).rejects.toThrow('which did not accept a connection');
+	}, 60_000);
+
+	test('a migration role that may not copy the database, and a login that is full', async () => {
+		const role = new URL(database.environment.TEST_MIGRATION_DATABASE_URL).username;
+
+		const runtime = new URL(database.environment.TEST_DATABASE_URL).username;
+
+		await administer(`ALTER ROLE ${role} NOCREATEDB`);
+		await expect(prepare()).rejects.toThrow('needs CREATEDB');
+		await administer(`ALTER ROLE ${role} CREATEDB`);
+		// Migrated first: the next start only copies the database.
+		await (await prepare()).release();
+		await administer(`ALTER DATABASE ${template()} OWNER TO CURRENT_USER`);
+		// The role keeps the schema of the database it no longer owns, but may not copy it.
+		await administer(`GRANT USAGE, CREATE ON SCHEMA public TO ${role}`, template());
+		await expect(prepare()).rejects.toThrow('may not copy');
+		await administer(`ALTER DATABASE ${template()} OWNER TO ${role}`);
+		await administer(`ALTER ROLE ${runtime} CONNECTION LIMIT 0`);
+		await expect(prepare()).rejects.toThrow('PostgreSQL refused TEST_DATABASE_URL');
+		await administer(`ALTER ROLE ${runtime} CONNECTION LIMIT -1`);
+	}, 60_000);
+
+	test('the application, its boot and its stop', async () => {
+		const options = {
+			environment: { ...database.environment, CACHE_DRIVER: 'array' },
+			root: database.root,
+		};
+
+		await expect(
+			startTestApplication({
+				...options,
+				app: definition(false),
+				environment: { APP_ENV: 'production' },
+			}),
+		).rejects.toThrow('refuses a production environment');
+
+		const directory = process.cwd();
+
+		process.chdir(tmpdir());
+		try {
+			await expect(startTestApplication({})).rejects.toThrow('No src/app.ts above');
+		} finally {
+			process.chdir(directory);
+		}
+
+		const refused = resourceService(createServiceToken<string>('harness.refused'), {
+			create: () => ({
+				name: 'harness.refused',
+				open: async () => {
+					throw new Error('the printer is on fire');
+				},
+				close: () => {},
+			}),
+		});
+
+		const stuck = resourceService(createServiceToken<string>('harness.stuck'), {
+			create: () => ({
+				name: 'harness.stuck',
+				open: async () => ({ ok: true as const, value: 'opened' }),
+				close: () => {
+					throw new Error('the drawer is stuck');
+				},
+			}),
+		});
+
+		const providing = (provider: ServiceDeclaration) => {
+			const base = definition(false);
+
+			return defineApplication({ ...base, register: { ...base.register, providers: [provider] } });
+		};
+
+		await expect(startTestApplication({ ...options, app: providing(refused) })).rejects.toThrow();
+		await expect(
+			(await startTestApplication({ ...options, app: providing(stuck) })).stop(),
+		).rejects.toThrow('did not stop cleanly');
+
+		const greeting = createServiceToken<string>('harness.greeting');
+
+		const replaced = await startTestApplication({
+			...options,
+			app: providing(valueService(greeting, 'declared')),
+			services: [valueService(greeting, 'replaced')],
+		});
+
+		expect(replaced.booted.context.container.resolve(greeting)).toBe('replaced');
+		await replaced.stop();
+
+		// Nothing leaves the test while the application boots, even where it catches the refusal.
+		const calling = resourceService(createServiceToken<string>('harness.calling'), {
+			create: () => ({
+				name: 'harness.calling',
+				open: async () => {
+					await fetch('https://nowhere.invalid/boot').catch(() => {});
+
+					return { ok: true as const, value: 'opened' };
+				},
+				close: () => {},
+			}),
+		});
+
+		const real = globalThis.fetch;
+
+		await expect(startTestApplication({ ...options, app: providing(calling) })).rejects.toThrow(
+			'Unexpected outbound request GET https://nowhere.invalid/boot',
+		);
+		expect(globalThis.fetch).toBe(real);
+
+		// A directory the framework does not read is warned about.
+		await mkdir(join(database.root, 'src/model'), { recursive: true });
+
+		const prepared = await prepareTestDatabase(definition(false), settings(), database.root);
+
+		const lines: string[] = [];
+
+		try {
+			const composed = await buildApplication(definition(false), {
+				root: database.root,
+				environment: prepared.environment,
+			});
+
+			const booted = await composed.boot({
+				environment: prepared.environment,
+				testing: { log: { write: (line: string) => void lines.push(line) } },
+			});
+
+			expect(lines.join('')).toContain('src/model is not read');
+			expect(() => booted.context.container.resolve(createServiceToken('harness.absent'))).toThrow(
+				'harness.absent',
+			);
+			await booted.application.stop();
+		} finally {
+			await prepared.release();
+		}
+
+		// A boot that fails after its services started stops them.
+		let closed = 0;
+
+		const open = resourceService(createServiceToken<string>('harness.open'), {
+			create: () => ({
+				name: 'harness.open',
+				open: async () => ({ ok: true as const, value: 'opened' }),
+				close: () => void closed++,
+			}),
+		});
+
+		const failing = spyOn(moduleServices, 'createModuleServices').mockImplementation(() => {
+			throw new Error('no services');
+		});
+
+		try {
+			await expect(startTestApplication({ ...options, app: providing(open) })).rejects.toThrow(
+				'no services',
+			);
+			expect(closed).toBe(1);
+		} finally {
+			failing.mockRestore();
+		}
+
+		// Without `app`, the definition of the root's src/app.ts is booted.
+		Reflect.set(globalThis, 'harnessDefinition', definition(false));
+		await writeFile(
+			join(database.root, 'src/app.ts'),
+			'export default Reflect.get(globalThis, "harnessDefinition");\n',
+		);
+		await (await startTestApplication(options)).stop();
+	}, 60_000);
+
+	test('an application without accounts has no users to create or sign in', async () => {
+		const bare = defineApplication({ name: 'bare' });
+
+		const started = await startTestApplication({
+			app: bare,
+			root: database.root,
+			// Without a secret there is no CSRF cookie to issue.
+			environment: { ...database.environment, SESSION_SECRET: '', CSRF_SECRET: '' },
+		});
+
+		try {
+			await expect(started.accounts.user()).rejects.toThrow('has no auth, so it has no users');
+			await expect(started.accounts.credential({ id: 1 }, {}, 'http://test.local')).rejects.toThrow(
+				'nobody can sign in',
+			);
+		} finally {
+			await started.stop();
+		}
+	}, 60_000);
+
+	const query = async <T>(text: string, database_ = 'postgres') => {
+		const url = new URL(database.server);
+
+		url.pathname = `/${database_}`;
+
+		const admin = new SQL(postgresUrlOptions(url.href));
+
+		try {
+			return await admin.unsafe<T[]>(text);
+		} finally {
+			await admin.close();
+		}
+	};
+
+	const cloneOf = (environment: Readonly<Record<string, string | undefined>>) =>
+		new URL(environment.TEST_DATABASE_URL ?? '').pathname.slice(1);
+
+	test('a database the tests did not create is never dropped', async () => {
+		const taken = `${template()}_w0`;
+
+		await query(`CREATE DATABASE ${taken}`);
+
+		try {
+			const prepared = await prepare();
+
+			expect(cloneOf(prepared.environment)).toBe(`${template()}_w1`);
+
+			// A run that is killed leaves its copy, which the next one replaces.
+			const [copy] = await query<{ limit: number }>(
+				`SELECT datconnlimit AS limit FROM pg_database WHERE datname = '${template()}_w1'`,
+			);
+
+			await prepared.release();
+			const migrator = new URL(database.environment.TEST_MIGRATION_DATABASE_URL).username;
+
+			await query(
+				`CREATE DATABASE ${template()}_w1 OWNER ${migrator} CONNECTION LIMIT ${copy?.limit}`,
+			);
+
+			const next = await prepare();
+
+			expect(cloneOf(next.environment)).toBe(`${template()}_w1`);
+			await next.release();
+
+			// What an interrupted drop leaves behind.
+			await query(`CREATE DATABASE ${template()}_w1 OWNER ${migrator}`);
+			await query(`UPDATE pg_database SET datconnlimit = -2 WHERE datname = '${template()}_w1'`);
+
+			const after = await prepare();
+
+			expect(cloneOf(after.environment)).toBe(`${template()}_w1`);
+			await after.release();
+			expect(await query(`SELECT 1 FROM pg_database WHERE datname = '${taken}'`)).toHaveLength(1);
+		} finally {
+			await query(`DROP DATABASE ${taken} WITH (FORCE)`);
+		}
+	}, 60_000);
+
+	test('one file at a time copies the database, and the copy has its grants', async () => {
+		await query(`REVOKE TEMPORARY ON DATABASE ${template()} FROM PUBLIC`);
+		const holder = new SQL({
+			...postgresUrlOptions(new URL('/postgres', database.server).href),
+			max: 1,
+		});
+
+		try {
+			await holder.unsafe(`SELECT pg_advisory_lock(hashtext('strata.test:${template()}'))`);
+			const prepared = prepare();
+
+			for (;;) {
+				const [waiting] = await query(
+					`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+				);
+
+				if (waiting) {
+					break;
+				}
+
+				await Bun.sleep(20);
+			}
+
+			expect(
+				await query(`SELECT 1 FROM pg_database WHERE datname LIKE '${template()}\\_w%'`),
+			).toHaveLength(0);
+			await holder.unsafe('SELECT pg_advisory_unlock_all()');
+			const copied = await prepared;
+
+			const runtime = new URL(database.environment.TEST_DATABASE_URL).username;
+
+			expect<unknown[]>(
+				await query(
+					`SELECT has_database_privilege('${runtime}', '${cloneOf(copied.environment)}', 'TEMPORARY') AS granted`,
+				),
+			).toEqual([{ granted: false }]);
+			await copied.release();
+		} finally {
+			await holder.close();
+		}
+	}, 60_000);
+
+	test('a reset names the transaction a test left open instead of waiting for it', async () => {
+		const prepared = await prepare();
+
+		const open = new SQL({
+			...postgresUrlOptions(prepared.environment.TEST_DATABASE_URL ?? ''),
+			max: 1,
+		});
+
+		try {
+			await open.unsafe('BEGIN');
+			await open.unsafe(`INSERT INTO projects (name) VALUES ('held')`);
+			await expect(prepared.reset()).rejects.toThrow(
+				"left a transaction open in the test database: await every query, and commit or roll back what you begin. Its last statement: INSERT INTO projects (name) VALUES ('held')",
+			);
+			await prepared.reset();
+			// Any other failure of a reset speaks for itself.
+			const url = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+			url.pathname = `/${cloneOf(prepared.environment)}`;
+			const owner = new SQL(postgresUrlOptions(url.href));
+
+			try {
+				await owner.unsafe('DROP TABLE projects');
+			} finally {
+				await owner.close();
+			}
+
+			await expect(prepared.reset()).rejects.toThrow('does not exist');
+		} finally {
+			await open.close().catch(() => {});
+			await prepared.release();
+		}
+	}, 30_000);
+
+	test('a migration that is gone or changed rebuilds the database with what it made', async () => {
+		const file = join(database.root, 'src/db/migrations/0004_reporting.ts');
+
+		await writeFile(
+			file,
+			`import { defineMigration } from ${JSON.stringify(resolve(import.meta.dir, '../../src/core/database/migrations/runner.ts'))};
+export default defineMigration({
+	name: '0004_reporting',
+	up: (schema, db) => db.unsafe('CREATE SCHEMA reporting').then(() => {}),
+	down() {},
+});`,
+		);
+		await (await prepare()).release();
+		await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`);
+		await (await prepare()).release();
+		await rm(file);
+		await (await prepare()).release();
+		expect(
+			await query(`SELECT 1 FROM pg_namespace WHERE nspname = 'reporting'`, template()),
+		).toHaveLength(0);
+	}, 60_000);
+
+	test('the jobs and values a test left in Redis are deleted', async () => {
+		const started = await startTestApplication({
+			app: definition(false),
+			root: database.root,
+			redis: true,
+			environment: {
+				...database.environment,
+				CACHE_DRIVER: 'redis',
+				QUEUE_DRIVER: 'redis',
+				REDIS_URL: '',
+				TEST_REDIS_URL: process.env.REDIS_URL,
+			},
+		});
+
+		const redis = new RedisClient(process.env.REDIS_URL);
+
+		const keys = async (): Promise<string[]> =>
+			redis.send('KEYS', [`*${started.environment.APP_KEY_PREFIX}*`]);
+
+		try {
+			const { container } = started.booted.context;
+
+			const dispatch = async () => {
+				await container.resolve(CORE_QUEUE_TOKEN).dispatch(new Greet(), { name: 'later' });
+				await container.resolve(CORE_CACHE_TOKEN).put('kept', 1, 60);
+				expect(await keys()).not.toHaveLength(0);
+			};
+
+			await dispatch();
+			await started.reset();
+			expect(await keys()).toHaveLength(0);
+			await dispatch();
+		} finally {
+			await started.stop();
+		}
+
+		try {
+			expect(await keys()).toHaveLength(0);
+		} finally {
+			redis.close();
+		}
+	}, 60_000);
+
+	test('a stray request, data made too early and concurrent tests fail with the reason', async () => {
+		const file = join(database.root, 'misused.test.ts');
+
+		const source = (path: string) => JSON.stringify(resolve(import.meta.dir, '../../src', path));
+
+		await writeFile(
+			file,
+			`import { beforeAll, test } from 'bun:test';
+import { defineApplication } from ${source('bootstrap/application/definition.ts')};
+import { useApplication } from ${source('bootstrap/testing.ts')};
+
+const app = useApplication({
+	app: defineApplication({ name: 'bare' }),
+	root: import.meta.dir,
+	environment: ${JSON.stringify(database.environment)},
+});
+
+if (process.env.TOO_EARLY) {
+	beforeAll(() => app.run(() => 1));
+}
+
+for (const name of ['first', 'second']) {
+	test(name, async () => {
+		await Bun.sleep(100);
+		await fetch('https://nowhere.invalid/' + name).catch(() => {});
+	});
+}`,
+		);
+
+		const run = async (flags: readonly string[], env: Record<string, string> = {}) => {
+			const child = Bun.spawn([process.execPath, 'test', ...flags, file], {
+				cwd: database.root,
+				env: { ...process.env, ...env },
+				stdout: 'pipe',
+				stderr: 'pipe',
+			});
+
+			const output = await new Response(child.stderr).text();
+
+			expect(await child.exited).not.toBe(0);
+
+			return output;
+		};
+
+		expect(await run([])).toContain('https://nowhere.invalid/second');
+		expect(await run([], { TOO_EARLY: '1' })).toContain(
+			'create data in the test, in beforeEach or in afterEach',
+		);
+		expect(await run(['--concurrent'])).toContain('inside a concurrent test');
+	}, 60_000);
+
+	test('the fetch of a test file is restored after it', () => {
+		expect(Reflect.get(globalThis.fetch, Symbol.for('@getstrata/fakeFetch'))).toBeUndefined();
+	});
+
+	test('no exporter of the process environment hears of a test', async () => {
+		const posted: string[] = [];
+
+		const collector = Bun.serve({
+			port: 0,
+			fetch: (request) => {
+				posted.push(new URL(request.url).pathname);
+
+				return new Response('{}');
+			},
+		});
+
+		const names = [
+			'OTEL_EXPORTER_OTLP_ENDPOINT',
+			'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
+			'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT',
+			'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT',
+			'SIEM_EXPORT_URL',
+		];
+
+		const original = names.map((name) => [name, process.env[name]] as const);
+
+		try {
+			for (const name of names) {
+				process.env[name] = `http://127.0.0.1:${collector.port}`;
+			}
+
+			const started = await startTestApplication({
+				app: definition(false),
+				root: database.root,
+				environment: { ...database.environment, OTEL_SDK_DISABLED: 'false' },
+			});
+
+			try {
+				expect(names.filter((name) => started.environment[name])).toEqual([]);
+				await started.host.dispatch(new Request('http://test.local/api/v1/nothing'));
+			} finally {
+				await started.stop();
+			}
+
+			expect(posted).toEqual([]);
+		} finally {
+			for (const [name, value] of original) {
+				if (value === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = value;
+				}
+			}
+
+			await collector.stop(true);
+		}
+	}, 60_000);
+
+	test('a changed migration rebuilds the database, and a superuser resets without TRUNCATE', async () => {
+		const file = join(database.root, 'src/db/migrations/0003_projects.ts');
+
+		await (await prepare()).release();
+		await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`);
+
+		const superuser = new URL(database.server);
+
+		superuser.pathname = `/${template()}`;
+		const prepared = await prepare({ TEST_MIGRATION_DATABASE_URL: superuser.href });
+
+		try {
+			await prepared.reset();
+		} finally {
+			await prepared.release();
+		}
+	}, 60_000);
+
+	test('errors of the log are shown with their frames', () => {
+		const line = (record: object) => errorLine(JSON.stringify(record));
+
+		expect(line({ level: 'info', message: 'fine' })).toBeUndefined();
+		expect(line({ level: 'error', message: 'broke' })).toBe('broke');
+		expect(
+			line({
+				level: 'error',
+				error: {
+					name: 'Error',
+					message: 'broke',
+					stack: 'Error: broke\n    at mine (src/a.ts:1:1)\n    at theirs (node_modules/b.js:1:1)',
+				},
+			}),
+		).toBe('Error: broke\n    at mine (src/a.ts:1:1)');
+	});
+});

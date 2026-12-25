@@ -7,7 +7,6 @@ import {
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -47,6 +46,7 @@ import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { kernelRoutes } from '../helpers/kernelRoutes';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { providerContext } from '../helpers/providerContext';
+import { routeHandler } from '../helpers/routeHandler';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 

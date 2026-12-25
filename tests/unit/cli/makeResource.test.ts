@@ -71,7 +71,9 @@ test('grouped resource files agree on model, validation, projection and policy',
 		expect(request).toContain('name: [required(), stringRule(), maxLength(255)]');
 		const policy = await readFile('src/policies/Shop/ProductPolicy.ts', 'utf8');
 
-		expect(policy.match(/return false;/g)).toHaveLength(5);
+		expect(
+			policy.match(/return isWorkspaceAdmin\(user\);|return isGlobalAdmin\(user\);/g),
+		).toHaveLength(5);
 		const routes = await readFile('src/routes/api.ts', 'utf8');
 
 		expect(routes).toContain(
@@ -224,29 +226,41 @@ test('resource scaffold keeps trusted RLS fields out of requests, mass assignmen
 		expect(await readFile('src/routes/api.ts', 'utf8')).toContain('resource("/products"');
 	}));
 
-test('the generated HTTP test signs in the way the application authenticates', () =>
+test('generated policies and tests follow the tenancy of the application', () =>
 	workspace(async () => {
 		await makeResourceCommand('Shop/Product', '--crud');
-		const bearer = await readFile('tests/feature/Shop/ProductResource.test.ts', 'utf8');
+		expect(await readFile('src/policies/Shop/ProductPolicy.ts', 'utf8')).toContain(
+			'return isGlobalAdmin(user);',
+		);
+		const plain = await readFile('tests/feature/Shop/ProductResource.test.ts', 'utf8');
 
-		expect(bearer).toContain('import app from "../../../src/app.ts";');
-		expect(bearer).toContain('testEnvironment(process.env, app)');
-		expect(bearer).toContain('abilities: resourceAbilities("shop-products")');
-		expect(bearer).toContain('client.actingAs({ bearer: token })');
-		expect(bearer).not.toContain('withCsrf');
+		expect(plain).toContain('const app = useApplication();');
+		expect(plain).toContain('app.get("api.shopProducts.index")');
+		expect(plain).not.toContain('another workspace');
+		// A member also tries the record an administrator made.
+		for (const call of ['get', 'patch', 'delete']) {
+			expect(plain).toMatch(new RegExp(`member\\.${call}\\(\\s*\\["api\\.shopProducts\\.`));
+		}
 
-		await mkdir('src/config', { recursive: true });
+		expect(plain).toContain('.assertInvalid("name");');
+		expect(plain).toContain('["name", null],');
+		expect(plain).toContain('["name", "x".repeat(256)],');
+		expect(plain).not.toContain('formData');
+
 		await writeFile(
 			'src/app.ts',
 			'export default { auth: {}, frontend: "react", tenancy: "rls" };',
 		);
 		await makeResourceCommand('Note', '--crud');
-		const cookie = await readFile('tests/feature/NoteResource.test.ts', 'utf8');
-
-		expect(cookie).toContain('testEnvironment(process.env, app)');
-		expect(cookie).toContain('await client.withCsrf();');
-		expect(cookie).not.toContain('bearer');
-		expect(cookie).not.toContain('resourceAbilities');
+		expect(await readFile('src/policies/NotePolicy.ts', 'utf8')).toContain(
+			'return isWorkspaceAdmin(user);',
+		);
+		expect(await readFile('tests/feature/NoteResource.test.ts', 'utf8')).toContain(
+			'test("a record of another workspace is not found"',
+		);
+		expect(await readFile('tests/feature/NoteResource.test.ts', 'utf8')).toContain(
+			'test("a signed-in account that is no member of the workspace is refused"',
+		);
 	}));
 
 test('--web writes the pages, a controller for them and the routes its forms need', () =>
@@ -291,6 +305,16 @@ test('--web writes the pages, a controller for them and the routes its forms nee
 		expect(await readFile('src/routes/web.ts', 'utf8')).toContain(
 			'only: ["index", "create", "store", "edit", "update", "destroy"]',
 		);
+		const tested = await readFile('tests/feature/ProductResource.test.ts', 'utf8');
+
+		expect(tested).toContain('.assertPage(CreateProduct, {});');
+		expect(tested).toContain('formData({ ...values, name: "x".repeat(256) })');
+		expect(tested).toContain('.assertRedirect("/products/create");');
+		expect(tested).toContain('await app.assertDatabaseCount("products", 1);');
+		// The edit form's write is read back.
+		expect(tested).toMatch(
+			/get\(\["api\.products\.show", \{ id \}\]\)\)\s*\.assertOk\(\)\s*\.assertJson\(changes\)/,
+		);
 	}));
 
 test('--web keeps the field component the application has', () =>
@@ -325,7 +349,32 @@ test('--web writes a control for each kind of field, starting from its value', (
 			expect(fields).toContain(`<Field form={form} ${control}`);
 		}
 
-		expect(fields).not.toContain('meta');
+		expect(fields).toContain('<Field form={form} name="meta" label="Meta" type="textarea" />');
+		// What no input holds is not posted, and every required field is named when it is missing.
+		const tested = await readFile('tests/feature/TaskResource.test.ts', 'utf8');
+
+		expect(tested).toContain('JSON.stringify(value)');
+		// Every rule is tried on a create and an update alike, and every page is walked.
+		for (const entry of [
+			'["title", null]',
+			'["title", "x".repeat(256)]',
+			'["done", null]',
+			'["hours", null]',
+			'["notes", null]',
+		]) {
+			expect(tested).toContain(entry);
+		}
+
+		expect(tested).toMatch(/client\.patch\([^;]*\[name\]: value[^;]*assertInvalid\(name\)/);
+		// The edit form types a value where the API update clears one, and reads it back.
+		expect(tested).toContain('formData(edits)');
+		expect(tested).toContain('.assertJson(edits);');
+		expect(tested).toMatch(/const edits = \{[^}]*cost: 2\.5,/);
+		for (const action of ['index', 'edit', 'update', 'destroy']) {
+			expect(tested).toContain(`"tasks.${action}"`);
+		}
+
+		expect(tested).toMatch(/assertInvalid\(\s*"title",\s*"done",\s*"notes",?\s*\)/);
 		const create = await readFile('resources/js/pages/tasks/create.tsx', 'utf8');
 
 		expect(create).toContain('done: false,');
@@ -336,13 +385,60 @@ test('--web writes a control for each kind of field, starting from its value', (
 		expect(edit).toContain('flagged: task.flagged ?? false,');
 		expect(edit).toContain('due_on: task.due_on ?? "",');
 		expect(edit).toContain('title: task.title,');
+		expect(edit).toContain('meta: task.meta === null ? "" : JSON.stringify(task.meta, null, 2),');
+		expect(create).toContain('meta: "",');
 	}));
 
-test('--web is refused for a json field a form could not fill, and other flags need --crud', () =>
+test('--web tests no refusal of a form that accepts whatever it is sent', () =>
 	workspace(async () => {
-		await expect(
-			makeResourceCommand('Task', '--crud', '--web', '--fields', 'meta:json,title:string'),
-		).rejects.toThrow('cannot write a form for the json field "meta"');
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		await makeResourceCommand('Memo', '--crud', '--web', '--fields', 'body:text?');
+		const tested = await readFile('tests/feature/MemoResource.test.ts', 'utf8');
+
+		expect(tested).toContain('formData(values)');
+		expect(tested).not.toContain('A refused post');
+		expect(tested).not.toContain('invalid input is refused');
+	}));
+
+test('--web posts a form of nothing but checkboxes without expecting it to be refused', () =>
+	workspace(async () => {
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		await makeResourceCommand('Flag', '--crud', '--web', '--fields', 'on:boolean');
+		const tested = await readFile('tests/feature/FlagResource.test.ts', 'utf8');
+
+		expect(tested).not.toContain('A refused post');
+		expect(tested).toContain('[["on", null]] as const');
+	}));
+
+test('--web names the routes of a two-word resource as the routes file does', () =>
+	workspace(async () => {
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		await makeResourceCommand('ReqJson', '--web');
+		expect(await readFile('src/routes/web.ts', 'utf8')).toContain(
+			'reqJsons: resource("/req-jsons"',
+		);
+		const files = [
+			'resources/js/components/req-json-fields.tsx',
+			'resources/js/pages/req-jsons/index.tsx',
+			'resources/js/pages/req-jsons/create.tsx',
+			'resources/js/pages/req-jsons/edit.tsx',
+			'tests/feature/ReqJsonResource.test.ts',
+		];
+
+		for (const file of files) {
+			const source = await readFile(file, 'utf8');
+
+			expect(source).toContain('reqJsons.');
+			expect(source).not.toMatch(/["`]req-jsons\./);
+		}
+
+		const index = await readFile('resources/js/pages/req-jsons/index.tsx', 'utf8');
+
+		expect(index).toContain('<h1>Req jsons</h1>');
+	}));
+
+test('the flags of --crud need it', () =>
+	workspace(async () => {
 		await expect(makeResourceCommand('Task', '--fields', 'name:string')).rejects.toThrow(
 			'--fields requires --crud',
 		);
@@ -470,9 +566,9 @@ export default defineRoutes({});
 
 		const generated = await readFile('tests/feature/ReviewResource.test.ts', 'utf8');
 
-		expect(generated).toContain('path = "/api/v1/shop-stores/" + store1 + "/reviews";');
+		expect(generated).toContain('["api.reviews.index", { store }]');
 		expect(generated).toContain('store_id: 2_147_483_647,');
-		expect(generated).toContain('spyOn(StorePolicy.prototype, "view")');
+		expect(generated).toContain('{ store: 2_147_483_647 }');
 	}));
 
 test('--parent finds the policy of a grouped model beside its model folder', () =>
@@ -488,10 +584,7 @@ test('--parent finds the policy of a grouped model beside its model folder', () 
 		await makeResourceCommand('Review', '--crud', '--parent=ShopLineItem');
 		const generated = await readFile('tests/feature/ReviewResource.test.ts', 'utf8');
 
-		expect(generated).toContain(
-			'import LineItemPolicy from "../../src/policies/Shop/LineItemPolicy.ts";',
-		);
-		expect(generated).toContain('spyOn(LineItemPolicy.prototype, "view")');
+		expect(generated).toContain('["api.reviews.index", { shop_line_item }]');
 	}));
 
 for (const [reason, input, message] of [

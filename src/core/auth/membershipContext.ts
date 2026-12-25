@@ -1,5 +1,6 @@
 import type { MembershipLookup, OrganizationMemberRole } from '../contracts/membership';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { currentTenant } from '../tenant/tenantContext';
 
 import { resolveUserId, roleAllows } from './accessControl';
 import type { AuthUser } from './authContext';
@@ -67,12 +68,29 @@ function hasMinimumOrgRole(organizationId: number, minimum: OrganizationMemberRo
 	return roleAllows(currentOrgRole(organizationId), minimum);
 }
 
+/**
+ * Whether the user administers the current workspace, as its owner or an admin. Like
+ * `requireWorkspaceRole`, it takes a role above member only with MFA and a verified address.
+ * The platform administrator flag does not count.
+ */
+function isWorkspaceAdmin(user: AuthUser | null): boolean {
+	const workspace = currentTenant()?.id;
+
+	return (
+		workspace !== undefined &&
+		user?.mfaEnabled === true &&
+		Boolean(user.emailVerifiedAt) &&
+		hasMinimumOrgRole(workspace, 'admin')
+	);
+}
+
 export type { MembershipContext, MembershipSnapshot };
 export {
 	currentOrganizationIds,
 	currentOrgRole,
 	hasMinimumOrgRole,
 	hasOrgMembership,
+	isWorkspaceAdmin,
 	loadMembershipSnapshot,
 	membershipContext,
 	runWithMembershipContext,

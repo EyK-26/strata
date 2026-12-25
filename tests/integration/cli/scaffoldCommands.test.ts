@@ -149,7 +149,7 @@ describe('makeModuleCommand', () => {
 			expect(index).toContain('models: [Invoice],');
 			expect(index).toContain('abilities: { member: resourceAbilities("invoices") },');
 			expect(output.logs).toContain(
-				'The module registers Invoice and grants members the API token abilities invoices:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement InvoicePolicy.',
+				'The module registers Invoice and grants members the API token abilities invoices:list, :view, :create, :update and :delete in index.ts. InvoicePolicy allows administrators and refuses everyone else: change it to decide who else may act.',
 			);
 			expect(output.logs.join('\n')).not.toContain('roleAbilities');
 		});
@@ -439,7 +439,7 @@ describe('makePolicyCommand', () => {
 			expect(source).toContain('from "@getstrata/core/auth/policy"');
 			expect(source).toContain('class InventoryPolicy extends Policy');
 			expect(source).not.toContain('return true;');
-			expect(source).toContain('return false;');
+			expect(source).toContain('return isGlobalAdmin(user);');
 			const probe = Bun.spawn(
 				[
 					process.execPath,
@@ -452,7 +452,7 @@ import InventoryPolicy from ${JSON.stringify(path)};
 const policy=new InventoryPolicy();
 for (const user of [null, {id: 1,role:"member"}, {id: 2,role:"admin"}]){
 for(const action of ["viewAny","create","view","update","delete"]){
-assert.equal(await policy[action](user,{id:5}),false,action);
+assert.equal(await policy[action](user,{id:5}),user?.role==="admin",action);
 }
 }
 `,

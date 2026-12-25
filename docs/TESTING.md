@@ -1,45 +1,138 @@
 # Testing applications
 
-Use `@getstrata/bootstrap/testing` to boot your real HTTP routes, middleware and
-credentials in process. Start with the generated `tests/http.test.ts`.
+`useApplication()` boots the application of a test file and lets the test talk HTTP to it, with
+its real routes, middleware, credentials and database.
 
-## Prepare a disposable database
+```ts
+import { test } from 'bun:test';
 
-Set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` in the private test
-environment. For RLS, also set `TEST_OPERATIONS_DATABASE_URL`. Each connection
-uses its normal separate role and points at the same dedicated test database.
-A URL cannot show that two names reach one server, such as a DNS or Docker alias, or a
-pooler on another port, so give the tests a database name of their own.
-From the app directory, run:
+import { useApplication } from '@getstrata/bootstrap/testing';
+
+const app = useApplication();
+
+test('an administrator creates a project', async () => {
+	const admin = await app.user({ role: 'admin' });
+
+	(await app.post('api.projects.store', { name: 'Roof' })).assertUnauthorized();
+
+	const client = app.actingAs(admin);
+
+	(await client.post('api.projects.store', {})).assertInvalid('name');
+	(await client.post('api.projects.store', { name: 'Roof' }))
+		.assertCreated()
+		.assertJson({ name: 'Roof' });
+	await app.assertDatabaseHas('projects', { name: 'Roof' });
+});
+```
+
+## The test database
 
 ```sh
-bun install
-bun strata env:init
-bun run db:migrate:test
+bun strata env:init      # writes TEST_* settings to .env
+bun run db:migrate:test  # creates and migrates the test database
 bun test
 ```
 
-`bun run db:fresh:test` (`strata migrate:fresh --test`) drops the test schema and applies
-the current migrations again, for example after editing one that already ran. `--test`
-also works with `migrate:status` and `migrate:rollback`. All four need no `--force`, and refuse
-`--test` in a production or staging environment, which includes one where `APP_ENV` and
-`NODE_ENV` are both unset. The generated `.env` sets `APP_ENV=local`; in a job without it, set
-`APP_ENV=test`.
+Tests use only `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` and, with RLS,
+`TEST_OPERATIONS_DATABASE_URL`, and the name of that database must contain `test`. Each test
+file works in a copy of it, so files can run in parallel (`bun test --parallel`), and every test
+starts from the migrated rows. The migration role needs `CREATEDB` and must own the database.
+Other connections to it, such as a database console, are closed when a file starts, where the
+migration role may close them.
+Pending migrations are applied before the first file. After a changed migration the database is
+emptied and migrated again: every object of `public`, as `bun strata migrate:fresh --test`
+empties it, and the other schemas the migration role owns. The database, `public` itself and their
+grants and settings stay. So does an extension another role installed, with the schema it is in;
+extensions the migration role installed are dropped, for its migrations to create again.
+A role that is not a superuser cannot create roles, so create the runtime and operations roles
+yourself. `bun run db:fresh:test` rebuilds by hand.
 
-A generated RLS app initializes workspace 1 when the database is empty. The smoke
-test checks `/ready` against the application's migration inventory and exercises
-its real authentication routes. A missing required test URL skips the generated
-smoke test. Require these settings in CI when a suite depends on them.
+## The application
 
-Keep suite data isolated by giving concurrent test processes separate databases.
-For a clean schema in a sequential suite, call `resetTestDatabase(app, process.env)`,
-with `app` as `src/app.ts` exports it, before boot or after all connections to that test
-database have stopped.
-The helper requires all relevant `TEST_*` URLs, checks them against application
-targets, replaces the test public schema, and applies the current migrations.
-For individual tests, create distinct workspaces and fixture accounts. Fixture
-work commits before the request so handlers can read it through their own
-connections.
+Call `useApplication()` once at the top of a test file, or once per `describe` block. Create data
+in a test, in `beforeEach` or in `afterEach`: the database is reset before each test, so none can
+be made in `beforeAll`. The tests of a file share one database, so they do not run with `--concurrent`.
+
+```ts
+const app = useApplication({
+	environment: { FEATURE_PUBLIC_READS: 'true' }, // settings for this file
+	services: [valueService(RATES, fakeRates)], // replace a service by its token
+	redis: true, // keep the Redis cache and queue drivers, on TEST_REDIS_URL
+});
+```
+
+The cache is in memory and the queue runs jobs inline unless `redis` is set, and the request
+rate limits are off unless `environment` sets them. `app.app` is the booted application and
+`app.environment` its settings, for a second boot such as a worker.
+
+## Users and requests
+
+`await app.user()` creates a verified member with a password (`user.password`) and returns it.
+`role: 'admin'` and `role: 'owner'` are roles in the workspace and enrol MFA (`user.code()`);
+without tenancy `'admin'` is the application's administrator. `workspace`, `verified`, `mfa`,
+`email` and `name` choose the rest, and `attributes` fills your own columns.
+
+`app.actingAs(user)` is a client signed in with a session cookie, or with an API token in an app
+without sessions. `actingAs(user, { abilities: ['projects:list'] })` sends a token with exactly
+those abilities. Both are the credentials a login issues, so suspension, revocation and token
+abilities apply to them.
+
+`app.get/post/put/patch/delete` send requests as a guest; a client from `actingAs` has the same
+methods. CSRF is handled. Paths of the API are asked for JSON and other paths as a browser asks,
+so a guest on a web page is redirected to the login page, and a form posted after its page was
+opened comes back to it when refused. A target is a path, a route name (`'api.projects.store'`) or a name
+with its parameters (`['api.projects.show', { id }]`). Objects are sent as JSON; `FormData` and
+`URLSearchParams` as they are. `{ match: response }` sends `If-Match` with the ETag of that
+response, and `headers` sets anything else.
+
+A response has `status`, `headers`, `text` and `json`, and these assertions, whose failure shows
+the body and, for a server error, what the application logged:
+
+- `assertStatus`, `assertOk`, `assertCreated`, `assertNoContent`, `assertUnauthorized`,
+  `assertForbidden`, `assertNotFound`
+- `assertJson` (a subset), `assertExactJson`, `assertJsonPath('data.0.name', 'Roof')`,
+  `assertJsonCount(2, 'data')`, `assertSee('Roof')` (the body holds the text)
+- `assertInvalid('name')`, `assertRedirect('/projects')` (path and query must both match, so a
+  guest sent to sign in is `assertRedirect('/login?redirect=%2Fprojects')`), `assertHeader`,
+  `assertCookie`
+- `assertPage(Component, props)`: the body is that page, rendered by `view()` with exactly
+  those props, as in `(await client.get('/projects/7')).assertPage(EditProject, { project })`
+
+## Workspaces and data
+
+Requests to `APP_URL` are served by workspace 1. `await app.workspace()` creates another, and
+`app.user({ workspace })` a member of it. To send requests to it, map a host with
+`tenants.publicHost` and pass `headers: { host }`.
+
+`app.run(work, { workspace })` runs your code as the runtime role with models bound, and commits:
+
+```ts
+const project = await app.run(() => Project.create({ name: 'Roof' }), { workspace });
+```
+
+`assertDatabaseHas(table, where)`, `assertDatabaseMissing(table, where)` and
+`assertDatabaseCount(table, count, where)` read the same way. Encrypted columns, such as a
+user's email, do not match their plain value.
+
+## Fakes
+
+Each test starts with these empty.
+
+| What          | Use                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------ |
+| Mail          | `app.mail.sent()`, `assertSent(predicate)`, `assertNothingSent()`                                |
+| Jobs          | `app.queue.assertPushed(Job, payload)`, `assertNotPushed`; `app.queue.fake()` stops them running |
+| Events        | `app.events.assertDispatched(name, payload)`; `app.events.fake()` stops listeners                |
+| Files         | `app.storage.assertExists(path, { workspace })`, `assertMissing`, `assertNothingStored()`        |
+| Outbound HTTP | `app.http.fake(url, { status, json })`, `assertSent(url)`; any other outbound request fails      |
+| Outbox        | `await app.outbox.drain()` runs the due deliveries                                               |
+| Schedule      | `await app.schedule.run(date)` runs the tasks due then                                           |
+| Clock         | `app.travelTo(date)`, `app.travelBack()`; the database keeps its own time                        |
+
+A URL in `app.http.fake` may end in `*`. Requests to `localhost`, `127.0.0.1` and `[::1]` are not
+blocked unless faked, so a test can start a server of its own. A request the application sends
+while it boots fails the boot: replace the service that sends it. Trace and audit export endpoints
+of the environment are cleared.
 
 ## Run tests
 
@@ -69,198 +162,4 @@ without a report (a crash, a failing preload or no matching file) leaves no resu
 `--failed` then exits non-zero until a run finishes. A `-t` run, a `--watch` run and a
 run with its own `--reporter` after `--` leave the record as it was.
 
-## Real credentials and workspace fixtures
-
-```ts
-import { createTestApp, testEnvironment } from '@getstrata/bootstrap/testing';
-
-import app from '../src/app.ts';
-
-const environment = testEnvironment(process.env, app);
-if (!environment) throw new Error('Configure the test database URLs.');
-
-const test = await createTestApp(app, { environment });
-
-try {
-	const fixtures = test.app.testFixtures;
-	if (!fixtures) throw new Error('This boot has no test tools.');
-
-	const account = await fixtures.users.create({ workspaceId: 1, role: 'owner' });
-	const browser = test.client();
-	await browser.withCsrf();
-	const login = await browser.postJson('/api/v1/auth/login', {
-		email: account.email,
-		password: account.password,
-		mfa_code: account.code(),
-	});
-	if (!login.ok) throw new Error(`Login failed with HTTP ${login.status}`);
-	await login.text();
-
-	const response = await browser.get('/api/v1/auth/me');
-	// Assert the returned identity or call your own workspace route.
-	await response.text();
-} finally {
-	await test.stop();
-}
-```
-
-This example uses a cookie application with RLS and MFA. In an API-only bearer
-app, send login JSON directly to `/api/v1/auth/login` and pass the issued token
-to `client.actingAs({ bearer: token })`. In a React app with API tokens, request
-one through `/api/v1/auth/tokens`. Request each token ability your route enforces.
-The test client uses real sessions and opaque tokens. Each client owns a separate
-cookie jar. TOTP code generation respects the application’s normal replay rule.
-Create a fresh account when testing independent sign-ins in the same time step.
-
-`fixtures.users.create({ verified: true })` creates a verified member. For
-`role: 'admin'` and `role: 'owner'`, boot with verification and MFA configured.
-The fixture saves the real account credentials and active workspace membership.
-The application's workspace policy and token abilities still gate each action.
-`fixtures.users.delete(account.id)` removes the account and the rows that cascade from it.
-
-A token calling a resource needs the action's ability; a session does not, and the
-policy decides for both. Request them at login:
-
-```ts
-const login = await client.postJson('/api/v1/auth/login', {
-	email: account.email,
-	password: account.password,
-	abilities: resourceAbilities('products'), // from @getstrata/core/http/resources
-});
-```
-
-Create another workspace with `await fixtures.workspaces.create()` and run work
-through the restricted runtime role with `fixtures.workspaces.run(id, work)`.
-For example, within a test with a registered `Product` model:
-
-```ts
-const workspace = await fixtures.workspaces.create();
-const product = await fixtures.workspaces.run(workspace.id, (db, tenant) =>
-	db.model(Product).create({ name: 'Test product' }, { tenant_id: tenant.id }),
-);
-```
-
-A generated factory can wrap the same bound model call in its persistence
-callback. Pass workspace ownership through the guarded argument when the column
-is outside `$fillable`. Keep other workspaces out of the selected transaction.
-The generated host resolver defaults to workspace 1 in test. To exercise HTTP
-against more workspaces, set `tenants.publicHost` in the app
-to map each test origin to its fixture workspace.
-
-## Background work
-
-To replace any registered service for one boot, pass
-`services: [valueService(TOKEN, fake)]` to `createTestApp`; see
-[application services](application-providers.md#application-services).
-
-Supply a per-boot mail recorder to assert actual messages produced by the
-application. Access the real boot through `test.app`.
-
-```ts
-import { createMailRecorder, createTestApp, runTestSchedule } from '@getstrata/bootstrap/testing';
-
-const mail = createMailRecorder();
-const test = await createTestApp(app, { environment, mail: mail.driver });
-
-try {
-	// Make a request and consume its response. The transaction must commit before delivery.
-	const fixtures = test.app.testFixtures;
-	if (!fixtures) throw new Error('This boot has no test tools.');
-	const { processed, reachedLimit } = await fixtures.outbox.drain({ maxDeliveries: 20 });
-	const deliveredMail = mail.sent();
-	// Assert processed, reachedLimit and deliveredMail for the workflow under test.
-
-	const schedule = await test.app.schedule();
-	const ran = await runTestSchedule(schedule, new Date('2026-01-05T12:00:00Z'));
-	// Assert ran and the scheduled task’s persisted effects.
-} finally {
-	await test.stop();
-}
-```
-
-`test.app.schedule()` holds the framework's tasks, the modules' and those of `src/schedule.ts`.
-`runTestSchedule` runs the real tasks due at the supplied time with in-memory
-leases. Reuse the same schedule to verify that an occurrence runs once. Test
-Redis coordination separately when leases across processes are part of the feature.
-
-`outbox.drain()` runs the SQL worker’s real claims and listener transactions for
-currently due deliveries. The number processed includes attempted deliveries.
-Check their persisted effects or failure records to assert success. Delayed
-retries remain pending. A `reachedLimit` result means the drain stopped at its
-bound, so another delivery may still be due. You can assert that a rolled-back
-publish delivers zero events. The long-running outbox transport's `start()`
-returns its completion promise. Use the bounded drain for feature tests.
-
-The default test queue runs registered jobs inline through the normal executor.
-Dispatch the job as usual, then assert its database changes or recorded mail.
-In-process events also run their real listeners when you await `events.dispatch`.
-With `CACHE_DRIVER=redis` or `QUEUE_DRIVER=redis`,
-`testEnvironment(process.env, app)` uses `TEST_REDIS_URL`, a Redis server of its own,
-with an isolated application key prefix, and throws without it. Reuse the resulting environment for both
-boots. Start the second app with `mode: 'worker'`, call
-`await workerApp.worker.processNext()` to handle one eligible message, and
-stop it when done. A fresh Redis server keeps queue tests independent.
-
-## Client and application cleanup
-
-Use `withCsrf()` for cookie JSON writes. It fetches `/api/v1/auth/csrf`, stores
-the cookie and sends the token in `X-CSRF-Token` with the originating URL.
-Use `postJson`, `putJson`, `patchJson` and `deleteJson` for resource writes. The body on `deleteJson` is optional. Use `postForm` for URL-encoded fields and `request` for other inputs. Redirects
-are returned as responses. The client handles one origin and honors cookie
-paths, expiry and the Secure attribute.
-
-`test.stop()` closes all its clients, drains active responses and stops the
-application. When borrowing an application with `createTestClient`, close the
-client and stop that application through `app.application.stop()` yourself.
-Use native HTTP tests for WebSockets, native static bundles, proxy behavior
-and socket-specific behavior. `routeHandler(routes, path, method)` calls one
-registered handler directly when you need to omit transport behavior.
-
-## Fluent assertions and per-application fakes
-
-```ts
-import { assertDatabaseHas, assertResponse } from '@getstrata/bootstrap/testing';
-
-import { Product } from '../src/models/Product';
-
-const response = await assertResponse(client.postJson('/api/v1/products', { name: 'Book' }));
-response.assertCreated().assertJsonPath('name', 'Book');
-await assertDatabaseHas(Product.query().where({ name: 'Book' }));
-```
-
-Use a client authenticated through the normal cookie or token flow. The assertion
-helper consumes the response body once. It also checks redirects, exact JSON,
-status codes and validation keys such as `items.0.name`. Database assertions
-accept scoped queries and model lookups. Select the workspace first. For example
-use `assertDatabaseCount(query, 2)`, `assertDatabaseMissing(query)`,
-`assertDatabaseEmpty(query)`, `assertSoftDeleted(query)` or
-`assertModelExists(Product, id)` and `assertModelMissing(Product, id)`.
-
-Create a fresh `fakeMail()`, `fakeQueue()`, `fakeEvents()` or `fakeStorage()` per test
-and inject its `driver` into the service under test.
-
-| Fake          | Assertions                                                                                    |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `fakeQueue`   | `assertPushed`, `assertNotPushed`, `assertPushedTimes`, `assertNothingPushed`                 |
-| `fakeEvents`  | `assertDispatched`, `assertNotDispatched`, `assertDispatchedTimes`, `assertNothingDispatched` |
-| `fakeMail`    | `assertSent`, `assertNotSent`, `assertSentTimes`, `assertNothingSent`                         |
-| `fakeStorage` | `assertExists`, `assertMissing`, `assertNothingStored`                                        |
-
-Queue assertions take the job class, which matches its instances and subclasses. The
-optional second argument of queue and event assertions is the expected payload, compared
-deeply, or a predicate:
-
-```ts
-const queue = fakeQueue();
-
-await completeTask(queue.driver, 7); // dispatches `new RecountTasksJob()`
-queue.assertPushed(RecountTasksJob, { projectId: 7 });
-queue.assertPushed(RecountTasksJob, (payload: { projectId: number }) => payload.projectId > 0);
-queue.assertPushedTimes(RecountTasksJob, 1);
-```
-
-`fakeQueue` rejects the payloads a real queue rejects, such as a `Date` or an `undefined`
-value. When a job was pushed with another payload, the failure lists what was recorded.
-`assertSent`, `assertNotSent` and `assertSentTimes` take a predicate over the recorded
-message first. These doubles check calls at the injected boundary. Use the real queue and
-outbox for transaction, retry and delivery tests. Use real storage for path policy tests.
+Use native HTTP tests for WebSockets, static bundles and proxy behavior.

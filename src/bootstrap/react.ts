@@ -135,7 +135,7 @@ function resolveRoute(page: PageState, name: string, params: Record<string, Rout
 
 	return {
 		method,
-		path: [buildRouteUrl(parsePathTemplate(path), params), ...query].join('?'),
+		path: [buildRouteUrl(parsePathTemplate(path), params, name), ...query].join('?'),
 	};
 }
 

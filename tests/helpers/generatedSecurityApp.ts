@@ -112,7 +112,7 @@ export async function createGeneratedSecurityApp(
 		throw new Error('Invalid generated fixture tenancy override.');
 	}
 
-	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
+	const databaseName = `generated_security_test_${crypto.randomUUID().replaceAll('-', '')}`;
 
 	const owner = new GeneratedSecurityAppOwner(databaseName);
 

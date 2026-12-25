@@ -117,6 +117,14 @@ function present(): RequiredValidationRule {
 	return Object.assign(rule, { required: true as const });
 }
 
+/**
+ * Any JSON value. A JSON body is taken as it is; a `WebFormRequest` reads the text of a form
+ * field as JSON, refusing what is none.
+ */
+function jsonRule(): ValidationRule & { readonly json: true } {
+	return Object.assign(() => undefined, { json: true as const });
+}
+
 /** `day` is the date `text` states, and in a year PostgreSQL accepts: it has no year zero. */
 function isCalendarDay(day: Date, text: string): boolean {
 	return day.toISOString().startsWith(text) && !text.startsWith('0000');
@@ -350,9 +358,12 @@ function pattern(expression: RegExp): ValidationRule {
 		return undefined;
 	};
 
+	// Text that may not be empty is not there when its input is left blank.
+	const refusesBlank = rule('', '', {}) !== undefined;
+
 	return matcher.flags === '' || matcher.flags === 'u'
-		? Object.assign(rule, { schema: { pattern: matcher.source } })
-		: rule;
+		? Object.assign(rule, { refusesBlank, schema: { pattern: matcher.source } })
+		: Object.assign(rule, { refusesBlank });
 }
 
 function enumRule<const TValue extends string>(
@@ -943,6 +954,7 @@ export {
 	exists,
 	integerRange,
 	integerRule,
+	jsonRule,
 	maxLength,
 	message,
 	minLength,

@@ -295,22 +295,22 @@ try {
 						await run([process.execPath, probe], app, env);
 						record.stages.boot = 'pass';
 
-						// Exercise the generated test migration path without granting the HTTP test owner credentials.
+						// The generated tests migrate their own database and run on a copy of it.
 						const test = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
 
 						databases.push(test);
 						const testing = {
 							...env,
 							TEST_DATABASE_URL: test.runtimeUrl,
+							TEST_MIGRATION_DATABASE_URL: test.migrationUrl,
 							TEST_OPERATIONS_DATABASE_URL: test.operationsUrl,
-							// The Redis drivers need a second server; this test runs without them.
-							CACHE_DRIVER: 'array',
-							QUEUE_DRIVER: 'sync',
+							// The booted application has stopped, so its Redis server is free for the tests.
+							REDIS_URL: undefined,
+							TEST_REDIS_URL: env.REDIS_URL,
 						};
 
 						await run([process.execPath, 'run', 'db:migrate:test'], app, {
 							...testing,
-							TEST_MIGRATION_DATABASE_URL: test.migrationUrl,
 							STRATA_APP_PASSWORD: process.env.STRATA_APP_PASSWORD,
 						});
 
@@ -333,7 +333,7 @@ try {
 							testing,
 						);
 
-						assert.match(testOutput, /\(pass\) application HTTP composition/);
+						assert.match(testOutput, /\(pass\) the application is ready/);
 						record.stages.httpTest = 'pass';
 					} catch (error) {
 						if (record.stages.migration !== 'pass') {

@@ -65,11 +65,15 @@ try {
 
 	if (phase === 'default') {
 		assert.ok(blocked);
-		assert.equal((await call(first, 403)).error, 'Forbidden');
-		assert.equal((await call(first, 403, 'POST', '', { name: 'Denied by the generated policy' })).error, 'Forbidden');
-		await call(first, 404, 'GET', `/${blocked}`);
-		await call(first, 404, 'PATCH', `/${blocked}`, { name: 'Denied' });
-		await call(first, 404, 'DELETE', `/${blocked}`);
+		// The generated policy admits the administrators of the workspace, not its members, and the
+		// platform administrator flag does not count.
+		assert.equal((await call(member, 403)).error, 'Forbidden');
+		assert.equal((await call(excessive, 403)).error, 'Forbidden');
+		assert.equal((await call(member, 403, 'POST', '', { name: 'Denied by the generated policy' })).error, 'Forbidden');
+		await call(member, 404, 'GET', `/${blocked}`);
+		await call(member, 404, 'PATCH', `/${blocked}`, { name: 'Denied' });
+		await call(member, 404, 'DELETE', `/${blocked}`);
+		assert.deepEqual((await call(owner, 200)).data.map((row: { id: number }) => row.id), [Number(blocked)]);
 	} else if (phase === 'standalone') {
 		await call(first, 422, 'POST', '', { name: '' });
 		const owned = await call(first, 201, 'POST', '', { name: 'Stock', sku: 'injected', tenant_id: 2 });

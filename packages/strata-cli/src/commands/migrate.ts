@@ -78,7 +78,7 @@ export async function testDatabaseEnvironment(input: Environment): Promise<Envir
 
 	const operations = input.TEST_OPERATIONS_DATABASE_URL?.trim();
 
-	const { assertTestDatabaseTargets } = await import('@getstrata/bootstrap/testing');
+	const { assertTestDatabaseTargets } = await import('@getstrata/bootstrap/testDatabase');
 
 	assertTestDatabaseTargets(input, runtime, migration, operations);
 

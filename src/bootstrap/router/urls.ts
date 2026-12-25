@@ -40,9 +40,12 @@ function joinRoutePath(prefix: string, path: string): string {
 function buildRouteUrl(
 	{ parts, keys }: PathTemplate,
 	params: Readonly<Record<string, RouteValue>>,
+	name: string,
 ): string {
-	if (Object.keys(params).some((key) => !keys.has(key))) {
-		throw new Error('Unexpected route parameter.');
+	const unexpected = Object.keys(params).find((key) => !keys.has(key));
+
+	if (unexpected !== undefined) {
+		throw new Error(`Route "${name}": unexpected route parameter "${unexpected}".`);
 	}
 
 	return (
@@ -58,13 +61,13 @@ function buildRouteUrl(
 				const value = Object.hasOwn(params, key) ? params[key] : undefined;
 
 				if (typeof value !== 'string' && !Number.isFinite(value)) {
-					throw new Error('Missing or invalid route parameter.');
+					throw new Error(`Route "${name}": missing or invalid route parameter "${key}".`);
 				}
 
 				const text = String(value);
 
 				if (!text || text === '.' || text === '..' || /[/\\\p{Cc}]/u.test(text)) {
-					throw new Error('Invalid route parameter.');
+					throw new Error(`Route "${name}": invalid route parameter "${key}".`);
 				}
 
 				return encodeURIComponent(text);

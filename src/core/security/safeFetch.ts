@@ -145,7 +145,10 @@ async function safeFetch(
 	const urlOptions = {
 		production: options.production,
 		allowHttp: options.allowHttp,
-		resolveDns: options.resolveDns ?? true,
+		// A test's fake `fetch` answers for hosts that need not exist.
+		resolveDns: Reflect.has(fetch, Symbol.for('@getstrata/fakeFetch'))
+			? false
+			: (options.resolveDns ?? true),
 		allowPrivate: options.allowPrivate,
 		lookup: options.lookup,
 	};

@@ -9,6 +9,7 @@ for (const args of [
 	['--frontend=react', '--api-tokens', '--tenancy=rls'],
 	['--frontend=react', '--auth=cookie', '--tenancy=none'],
 	['--frontend=react', '--auth=cookie', '--tenancy=rls'],
+	['--frontend=api', '--tenancy=none', '--cache=redis', '--queue=redis'],
 ]) {
 	test('HTTP test example uses the real composition for ' + args.join(' '), () => {
 		const layers = fixtureLayers(parseFixtureArgs(['test-app', ...args]));
@@ -17,18 +18,14 @@ for (const args of [
 
 		const example = renderHttpTest(plan);
 
-		expect(example).toContain('@getstrata/bootstrap/testing');
-		expect(example).toContain('createTestApp(app, { environment: environment! })');
-		expect(example.includes('fixtures.users.create')).toBe(plan.decisions.rls);
-		expect(example).toContain('await http.stop()');
-		expect(example).toContain('TEST_DATABASE_URL');
-		expect(example).toContain('testEnvironment(process.env, app)');
-		expect(example).not.toContain('providerSettings');
-		expect(example.includes('const page =')).toBe(plan.decisions.serverViews);
-		expect(example.includes('await browser.withCsrf();')).toBe(plan.decisions.cookie);
-		expect(example).toContain('postJson("/api/v1/auth/login", {})');
-		expect(example.includes('TEST_OPERATIONS_DATABASE_URL')).toBe(plan.decisions.rls);
+		const redis = plan.decisions.redisQueue || plan.layers.cache === 'redis';
 
+		expect(example).toContain('@getstrata/bootstrap/testing');
+		expect(example).toContain(redis ? 'useApplication({ redis: true })' : 'useApplication()');
+		expect(example).toContain('await app.user()');
+		expect(example).toContain('.assertInvalid("email", "password")');
+		expect(example.includes('const page =')).toBe(plan.decisions.serverViews);
+		expect(example).not.toContain('process.env');
 		expect(example).not.toContain('x-authenticated-user');
 		expect(example).not.toContain('migrate: true');
 	});

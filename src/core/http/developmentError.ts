@@ -7,6 +7,7 @@ import { type HttpError, toHttpError } from '@getstrata/core/errors/http';
 import { maskSensitiveText } from '@getstrata/core/logging/logger';
 
 import { generateCspNonce } from './contentSecurityPolicy';
+import { ApplicationUnavailableError } from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 
 /**
@@ -307,7 +308,13 @@ function errorHint(error: unknown): string | undefined {
 function developmentRoot(error: unknown, mapped: HttpError): string | undefined {
 	const root = currentRequestMeta().developmentErrors?.root;
 
-	return root !== undefined && mapped.status >= 500 && !toHttpError(error) ? root : undefined;
+	// An application that is starting or stopping is not a fault of the code to describe.
+	return root !== undefined &&
+		mapped.status >= 500 &&
+		!toHttpError(error) &&
+		!(mapped instanceof ApplicationUnavailableError)
+		? root
+		: undefined;
 }
 
 function publicFrame({ function: name, file, line, column }: LocatedFrame): ErrorFrame {

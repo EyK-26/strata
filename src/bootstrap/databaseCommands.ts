@@ -254,6 +254,8 @@ export async function withMigrationDatabase<T>(
 		readonly environment?: Environment;
 		readonly grantRuntimePrivileges?: boolean;
 		readonly runtimeGrants?: PostgresRuntimeGrants;
+		/** False leaves the local operations role as it is. */
+		readonly provision?: boolean;
 	} = {},
 ): Promise<T> {
 	const environment = Object.freeze({ ...(controls.environment ?? process.env) });
@@ -274,6 +276,7 @@ export async function withMigrationDatabase<T>(
 				environment,
 				{},
 				controls.runtimeGrants,
+				controls.provision,
 			);
 		}
 

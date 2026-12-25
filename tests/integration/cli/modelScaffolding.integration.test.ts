@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
@@ -88,6 +88,14 @@ for (const profile of PROFILES) {
 			expect(await spawn([process.execPath, 'install', '--prefer-offline'], parent)).toMatchObject({
 				code: 0,
 			});
+
+			// The framework sources bring the repository's React; a page renders with one copy only.
+			for (const name of profile.frontend === 'react' ? ['react', 'react-dom'] : []) {
+				const installed = join(parent, 'node_modules', name);
+
+				await rm(installed, { recursive: true, force: true });
+				await symlink(resolve(import.meta.dir, '../../../node_modules', name), installed);
+			}
 		};
 
 		afterAll(async () => {
@@ -144,13 +152,13 @@ for (const profile of PROFILES) {
 			expect(checked).toEqual({ code: 0, output: '' });
 		};
 
-		const httpTests = async () => {
+		const httpTests = async (path = 'tests/feature') => {
 			const result = await spawn([
 				process.execPath,
 				'--no-env-file',
 				`--tsconfig-override=${app.tsconfig}`,
 				'test',
-				'tests/feature',
+				path,
 			]);
 
 			expect(result.code, result.output).toBe(0);
@@ -841,5 +849,113 @@ GRANT SELECT ON archive_records TO ${app.roles.runtime}`,
 				relations: [{ name: 'shop', kind: 'belongsTo', model: 'Shop', foreignKey: 'shop_id' }],
 			});
 		}, 60_000);
+
+		test('--web writes forms for every field type, required, nullable and defaulted', async () => {
+			if (profile.frontend !== 'react') {
+				return;
+			}
+
+			const types = 'string text integer float decimal boolean uuid date timestamp json'.split(' ');
+
+			const defaults = [
+				'a',
+				'b',
+				'3',
+				'1.5',
+				'9.5',
+				'false',
+				'0b9b5c1e-4a53-4f0b-9d55-0c6f9b2b8a11',
+				'2026-01-02',
+				'2026-01-02T03:04:05.000Z',
+				'{}',
+			];
+
+			const fields = [
+				...types.map((type) => `${type}_required:${type}`),
+				...types.map((type) => `${type}_nullable:${type}?`),
+				...types.map((type, index) => `${type}_defaulted:${type}=${defaults[index]}`),
+				'blob:binary?',
+				'author:belongsTo:User',
+				'editor:belongsTo:User?',
+			];
+
+			await succeed('make:resource', 'Sample', '--web', `--fields=${fields.join(',')}`);
+			await typeCheck();
+			await succeed('migrate');
+			await succeed('migrate', '--test');
+
+			// What a browser posts: a blank for every empty control, and an edit page sent back as it is.
+			await writeFile(
+				join(app.directory, 'tests/feature/SampleForms.test.ts'),
+				`import { expect, test } from "bun:test";
+import { useApplication } from "@getstrata/bootstrap/testing";
+
+const app = useApplication();
+
+const text = (value: unknown) =>
+  value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+
+const form = (values: Record<string, unknown>) =>
+  new URLSearchParams(
+    Object.entries(values).flatMap(([name, value]): [string, string][] =>
+      value === false ? [] : [[name, text(value)]],
+    ),
+  );
+
+test("blank and unchanged controls are accepted", async () => {
+  const user = await app.user({ role: "admin" });
+  const client = app.actingAs(user);
+  const posted = {
+    ${types.map((type, index) => `${type}_required: ${JSON.stringify(type === 'json' ? '[1]' : type === 'boolean' ? 'on' : type === 'string' || type === 'text' ? 'x' : defaults[index])},`).join('\n    ')}
+    ${types.map((type) => `${type}_nullable: null,`).join('\n    ')}
+    ${types.map((type, index) => `${type}_defaulted: ${JSON.stringify(type === 'boolean' ? false : defaults[index])},`).join('\n    ')}
+    author_id: user.id,
+    editor_id: null,
+  };
+
+  (await client.get("samples.create")).assertOk();
+  (await client.post("samples.store", form(posted))).assertRedirect("/samples");
+
+  const stored = (await client.get("api.samples.index")).assertOk().json.data[0];
+
+  // A blank nullable string stays text; a blank nullable value of a format is cleared.
+  expect(stored.string_nullable).toBe("");
+  expect(stored.uuid_nullable).toBeNull();
+  expect(stored.decimal_nullable).toBeNull();
+  expect(stored.timestamp_nullable).toBeNull();
+  expect(stored.json_nullable).toBeNull();
+  expect(stored.json_required).toEqual([1]);
+  (await client.get(["samples.edit", { id: stored.id }])).assertOk();
+
+  const { id, ...values } = stored;
+
+  (await client.patch(["samples.update", { id }], form(values))).assertRedirect("/samples");
+  (await client.get(["api.samples.show", { id }])).assertOk().assertJson(values);
+  (
+    await client.post("samples.store", form({ ...posted, json_required: "{" }), {
+      headers: { accept: "application/json" },
+    })
+  ).assertInvalid("json_required");
+});
+`,
+			);
+			// The pages hydrate, and the bundler resolves the framework through the app's tsconfig alone.
+			const tsconfig = join(app.directory, 'tsconfig.json');
+
+			const original = await readFile(tsconfig, 'utf8');
+
+			const { compilerOptions } = JSON.parse(await readFile(app.tsconfig, 'utf8'));
+
+			const config = JSON.parse(original);
+
+			config.compilerOptions.paths = compilerOptions.paths;
+			await writeFile(tsconfig, JSON.stringify(config));
+
+			try {
+				await httpTests('tests/feature/Sample');
+			} finally {
+				await writeFile(tsconfig, original);
+			}
+		}, 180_000);
 	});
 }

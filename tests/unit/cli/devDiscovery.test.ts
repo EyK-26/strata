@@ -399,6 +399,34 @@ test('a failed restart callback rejects discovery and close still joins it', asy
 	}
 });
 
+test('dev serves on the forwarded address and gives each server a port of its own', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-forward-'));
+
+	const script = `
+import {writeFileSync} from "node:fs";
+writeFileSync("seen",[process.env.HOST,process.env.PORT,process.env.STRATA_DEV_PORT].join(" "));
+`;
+
+	const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const { port } = probe;
+
+	probe.stop(true);
+
+	try {
+		const forward = { hostname: '127.0.0.1', port };
+
+		expect(await runDevServer({ root }, ['--eval', script], { forward })).toBe(0);
+		const [host, own, shown] = (await readFile(join(root, 'seen'), 'utf8')).split(' ');
+
+		expect([host, shown]).toEqual(['127.0.0.1', String(port)]);
+		expect(Number(own)).toBeGreaterThan(0);
+		expect(Number(own)).not.toBe(port);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+}, 12000);
+
 test('dev joins a discovery restart and returns the replacement child status', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-dev-join-'));
 

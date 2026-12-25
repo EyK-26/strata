@@ -530,10 +530,16 @@ describe('route definitions', () => {
 		expect(url('reports.task')).toBe('/r');
 		expect(url('reports.api.task')).toBe('/api/v1/r');
 		expect(() => url('api.tasks.edit', { id: 3 })).toThrow('Unknown route');
-		expect(() => url('api.task')).toThrow('Missing or invalid');
-		expect(() => url('api.task', { task: 'a', other: 'b' })).toThrow('Unexpected route parameter.');
+		expect(() => url('api.task')).toThrow(
+			'Route "api.task": missing or invalid route parameter "task".',
+		);
+		expect(() => url('api.task', { task: 'a', other: 'b' })).toThrow(
+			'Route "api.task": unexpected route parameter "other".',
+		);
 		for (const task of ['', '.', '..', 'a/b', 'a\\b', 'a\n', 'a\u0000']) {
-			expect(() => url('api.task', { task })).toThrow('Invalid route parameter.');
+			expect(() => url('api.task', { task })).toThrow(
+				/Route "api.task": .*invalid route parameter "task"/,
+			);
 		}
 	});
 

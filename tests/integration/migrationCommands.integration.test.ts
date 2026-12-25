@@ -12,7 +12,7 @@ import {
 	composeMigrationCommands,
 	createMigrationCommands,
 } from '../../src/bootstrap/migrationCommands.ts';
-import { testEnvironment } from '../../src/bootstrap/testing.ts';
+import { testEnvironment } from '../../src/bootstrap/testDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 

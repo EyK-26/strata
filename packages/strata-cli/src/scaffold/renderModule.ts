@@ -1,5 +1,7 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
+import { policyActions, policyImports } from './makePolicy';
+
 type ModuleRenderOptions = {
 	moduleSlug: string;
 	moduleName: string;
@@ -151,7 +153,7 @@ function renderModuleScaffold(options: ModuleRenderOptions) {
 
 	const tableName = moduleTable(moduleSlug);
 
-	const policyModel = moduleModelImport(moduleName, ['AuthUser', 'Policy']);
+	const policyModel = moduleModelImport(moduleName, ['AuthUser', 'Policy', 'isGlobalAdmin']);
 
 	const files = new Map<string, string>([
 		[
@@ -170,32 +172,11 @@ export class ${moduleName} extends defineModel({
 		],
 		[
 			`policies/${moduleName}Policy.ts`,
-			`import type { AuthUser } from "@getstrata/core/auth/authContext";
-import { Policy } from "@getstrata/core/auth/policy";
+			`${policyImports(false)}
 import type { ${policyModel.imported} } from "../models/${moduleName}.ts";
 
 export default class ${moduleName}Policy extends Policy {
-  /** Collection routes: may this user list ${pluralSlug} at all? */
-  override viewAny(_user: AuthUser | null): boolean {
-    return false;
-  }
-
-  override view(_user: AuthUser | null, _resource: ${policyModel.local}): boolean {
-    return false;
-  }
-
-  override create(_user: AuthUser | null): boolean {
-    return false;
-  }
-
-  override update(_user: AuthUser | null, _resource: ${policyModel.local}): boolean {
-    return false;
-  }
-
-  override delete(_user: AuthUser | null, _resource: ${policyModel.local}): boolean {
-    return false;
-  }
-}
+${policyActions(false, pluralSlug, policyModel.local)}}
 `,
 		],
 		...renderModuleHttp(moduleName, pluralSlug, { rls: false }),

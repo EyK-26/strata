@@ -126,7 +126,7 @@ export async function runTool(
 	}
 
 	if (args.includes('--database')) {
-		const { testEnvironment } = await import('@getstrata/bootstrap/testing');
+		const { testEnvironment } = await import('@getstrata/bootstrap/testDatabase');
 
 		const choices = await scaffoldChoices(app.root);
 

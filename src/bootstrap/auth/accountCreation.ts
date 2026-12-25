@@ -3,6 +3,8 @@
  * fixtures. Both write the same row, and under row-level security its workspace membership.
  */
 
+import assert from 'node:assert/strict';
+
 import { hashPassword } from '@getstrata/core/auth/password';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { modelTable } from '@getstrata/core/database/model';
@@ -16,6 +18,8 @@ interface NewAccount {
 	readonly name?: string;
 	readonly email: string;
 	readonly password: string;
+	/** The hash of `password`, when the caller already has it. */
+	readonly passwordHash?: string;
 	/** Whether the address counts as verified. */
 	readonly verified?: boolean;
 	/** Columns the application added to its User model, and any framework column to override. */
@@ -50,7 +54,7 @@ async function insertAccount(
 	const values: Record<string, unknown> = {
 		name: account.name ?? 'Test User',
 		...accounts.bindEmails(createFieldEncryptionCodec(environment)).emailColumns(account.email),
-		password: await hashPassword(account.password),
+		password: account.passwordHash ?? (await hashPassword(account.password)),
 		email_verified_at: account.verified ? db.dialect.timestampValue(new Date()) : null,
 		...(accounts.schema.tenantColumn ? { tenant_id: tenantId } : {}),
 		...account.attributes,
@@ -65,9 +69,7 @@ async function insertAccount(
 		params: Object.values(values),
 	});
 
-	if (!row) {
-		throw new Error('Account creation returned no row.');
-	}
+	assert(row, 'Account creation returned no row.');
 
 	if (accounts.rls) {
 		const [membership] = await db.execute<{ user_id: number }>({
@@ -75,9 +77,7 @@ async function insertAccount(
 			params: [role, tenantId, row.id],
 		});
 
-		if (!membership) {
-			throw new Error('Account workspace membership is missing.');
-		}
+		assert(membership, 'Account workspace membership is missing.');
 	}
 
 	return row.id;

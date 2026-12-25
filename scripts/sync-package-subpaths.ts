@@ -239,6 +239,7 @@ const BOOTSTRAP_SUBPATHS = [
 	'auth/runtimeConfig',
 	'databaseCommands',
 	'testing',
+	'testDatabase',
 	'buildModuleRoutes',
 	'cache/modelCacheTags',
 	'config',

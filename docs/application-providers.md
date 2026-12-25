@@ -76,7 +76,7 @@ A token has one owner: a boot refuses a declaration for a token that the framewo
 
 A service may keep `APPLICATION_INVOKE` and call it while the application serves, but not in its `open`, `stop`, `drain`, `flush` or `close`.
 
-A test replaces any registered service by its token: boot with `testing: { services: [valueService(CORE_MAIL_TOKEN, fake)] }` (or pass `services` to `createTestApp`). A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `CORE_LOGGER_TOKEN`, so capture them with `logging.sink` in `defineApplication`.
+A test replaces any registered service by its token: `useApplication({ services: [valueService(TOKEN, fake)] })`. A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `CORE_LOGGER_TOKEN`, so capture them with `logging.sink` in `defineApplication`.
 
 A module in `src/modules` declares the services of its feature the same way, in its
 `providers`:

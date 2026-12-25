@@ -9,7 +9,6 @@ import {
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { routeHandler } from '@getstrata/bootstrap/testing';
 import { registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
@@ -29,6 +28,7 @@ import { defineTestApplication } from '../helpers/definedApplication';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { routeHandler } from '../helpers/routeHandler';
 import { createMockDependencies } from '../unit/testHelpers';
 
 const fixtureModule: AppModule = {

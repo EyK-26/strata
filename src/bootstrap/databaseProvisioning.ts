@@ -86,6 +86,7 @@ export async function grantMigrationDatabaseRoles(
 	environment: Environment,
 	native: Partial<NativeProvisioning> = {},
 	runtimeGrants?: PostgresRuntimeGrants,
+	provision = true,
 ): Promise<void> {
 	await (native.grantRuntime ?? grantPostgresAppRolePrivileges)(connection, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
@@ -96,6 +97,7 @@ export async function grantMigrationDatabaseRoles(
 	});
 
 	if (
+		provision &&
 		!isProductionEnv(environment) &&
 		environment.TENANCY_DRIVER === 'rls' &&
 		environment.OPERATIONS_DATABASE_URL?.trim()

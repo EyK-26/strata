@@ -426,10 +426,12 @@ for (const tenancy of ['none', 'rls'] as const) {
 				]);
 				await verifyDevelopment();
 
+				// The tests copy the test database, which nothing else may be connected to.
+				await testing.close();
 				const tested = await run(['test']);
 
 				expect(tested.exitCode, tested.output).toBe(0);
-				expect(tested.output).toContain('(pass) application HTTP composition');
+				expect(tested.output).toContain('(pass) a user signs in with an email and a password');
 				await verifyDevelopment();
 			} finally {
 				const control = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));

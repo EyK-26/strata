@@ -385,10 +385,10 @@ for execution and readiness. Command and worker startup loads the files when
 asked to apply them. Route inspection skips migration
 inventory and database probes.
 
-`migrate:fresh` replaces the `public` schema and reapplies the current migration
-files. It works after a branch change and does not execute down methods. Run it
+`migrate:fresh` empties the `public` schema and reapplies the current migration
+files. The schema, its grants and the extensions another role installed stay. It works after a branch change and does not execute down methods. Run it
 only on a disposable development or test database, with the application and
-workers stopped. PostgreSQL removes objects dependent on the dropped schema.
+workers stopped. PostgreSQL also removes objects that depend on what is dropped.
 
 `migrate`, `migrate:status`, `migrate:rollback` and `migrate:fresh` accept `--test`,
 which targets the `TEST_*` databases and refuses a test database that is also an

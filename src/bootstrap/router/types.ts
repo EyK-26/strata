@@ -226,6 +226,17 @@ type UrlOf<Registry> = [keyof Registry] extends [never]
 
 type UrlFor = UrlOf<RouteRegistry>;
 
+type TargetOf<Paths> = {
+	[Name in keyof Paths & string]: [ParamNames<Paths[Name] & string>] extends [never]
+		? Name | readonly [name: Name]
+		: readonly [name: Name, params: Readonly<Record<ParamNames<Paths[Name] & string>, RouteValue>>];
+}[keyof Paths & string];
+
+/** A path, a route name, or a name with its parameters; names are checked once registered. */
+type RouteTarget = [keyof RouteRegistry] extends [never]
+	? string | readonly [name: string, params?: Readonly<Record<string, RouteValue>>]
+	: `/${string}` | TargetOf<RegisteredPaths<RouteRegistry>>;
+
 /** The members of a context that are the same on every route. */
 interface RequestContext {
 	readonly request: Request;
@@ -510,6 +521,7 @@ export type {
 	OutputFits,
 	ParentOption,
 	RouteRegistry,
+	RouteTarget,
 	UrlFor,
 	UrlOf,
 	CacheOptions,

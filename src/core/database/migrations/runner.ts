@@ -469,7 +469,45 @@ async function rollbackDatabase(
 	return rollbackSelected(db, selected, applied, options);
 }
 
-/** Drop and recreate only the application's schema, under the schema-command lock. */
+/**
+ * The contents of `public`: every object PostgreSQL records as part of the schema, whatever its
+ * kind. The schema itself stays, with its owner, grants and default privileges, and so does an
+ * extension another role installed, with its members. The migration login's own extensions go:
+ * its migrations create them again. Other schemas are left alone.
+ */
+const EMPTY_APPLICATION_SCHEMA = `DO $strata_reset$
+DECLARE
+  item record;
+BEGIN
+  FOR item IN
+    SELECT extname FROM pg_extension
+    WHERE extnamespace = 'public'::regnamespace AND extowner = current_user::regrole
+  LOOP
+    EXECUTE format('DROP EXTENSION IF EXISTS %I CASCADE', item.extname);
+  END LOOP;
+  -- One at a time: a drop takes its dependents with it.
+  LOOP
+    SELECT o.type, o.identity INTO item
+    FROM pg_depend d CROSS JOIN LATERAL pg_identify_object(d.classid, d.objid, 0) o
+    WHERE d.refclassid = 'pg_namespace'::regclass AND d.refobjid = 'public'::regnamespace
+      AND d.classid NOT IN ('pg_default_acl'::regclass, 'pg_extension'::regclass, 'pg_publication_namespace'::regclass)
+      -- What belongs to an extension or to another object leaves with its owner. A partitioned
+      -- table depends on its own columns.
+      AND NOT EXISTS (SELECT 1 FROM pg_depend k
+        WHERE k.classid = d.classid AND k.objid = d.objid
+          AND (k.deptype = 'e' OR (k.deptype = 'i' AND (k.classid, k.objid) <> (k.refclassid, k.refobjid))))
+    LIMIT 1;
+    EXIT WHEN NOT FOUND;
+    EXECUTE format('DROP %s %s CASCADE', CASE
+      WHEN item.type IN ('function', 'procedure', 'aggregate') THEN 'ROUTINE'
+      WHEN item.type = 'statistics object' THEN 'STATISTICS'
+      ELSE item.type
+    END, item.identity);
+  END LOOP;
+END
+$strata_reset$`;
+
+/** Empty only the application's schema, under the schema-command lock. */
 async function resetApplicationSchema(db: MigrationDatabase): Promise<void> {
 	const [database] = await db.unsafe<{ name: string }>('SELECT current_database() AS name');
 
@@ -478,8 +516,7 @@ async function resetApplicationSchema(db: MigrationDatabase): Promise<void> {
 	}
 
 	assertPostgresApplicationDatabase(database.name);
-	await db.unsafe('DROP SCHEMA IF EXISTS public CASCADE');
-	await db.unsafe('CREATE SCHEMA public AUTHORIZATION pg_database_owner');
+	await db.unsafe(EMPTY_APPLICATION_SCHEMA);
 }
 
 async function freshDatabase(

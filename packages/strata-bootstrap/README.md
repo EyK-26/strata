@@ -23,7 +23,7 @@ import { defineApplication } from '@getstrata/bootstrap/application';
 export default defineApplication({ name: 'shop' });
 ```
 
-`strata start` serves it, `bootApplication(app)` boots it in a script and `createTestApp`
+`strata start` serves it, `bootApplication(app)` boots it in a script and `useApplication()`
 boots it in a test. Models, policies, jobs, listeners, commands, modules and services are
 [discovered](https://github.com/EyK-26/strata/blob/main/docs/DISCOVERY.md) under `src`.
 

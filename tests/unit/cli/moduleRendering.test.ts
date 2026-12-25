@@ -160,12 +160,13 @@ import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
 if (module.policies?.[0] !== RequestPolicy) throw new Error("Generated module lost its policy class.");
 gate.register("requests", new RequestPolicy());
-for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
+for(const user of [null, {id: 1, role:"member"}]) {
  if(await gate.allows("requests","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
   if(await gate.allows("requests",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
 }
+if(!(await gate.allows("requests","create",{id: 2, role:"admin"}))) throw new Error("Administrators are refused");
 console.log("typed generated policy registered");
 `;
 

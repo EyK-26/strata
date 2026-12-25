@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { defineEventListener } from '@getstrata/bootstrap/listeners';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { createMailRecorder, runTestSchedule, testEnvironment } from '@getstrata/bootstrap/testing';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -27,6 +26,9 @@ import {
 	defineAccountDirectory,
 	defineAuth,
 } from '../../src/bootstrap/auth/accounts';
+import { testEnvironment } from '../../src/bootstrap/testDatabase';
+import { mailFake } from '../../src/bootstrap/testing/fakes';
+import { runTestSchedule } from '../../src/bootstrap/testing/schedule';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ApiToken,
@@ -127,7 +129,7 @@ test('command boot runs module jobs and due schedules through its owned services
 		const boot = await app.boot({ environment });
 
 		try {
-			expect(boot.testFixtures).toBeUndefined();
+			expect(boot.testTools).toBeUndefined();
 			const schedule = await boot.schedule();
 
 			const command = {
@@ -177,7 +179,7 @@ test('command boot runs module jobs and due schedules through its owned services
 
 test('testing tools replace the mail driver only on an explicitly selected test database', () =>
 	withIsolatedPostgres(async (fixture) => {
-		const mail = createMailRecorder();
+		const mail = mailFake();
 
 		const sent = { to: 'recipient@example.test', subject: 'Test fixture', body: 'Test message' };
 
@@ -197,11 +199,9 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 				environment: { APP_ENV: 'test', APP_DATABASE_URL: fixture.url },
 				testing: { mail: mail.driver },
 			}),
-		).rejects.toThrow(
-			'Testing tools require a dedicated database selected through testEnvironment.',
-		);
+		).rejects.toThrow('Testing tools require a dedicated database chosen by useApplication().');
 		expect(defaultMailCreations).toBe(0);
-		expect(mail.sent()).toEqual([]);
+		expect(mail.api.sent()).toEqual([]);
 
 		const environment = testEnvironment(
 			{ TEST_DATABASE_URL: fixture.url, OTEL_SDK_DISABLED: 'true' },
@@ -212,9 +212,9 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 		const boot = await app.boot({ environment, testing: { mail: mail.driver } });
 
 		try {
-			expect(boot.testFixtures).toBeDefined();
+			expect(boot.testTools).toBeDefined();
 			await boot.context.container.resolve(CORE_MAIL_TOKEN).send(sent);
-			expect(mail.sent()).toEqual([sent]);
+			expect(mail.api.sent()).toEqual([sent]);
 			expect(defaultMailCreations).toBe(0);
 		} finally {
 			expect((await boot.application.stop()).successful).toBe(true);

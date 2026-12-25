@@ -93,7 +93,7 @@ export async function serveApplication(
 		supervisorPid: app.config.supervisorPid,
 	});
 	console.log(
-		`Listening on ${boundAddress(app.server)}:${app.server.port} (${app.config.environment ?? 'production'}, APP_URL ${new URL(app.config.appUrl).origin})`,
+		`Listening on ${boundAddress(app.server)}:${app.config.devPort ?? app.server.port} (${app.config.environment ?? 'production'}, APP_URL ${new URL(app.config.appUrl).origin})`,
 	);
 
 	// `strata dev` starts its type check on this; only a supervising wrapper is told.

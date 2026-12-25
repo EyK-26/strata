@@ -1,38 +1,65 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { toKebabCase, toPascalCase } from './utils';
+import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
+
+/** What makes someone an administrator of the place a record lives in. */
+function administrator(rls: boolean) {
+	return rls
+		? { name: 'isWorkspaceAdmin', from: '@getstrata/core/auth/membershipContext' }
+		: { name: 'isGlobalAdmin', from: '@getstrata/core/auth/accessControl' };
+}
+
+/** The five actions, each allowed to administrators: one line per action to change. */
+function policyActions(rls: boolean, collection = 'the resource', record = 'unknown'): string {
+	const { name } = administrator(rls);
+
+	return `  /** Collection routes: may this user list ${collection} at all? */
+  override viewAny(user: AuthUser | null): boolean {
+    return ${name}(user);
+  }
+
+  /** One loaded record. */
+  override view(user: AuthUser | null, _resource: ${record}): boolean {
+    return ${name}(user);
+  }
+
+  override create(user: AuthUser | null): boolean {
+    return ${name}(user);
+  }
+
+  override update(user: AuthUser | null, _resource: ${record}): boolean {
+    return ${name}(user);
+  }
+
+  override delete(user: AuthUser | null, _resource: ${record}): boolean {
+    return ${name}(user);
+  }
+`;
+}
+
+/** The imports a policy with `policyActions` needs. */
+function policyImports(rls: boolean): string {
+	const { name, from } = administrator(rls);
+
+	return `import { ${name} } from "${from}";
+import type { AuthUser } from "@getstrata/core/auth/authContext";
+import { Policy } from "@getstrata/core/auth/policy";`;
+}
 
 /** `resource` names one the class name does not give. */
-function policyScaffold(groups: string[], className: string, resource?: string) {
-	const content = `import type { AuthUser } from "@getstrata/core/auth/authContext";
-import { Policy } from "@getstrata/core/auth/policy";
+function policyScaffold(
+	groups: string[],
+	className: string,
+	resource: string | undefined,
+	rls: boolean,
+) {
+	const content = `${policyImports(rls)}
 
 class ${className} extends Policy {${
 		resource === undefined ? '' : `\n  static resource = ${JSON.stringify(resource)};\n`
 	}
-  /** Collection routes: may this user list the resource at all? */
-  override viewAny(_user: AuthUser | null): boolean {
-    return false;
-  }
-
-  /** One loaded record. */
-  override view(_user: AuthUser | null, _resource: unknown): boolean {
-    return false;
-  }
-
-  override create(_user: AuthUser | null): boolean {
-    return false;
-  }
-
-  override update(_user: AuthUser | null, _resource: unknown): boolean {
-    return false;
-  }
-
-  override delete(_user: AuthUser | null, _resource: unknown): boolean {
-    return false;
-  }
-}
+${policyActions(rls)}}
 
 export default ${className};
 `;
@@ -61,7 +88,9 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 
 	const resource = pluralize(toKebabCase(name.replace(/Policy$/, '')));
 
-	const file = policyScaffold(parts.slice(0, -1), className);
+	const rls = (await scaffoldChoices())?.tenancy === 'rls';
+
+	const file = policyScaffold(parts.slice(0, -1), className, undefined, rls);
 
 	const path = await writeScaffoldFile(file.segments, file.content, file.label);
 
@@ -72,4 +101,4 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { makePolicyCommand, policyScaffold };
+export { makePolicyCommand, policyActions, policyImports, policyScaffold };

@@ -16,6 +16,27 @@ const GENERATED_REDIS_MINIMUM = '8.12';
 
 const GUIDES = 'https://github.com/EyK-26/strata/blob/main/docs';
 
+/** The first feature test an author reads, in the README and in AGENTS.md. */
+export const FEATURE_TEST_EXAMPLE = `import { test } from "bun:test";
+import { useApplication } from "@getstrata/bootstrap/testing";
+
+const app = useApplication();
+
+test("an administrator creates a project", async () => {
+  const admin = await app.user({ role: "admin" });
+
+  (await app.post("api.projects.store", { name: "Roof" })).assertUnauthorized();
+
+  const client = app.actingAs(admin);
+
+  (await client.post("api.projects.store", {})).assertInvalid("name");
+  (await client.post("api.projects.store", { name: "Roof" }))
+    .assertCreated()
+    .assertJson({ name: "Roof" });
+  await app.assertDatabaseHas("projects", { name: "Roof" });
+});
+`;
+
 function accountSetup(plan: StarterFeaturePlan): string {
 	const { cookie, emailVerification, mfa } = plan.decisions;
 
@@ -209,7 +230,7 @@ ${accountSetup(plan)}
 
 ## Adding a route
 
-For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The generated module registers the model, policy and routes at boot and grants members its token abilities (\`products:list\`, \`:view\`, \`:create\`, \`:update\`, \`:delete\`). Review the migration and implement the policy before enabling access. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
+For a complete CRUD API, run \`bun strata make:resource Product --crud\`. The generated module registers the model, policy and routes at boot and grants members its token abilities (\`products:list\`, \`:view\`, \`:create\`, \`:update\`, \`:delete\`). Review the migration. The policy allows ${plan.decisions.rls ? 'the administrators of the workspace' : 'administrators'} and refuses everyone else; change it to decide who else may act. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
 
 Declare the columns with \`--fields="name:string,price:decimal,shop:belongsTo"\`. After a migration changes a table, \`bun strata model:check\` reports what differs and \`bun strata model:sync Product\` rewrites the model's fields and prints the lines that expose each new column.
 
@@ -422,7 +443,7 @@ bun strata migrate
 bun strata route:list --path=products
 \`\`\`
 
-This writes a model, migration, validated controller, resource presenter and policy. The policy denies access until you write its rules. In your own code:
+This writes a model, migration, validated controller, resource presenter and policy. The policy allows ${decisions.rls ? 'the administrators of the workspace' : 'administrators'} only until you change it. In your own code:
 
 \`\`\`ts
 import { DB } from "@getstrata/core/database/model";
@@ -453,6 +474,11 @@ ${renderIntegrationsReadme(plan)}
 bun run db:migrate:test
 bun test
 \`\`\`
+
+A feature test talks HTTP to the application, for example after \`make:resource Project --crud\`:
+
+\`\`\`ts
+${FEATURE_TEST_EXAMPLE}\`\`\`
 
 \`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' Set `TEST_REDIS_URL` to a disposable Redis server, which the tests of the Redis drivers need.' : ''}${layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/TESTING.md).
 

@@ -1,7 +1,7 @@
 import type { AppRouteDeclarations, AppRouteMethod } from '@getstrata/core/contracts/di';
 
-import { isFallbackPath } from '../routeCompiler';
-import { isRouteMethodMap } from '../routeValues';
+import { isFallbackPath } from '../../src/bootstrap/routeCompiler';
+import { isRouteMethodMap } from '../../src/bootstrap/routeValues';
 
 /** A route handler read back out of a route map, called with a request and optional extras. */
 type RouteRequestHandler = (request: Request, ...rest: readonly unknown[]) => Promise<Response>;

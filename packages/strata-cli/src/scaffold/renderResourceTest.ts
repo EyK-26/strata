@@ -8,29 +8,116 @@ interface ResourceTestOptions {
 	readonly parents: readonly (readonly [string, ParentFixture])[];
 	/** The quoted import specifier, relative to the test file, of an application source file. */
 	readonly specifier: (file: string) => string;
-	readonly route: string;
-	readonly policyName: string;
-	/** Import specifiers, relative to the test file, already quoted. */
-	readonly application: string;
-	readonly policy: string;
+	/** What the names of the resource routes start with, such as "api.projects". */
+	readonly routes: string;
+	readonly table: string;
+	/** The model and its quoted import specifier. */
+	readonly model: { readonly name: string; readonly from: string; readonly isDefault?: boolean };
 	readonly rls: boolean;
-	/** React apps sign in with a session cookie; API apps with a bearer token. */
-	readonly cookies: boolean;
-	/** The resource is nested: `<base>/<id of the parent>/<segment>`. */
-	readonly nested?: {
-		readonly column: string;
-		readonly base: string;
-		readonly segment: string;
-		readonly policyName: string;
-		/** Quoted import specifier of the parent's policy. */
-		readonly policy: string;
+	/** The resource is nested under one record of the parent the route names. */
+	readonly nested?: { readonly column: string; readonly param: string };
+	/** The pages `--web` adds. */
+	readonly web?: WebPages;
+}
+
+interface WebPages {
+	/** A page a signed-in administrator opens: its route or path, component and data. */
+	readonly page: {
+		readonly target: string;
+		readonly component: { readonly name: string; readonly from: string };
+		readonly props: string;
+	};
+	/** The form that page posts, when every field a record needs can be typed into it. */
+	readonly form?: {
+		readonly store: string;
+		/** Where a stored, updated or deleted record and a refused post lead. */
+		readonly redirect: string;
+		readonly back: string;
+		/** The route names of the list, the edit page, its form and the delete form. */
+		readonly index: string;
+		readonly edit: string;
+		readonly update: string;
+		readonly destroy: string;
+		/** The route names of the API list and record, which tell what the forms wrote. */
+		readonly list: string;
+		readonly show: string;
 	};
 }
+
+/** One character more than the generated request accepts. */
+const tooLong = (spec: FieldSpec) => `"x".repeat(${(spec.length ?? 255) + 1})`;
+
+/** The test of the pages: a record is typed in, listed, edited and deleted. */
+function renderWebTest(
+	{ page, form }: WebPages,
+	options: {
+		readonly table: string;
+		readonly setUp: string;
+		/** The route name of the API that stores a record. */
+		readonly store: string;
+		/** The variable holding what the edit form types. */
+		readonly edits: string;
+		/** What the form posts to be refused; none when it accepts whatever it is sent. */
+		readonly refused: string | undefined;
+	},
+) {
+	const shown = `  (await client.get("${page.target}")).assertOk().assertPage(${page.component.name}, ${page.props});`;
+
+	// A page without a form lists what is stored.
+	if (!form) {
+		return `
+test("the page lists the records", async () => {
+${options.setUp}  const client = await admin();
+
+${shown}
+  const created = (await client.post("${options.store}", values)).assertCreated();
+
+  (await client.get("${page.target}")).assertOk().assertPage(${page.component.name}, { records: [created.json] });
+});
+`;
+	}
+
+	return `
+test("a record is created, listed, edited and deleted in the pages", async () => {
+${options.setUp}  const client = await admin();
+
+${shown}${
+		options.refused === undefined
+			? ''
+			: `
+  // A refused post goes back to the form.
+  (await client.post("${form.store}", ${options.refused})).assertRedirect("${form.back}");`
+	}
+  (await client.post("${form.store}", formData(values))).assertRedirect("${form.redirect}");
+  await app.assertDatabaseCount("${options.table}", 1);
+
+  const { id } = (await client.get("${form.list}")).assertOk().json.data[0];
+
+  (await client.get("${form.index}")).assertOk().assertSee(\`href="${form.redirect}/\${id}/edit"\`);
+  (await client.get(["${form.edit}", { id }])).assertOk().assertSee("<form");
+  (await client.patch(["${form.update}", { id }], formData(${options.edits}))).assertRedirect("${form.redirect}");
+  (await client.get(["${form.show}", { id }])).assertOk().assertJson(${options.edits});
+  (await client.delete(["${form.destroy}", { id }])).assertRedirect("${form.redirect}");
+  await app.assertDatabaseCount("${options.table}", 0);
+});
+`;
+}
+
+/** As a browser posts a form: an unticked box and an empty choice send nothing. */
+const FORM_DATA = `const formData = (values: Record<string, unknown>) =>
+  new URLSearchParams(
+    Object.entries(values).flatMap(([name, value]): [string, string][] =>
+      value === null || value === false
+        ? []
+        : [[name, typeof value === "object" ? JSON.stringify(value) : String(value)]],
+    ),
+  );
+`;
 
 /** Only `id` is a property of a model instance. */
 const readKey = (key: string) => (key === 'id' ? '.id' : `.get("${key}")`);
 
-/** The statements that create the parent records, and what they need imported. */
+/** The statements that create the records a new one refers to. */
 function renderParents(options: ResourceTestOptions) {
 	const imports = new Set<string>();
 
@@ -38,21 +125,34 @@ function renderParents(options: ResourceTestOptions) {
 
 	const ids = new Map<string, string>();
 
+	const inWorkspace = options.rls ? ', { workspace }' : '';
+
 	let count = 0;
 
-	const create = ([column, fixture]: readonly [string, ParentFixture]): string => {
-		if (fixture.related.accountDirectory) {
-			// The signed-in user, which the test creates and deletes itself.
-			ids.set(column, 'id');
+	/** One member serves every reference to an account. */
+	let member: string | undefined;
 
-			return 'id';
+	const create = ([column, fixture]: readonly [string, ParentFixture]): string => {
+		const { className, key } = fixture.related;
+
+		const named = () => `${className[0]?.toLowerCase()}${className.slice(1)}${++count}`;
+
+		if (fixture.related.accountDirectory) {
+			if (member === undefined) {
+				member = named();
+				statements.push(
+					`  const ${member} = (await app.user(${options.rls ? '{ workspace }' : ''})).id;`,
+				);
+			}
+
+			ids.set(column, member);
+
+			return member;
 		}
 
 		const parentIds = fixture.parents.map((parent) => [parent[0], create(parent)] as const);
 
-		const { className, table, key } = fixture.related;
-
-		const variable = `${className[0]?.toLowerCase()}${className.slice(1)}${++count}`;
+		const variable = named();
 
 		let expression: string;
 
@@ -62,7 +162,7 @@ function renderParents(options: ResourceTestOptions) {
 			);
 
 			const factoryArguments = [
-				...(fixture.factory.tenant ? ['1'] : []),
+				...(fixture.factory.tenant ? [options.rls ? 'workspace' : '1'] : []),
 				...parentIds.map(([, id]) => id),
 			];
 
@@ -79,12 +179,7 @@ function renderParents(options: ResourceTestOptions) {
 		}
 
 		statements.push(
-			`    const ${variable} = (await inScope((session) => DB.run(session, () => ${expression})))${readKey(key)};`,
-			`    cleanup.push(() =>
-      inScope((session) =>
-        session.execute({ text: 'DELETE FROM "${table}" WHERE "${key}" = $1', params: [${variable}] }),
-      ),
-    );`,
+			`  const ${variable} = (await app.run(() => ${expression}${inWorkspace}))${readKey(key)};`,
 		);
 		ids.set(column, variable);
 
@@ -98,237 +193,249 @@ function renderParents(options: ResourceTestOptions) {
 	return { imports: [...imports], statements, ids };
 }
 
-/** An HTTP test of the generated resource that passes before the application edits anything. */
+/** A feature test of the generated resource that passes before the application edits anything. */
 function renderResourceTest(options: ResourceTestOptions): string {
-	const { route, policyName, rls, cookies, nested } = options;
-
-	const signIn = cookies
-		? `    await client.withCsrf();
-
-    const login = await client.postJson("/api/v1/auth/login", { email, password });
-
-    expect(login.status).toBe(200);
-    await login.text();
-    await client.withCsrf();`
-		: `    const login = await client.postJson("/api/v1/auth/login", {
-      email,
-      password,
-      abilities: resourceAbilities("${route}"),
-    });
-
-    expect(login.status).toBe(200);
-
-    const { token } = (await login.json()) as { token: string };
-
-    client.actingAs({ bearer: token });`;
+	const { routes, table, model, rls, nested } = options;
 
 	const parents = renderParents(options);
 
 	const fields = options.fields.filter((spec) => isRequestField(spec) && !spec.fromRoute);
 
+	// An edit form sends nothing for `null`, so it types a value where an API update clears one.
+	const entries = (name: 'create' | 'update' | 'edit') =>
+		fields.map((spec) => {
+			const parent = parents.ids.get(spec.name);
+
+			const typed = testValue(name === 'edit' ? { ...spec, nullable: false } : spec);
+
+			const value =
+				parent === undefined
+					? typed[name === 'create' ? 'create' : 'update']
+					: name === 'update' && spec.nullable
+						? 'null'
+						: parent;
+
+			return `${spec.name}: ${value}`;
+		});
+
+	const object = (name: 'create' | 'update' | 'edit', indent: string) =>
+		entries(name)
+			.map((entry) => `${indent}${entry},\n`)
+			.join('');
+
 	const parent = nested && parents.ids.get(nested.column);
 
-	// Posted with a parent that is not the one in the URL, which the server does not read.
+	const edits = options.web?.form && fields.some((spec) => spec.nullable) ? 'edits' : 'changes';
+
+	const declared = (indent: string) =>
+		edits === 'edits'
+			? `\n\n${indent}const edits = {\n${object('edit', `${indent}  `)}${indent}};`
+			: '';
+
+	// Values that need records are built per test: every test starts from an empty database.
+	const built = parents.statements.length > 0;
+
+	const values = built
+		? `/** A new record's fields${rls ? ', with what they refer to in that workspace' : ', with what they refer to'}. */
+async function input(${rls ? 'workspace = 1' : ''}) {
+${parents.statements.join('\n')}
+
+  const values = {
+${object('create', '    ')}  };
+
+  const changes = {
+${object('update', '    ')}  };${declared('  ')}
+
+  return { values, changes${edits === 'edits' ? ', edits' : ''}${nested ? `, ${nested.param}: ${parent}` : ''} };
+}`
+		: `const values = {
+${object('create', '  ')}};
+
+const changes = {
+${object('update', '  ')}};${declared('')}`;
+
+	const setUp = (names: string[]) => {
+		const used = names.filter(Boolean).join(', ');
+
+		return built && used ? `  const { ${used} } = await input();\n\n` : '';
+	};
+
+	const route = (action: string, id?: string) => {
+		const params = [...(nested ? [nested.param] : []), ...(id ? [id] : [])];
+
+		return params.length
+			? `["${routes}.${action}", { ${params.join(', ')} }]`
+			: `"${routes}.${action}"`;
+	};
+
+	const routeFor = (action: string) => route(action, 'id: record.id');
+
+	// The parent is the one in the URL: the server does not read the one a body names.
 	const posted = nested ? `{ ...values, ${nested.column}: 2_147_483_647 }` : 'values';
 
-	const object = (name: 'create' | 'update') =>
-		fields
-			.map((spec) => {
-				const parent = parents.ids.get(spec.name);
+	const expected = nested ? `{ ...values, ${nested.column}: ${nested.param} }` : 'values';
 
-				const value =
-					parent === undefined
-						? testValue(spec)[name]
-						: name === 'update' && spec.nullable
-							? 'null'
-							: parent;
+	// What a create without any field is told it lacks.
+	const required = fields.filter((spec) => !spec.nullable && spec.default === undefined);
 
-				return `      ${spec.name}: ${value},`;
-			})
-			.join('\n');
+	// An account reference is a string of its own rules.
+	const long = fields.find((spec) => spec.type === 'string' && !spec.relation);
 
-	// The generated requests hold an account reference to the workspace's members.
-	const refusals = (rls ? fields.filter((spec) => spec.relation?.related.accountDirectory) : [])
-		.map(
-			({ name }, index) => `
-    // No member has this id: it is refused as an account of another workspace would be.
-    const refusal${index} = await client.postJson(path, { ...values, ${name}: 2_147_483_647 });
+	/** A value each rule of the generated requests refuses, one field at a time. */
+	const wrong = fields.flatMap((spec) => [
+		...(spec.nullable ? [] : [`["${spec.name}", null]`]),
+		...(spec.type === 'string' && !spec.relation ? [`["${spec.name}", ${tooLong(spec)}]`] : []),
+		// The generated requests hold an account reference to the workspace's members, and no
+		// member has this id: it is refused as an account of another workspace would be.
+		...(rls && spec.relation?.related.accountDirectory ? [`["${spec.name}", 2_147_483_647]`] : []),
+	]);
 
-    expect(refusal${index}.status).toBe(422);
-    expect(await refusal${index}.json()).toMatchObject({ details: { ${name}: expect.any(Array) } });
-`,
-		)
-		.join('');
+	const param = nested ? nested.param : '';
 
-	const scope = parents.statements.length
+	const invalid = wrong.length
 		? `
-    const inScope = <T>(work: (session: TransactionSession) => Promise<T>) =>
-      ${
-				rls
-					? 'fixtures.workspaces.run(1, work);'
-					: 'http.app.invoke({ kind: "command" }, ({ database }) => database.transaction(work));'
-			}
-
-${parents.statements.join('\n\n')}
-`
-		: '';
-
-	const extraImports = parents.statements.length
-		? `
-import { DB } from "@getstrata/core/database/model";
-import type { TransactionSession } from "@getstrata/core/database/session";`
-		: '';
-
-	return `import { expect, spyOn, test } from "bun:test";
-import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";${extraImports}${
-		cookies
-			? ''
-			: `
-import { resourceAbilities } from "@getstrata/core/http/resources";`
-	}
-import app from ${options.application};
-import ${policyName} from ${options.policy};${
-		nested ? `\nimport ${nested.policyName} from ${nested.policy};` : ''
-	}${parents.imports.map((line) => `\n${line}`).join('')}
-
-// Needs the migrated test database (\`bun run db:migrate:test\`).
-const environment = testEnvironment(process.env, app);
-
+test("invalid input is refused", async () => {
+${setUp(['values', param])}  const client = await admin();
 ${
-	nested
-		? `// The parent's id is filled in once the test has created one.
-let path = "${nested.base}/1/${nested.segment}";`
-		: `const path = "/api/v1/${route}";`
-}
-
-test.skipIf(!environment)("${route} over HTTP", async () => {
-  const http = await createTestApp(app, { environment: environment! });
-
-  const fixtures = http.app.testFixtures!;
-
-  const actions = ["viewAny", "view", "create", "update", "delete"] as const;
-
-  // The test decides what the policy answers, so it holds whatever ${policyName} allows.
-  const policy = actions.map((action) =>
-    spyOn(${policyName}.prototype, action).mockReturnValue(false),
-  );
-
-${
-	nested
+	required.length
 		? `
-  const parentView = spyOn(${nested.policyName}.prototype, "view").mockReturnValue(true);
+  (await client.post(${route('store')}, {})).assertInvalid(${required.map(({ name }) => `"${name}"`).join(', ')});
 `
 		: ''
 }
-  let userId: number | undefined;
+  const created = (await client.post(${route('store')}, ${posted})).assertCreated();
 
-  const cleanup: (() => Promise<unknown>)[] = [];
+  const record = { id: created.json.id };
 
-  try {
-    expect((await http.get(path)).status).toBe(401);
+  const match = await client.get(${routeFor('show')});
 
-    const { id, email, password } = await fixtures.users.create({ verified: true });
+  // A new record and a changed one are held to the same rules.
+  for (const [name, value] of [
+${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
+    (await client.post(${route('store')}, { ...values, [name]: value })).assertInvalid(name);
+    (await client.patch(${routeFor('update')}, { [name]: value }, { match })).assertInvalid(name);
+  }
+});
+`
+		: '';
 
-    userId = id;
+	const web = options.web;
 
-    const client = http.client();
+	// An unticked box is a value of its own: a form of nothing but boxes is accepted.
+	const refused = long
+		? `formData({ ...values, ${long.name}: ${tooLong(long)} })`
+		: required.some((spec) => spec.type !== 'boolean')
+			? 'new URLSearchParams()'
+			: undefined;
 
-${signIn}
-${scope}${
+	const webTest = web
+		? renderWebTest(web, {
+				table,
+				setUp: setUp(web.form ? ['values', 'changes', edits === 'edits' ? edits : ''] : ['values']),
+				store: `${routes}.store`,
+				edits,
+				refused,
+			})
+		: '';
+
+	const imports = [
+		'import { test } from "bun:test";',
+		'import { useApplication } from "@getstrata/bootstrap/testing";',
+		...parents.imports,
+		...(web ? [`import ${web.page.component.name} from ${web.page.component.from};`] : []),
+		...(rls
+			? [`import ${model.isDefault ? model.name : `{ ${model.name} }`} from ${model.from};`]
+			: []),
+	];
+
+	const otherWorkspace = rls
+		? `
+test("a signed-in account that is no member of the workspace is refused", async () => {
+${setUp(['values', param])}  const elsewhere = await app.workspace();
+
+  // An administrator, but of another workspace.
+  const outsider = app.actingAs(await app.user({ role: "admin", workspace: elsewhere }));
+
+  (await outsider.get(${route('index')})).assertForbidden();
+  (await outsider.post(${route('store')}, values)).assertForbidden();
+});
+
+test("a record of another workspace is not found", async () => {
+  const other = await app.workspace();
+${built ? `\n  const { values${param ? `, ${param}` : ''} } = await input(other.id);\n` : ''}
+  const record = await app.run(() => ${model.name}.create({}, ${nested ? `{ ...values, ${nested.column}: ${param} }` : 'values'}), {
+    workspace: other,
+  });
+
+  (await (await admin()).get(${routeFor('show')})).assertNotFound();
+});
+`
+		: '';
+
+	return `${imports.join('\n')}
+
+const app = useApplication();
+
+const admin = async () => app.actingAs(await app.user({ role: "admin" }));
+
+${values}
+${web?.form ? `\n${FORM_DATA}` : ''}
+test("a guest is refused", async () => {
+${setUp(['values', param])}
+  (await app.get(${route('index')})).assertUnauthorized();
+  (await app.post(${route('store')}, values)).assertUnauthorized();
+});
+
+test("a member is refused", async () => {
+${setUp(['values', 'changes', param])}  const member = app.actingAs(await app.user());
+
+  (await member.get(${route('index')})).assertForbidden();
+  (await member.post(${route('store')}, values)).assertForbidden();
+
+  // A record that exists is not found for one who may not see or change it.
+  const client = await admin();
+
+  const created = (await client.post(${route('store')}, ${posted})).assertCreated();
+
+  const record = { id: created.json.id };
+
+  const match = await client.get(${routeFor('show')});
+
+  (await member.get(${routeFor('show')})).assertNotFound();
+  (await member.patch(${routeFor('update')}, changes, { match })).assertNotFound();
+  (await member.delete(${routeFor('destroy')}, { match })).assertNotFound();
+});
+
+test("an administrator creates, reads, lists, updates and deletes", async () => {
+${setUp(['values', 'changes', param])}  const client = await admin();
+
+  const created = (await client.post(${route('store')}, ${posted}))
+    .assertCreated()
+    .assertJson(${expected});
+
+  const record = { id: created.json.id };
+
+  const shown = (await client.get(${routeFor('show')})).assertOk().assertJson(values);
+
+  (await client.get(${route('index')})).assertOk().assertJsonPath("data.0.id", record.id);
+
+  // Writes to one record are conditional on the version that was read.
+  (await client.patch(${routeFor('update')}, changes, { match: shown })).assertOk().assertJson(changes);
+
+  const current = await client.get(${routeFor('show')});
+
+  (await client.delete(${routeFor('destroy')}, { match: current })).assertNoContent();
+
+  await app.assertDatabaseMissing("${table}", record);${
 		nested
 			? `
-    path = "${nested.base}/" + ${parent} + "/${nested.segment}";
-`
+
+  (await client.get(["${routes}.index", { ${nested.param}: 2_147_483_647 }])).assertNotFound();`
 			: ''
 	}
-    const values = {
-${object('create')}
-    };
-
-    const changes = {
-${object('update')}
-    };
-
-    expect((await client.get(path)).status).toBe(403);
-    expect((await client.postJson(path, values)).status).toBe(403);
-    // The refusals came from the policy, not from the credential.
-    expect(policy[0]).toHaveBeenCalled();
-    expect(policy[2]).toHaveBeenCalled();
-
-    for (const spy of policy) {
-      spy.mockReturnValue(true);
-    }
-${refusals}
-    let record: string | undefined;
-
-    try {
-      const created = await client.postJson(path, ${posted});
-
-      expect(created.status).toBe(201);
-
-      const body = (await created.json()) as { id: number };
-
-      record = path + "/" + body.id;
-      expect(body).toMatchObject(${nested ? `{ ...values, ${nested.column}: ${parent} }` : 'values'});
-
-      const listed = await client.get(path);
-
-      expect(listed.status).toBe(200);
-      expect(await listed.json()).toMatchObject({ data: expect.any(Array) });
-
-      const shown = await client.get(record);
-
-      expect(await shown.json()).toMatchObject(values);
-
-      // Writes to one record are conditional on the version that was read.
-      const updated = await client.patchJson(record, changes, {
-        headers: { "If-Match": shown.headers.get("etag")! },
-      });
-
-      expect(await updated.json()).toMatchObject(changes);
-
-      const current = await client.get(record);
-
-      await current.text();
-
-      const deleted = await client.deleteJson(record, undefined, {
-        headers: { "If-Match": current.headers.get("etag")! },
-      });
-
-      expect(deleted.status).toBe(204);
-      expect((await client.get(record)).status).toBe(404);
-      record = undefined;
-    } finally {
-      // Left behind only when an expectation above failed.
-      if (record) {
-        const left = await client.get(record);
-
-        await left.text();
-
-        const removed = await client.deleteJson(record, undefined, {
-          headers: { "If-Match": left.headers.get("etag") ?? "*" },
-        });
-
-        await removed.text();
-      }
-    }
-  } finally {
-    for (const spy of policy) {
-      spy.mockRestore();
-    }
-${nested ? '\n    parentView.mockRestore();\n' : ''}
-    for (const remove of cleanup.reverse()) {
-      await remove();
-    }
-
-    if (userId !== undefined) {
-      await fixtures.users.delete(userId);
-    }
-
-    await http.stop();
-  }
-}, 30_000);
-`;
+});
+${invalid}${webTest}${otherWorkspace}`;
 }
 
+export type { WebPages };
 export { readKey, renderResourceTest };

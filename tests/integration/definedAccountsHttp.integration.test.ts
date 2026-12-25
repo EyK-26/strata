@@ -7,7 +7,11 @@ import { defineModel, field } from '@getstrata/core/database/model';
 import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { ownTestApp } from '../../src/bootstrap/testing/httpClient';
+import { createInProcessHandler } from '../../src/bootstrap/web/server';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '../../src/core/http/csrfToken';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
@@ -296,18 +300,29 @@ test(
 				] as const) {
 					const settled = { ...environment, ...settings, ENTERPRISE_SSO_REQUIRED: 'true' };
 
-					const client = await ownTestApp({
-						environment: settled,
-						start: (selected) => sso.boot({ environment: selected, mode, migrate: false }),
-					});
+					const booted = await sso.boot({ environment: settled, mode, migrate: false });
+
+					const dispatch = createInProcessHandler({ routes: booted.routes, environment: settled });
 
 					try {
-						await client.withCsrf();
+						const csrf = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(settled));
 
-						const refused = await client.postJson('/api/v1/auth/login', {
-							email: 'person-true@example.test',
-							password,
-						});
+						const origin = new URL(settled.APP_URL ?? 'http://localhost:3000').origin;
+
+						const refused = await dispatch(
+							new Request(`${origin}/api/v1/auth/login`, {
+								method: 'POST',
+								headers: {
+									origin,
+									'content-type': 'application/json',
+									cookie: csrf.cookie.split(';')[0] ?? '',
+									'x-csrf-token': decodeURIComponent(
+										csrf.cookie.split(';')[0]?.split('=')[1] ?? '',
+									),
+								},
+								body: JSON.stringify({ email: 'person-true@example.test', password }),
+							}),
+						);
 
 						expect([mode, refused.status, await refused.json()]).toEqual([
 							mode,
@@ -315,7 +330,8 @@ test(
 							{ error: 'Enterprise sign-in is required.' },
 						]);
 					} finally {
-						await client.stop();
+						await dispatch.drain();
+						await booted.application.stop();
 					}
 				}
 			} finally {

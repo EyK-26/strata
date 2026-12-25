@@ -4,8 +4,8 @@ import {
 	assertResolvedTestDatabase,
 	assertSeparateTestRedis,
 	assertTestDatabaseTargets,
+	testEnvironment,
 } from '../../../src/bootstrap/testDatabase';
-import { testEnvironment } from '../../../src/bootstrap/testing';
 
 const application = {
 	DATABASE_URL: 'postgres://app@pooler/shop',
@@ -238,4 +238,36 @@ test('another machine is not mistaken for this one, and a socket path parameter 
 			'postgres://test@db/shop_test?path=%2Fvar%2Frun%2Fpostgresql%2F.s.PGSQL.5432',
 		),
 	).toThrow('without connection identity overrides');
+});
+
+test('Redis serves only what a driver selects, on a server of its own', () => {
+	const input = {
+		TEST_DATABASE_URL: 'postgres://runtime@db/disposable',
+		TEST_MIGRATION_DATABASE_URL: 'postgres://owner@db/disposable',
+		TEST_REDIS_URL: 'redis://127.0.0.1:6380',
+	};
+
+	expect(testEnvironment(input, {})).toMatchObject({
+		REDIS_URL: '',
+		QUEUE_DRIVER: 'sync',
+		CACHE_DRIVER: 'array',
+	});
+
+	const selected = { ...input, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' };
+
+	expect(testEnvironment(selected, {})).toMatchObject({
+		REDIS_URL: input.TEST_REDIS_URL,
+		QUEUE_DRIVER: 'redis',
+		CACHE_DRIVER: 'redis',
+	});
+
+	// A selected Redis driver never falls back, and never uses the application's server.
+	for (const driver of ['CACHE_DRIVER', 'QUEUE_DRIVER']) {
+		expect(() =>
+			testEnvironment(
+				{ ...input, TEST_REDIS_URL: '', [driver]: 'redis', REDIS_URL: 'redis://live:6379' },
+				{},
+			),
+		).toThrow('require a disposable TEST_REDIS_URL');
+	}
 });

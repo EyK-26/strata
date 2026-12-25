@@ -12,18 +12,18 @@ factory, seeder, migration and controller, run
 [`--fields`](GENERATORS.md#declare-the-fields) to declare its columns. Review the generated validation,
 response fields, migration and access policies before exposing the routes.
 
-| Task                   | Application code                                                                                       | When to extend the framework                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| Describe the app       | `src/app.ts` passes its name, frontend, tenancy, auth and routes to `defineApplication`                | Declare a service in `src/providers` for shared work with a lifetime      |
-| Configure the app      | Put deployment values in the environment and record new keys in `.env.example`                         | Declare application settings with `environmentSchema`                     |
-| Choose credentials     | `src/config/auth.ts` lists guards with `defineAuth`. The API guard accepts opaque tokens               | Use the installer for capability changes that also need schema and routes |
-| Load related data      | Define model fields and relationships in `src/models`                                                  | Share a typed query function across actions                               |
-| Handle requests        | Take the services a controller needs in its constructor and use a form request for input               | Share middleware across routes with the same requirements                 |
-| Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and services             |
-| Authorize an operation | Add a resource policy to `src/policies`                                                                | Separate tenant membership from platform privileges                       |
-| Evolve data            | Pair a migration with factory fixtures                                                                 | Add a `health` check for additional readiness criteria                    |
-| Run background work    | Use an event for a fact and a job for work. Put durable listeners in `src/listeners`                   | Use the transactional outbox when delivery must survive a restart         |
-| Test HTTP              | Give `tests/http.test.ts` a migrated `TEST_DATABASE_URL` and, with RLS, `TEST_OPERATIONS_DATABASE_URL` | Pass `services` to `createTestApp` to replace a service by its token      |
+| Task                   | Application code                                                                         | When to extend the framework                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Describe the app       | `src/app.ts` passes its name, frontend, tenancy, auth and routes to `defineApplication`  | Declare a service in `src/providers` for shared work with a lifetime      |
+| Configure the app      | Put deployment values in the environment and record new keys in `.env.example`           | Declare application settings with `environmentSchema`                     |
+| Choose credentials     | `src/config/auth.ts` lists guards with `defineAuth`. The API guard accepts opaque tokens | Use the installer for capability changes that also need schema and routes |
+| Load related data      | Define model fields and relationships in `src/models`                                    | Share a typed query function across actions                               |
+| Handle requests        | Take the services a controller needs in its constructor and use a form request for input | Share middleware across routes with the same requirements                 |
+| Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes             | Use a module for independently registered routes and services             |
+| Authorize an operation | Add a resource policy to `src/policies`                                                  | Separate tenant membership from platform privileges                       |
+| Evolve data            | Pair a migration with factory fixtures                                                   | Add a `health` check for additional readiness criteria                    |
+| Run background work    | Use an event for a fact and a job for work. Put durable listeners in `src/listeners`     | Use the transactional outbox when delivery must survive a restart         |
+| Test HTTP              | Call `useApplication()` in `tests/` ([testing](TESTING.md))                              | Pass `services` to it to replace a service by its token                   |
 
 For library authors, the [API reference](API-REFERENCE.md) lists package entry
 points. Prefer the narrow imports shown in generated files. For example, an
@@ -46,6 +46,12 @@ Migrations do not create demo accounts; `bun run db:seed` is an explicit local
 option. For a production administrator, use [initial-admin provisioning](INITIAL-ADMIN.md).
 The CLI is installed in the app: run package scripts or `bun strata <command>`.
 See [starter options](STARTER.md) for noninteractive generation and feature flags.
+
+`bun run dev` restarts the server when your code changes. It listens on the port itself and
+closes each HTTP connection after its response, so a request sent during a restart waits for the
+new server instead of being refused or reaching the old one, and gets a 503 when the new code fails
+to start. With `HOST` set to an address that other machines reach, the server listens there itself
+and a restart refuses connections.
 
 While `bun run dev` serves the app, it also runs the app's TypeScript compiler in
 watch mode without emitting, because Bun runs TypeScript without checking it.
@@ -202,7 +208,7 @@ The migration creates the table and its RLS policy together
 and fails if the table already exists. An ordinary rollback refuses to drop the
 table while it contains data.
 
-The API starts with a deny-by-default resource policy; define the app's policy. The module
+The API's resource policy allows the administrators of the current workspace; decide who else may act. The module
 grants members the `tasks:list`, `tasks:view`, `tasks:create`, `tasks:update` and
 `tasks:delete` abilities, which API tokens need. The policy's
 `viewAny(user)` decision authorizes the entire tenant-scoped list, while
@@ -324,11 +330,15 @@ field from them.
 - A field with `booleanRule()` follows checkbox rules: absent means `false`, `on`,
   `1` and `true` mean `true`, `0`, `false` and `off` mean `false`, and the last
   submitted value wins.
+- A field with `jsonRule()` is read as JSON, and text that is none is refused. A blank one counts
+  as not filled in.
 - Any other field receives its single value. Submitting it twice is a validation
   error for that field.
 - A blank or whitespace-only input for a typed field, such as an email, enum or
-  number, counts as not filled in. A blank `stringRule()` input stays an empty
-  string.
+  number, or for one whose `pattern()` refuses empty text, counts as not filled in.
+  Any other blank `stringRule()` input stays an empty string.
+- An input that is not filled in is `null` when `nullable()`. Otherwise the field has no value:
+  `required()` refuses it, also beside `sometimes()`, and a default applies without it.
 
 ```tsx
 {/* archived: [optional(), booleanRule()] */}
@@ -559,7 +569,8 @@ export default defineRoutes({
 A handler is a function or `[Controller, 'method']`, where the method is one of the class, not a
 function held in a field: listing routes checks it without constructing the controller. A
 controller is constructed once per application with its services (`cache`, `events`, `logger`, `mail`, `storage`, `queue`,
-`outbox`, `url`, `views`, `resolve(token)`). Each action receives the request context:
+`outbox`, `url`, `views`, `resolve(token)`), typed as `ModuleServices` of
+`@getstrata/bootstrap/routes`. Each action receives the request context:
 `request`, `params`, `input`, `query`, `record`, `parent`, `page`, `url`, `user`, `visitor`,
 `tenant`, `database` and `authorize()`. Name what a method uses in its type.
 
@@ -715,7 +726,7 @@ the action, so declare `policy` on the route: `authorize()` inside a cached acti
 Grant abilities such as `tasks:list` in the owning module's `abilities`, as the generators
 do (`abilities: { member: resourceAbilities('tasks') }`), with or without RLS. To give an
 ability to some workspace roles only, name it under `workspaceGrants` in `src/config/auth.ts`
-instead. A bearer login also requests those names in `abilities`. Register `TaskPolicy` (from `make:policy`) under the `tasks` resource: until then,
+instead. A bearer login also requests those names in `abilities`. Register `TaskPolicy` (from `make:policy`) under the `tasks` resource: without a policy,
 every check denies. See [authentication and policies](AUTH.md).
 
 To call a handler of a booted application's `routes`, use

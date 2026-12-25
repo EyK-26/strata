@@ -8,8 +8,8 @@ import {
 	getRouteInventory,
 } from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
-import { routeHandler } from '../../src/bootstrap/testing';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { routeHandler } from '../helpers/routeHandler';
 
 import { createMockDependencies } from './testHelpers';
 

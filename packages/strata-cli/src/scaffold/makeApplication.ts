@@ -181,7 +181,7 @@ export function ${name}(record: { id: number | string }) {
 	'make:test': template(
 		'Test',
 		'tests/feature',
-		(name, _key, depth, unit) =>
+		(name, _key, _depth, unit) =>
 			unit
 				? `import { expect, test } from "bun:test";
 
@@ -190,24 +190,14 @@ test("${name}", () => {
   expect("example".toUpperCase()).toBe("EXAMPLE");
 });
 `
-				: `import { expect, test } from "bun:test";
-import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";
-import app from "${'../'.repeat(depth + 2)}src/app.ts";
+				: `import { test } from "bun:test";
+import { useApplication } from "@getstrata/bootstrap/testing";
 
-const environment = testEnvironment(process.env, app);
+const app = useApplication();
 
-test.skipIf(!environment)("${name}", async () => {
-  if (!environment) {
-    return;
-  }
-
-  const http = await createTestApp(app, { environment });
-
-  try {
-    expect((await http.get("/ready")).status).toBe(200);
-  } finally {
-    await http.stop();
-  }
+test("${name}", async () => {
+  // Sign in with app.actingAs(await app.user()) for a route that needs a user.
+  (await app.get("/ready")).assertOk();
 });
 `,
 		'',
@@ -268,10 +258,7 @@ function loader(
 				throw new Error('Specify --unit only once.');
 			}
 
-			const hasTenantScope =
-				command === 'make:command' || (command === 'make:test' && !args.includes('--unit'));
-
-			const rls = hasTenantScope && (await scaffoldChoices())?.tenancy === 'rls';
+			const rls = command === 'make:command' && (await scaffoldChoices())?.tenancy === 'rls';
 
 			const { segments, content, label, key } = scaffold(parsed[0], args.includes('--unit'), rls);
 

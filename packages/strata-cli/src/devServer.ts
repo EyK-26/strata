@@ -9,10 +9,13 @@ import {
 	type SignalHost,
 } from './bunChildResource.ts';
 import { type DevDiscoveryWatcher, watchDevDiscovery } from './devDiscovery.ts';
+import { createDevForwarder, type DevForwarder, type ForwardAddress } from './devForwarder.ts';
 import type { StrataAppConfig } from './types.ts';
 
 interface DevHost extends NativeHost {
 	readonly watch?: typeof watchDevDiscovery;
+	/** Own this address and hold requests while the server behind it restarts. */
+	readonly forward?: ForwardAddress;
 }
 
 /** Restart only after the previous child's resources and signal relays have joined. */
@@ -32,6 +35,8 @@ async function runDevServer(
 	let watcher: DevDiscoveryWatcher | undefined;
 
 	let child: BunChildSupervisor | undefined;
+
+	let forwarder: DevForwarder | undefined;
 
 	let generation = 0;
 
@@ -91,10 +96,15 @@ async function runDevServer(
 		signals.on('SIGINT', sigint);
 		signals.on('SIGTERM', sigterm);
 
+		if (host.forward) {
+			forwarder = await createDevForwarder(host.forward);
+		}
+
 		watcher = await watch(
 			app,
 			() => {
 				generation++;
+				forwarder?.hold();
 				wake();
 				stopReadyChild();
 			},
@@ -111,7 +121,21 @@ async function runDevServer(
 		while (!stopping) {
 			const observed = generation;
 
-			const owned = createBunChildSupervisor(app, args, host);
+			const owned = createBunChildSupervisor(
+				app,
+				args,
+				forwarder
+					? {
+							...host,
+							// A port of its own, so nothing reaches the server that is stopping.
+							env: {
+								HOST: '127.0.0.1',
+								PORT: String(await forwarder.next()),
+								STRATA_DEV_PORT: String(forwarder.port),
+							},
+						}
+					: host,
+			);
 
 			child = owned;
 			const running = owned.run();
@@ -136,6 +160,7 @@ async function runDevServer(
 					break;
 				}
 
+				forwarder?.fail();
 				console.error(
 					'Development server stopped. Waiting for an application file change to restart.',
 				);
@@ -173,6 +198,7 @@ async function runDevServer(
 		controller.abort();
 		try {
 			await watcher?.close();
+			await forwarder?.close();
 		} finally {
 			signals.off('SIGTERM', sigterm);
 			signals.off('SIGINT', sigint);

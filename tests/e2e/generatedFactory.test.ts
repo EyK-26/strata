@@ -14,7 +14,7 @@ test('shipped Factory scaffold preserves selected PostgreSQL scopes through publ
 	// giving this child-only owner authority to delete the generated app root.
 	const identity = crypto.randomUUID().replaceAll('-', '');
 
-	const children = new GeneratedSecurityAppOwner(`generated_security_${identity}`);
+	const children = new GeneratedSecurityAppOwner(`generated_security_test_${identity}`);
 
 	const errors: unknown[] = [];
 

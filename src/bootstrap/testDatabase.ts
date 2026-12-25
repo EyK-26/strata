@@ -163,3 +163,66 @@ export function assertSeparateTestRedis(test: string, application?: string): voi
 		throw new Error('TEST_REDIS_URL must use a separate Redis server from REDIS_URL.');
 	}
 }
+
+/** What a test database and its services need to know about the application. */
+type TestedApplication = { readonly tenancy?: 'rls' };
+
+/**
+ * Require explicit test connections. Never reuse the runtime, migration or operations DSN.
+ * CACHE_DRIVER=redis and QUEUE_DRIVER=redis need a Redis of their own, on TEST_REDIS_URL.
+ */
+export function testEnvironment(
+	input: Readonly<Record<string, string | undefined>>,
+	app: TestedApplication,
+) {
+	const rls = app.tenancy === 'rls';
+
+	const database = input.TEST_DATABASE_URL?.trim();
+
+	const operations = rls ? input.TEST_OPERATIONS_DATABASE_URL?.trim() : undefined;
+
+	if (!database || (rls && !operations)) {
+		return undefined;
+	}
+
+	assertTestDatabaseTargets(input, database, input.TEST_MIGRATION_DATABASE_URL?.trim(), operations);
+
+	const redis = input.TEST_REDIS_URL?.trim() ?? '';
+
+	const cache = input.CACHE_DRIVER === 'redis';
+
+	const queue = input.QUEUE_DRIVER === 'redis';
+
+	if (cache || queue) {
+		if (!redis) {
+			throw new Error('Redis integration tests require a disposable TEST_REDIS_URL.');
+		}
+
+		assertSeparateTestRedis(redis, input.REDIS_URL);
+	}
+
+	return Object.freeze({
+		...input,
+		APP_ENV: 'test',
+		NODE_ENV: 'test',
+		APP_URL: 'http://test.local',
+		AUTH_DEV_HEADERS: 'false',
+		TENANT_DEV_HEADERS: 'false',
+		LOG_LEVEL: input.LOG_LEVEL?.trim() || 'warn',
+		DATABASE_URL: database,
+		APP_DATABASE_URL: database,
+		MIGRATION_DATABASE_URL: undefined,
+		OPERATIONS_DATABASE_URL: operations,
+		CACHE_DRIVER: cache ? 'redis' : 'array',
+		QUEUE_DRIVER: queue ? 'redis' : 'sync',
+		MAIL_DRIVER: 'log',
+		// A test reports to no collector of the environment it happens to run in.
+		OTEL_EXPORTER_OTLP_ENDPOINT: '',
+		OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: '',
+		OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: '',
+		OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: '',
+		SIEM_EXPORT_URL: '',
+		REDIS_URL: cache || queue ? redis : '',
+		...(cache || queue ? { APP_KEY_PREFIX: `test-${crypto.randomUUID()}` } : {}),
+	});
+}

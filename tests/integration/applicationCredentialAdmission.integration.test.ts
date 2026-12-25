@@ -4,7 +4,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { routeHandler } from '@getstrata/bootstrap/testing';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import type { Application } from '@getstrata/core/contracts/application';
@@ -21,6 +20,7 @@ import {
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { routeHandler } from '../helpers/routeHandler';
 
 test('bootstrap refuses preboot credentials and hands the live admission to Basic authentication', async () => {
 	await withIsolatedPostgres(async (database) => {

@@ -24,26 +24,16 @@ function kind({ type }: FieldSpec): Kind {
 		return 'number';
 	}
 
-	if (type === 'text') {
+	if (type === 'text' || type === 'json') {
 		return 'textarea';
 	}
 
 	return type === 'date' ? 'date' : 'text';
 }
 
-/** A form holds neither bytes nor a JSON document. */
+/** A form holds no bytes; a JSON document is typed as text. */
 function formFields(fields: readonly FieldSpec[]): readonly FieldSpec[] {
-	const refused = fields.find(
-		({ type, nullable, default: value }) => type === 'json' && !nullable && value === undefined,
-	);
-
-	if (refused) {
-		throw new Error(
-			`--web cannot write a form for the json field "${refused.name}": make it nullable or give it a default.`,
-		);
-	}
-
-	return fields.filter(({ type }) => type !== 'json' && type !== 'binary');
+	return fields.filter(({ type }) => type !== 'binary');
 }
 
 /** What the create form starts with. */
@@ -64,6 +54,12 @@ function startValue(spec: FieldSpec): string {
 /** What the edit form starts with, from the record the page is given. */
 function recordValue(record: string, spec: FieldSpec): string {
 	const value = `${record}.${spec.name}`;
+
+	if (spec.type === 'json') {
+		const text = `JSON.stringify(${value}, null, 2)`;
+
+		return spec.nullable ? `${value} === null ? "" : ${text}` : text;
+	}
 
 	if (!spec.nullable) {
 		return value;
@@ -89,7 +85,9 @@ function fieldBlock(spec: FieldSpec): string {
 interface WebNames {
 	/** The model and class prefix, such as `Project`. */
 	readonly leaf: string;
-	/** The route name and path segment, such as `projects`. */
+	/** The path segment, such as `line-items`. */
+	readonly path: string;
+	/** The name of the routes, such as `lineItems`. */
 	readonly route: string;
 	/** The prop the pages are given: `project`. */
 	readonly record: string;
@@ -180,7 +178,7 @@ ${fields.map((spec) => `      ${spec.name}: ${recordValue(record, spec)},`).join
 function renderIndexPage(names: WebNames, fields: readonly FieldSpec[]): string {
 	const { leaf, route, record, presenter } = names;
 
-	const shown = fields[0]?.name ?? 'id';
+	const shown = fields.find(({ type }) => type !== 'json')?.name ?? 'id';
 
 	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
 import type { ${presenter} } from "${names.presenterFrom.page}";
@@ -230,9 +228,8 @@ interface ControllerImports {
 }
 
 function renderWebController(
-	{ leaf, record, presenter }: WebNames,
+	{ leaf, path, route, record, presenter }: WebNames,
 	{ lines, controller, store }: ControllerImports,
-	route: string,
 ): string {
 	return `import { type Context, redirect, view } from "@getstrata/bootstrap/routes";
 ${lines.join('\n')}
@@ -268,7 +265,7 @@ export class ${controller} {
   async store({ input }: Context<{ input: typeof ${store} }>) {
     await ResourceModel.create(input);
 
-    return redirect("/${route}");
+    return redirect("/${path}");
   }
 
   edit({ record }: Context<{ record: ResourceModel }>) {
@@ -278,13 +275,13 @@ export class ${controller} {
   async update({ record, input }: Context<{ record: ResourceModel; input: typeof ${store} }>) {
     await record.update(input);
 
-    return redirect("/${route}");
+    return redirect("/${path}");
   }
 
   async destroy({ record }: Context<{ record: ResourceModel }>) {
     await record.delete();
 
-    return redirect("/${route}");
+    return redirect("/${path}");
   }
 }
 `;

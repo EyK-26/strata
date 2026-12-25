@@ -342,12 +342,12 @@ try {
 
 	let health = 'No HTTP response';
 
-	// Another process can take the port `availablePort` freed and answer /health itself.
+	// Another process can take the port `availablePort` freed and answer /ready itself.
 	const listening = () => `${httpOwner.output}${httpOwner.error}`.includes(`:${env.PORT} (`);
 
 	for (let i = 0; i < 100; i++) {
 		try {
-			const response = await request(`${origin}/health`, { signal: AbortSignal.timeout(1000) });
+			const response = await request(`${origin}/ready`, { signal: AbortSignal.timeout(5000) });
 
 			ready = response.ok;
 			health = `${response.status}: ${await response.text()}`;
@@ -366,10 +366,7 @@ try {
 
 	assert.ok(
 		ready,
-		`Scaffolded ${auth} app must boot (${health}; readiness ${await request(`${origin}/ready`).then(
-			(response) => response.text(),
-			() => 'unavailable',
-		)}):\n${httpOwner.output}\n${httpOwner.error}`,
+		`Scaffolded ${auth} app must be ready (${health}):\n${httpOwner.output}\n${httpOwner.error}`,
 	);
 	const jsonHeaders = { 'content-type': 'application/json' };
 

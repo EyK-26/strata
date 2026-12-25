@@ -1,55 +1,31 @@
 import assert from 'node:assert/strict';
 
-import { createMailRecorder, createTestApp, testEnvironment } from '@getstrata/bootstrap/testing';
-import { SQL } from 'bun';
+import { useApplication } from '@getstrata/bootstrap/testing';
+import { test } from 'bun:test';
 
-import application from './src/app.ts';
-import { migrations } from './src/composition.ts';
+const app = useApplication();
 
-const environment = testEnvironment(process.env, application);
-const migrationUrl = process.env.TEST_MIGRATION_DATABASE_URL;
+const form = (fields: Record<string, string>) => new URLSearchParams(fields);
 
-assert.ok(environment);
-assert.ok(migrationUrl);
-await migrations.migrate({ ...environment, MIGRATION_DATABASE_URL: migrationUrl });
-const mail = createMailRecorder();
-const app = await createTestApp(application, { environment, mail: mail.driver });
-const database = new SQL({ url: migrationUrl, max: 1 });
-
-try {
-	const fixtures = app.app.testFixtures;
-
-	assert.ok(fixtures);
-	const accounts = fixtures.users;
-
+test('a verification link resumes only the matching signed-in account', async () => {
 	async function signInBrowser(email: string, requestLink: boolean) {
-		const account = await accounts.create({ email, verified: false });
-		const browser = app.client();
+		const account = await app.user({ email, verified: false });
 
-		await browser.withCsrf();
-		const login = await browser.postForm('/login', { email, password: account.password });
+		const browser = app.actingAs(account);
 
-		assert.equal(login.status, 302);
-		assert.equal(login.headers.get('location'), '/');
 		await expectAccount(browser, email);
 
 		if (!requestLink) {
 			return { browser, id: account.id, path: null };
 		}
 
-		await browser.withCsrf();
-		const response = await browser.postForm('/email/verification-notification', {});
-
-		assert.equal(response.status, 302);
-		assert.equal(response.headers.get('location'), '/email/verify');
-		const verificationPage = await browser.get('/email/verify');
-
-		assert.equal(verificationPage.status, 200);
-		assert.match(
-			await verificationPage.text(),
-			/If verification is needed, a link is on its way\./,
+		(await browser.post('/email/verification-notification', form({}))).assertRedirect(
+			'/email/verify',
 		);
-		const message = mail.sent().find((item) => item.to === email);
+		const verificationPage = (await browser.get('/email/verify')).assertOk();
+
+		assert.match(verificationPage.text, /If verification is needed, a link is on its way\./);
+		const message = app.mail.sent().find((item) => item.to === email);
 		const link = message?.body.match(/https?:\/\/[^\s]+/)?.[0];
 
 		assert.ok(link, 'The verification workflow must send a real signed link.');
@@ -59,36 +35,25 @@ try {
 		return { browser, id: account.id, path: `${url.pathname}${url.search}` };
 	}
 
-	async function expectAccount(browser: ReturnType<typeof app.client>, email: string) {
-		const me = await browser.get('/api/v1/auth/me');
-
-		assert.equal(me.status, 200);
-		const account = (await me.json()) as { email?: string; platformRole?: string };
-
-		assert.equal(account.email, email);
-		assert.equal(account.platformRole, 'member');
+	async function expectAccount(browser: typeof app | ReturnType<typeof app.actingAs>, email: string) {
+		(await browser.get('/api/v1/auth/me'))
+			.assertOk()
+			.assertJson({ email, platformRole: 'member' });
 	}
 
 	const matching = await signInBrowser('matching@example.test', true);
 	const otherTarget = await signInBrowser('other-target@example.test', true);
 	const anonTarget = await signInBrowser('anonymous-target@example.test', true);
 	const other = await signInBrowser('other-viewer@example.test', false);
-	const anonymous = app.client();
 
 	assert.ok(matching.path && otherTarget.path && anonTarget.path);
 
 	const own = await matching.browser.get(matching.path);
 
-	assert.equal(own.status, 302);
-	assert.equal(
-		own.headers.get('location'),
-		'/',
-		'The matching browser session continues to its home page.',
-	);
-	const home = await matching.browser.get('/');
-
-	assert.equal(home.status, 200);
-	const html = await home.text();
+	// The matching browser session continues to its home page.
+	own.assertRedirect('/');
+	const home = (await matching.browser.get('/')).assertOk();
+	const html = home.text;
 
 	assert.match(html, /matching@example\.test/);
 	assert.match(html, /Email verified\./);
@@ -97,41 +62,31 @@ try {
 
 	const replay = await matching.browser.get(matching.path);
 
-	assert.equal(
-		replay.headers.get('location'),
-		'/login',
-		'A used token is not a successful verification.',
-	);
+	// A used token is not a successful verification.
+	replay.assertRedirect('/login');
 
 	const notOwn = await other.browser.get(otherTarget.path);
 
-	assert.equal(notOwn.status, 302);
-	assert.equal(
-		notOwn.headers.get('location'),
-		'/login',
-		'A different session does not get the matching redirect.',
-	);
+	// A different session does not get the matching redirect.
+	notOwn.assertRedirect('/login');
 	await expectAccount(other.browser, 'other-viewer@example.test');
 
-	const guest = await anonymous.get(anonTarget.path);
+	const guest = await app.get(anonTarget.path);
 
-	assert.equal(guest.status, 302);
-	assert.equal(
-		guest.headers.get('location'),
-		'/login',
-		'An anonymous recipient still signs in after verification.',
+	// An anonymous recipient still signs in after verification.
+	guest.assertRedirect('/login');
+	const guestLogin = (await app.get('/login')).assertOk();
+
+	assert.match(guestLogin.text, /Email verified\. Sign in\./);
+	(await app.get('/api/v1/auth/me')).assertUnauthorized();
+
+	const users = await app.run((db) =>
+		db.execute<{ id: number; verified: boolean; is_admin: boolean; auth_version: number }>({
+			text: `SELECT id, email_verified_at IS NOT NULL AS verified, is_admin, auth_version
+				FROM users ORDER BY id`,
+			params: [],
+		}),
 	);
-	const guestLogin = await anonymous.get('/login');
-
-	assert.equal(guestLogin.status, 200);
-	assert.match(await guestLogin.text(), /Email verified\. Sign in\./);
-	assert.equal((await anonymous.get('/api/v1/auth/me')).status, 401);
-
-	const users = await database<
-		{ id: number; verified: boolean; is_admin: boolean; auth_version: number }[]
-	>`
-		SELECT id, email_verified_at IS NOT NULL AS verified, is_admin, auth_version
-		FROM users ORDER BY id`;
 
 	assert.deepEqual(
 		[...users],
@@ -142,10 +97,4 @@ try {
 			{ id: other.id, verified: false, is_admin: false, auth_version: 0 },
 		],
 	);
-} finally {
-	try {
-		await app.stop();
-	} finally {
-		await database.close();
-	}
-}
+});

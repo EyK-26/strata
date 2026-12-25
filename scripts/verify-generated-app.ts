@@ -488,11 +488,6 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 		);
 
 		await writeFile(
-			join(appDir, 'src/route-handler.contract.ts'),
-			await readFile(join(ROOT, 'tests/types/routeHandlers.contract.ts'), 'utf8'),
-		);
-
-		await writeFile(
 			join(appDir, 'src/core-leaf-surfaces.contract.ts'),
 			await readFile(join(ROOT, 'tests/types/coreLeafSurfaces.contract.ts'), 'utf8'),
 		);
@@ -599,7 +594,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const { StockObserver, StockObserverService } = await import("./src/observers/StockObserver.ts");
       if (StockObserverService.token !== StockObserver || typeof StockObserverService.value.created !== "function") throw new Error("Broken observer registration");
       const { defineAuth } = await import("@getstrata/bootstrap/auth/accounts");
-      const { testEnvironment } = await import("@getstrata/bootstrap/testing");
+      const { testEnvironment } = await import("@getstrata/bootstrap/testDatabase");
       if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
       for (const key of ["defineApplication", "bootApplication", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
         if (!composition[key] || bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);

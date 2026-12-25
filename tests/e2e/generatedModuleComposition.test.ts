@@ -94,7 +94,7 @@ test('installed generated modules enforce create policy and use their boot API p
 		const policy = await readFile(policyPath, 'utf8');
 
 		const allow =
-			'override create(_user: AuthUser | null): boolean {\n    return _user?.role === "admin";';
+			'override create(user: AuthUser | null): boolean {\n    return user?.role === "admin";';
 
 		expect(policy).toContain(allow);
 		const tokens: string[] = [];
@@ -161,8 +161,8 @@ test('installed generated modules enforce create policy and use their boot API p
 			policy.replace(
 				allow,
 				allow.replace(
-					'_user?.role === "admin";',
-					`${JSON.stringify(allowedIds)}.includes(Number(_user?.id));`,
+					'user?.role === "admin";',
+					`${JSON.stringify(allowedIds)}.includes(Number(user?.id));`,
 				),
 			),
 		);

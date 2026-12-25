@@ -16,13 +16,18 @@ export async function allowRolePolicy(
 
 	const source = await readFile(path, 'utf8');
 
-	assert.equal(source.match(/return false;/g)?.length, 5);
-	const rule = `return _user?.role === "${role}";`;
+	// Every action starts out as the administrators' alone.
+	const generated = /return is(?:Global|Workspace)Admin\(user\);/g;
+
+	assert.equal(source.match(generated)?.length, 5);
+	const rule = `return user?.role === "${role}";`;
+
+	let rewritten = 0;
 
 	await writeFile(
 		path,
-		allowed === 'all'
-			? source.replaceAll('return false;', rule)
-			: source.replace('return false;', rule),
+		source
+			.replace(/^import \{ is(?:Global|Workspace)Admin \}.*\n/m, '')
+			.replace(generated, () => (allowed === 'all' || rewritten++ === 0 ? rule : 'return false;')),
 	);
 }
