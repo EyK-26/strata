@@ -12,10 +12,17 @@ import { type DevDiscoveryWatcher, watchDevDiscovery } from './devDiscovery.ts';
 import { createDevForwarder, type DevForwarder, type ForwardAddress } from './devForwarder.ts';
 import type { StrataAppConfig } from './types.ts';
 
+/**
+ * How long a changed file waits for the requests the server already has: one it has not begun
+ * would be refused by a server that is stopping. The rest it finishes as it stops.
+ */
+const SETTLE_MS = 100;
+
 interface DevHost extends NativeHost {
 	readonly watch?: typeof watchDevDiscovery;
 	/** Own this address and hold requests while the server behind it restarts. */
 	readonly forward?: ForwardAddress;
+	readonly settleMs?: number;
 }
 
 /** Restart only after the previous child's resources and signal relays have joined. */
@@ -54,9 +61,9 @@ async function runDevServer(
 
 	let code = 0;
 
-	const stopReadyChild = () => {
-		if (child?.application.state.phase === 'ready') {
-			void child.application.stop({ reason: 'DEV_RESTART' });
+	const stopReadyChild = (selected: BunChildSupervisor | undefined) => {
+		if (selected?.application.state.phase === 'ready') {
+			void selected.application.stop({ reason: 'DEV_RESTART' });
 		}
 	};
 
@@ -104,9 +111,18 @@ async function runDevServer(
 			app,
 			() => {
 				generation++;
-				forwarder?.hold();
 				wake();
-				stopReadyChild();
+
+				if (!forwarder) {
+					stopReadyChild(child);
+
+					return;
+				}
+
+				const changed = child;
+
+				forwarder.hold();
+				void forwarder.settled(host.settleMs ?? SETTLE_MS).then(() => stopReadyChild(changed));
 			},
 			controller.signal,
 		);
@@ -115,7 +131,7 @@ async function runDevServer(
 			discoveryFailure = { error };
 			stopping = true;
 			wake();
-			stopReadyChild();
+			stopReadyChild(child);
 		});
 
 		while (!stopping) {

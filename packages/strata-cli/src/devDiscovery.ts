@@ -62,7 +62,9 @@ async function discoverySnapshot(
 			try {
 				const entry = await lstat(path, { bigint: true });
 
-				return [path, entry.ino.toString(), entry.mtimeNs.toString(), entry.ctimeNs.toString()];
+				// Not the change time: installing a package elsewhere links Bun's one copy of a file
+				// once more, which changes that time in every project.
+				return [path, entry.ino.toString(), entry.mtimeNs.toString(), entry.size.toString()];
 			} catch (error) {
 				if (
 					error instanceof Error &&

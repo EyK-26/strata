@@ -342,6 +342,32 @@ describe('the dev forwarder', () => {
 		expect(old.seen).toEqual(['/first', '/slow']);
 	});
 
+	test('a restart waits for the requests a server has, up to a limit', async () => {
+		const front = await forwarder();
+
+		await front.settled(60_000);
+
+		const old = generation('old', await front.next());
+
+		const inFlight = await keptAlive(front.port);
+
+		inFlight.send('/slow');
+		while (!old.seen.includes('/slow')) {
+			await Bun.sleep(5);
+		}
+
+		front.hold();
+		await front.settled(20);
+		expect(inFlight.read()).toBe('');
+
+		const settled = front.settled(60_000);
+
+		old.release();
+		await settled;
+		await inFlight.ended;
+		expect(inFlight.read()).toEndWith('old /slow');
+	});
+
 	test('a connection opened before a restart sends its request to the next server', async () => {
 		const front = await forwarder();
 

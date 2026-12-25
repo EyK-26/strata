@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -330,6 +330,35 @@ test('discovery polling ignores content edits and joins its timer on close', asy
 	}
 });
 
+test('linking a watched file elsewhere, as an install in another project does, is no edit', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-link-'));
+
+	const server = join(root, 'server.ts');
+
+	await writeFile(server, 'export const value = 1;');
+
+	let changes = 0;
+
+	const watcher = await watchDevDiscovery(
+		{ root, server },
+		() => {
+			changes++;
+		},
+		new AbortController().signal,
+	);
+
+	try {
+		await link(server, join(root, 'elsewhere'));
+		await Bun.sleep(500);
+		expect(changes).toBe(0);
+		await writeFile(server, 'export const value = 22;');
+		await until(async () => changes === 1);
+	} finally {
+		await watcher.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
 test('dev rejects unsupported options before migration or spawning', async () => {
 	await expect(devCommand({ root: '/', server: '/missing' }, ['--force'])).rejects.toThrow(
 		'dev supports only --migrate and --no-typecheck.',
@@ -423,6 +452,68 @@ writeFileSync("seen",[process.env.HOST,process.env.PORT,process.env.STRATA_DEV_P
 		expect(Number(own)).toBeGreaterThan(0);
 		expect(Number(own)).not.toBe(port);
 	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+}, 12000);
+
+test('dev stops a changed server once it has answered the requests it was given', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-settle-'));
+
+	// The first server answers its request when told to; the second ends at once.
+	const script = `
+import {appendFileSync,existsSync} from "node:fs";
+const event=(kind)=>appendFileSync("events",JSON.stringify({kind})+"\\n");
+if(existsSync("events"))process.exit(7);
+process.on("SIGTERM",()=>{event("stop");process.exit(0);});
+Bun.serve({hostname:process.env.HOST,port:process.env.PORT,async fetch(){
+  event("request");
+  while(!existsSync("answer"))await Bun.sleep(5);
+  event("answer");
+  return new Response("answered");
+}});
+process.send({type:"strata:ready"});
+`;
+
+	const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const { port } = probe;
+
+	probe.stop(true);
+
+	let changed = () => {};
+
+	const running = runDevServer({ root }, ['--eval', script], {
+		forward: { hostname: '127.0.0.1', port },
+		settleMs: 60_000,
+		ready() {},
+		watch: async (_app, onChange) => {
+			changed = onChange;
+
+			return { completion: new Promise(() => {}), close: async () => {} };
+		},
+	});
+
+	const kinds = async () => (await events(root)).map(({ kind }) => kind);
+
+	try {
+		// The forwarder may not listen yet.
+		const answer = until(async () =>
+			fetch(`http://127.0.0.1:${port}`).then(
+				async (response) => (await response.text()) === 'answered',
+				() => false,
+			),
+		);
+
+		await until(async () => (await kinds()).includes('request'));
+		changed();
+		// Long enough for a stop that did not wait to be seen.
+		await Bun.sleep(200);
+		await writeFile(join(root, 'answer'), '');
+		await answer;
+		expect(await running).toBe(7);
+		expect(await kinds()).toEqual(['request', 'answer', 'stop']);
+	} finally {
+		await running.catch(() => {});
 		await rm(root, { recursive: true, force: true });
 	}
 }, 12000);

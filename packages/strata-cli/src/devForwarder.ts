@@ -107,6 +107,9 @@ async function createDevForwarder(address: ForwardAddress, holdMs = HOLD_MS) {
 
 	const sockets = new Set<Socket>();
 
+	/** Connections to a server, from the moment it was chosen. */
+	const upstreams = new Set<Socket>();
+
 	const track = (socket: Socket) => {
 		sockets.add(socket);
 		socket.on('close', () => sockets.delete(socket));
@@ -147,6 +150,9 @@ async function createDevForwarder(address: ForwardAddress, holdMs = HOLD_MS) {
 			}
 
 			const upstream = connect(target, '127.0.0.1');
+
+			upstreams.add(upstream);
+			upstream.on('close', () => upstreams.delete(upstream));
 
 			const unreachable = () => {
 				upstream.destroy();
@@ -211,6 +217,14 @@ async function createDevForwarder(address: ForwardAddress, holdMs = HOLD_MS) {
 		hold() {
 			target = undefined;
 			failed = false;
+		},
+		/** Resolves once no request is with a server, or after `limitMs`. */
+		async settled(limitMs: number) {
+			const deadline = Date.now() + limitMs;
+
+			while (upstreams.size && Date.now() < deadline) {
+				await Bun.sleep(RETRY_MS);
+			}
 		},
 		/** The server did not start: answer what is held, and what follows, until the next one. */
 		fail() {
