@@ -348,7 +348,7 @@ test('web requests clear stale session cookies and default authenticated HTML to
 					return absentAuth;
 				},
 				memberships: async () => [],
-				userTenantId: async () => defaultTestTenant.id,
+				workspaceAbilities: () => [],
 				tenant: async () => defaultTestTenant,
 			}),
 		}),

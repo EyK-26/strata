@@ -137,7 +137,6 @@ export function composeDefinedAccounts(
 						token,
 						htmlAuth: cookie && serverViews,
 						rls,
-						workspace: Boolean(services.workspace),
 						mfa,
 						emailVerification,
 						passkeys,

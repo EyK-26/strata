@@ -27,7 +27,7 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 		() => ({
 			authenticate,
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => ({ id: 1, slug: 'default' }),
 		}),
 		{ standardCredentials: true as const },

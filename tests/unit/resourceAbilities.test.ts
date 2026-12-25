@@ -87,7 +87,7 @@ function harness() {
 			authenticate: async (request) =>
 				principals[request.headers.get('x-principal') as Principal](),
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async (id) => ({ id, slug: 'default' }),
 		}),
 	});

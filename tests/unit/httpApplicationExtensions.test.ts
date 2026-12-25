@@ -51,7 +51,7 @@ function fixture(
 							: invalidAuth('basic');
 				},
 				memberships: async () => [],
-				userTenantId: async () => 1,
+				workspaceAbilities: () => [],
 				tenant: async () => ({ id: 1, slug: 'fixture' }),
 			}),
 		}),

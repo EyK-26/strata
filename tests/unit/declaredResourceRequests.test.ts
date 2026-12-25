@@ -147,6 +147,7 @@ test('declared resources share authorization, query and controller scope across 
 				(envelope, work) => invoke((database, policy) => work({ database, policy }), envelope),
 				{
 					tenancy: 'rls',
+					allowTenantDevHeaders: true,
 					features: {
 						sessionEnabled: false,
 						etagEnabled: true,
@@ -154,26 +155,33 @@ test('declared resources share authorization, query and controller scope across 
 						viewsEnabled: false,
 						publicReadsEnabled: false,
 					},
-					metadata: () => ({
-						authenticate: async (request) => {
-							const id = Number(request.headers.get('x-test-user'));
+					metadata: () => {
+						let claimed = { id: 0, abilities: [] as string[] };
 
-							return id
-								? authenticatedAuth(
-										{
-											id,
-											authVersion: 0,
-											isActive: true,
-											abilities: id === 1 ? ['tasks:index'] : [],
-										},
-										'session',
-									)
-								: absentAuth;
-						},
-						memberships: async () => [],
-						userTenantId: async (id) => id,
-						tenant: async (id) => ({ id, slug: `workspace-${id}` }),
-					}),
+						return {
+							authenticate: async (request) => {
+								const id = Number(request.headers.get('x-test-user'));
+
+								claimed = { id, abilities: id === 1 ? ['tasks:index'] : [] };
+
+								return id
+									? authenticatedAuth(
+											{
+												id,
+												authVersion: 0,
+												isActive: true,
+												abilities: claimed.abilities,
+											},
+											'session',
+										)
+									: absentAuth;
+							},
+							// Each user is a member of the workspace with their number.
+							memberships: async () => [{ organization_id: claimed.id, role: 'member' as const }],
+							workspaceAbilities: () => claimed.abilities,
+							tenant: async (id) => ({ id, slug: `workspace-${id}` }),
+						};
+					},
 				},
 			);
 
@@ -289,6 +297,7 @@ test('declared resources share authorization, query and controller scope across 
 				const headers = new Headers(init?.headers);
 
 				headers.set('x-test-user', String(user));
+				headers.set('x-tenant-id', String(user || 1));
 
 				return handle(new Request(`https://example.test${path}`, { ...init, headers }));
 			};

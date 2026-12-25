@@ -17,7 +17,6 @@ const features = {
 	token: false,
 	htmlAuth: true,
 	rls: false,
-	workspace: false,
 	mfa: true,
 	emailVerification: false,
 	passkeys: false,

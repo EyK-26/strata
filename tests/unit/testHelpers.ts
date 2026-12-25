@@ -215,7 +215,7 @@ function createMockDependencies(
 					return manager.authenticate(request);
 				},
 				memberships: async () => [],
-				userTenantId: async () => defaultTestTenant.id,
+				workspaceAbilities: () => [],
 				tenant: async (id) => (id === defaultTestTenant.id ? defaultTestTenant : null),
 			}),
 		};

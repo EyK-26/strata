@@ -22,14 +22,10 @@ type ActiveMembership = { organization_id: number; role: OrganizationMemberRole 
 /** Read the account's live grants once, before business database access begins. */
 export function workspaceMetadata(
 	ports: ExecutionPersistence,
-	workspaceAbilities: NonNullable<MetadataPorts['workspaceAbilities']>,
+	workspaceAbilities: MetadataPorts['workspaceAbilities'],
 ) {
 	return {
 		workspaceAbilities,
-		// Host selection replaces the single-account resolver in workspace mode.
-		userTenantId: async () => {
-			throw new Error('Workspace access requires host selection.');
-		},
 		memberships(user: AuthUser) {
 			const userId = resolveUserId(user);
 
@@ -601,6 +597,8 @@ export async function acceptWorkspaceInvite(
 	return true;
 }
 
+const MANAGE_WORKSPACE = 'workspace:manage';
+
 /** Explicit application grants, independent of the platform administrator role. */
 export type WorkspaceGrants = Readonly<Record<OrganizationMemberRole, readonly string[]>>;
 
@@ -617,9 +615,9 @@ export type ModuleAdminGrants = readonly {
 }[];
 
 /**
- * Refuses a module's platform `admin` grants in an application with workspace grants. A request
+ * Refuses a module's platform `admin` grants in an application with workspace roles. A request
  * there carries the selected workspace role's grants, never the platform role's, so such a grant
- * would reach no one. Elsewhere, in an application without workspace grants, it takes effect.
+ * would reach no one. Elsewhere it takes effect.
  */
 export function refuseModuleAdminGrants(
 	application: WorkspaceGrants | undefined,
@@ -631,15 +629,15 @@ export function refuseModuleAdminGrants(
 		const listed = ineffective.abilities.map((ability) => `"${ability}"`).join(', ');
 
 		throw new TypeError(
-			`Module "${ineffective.module}" grants ${listed} to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).`,
+			`Module "${ineffective.module}" grants ${listed} to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).`,
 		);
 	}
 }
 
 /**
- * The application's workspace grants with its modules' added. Refuses a module grant when the
- * application defines no workspace grants, since no workspace role would receive it, and an
- * ability that both the application's workspace grants and a module grant.
+ * The application's workspace grants with its modules' added. Refuses a module grant when there
+ * are no workspace roles to receive it, and an ability that a module grants and the application's
+ * workspace roles already hold.
  */
 export function withModuleWorkspaceGrants(
 	application: WorkspaceGrants | undefined,
@@ -651,17 +649,22 @@ export function withModuleWorkspaceGrants(
 
 	if (!application) {
 		throw new TypeError(
-			"Modules grant workspace abilities, but the application defines no workspace grants; select workspace accounts or remove the modules' workspace abilities.",
+			'Modules grant workspace abilities, but there are no workspace roles to receive them: those need accounts and tenancy "rls". Select account models and guards, or remove abilities.workspace from the modules.',
 		);
 	}
 
-	const own = new Set([...application.owner, ...application.admin, ...application.member]);
+	const own = new Set([
+		MANAGE_WORKSPACE,
+		...application.owner,
+		...application.admin,
+		...application.member,
+	]);
 
 	const shared = [...modules.admin, ...modules.owner].find((ability) => own.has(ability));
 
 	if (shared !== undefined) {
 		throw new Error(
-			`Ability "${shared}" is granted by a module and by the application's workspace grants; declare it in one place.`,
+			`Ability "${shared}" is granted by a module and already by the application, through workspaceGrants or because owners and administrators always hold "${MANAGE_WORKSPACE}"; declare it in one place.`,
 		);
 	}
 
@@ -683,7 +686,7 @@ export function createWorkspacePolicy(
 			...new Set([
 				...base,
 				...additional,
-				...(additional.includes('workspace:manage') ? managing : []),
+				...(additional.includes(MANAGE_WORKSPACE) ? managing : []),
 			]),
 		];
 
@@ -694,10 +697,11 @@ export function createWorkspacePolicy(
 		return Object.freeze(values);
 	};
 
+	// Owners and administrators always manage their workspace; `extra` only adds to that.
 	const grants = Object.freeze({
 		member: snapshot(extra.member),
-		admin: snapshot(extra.admin),
-		owner: snapshot(extra.owner),
+		admin: snapshot([MANAGE_WORKSPACE, ...extra.admin]),
+		owner: snapshot([MANAGE_WORKSPACE, ...extra.owner]),
 	});
 
 	// Before host selection an opaque credential can retain its explicit scopes.

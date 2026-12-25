@@ -72,7 +72,11 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 						email_verified_at: new Date(),
 					};
 
-					expect(await policy.forIssuance(ports.database, 1, account)).toEqual(['read', 'edit']);
+					expect(await policy.forIssuance(ports.database, 1, account)).toEqual([
+						'read',
+						'workspace:manage',
+						'edit',
+					]);
 					expect(await policy.forIssuance(ports.database, 2, account)).toBeNull();
 					expect(
 						await policy.forIssuance(ports.database, 1, { ...account, mfa_enabled: false }),
@@ -98,10 +102,6 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 					expect((await auth.resolve(new Request('https://one.test')))?.abilities).toEqual([
 						'edit',
 					]);
-
-					const metadata = workspaceMetadata(ports, () => []);
-
-					await expect(metadata.userTenantId()).rejects.toThrow('requires host selection');
 				},
 			);
 
@@ -256,6 +256,22 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			expect(await (await visit(other)).json()).toEqual({ role: 'member', abilities: ['read'] });
 			await expect(visit('one.test', true)).rejects.toThrow('API token does not give access');
 			await app.tenant(2, async (db) => {
+				// Every administrator manages the workspace, but only an owner changes roles.
+				const actAs = (role: string) =>
+					sessionSql(db).unsafe('UPDATE workspace_memberships SET role = $1 WHERE user_id = $2', [
+						role,
+						owner.id,
+					]);
+
+				await actAs('admin');
+
+				for (const role of ['admin', 'member'] as const) {
+					await expect(
+						changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role }),
+					).rejects.toThrow('Workspace change is not permitted');
+				}
+
+				await actAs('owner');
 				await changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role: 'admin' });
 			});
 			expect(await (await visit(other, true)).json()).toEqual({

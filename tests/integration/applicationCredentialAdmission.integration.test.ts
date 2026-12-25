@@ -75,7 +75,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 						metadata: () => ({
 							authenticate: (request) => manager.authenticate(request),
 							memberships: async () => [],
-							userTenantId: async () => 1,
+							workspaceAbilities: () => [],
 							tenant: async () => null,
 						}),
 						config: {

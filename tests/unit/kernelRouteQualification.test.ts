@@ -36,7 +36,7 @@ function metadata(authenticate: ReturnType<HttpPersistenceOptions['metadata']>['
 	return {
 		authenticate,
 		memberships: async () => [],
-		userTenantId: async () => 6,
+		workspaceAbilities: () => [],
 		tenant: async (id: number) => ({ id, slug: 'fixture' }),
 	};
 }

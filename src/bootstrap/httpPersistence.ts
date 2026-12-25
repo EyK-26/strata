@@ -27,7 +27,7 @@ import {
 	snapshotTenantContext,
 	type TenantContext,
 } from '@getstrata/core/tenant/tenantContext';
-import { DEFAULT_TENANT, resolveTenantForRequest } from '@getstrata/core/tenant/tenantMiddleware';
+import { DEFAULT_TENANT, resolveHostTenant } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { businessPorts } from '#strata-http-route';
 
@@ -88,26 +88,28 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 	});
 }
 
+/** A signed-in request the workspace refuses, raised once it has counted against the rate limit. */
+type Admission = EstablishedRequest & { readonly refusal?: ForbiddenError | undefined };
+
 function workspaceAccess(
 	auth: EstablishedRequest['auth'],
+	user: NonNullable<EstablishedRequest['auth']['user']>,
 	tenant: TenantContext,
 	memberships: EstablishedRequest['memberships'],
-	grants: NonNullable<MetadataPorts['workspaceAbilities']>,
+	grants: MetadataPorts['workspaceAbilities'],
 	accountOnly: boolean,
-): EstablishedRequest {
-	const user = auth.user;
-
+): Admission {
 	const current = memberships.find((row) => row.organization_id === tenant.id);
 
-	if (!user || !current || !['owner', 'admin', 'member'].includes(current.role)) {
-		if (!accountOnly || !user) {
-			// A token reaches only the workspace it was issued in, whatever its holder belongs to.
-			throw new ForbiddenError(
-				user?.tokenId !== undefined
-					? 'This API token does not give access to this workspace. Create one while signed in to this workspace, with the abilities it needs.'
-					: 'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
-			);
-		}
+	if (!current || !['owner', 'admin', 'member'].includes(current.role)) {
+		// A token reaches only the workspace it was issued in, whatever its holder belongs to.
+		const refusal = accountOnly
+			? undefined
+			: new ForbiddenError(
+					user.tokenId !== undefined
+						? 'This API token does not give access to this workspace. Create one while signed in to this workspace, with the abilities it needs.'
+						: 'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
+				);
 
 		const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze([]) });
 
@@ -115,6 +117,7 @@ function workspaceAccess(
 			auth: Object.freeze({ ...auth, user: principal }),
 			tenant,
 			memberships: Object.freeze([]),
+			refusal,
 		});
 	}
 
@@ -378,7 +381,7 @@ export function createHttpPersistence(
 						throw new ForbiddenError('This route does not accept API tokens.');
 					}
 
-					const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
+					const workspace = options.tenancy === 'rls';
 
 					const resolveTenant = async (id: number) => {
 						const result = await lookup.tenant(id);
@@ -399,18 +402,11 @@ export function createHttpPersistence(
 					const tenant =
 						options.tenancy === 'none'
 							? snapshotTenant(DEFAULT_TENANT)
-							: await resolveTenantForRequest(
+							: await resolveHostTenant(
 									request,
 									{
-										// Resolve the approved host before consulting workspace permissions.
-										auth: workspace ? { user: null, credentialSource: null } : auth,
-										config: {
-											enabled: true,
-											production: options.production,
-											allowDevHeaders: options.allowTenantDevHeaders,
-										},
-										resolveTenant,
-										userTenantId: lookup.userTenantId,
+										production: options.production,
+										allowDevHeaders: options.allowTenantDevHeaders,
 									},
 									resolveTenant,
 									selectPublic,
@@ -464,9 +460,10 @@ export function createHttpPersistence(
 
 						const selected = workspaceAccess(
 							auth,
+							auth.user,
 							tenant,
 							memberships,
-							workspace,
+							lookup.workspaceAbilities,
 							route.workspaceAccount === true,
 						);
 
@@ -495,7 +492,7 @@ export function createHttpPersistence(
 				},
 			);
 
-		const established: EstablishedRequest | Response =
+		const established: Admission | Response =
 			anonymous &&
 			!verifiedTenant &&
 			!scim &&
@@ -512,7 +509,7 @@ export function createHttpPersistence(
 		if (presentation) {
 			presentation.user = established.auth.user;
 
-			if (options.tenancy === 'rls' && established.auth.user) {
+			if (options.tenancy === 'rls' && established.auth.user && !established.refusal) {
 				presentation.workspace = {
 					id: established.tenant.id,
 					slug: established.tenant.slug,
@@ -538,6 +535,10 @@ export function createHttpPersistence(
 
 		if (refused) {
 			return refused;
+		}
+
+		if (established.refusal) {
+			throw established.refusal;
 		}
 
 		let claims: Record<string, string | number | boolean | readonly string[] | null> | undefined;

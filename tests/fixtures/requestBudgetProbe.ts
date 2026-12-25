@@ -70,7 +70,7 @@ container.set(HTTP_PERSISTENCE_OPTIONS, {
 			authenticate: async () =>
 				authenticatedAuth({ id: 21, isActive: true, authVersion: 0 }, 'session'),
 			memberships: async () => [],
-			userTenantId: async () => 6,
+			workspaceAbilities: () => [],
 			tenant: async (id: number) => ({ id, slug: 'fixture' }),
 		}),
 		{ standardCredentials: true as const },

@@ -103,6 +103,9 @@ test('a capability that is not selected adds no route', async () => {
 	for (const path of ['/account/mfa', '/auth/github', '/scim/v2/Users', '/api/v1/auth/tokens']) {
 		expect(minimal).not.toContain(path);
 	}
+
+	// Workspaces exist only under row-level security.
+	expect([...minimal].filter((path) => path.includes('workspace'))).toEqual([]);
 });
 
 test('a token-only application serves the account API without browser pages', async () => {

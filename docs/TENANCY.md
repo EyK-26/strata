@@ -156,16 +156,20 @@ accepted, SCIM credentials, verified-tenant routes and a `metadata` factory of
 your own, including one that wraps the framework's lookups or hands them a
 `policy` or `database` of its own, give each lookup its own transaction.
 
-The approved host selects a workspace. Business routes require an active
-membership there, and tokens with workspace abilities only carry those
-abilities on the issuing workspace. Sessions and recovery secrets belong to
-the shared identity.
+The approved host selects a workspace. A signed-in request is served there,
+account routes aside, only with an active membership, whatever it signed in with (session, API token,
+Basic, passkey or single sign-on) and whether or not the application defines
+`workspaceGrants`. Tokens with workspace abilities only carry those abilities
+on the issuing workspace. Sessions and recovery secrets belong to the shared
+identity. Jobs, scheduled tasks and `runTenant` have no identity and are not
+checked.
 
 Account routes declare `identity: true`. They admit a signed-in identity without
 an active membership and reach account data alone. Guest routes
 (`auth: 'guest'`) need no membership either, because they serve only anonymous
-visitors. Every other route requires an active membership. A signed-in account
-without one is a normal state: it can sign out, confirm its password, manage MFA
+visitors. Every other route asks a signed-in account for an active membership,
+including a route a visitor may see without signing in, and answers 403 without
+one. A signed-in account without a membership is a normal state: it can sign out, confirm its password, manage MFA
 and accept an invitation, and pages that need membership answer 403 with the
 signed-in layout.
 
@@ -182,17 +186,18 @@ Use the current organization role for workspace policies. Elevated roles
 require verified email and MFA. The request keeps the ordinary platform role
 `member`. In `src/config/auth.ts`, add named abilities to `workspaceGrants`
 for each role, including owners. Roles do not inherit one another's extras.
-The starter gives verified owners and admins with MFA `workspace:manage`
-in addition to ordinary member abilities. Wildcards are rejected.
+Verified owners and administrators with MFA always hold `workspace:manage`, and
+`workspaceGrants` only adds abilities to that; membership is required without it.
+Wildcards are rejected.
 A module grants its own abilities to workspace roles with `abilities.workspace`
 instead, so adding it needs no edit to `src/config/auth.ts`. A module names the
 least role that receives a grant: `workspace.admin` reaches administrators and
 owners, `workspace.owner` owners only, and the module's `member` abilities reach
 every workspace role. Boot adds them to `workspaceGrants` and refuses an ability
 that both the module and `workspaceGrants`, or two modules, declare. An
-application whose tenancy is `none`, or whose auth defines no `workspaceGrants`,
-refuses module workspace grants at boot. Conversely, an application with
-`workspaceGrants` refuses a module's top-level `abilities.admin`: its requests carry
+application whose tenancy is `none` refuses module workspace grants at boot.
+Conversely, an application whose tenancy is `rls` refuses a module's top-level
+`abilities.admin`: its requests carry
 workspace roles' grants, never the platform admin role's, so the grant would reach no
 one. The boot error names the module; declare those abilities under
 `abilities.workspace.admin` (administrators and owners) or `abilities.workspace.owner`
@@ -363,7 +368,7 @@ token and membership through the write. Use an ordinary job context so the helpe
 
 Unauthenticated requests such as login, registration and CSRF use the approved host mapping. The default tenant is `1`.
 
-Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. A selecting `x-tenant-id` header must be a canonical positive integer (`7`, not `07`, `7abc`, `0`, `-1` or `1e1`); any other value answers 400 instead of falling back to the default tenant. The same rule applies to the header an authenticated request sends, which must also name the account's own tenant (403 otherwise). See the trusted public tenancy contract below.
+Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. A selecting `x-tenant-id` header must be a canonical positive integer (`7`, not `07`, `7abc`, `0`, `-1` or `1e1`); any other value answers 400 instead of falling back to the default tenant. The same rule applies to the header an authenticated request sends, which must also name the workspace the request is served for (403 otherwise). See the trusted public tenancy contract below.
 
 ## Background jobs
 
@@ -467,7 +472,7 @@ application-wide cache.
 
 Core tenant context requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
 
-With tenancy enabled, supply an asynchronous application resolver as `tenants.resolve` (see [shared tenant lookups](#shared-tenant-lookups-across-adapters)). It must return the ID it was asked for. Direct middleware callers can pass `createTenantMiddleware({ resolveTenant })`. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers use the same `tenants.resolve`.
+With tenancy enabled, supply an asynchronous application resolver as `tenants.resolve` (see [shared tenant lookups](#shared-tenant-lookups-across-adapters)). It must return the ID it was asked for. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers use the same `tenants.resolve`.
 
 Declare a synchronous `ThrottleQuotaPolicy` under `CORE_THROTTLE_QUOTA_POLICY_TOKEN` for the kernel's throttled API routes, or pass `quotaPolicy` directly to `createThrottleMiddleware` / `createMemoryThrottleMiddleware`:
 
@@ -564,13 +569,15 @@ Core tenant and account lookups use typed queries with bound identifiers. Under 
 
 ### Development identities without account tables
 
-`GuestGuard` marks an enabled local header identity with the trusted `guest` credential source. Tenant middleware applies the same approved-host/development-tenant-header policy used for an account-free principal; it does not query `users` for that identity. `TENANT_DEV_HEADERS=true` is still required for local anonymous/development `x-tenant-id` selection. Otherwise local requests use the default tenant or an approved host. In production/staging, missing or unknown host mappings fail closed; a development identity's role does not grant a tenant-header override. The ordinary `GuestGuard` production refusal remains in effect.
+`GuestGuard` marks an enabled local header identity with the trusted `guest` credential source. Its workspace comes from the approved host, or from the development tenant header, like anyone else's. `TENANT_DEV_HEADERS=true` is still required for local `x-tenant-id` selection. Otherwise local requests use the default tenant or an approved host. In production/staging, missing or unknown host mappings fail closed; a development identity's role does not grant a tenant-header override. The ordinary `GuestGuard` production refusal remains in effect.
 
-Session, bearer and Basic identities resolve membership through the account directory. An unavailable membership database is an error. Never fall back to the default tenant.
+Such a user has no account and so no membership: under `tenancy: "rls"` it is refused wherever a signed-in request needs one.
+
+An unavailable membership database is an error. Never fall back to the default tenant.
 
 For tenant-owned resources, set ownership from the request’s tenant context and define a policy for each permitted action. Use [the RLS module generator](BUILDING-APPS.md) to create the table policies and model together.
 
-When registering `GuestGuard` under a named or default guard, preserve its `guest` credential source so that account-free development requests use the right lookup path. See [authentication](AUTH.md) for CSRF behavior.
+When registering `GuestGuard` under a named or default guard, preserve its `guest` credential source. See [authentication](AUTH.md) for CSRF behavior.
 
 ### Files and identifiers
 

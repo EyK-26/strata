@@ -611,14 +611,13 @@ test(
 					const asSession = await read({ cookie: session });
 
 					expect(asSession.loads).toBeGreaterThan(first.loads);
-					await fixture.admin.unsafe(
-						'UPDATE users SET is_admin = true, mfa_enabled = true, email_verified_at = now()',
-					);
-					const promoted = await read(bearer(full));
+					// A demoted owner is not answered from what the owner read.
+					await fixture.admin.unsafe("UPDATE workspace_memberships SET role = 'owner'");
+					const owned = await read(bearer(full));
 
-					expect(promoted).toMatchObject({ role: 'admin' });
-					expect(promoted.loads).toBeGreaterThan(asSession.loads);
-					await fixture.admin.unsafe('UPDATE users SET is_admin = false, mfa_enabled = false');
+					expect(owned.loads).toBeGreaterThan(asSession.loads);
+					expect(await read(bearer(full))).toEqual(owned);
+					await fixture.admin.unsafe("UPDATE workspace_memberships SET role = 'member'");
 					expect(await read(bearer(full))).toEqual(first);
 					// Jobs, listeners, commands and mail link to routes by name.
 					for (const mode of ['command', 'worker'] as const) {

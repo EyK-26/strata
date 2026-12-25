@@ -57,9 +57,7 @@ test('verified integrations use their verified tenant and retain the tenant data
 			async memberships() {
 				return [];
 			},
-			async userTenantId() {
-				return 1;
-			},
+			workspaceAbilities: () => [],
 			async tenant(id) {
 				return { id, slug: 'mapped-workspace' };
 			},
@@ -125,9 +123,7 @@ test('verified integrations reject invalid or unavailable workspace identities b
 		async memberships(): Promise<never> {
 			throw new Error('Verified integrations have no account memberships.');
 		},
-		async userTenantId(): Promise<never> {
-			throw new Error('Verified integrations do not select an account tenant.');
-		},
+		workspaceAbilities: () => [],
 		async tenant(id: number) {
 			selected.push(id);
 

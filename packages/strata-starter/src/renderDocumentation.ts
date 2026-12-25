@@ -305,7 +305,7 @@ function renderAccountsReadme(plan: StarterFeaturePlan): string {
 
 	return `## Accounts and sign-in
 
-\`src/config/auth.ts\` selects what the framework serves. Public registration is ${layers.registration ? 'on' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${layers.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${decisions.tenantUsers ? ' A workspace administrator invites members by email. Define workspace abilities in `workspaceGrants`.' : ''}
+\`src/config/auth.ts\` selects what the framework serves. Public registration is ${layers.registration ? 'on' : 'off'}. ${[pages, login, token].filter(Boolean).join(' ')}${layers.passkeys ? ' Passkeys need the exact browser origin in `APP_URL`.' : ''}${decisions.tenantUsers ? ' Workspace owners and administrators hold `workspace:manage` and invite members by email. Add abilities to workspace roles with `workspaceGrants`.' : ''}
 
 ${renderFirstAdmin(plan)}
 

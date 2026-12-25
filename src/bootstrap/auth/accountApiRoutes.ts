@@ -46,7 +46,7 @@ export function accountApiRoutes(
 	services: AccountServices<AccountConfig>,
 	features: AccountRouteFeatures,
 ): AppRouteDeclarations {
-	const { cookie, token, htmlAuth, rls, workspace, mfa, emailVerification } = features;
+	const { cookie, token, htmlAuth, rls, mfa, emailVerification } = features;
 
 	const controller = new AccountApiController(services, {
 		browserLinks: htmlAuth,
@@ -453,7 +453,7 @@ export function accountApiRoutes(
 		};
 	}
 
-	if (rls && workspace) {
+	if (rls) {
 		Object.assign(routes, workspaceRoutes(kernel, controller));
 	}
 

@@ -19,13 +19,13 @@ import {
 } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
-import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
+import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -158,12 +158,9 @@ async function fixture(
 	let publicOrigin = '';
 
 	const selectTenant = options.trustedTenantProxy
-		? createTenantMiddleware({
-				auth: { user: null, credentialSource: null },
-				config: { enabled: true, production: true, allowDevHeaders: false },
-				userTenantId: async () => {
-					throw new Error('Guest fixture must not look up account membership');
-				},
+		? hostTenantMiddleware({
+				production: true,
+				allowDevHeaders: false,
 				publicTenancy: {
 					resolveTenantId: async (hostname) => (hostname === '127.0.0.1' ? 1 : null),
 				},

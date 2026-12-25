@@ -1,5 +1,4 @@
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { DEFAULT_TENANT } from '@getstrata/core/tenant/tenantMiddleware';
 
 import type { AppDefinition, ApplicationAuthServices } from './compose';
 
@@ -8,8 +7,8 @@ const metadata: ApplicationAuthServices['metadata'] = Object.freeze(
 		() => ({
 			authenticate: async () =>
 				Object.freeze({ status: 'absent' as const, user: null, credentialSource: null }),
+			workspaceAbilities: () => [],
 			memberships: async () => Object.freeze([]),
-			userTenantId: async () => DEFAULT_TENANT.id,
 			tenant: async () => null,
 		}),
 		// Nothing to read: a request without credential headers opens no persistence for it.

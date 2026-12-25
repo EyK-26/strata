@@ -54,9 +54,7 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 				metadata: () => ({
 					authenticate: (request) => guest.authenticate(request),
 					memberships: async () => [],
-					userTenantId: async () => {
-						throw new Error('Tenancy is off for response-policy probes.');
-					},
+					workspaceAbilities: () => [],
 					tenant: async () => null,
 				}),
 				tenancy: 'none',

@@ -144,8 +144,8 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 			return {
 				authenticate: (request) => manager.authenticate(request),
-				memberships: async () => [],
-				userTenantId: async () => 1,
+				memberships: async () => [{ organization_id: 1, role: 'member' as const }],
+				workspaceAbilities: () => [],
 				tenant: async (id) => (id === 1 ? tenant : null),
 			};
 		},
@@ -503,7 +503,7 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 				return { status: 'authenticated', user, credentialSource: 'session' as const };
 			},
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => ({ id: 1, slug: 'default' }),
 		}),
 	});
@@ -613,7 +613,7 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 const noIdentityMetadata: HttpPersistenceOptions['metadata'] = () => ({
 	authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
 	memberships: async () => [],
-	userTenantId: async () => 1,
+	workspaceAbilities: () => [],
 	tenant: async () => null,
 });
 
@@ -791,7 +791,7 @@ test('HTTP mismatched tenant lookup is denied before business invocation or SQL'
 				credentialSource: 'session',
 			}),
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async (id) => {
 				resolutions++;
 
@@ -918,7 +918,7 @@ test('established auth user and membership snapshots restore through nested and 
 				};
 			},
 			memberships: async (user) => [{ organization_id: Number(user.id) * 10, role: 'member' }],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 	});
@@ -1039,7 +1039,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 					: { status: 'absent', user: null, credentialSource: null };
 			},
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 	} satisfies HttpPersistenceOptions);
@@ -1271,8 +1271,8 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 						credentialSource: 'session',
 					};
 				},
-				memberships: async () => [],
-				userTenantId: async () => 1,
+				memberships: async () => [{ organization_id: 1, role: 'member' as const }],
+				workspaceAbilities: () => [],
 				tenant: async () => {
 					resolutions++;
 
@@ -1345,7 +1345,7 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 				credentialSource: 'session',
 			}),
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => {
 				resolutions++;
 
@@ -1413,7 +1413,7 @@ test('HTTP metadata rejects invalid and malformed auth outcomes before entering 
 
 					return [];
 				},
-				userTenantId: async () => 1,
+				workspaceAbilities: () => [],
 				tenant: async () => null,
 			}),
 		});
@@ -1469,7 +1469,7 @@ test('invalid owned session cookies expire on denial without admitting or downgr
 
 				return [];
 			},
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 	});
@@ -1565,7 +1565,7 @@ for (const scenario of [
 			metadata: () => ({
 				authenticate: async () => scenario.outcome,
 				memberships: async () => [],
-				userTenantId: async () => 1,
+				workspaceAbilities: () => [],
 				tenant: async () => null,
 			}),
 		});

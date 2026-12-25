@@ -66,7 +66,7 @@ export async function defineTestApplication(
 					authenticate: async () =>
 						({ status: 'absent', user: null, credentialSource: null }) as const,
 					memberships: async () => [],
-					userTenantId: async () => 1,
+					workspaceAbilities: () => [],
 					tenant: async () => null,
 				}),
 				config: {

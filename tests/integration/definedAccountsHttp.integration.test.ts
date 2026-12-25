@@ -233,6 +233,13 @@ test(
 							);
 						}
 
+						if (registration) {
+							// Registration joins no workspace; the guarded route asks for a membership.
+							await fixture.admin.unsafe(
+								"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) SELECT 1, id, 'member', 'active' FROM users ON CONFLICT DO NOTHING",
+							);
+						}
+
 						const who = registration ? email : 'provisioned@example.test';
 
 						const signedIn = await fetch(url('/api/v1/auth/login'), {

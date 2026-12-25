@@ -380,8 +380,8 @@ test('an application without auth has no accounts, and its visitors stay anonymo
 
 	expect(await metadata.authenticate({} as never)).toMatchObject({ status: 'absent' });
 	expect(await metadata.memberships({} as never)).toEqual([]);
-	expect(await metadata.userTenantId({} as never)).toBe(1);
 	expect(await metadata.tenant({} as never)).toBeNull();
+	expect(metadata.workspaceAbilities('owner')).toEqual([]);
 });
 
 test('inspection describes a value service without replacing it', async () => {

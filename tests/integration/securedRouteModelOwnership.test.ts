@@ -454,15 +454,15 @@ test('two actual composed applications retain their own gate, selected tenant an
 			features,
 			tenancy: 'rls',
 			production: false,
-			allowTenantDevHeaders: false,
+			allowTenantDevHeaders: true,
 			metadata: () => ({
 				authenticate: async () => ({
 					status: 'authenticated',
 					user: { isActive: true, authVersion: 0, id: tenantId + 40, role: 'member' },
 					credentialSource: 'basic',
 				}),
-				memberships: async () => [],
-				userTenantId: async () => tenantId,
+				memberships: async () => [{ organization_id: tenantId, role: 'member' }],
+				workspaceAbilities: () => [],
 				tenant: async (id) => ({ id, slug: name }),
 			}),
 		};
@@ -541,7 +541,9 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		assert.equal((await a.route('view')(request('GET', { 'if-none-match': tag }))).status, 304);
 		process.env.FEATURE_ETAG = 'true';
-		const bRead = await b.route('view')(request('GET', { 'if-none-match': tag }));
+		const bRead = await b.route('view')(
+			request('GET', { 'if-none-match': tag, 'x-tenant-id': '2' }),
+		);
 
 		assert.equal(bRead.status, 200);
 		assert.equal(bRead.headers.get('etag'), null);
@@ -563,7 +565,9 @@ test('two actual composed applications retain their own gate, selected tenant an
 			return value;
 		});
 
-		const bPending = Promise.resolve(b.route('update')(request('PATCH'))).then((value) => {
+		const bPending = Promise.resolve(
+			b.route('update')(request('PATCH', { 'x-tenant-id': '2' })),
+		).then((value) => {
 			bSettled = true;
 
 			return value;

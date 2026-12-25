@@ -75,7 +75,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 				};
 			},
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 	};
@@ -226,7 +226,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 				return { status: 'absent', user: null, credentialSource: null };
 			},
 			memberships: async () => [],
-			userTenantId: async () => 1,
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 	} satisfies HttpPersistenceOptions);

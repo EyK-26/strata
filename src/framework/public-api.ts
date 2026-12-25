@@ -791,17 +791,11 @@ export {
 	snapshotTenantContext,
 } from '../core/tenant/tenantContext.ts';
 export { runWithTenantDatabase } from '../core/tenant/tenantDatabaseScope.ts';
-export type {
-	PublicTenancyOptions,
-	TenantMiddlewareOptions,
-	TenantResolver,
-} from '../core/tenant/tenantMiddleware.ts';
+export type { PublicTenancyOptions, TenantResolver } from '../core/tenant/tenantMiddleware.ts';
 export {
 	auditChecksum,
-	createTenantMiddleware,
 	DEFAULT_TENANT,
 	normalizeTenantHostname,
-	resolveTenantForRequest,
 } from '../core/tenant/tenantMiddleware.ts';
 export type { TracingMetricsSnapshot } from '../core/tracing/health.ts';
 export { renderTracingMetrics } from '../core/tracing/health.ts';

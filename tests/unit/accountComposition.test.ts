@@ -455,7 +455,7 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 	const closed = createAccountServices(options, config, accounts);
 
 	// Capabilities the guards did not select are absent, not members that throw when used.
-	for (const capability of ['flash', 'session', 'saml', 'oidc', 'workspace']) {
+	for (const capability of ['flash', 'session', 'saml', 'oidc']) {
 		expect(capability in closed).toBe(false);
 	}
 
@@ -475,7 +475,7 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 });
 
 test('cookie assurance reads current account state and uses application-owned SAML configuration', async () => {
-	const { accounts } = fixture(false);
+	const { accounts } = fixture();
 
 	const services = createAccountServices(
 		{
@@ -551,7 +551,7 @@ test('cookie assurance reads current account state and uses application-owned SA
 });
 
 test('guest and account metadata distinguish a default tenant from database selection', async () => {
-	const { ports, accounts } = fixture();
+	const { ports, accounts } = fixture(false);
 
 	expect(() => createGuestServices(options, config)).toThrow('empty guard');
 	for (const tenantTable of [true, false]) {
@@ -568,10 +568,10 @@ test('guest and account metadata distinguish a default tenant from database sele
 
 		for (const meta of [guest.metadata(ports), app.metadata(ports)]) {
 			expect((await meta.authenticate(new Request('http://localhost'))).user).toBeNull();
-			expect(await meta.userTenantId(7)).toBe(1);
 			expect(
 				await meta.memberships({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
 			).toEqual([]);
+			expect(meta.workspaceAbilities('owner')).toEqual([]);
 			expect(await meta.tenant(7)).toEqual(
 				tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
 			);
@@ -692,7 +692,7 @@ test('the account store requires the token pepper for every directory it builds'
 });
 
 test('selected guards shape the account services type: present members need no assertion', () => {
-	const { accounts } = fixture(false);
+	const { accounts } = fixture();
 
 	const browser = createAccountServices(
 		options,
@@ -721,6 +721,34 @@ test('selected guards shape the account services type: present members need no a
 	expect(() => api.session()).toThrow();
 	expect(api.workflows).toBe(api.workflows);
 	expect(Object.isFrozen(api.workflows)).toBe(true);
+});
+
+test('under row-level security the workspace policy needs no configured grants', () => {
+	const moduleWorkspaceGrants = { admin: ['tickets:delete'], owner: ['tickets:delete'] };
+
+	const services = createAccountServices(
+		{ ...options, moduleWorkspaceGrants },
+		config,
+		fixture().accounts,
+	);
+
+	expect(services.workspace?.abilities('member')).toEqual(['read']);
+	expect(services.workspace?.abilities('admin')).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+	]);
+	const bare = createAccountServices(options, config, fixture().accounts).workspace;
+
+	expect(bare?.abilities('owner')).toEqual(['read', 'workspace:manage']);
+	expect(createAccountServices(options, config, fixture(false).accounts).workspace).toBeUndefined();
+	expect(() =>
+		createAccountServices(
+			options,
+			{ ...config, workspaceGrants: { owner: [], admin: [], member: [] } },
+			fixture(false).accounts,
+		),
+	).toThrow('`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has.');
 });
 
 test("module workspace grants join the configuration's and reach only the roles they name", () => {
@@ -764,7 +792,11 @@ test("module workspace grants join the configuration's and reach only the roles 
 	const none = { admin: [], owner: [] };
 
 	expect(
-		createAccountServices({ ...options, moduleWorkspaceGrants: none }, config, accounts).workspace,
+		createAccountServices(
+			{ ...options, moduleWorkspaceGrants: none },
+			config,
+			fixture(false).accounts,
+		).workspace,
 	).toBeUndefined();
 	expect(
 		createAccountServices(
@@ -776,12 +808,14 @@ test("module workspace grants join the configuration's and reach only the roles 
 });
 
 test('module workspace grants are refused without workspace roles or when the configuration grants them', () => {
-	const { accounts } = fixture();
+	const { accounts } = fixture(false);
 
-	const workspaceGrants = { owner: [], admin: ['workspace:manage'], member: ['tickets:list'] };
+	const workspaceAccounts = fixture().accounts;
+
+	const workspaceGrants = { owner: [], admin: [], member: ['tickets:list'] };
 
 	const without =
-		'Modules grant workspace abilities, but the application defines no workspace grants';
+		'Modules grant workspace abilities, but there are no workspace roles to receive them';
 
 	for (const moduleWorkspaceGrants of [
 		{ admin: ['tickets:delete'], owner: ['tickets:delete'] },
@@ -807,15 +841,13 @@ test('module workspace grants are refused without workspace roles or when the co
 			createAccountServices(
 				{ ...options, moduleWorkspaceGrants },
 				{ ...config, workspaceGrants },
-				accounts,
+				workspaceAccounts,
 			),
-		).toThrow(
-			`Ability "${ability}" is granted by a module and by the application's workspace grants; declare it in one place.`,
-		);
+		).toThrow(`Ability "${ability}" is granted by a module and already by the application`);
 	}
 });
 
-test('module platform admin grants are refused with workspace grants and kept without them', () => {
+test('module platform admin grants are refused with workspace roles and kept without them', () => {
 	const { accounts } = fixture();
 
 	const workspaceGrants = { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] };
@@ -826,7 +858,7 @@ test('module platform admin grants are refused with workspace grants and kept wi
 		{ module: 'billing', abilities: ['billing:refund'] },
 	];
 
-	// With workspace grants, a request carries a workspace role's grants: the first module whose
+	// With workspace roles, a request carries a workspace role's grants: the first module whose
 	// admin grant would reach no one is named, with what to declare instead.
 	expect(() =>
 		createAccountServices(
@@ -835,11 +867,20 @@ test('module platform admin grants are refused with workspace grants and kept wi
 			accounts,
 		),
 	).toThrow(
-		'Module "tickets" grants "tickets:purge", "tickets:export" to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+		'Module "tickets" grants "tickets:purge", "tickets:export" to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
 	);
 
-	// Without workspace grants the platform admin role takes effect, so the grant is kept.
-	const platform = createAccountServices({ ...options, moduleAdminGrants }, config, accounts);
+	// Row-level security has workspace roles whether or not the configuration adds abilities.
+	expect(() => createAccountServices({ ...options, moduleAdminGrants }, config, accounts)).toThrow(
+		'to the platform admin role',
+	);
+
+	// Without tenancy the platform admin role takes effect, so the grant is kept.
+	const platform = createAccountServices(
+		{ ...options, moduleAdminGrants },
+		config,
+		fixture(false).accounts,
+	);
 
 	expect(platform.workspace).toBeUndefined();
 
@@ -951,7 +992,7 @@ test('account provider preserves the selected credentials and creates fresh app-
 });
 
 test('caller mutation cannot change the auth provider guard or grant lists', () => {
-	const { accounts } = fixture(false);
+	const { accounts } = fixture();
 
 	const guards: Array<'api' | 'session'> = ['api'];
 

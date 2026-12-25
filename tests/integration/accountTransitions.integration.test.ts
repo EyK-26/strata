@@ -58,7 +58,7 @@ const login = { name: 'Test Account', email, password };
 
 const request = new Request(app);
 
-const accounts = defineAccountDirectory({
+const directory = {
 	model: ProfileUser,
 	tokenModel: ApiToken,
 	oneTimeTokenModel: AuthOneTimeToken,
@@ -66,7 +66,9 @@ const accounts = defineAccountDirectory({
 	emailLookup: true,
 	mfa: true,
 	tenantColumn: true,
-});
+} as const;
+
+const accounts = defineAccountDirectory(directory);
 
 const tokenConfig = {
 	users: true,
@@ -203,7 +205,7 @@ function accountFixture(
 			tenantTable: false,
 			workspaceGrants: undefined,
 		},
-		accounts,
+		defineAccountDirectory({ ...directory, rls: false }),
 	);
 
 	async function register(address = email) {
@@ -487,21 +489,6 @@ test('detailed registration atomically issues an identity credential and a verif
 		expect(await run((ports) => flows.register(ports, login, invite))).toEqual({
 			status: 'duplicate',
 		});
-
-		const standalone = await run((ports) =>
-			single.workflows.issueToken(ports, request, {
-				...login,
-				tokenName: 'Single account',
-				abilities: [],
-			}),
-		);
-
-		expect(standalone.status).toBe('issued');
-		expect(
-			await admin.unsafe(
-				"SELECT tenant_id, abilities FROM api_tokens WHERE name = 'Single account'",
-			),
-		).toEqual([{ tenant_id: null, abilities: '[]' }]);
 	});
 }, 30_000);
 

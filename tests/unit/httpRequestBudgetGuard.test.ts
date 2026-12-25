@@ -14,7 +14,7 @@ const FLAGS = { BUN_JSC_useJIT: '0', BUN_JSC_useGC: '0' };
  */
 const EXPECTED = {
 	business: { functions: 137, objects: 96, promises: 26, storeRuns: 15 },
-	signedIn: { functions: 233, objects: 187, promises: 39, storeRuns: 21 },
+	signedIn: { functions: 234, objects: 187, promises: 39, storeRuns: 21 },
 	echo: { functions: 158, objects: 111, promises: 32, storeRuns: 15 },
 	declared: { functions: 138, objects: 98, promises: 26, storeRuns: 15 },
 	validated: { functions: 160, objects: 113, promises: 32, storeRuns: 15 },

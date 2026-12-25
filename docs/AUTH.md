@@ -131,20 +131,20 @@ export default defineAuth({
 });
 ```
 
-| Setting             | Default       | When on                                                                                                                                                                               |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`             | required      | Your users model. Accounts need a model and at least one guard.                                                                                                                       |
-| `guards`            | `['session']` | `session` (browser accounts and pages), `api` (opaque tokens) and `jwt`.                                                                                                              |
-| `registration`      | `false`       | Register routes answer. They are always mounted and answer 404 while off. Also creates accounts on first single sign-on.                                                              |
-| `emailVerification` | `true`        | Verification routes and the check behind `auth: 'verified'`.                                                                                                                          |
-| `mfa`               | `true`        | TOTP enrollment and challenge. The boot requires `KMS_ENCRYPTION_KEYRING`.                                                                                                            |
-| `passkeys`          | `false`       | Passkey routes and the browser script. Needs `@simplewebauthn/server`.                                                                                                                |
-| `github`, `oidc`    | `false`       | The provider's start and callback routes. Need the `session` guard and React.                                                                                                         |
-| `saml`              | `false`       | The service provider, metadata and ACS routes. Also needs `@node-saml/node-saml`.                                                                                                     |
-| `scim`              | `false`       | `/scim/v2`.                                                                                                                                                                           |
-| `workspaceGrants`   | none          | Extra abilities per workspace membership role (RLS applications).                                                                                                                     |
-| `roleAbilities`     | framework     | A function of the platform role. Its result replaces the framework's list, so include `billing:read`, `webhooks:read` and `webhooks:write` when API tokens should reach those routes. |
-| `apiTokenScheme`    | `Bearer`      | The HTTP `Authorization` scheme of opaque API tokens.                                                                                                                                 |
+| Setting             | Default       | When on                                                                                                                                                                                                    |
+| ------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`             | required      | Your users model. Accounts need a model and at least one guard.                                                                                                                                            |
+| `guards`            | `['session']` | `session` (browser accounts and pages), `api` (opaque tokens) and `jwt`.                                                                                                                                   |
+| `registration`      | `false`       | Register routes answer. They are always mounted and answer 404 while off. Also creates accounts on first single sign-on.                                                                                   |
+| `emailVerification` | `true`        | Verification routes and the check behind `auth: 'verified'`.                                                                                                                                               |
+| `mfa`               | `true`        | TOTP enrollment and challenge. The boot requires `KMS_ENCRYPTION_KEYRING`.                                                                                                                                 |
+| `passkeys`          | `false`       | Passkey routes and the browser script. Needs `@simplewebauthn/server`.                                                                                                                                     |
+| `github`, `oidc`    | `false`       | The provider's start and callback routes. Need the `session` guard and React.                                                                                                                              |
+| `saml`              | `false`       | The service provider, metadata and ACS routes. Also needs `@node-saml/node-saml`.                                                                                                                          |
+| `scim`              | `false`       | `/scim/v2`.                                                                                                                                                                                                |
+| `workspaceGrants`   | none          | Abilities added to workspace membership roles; owners and administrators always hold `workspace:manage`. Refused without `tenancy: "rls"` ([Tenancy](TENANCY.md#authentication-before-tenant-resolution)). |
+| `roleAbilities`     | framework     | A function of the platform role. Its result replaces the framework's list, so include `billing:read`, `webhooks:read` and `webhooks:write` when API tokens should reach those routes.                      |
+| `apiTokenScheme`    | `Bearer`      | The HTTP `Authorization` scheme of opaque API tokens.                                                                                                                                                      |
 
 An unknown key, a flag that is not a boolean or an unknown guard stops the
 application where the configuration is read, naming the key and what it accepts.
@@ -204,9 +204,11 @@ persistence. Register JWT explicitly if an integration needs it.
 
 `createAccountServices(options, config, directory)` from `@getstrata/bootstrap/auth/accounts`
 returns the account capabilities the selected guards need, and only those. `session` exists
-with the cookie guard, `flash` with server views, `workspace` with workspace grants, `oidc`
+with the cookie guard, `flash` with server views, `workspace` with row-level security, `oidc`
 when OIDC is selected and `saml` when SAML is selected; the type of an unselected capability
-is `never`, so callers need no non-null assertions. `services.accounts` is the one account
+is `never`, so callers need no non-null assertions. `workspace` without `workspaceGrants` is
+typed optional instead: the configuration does not say whether the accounts are under
+row-level security. `services.accounts` is the one account
 store (directory, email columns and the locked-account protocol), built from the directory
 with the required token pepper: a missing or blank `TOKEN_HASH_PEPPER` fails at composition.
 `defineAccountDirectory` requires `oneTimeTokenModel` (the model of `auth_one_time_tokens`)

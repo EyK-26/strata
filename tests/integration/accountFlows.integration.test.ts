@@ -132,7 +132,7 @@ const directory = defineAccountDirectory({
 	model: User,
 	tokenModel: ApiToken,
 	oneTimeTokenModel: AuthOneTimeToken,
-	rls: false,
+	rls: true,
 	emailLookup: true,
 	mfa: true,
 	tenantColumn: true,

@@ -75,7 +75,7 @@ async function withCommandFixture(
 						metadata: () => ({
 							authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
 							memberships: async () => [],
-							userTenantId: async () => 1,
+							workspaceAbilities: () => [],
 							tenant: async () => null,
 						}),
 						config: {

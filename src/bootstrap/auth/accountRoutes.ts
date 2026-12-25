@@ -26,7 +26,6 @@ export interface AccountRouteFeatures {
 	/** The application has browser account pages: a session guard and server views. */
 	readonly htmlAuth: boolean;
 	readonly rls: boolean;
-	readonly workspace: boolean;
 	readonly mfa: boolean;
 	readonly emailVerification: boolean;
 	readonly passkeys: boolean;

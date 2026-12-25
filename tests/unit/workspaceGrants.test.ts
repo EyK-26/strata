@@ -79,9 +79,10 @@ test('workspace policies snapshot named grants independently from platform privi
 	extra.admin.push('transfer');
 	policy.credentialCeiling().push('other');
 	expect(policy.abilities('member')).toEqual(['read']);
-	expect(policy.abilities('admin')).toEqual(['read', 'manage']);
-	expect(policy.abilities('owner')).toEqual(['read', 'transfer', 'manage']);
-	expect(policy.credentialCeiling()).toEqual(['read', 'manage', 'transfer']);
+	// Owners and administrators always manage their workspace.
+	expect(policy.abilities('admin')).toEqual(['read', 'workspace:manage', 'manage']);
+	expect(policy.abilities('owner')).toEqual(['read', 'workspace:manage', 'transfer', 'manage']);
+	expect(policy.credentialCeiling()).toEqual(['read', 'workspace:manage', 'manage', 'transfer']);
 	expect(() => createWorkspacePolicy(['*'], extra)).toThrow('individual abilities');
 	expect(() => createWorkspacePolicy([], { ...extra, owner: [''] })).toThrow(
 		'individual abilities',

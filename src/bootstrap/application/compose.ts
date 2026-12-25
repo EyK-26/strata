@@ -414,7 +414,7 @@ export type ApplicationAuthOptions = Omit<
 	readonly managerAbilities?: readonly string[];
 	/**
 	 * The modules' platform `admin` grants, by module. `createAccountServices` refuses them when
-	 * the application uses workspace grants, where no request carries the platform role's grants.
+	 * the application uses workspace roles, where no request carries the platform role's grants.
 	 */
 	readonly moduleAdminGrants?: ModuleAdminGrants;
 	/** Set on boots that serve no HTTP: a provider with missing settings is left unconnected. */

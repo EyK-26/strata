@@ -16,12 +16,6 @@ function renderAuthConfig(plan: StarterFeaturePlan): string {
 		`oidc: ${d.oidc},`,
 		`saml: ${d.saml},`,
 		`scim: ${d.scim},`,
-		// Extra grants on top of ordinary application abilities. Platform roles never select these.
-		...(d.rls
-			? [
-					'workspaceGrants: {\n    owner: ["workspace:manage"],\n    admin: ["workspace:manage"],\n    member: [],\n  },',
-				]
-			: []),
 	];
 
 	return `import { defineAuth } from "@getstrata/bootstrap/auth/accounts";

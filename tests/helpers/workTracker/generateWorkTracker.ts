@@ -96,7 +96,12 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 
 	// The workspace capability admits the transport. Organization policies below
 	// independently decide which records and mutations the principal may access.
-	patch(join(src, 'config/auth.ts'), 'member: [],', 'member: ["work:access"],');
+	patch(
+		join(src, 'config/auth.ts'),
+		/scim: (?:true|false),\n/,
+		(line: string) =>
+			`${line}  workspaceGrants: { owner: [], admin: [], member: ["work:access"] },\n`,
+	);
 
 	// Only an application with pages has web routes.
 	const kinds = existsSync(join(src, 'routes/web.ts'))

@@ -27,12 +27,12 @@ import {
 	runWithTenant,
 	type TenantContext,
 } from '@getstrata/core/tenant/tenantContext';
-import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
+import { hostTenantMiddleware } from '../helpers/hostTenantMiddleware';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createMockDependencies, defaultTestTenant } from '../unit/testHelpers';
 
@@ -259,11 +259,11 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 						{
 							tenancy: 'rls',
 							production: false,
-							allowTenantDevHeaders: false,
+							allowTenantDevHeaders: true,
 							metadata: () => ({
 								authenticate: (request) => auth.authenticate(request),
-								memberships: async () => [],
-								userTenantId: async (id) => id,
+								memberships: async (user) => [{ organization_id: Number(user.id), role: 'member' }],
+								workspaceAbilities: () => [],
 								tenant: async (id) => ({ ...defaultTestTenant, id }),
 							}),
 						},
@@ -323,6 +323,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 								method: 'POST',
 								headers: {
 									authorization: `Bearer fixture-${id}`,
+									'x-tenant-id': String(id),
 									'x-fixture-marker': `request-${id}`,
 								},
 							});
@@ -354,6 +355,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 							const headers = {
 								origin,
 								cookie: `fixture_user=${id}; ${csrf.cookie.split(';')[0]}`,
+								'x-tenant-id': String(id),
 								'x-fixture-marker': `cookie-${id}`,
 							};
 
@@ -464,10 +466,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 
 	test('trusted host requests preserve concurrent restricted-role RLS settings', async () => {
 		await withRls(async (invoke) => {
-			const middleware = createTenantMiddleware({
-				auth: { user: null, credentialSource: null },
-				config: { enabled: true, production: true, allowDevHeaders: false },
-				userTenantId: async (id) => id,
+			const middleware = hostTenantMiddleware({
+				production: true,
+				allowDevHeaders: false,
 				publicTenancy: {
 					resolveTenantId: async (host) =>
 						host === 'first.example' ? 1 : host === 'second.example' ? 2 : null,

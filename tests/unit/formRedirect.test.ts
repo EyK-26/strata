@@ -192,7 +192,7 @@ function application(signedIn = false) {
 					: absentAuth;
 			},
 			memberships: async () => [],
-			userTenantId: async () => defaultTestTenant.id,
+			workspaceAbilities: () => [],
 			tenant: async () => defaultTestTenant,
 		}),
 	});

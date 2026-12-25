@@ -34,10 +34,12 @@ export interface MetadataPorts {
 	authenticate(request: Request): Promise<AuthOutcome>;
 	/** Apply workspace authentication policy after the approved tenant has been selected. */
 	admitWorkspaceCredential?(request: Request, tenantId: number, source: CredentialSource): boolean;
-	/** Workspace applications authorize the selected host against current membership. */
-	workspaceAbilities?: (role: OrganizationMemberRole) => readonly string[];
+	/**
+	 * The abilities of a workspace role. Under row-level security every signed-in request is
+	 * authorized against the selected workspace's current membership.
+	 */
+	workspaceAbilities(role: OrganizationMemberRole): readonly string[];
 	memberships(user: AuthUser): Promise<EstablishedRequest['memberships']>;
-	userTenantId(userId: number): Promise<number>;
 	tenant(id: number): Promise<TenantContext | null>;
 	/**
 	 * Runs one request's `authenticate` and `memberships` calls in one transaction when the

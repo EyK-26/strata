@@ -68,7 +68,7 @@ async function fixture(
 							return absentAuth;
 						},
 						memberships: async () => [],
-						userTenantId: async () => 1,
+						workspaceAbilities: () => [],
 						tenant: async () => null,
 					}),
 					config: {

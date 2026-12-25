@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createWebServer } from '@getstrata/bootstrap/web/server';
-import {
-	currentAuthUser,
-	currentCredentialSource,
-	runWithAuthUser,
-} from '@getstrata/core/auth/authContext';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
 	CORE_AUTH_TOKEN,
@@ -18,32 +13,24 @@ import { errorResponse } from '@getstrata/core/http/response';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import {
-	createTenantMiddleware,
-	normalizeTenantHostname,
-	type TenantMiddlewareOptions,
-} from '@getstrata/core/tenant/tenantMiddleware';
+import { normalizeTenantHostname } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { hostTenantMiddleware, type HostTenantOptions } from '../helpers/hostTenantMiddleware';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
 /** Test composition supplies trusted metadata/config; the tested selector stays unchanged. */
-function fixtureTenantMiddleware(overrides: Partial<TenantMiddlewareOptions> = {}) {
-	const middleware = createTenantMiddleware({
-		auth: { user: currentAuthUser(), credentialSource: currentCredentialSource() },
-		config: {
-			enabled: process.env.TENANCY_DRIVER !== 'none',
-			production: isProductionEnv(),
-			allowDevHeaders: process.env.TENANT_DEV_HEADERS === 'true',
-		},
+function fixtureTenantMiddleware(overrides: Partial<HostTenantOptions> = {}) {
+	const middleware = hostTenantMiddleware({
+		production: isProductionEnv(),
+		allowDevHeaders: process.env.TENANT_DEV_HEADERS === 'true',
 		resolveTenant: async (id) => (id === 1 ? { id, slug: 'default' } : null),
-		userTenantId: async () => 1,
 		...overrides,
 	});
 
@@ -135,15 +122,6 @@ describe('trusted public tenancy', () => {
 		expect(currentTenant()).toBeNull();
 		expect((await run(new Request('https://catalog.example/catalog'))).status).toBe(200);
 	});
-	test('host validation also applies to authenticated requests without replacing account tenancy', async () => {
-		await runWithAuthUser({ isActive: true, authVersion: 0, id: 1, role: 'admin' }, async () => {
-			expect((await run(request('unknown.example'))).status).toBe(403);
-			const valid = await run(request('catalog.example'));
-
-			expect(valid.status).toBe(200);
-			expect(await valid.json()).toEqual({ tenant: 1 });
-		});
-	});
 	test('unknown hosts and absent production resolver fail before the handler', async () => {
 		expect((await run(request('unknown.example', { 'x-tenant-id': '7' }))).status).toBe(403);
 		process.env.TENANT_DEV_HEADERS = 'true';
@@ -214,7 +192,7 @@ describe('trusted public tenancy', () => {
 									authenticate: (request) =>
 										container.resolve(CORE_AUTH_TOKEN).authenticate(request),
 									memberships: async () => [],
-									userTenantId: async () => 1,
+									workspaceAbilities: () => [],
 									tenant: container.resolve(CORE_TENANT_RESOLVER_TOKEN),
 								}),
 							},

@@ -61,12 +61,14 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 				},
 				{
 					tenancy: 'rls',
+					production: false,
+					allowTenantDevHeaders: true,
 					metadata: Object.assign(
 						() => ({
 							authenticate: async () =>
 								authenticatedAuth({ id: 21, isActive: true, authVersion: 0 }, 'basic'),
-							memberships: async () => [],
-							userTenantId: async () => 6,
+							memberships: async () => [{ organization_id: 6, role: 'member' as const }],
+							workspaceAbilities: () => [],
 							tenant: async (id: number) => ({ id, slug: 'fixture' }),
 						}),
 						{ standardCredentials: true as const },
@@ -83,7 +85,7 @@ test('an RLS route establishes metadata and one PostgreSQL tenant transaction', 
 
 			const response = await route(
 				new Request('https://app.example.test/api/orders', {
-					headers: { authorization: 'Bearer fixture' },
+					headers: { authorization: 'Bearer fixture', 'x-tenant-id': '6' },
 				}),
 			);
 

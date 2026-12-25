@@ -214,6 +214,7 @@ async function serve(
 		notes = new NotePolicy(),
 		registry = false,
 		verification = false,
+		tenancy = 'rls' as 'none' | 'rls',
 	} = {},
 ): Promise<void> {
 	const container = new ServiceContainer();
@@ -285,7 +286,7 @@ async function serve(
 				(envelope, execute) =>
 					invoke((database, policy) => execute({ database, policy }), envelope),
 				{
-					tenancy: 'rls',
+					tenancy,
 					features: {
 						sessionEnabled: false,
 						etagEnabled: true,
@@ -293,30 +294,43 @@ async function serve(
 						viewsEnabled: false,
 						publicReadsEnabled: publicReads,
 					},
-					metadata: () => ({
-						authenticate: async (request) => {
-							const id = Number(request.headers.get('x-test-user'));
+					metadata: () => {
+						let claimed: readonly string[] = [];
 
-							return id
-								? authenticatedAuth(
-										{
-											id,
-											role: request.headers.get('x-test-role') ?? 'member',
-											authVersion: Number(request.headers.get('x-test-version') ?? 0),
-											isActive: true,
-											...(request.headers.has('x-test-verified')
-												? { emailVerifiedAt: new Date() }
-												: {}),
-											abilities: (request.headers.get('x-test-abilities') ?? '').split(','),
-										},
-										request.headers.get('x-test-source') === 'basic' ? 'basic' : 'session',
-									)
-								: absentAuth;
-						},
-						memberships: async () => [],
-						userTenantId: async () => 1,
-						tenant: async (id) => ({ id, slug: `workspace-${id}` }),
-					}),
+						let membership: 'member' | 'owner' = 'member';
+
+						return {
+							authenticate: async (request) => {
+								claimed = (request.headers.get('x-test-abilities') ?? '').split(',');
+								membership = request.headers.has('x-test-owner') ? 'owner' : 'member';
+
+								const id = Number(request.headers.get('x-test-user'));
+
+								return id
+									? authenticatedAuth(
+											{
+												id,
+												role: request.headers.get('x-test-role') ?? 'member',
+												authVersion: Number(request.headers.get('x-test-version') ?? 0),
+												isActive: true,
+												...(request.headers.has('x-test-verified')
+													? { emailVerifiedAt: new Date() }
+													: {}),
+												...(request.headers.has('x-test-mfa') ? { mfaEnabled: true } : {}),
+												abilities: claimed,
+												...(request.headers.has('x-test-token')
+													? { tokenId: Number(request.headers.get('x-test-token')) }
+													: {}),
+											},
+											request.headers.get('x-test-source') === 'basic' ? 'basic' : 'session',
+										)
+									: absentAuth;
+							},
+							memberships: async () => [{ organization_id: 1, role: membership }],
+							workspaceAbilities: () => claimed,
+							tenant: async (id) => ({ id, slug: `workspace-${id}` }),
+						};
+					},
 				},
 			);
 
@@ -579,6 +593,37 @@ describe('declared routes at runtime', () => {
 		);
 	});
 
+	test('serves a stored response only for the same workspace role and API token', async () => {
+		let loads = 0;
+
+		const routes = defineRoutes({
+			stats: get('/stats', () => ({ loads: ++loads }), { cache: {}, tokenAbility: 'stats:read' }),
+		});
+
+		await serve(routes, async ({ request }) => {
+			const read = async (headers: Record<string, string>) =>
+				(
+					await request('/stats', 1, {
+						headers: { 'x-test-abilities': 'stats:read', ...headers },
+					})
+				).json();
+
+			// The abilities stay the same: only the role in the workspace and the token differ.
+			expect(await read({ 'x-test-owner': '1' })).toEqual({ loads: 1 });
+			expect(await read({})).toEqual({ loads: 2 });
+			expect(await read({ 'x-test-owner': '1' })).toEqual({ loads: 1 });
+			expect(await read({ 'x-test-token': '1' })).toEqual({ loads: 3 });
+			expect(await read({ 'x-test-token': '2' })).toEqual({ loads: 4 });
+			expect(await read({ 'x-test-token': '1' })).toEqual({ loads: 3 });
+
+			// An owner is in force as an owner only with a verified address and a second factor.
+			const owner = { 'x-test-owner': '1', 'x-test-verified': '1' };
+
+			expect(await read({ ...owner, 'x-test-mfa': '1' })).toEqual({ loads: 5 });
+			expect(await read(owner)).toEqual({ loads: 1 });
+		});
+	});
+
 	test('serves a stored response only for the same output, role and credential version', async () => {
 		let loads = 0;
 
@@ -607,7 +652,8 @@ describe('declared routes at runtime', () => {
 				expect(await read({ 'x-test-version': '1' })).toEqual({ loads: 3 });
 			},
 			undefined,
-			{ cache },
+			// A platform role reaches the handler only without workspaces.
+			{ cache, tenancy: 'none' },
 		);
 		// A deployment that changes the output never serves the fields it removed.
 		await serve(

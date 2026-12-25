@@ -160,7 +160,7 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 								credentialSource: null,
 							}),
 							memberships: async () => [],
-							userTenantId: async () => 1,
+							workspaceAbilities: () => [],
 							tenant: async (id) => ({ id, slug: `tenant-${id}` }),
 						}),
 					});

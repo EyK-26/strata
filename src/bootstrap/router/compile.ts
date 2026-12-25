@@ -145,7 +145,15 @@ function cacheKey(
 		buildRequestCacheKey('', request),
 		shape,
 		currentCredentialSource(),
-		user && [user.role, user.authVersion, user.tokenId, [...(user.abilities ?? [])].sort()],
+		user && [
+			user.role,
+			// The role held, and the one in force: an owner without a second factor acts as a member.
+			ports.established.workspaceMembershipRole,
+			ports.established.memberships[0]?.role,
+			user.authVersion,
+			user.tokenId,
+			[...(user.abilities ?? [])].sort(),
+		],
 	]);
 
 	return `strata:route:${plan.name}:${createHash('sha256').update(identity).digest('hex')}`;

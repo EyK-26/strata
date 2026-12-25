@@ -30,10 +30,10 @@ import type { ApplicationQueueIdentity } from './services';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-/** How the application finds the workspace of a request without a signed-in account. */
+/** How the application finds a request's workspace, which signed-in accounts must be members of. */
 export interface ApplicationTenants {
 	/**
-	 * The workspace a hostname serves guests from; null answers 403. Omitted, production serves
+	 * The workspace a hostname serves; null answers 403. Omitted, production serves
 	 * workspace 1 on the APP_URL host only.
 	 */
 	readonly publicHost?: (

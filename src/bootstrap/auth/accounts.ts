@@ -87,7 +87,7 @@ export type AccountServicesOptions = Omit<
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
 	/** The abilities of the framework's features that are on, for workspace managers. */
 	readonly managerAbilities?: readonly string[];
-	/** The modules' platform `admin` grants, refused with `workspaceGrants`, where they reach no one. */
+	/** The modules' platform `admin` grants, refused under row-level security, where they reach no one. */
 	readonly moduleAdminGrants?: ModuleAdminGrants;
 };
 
@@ -239,8 +239,8 @@ export function createGuestServices(
 
 		return {
 			authenticate: (request) => auth.authenticate(request),
+			workspaceAbilities: () => [],
 			memberships: async () => Object.freeze([]),
-			userTenantId: async () => 1,
 			tenant: authConfig.tenantTable
 				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),
@@ -275,6 +275,11 @@ type Capability<V, T> = [Selected<V>] extends [true]
 	: [Selected<V>] extends [false]
 		? { readonly [K in keyof T]?: never }
 		: Partial<T>;
+
+/** Present under row-level security too, whether or not the configuration adds abilities. */
+type WorkspaceCapability<V> = [Selected<V>] extends [true]
+	? { readonly workspace: ReturnType<typeof createWorkspacePolicy> }
+	: { readonly workspace?: ReturnType<typeof createWorkspacePolicy> };
 
 type SessionCapability = {
 	/** The cookie session manager of these ports. */
@@ -330,10 +335,7 @@ export type AccountServices<C extends SwitchedConfig> = Readonly<
 	BaseAccountServices &
 		Capability<C['cookie'], SessionCapability> &
 		Capability<C['serverViews'], { readonly flash: FlashSessionOptions }> &
-		Capability<
-			C['workspaceGrants'],
-			{ readonly workspace: ReturnType<typeof createWorkspacePolicy> }
-		> &
+		WorkspaceCapability<C['workspaceGrants']> &
 		Capability<C['oidc'], OidcCapability> &
 		Capability<C['saml'], SamlCapability> &
 		Capability<C['scim'], { readonly scim: ReturnType<typeof createScimHandler> }>
@@ -353,6 +355,8 @@ function createPendingMfaProof(options: AccountServicesOptions, secret: string):
 	});
 }
 
+const NO_EXTRA_GRANTS: WorkspaceGrants = Object.freeze({ owner: [], admin: [], member: [] });
+
 export function createAccountServices<const C extends SwitchedConfig>(
 	options: AccountServicesOptions,
 	authConfig: C,
@@ -368,14 +372,21 @@ export function createAccountServices(
 
 	const { withAuthIdentifier, rls } = accounts;
 
+	if (!rls && authConfig.workspaceGrants) {
+		throw new TypeError(
+			'`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has. Remove it from the auth configuration.',
+		);
+	}
+
+	// Under row-level security every signed-in identity answers to its workspace membership.
+	// `workspaceGrants` only adds abilities to the roles.
+	const declared = rls ? (authConfig.workspaceGrants ?? NO_EXTRA_GRANTS) : undefined;
+
 	// A module's platform admin grant reaches no workspace request; it is refused there.
-	refuseModuleAdminGrants(authConfig.workspaceGrants, options.moduleAdminGrants);
+	refuseModuleAdminGrants(declared, options.moduleAdminGrants);
 
 	// The modules' workspace grants join the application's; a shared ability is refused.
-	const workspaceGrants = withModuleWorkspaceGrants(
-		authConfig.workspaceGrants,
-		options.moduleWorkspaceGrants,
-	);
+	const workspaceGrants = withModuleWorkspaceGrants(declared, options.moduleWorkspaceGrants);
 
 	if (!authConfig.users || authConfig.token !== accounts.hasTokens) {
 		throw new TypeError('Account models must match the configured guards.');
@@ -497,7 +508,7 @@ export function createAccountServices(
 			},
 			...(workspace
 				? workspaceMetadata(reading, workspace.abilities)
-				: { memberships: async () => Object.freeze([]), userTenantId: async () => 1 }),
+				: { workspaceAbilities: () => [], memberships: async () => Object.freeze([]) }),
 			tenant: authConfig.tenantTable
 				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),

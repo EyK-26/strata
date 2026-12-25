@@ -71,9 +71,7 @@ function kernelWith(
 		metadata: () => ({
 			authenticate: (request) => guest.authenticate(request),
 			memberships: async () => [],
-			userTenantId: async () => {
-				throw new Error('Tenancy is off for throttle probes.');
-			},
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 		responsePolicy: resolveHttpResponsePolicy({

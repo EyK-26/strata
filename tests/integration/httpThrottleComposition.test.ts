@@ -86,9 +86,7 @@ function throttledDependencies(container = new ServiceContainer(), phases: Phase
 		metadata: () => ({
 			authenticate: (request) => guest.authenticate(request),
 			memberships: async () => [],
-			userTenantId: async () => {
-				throw new Error('Tenancy is off for throttle probes.');
-			},
+			workspaceAbilities: () => [],
 			tenant: async () => null,
 		}),
 		responsePolicy: resolveHttpResponsePolicy({ RATE_LIMIT_PER_MINUTE: '2' }),

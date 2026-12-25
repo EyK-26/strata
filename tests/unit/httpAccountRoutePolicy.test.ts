@@ -11,10 +11,12 @@ import { defineJsonResource } from '@getstrata/core/http/resources';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { integerRange, required } from '@getstrata/core/validation/rules';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -38,7 +40,7 @@ const identity = {
 
 const details = {
 	memberships: async () => [],
-	userTenantId: async () => 1,
+	workspaceAbilities: () => [],
 	tenant: async (id: number) => ({ id, slug: 'fixture' }),
 };
 
@@ -353,6 +355,52 @@ test('an identity-only account request can report its membership without workspa
 	expect(lookups).toEqual([8, undefined]);
 	expect((await business(request)).status).toBe(403);
 });
+
+test.each(['basic', 'guest'] as const)(
+	'a %s identity without a membership is refused, and counts against the rate limit',
+	async (source) => {
+		const container = new ServiceContainer();
+
+		container.set(APPLICATION_SETTINGS, runtimeSettings());
+
+		const routes = createHttpKernel(
+			createMockDependencies(
+				container,
+				undefined,
+				undefined,
+				(envelope, work) => withPolicyPersistence({ unsafe: async () => [] }, work, { envelope }),
+				{
+					tenancy: 'rls',
+					responsePolicy: { rateLimitPerMinute: 1 },
+					publicTenancy: { resolveTenantId: async () => 1 },
+					metadata: () => ({
+						...details,
+						authenticate: async () =>
+							authenticatedAuth({ ...identity, tokenId: undefined }, source),
+					}),
+				},
+			),
+		);
+
+		let handled = 0;
+
+		const route = routes.route(
+			() => {
+				handled++;
+
+				return new Response('workspace');
+			},
+			{ auth: 'required' },
+		);
+
+		const request = () => new Request('https://workspace.example.test/');
+
+		expect((await route(request())).status).toBe(403);
+		expect((await route(request())).status).toBe(429);
+		expect(handled).toBe(0);
+		routes.dispose();
+	},
+);
 
 test('a selected workspace rejects malformed tenant headers before the handler receives scoped claims', async () => {
 	const requests: number[] = [];

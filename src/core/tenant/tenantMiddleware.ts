@@ -1,12 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { resolveUserId } from '@getstrata/core/auth/accessControl';
 import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
 
-import type { AuthUser, CredentialSource } from '../auth/authContext';
-
-import { createPublicTenantSelector, type PublicTenancyOptions } from './publicTenantHost';
-import { runWithTenant, type TenantContext } from './tenantContext';
+import type { TenantContext } from './tenantContext';
 
 const DEFAULT_TENANT: TenantContext = {
 	id: 1,
@@ -19,78 +15,54 @@ function auditChecksum(payload: Record<string, unknown>): string {
 
 type TenantResolver = (id: number) => Promise<TenantContext | null>;
 
-interface TenantMiddlewareOptions {
-	/** Load trusted application metadata after the framework selects the tenant ID. */
-	resolveTenant: TenantResolver;
-	userTenantId(userId: number): Promise<number>;
-	auth: { user: AuthUser | null; credentialSource: CredentialSource };
-	config: { enabled: boolean; production: boolean; allowDevHeaders: boolean };
-	publicTenancy?: PublicTenancyOptions;
-}
+/** Canonical tenant IDs only: `2abc`, `0`, `-1`, `1e1` and `02` are refused, never read as
+ * another tenant or ignored in favour of the default tenant. */
+function tenantHeader(request: Request) {
+	const value = request.headers.get('x-tenant-id')?.trim();
 
-async function resolveTenantForRequest(
-	request: Request,
-	options: TenantMiddlewareOptions,
-	resolver: TenantResolver,
-	selectPublicTenant?: (request: Request) => Promise<number>,
-): Promise<TenantContext> {
-	const hostTenantId = selectPublicTenant ? await selectPublicTenant(request) : null;
+	const present = value !== undefined && value.length > 0;
 
-	const user = options.auth.user;
+	const id = present && /^[1-9]\d*$/.test(value) ? Number(value) : Number.NaN;
 
-	const headerValue = request.headers.get('x-tenant-id')?.trim();
-
-	const headerPresent = headerValue !== undefined && headerValue.length > 0;
-
-	// Canonical tenant IDs only: `2abc`, `0`, `-1`, `1e1` and `02` are refused, never read as
-	// another tenant or ignored in favour of the default tenant.
-	const parsedHeader =
-		headerPresent && /^[1-9]\d*$/.test(headerValue) ? Number(headerValue) : Number.NaN;
-
-	const assertCanonicalHeader = () => {
-		if (headerPresent && !Number.isSafeInteger(parsedHeader)) {
+	const assertCanonical = () => {
+		if (present && !Number.isSafeInteger(id)) {
 			throw new BadRequestError(
 				'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
 			);
 		}
 	};
 
-	// GuestGuard identities are development principals, not persisted account rows.
-	if (user && options.auth.credentialSource !== 'guest') {
-		assertCanonicalHeader();
+	return { present, id, assertCanonical };
+}
 
-		const userId = resolveUserId(user);
+/**
+ * The tenant of a request, whoever sends it: the approved host's, or outside production the
+ * development header's, or the default one.
+ */
+async function resolveHostTenant(
+	request: Request,
+	config: { readonly production: boolean; readonly allowDevHeaders: boolean },
+	resolver: TenantResolver,
+	selectPublicTenant?: (request: Request) => Promise<number>,
+): Promise<TenantContext> {
+	const hostTenantId = selectPublicTenant ? await selectPublicTenant(request) : null;
 
-		const userTenantId = await options.userTenantId(userId);
+	const header = tenantHeader(request);
 
-		if (headerPresent && parsedHeader !== userTenantId) {
-			throw new ForbiddenError('Tenant header does not match your account.');
-		}
-
-		const accountTenant = await resolver(userTenantId);
-
-		if (accountTenant) {
-			return accountTenant;
-		}
-
-		throw new ForbiddenError('Tenant not found.');
-	}
-
-	const devHeaders =
-		hostTenantId === null && !options.config.production && options.config.allowDevHeaders;
+	const devHeaders = hostTenantId === null && !config.production && config.allowDevHeaders;
 
 	if (devHeaders) {
-		assertCanonicalHeader();
+		header.assertCanonical();
 	}
 
 	const tenantId =
 		hostTenantId !== null
 			? hostTenantId
-			: devHeaders && headerPresent
-				? parsedHeader
+			: devHeaders && header.present
+				? header.id
 				: DEFAULT_TENANT.id;
 
-	if (options.config.production && !selectPublicTenant) {
+	if (config.production && !selectPublicTenant) {
 		throw new ForbiddenError('Public tenant host resolver is required.');
 	}
 
@@ -104,7 +76,7 @@ async function resolveTenantForRequest(
 		return guestTenant;
 	}
 
-	if (!options.config.production && !headerPresent && tenantId === DEFAULT_TENANT.id) {
+	if (!config.production && !header.present && tenantId === DEFAULT_TENANT.id) {
 		throw new ForbiddenError(
 			'Default workspace is unavailable. Run bun strata migrate locally or bun strata migrate --test for the test database.',
 		);
@@ -113,38 +85,7 @@ async function resolveTenantForRequest(
 	throw new ForbiddenError('Tenant not found.');
 }
 
-function createTenantMiddleware(options: TenantMiddlewareOptions) {
-	const selectPublicTenant = options.publicTenancy
-		? createPublicTenantSelector(options.publicTenancy)
-		: undefined;
-
-	return async (request: Request, next: () => Promise<Response>) => {
-		const tenant = !options.config.enabled
-			? DEFAULT_TENANT
-			: await resolveTenantForRequest(
-					request,
-					options,
-					async (id) => {
-						const value = await options.resolveTenant(id);
-
-						if (!value) {
-							throw new ForbiddenError('Tenant not found.');
-						}
-
-						if (value.id !== id) {
-							throw new Error('Tenant resolver returned a different tenant identity.');
-						}
-
-						return value;
-					},
-					selectPublicTenant,
-				);
-
-		return await runWithTenant(tenant, next);
-	};
-}
-
 export type { PublicTenancyOptions } from './publicTenantHost';
 export { normalizeTenantHostname } from './publicTenantHost';
-export type { TenantMiddlewareOptions, TenantResolver };
-export { auditChecksum, createTenantMiddleware, DEFAULT_TENANT, resolveTenantForRequest };
+export type { TenantResolver };
+export { auditChecksum, DEFAULT_TENANT, resolveHostTenant };

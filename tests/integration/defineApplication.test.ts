@@ -270,7 +270,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 					authenticate: async () =>
 						({ status: 'absent', user: null, credentialSource: null }) as const,
 					memberships: async () => [],
-					userTenantId: async () => 1,
+					workspaceAbilities: () => [],
 					tenant: async () => null,
 				}),
 				config: {
@@ -1936,8 +1936,8 @@ async function startPublicTenantServer(
 										credentialSource: 'basic',
 									}
 								: { status: 'absent', user: null, credentialSource: null },
-						memberships: async () => [],
-						userTenantId: async () => 7,
+						memberships: async () => [{ organization_id: 8, role: 'member' }],
+						workspaceAbilities: () => [],
 						tenant: async (id) => ([1, 7, 8].includes(id) ? { id, slug: `tenant-${id}` } : null),
 					}),
 				};
@@ -2357,7 +2357,9 @@ for (const trusted of [false, true]) {
 		const account = await request('other.example.test', authorization);
 
 		expect(account.status).toBe(200);
-		expect(await account.json()).toEqual({ tenant: 7 });
+		expect(await account.json()).toEqual({ tenant: 8 });
+		// The host names the workspace, and the account is no member of this one.
+		expect((await request('catalog.example.test', authorization)).status).toBe(403);
 		expect((await request('unknown.example.test', authorization)).status).toBe(403);
 		expect(await tenancy.resolveTenantId('catalog.example.test')).toBe(7);
 		expect(await tenancy.resolveTenantId('app.example.test')).toBeNull();
@@ -2845,16 +2847,19 @@ test.each([
 });
 
 /** Account services over the framework's composition, with API tokens and workspace accounts. */
-function workspaceAccounts(workspaceGrants?: {
-	readonly owner: readonly string[];
-	readonly admin: readonly string[];
-	readonly member: readonly string[];
-}) {
+function workspaceAccounts(
+	workspaceGrants?: {
+		readonly owner: readonly string[];
+		readonly admin: readonly string[];
+		readonly member: readonly string[];
+	},
+	rls = true,
+) {
 	const accounts = defineAccountDirectory({
 		model: class User {} as never,
 		tokenModel: class ApiToken {} as never,
 		oneTimeTokenModel: class AuthOneTimeToken {} as never,
-		rls: true,
+		rls,
 		emailLookup: false,
 	});
 
@@ -2990,14 +2995,7 @@ test.each([
 		'rls',
 		{ workspace: { admin: ['workspace:manage'] } },
 		{ owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
-		'Ability "workspace:manage" is granted by a module and by the application\'s workspace grants; declare it in one place.',
-	],
-	[
-		'workspace abilities in an application without workspace accounts',
-		'rls',
-		{ workspace: { owner: ['tickets:transfer'] } },
-		undefined,
-		'Modules grant workspace abilities, but the application defines no workspace grants',
+		'Ability "workspace:manage" is granted by a module and already by the application, through workspaceGrants or because owners and administrators always hold "workspace:manage"; declare it in one place.',
 	],
 	[
 		'a workspace grant for the member role',
@@ -3039,11 +3037,39 @@ test.each([
 	},
 );
 
+test('a boot refuses workspaceGrants without tenancy before any migration', async () => {
+	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
+
+	const migrate = mock(async () => {});
+
+	const { app } = await fixture({
+		migrate,
+		tenancy: 'none',
+		auth: {
+			token: createServiceToken<ApplicationAuthServices>('fixture.single-auth'),
+			create: workspaceAccounts({ owner: [], admin: [], member: [] }, false),
+		},
+	});
+
+	await expect(app.boot({ migrate: true })).rejects.toThrow(
+		'`workspaceGrants` adds abilities to workspace roles, which only tenancy "rls" has.',
+	);
+	expect(migrate).not.toHaveBeenCalled();
+});
+
 const BOOT_MODES = ['http', 'command', 'worker', 'outbox-worker'] as const;
 
-test.each(BOOT_MODES)(
-	"a boot in %s mode refuses a module's platform admin grant in an application with workspace grants",
-	async (mode) => {
+test.each(
+	BOOT_MODES.flatMap(
+		(mode) =>
+			[
+				[mode, 'with', { owner: ['workspace:manage'], admin: [], member: [] }],
+				[mode, 'without', undefined],
+			] as const,
+	),
+)(
+	"a boot in %s mode refuses a module's platform admin grant in an RLS application %s workspace grants",
+	async (mode, _label, workspaceGrants) => {
 		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const migrate = mock(async () => {});
@@ -3059,30 +3085,22 @@ test.each(BOOT_MODES)(
 			},
 			auth: {
 				token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
-				create: workspaceAccounts({ owner: ['workspace:manage'], admin: [], member: [] }),
+				create: workspaceAccounts(workspaceGrants),
 			},
 		});
 
 		// A worker boot needs Redis configured before it composes anything.
 		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
 		await expect(app.boot({ mode, migrate: true })).rejects.toThrow(
-			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace roles (tenancy "rls"), so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
 		);
 		expect(migrate).not.toHaveBeenCalled();
 	},
 );
 
-test.each(
-	BOOT_MODES.flatMap(
-		(mode) =>
-			[
-				[mode, 'an RLS application without workspace grants', 'rls'],
-				[mode, 'an application without tenancy', 'none'],
-			] as const,
-	),
-)(
-	"a boot in %s mode keeps a module's platform admin grant in %s, where the admin role receives it",
-	async (mode, _label, tenancy) => {
+test.each(BOOT_MODES)(
+	"a boot in %s mode keeps a module's platform admin grant in an application without tenancy, where the admin role receives it",
+	async (mode) => {
 		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32) });
 
 		const migrate = mock(async () => {});
@@ -3093,14 +3111,14 @@ test.each(
 		// connection, so each mode is checked without its transport.
 		const { app } = await fixture({
 			migrate,
-			tenancy,
+			tenancy: 'none',
 			register: {
 				modules: [{ name: 'tickets', abilities: { admin: ['tickets:purge'] } }],
 			},
 			auth: {
 				token: createServiceToken<ApplicationAuthServices>('fixture.platform-auth'),
 				create(options) {
-					workspaceAccounts()(options);
+					workspaceAccounts(undefined, false)(options);
 					accepted = options;
 
 					throw new Error('Composed: stop the boot here.');

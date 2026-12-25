@@ -1144,7 +1144,6 @@ describe('create-strata generate', () => {
 			options: { identity: true, csrf: 'exempt' },
 			openApi: { summary: 'Complete SAML sign-in' },
 		});
-		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('workspaceGrants');
 		const definition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		expect(definition).toContain('  runtimeGrants,\n');
