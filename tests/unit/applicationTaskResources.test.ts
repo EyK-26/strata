@@ -1,4 +1,4 @@
-import { test } from 'bun:test';
+import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { resourceService } from '@getstrata/core/contracts/services';
@@ -12,6 +12,7 @@ import {
 	type ResourceSpec,
 } from '@getstrata/core/runtime/application';
 
+import { ResourceJournal } from '../../src/core/runtime/resourceJournal';
 import {
 	bounded,
 	deferred,
@@ -1191,4 +1192,101 @@ test('ignored own task open holds run until actual acquisition and original hand
 		opened.resolve({ ok: false, error: 'recovery', disposition: 'not-acquired' });
 		await app.stop();
 	}
+});
+
+test('tasks that acquire nothing register no resource group', async () => {
+	const app = createApplication({ providers: [] });
+
+	const groups = spyOn(ResourceJournal.prototype, 'createTaskGroup');
+
+	const ledgers = spyOn(ResourceJournal.prototype, 'createExecutionResources');
+
+	await app.start();
+	try {
+		await app.run(async (scope) => {
+			await scope.spawn(async (child) => child.spawn(() => 1));
+		});
+		assert.equal(groups.mock.calls.length, 0);
+		assert.equal(ledgers.mock.calls.length, 0);
+	} finally {
+		groups.mockRestore();
+		ledgers.mockRestore();
+		await app.stop();
+	}
+});
+
+for (const parentOwns of [false, true]) {
+	test(`an unawaited child first acquires after the body of its ${parentOwns ? 'owning' : 'empty'} parent ended`, async () => {
+		const events: string[] = [];
+
+		const release = deferred();
+
+		const ended = deferred();
+
+		const app = createApplication({ providers: [] });
+
+		await app.start();
+		const run = app.run(async (scope) => {
+			await scope.spawn(async (parent) => {
+				if (parentOwns) {
+					await parent.acquire(resource('parent', events));
+				}
+
+				void parent.spawn(async (child) => {
+					await release.promise;
+					await child.acquire(resource('child', events));
+				});
+				ended.resolve();
+			});
+		});
+
+		try {
+			await bounded(ended.promise);
+			await pending(run);
+			release.resolve();
+			await bounded(run);
+			assert.deepEqual(
+				events.filter((event) => event.endsWith('.close')),
+				parentOwns ? ['child.close', 'parent.close'] : ['child.close'],
+			);
+		} finally {
+			release.resolve();
+			await app.stop();
+		}
+	});
+}
+
+test('a child whose close fails keeps the resources of every task above it open', async () => {
+	const events: string[] = [];
+
+	const failure = new Error('close');
+
+	const app = createApplication({ providers: [] });
+
+	await app.start();
+	const error = await rejected(
+		app.run(async (root) => {
+			await root.acquire(resource('root', events));
+			await root.spawn(async (parent) => {
+				await parent.acquire(resource('parent', events));
+				await parent.spawn((child) =>
+					child.acquire(
+						resource('child', events, {
+							close() {
+								throw failure;
+							},
+						}),
+					),
+				);
+			});
+		}),
+	);
+
+	assert.equal(error, failure);
+	assert.deepEqual(
+		events.filter((event) => event.endsWith('.close')),
+		[],
+	);
+	assert.deepEqual(new Set(app.state.retainedResources), new Set(['root', 'parent', 'child']));
+	await app.stop();
 });

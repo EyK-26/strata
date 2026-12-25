@@ -398,7 +398,6 @@ test('journal rejects unregistered sealed and reflection-sealed owners before re
 	await rejected(journal.acquire({ ...group, key: Symbol('unregistered') }, spec, signal));
 	journal.sealGroup(group);
 	await rejected(journal.acquire(group, spec, signal));
-	assert.throws(() => journal.createTaskGroup(group), /not admitting children/);
 	const reflected = journal.createTaskGroup();
 
 	const proxy = new Proxy(spec, {

@@ -118,10 +118,6 @@ export class ResourceJournal {
 	}
 
 	createTaskGroup(parent?: ResourceGroup): ResourceGroup {
-		if (parent && this.taskGroups.get(parent)?.sealed !== false) {
-			throw new Error('Task resource parent is not admitting children.');
-		}
-
 		// Most tasks never own anything: only an acquisition puts a group into the indexes.
 		const group = Object.freeze({
 			key: Symbol(),

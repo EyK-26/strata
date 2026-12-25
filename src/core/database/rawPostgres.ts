@@ -366,6 +366,8 @@ function createRawPostgresPoolFromNative(
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
+			// Exclusive on purpose, even for one autocommit statement: pipelined on a shared connection, a
+			// slow one would delay other requests' behind it, and cancelling its backend could hit theirs.
 			const lease = await reserve(options.signal);
 
 			let rows: readonly Row[];

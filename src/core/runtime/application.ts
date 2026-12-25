@@ -477,15 +477,20 @@ class OwnedApplication implements Application {
 			} catch (error) {
 				initialization = { ok: false, error };
 			}
-			const taskResources = (initial?: ResourceGroup): TaskResources => {
-				let current = initial;
+			// A group is registered at the first acquisition at or below its task, so a task that
+			// owns nothing costs the journal nothing.
+			const taskResources = (parent?: () => ResourceGroup): TaskResources => {
+				let current: ResourceGroup | undefined;
 
-				const group = () => (current ??= resourcesForExecution().createRootTaskGroup());
+				const group = () =>
+					(current ??= parent
+						? this.journal.createTaskGroup(parent())
+						: resourcesForExecution().createRootTaskGroup());
 
 				return Object.freeze({
 					acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>) =>
 						this.journal.acquire(group(), spec, context.signal, assertServicePayload, check),
-					child: () => taskResources(this.journal.createTaskGroup(group())),
+					child: () => taskResources(group),
 					seal: () => {
 						if (current) {
 							this.journal.sealGroup(current);
