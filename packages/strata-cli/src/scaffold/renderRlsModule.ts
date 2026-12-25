@@ -2,6 +2,7 @@ import { pluralize } from '@getstrata/core/database/inflection';
 
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { policyActions, policyImports } from './makePolicy';
+import { ownerEntry } from './renderFields.ts';
 import { renderModuleHttp, renderModuleManifest, renderModuleWebScaffold } from './renderModule';
 import { renderTableMigration } from './renderTableMigration';
 import { RLS_MODULE_TABLE_PREFIX } from './utils';
@@ -54,7 +55,7 @@ export default class ${moduleName}Policy extends Policy {
 ${policyActions(true, collection)}}
 `,
 		],
-		...renderModuleHttp(moduleName, collection, { rls: true }),
+		...renderModuleHttp(moduleName, collection, { rls: true, owner: ownerEntry(fields) }),
 		['index.ts', renderModuleManifest({ moduleSlug, moduleName, moduleIdentifier, withWeb })],
 	]);
 

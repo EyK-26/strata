@@ -967,6 +967,8 @@ name (`x = 5`) keeps it for the session only.
 
 Each top-level statement runs in its own database scope. An expression is awaited and printed; a
 declaration stays in scope and its value is left alone, so `const q = User.query()` runs no query.
+A top-level `using` is refused, as its resource would be disposed before the next statement; declare
+it in a block, `{ using lock = ...; ... }`.
 `import` and `await import('./src/...')` resolve from the application root, and a statement may span
 lines while it is incomplete. A line starting with `.`, an operator or `else` continues a pasted
 statement. Input starting with `{` is an object when it reads as one (`{ a: 1 }`), and a block
@@ -1019,8 +1021,8 @@ type rule. `sometimes()` skips all checks and defaults only for an absent key.
 which `required()` refuses as empty. It is the rule for a required JSON value.
 `nullable()` keeps an explicit `null`, so an update can clear a column. `dateTimeRule()` accepts
 an ISO 8601 date and time with a time zone, such as `2026-01-02T03:04:05Z`.
-`decimal(2)` preserves two decimal places as a string. `multipleOf(0.05)` works on
-decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
+`decimal(2)` preserves two decimal places as a string, and `bigintString()` a signed 64-bit
+integer with all its digits. `multipleOf(0.05)` works on decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
 Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
 
 `databaseRules(request)` on a form request returns rules that query, run after the others:

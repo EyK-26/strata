@@ -109,6 +109,9 @@ const FUNCTION_DECLARATION = /^(export (default )?)?(async )?function\b/;
 /** The helper imports the parser puts above decorators and `using`. */
 const HELPERS = /^(\s*import [^\n]* from "bun:wrap";\n)+/;
 
+/** A `using` declaration as the parser lowers it where it stands by itself: a `var` of its own. */
+const USING = /^let __bun_temp_ref_\d+\$ = \[\];\ntry \{\n +var [^=\n]+= __using_/;
+
 /** Blanks and comments, which decide nothing about where a statement ends. */
 const TRIVIA = /(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*/y;
 
@@ -179,6 +182,13 @@ function splitStatements(program: string): Statement[] {
 	const take = (end: number, printed: string) => {
 		// The printer sets a class off with a blank line.
 		const text = printed.replace(HELPERS, '').trimStart();
+
+		// Each statement runs by itself, so the resource would be disposed before the next reads it.
+		if (USING.test(text)) {
+			throw new SyntaxError(
+				'A top-level "using" is not supported: declare it in a block, as in { using lock = acquire(); ... }, or use const and dispose it yourself.',
+			);
+		}
 
 		statements.push({
 			source: program.slice(start, end),

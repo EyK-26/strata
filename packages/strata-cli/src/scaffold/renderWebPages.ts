@@ -13,7 +13,7 @@ function label(name: string): string {
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-type Kind = 'checkbox' | 'number' | 'textarea' | 'date' | 'text';
+type Kind = 'checkbox' | 'number' | 'textarea' | 'date' | 'select' | 'text';
 
 function kind({ type }: FieldSpec): Kind {
 	if (type === 'boolean') {
@@ -26,6 +26,10 @@ function kind({ type }: FieldSpec): Kind {
 
 	if (type === 'text' || type === 'json') {
 		return 'textarea';
+	}
+
+	if (type === 'enum') {
+		return 'select';
 	}
 
 	return type === 'date' ? 'date' : 'text';
@@ -76,6 +80,9 @@ function fieldBlock(spec: FieldSpec): string {
 	const attributes = [
 		type === 'text' ? '' : ` type="${type}"`,
 		spec.type === 'float' ? ' step="any"' : '',
+		spec.values ? ` options={[${spec.values.map(tsString).join(', ')}]}` : '',
+		// The column always holds one of the values, and the form starts with its default.
+		spec.values && !spec.nullable && spec.default !== undefined ? ' blank={false}' : '',
 		type === 'checkbox' || spec.nullable || spec.default !== undefined ? '' : ' required',
 	].join('');
 
@@ -227,11 +234,13 @@ interface ControllerImports {
 	readonly lines: readonly string[];
 	readonly controller: string;
 	readonly store: string;
+	/** What `store` sets beside the input. */
+	readonly owner?: string;
 }
 
 function renderWebController(
 	{ leaf, path, route, record, presenter }: WebNames,
-	{ lines, controller, store }: ControllerImports,
+	{ lines, controller, store, owner }: ControllerImports,
 ): string {
 	return `import { type Context, redirect, view } from "@getstrata/bootstrap/routes";
 ${lines.join('\n')}
@@ -268,8 +277,8 @@ export class ${controller} {
     return view(Create, {}, { layout: { title: "New ${label(leaf).toLowerCase()}" } });
   }
 
-  async store({ input }: Context<{ input: typeof ${store} }>) {
-    await ResourceModel.create(input);
+  async store({ input${owner ? ', user' : ''} }: Context<{ input: typeof ${store} }>) {
+    await ResourceModel.create(input${owner ? `, { ${owner} }` : ''});
 
     return redirect("/${path}");
   }

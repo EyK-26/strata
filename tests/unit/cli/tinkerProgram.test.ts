@@ -67,7 +67,7 @@ describe('splitting a program', () => {
 		['decorators', '@dec class Z {}\nZ\n@dec\nclass Y { @dec m() {} @dec x = 1 }\nY', 4],
 		['a decorator after other code', 'a()\n@dec class Z {}\nb()\nc()', 4],
 		['arrow fields', 'class K { f = () => { a; }; static g = async () => 2 }\nk\nk', 3],
-		['using', 'using r = f()\nr\nawait using q = f()\nq', 4],
+		['using as a name', 'using = 1\nusing\nusing(2)\nusing[0]', 4],
 		['using in a block', '{ using r = f() }\nb\nc', 3],
 		['numeric separators', 'const n = 1_000_000\nn\n0x1_f === 31\nn', 4],
 		['comments', '// a;\na // b; }\n/* c; */ b\n//! d\nc /* e\n */\nd\n// f', 5],
@@ -81,10 +81,31 @@ describe('splitting a program', () => {
 
 	test('a helper import does not hide what a statement is', () => {
 		expect(
-			splitStatements('{ using r = f() }\n@dec class Z {}\nusing q = f()').map(
-				({ expression }) => expression,
+			splitStatements('{ using r = f() }\n@dec class Z {}').map(({ expression }) => expression),
+		).toEqual([true, false]);
+	});
+
+	test.each([
+		'using r = f()',
+		'const a = 1\nawait using r = f()\nr',
+		'// held\nusing /* by */ r = f();',
+		'using a = f(), b = g()',
+	])('refuses a top-level using: %j', (program) => {
+		expect(() => splitStatements(program)).toThrow('A top-level "using" is not supported');
+	});
+
+	test('takes a using in a case of a switch, which is not top-level', () => {
+		expect(
+			splitStatements(
+				'switch (a) { case 1: using r = f(); break }\nswitch (b) { default: await using r = f() }',
 			),
-		).toEqual([true, false, false]);
+		).toHaveLength(2);
+	});
+
+	test('keeps a using that has a block of its own', () => {
+		expect(
+			splitStatements('{ using r = f(); r }\nfor (using r of rs) {}\nif (a) { using r = f() }'),
+		).toHaveLength(3);
 	});
 
 	test('marks what has a result to print, and function declarations', () => {

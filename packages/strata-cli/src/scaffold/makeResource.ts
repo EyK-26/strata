@@ -5,7 +5,7 @@ import { pluralize } from '@getstrata/core/database/inflection';
 
 import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
 import { FIELD_COMPONENT } from './fieldComponent.ts';
-import { type FieldSpec, NAME_FIELD } from './fields.ts';
+import { type FieldSpec, isClientSet, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { templateMaker } from './makeApplication';
 import {
@@ -19,7 +19,7 @@ import {
 } from './makeModel';
 import { policyScaffold } from './makePolicy';
 import { parentFixtures } from './relations.ts';
-import { presenterFields, renderRequest } from './renderFields.ts';
+import { ownerEntry, presenterFields, renderRequest } from './renderFields.ts';
 import { importPath as sourcePath } from './renderModel.ts';
 import { renderResourceTest, type WebPages } from './renderResourceTest';
 import {
@@ -75,6 +75,12 @@ async function planNesting(model: string, given: readonly FieldSpec[] | undefine
 
 	if (!field || related?.className !== model || field.nullable) {
 		throw new Error(`With --parent=${model}, ${column} is a required ${param}:belongsTo:${model}.`);
+	}
+
+	if (field.owner) {
+		throw new Error(
+			`--parent=${model} would let the URL name the owner of a record, which is the signed-in user. Write nested routes for it yourself.`,
+		);
 	}
 
 	if (!own.some((spec) => spec.name !== column)) {
@@ -189,8 +195,8 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const fields = declared ?? [NAME_FIELD];
 
-	/** What a request may set: everything but the parent, which the route names. */
-	const requested = fields.filter((spec) => !spec.fromRoute);
+	/** What a request may set: the route names the parent, and the session the owner. */
+	const requested = fields.filter(isClientSet);
 
 	assertRequestable(requested, `${command} ${crud}`);
 
@@ -248,6 +254,15 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const routes = ['src', 'routes', 'api.ts'];
 
 	const test = ['tests', 'feature', ...groups, `${leaf}Resource.test.ts`];
+
+	const owner = ownerEntry(fields);
+
+	/** What `store` sets beside the input. */
+	const forced = [nesting && `${nesting.column}: ${nesting.key}`, owner].filter(Boolean).join(', ');
+
+	const storeArguments = forced ? `input, { ${forced} }` : 'input';
+
+	const user = owner ? ', user' : '';
 
 	const presented = presenterFields(
 		fields,
@@ -340,15 +355,15 @@ ${
   }
 
   // The parent is the one in the URL, which the visitor may view: never one the body names.
-  store({ parent, input }: Context<{ parent: ${nesting.model}; input: typeof ${requestName} }>) {
-    return ResourceModel.create(input, { ${nesting.column}: ${nesting.key} });
+  store({ parent, input${user} }: Context<{ parent: ${nesting.model}; input: typeof ${requestName} }>) {
+    return ResourceModel.create(${storeArguments});
   }`
 		: `  index({ page }: Context) {
     return ResourceModel.query().orderBy({ id: "asc" }).paginate(page);
   }
 
-  store({ input }: Context<{ input: typeof ${requestName} }>) {
-    return ResourceModel.create(input);
+  store({ input${user} }: Context<{ input: typeof ${requestName} }>) {
+    return ResourceModel.create(${storeArguments});
   }`
 }
 
@@ -428,6 +443,7 @@ ${
 					renderWebController(names, {
 						controller: controllerName,
 						store: requestName,
+						owner,
 						lines: [
 							`import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};`,
 							`import type ${requestName} from ${importPath(controller, requestFile.segments)};`,

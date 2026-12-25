@@ -13,7 +13,14 @@ import { captureConsole } from './helpers';
 
 const harness = resolve(import.meta.dir, '../../helpers/boundTableHarness.ts');
 
-const column = (name: string, base: string, nullable = false, enumerated = false) => ({
+const column = (
+	name: string,
+	base: string,
+	nullable = false,
+	enumerated = false,
+	more: { references?: string } = {},
+) => ({
+	...more,
 	name,
 	type: base,
 	base,
@@ -517,6 +524,8 @@ test('--from-table takes its model name alone and refuses what is not a model', 
 			table('records', [
 				column('id', 'integer'),
 				column('mood', 'mood', true, true),
+				// The signed-in request names the account: no client sets it.
+				column('user_id', 'integer', false, false, { references: 'users' }),
 				column('odd\nname', 'point'),
 				column('__proto__', 'text'),
 				column('Weird Name', 'text'),

@@ -13,7 +13,7 @@ interface ColumnDescription {
 	/** The type without modifiers; a domain's underlying type. */
 	readonly base: string;
 	readonly enumerated: boolean;
-	/** An enumerated type's labels, in their declared order. */
+	/** The values of an enumerated type, or those a CHECK lists, in their declared order. */
 	readonly labels?: readonly string[] | null;
 	/** It has a default or an identity; the expression itself is never read. */
 	readonly hasDefault?: boolean;
@@ -50,6 +50,9 @@ CASE WHEN $1::text[] IS NOT NULL THEN (
   'nullable',NOT (a.attnotnull OR t.typnotnull),'base',pg_catalog.format_type(b.oid,NULL),
   'enumerated',b.typtype='e',
   'labels',(SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_catalog.pg_enum e WHERE e.enumtypid=b.oid),
+  'quoted',quote_ident(a.attname),
+  'checks',(SELECT json_agg(pg_catalog.pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_catalog.pg_constraint k
+   WHERE k.conrelid=c.oid AND k.contype='c' AND k.conkey=ARRAY[a.attnum]),
   'hasDefault',(a.atthasdef AND a.attgenerated='') OR a.attidentity<>'',
   'generated',a.attgenerated<>'',
   'unique',EXISTS(SELECT 1 FROM pg_catalog.pg_index u WHERE u.indrelid=c.oid AND u.indisunique AND NOT u.indisprimary AND a.attnum=ANY(u.indkey)),
@@ -81,6 +84,54 @@ ORDER BY c.relname`,
 	};
 }
 
+/** A literal as PostgreSQL prints it in a CHECK, cast to the column's type. */
+const LITERAL = /'((?:[^']|'')*)'::(?:text|character varying)/g;
+
+/** What follows `column = `, with each literal as `?`: one value, or a list of them. */
+const LISTED = /^(?:\?|ANY \(\(?ARRAY\[\?(?:, \?)*\](?:\)::text\[\])?\))\)\)$/;
+
+/**
+ * The values a CHECK allows a text column, when listing them is all it does: `IN (…)` or `=`.
+ * A `varchar` column is compared as `(column)::text`.
+ */
+function listedValues(check: string, column: string): string[] | undefined {
+	const head = [`CHECK ((${column} = `, `CHECK (((${column})::text = `].find((start) =>
+		check.startsWith(start),
+	);
+
+	const values: string[] = [];
+
+	const shape = check.slice(head?.length).replace(LITERAL, (_, value: string) => {
+		values.push(value.replaceAll("''", "'"));
+
+		return '?';
+	});
+
+	return head && LISTED.test(shape) ? values : undefined;
+}
+
+/** A column as the query returns it: its CHECK constraints are read here and go no further. */
+function describedColumn({
+	quoted,
+	checks,
+	...column
+}: ColumnDescription & { quoted?: string; checks?: string[] | null }): ColumnDescription {
+	// Other types compare another form of the value, and a second CHECK may narrow the first.
+	const [check, ...others] =
+		column.base === 'text' || column.base === 'character varying' ? (checks ?? []) : [];
+
+	const listed = check && !others.length ? listedValues(check, quoted ?? '') : undefined;
+
+	const length = Number(/\((\d+)\)$/.exec(column.type)?.[1] ?? Infinity);
+
+	const labels = listed?.filter((value) => [...value].length <= length);
+
+	// Requests trim what they are sent, so a value with outer spaces could never be chosen.
+	return labels?.length && labels.every((value) => value === value.trim())
+		? { ...column, labels }
+		: column;
+}
+
 /**
  * The public relations named in `tables`, views and foreign tables included, or every table
  * without its columns.
@@ -89,9 +140,14 @@ async function describeTables(
 	app: CommandBootstrappedApp,
 	tables?: readonly string[],
 ): Promise<readonly TableDescription[]> {
-	return app.invoke({ kind: 'command' }, ({ database }) =>
+	const rows = await app.invoke({ kind: 'command' }, ({ database }) =>
 		database.execute<TableDescription>(tableDescriptionQuery(tables)),
 	);
+
+	return rows.map((table) => ({
+		...table,
+		columns: table.columns?.map(describedColumn) ?? null,
+	}));
 }
 
 export type { ColumnDescription, TableDescription };

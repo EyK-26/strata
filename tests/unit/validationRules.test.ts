@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { ValidationError } from '@getstrata/core/errors/http';
 import {
 	arrayRule,
+	bigintString,
 	booleanRule,
 	confirmed,
 	dateRule,
@@ -604,4 +605,30 @@ describe('nullable and dateTimeRule', () => {
 
 test('the validation entrypoint offers the rules themselves', () => {
 	expect(barrel.arrayRule).toBe(arrayRule);
+});
+
+test('bigintString takes a signed 64-bit integer as text, whole', () => {
+	const rule = bigintString();
+
+	for (const value of ['0', '-1', '9223372036854775807', '-9223372036854775808']) {
+		expect(rule('id', value, {})).toBeUndefined();
+		expect(rule.normalize(` ${value} `)).toBe(value);
+	}
+
+	for (const value of [
+		'9223372036854775808',
+		'-9223372036854775809',
+		'99999999999999999999',
+		'01',
+		'1.5',
+		'1e3',
+		'x',
+		5,
+	]) {
+		expect(rule('id', value, {})).toBe('"id" must be a 64-bit integer in a string.');
+	}
+
+	// A key is positive.
+	expect(bigintString(1n)('id', '0', {})).toBeDefined();
+	expect(bigintString(1n)('id', '1', {})).toBeUndefined();
 });

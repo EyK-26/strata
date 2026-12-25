@@ -618,6 +618,26 @@ function integerRule(
 	});
 }
 
+/** A PostgreSQL BIGINT as text, which keeps the digits a number would lose. */
+function bigintString(minimum = -(2n ** 63n)): ValueValidationRule<string, 'string'> {
+	const pattern = '^(0|-?[1-9][0-9]{0,18})$';
+
+	const expression = new RegExp(pattern);
+
+	return parsedRule(
+		'string',
+		'a 64-bit integer in a string',
+		(value) => {
+			const text = typeof value === 'string' ? value.trim() : '';
+
+			return expression.test(text) && BigInt(text) >= minimum && BigInt(text) < 2n ** 63n
+				? text
+				: undefined;
+		},
+		{ type: 'string', pattern },
+	);
+}
+
 function emailRule(): ValueValidationRule<string, 'string'> {
 	return valueRule(
 		'string',
@@ -943,6 +963,7 @@ export type {
 };
 export {
 	arrayRule,
+	bigintString,
 	booleanRule,
 	confirmed,
 	dateRule,

@@ -331,6 +331,8 @@ async function readTables(sql: SQL): Promise<Table[]> {
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relname <> '${MIGRATION_LEDGER}'
 			AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+			-- A schema the login may not use is another role's business.
+			AND has_schema_privilege(n.oid, 'USAGE')
 		ORDER BY 1`,
 	);
 }
@@ -393,7 +395,7 @@ async function snapshot(sql: SQL, database: string, urls: readonly string[]) {
 	const sequences = await sql.unsafe<{ name: string; value: string; called: boolean }[]>(
 		`SELECT format('%I.%I', schemaname, sequencename) AS name,
 			COALESCE(last_value, start_value)::text AS value, last_value IS NOT NULL AS called
-		FROM pg_sequences`,
+		FROM pg_sequences WHERE has_schema_privilege(schemaname, 'USAGE')`,
 	);
 
 	// In the order they were made, so that one that reads another is refreshed after it.
@@ -401,7 +403,7 @@ async function snapshot(sql: SQL, database: string, urls: readonly string[]) {
 		`SELECT format('%I.%I', n.nspname, c.relname) AS name,
 			CASE WHEN c.relispopulated THEN 'WITH DATA' ELSE 'WITH NO DATA' END AS data
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE c.relkind = 'm' ORDER BY c.oid`,
+		WHERE c.relkind = 'm' AND has_schema_privilege(n.oid, 'USAGE') ORDER BY c.oid`,
 	);
 
 	const sequenceReset = sequences

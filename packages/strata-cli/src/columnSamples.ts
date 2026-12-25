@@ -55,54 +55,14 @@ function stringSamples({ base }: ColumnDescription, { length, unique }: FieldSpe
 		: {};
 }
 
-function decimalSamples({ precision, scale = 0, unique }: FieldSpec): ColumnSamples {
-	if (precision === undefined) {
-		return {};
-	}
-
-	const whole = precision - scale;
-
-	if (unique && whole > 0) {
-		return each(`String(Math.floor(Math.random() * ${10 ** Math.min(whole, 9)}))`);
-	}
-
-	if (unique) {
-		// Only the places can differ.
-		const places = Math.min(scale, 9);
-
-		return each(
-			`"0." + String(Math.floor(Math.random() * ${10 ** places})).padStart(${places}, "0")`,
-		);
-	}
-
-	// As many whole digits and places as the column keeps: more would overflow or be rounded.
-	const shaped = (integral: string, fraction: string) => {
-		const digits = whole > 0 ? integral.slice(-whole) : '0';
-
-		return scale ? `${digits}.${fraction.padEnd(scale, '0').slice(0, scale)}` : digits;
-	};
-
-	return fixed(shaped('19', '5'), shaped('24', '25'));
-}
-
 function columnSamples(column: ColumnDescription, spec: FieldSpec): ColumnSamples {
-	const [first, second = first] = column.labels ?? [];
-
-	if (first !== undefined && second !== undefined) {
-		const labels = column.labels ?? [];
-
-		return {
-			...fixed(first, second),
-			rules: [`enumRule([${labels.map(tsString).join(', ')}])`],
-		};
+	// The generators' own enum: its values are the samples.
+	if (spec.values) {
+		return {};
 	}
 
 	if (column.base === 'character varying' || column.base === 'character') {
 		return stringSamples(column, spec);
-	}
-
-	if (column.base === 'numeric') {
-		return decimalSamples(spec);
 	}
 
 	if (column.base === 'smallint') {

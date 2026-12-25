@@ -60,7 +60,7 @@ presenter.
 `ProductPolicy` in the `policies` folder that mirrors its `models` folder: `make:resource Review --crud --parent=Product` adds a
 `product_id` column, serves `/api/v1/products/:product/reviews`, scopes `index`
 to that product and fills `product_id` from the URL in `store`, never from the
-body. See [nested resources](BUILDING-APPS.md#nested-resources).
+body. `--parent=User` is refused: a [user relation](#the-owner-of-a-record) is the signed-in user, not the URL. See [nested resources](BUILDING-APPS.md#nested-resources).
 
 `--web` implies `--crud` and also writes pages for a browser, in an application with
 `frontend: 'react'`: a paged list, a create and an edit page under
@@ -85,14 +85,15 @@ Each item is `name:type[?][=default][:unique|:index]`, or `relation:belongsTo[:M
 
 - `?` makes the column nullable.
 - `=default` gives the column a default: `stock:integer=0`, `active:boolean=true`,
-  `status:string=draft`. The value must suit the type; a `timestamp` needs a time zone, and no
-  default holds a comma, which ends the item. A `binary` field, a relation and a `:unique` field
-  take none. The factory uses the default, and a create request may leave the field out.
+  `status:enum(draft,published)=draft`. The value must suit the type; a `timestamp` needs a time
+  zone. No default holds a comma, which ends the item, or a parenthesis without its pair. A `binary`
+  field, a relation and a `:unique` field take none. The factory uses the default, and a create request may leave the field out.
 - One modifier may follow, `:unique` or `:index`.
 - `shop:belongsTo` declares `shop_id`, a foreign key to the model `Shop`, and a `belongsTo`
   relation on the model. `author:belongsTo:User` names the model when the relation's name does
   not. A model may reference itself, `parent:belongsTo:Category?`, only as a nullable column.
-  Generate any other target first.
+  Generate any other target first. `user:belongsTo` to `User` is the
+  [owner of the record](#the-owner-of-a-record).
 
 After a relation the command prints the `hasMany` method, and its import, to add to the parent
 model. It does not edit the parent. A `make:migration add_...` relation prints the `belongsTo`
@@ -100,27 +101,33 @@ method for the child model too, since that model already exists. After pasting, 
 the files pasted into, because formatting a whole project can rewrite an applied migration. The inverse of a self-reference
 named `parent` is `children`; any other is named after the relation.
 
-| Type        | PostgreSQL column  | Model field         | Request rule                  |
-| ----------- | ------------------ | ------------------- | ----------------------------- |
-| `string`    | `VARCHAR(255)`     | `field.string()`    | `stringRule()`, `maxLength()` |
-| `text`      | `TEXT`             | `field.string()`    | `stringRule()`                |
-| `integer`   | `INTEGER`          | `field.number()`    | `integerRange()`              |
-| `float`     | `DOUBLE PRECISION` | `field.number()`    | `numberRule()`                |
-| `decimal`   | `NUMERIC(20, 6)`   | `field.string()`    | `decimal(0, 6)`, `pattern()`  |
-| `boolean`   | `BOOLEAN`          | `field.boolean()`   | `booleanRule()`               |
-| `uuid`      | `UUID`             | `field.string()`    | `pattern()`                   |
-| `date`      | `DATE`             | `field.date()`      | `dateRule()`                  |
-| `timestamp` | `TIMESTAMPTZ`      | `field.timestamp()` | `dateTimeRule()`              |
-| `json`      | `JSONB`            | `field.json()`      | `jsonRule()`: any JSON value  |
-| `binary`    | `BYTEA`            | `field.binary()`    | not accepted from requests    |
+| Type        | PostgreSQL column     | Model field         | Request rule                  |
+| ----------- | --------------------- | ------------------- | ----------------------------- |
+| `string`    | `VARCHAR(255)`        | `field.string()`    | `stringRule()`, `maxLength()` |
+| `text`      | `TEXT`                | `field.string()`    | `stringRule()`                |
+| `integer`   | `INTEGER`             | `field.number()`    | `integerRange()`              |
+| `bigint`    | `BIGINT`              | `field.string()`    | `bigintString()`              |
+| `float`     | `DOUBLE PRECISION`    | `field.number()`    | `numberRule()`                |
+| `decimal`   | `NUMERIC(20, 6)`      | `field.string()`    | `decimal()`, `pattern()`      |
+| `enum(a,b)` | `TEXT` with a `CHECK` | `field.string()`    | `enumRule()`                  |
+| `boolean`   | `BOOLEAN`             | `field.boolean()`   | `booleanRule()`               |
+| `uuid`      | `UUID`                | `field.string()`    | `pattern()`                   |
+| `date`      | `DATE`                | `field.date()`      | `dateRule()`                  |
+| `timestamp` | `TIMESTAMPTZ`         | `field.timestamp()` | `dateTimeRule()`              |
+| `json`      | `JSONB`               | `field.json()`      | `jsonRule()`: any JSON value  |
+| `binary`    | `BYTEA`               | `field.binary()`    | not accepted from requests    |
+
+`decimal(10,2)` is `NUMERIC(10, 2)`: a precision from 1 to 1000 and a scale no larger than it.
+The values of an `enum` are letters, digits, `_` and `-`, each listed once; a `--web` form offers
+them in a select. Quote a `--fields` value with parentheses for your shell.
 
 A required `json` field is validated with `present()`, so `{}`, `[]`, `""`, `0` and `false` are
 accepted; only an absent or `null` value is refused.
 
 A name is a lowercase identifier. `id`, `tenant_id`, `created_at`, `updated_at` and `deleted_at`
-are reserved, and so is a name given with `--primary-key`. A `decimal` is a string from the
-database to the response, which keeps every digit, and reads back padded to six places: `9.5` is
-`9.500000`. It holds up to 14 digits before the point. A `binary` field stays out of `$fillable`,
+are reserved, and so is a name given with `--primary-key`. A `decimal` or `bigint` is a string from
+the database to the response, which keeps every digit. A `decimal` reads back padded to its scale:
+`9.5` is `9.500000` under the default, which holds up to 14 digits before the point. A `binary` field stays out of `$fillable`,
 requests and responses, so `make:model -a`, `--crud` and `make:module` require it to be nullable.
 
 The list writes the model's `fields` and `$fillable`, the migration's columns and constraints, the
@@ -134,8 +141,20 @@ A required relation adds a parameter to the factory, such as
 `createProductFactory(tenantId, shopId)`. The HTTP test creates the parent records it needs and
 deletes them afterwards. The seeder looks up an existing parent. A generated factory carries a
 `// strata:factory` line naming its parameters; a test calls only such a factory, and builds the
-parent from its required columns when the line is missing or the signature changed. A `user`
-relation reuses the account the test signs in with.
+parent from its required columns when the line is missing or the signature changed. A parent that
+references an account takes one the test makes.
+
+### The owner of a record
+
+`user:belongsTo` (or `user:belongsTo:User?`) says whose the record is. No request names it: it is
+left out of `$fillable`, the create and update requests, the OpenAPI input and the `--web` forms.
+`store` sets it to the signed-in user, and nothing updates it. The HTTP test sends another
+account's id on create and update and asserts that the owner does not change. Factories, seeds and
+your own code set it: `create(input, { user_id })`. A request needs at least one other field.
+Name any other account reference after its role, such as `assignee:belongsTo:User`; the client sets
+that one. So does it set a `user_id` declared as a plain column, which the generators warn about. A
+nullable owner (`user:belongsTo?`) lets a row belong to no account. When `model:sync` adds a
+`user_id` that references `users`, it prints the line that sets it in each controller's `store`.
 
 In an RLS application, a reference to a tenant-owned table is the composite
 `(tenant_id, <column>)` key, so it stays inside the workspace. A parent is tenant-owned when its
@@ -178,7 +197,8 @@ warns about a required column without a default. A name that states no table is 
 
 `bun strata make:model Product --from-table products` writes the model of a table the runtime role
 can read, with its columns, nullability, primary key, timestamps and soft deletes. `$fillable`
-starts empty and the command lists the columns to choose from. A column whose type no
+starts empty and the command lists the columns to choose from, without a `user_id` that references
+`users`. A column whose type no
 `field.*` declares, such as an array, `point` or `money`, or whose name is not a plain
 identifier, is listed in the output and left as a comment in the `fields` block.
 
@@ -205,7 +225,8 @@ bun strata model:sync Product
   seeders: exposing a column is your decision. Instead it prints, for each added column, the lines
   to paste into each of those files that exists and into the resource test, and for each removed
   column every line under `src/` and `tests/` that still names it (migrations aside). `--dry-run`
-  prints the same. A generated factory's record type requires every column, so `bun run check`
+  prints the same. A column of an enumerated type, or a `text` or `varchar` column whose only `CHECK` lists its values,
+  is printed as an `enum`. A generated factory's record type requires every column, so `bun run check`
   fails until the factory lists a new one. After `add_stock_to_products`, follow the printed lines,
   then run `bun run check` and `bun test`.
   For a computed (`GENERATED ALWAYS AS`) column it prints the record type without it, since no

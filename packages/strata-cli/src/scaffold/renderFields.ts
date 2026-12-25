@@ -1,7 +1,7 @@
 /** What each declared field contributes to the generated files. */
 import type { ModelFieldType } from '@getstrata/core/database/model';
 
-import { type ColumnType, DECIMAL, type FieldSpec, modelFieldType } from './fields.ts';
+import { type ColumnType, DECIMAL, FIELD_TYPES, type FieldSpec, isClientSet } from './fields.ts';
 import { escapeUnprintable, tsString } from './literals.ts';
 
 /** A column of a model's `fields` block. */
@@ -12,7 +12,7 @@ interface ModelEntry {
 }
 
 function modelEntry({ name, type, nullable }: FieldSpec): ModelEntry {
-	return { name, type: modelFieldType(type), nullable };
+	return { name, type: FIELD_TYPES[type], nullable };
 }
 
 function fieldSource(type: ModelFieldType, nullable: boolean): string {
@@ -26,6 +26,33 @@ function digits({ precision = DECIMAL.precision, scale = DECIMAL.scale }: FieldS
 	return { precision, scale, whole: precision - scale };
 }
 
+/** A value with as many whole digits and places as the column keeps: more would not fit. */
+function shapedDecimal(spec: FieldSpec, integral: string, fraction: string): string {
+	const { whole, scale } = digits(spec);
+
+	const leading = whole > 0 ? integral.slice(-whole) : '0';
+
+	return scale ? `${leading}.${fraction.padEnd(scale, '0').slice(0, scale)}` : leading;
+}
+
+/** The expression of a random value the column returns as written. */
+function uniqueDecimal(spec: FieldSpec): string {
+	const { whole, scale } = digits(spec);
+
+	// Only the places can differ when no whole digit fits.
+	const random = Math.min(whole > 0 ? whole : scale, 9);
+
+	const number = `String(Math.floor(Math.random() * ${10 ** random}))`;
+
+	if (whole > 0) {
+		return scale ? `${number} + ".${'0'.repeat(scale)}"` : number;
+	}
+
+	const padded = `"0." + ${number}.padStart(${random}, "0")`;
+
+	return scale > random ? `${padded} + "${'0'.repeat(scale - random)}"` : padded;
+}
+
 /** A decimal as PostgreSQL returns it from the column: padded to its scale. */
 function paddedDecimal(value: string, spec: FieldSpec): string {
 	const [whole = '0', fraction = ''] = value.split('.');
@@ -34,6 +61,9 @@ function paddedDecimal(value: string, spec: FieldSpec): string {
 
 	return scale ? `${whole}.${fraction.padEnd(scale, '0')}` : whole;
 }
+
+/** The values of an `enum`, as the items of an array literal. */
+const enumValues = ({ values = [] }: FieldSpec) => values.map(tsString).join(', ');
 
 function columnCall(spec: FieldSpec): string {
 	const { name, type, length } = spec;
@@ -46,6 +76,10 @@ function columnCall(spec: FieldSpec): string {
 		const { precision, scale } = digits(spec);
 
 		return `table.decimal("${name}", ${precision}, ${scale})`;
+	}
+
+	if (type === 'enum') {
+		return `table.enum("${name}", [${enumValues(spec)}])`;
 	}
 
 	return `table.${type === 'bigint' ? 'bigInteger' : type}("${name}")`;
@@ -182,10 +216,12 @@ function factoryValue(spec: FieldSpec, className: string): string {
 			return unique ? RANDOM_INTEGER : '1';
 		case 'bigint':
 			return unique ? `String(${RANDOM_INTEGER})` : '"1"';
+		case 'enum':
+			return tsString(spec.values?.[0] ?? '');
 		case 'float':
 			return unique ? 'Math.random()' : '1.5';
 		case 'decimal':
-			return unique ? `String(${RANDOM_INTEGER})` : JSON.stringify(paddedDecimal('9.99', spec));
+			return unique ? uniqueDecimal(spec) : JSON.stringify(shapedDecimal(spec, '9', '99'));
 		case 'boolean':
 			return 'true';
 		case 'uuid':
@@ -205,8 +241,18 @@ function factoryValue(spec: FieldSpec, className: string): string {
 	}
 }
 
-/** Request values travel as JSON, which has no bytes: binary columns stay out of requests. */
-const isRequestField = ({ type }: FieldSpec) => type !== 'binary';
+/** Values travel as JSON, which has no bytes: binary columns stay out of requests and output. */
+const isExposed = ({ type }: FieldSpec) => type !== 'binary';
+
+/** A column a request names. */
+const isRequestField = (spec: FieldSpec) => isExposed(spec) && isClientSet(spec);
+
+/** What `store` adds to the input for the owner, as an entry of the second argument of `create`. */
+function ownerEntry(fields: readonly FieldSpec[]): string | undefined {
+	const owner = fields.find((spec) => spec.owner);
+
+	return owner && `${owner.name}: Number(user.id)`;
+}
 
 function typeRules(spec: FieldSpec): string[] {
 	const { type, length } = spec;
@@ -219,8 +265,10 @@ function typeRules(spec: FieldSpec): string[] {
 		case 'integer':
 			return ['integerRange(-2_147_483_648, 2_147_483_647)'];
 		case 'bigint':
-			// Eighteen digits always fit; JSON numbers this large would lose precision.
-			return ['stringRule()', 'pattern(/^[1-9][0-9]{0,17}$/)'];
+			// A key is positive.
+			return [spec.relation ? 'bigintString(1n)' : 'bigintString()'];
+		case 'enum':
+			return [`enumRule([${enumValues(spec)}])`];
 		case 'float':
 			return ['numberRule()'];
 		case 'decimal': {
@@ -292,7 +340,9 @@ function renderRequest(
 
 	// An account id alone says nothing about this workspace: the reference must name a member.
 	const members = tenant
-		? fields.filter((spec) => spec.relation?.related.accountDirectory).map((spec) => spec.name)
+		? fields
+				.filter((spec) => isRequestField(spec) && spec.relation?.related.accountDirectory)
+				.map((spec) => spec.name)
 		: [];
 
 	// A web request also takes the fields of an HTML form.
@@ -326,6 +376,7 @@ function presenterField(spec: FieldSpec): { entry: string; dates: boolean } {
 		text: '{ type: "string" }',
 		integer: '{ type: "integer" }',
 		bigint: '{ type: "string" }',
+		enum: `{ type: "string", enum: [${enumValues(spec)}] }`,
 		float: '{ type: "number" }',
 		decimal: '{ type: "string" }',
 		boolean: '{ type: "boolean" }',
@@ -364,17 +415,13 @@ function presenterField(spec: FieldSpec): { entry: string; dates: boolean } {
 
 /** The `id` entry and one per field, for `defineJsonResource`. Binary columns are not exposed. */
 function presenterFields(fields: readonly FieldSpec[], id?: string) {
-	const rendered = fields.filter(isRequestField).map(presenterField);
+	const rendered = fields.filter(isExposed).map(presenterField);
 
 	return {
 		entries: [...(id ? [id] : []), ...rendered.map(({ entry }) => entry)].join('\n'),
 		dates: rendered.some(({ dates }) => dates),
 	};
 }
-
-/** A random whole number in the form the column returns. */
-const decimalInteger = (spec: FieldSpec) =>
-	`String(${RANDOM_INTEGER}) + ${JSON.stringify(paddedDecimal('0', spec).slice(1))}`;
 
 /** The JSON values the generated HTTP test creates and then updates one field with. */
 function testValue(spec: FieldSpec): { create: string; update: string } {
@@ -388,6 +435,8 @@ function testValue(spec: FieldSpec): { create: string; update: string } {
 	// A unique column needs a new value on every run.
 	const distinct = factoryValue({ ...spec, nullable: false }, '');
 
+	const [first = '', second = first] = (spec.values ?? []).map(tsString);
+
 	const values = (
 		{
 			string: unique ? ['crypto.randomUUID()', 'crypto.randomUUID()'] : ['"Example"', '"Renamed"'],
@@ -396,11 +445,12 @@ function testValue(spec: FieldSpec): { create: string; update: string } {
 			bigint: ['"1"', '"2"'],
 			float: unique ? ['Math.random()', 'Math.random()'] : ['1.5', '2.5'],
 			decimal: unique
-				? [decimalInteger(spec), decimalInteger(spec)]
+				? [distinct, distinct]
 				: [
-						JSON.stringify(paddedDecimal('19.99', spec)),
-						JSON.stringify(paddedDecimal('24.5', spec)),
+						JSON.stringify(shapedDecimal(spec, '19', '99')),
+						JSON.stringify(shapedDecimal(spec, '24', '5')),
 					],
+			enum: [first, second],
 			boolean: ['true', 'false'],
 			uuid: ['crypto.randomUUID()', 'crypto.randomUUID()'],
 			date: unique ? [distinct, distinct] : ['"2026-01-02"', '"2026-03-04"'],
@@ -419,9 +469,11 @@ export type { ModelEntry };
 export {
 	factoryValue,
 	fieldSource,
+	isExposed,
 	isRequestField,
 	migrationColumns,
 	modelEntry,
+	ownerEntry,
 	presenterFields,
 	renderRequest,
 	testValue,

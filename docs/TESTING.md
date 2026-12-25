@@ -43,7 +43,8 @@ Other connections to it, such as a database console, are closed when a file star
 migration role may close them.
 Pending migrations are applied before the first file. After a changed migration the database is
 emptied and migrated again: every object of `public`, as `bun strata migrate:fresh --test`
-empties it, and the other schemas the migration role owns. The database, `public` itself and their
+empties it, and the other schemas the migration role owns. A schema the migration role has no
+`USAGE` on is not reset, even where the runtime role writes to it. The database, `public` itself and their
 grants and settings stay. So does an extension another role installed, with the schema it is in;
 extensions the migration role installed are dropped, for its migrations to create again.
 A role that is not a superuser cannot create roles, so create the runtime and operations roles

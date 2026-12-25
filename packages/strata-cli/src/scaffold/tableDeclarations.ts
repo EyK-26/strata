@@ -8,6 +8,8 @@ type KeyColumn = 'integer' | 'bigint' | 'uuid' | 'text';
 interface TableDeclaration {
 	/** A migration creates the table. */
 	readonly created: boolean;
+	/** The create statement, from the table's name up to the next table. */
+	readonly definition?: string;
 	/** The key column's type, when the create statement states one that can be referenced. */
 	readonly keyColumn?: KeyColumn;
 	/** A migration enables row-level security on the table, in a form read here. */
@@ -239,7 +241,8 @@ async function tableDeclaration(
 		const end = after.search(/\bschema\.\w+\(|\bCREATE TABLE\b/i);
 
 		declaration.created = true;
-		declaration.keyColumn = keyColumnIn(end < 0 ? after : after.slice(0, end), key);
+		declaration.definition = end < 0 ? after : after.slice(0, end);
+		declaration.keyColumn = keyColumnIn(declaration.definition, key);
 	}
 
 	// A table with a tenant column is tenant-owned whatever else is said of it.

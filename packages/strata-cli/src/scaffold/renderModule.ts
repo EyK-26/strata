@@ -7,6 +7,8 @@ type ModuleRenderOptions = {
 	moduleName: string;
 	moduleIdentifier: string;
 	withWeb: boolean;
+	/** What `store` sets beside the input: the owner of the record. */
+	owner?: string | undefined;
 };
 
 function moduleModelImport(name: string, reserved: readonly string[]) {
@@ -38,7 +40,7 @@ const moduleTable = (moduleSlug: string) => pluralize(moduleSlug).replaceAll('-'
 function renderModuleHttp(
 	moduleName: string,
 	collection: string,
-	{ rls }: { rls: boolean },
+	{ rls, owner }: { rls: boolean; owner?: string | undefined },
 ): [string, string][] {
 	const controllerModel = moduleModelImport(moduleName, ['Context']);
 
@@ -70,8 +72,8 @@ export class ${moduleName}Controller {
     return ${model}.query().paginate(page);
   }
 
-  store({ input }: Context<{ input: typeof Store${moduleName}Request }>) {
-    return ${model}.create(input);
+  store({ input${owner ? ', user' : ''} }: Context<{ input: typeof Store${moduleName}Request }>) {
+    return ${model}.create(input${owner ? `, { ${owner} }` : ''});
   }
 
   show({ record }: Context<{ record: ${model} }>) {
@@ -179,7 +181,7 @@ export default class ${moduleName}Policy extends Policy {
 ${policyActions(false, pluralSlug, policyModel.local)}}
 `,
 		],
-		...renderModuleHttp(moduleName, pluralSlug, { rls: false }),
+		...renderModuleHttp(moduleName, pluralSlug, { rls: false, owner: options.owner }),
 		[
 			'index.ts',
 			renderModuleManifest(

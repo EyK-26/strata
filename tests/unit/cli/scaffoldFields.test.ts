@@ -348,7 +348,9 @@ export class ${name} extends defineModel({
 			expect(factory).toContain(parameter);
 		}
 
-		expect(await read('src/http/requests/StoreItemRequest.ts')).toContain('[0-9]{0,17}');
+		expect(await read('src/http/requests/StoreItemRequest.ts')).toContain(
+			'ledger_id: [required(), bigintString(1n)]',
+		);
 		const feature = await read('tests/feature/ItemResource.test.ts');
 
 		expect(feature).toContain('.get("code");');
@@ -698,8 +700,9 @@ db.unsafe("COMMENT ON POLICY p ON manuals IS 'strata:tenant-column=workspace_id'
 
 		const feature = await read('tests/feature/ItemResource.test.ts');
 
-		expect(feature).toContain('user_id: user1,');
-		expect(feature).toContain('Profile.create({}, { user_id: user1 })');
+		// The parent's account is made for it; the record's own is whoever signs in.
+		expect(feature).toContain('Profile.create({}, { user_id: user4 })');
+		expect(feature).not.toContain('user_id: user4,');
 		expect(feature).not.toContain('User.create');
 	}));
 
@@ -730,10 +733,10 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 		const log = spyOn(console, 'log').mockImplementation(() => {});
 
 		try {
-			await makeModelCommand('Task', '-a', '--fields=user:belongsTo,editor:belongsTo:User?');
+			await makeModelCommand('Task', '-a', '--fields=author:belongsTo:User,editor:belongsTo:User?');
 			const printed = log.mock.calls.join('\n');
 
-			expect(printed).toContain('An account cannot be deleted while Task.user_id references it.');
+			expect(printed).toContain('An account cannot be deleted while Task.author_id references it.');
 			expect(printed).toContain('Deleting an account sets Task.editor_id to null.');
 		} finally {
 			log.mockRestore();
@@ -742,13 +745,13 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 		for (const action of ['Store', 'Update']) {
 			const request = await read(`src/http/requests/${action}TaskRequest.ts`);
 
-			expect(request).toContain('user_id: activeWorkspaceMember(),');
+			expect(request).toContain('author_id: activeWorkspaceMember(),');
 			expect(request).toContain('editor_id: activeWorkspaceMember(),');
 		}
 
 		const feature = await read('tests/feature/TaskResource.test.ts');
 
-		for (const column of ['user_id', 'editor_id']) {
+		for (const column of ['author_id', 'editor_id']) {
 			expect(feature).toContain(`["${column}", 2_147_483_647],`);
 		}
 
@@ -756,7 +759,7 @@ export class User extends defineModel({ table: "users", fields: { id: field.numb
 
 		for (const line of [
 			'// Required: an account referenced here cannot be deleted while such a row exists.',
-			'["user_id"], "users", ["id"], { acrossTenants: true }',
+			'["author_id"], "users", ["id"], { acrossTenants: true }',
 		]) {
 			expect(created).toContain(line);
 		}
@@ -776,7 +779,7 @@ test('without tenancy an account reference is an ordinary key', () =>
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `,
 		);
-		await makeModelCommand('Task', '-a', '--fields=user:belongsTo?');
+		await makeModelCommand('Task', '-a', '--fields=author:belongsTo:User?');
 
 		expect(await read('src/http/requests/StoreTaskRequest.ts')).not.toContain('databaseRules');
 		expect(await migration('_create_tasks.ts')).toMatch(
@@ -1070,3 +1073,288 @@ test('a module shows another column when it has no name', () =>
 		expect(feature).toContain('test("the page lists the records"');
 		expect(feature).toMatch(/records: \[created\.json\]/);
 	}));
+
+const USER_MODEL = `import { defineModel, field } from "@getstrata/core/database/model";
+
+export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
+`;
+
+describe('the owner of a record, the user relation to User', () => {
+	for (const rls of [false, true]) {
+		test(`is the signed-in user in a resource and a module${rls ? ' under RLS' : ''}`, () =>
+			workspace(async (read) => {
+				await mkdir('src/models', { recursive: true });
+				await writeFile('src/models/User.ts', USER_MODEL);
+				await writeFile('src/routes/web.ts', 'export default defineRoutes({});\n');
+				await makeResourceCommand('Note', '--web', '--fields=title:string,user:belongsTo');
+				await makeModuleCommand('memo', '--fields=title:string,user:belongsTo?');
+
+				for (const [model, request, controller] of [
+					[
+						'src/models/Note.ts',
+						'src/http/requests/StoreNoteRequest.ts',
+						'src/http/controllers/NoteController.ts',
+					],
+					[
+						'src/modules/memo/models/Memo.ts',
+						'src/modules/memo/http/requests/StoreMemoRequest.ts',
+						'src/modules/memo/http/controllers/MemoController.ts',
+					],
+				] as const) {
+					expect(await read(model)).toContain('static $fillable = ["title"] as const;');
+					expect(await read(request)).not.toContain('user_id');
+					expect(await read(request.replace('Store', 'Update'))).not.toContain('user_id');
+					expect(await read(controller)).toContain('.create(input, { user_id: Number(user.id) });');
+					expect(await read(controller)).toContain('record.update(input);');
+				}
+
+				expect(await read('src/http/controllers/NoteWebController.ts')).toContain(
+					'await ResourceModel.create(input, { user_id: Number(user.id) });',
+				);
+				expect(await read('resources/js/components/note-fields.tsx')).not.toContain('user_id');
+				// The factory, which seeds and tests may call, still says whose the record is.
+				expect(await read('src/db/factories/NoteFactory.ts')).toContain('user_id: userId');
+
+				const feature = await read('tests/feature/NoteResource.test.ts');
+
+				expect(feature).toContain('const stranger = (await app.user()).id;');
+				expect(feature).toContain('.assertJson({ ...values, user_id: signedIn.id });');
+				expect(feature).toContain('{ ...changes, user_id: stranger }');
+				expect(feature).toContain('formData({ ...values, user_id: stranger })');
+				// An edit that names another account leaves the owner as it was.
+				expect(feature).toContain('formData({ ...changes, user_id: stranger })');
+
+				if (!rls) {
+					expect(feature).toMatch(
+						/formData\(\{ \.\.\.changes, user_id: stranger \}\),\s+\)\s+\)\.assertRedirect\("\/notes"\);\s+\(await client\.get\(\["api\.notes\.show", \{ id \}\]\)\)\s+\.assertOk\(\)\s+\.assertJson\(\{ \.\.\.changes, user_id: signedIn\.id \}\);/,
+					);
+				}
+
+				// So does an update through the API.
+				expect(feature).toMatch(
+					/client\.patch\([^;]+\{ \.\.\.changes, user_id: stranger \}[^;]+\.assertJson\(\{ \.\.\.changes, user_id: signedIn\.id \}\);/,
+				);
+				expect(feature).not.toContain('["user_id",');
+				expect(await read('tests/feature/MemoModule.test.ts')).toContain(
+					'{ ...values, user_id: stranger }',
+				);
+			}, rls));
+	}
+
+	test('cannot come from the route, nor be all a request would take', () =>
+		workspace(async () => {
+			await mkdir('src/models', { recursive: true });
+			await writeFile('src/models/User.ts', USER_MODEL);
+			await expect(
+				makeResourceCommand('Note', '--crud', '--parent=User', '--fields=title:string'),
+			).rejects.toThrow('would let the URL name the owner');
+			await expect(
+				makeResourceCommand('Note', '--crud', '--fields=user:belongsTo'),
+			).rejects.toThrow('needs a field a request may set');
+		}));
+});
+
+describe('decimal, enum and bigint fields', () => {
+	test('are split at the commas outside their parentheses', () => {
+		expect(
+			parseFields('price:decimal(10, 2)=9.5,state:enum(draft,live)?=live,views:bigint=-007'),
+		).toEqual([
+			expect.objectContaining({ type: 'decimal', precision: 10, scale: 2, default: '9.5' }),
+			expect.objectContaining({
+				type: 'enum',
+				values: ['draft', 'live'],
+				nullable: true,
+				default: 'live',
+			}),
+			expect.objectContaining({ type: 'bigint', default: '-7' }),
+		]);
+		expect(parseFields('ratio:decimal(2,2)=0.25:unique'.replace('=0.25:unique', '?'))).toEqual([
+			expect.objectContaining({ precision: 2, scale: 2, nullable: true }),
+		]);
+	});
+
+	for (const [value, message] of [
+		['a:decimal(0,0)', 'not a precision'],
+		['a:decimal(1001,2)', 'not a precision'],
+		['a:decimal(4,5)', 'not a precision'],
+		['a:decimal(10)', 'not a precision'],
+		['a:decimal(x,2)', 'not a precision'],
+		['a:decimal(4,2)=123.4', 'not a decimal default'],
+		['a:decimal(4,2)=1.234', 'not a decimal default'],
+		['a:enum', 'empty enum value'],
+		['a:enum()', 'empty enum value'],
+		['a:enum(x,,y)', 'empty enum value'],
+		['a:enum(x,y,x)', 'lists the enum value x twice'],
+		['a:enum(x,"y")', 'is not an enum value'],
+		['a:enum(x,y)=z', 'not an enum default'],
+		['a:enum(x,y):unique', 'cannot be unique'],
+		['a:enum(x,y', 'Unknown field type'],
+		['a:string(20)', 'takes nothing in parentheses'],
+		['a:bigint=1.5', 'not a bigint default'],
+		['a:bigint=9223372036854775808', 'not a bigint default'],
+		['a:bigint=-9223372036854775809', 'not a bigint default'],
+		['a:string=x(,b:integer', 'may not hold a comma'],
+		['a:string=x(y,b:string=z)', 'may not hold a comma'],
+		['a:string=x),b:integer', 'may not hold a comma'],
+	] as const) {
+		test(`rejects ${JSON.stringify(value)}`, () => {
+			expect(() => parseFields(value)).toThrow(message);
+		});
+	}
+
+	test('reach the migration, model, rules, presenter, pages and tests', () =>
+		workspace(async (read) => {
+			await writeFile('src/routes/web.ts', 'export default defineRoutes({});\n');
+			await makeResourceCommand(
+				'Offer',
+				'--web',
+				'--fields=price:decimal(5,2),state:enum(draft,live),views:bigint,total:decimal(3,3):unique',
+			);
+
+			const created = await migration('_create_offers.ts');
+
+			for (const line of [
+				'table.decimal("price", 5, 2);',
+				'table.enum("state", ["draft", "live"]);',
+				'table.bigInteger("views");',
+			]) {
+				expect(created).toContain(line);
+			}
+
+			expect(await read('src/models/Offer.ts')).toContain('state: field.string(),');
+			const request = await read('src/http/requests/StoreOfferRequest.ts');
+
+			expect(request).toContain('state: [required(), enumRule(["draft", "live"])],');
+			expect(request).toContain('decimal(0, 2), pattern(/^[+-]?[0-9]{1,3}(?:[.]|$)/)');
+			expect(request).toContain('views: [required(), bigintString()],');
+			expect(await read('src/http/resources/OfferResource.ts')).toContain(
+				'schema: { type: "string", enum: ["draft", "live"] }',
+			);
+			expect(await read('resources/js/components/offer-fields.tsx')).toMatch(
+				/name="state"\s+label="State"\s+type="select"\s+options=\{\["draft", "live"\]\}\s+required/,
+			);
+			expect(await read('resources/js/components/field.tsx')).toContain('<select {...control}>');
+			expect(await read('resources/js/components/field.tsx')).toContain(
+				'{blank && <option value="">Choose</option>}',
+			);
+			const feature = await read('tests/feature/OfferResource.test.ts');
+
+			expect(feature).toContain('price: "19.99",');
+			expect(feature).toContain('state: "draft",');
+			expect(feature).toContain('state: "live",');
+			// A unique decimal without a whole digit differs in its places alone.
+			expect(feature).toContain('total: "0." + String(Math.floor(Math.random() * 1000))');
+			expect(await read('src/db/factories/OfferFactory.ts')).toContain('price: "9.99"');
+		}));
+});
+
+describe('the owner of a record, at the edges', () => {
+	test('is kept beside the parent the route names', () =>
+		workspace(async (read) => {
+			await mkdir('src/models', { recursive: true });
+			await writeFile('src/models/User.ts', USER_MODEL);
+			await makeModelCommand('Offer', '-a', '--fields=name:string');
+			await makeResourceCommand(
+				'Comment',
+				'--crud',
+				'--parent=Offer',
+				'--fields=body:string,user:belongsTo',
+			);
+			expect(await read('src/http/controllers/CommentController.ts')).toMatch(
+				/\.create\(input, \{\s+offer_id: parent\.id,\s+user_id: Number\(user\.id\),\s+\}\);/,
+			);
+		}));
+
+	test('is only a reference to the users table', () =>
+		workspace(async (read) => {
+			await mkdir('src/models', { recursive: true });
+			await writeFile(
+				'src/models/Member.ts',
+				USER_MODEL.replace('class User', 'class Member').replace('"users"', '"members"'),
+			);
+			await makeResourceCommand('Note', '--crud', '--fields=user:belongsTo:Member');
+			expect(await read('src/models/Note.ts')).toContain(
+				'static $fillable = ["user_id"] as const;',
+			);
+			expect(await read('src/http/controllers/NoteController.ts')).toContain('.create(input);');
+		}, false));
+
+	test('typed as a plain column is warned about', () =>
+		workspace(async () => {
+			const warn = spyOn(console, 'warn').mockImplementation(() => {});
+
+			try {
+				await makeResourceCommand('Note', '--crud', '--fields=user_id:integer');
+				expect(warn.mock.calls).toEqual([[expect.stringContaining('user:belongsTo')]]);
+				await makeModelCommand('Memo', '--fields=user_id:integer');
+				expect(warn.mock.calls).toHaveLength(2);
+			} finally {
+				warn.mockRestore();
+			}
+		}, false));
+});
+
+test('the hint for a required column names the type as typed, and what a nullable owner means', () =>
+	workspace(async () => {
+		await mkdir('src/models', { recursive: true });
+		await writeFile('src/models/User.ts', USER_MODEL);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+
+		try {
+			await makeMigrationCommand(
+				'add_things_to_items',
+				'--fields=channel:enum(web,store),rate:decimal(4,2),user:belongsTo',
+			);
+			const [channel, rate, owner] = warn.mock.calls.map(([line]) => String(line));
+
+			expect(channel).toContain('(channel:enum(web,store)=value)');
+			expect(channel).toContain('(channel:enum(web,store)?)');
+			expect(rate).toContain('(rate:decimal(4,2)=value)');
+			expect(owner).toContain(
+				'(user:belongsTo?): the rows the table already holds then have no owner',
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	}, false));
+
+test('a parent without a factory gets a value its column accepts', () =>
+	workspace(async (read) => {
+		await makeModuleCommand(
+			'Region',
+			'--fields=state:enum(draft,live),area:decimal(5,2),people:bigint',
+		);
+		await makeResourceCommand('Crate', '--crud', '--fields=region:belongsTo');
+		expect(await read('tests/feature/CrateResource.test.ts')).toContain(
+			'Region.create({}, { state: "draft", area: "0", people: "0" })',
+		);
+	}, false));
+
+test('a select offers no choice only where the column may be left or cleared', () =>
+	workspace(async (read) => {
+		await writeFile('src/routes/web.ts', 'export default defineRoutes({});\n');
+		await makeResourceCommand(
+			'Offer',
+			'--web',
+			'--fields=state:enum(a,b)=a,kind:enum(a,b),mood:enum(a,b)?=a',
+		);
+		const form = await read('resources/js/components/offer-fields.tsx');
+
+		expect(form.match(/blank=\{false\}/g)).toHaveLength(1);
+		expect(form).toMatch(/name="state"[^/]*blank=\{false\}/);
+	}));
+
+test('a bigint takes the whole signed 64-bit range', () => {
+	expect(
+		parseFields('a:bigint=9223372036854775807,b:bigint=-9223372036854775808').map(
+			(spec) => spec.default,
+		),
+	).toEqual(['9223372036854775807', '-9223372036854775808']);
+});
+
+test('a default may hold parentheses in pairs', () => {
+	expect(parseFields('a:string=x (y),b:integer').map((spec) => spec.default)).toEqual([
+		'x (y)',
+		undefined,
+	]);
+});

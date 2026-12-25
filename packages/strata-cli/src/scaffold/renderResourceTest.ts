@@ -59,6 +59,11 @@ function renderWebTest(
 		readonly edits: string;
 		/** What the form posts to be refused; none when it accepts whatever it is sent. */
 		readonly refused: string | undefined;
+		/** The statements that sign in the client. */
+		readonly writer: string;
+		/** The entries of a request that names another account, and of what it gets instead. */
+		readonly claim: string | undefined;
+		readonly owned: string | undefined;
 	},
 ) {
 	const shown = `  (await client.get("${page.target}")).assertOk().assertPage(${page.component.name}, ${page.props});`;
@@ -79,7 +84,7 @@ ${shown}
 
 	return `
 test("a record is created, listed, edited and deleted in the pages", async () => {
-${options.setUp}  const client = await admin();
+${options.setUp}${options.writer}
 
 ${shown}${
 		options.refused === undefined
@@ -88,15 +93,15 @@ ${shown}${
   // A refused post goes back to the form.
   (await client.post("${form.store}", ${options.refused})).assertRedirect("${form.back}");`
 	}
-  (await client.post("${form.store}", formData(values))).assertRedirect("${form.redirect}");
+  (await client.post("${form.store}", formData(${overriding('values', [options.claim])}))).assertRedirect("${form.redirect}");
   await app.assertDatabaseCount("${options.table}", 1);
 
   const { id } = (await client.get("${form.list}")).assertOk().json.data[0];
 
   (await client.get("${form.index}")).assertOk().assertSee(\`href="${form.redirect}/\${id}/edit"\`);
   (await client.get(["${form.edit}", { id }])).assertOk().assertSee("<form");
-  (await client.patch(["${form.update}", { id }], formData(${options.edits}))).assertRedirect("${form.redirect}");
-  (await client.get(["${form.show}", { id }])).assertOk().assertJson(${options.edits});
+  (await client.patch(["${form.update}", { id }], formData(${overriding(options.edits, [options.claim])}))).assertRedirect("${form.redirect}");
+  (await client.get(["${form.show}", { id }])).assertOk().assertJson(${overriding(options.edits, [options.owned])});
   (await client.delete(["${form.destroy}", { id }])).assertRedirect("${form.redirect}");
   await app.assertDatabaseCount("${options.table}", 0);
 });
@@ -187,11 +192,21 @@ function renderParents(options: ResourceTestOptions) {
 	};
 
 	for (const parent of options.parents) {
-		create(parent);
+		// The owner is who signs in: no record is made for it.
+		if (!options.fields.some((spec) => spec.owner && spec.name === parent[0])) {
+			create(parent);
+		}
 	}
 
 	return { imports: [...imports], statements, ids };
 }
+
+/** `base` with `entries` in place of its own. */
+const overriding = (base: string, entries: readonly (string | false | undefined)[]) => {
+	const given = entries.filter(Boolean);
+
+	return given.length ? `{ ...${base}, ${given.join(', ')} }` : base;
+};
 
 /** A feature test of the generated resource that passes before the application edits anything. */
 function renderResourceTest(options: ResourceTestOptions): string {
@@ -199,7 +214,21 @@ function renderResourceTest(options: ResourceTestOptions): string {
 
 	const parents = renderParents(options);
 
-	const fields = options.fields.filter((spec) => isRequestField(spec) && !spec.fromRoute);
+	const fields = options.fields.filter(isRequestField);
+
+	const owner = options.fields.find((spec) => spec.owner);
+
+	// A request that names another account is answered as one that names none.
+	const claim = owner && `${owner.name}: stranger`;
+
+	const owned = owner && `${owner.name}: signedIn.id`;
+
+	/** An administrator's client, which with an owner knows both accounts. */
+	const writer = owner
+		? `  const signedIn = await app.user({ role: "admin" });
+  const client = app.actingAs(signedIn);
+  const stranger = (await app.user()).id;`
+		: '  const client = await admin();';
 
 	// An edit form sends nothing for `null`, so it types a value where an API update clears one.
 	const entries = (name: 'create' | 'update' | 'edit') =>
@@ -271,9 +300,9 @@ ${object('update', '  ')}};${declared('')}`;
 	const routeFor = (action: string) => route(action, 'id: record.id');
 
 	// The parent is the one in the URL: the server does not read the one a body names.
-	const posted = nested ? `{ ...values, ${nested.column}: 2_147_483_647 }` : 'values';
+	const posted = overriding('values', [nested && `${nested.column}: 2_147_483_647`, claim]);
 
-	const expected = nested ? `{ ...values, ${nested.column}: ${nested.param} }` : 'values';
+	const expected = overriding('values', [nested && `${nested.column}: ${nested.param}`, owned]);
 
 	// What a create without any field is told it lacks.
 	const required = fields.filter((spec) => !spec.nullable && spec.default === undefined);
@@ -292,10 +321,18 @@ ${object('update', '  ')}};${declared('')}`;
 
 	const param = nested ? nested.param : '';
 
+	/** A record that exists, and the version of it that writes are conditional on. */
+	const stored = `  const created = (await client.post(${route('store')}, ${posted})).assertCreated();
+
+  const record = { id: created.json.id };
+
+  const match = await client.get(${routeFor('show')});
+`;
+
 	const invalid = wrong.length
 		? `
 test("invalid input is refused", async () => {
-${setUp(['values', param])}  const client = await admin();
+${setUp(['values', param])}${writer}
 ${
 	required.length
 		? `
@@ -303,12 +340,7 @@ ${
 `
 		: ''
 }
-  const created = (await client.post(${route('store')}, ${posted})).assertCreated();
-
-  const record = { id: created.json.id };
-
-  const match = await client.get(${routeFor('show')});
-
+${stored}
   // A new record and a changed one are held to the same rules.
   for (const [name, value] of [
 ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
@@ -335,6 +367,9 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 				store: `${routes}.store`,
 				edits,
 				refused,
+				writer,
+				claim,
+				owned,
 			})
 		: '';
 
@@ -363,7 +398,7 @@ ${setUp(['values', param])}  const elsewhere = await app.workspace();
 test("a record of another workspace is not found", async () => {
   const other = await app.workspace();
 ${built ? `\n  const { values${param ? `, ${param}` : ''} } = await input(other.id);\n` : ''}
-  const record = await app.run(() => ${model.name}.create({}, ${nested ? `{ ...values, ${nested.column}: ${param} }` : 'values'}), {
+${owner ? '  const author = (await app.user({ workspace: other })).id;\n' : ''}  const record = await app.run(() => ${model.name}.create({}, ${overriding('values', [nested && `${nested.column}: ${param}`, owner && `${owner.name}: author`])}), {
     workspace: other,
   });
 
@@ -372,15 +407,7 @@ ${built ? `\n  const { values${param ? `, ${param}` : ''} } = await input(other.
 `
 		: '';
 
-	return `${imports.join('\n')}
-
-const app = useApplication();
-
-const admin = async () => app.actingAs(await app.user({ role: "admin" }));
-
-${values}
-${web?.form ? `\n${FORM_DATA}` : ''}
-test("a guest is refused", async () => {
+	const tests = `test("a guest is refused", async () => {
 ${setUp(['values', param])}
   (await app.get(${route('index')})).assertUnauthorized();
   (await app.post(${route('store')}, values)).assertUnauthorized();
@@ -393,21 +420,16 @@ ${setUp(['values', 'changes', param])}  const member = app.actingAs(await app.us
   (await member.post(${route('store')}, values)).assertForbidden();
 
   // A record that exists is not found for one who may not see or change it.
-  const client = await admin();
+${writer}
 
-  const created = (await client.post(${route('store')}, ${posted})).assertCreated();
-
-  const record = { id: created.json.id };
-
-  const match = await client.get(${routeFor('show')});
-
+${stored}
   (await member.get(${routeFor('show')})).assertNotFound();
   (await member.patch(${routeFor('update')}, changes, { match })).assertNotFound();
   (await member.delete(${routeFor('destroy')}, { match })).assertNotFound();
 });
 
 test("an administrator creates, reads, lists, updates and deletes", async () => {
-${setUp(['values', 'changes', param])}  const client = await admin();
+${setUp(['values', 'changes', param])}${writer}
 
   const created = (await client.post(${route('store')}, ${posted}))
     .assertCreated()
@@ -420,7 +442,7 @@ ${setUp(['values', 'changes', param])}  const client = await admin();
   (await client.get(${route('index')})).assertOk().assertJsonPath("data.0.id", record.id);
 
   // Writes to one record are conditional on the version that was read.
-  (await client.patch(${routeFor('update')}, changes, { match: shown })).assertOk().assertJson(changes);
+  (await client.patch(${routeFor('update')}, ${overriding('changes', [claim])}, { match: shown })).assertOk().assertJson(${overriding('changes', [owned])});
 
   const current = await client.get(${routeFor('show')});
 
@@ -435,6 +457,18 @@ ${setUp(['values', 'changes', param])}  const client = await admin();
 	}
 });
 ${invalid}${webTest}${otherWorkspace}`;
+
+	const admin = tests.includes('await admin()')
+		? '\nconst admin = async () => app.actingAs(await app.user({ role: "admin" }));\n'
+		: '';
+
+	return `${imports.join('\n')}
+
+const app = useApplication();
+${admin}
+${values}
+${web?.form ? `\n${FORM_DATA}` : ''}
+${tests}`;
 }
 
 export type { WebPages };

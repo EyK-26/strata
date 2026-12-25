@@ -156,6 +156,7 @@ async function resolveFields(
 				// The referencing column is whatever the parent's key column is.
 				type: related.column,
 				relation: { method, related, ...(isSelf ? { self: true } : {}) },
+				...(method === 'user' && related.accountDirectory ? { owner: true } : {}),
 			};
 		}),
 	);
@@ -223,6 +224,19 @@ const VALUES = {
 	binary: 'new Uint8Array([1])',
 } as const;
 
+/**
+ * A value for a column the model reads as a string and the database holds to more: the first of
+ * an enum, a number for a decimal or a bigint.
+ */
+function constrainedValue(definition: string, column: string): string | undefined {
+	const [, method, first] =
+		new RegExp(
+			`\\.(enum|decimal|bigInteger)\\(\\s*["']${column}["'](?:\\s*,\\s*\\[\\s*("[^"]*"|'[^']*'))?`,
+		).exec(definition) ?? [];
+
+	return method === 'enum' ? first : method && '"0"';
+}
+
 async function parentFixtures(
 	fields: readonly FieldSpec[],
 	root = process.cwd(),
@@ -273,6 +287,8 @@ async function parentFixtures(
 
 		const parents: (readonly [string, ParentFixture])[] = [];
 
+		const { definition = '' } = await tableDeclaration(related.table, related.key, root);
+
 		for (const [name, { type, nullable }] of columns) {
 			const generated =
 				// The database assigns numeric keys.
@@ -288,7 +304,7 @@ async function parentFixtures(
 			if (stem && !seen.has(stem) && sources.some(({ className }) => className === stem)) {
 				parents.push(await parent(name, stem));
 			} else {
-				values.push([name, VALUES[type]]);
+				values.push([name, constrainedValue(definition, name) ?? VALUES[type]]);
 			}
 		}
 

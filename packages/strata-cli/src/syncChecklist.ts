@@ -14,8 +14,10 @@ import { isImported } from './scaffold/imports.ts';
 import { escapeUnprintable, tsString } from './scaffold/literals.ts';
 import {
 	factoryValue,
+	isExposed,
 	isRequestField,
 	memberRules,
+	ownerEntry,
 	presenterField,
 	requestRules,
 	testValue,
@@ -43,9 +45,15 @@ const BASE_TYPES: ReadonlyMap<string, ColumnType> = new Map([
 	['bytea', 'binary'],
 ]);
 
+/** The account a row belongs to, which only the signed-in request names. */
+const isOwnerColumn = ({ name, references }: ColumnDescription) =>
+	name === 'user_id' && references === 'users';
+
 /** The column as the generators describe one. */
 function columnSpec(column: ColumnDescription): FieldSpec {
-	const type = BASE_TYPES.get(column.base) ?? 'text';
+	const values = column.labels?.length ? column.labels : undefined;
+
+	const type = values ? 'enum' : (BASE_TYPES.get(column.base) ?? 'text');
 
 	const [first, second] = [...(/\((\d+)(?:,(\d+))?\)/.exec(column.type)?.slice(1) ?? [])].map(
 		(digits) => (digits === undefined ? undefined : Number(digits)),
@@ -57,6 +65,8 @@ function columnSpec(column: ColumnDescription): FieldSpec {
 		nullable: column.nullable,
 		unique: column.unique === true,
 		index: false,
+		...(values ? { values } : {}),
+		...(isOwnerColumn(column) ? { owner: true } : {}),
 		...(type === 'string' && first ? { length: first } : {}),
 		...(type === 'decimal' && first ? { precision: first, scale: second ?? 0 } : {}),
 	};
@@ -85,6 +95,9 @@ function featureFiles(source: ModelSource, root: string) {
 		found(http, 'requests', group, `${action}${leaf}Request.ts`);
 
 	return {
+		controllers: [`${leaf}Controller.ts`, `${leaf}WebController.ts`].flatMap(
+			(name) => found(http, 'controllers', group, name) ?? [],
+		),
 		store: request('Store'),
 		update: request('Update'),
 		factory: found(root, 'src', 'db', 'factories', group, `${leaf}Factory.ts`),
@@ -253,6 +266,19 @@ function addedChecklist(
 		}),
 	);
 
+	const owner = ownerEntry(specs.map(({ spec }) => spec));
+
+	// The web controller of a module lists records and creates none.
+	for (const file of files.controllers.filter((file) =>
+		/\bstore\s*\(/.test(readFileSync(file, 'utf8')),
+	)) {
+		section(
+			file,
+			'in store, which takes user beside input, in the second argument of create()',
+			owner ? [`${owner},`] : [],
+		);
+	}
+
 	section(files.factory, 'in the definition', assignments);
 	const computed = computedRecordType(
 		files.factory,
@@ -269,7 +295,7 @@ function addedChecklist(
 
 	// A computed column is read like any other, though no write sets it.
 	const presented = specs
-		.filter(({ spec }) => isRequestField(spec))
+		.filter(({ spec }) => isExposed(spec))
 		.map(({ spec }) => presenterField(spec));
 
 	section(
@@ -356,4 +382,4 @@ async function removedReferences(
 	return lines;
 }
 
-export { addedChecklist, columnSpec, removedReferences };
+export { addedChecklist, columnSpec, isOwnerColumn, removedReferences };

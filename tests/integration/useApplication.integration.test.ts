@@ -792,6 +792,7 @@ export default defineMigration({
 			'INSERT INTO billing.invoices VALUES (1)',
 			// Another role's schema, and an extension it installed into one of the migrations'.
 			'CREATE SCHEMA theirs',
+			'CREATE TABLE theirs.secret (id serial)',
 			`CREATE SCHEMA tools AUTHORIZATION ${owner}`,
 			'CREATE EXTENSION citext SCHEMA tools',
 			`ALTER ROLE ${owner} NOCREATEDB`,
@@ -824,6 +825,9 @@ export default defineMigration({
 		expect(
 			await asSuperuser(["SELECT name FROM framework_migrations WHERE name = '0004_objects'"]),
 		).toHaveLength(1);
+		// A table in a schema the login may not use is none of a copy's concern.
+		await asSuperuser([`ALTER ROLE ${owner} CREATEDB`]);
+		await (await prepare()).release();
 	}, 60_000);
 });
 

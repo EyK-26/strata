@@ -825,6 +825,7 @@ export {
 	enumRule,
 	exists,
 	integerRange,
+	bigintString,
 	integerRule,
 	maxLength,
 	message,

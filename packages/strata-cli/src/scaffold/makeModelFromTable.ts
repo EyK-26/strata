@@ -3,6 +3,7 @@ import { type ColumnDescription, describeTables } from '../databaseInspection.ts
 import { columnFieldType, PLAIN_IDENTIFIER } from '../modelSchema.ts';
 import { bootCommandContext } from '../projectCommands.ts';
 import { resolveApp } from '../resolveApp.ts';
+import { isOwnerColumn } from '../syncChecklist.ts';
 
 import { escapeUnprintable } from './literals.ts';
 import type { ModelEntry } from './renderFields.ts';
@@ -100,7 +101,11 @@ async function makeModelFromTable(classParts: readonly string[], table: string):
 		console.log(`Not declared: ${comment(column)}`);
 	}
 
-	const assignable = [...names].filter((name) => name !== key && !BOOKKEEPING.has(name));
+	const owners = new Set(columns.filter(isOwnerColumn).map(({ name }) => name));
+
+	const assignable = [...names].filter(
+		(name) => name !== key && !BOOKKEEPING.has(name) && !owners.has(name),
+	);
 
 	if (assignable.length) {
 		console.log(`$fillable is empty. Add the columns clients may set: ${assignable.join(', ')}.`);

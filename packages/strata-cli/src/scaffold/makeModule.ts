@@ -6,6 +6,7 @@ import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { applyModuleFields } from './moduleFields.ts';
 import { parentFixtures } from './relations.ts';
+import { ownerEntry } from './renderFields.ts';
 import { importPath as sourcePath } from './renderModel.ts';
 import { moduleTable, renderModuleScaffold } from './renderModule';
 import { renderResourceTest } from './renderResourceTest';
@@ -151,6 +152,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 		moduleName,
 		moduleIdentifier,
 		withWeb,
+		owner: ownerEntry(fields),
 	};
 
 	if (withRls) {

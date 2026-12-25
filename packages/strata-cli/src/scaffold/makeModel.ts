@@ -1,11 +1,11 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
-import { type FieldSpec, NAME_FIELD, parseFields, takeOption } from './fields.ts';
+import { declaredFields } from './declaredFields.ts';
+import { type FieldSpec, NAME_FIELD, takeOption } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { seederScaffold } from './makeApplication';
 import { controllerScaffold } from './makeController';
 import { factoryScaffold } from './makeFactory';
-import { resolveFields } from './relations.ts';
 import { factoryValue, isRequestField, type ModelEntry, modelEntry } from './renderFields.ts';
 import { renderModel } from './renderModel.ts';
 import { readKey } from './renderResourceTest.ts';
@@ -268,9 +268,7 @@ function modelScaffold(
 		timestamps,
 		fillable: [
 			...(keyType === 'string' ? [key] : []),
-			...declared
-				.filter((spec) => isRequestField(spec) && !spec.fromRoute)
-				.map((spec) => spec.name),
+			...declared.filter(isRequestField).map((spec) => spec.name),
 		],
 	});
 
@@ -418,15 +416,13 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 	const fields =
 		fieldList === undefined
 			? undefined
-			: await resolveFields(parseFields(fieldList, key), {
-					self: {
-						className,
-						segments: modelSegments(classParts),
-						table,
-						key,
-						keyType,
-						tenant: rls,
-					},
+			: await declaredFields(fieldList, {
+					className,
+					segments: modelSegments(classParts),
+					table,
+					key,
+					keyType,
+					tenant: rls,
 				});
 
 	if ((migration && ['created_at', 'updated_at'].includes(key)) || (rls && key === 'tenant_id')) {

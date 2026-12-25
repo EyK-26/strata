@@ -1,5 +1,6 @@
 /** The `--fields` grammar shared by every generator. */
 import type { ModelFieldType } from '@getstrata/core/database/model';
+import { bigintString } from '@getstrata/core/validation/rules';
 
 import type { KeyColumn } from './tableDeclarations.ts';
 
@@ -10,6 +11,9 @@ const FIELD_TYPES = {
 	integer: 'number',
 	float: 'number',
 	decimal: 'string',
+	// A bigint arrives as a string: a number would lose digits.
+	bigint: 'string',
+	enum: 'string',
 	boolean: 'boolean',
 	uuid: 'string',
 	date: 'date',
@@ -18,14 +22,7 @@ const FIELD_TYPES = {
 	binary: 'binary',
 } as const satisfies Record<string, ModelFieldType>;
 
-type GrammarType = keyof typeof FIELD_TYPES;
-
-/** A column's type: one the grammar names, or `bigint`, which a reference to such a key takes. */
-type ColumnType = GrammarType | 'bigint';
-
-/** The `field.*` that declares a column: a bigint arrives as a string. */
-const modelFieldType = (type: ColumnType): ModelFieldType =>
-	type === 'bigint' ? 'string' : FIELD_TYPES[type];
+type ColumnType = keyof typeof FIELD_TYPES;
 
 /** The model a `belongsTo` field points at. */
 interface RelatedModel {
@@ -54,6 +51,8 @@ interface FieldSpec {
 	/** Total and fraction digits of a `decimal` column; 20 and 6 unless stated. */
 	readonly precision?: number;
 	readonly scale?: number;
+	/** The values of an `enum` column. */
+	readonly values?: readonly string[];
 	/** The column's default, as the value of its type; JSON as its text. */
 	readonly default?: string | number | boolean;
 	/** The accessor and target of a `belongsTo` column, once resolved. */
@@ -65,7 +64,12 @@ interface FieldSpec {
 	};
 	/** A nested resource takes it from the route: no request may set it. */
 	readonly fromRoute?: boolean;
+	/** The `user` relation to `User`: the signed-in user, never what a request says. */
+	readonly owner?: boolean;
 }
+
+/** Whether a request may set the column. */
+const isClientSet = ({ fromRoute, owner }: FieldSpec) => !fromRoute && !owner;
 
 /** A parsed field; a `belongsTo` one still names its relation and target only. */
 type ParsedField = Omit<FieldSpec, 'relation'> & {
@@ -90,9 +94,18 @@ const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
 
 const MAX_IDENTIFIER_LENGTH = 63;
 
-const USAGE = `name:type[?][=default][:unique|:index], or relation:belongsTo[:Model][?]. Types: ${Object.keys(FIELD_TYPES).join(', ')}.`;
+const TYPE_NAMES = Object.keys(FIELD_TYPES)
+	.map((type) => ({ decimal: 'decimal[(precision,scale)]', enum: 'enum(a,b)' })[type] ?? type)
+	.join(', ');
 
-function isColumnType(value: string): value is GrammarType {
+const USAGE = `name:type[?][=default][:unique|:index], or relation:belongsTo[:Model][?]. Types: ${TYPE_NAMES}.`;
+
+const DECIMAL = { precision: 20, scale: 6 } as const;
+
+/** The values an `enum` may list. */
+const ENUM_VALUE = /^[A-Za-z0-9_-]+$/;
+
+function isColumnType(value: string): value is ColumnType {
 	return Object.hasOwn(FIELD_TYPES, value);
 }
 
@@ -154,9 +167,85 @@ function parseJson(text: string): string {
 	return JSON.stringify(JSON.parse(text, plainKeys));
 }
 
+/** What the parentheses of `decimal(precision,scale)` or `enum(a,b)` say about the column. */
+function typeArguments(
+	name: string,
+	type: string,
+	list: string | undefined,
+): Pick<FieldSpec, 'precision' | 'scale' | 'values'> {
+	if (type === 'enum') {
+		const values = (list ?? '').split(',').map((value) => value.trim());
+
+		const bad = values.find((value) => !ENUM_VALUE.test(value));
+
+		if (bad !== undefined) {
+			throw new Error(
+				bad
+					? `${JSON.stringify(bad)} is not an enum value for ${name}: use letters, digits, "_" and "-".`
+					: `${name} has an empty enum value: list them as enum(draft,published).`,
+			);
+		}
+
+		const twice = values.find((value, index) => values.indexOf(value) !== index);
+
+		if (twice !== undefined) {
+			throw new Error(`${name} lists the enum value ${twice} twice.`);
+		}
+
+		return { values };
+	}
+
+	if (list === undefined) {
+		return {};
+	}
+
+	if (type !== 'decimal') {
+		throw new Error(`A ${type} field takes nothing in parentheses: ${name}.`);
+	}
+
+	const [, precision, scale] = /^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(list)?.map(Number) ?? [];
+
+	if (
+		precision === undefined ||
+		scale === undefined ||
+		precision < 1 ||
+		precision > 1000 ||
+		scale > precision
+	) {
+		throw new Error(
+			`decimal(${list}) is not a precision for ${name}: use decimal(precision,scale), with a precision from 1 to 1000 and a scale no larger than it.`,
+		);
+	}
+
+	return { precision, scale };
+}
+
+/** Whether `text` fits NUMERIC(precision, scale) as written. */
+function fitsDecimal(
+	text: string,
+	{ precision = DECIMAL.precision, scale = DECIMAL.scale }: Pick<FieldSpec, 'precision' | 'scale'>,
+): boolean {
+	const [, whole, fraction = ''] = /^-?(\d+)(?:\.(\d+))?$/.exec(text) ?? [];
+
+	return (
+		whole !== undefined &&
+		whole.replace(/^0+/, '').length <= precision - scale &&
+		fraction.length <= scale
+	);
+}
+
 /** The default `text` states for a column of `type`, or nothing when the column cannot hold it. */
-function defaultValue(type: Exclude<GrammarType, 'binary'>, text: string): FieldSpec['default'] {
+function defaultValue(
+	type: Exclude<ColumnType, 'binary'>,
+	text: string,
+	shape: Pick<FieldSpec, 'precision' | 'scale' | 'values'>,
+): FieldSpec['default'] {
 	switch (type) {
+		case 'enum':
+			return shape.values?.includes(text) ? text : undefined;
+		case 'bigint':
+			// As written in decimal, `-007` is -7: the rule then judges the range.
+			return /^-?\d+$/.test(text) ? bigintString().normalize(String(BigInt(text))) : undefined;
 		case 'string':
 			return text && text.length <= 255 ? text : undefined;
 		case 'text':
@@ -173,7 +262,7 @@ function defaultValue(type: Exclude<GrammarType, 'binary'>, text: string): Field
 				? Number(text)
 				: undefined;
 		case 'decimal':
-			return /^-?\d{1,14}(?:\.\d{1,6})?$/.test(text) ? text : undefined;
+			return fitsDecimal(text, shape) ? text : undefined;
 		case 'boolean':
 			return text === 'true' ? true : text === 'false' ? false : undefined;
 		case 'uuid':
@@ -187,6 +276,21 @@ function defaultValue(type: Exclude<GrammarType, 'binary'>, text: string): Field
 		case 'json':
 			return parseJson(text);
 	}
+}
+
+/** Whether each parenthesis of `text` closes one opened before it, and none is left open. */
+function pairs(text: string): boolean {
+	let open = 0;
+
+	for (const character of text) {
+		open += character === '(' ? 1 : character === ')' ? -1 : 0;
+
+		if (open < 0) {
+			return false;
+		}
+	}
+
+	return open === 0;
 }
 
 /** `name:type[?][=default][:modifier]`. A default may hold `:`; only trailing modifiers end it. */
@@ -214,16 +318,17 @@ function parseField(item: string, primaryKey: string): ParsedField {
 
 	const [name = '', declared = '', ...rest] = parts;
 
-	const belongsTo = declared.replace(/\?$/, '') === 'belongsTo';
+	// `type`, `type(arguments)`, either with `?`.
+	const [, type = declared, list, optional] = /^(\w+)(?:\(([^()]*)\))?(\?)?$/.exec(declared) ?? [];
+
+	const belongsTo = type === 'belongsTo';
 
 	// `belongsTo:Model` names the target; a modifier is lowercase.
 	const target = belongsTo && /^[A-Z][A-Za-z0-9]*\??$/.test(rest[0] ?? '') ? rest[0] : undefined;
 
 	const modifiers = target === undefined ? rest : rest.slice(1);
 
-	const nullable = declared.endsWith('?') || (target?.endsWith('?') ?? false);
-
-	const type = declared.replace(/\?$/, '');
+	const nullable = optional !== undefined || (target?.endsWith('?') ?? false);
 
 	if (!declared) {
 		throw new Error(`Field ${JSON.stringify(item)} has no type. Expected ${USAGE}`);
@@ -231,7 +336,7 @@ function parseField(item: string, primaryKey: string): ParsedField {
 
 	if (!belongsTo && !isColumnType(type)) {
 		throw new Error(
-			`Unknown field type ${JSON.stringify(type)} for ${name}. Valid types: ${Object.keys(FIELD_TYPES).join(', ')}, or belongsTo.`,
+			`Unknown field type ${JSON.stringify(type)} for ${name}. Valid types: ${TYPE_NAMES}, or belongsTo.`,
 		);
 	}
 
@@ -249,7 +354,9 @@ function parseField(item: string, primaryKey: string): ParsedField {
 
 	const unique = modifiers.includes('unique');
 
-	if (unique && ['boolean', 'json', 'binary'].includes(type)) {
+	const shape = typeArguments(name, type, list);
+
+	if (unique && ['boolean', 'enum', 'json', 'binary'].includes(type)) {
 		throw new Error(`A ${type} field cannot be unique: ${name}.`);
 	}
 
@@ -264,17 +371,24 @@ function parseField(item: string, primaryKey: string): ParsedField {
 			throw new Error(`Every row would take the same default, so ${name} cannot be unique.`);
 		}
 
+		// The list is split at commas outside parentheses: either would take the next field along.
+		if (text.includes(',') || !pairs(text)) {
+			throw new Error(`The default of ${name} may not hold a comma or an unpaired parenthesis.`);
+		}
+
 		// Control characters would not survive into the generated source as written.
 		let reason = '';
 
 		try {
-			fallback = /\p{Cc}/u.test(text) ? undefined : defaultValue(type, text);
+			fallback = /\p{Cc}/u.test(text) ? undefined : defaultValue(type, text, shape);
 		} catch (error) {
 			reason = error instanceof Error ? ` ${error.message}` : '';
 		}
 
 		if (fallback === undefined) {
-			throw new Error(`${JSON.stringify(text)} is not a ${type} default for ${name}.${reason}`);
+			throw new Error(
+				`${JSON.stringify(text)} is not ${/^[aei]/.test(type) ? 'an' : 'a'} ${type} default for ${name}.${reason}`,
+			);
 		}
 	}
 
@@ -288,6 +402,7 @@ function parseField(item: string, primaryKey: string): ParsedField {
 		nullable,
 		unique,
 		index: modifiers.includes('index'),
+		...shape,
 		...(fallback === undefined ? {} : { default: fallback }),
 		...(belongsTo ? { belongsTo: name } : {}),
 		...(target ? { target: target.replace(/\?$/, '') } : {}),
@@ -296,7 +411,8 @@ function parseField(item: string, primaryKey: string): ParsedField {
 
 /** Parse a `--fields` value. `primaryKey` is the key column the generator adds itself. */
 function parseFields(value: string, primaryKey = 'id'): ParsedField[] {
-	const items = value.split(',').filter((item) => item.trim());
+	// A comma inside parentheses belongs to the type.
+	const items = (value.match(/(?:\([^()]*\)|[^,])+/g) ?? []).filter((item) => item.trim());
 
 	if (!items.length) {
 		throw new Error(`--fields needs at least one field: ${USAGE}`);
@@ -348,6 +464,4 @@ function takeOption(args: readonly string[], option: string) {
 }
 
 export type { ColumnType, FieldSpec, ParsedField, RelatedModel };
-const DECIMAL = { precision: 20, scale: 6 } as const;
-
-export { DECIMAL, modelFieldType, NAME_FIELD, parseFields, takeOption };
+export { DECIMAL, FIELD_TYPES, isClientSet, NAME_FIELD, parseFields, takeOption };

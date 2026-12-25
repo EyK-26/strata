@@ -3,13 +3,17 @@ const FIELD_COMPONENT = `import type { FormHandle } from "@getstrata/bootstrap/r
 
 /** A labelled control of a form, with the message that refused it. */
 export function Field<Fields extends object>({
-  form, name, label, type = "text", hint, ...attributes
+  form, name, label, type = "text", options = [], blank = true, hint, ...attributes
 }: {
   form: FormHandle<Fields>;
   name: keyof Fields & string;
   label: string;
-  /** An input type, or "textarea". */
+  /** An input type, "textarea" or "select". */
   type?: string;
+  /** What a "select" offers. */
+  options?: readonly string[];
+  /** Whether a "select" also offers no choice. */
+  blank?: boolean;
   hint?: string;
   required?: boolean;
   autoComplete?: string;
@@ -32,7 +36,16 @@ export function Field<Fields extends object>({
       {type !== "checkbox" && text}
       {shown && <span id={shown} className="muted">{hint}</span>}
       {error && <span id={form.errorId(name)} className="error" role="alert">{error}</span>}
-      {type === "textarea" ? <textarea {...control} /> : <input {...control} type={type} />}
+      {type === "textarea" ? (
+        <textarea {...control} />
+      ) : type === "select" ? (
+        <select {...control}>
+          {blank && <option value="">Choose</option>}
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      ) : (
+        <input {...control} type={type} />
+      )}
       {type === "checkbox" && text}
     </div>
   );

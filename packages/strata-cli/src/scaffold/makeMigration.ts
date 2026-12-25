@@ -49,12 +49,16 @@ function warnAboutRequired(name: string, fields: readonly FieldSpec[]): void {
 			continue;
 		}
 
+		const shape = spec.values?.join(',') ?? (spec.precision && `${spec.precision},${spec.scale}`);
+
 		const column = spec.relation
 			? `${spec.relation.method}:belongsTo`
-			: `${spec.name}:${spec.type}`;
+			: `${spec.name}:${spec.type}${shape ? `(${shape})` : ''}`;
+
+		const owner = spec.owner ? ': the rows the table already holds then have no owner' : '';
 
 		const fix = spec.relation
-			? `make it nullable (${column}?)`
+			? `make it nullable (${column}?)${owner}`
 			: `give it a default (${column}=value) or make it nullable (${column}?)`;
 
 		console.warn(
