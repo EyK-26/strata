@@ -8,13 +8,18 @@ import {
 import * as parsers from '@getstrata/bootstrap/auth/accountWorkflows';
 import type { AccountFlows } from '@getstrata/bootstrap/auth/accounts';
 import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
+import { acceptWorkspaceInvite } from '@getstrata/bootstrap/membershipService';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
 } from '@getstrata/bootstrap/persistenceContracts';
 import type { AuthUser, CredentialSource } from '@getstrata/core/auth/authContext';
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
+import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
 import { ConflictError, UnauthorizedError } from '@getstrata/core/errors/http';
+import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
+import { createRequireVerifiedMiddleware } from '@getstrata/core/http/requireVerifiedMiddleware';
+import { errorResponse } from '@getstrata/core/http/response';
 import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
 
 import { authControllerPorts } from '../../helpers/authControllerPorts.ts';
@@ -36,6 +41,9 @@ const sessionCookie = 'session=test-session';
 const response = new Response('Retry later', { status: 429 });
 
 const refused = { status: 'refused', response } as const;
+
+/** A refusal reached before the database is touched. */
+const noDatabase = {} as Parameters<typeof acceptWorkspaceInvite>[0];
 
 const user: AuthUser = {
 	id: 8,
@@ -105,10 +113,9 @@ function fixture(
 			{
 				environment: { TOKEN_HASH_PEPPER: 'fixture-token-pepper-at-least-32-characters' },
 				production: false,
-				jwtSecret: '',
 				signatureSecret: verificationSecret,
 			},
-			{ users: true, token: true, jwt: false, cookie: false, signedUrls: true },
+			{ users: true, token: true, cookie: false, signedUrls: true },
 		),
 		registrationEnabled: features.registration ?? true,
 		enterpriseSsoRequired: () => features.required ?? false,
@@ -851,8 +858,10 @@ test('browser enrollment registration and password reset use neutral flash messa
 	for (const features of [{ registration: false }, { required: true }]) {
 		const { web } = fixture({}, features);
 
-		expect((await invoke(web.showRegistration, page('/register'))).status).toBe(404);
-		expect((await invoke(web.register, form())).status).toBe(404);
+		await expect(invoke(web.showRegistration, page('/register'))).rejects.toMatchObject({
+			status: 404,
+		});
+		await expect(invoke(web.register, form())).rejects.toMatchObject({ status: 404 });
 	}
 
 	const { web } = fixture(
@@ -1194,4 +1203,166 @@ test('a refused web sign-in re-renders the form with 422', async () => {
 		name: 'login',
 		errors: { email: ['These credentials do not match our records.'] },
 	});
+});
+
+test('account and ability refusals answer with their status and code', async () => {
+	const password = credentials.password;
+
+	const proof = { current_password: password, password: 'another-testing-password' };
+
+	const api = (workflows: Partial<AccountFlows>) => fixture(workflows).api;
+
+	const signIn =
+		(error: 'invalid_credentials' | 'account_inactive' | 'mfa_required' | 'mfa_invalid') => () =>
+			invoke(
+				fixture({ signIn: outcome<'signIn'>({ status: 'denied', error }) }, { cookie: true }).api
+					.loginWithCookie,
+				json(),
+			);
+
+	const manageMfa = (status: 'invalid-code' | 'required') => () =>
+		invoke(
+			api({ manageMfa: outcome<'manageMfa'>({ status }) }).manageMfa,
+			json({ password, code: '123456', action: 'regenerate' }),
+		);
+
+	/** A thrown refusal answers through the boundary every route has. */
+	const answered = async (work: () => Promise<unknown>) => {
+		try {
+			const result = await work();
+
+			return result instanceof Response ? result : new Response(null);
+		} catch (error) {
+			return errorResponse(error);
+		}
+	};
+
+	const asking = () => new Request(page('/notes'), { headers: { accept: 'application/json' } });
+
+	const requireAbility = createRequireAbilityMiddleware(createTokenAbilityChecker());
+
+	const unverified = { ...user, emailVerifiedAt: null };
+
+	const next = async () => new Response('admitted');
+
+	const intended = { cookieName: 'intended', ttlSeconds: 60, production: false };
+
+	const table: ReadonlyArray<readonly [number, string, () => Promise<unknown>]> = [
+		[
+			403,
+			'token_ability_missing',
+			() => invoke((request) => requireAbility('notes:write')(request, next), asking(), 'bearer'),
+		],
+		[
+			403,
+			'email_unverified',
+			() =>
+				invoke(
+					(request) => createRequireVerifiedMiddleware(undefined, true, intended)(request, next),
+					asking(),
+					'session',
+					unverified,
+				),
+		],
+		[403, 'email_unverified', () => acceptWorkspaceInvite(noDatabase, unverified)],
+		[
+			403,
+			'workspace_membership_required',
+			() =>
+				invoke(
+					api({ issueToken: outcome<'issueToken'>({ status: 'membership-required' }) })
+						.loginWithToken,
+					json(),
+				),
+		],
+		[
+			403,
+			'invalid_link',
+			() =>
+				invoke(
+					api({ resetPassword: outcome<'resetPassword'>({ status: 'invalid' }) }).resetPassword,
+					json(),
+				),
+		],
+		[
+			403,
+			'invalid_link',
+			() =>
+				invoke(
+					api({ verifyEmail: outcome<'verifyEmail'>({ status: 'invalid' }) }).verifyEmail,
+					page(),
+				),
+		],
+		[422, 'invalid_credentials', signIn('invalid_credentials')],
+		[422, 'account_inactive', signIn('account_inactive')],
+		[401, 'mfa_required', signIn('mfa_required')],
+		[422, 'mfa_invalid', signIn('mfa_invalid')],
+		[
+			403,
+			'invalid_credentials',
+			() =>
+				invoke(
+					api({ changePassword: outcome<'changePassword'>({ status: 'unconfirmed' }) })
+						.changePassword,
+					json(proof),
+				),
+		],
+		[
+			403,
+			'invalid_credentials',
+			() =>
+				invoke(
+					api({ changeEmail: outcome<'changeEmail'>({ status: 'unconfirmed' }) }).changeEmail,
+					json({ current_password: password, email: credentials.email }),
+				),
+		],
+		[
+			422,
+			'invalid_credentials',
+			() =>
+				invoke(
+					api({ confirmPassword: outcome<'confirmPassword'>({ status: 'incorrect' }) })
+						.confirmPassword,
+					json({ password }),
+				),
+		],
+		[
+			403,
+			'password_confirmation_required',
+			() =>
+				invoke(
+					fixture(
+						{ manageCredentials: outcome<'manageCredentials'>({ status: 'unconfirmed' }) },
+						{ cookie: true },
+					).api.manageCredentials,
+					json({ action: 'list' }),
+				),
+		],
+		[
+			403,
+			'password_confirmation_required',
+			() =>
+				invoke(
+					api({ enrollMfa: outcome<'enrollMfa'>({ status: 'unconfirmed' }) }).enrollMfa,
+					json({ setupToken: 'setup', code: '123456' }),
+				),
+		],
+		[
+			422,
+			'mfa_invalid',
+			() =>
+				invoke(
+					api({ enrollMfa: outcome<'enrollMfa'>({ status: 'invalid-code' }) }).enrollMfa,
+					json({ setupToken: 'setup', code: '123456' }),
+				),
+		],
+		[422, 'mfa_invalid', manageMfa('invalid-code')],
+		[403, 'mfa_enrollment_required', manageMfa('required')],
+	];
+
+	for (const [status, code, work] of table) {
+		const refusal = await answered(work);
+
+		expect([refusal.status, await refusal.json()]).toMatchObject([status, { code }]);
+	}
 });

@@ -1,4 +1,6 @@
 /** Turns what a handler returned into the response of its surface. */
+import { Model } from '@getstrata/core/database/model';
+import { etagFromModel } from '@getstrata/core/http/etag';
 import { readFormState } from '@getstrata/core/http/formState';
 import { redirectResponse } from '@getstrata/core/view';
 
@@ -16,6 +18,8 @@ interface ResponsePlan {
 	/** The records of a resource are the visitor’s: no cache may keep what is sent. */
 	readonly noStore?: boolean;
 	readonly status: number;
+	/** A write whose returned record is sent with its row `ETag`. */
+	readonly rowEtag?: boolean;
 }
 
 /** Deep enough for any real document, and a stop for cyclic ones. */
@@ -229,6 +233,14 @@ function respond(
 	}
 
 	const data = document(plan, value);
+
+	// The tag `show` would send for the record as this write left it.
+	if (plan.rowEtag && value instanceof Model) {
+		return Response.json(data, {
+			status: plan.status,
+			headers: { ...headers, ETag: etagFromModel(value) },
+		});
+	}
 
 	return plan.status === 200 && !headers
 		? Response.json(data)

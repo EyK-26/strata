@@ -311,7 +311,10 @@ describe('TableQuery pluck and value', () => {
 			const response = errorResponse(identifierFailure);
 
 			assert.equal(response.status, 500);
-			assert.deepEqual(await response.json(), { error: 'Internal server error.' });
+			assert.deepEqual(await response.json(), {
+				error: 'Internal server error.',
+				code: 'internal_error',
+			});
 		});
 	});
 

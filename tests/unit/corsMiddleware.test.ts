@@ -137,6 +137,29 @@ describe('createCorsMiddleware', () => {
 		expect(noOrigin.headers.get('access-control-allow-origin')).toBeNull();
 	});
 
+	test('exposes to a listed origin the headers a client reads, and nothing to another', async () => {
+		setEnv({ CORS_ALLOWED_ORIGINS: 'https://app.example' });
+		const middleware = createCorsMiddleware(corsOptions());
+
+		const answer = (origin: string, exposed?: string) =>
+			middleware(
+				new Request('http://app.test/api/things', { headers: { origin } }),
+				async () =>
+					new Response('ok', {
+						headers: exposed ? { 'Access-Control-Expose-Headers': exposed } : {},
+					}),
+			);
+
+		const header = async (response: Promise<Response>) =>
+			(await response).headers.get('Access-Control-Expose-Headers');
+
+		expect(await header(answer('https://app.example'))).toBe('ETag, Retry-After, X-Request-Id');
+		expect(await header(answer('https://app.example', 'X-Total, ETag'))).toBe(
+			'X-Total, ETag, Retry-After, X-Request-Id',
+		);
+		expect(await header(answer('https://other.example'))).toBeNull();
+	});
+
 	test('preflight for a listed origin answers 204 with the CORS headers', async () => {
 		setEnv({ CORS_ALLOWED_ORIGINS: 'https://app.example', APP_ENV: 'production' });
 		const preflight = await run('https://app.example', 'OPTIONS');

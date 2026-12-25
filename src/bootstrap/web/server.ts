@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import { NotFoundError } from '@getstrata/core/errors/http';
+import { InternalServerError, NotFoundError } from '@getstrata/core/errors/http';
 import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 import {
 	type CorsOptions,
@@ -218,16 +218,11 @@ function unhandledErrorResponse(error: unknown, logger: LogWriter = appLogger): 
 	// Bun calls this outside the request's async context, so no request metadata is available.
 	logger.error('Unhandled error escaped the request pipeline', { error });
 
-	return Response.json(
-		{ error: 'Internal server error.' },
-		{
-			status: 500,
-			headers: {
-				'cache-control': 'no-store',
-				'x-content-type-options': 'nosniff',
-			},
-		},
-	);
+	const response = errorResponse(new InternalServerError(), undefined, false);
+
+	response.headers.set('x-content-type-options', 'nosniff');
+
+	return response;
 }
 
 function enterTransportRequest<T, Result extends Response | undefined>(
@@ -646,7 +641,7 @@ function openWebServer<T>(
 
 	const validate = (request: Request): Promise<Response> | undefined => {
 		if (options.lifecycle?.isShuttingDown) {
-			return edgeErrorResponse(request, 503, 'Service Unavailable');
+			return edgeErrorResponse(request, 503, 'Service Unavailable', { 'Retry-After': '1' });
 		}
 
 		// Bun can expose a relative URL for a malformed wire Host. Reject it before

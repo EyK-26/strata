@@ -184,7 +184,11 @@ describe('shutdown admission', () => {
 			const response = await get(server, path);
 
 			expect(response.status).toBe(503);
-			expect(await response.json()).toEqual({ error: 'Service Unavailable' });
+			expect(response.headers.get('retry-after')).toBe('1');
+			expect(await response.json()).toEqual({
+				code: 'service_unavailable',
+				error: 'Service Unavailable',
+			});
 		}
 
 		expect(calls).toBe(1);
@@ -415,7 +419,7 @@ test.each([0, 256])(
 			expect(denied.status).toBe(400);
 			expect(denied.headers.get('cache-control')).toBe('no-store');
 			expect(denied.headers.get('x-request-id')).toBe('relative-metadata');
-			expect(await denied.json()).toEqual({ error: 'Bad Request' });
+			expect(await denied.json()).toEqual({ code: 'bad_request', error: 'Bad Request' });
 			expect(calls).toEqual([]);
 			expect(await (await get(server, '/entries/0')).text()).toBe(size ? 'route' : 'allowed');
 			expect(calls).toEqual(['admission', size ? 'route' : 'application']);

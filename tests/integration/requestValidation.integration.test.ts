@@ -133,6 +133,7 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 		expect(reader.status).toBe(422);
 		expect(await reader.json()).toEqual({
 			error: '"quantity" is required and must be a positive integer.',
+			code: 'validation_failed',
 		});
 
 		const malformedEscape = await submit(
@@ -155,6 +156,7 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 		expect(malformedMultipart.status).toBe(400);
 		expect(await malformedMultipart.json()).toEqual({
 			error: 'Request body must be valid form data.',
+			code: 'bad_request',
 		});
 
 		const malformedJson = await submit('{', 'application/json');

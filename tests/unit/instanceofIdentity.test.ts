@@ -12,9 +12,11 @@ const file = (path: string, source: string) => ({ path, source });
 describe('instanceof identity check', () => {
 	test('collects the classes source code compares against', () => {
 		expect([
-			...instanceofTargets('a instanceof JwtGuard || b instanceof Error || c instanceof   Job'),
-		]).toEqual(['JwtGuard', 'Error', 'Job']);
-		expect(instanceofTargets('value instanceof root.JwtGuard').size).toBe(0);
+			...instanceofTargets(
+				'a instanceof BasicAuthGuard || b instanceof Error || c instanceof   Job',
+			),
+		]).toEqual(['BasicAuthGuard', 'Error', 'Job']);
+		expect(instanceofTargets('value instanceof root.BasicAuthGuard').size).toBe(0);
 	});
 
 	test('includes exported error classes, which applications catch by class', () => {
@@ -31,22 +33,25 @@ describe('instanceof identity check', () => {
 
 	test('a class defined once passes', () => {
 		const files = [
-			file('index.js', 'class JwtGuard {\n  run() {}\n}\nexport { JwtGuard };\n'),
-			file('entries/auth/jwtGuard.js', 'export * from "../../index.js";\n'),
+			file('index.js', 'class BasicAuthGuard {\n  run() {}\n}\nexport { BasicAuthGuard };\n'),
+			file('entries/auth/basicAuthGuard.js', 'export * from "../../index.js";\n'),
 		];
 
-		expect(duplicatedClasses(['JwtGuard'], files).size).toBe(0);
+		expect(duplicatedClasses(['BasicAuthGuard'], files).size).toBe(0);
 	});
 
 	test('a class copied into two live bundles fails, renamed copies included', () => {
 		const files = [
-			file('index.js', 'class JwtGuard {\n}\nexport { JwtGuard };\n'),
-			file('entries/auth/jwtGuard.js', 'class JwtGuard2 {\n}\nexport { JwtGuard2 as JwtGuard };\n'),
+			file('index.js', 'class BasicAuthGuard {\n}\nexport { BasicAuthGuard };\n'),
+			file(
+				'entries/auth/basicAuthGuard.js',
+				'class BasicAuthGuard2 {\n}\nexport { BasicAuthGuard2 as BasicAuthGuard };\n',
+			),
 		];
 
-		expect(duplicatedClasses(['JwtGuard'], files).get('JwtGuard')).toEqual([
-			{ path: 'index.js', identifier: 'JwtGuard' },
-			{ path: 'entries/auth/jwtGuard.js', identifier: 'JwtGuard2' },
+		expect(duplicatedClasses(['BasicAuthGuard'], files).get('BasicAuthGuard')).toEqual([
+			{ path: 'index.js', identifier: 'BasicAuthGuard' },
+			{ path: 'entries/auth/basicAuthGuard.js', identifier: 'BasicAuthGuard2' },
 		]);
 	});
 

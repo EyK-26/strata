@@ -1505,7 +1505,7 @@ describe('Generated application security', () => {
 					const metrics = await fetch(new URL('/metrics', app.server.url));
 
 					expect(metrics.status).toBe(404);
-					expect(await metrics.text()).toBe('Not Found');
+					expect(await metrics.json()).toEqual({ error: 'Not Found', code: 'not_found' });
 					const {
 						accountServices,
 					}: {
@@ -1696,7 +1696,10 @@ describe('Generated application security', () => {
 						});
 
 						expect(refused.status).toBe(400);
-						expect(await refused.json()).toEqual({ error: 'Invalid SAML response.' });
+						expect(await refused.json()).toEqual({
+							error: 'Invalid SAML response.',
+							code: 'bad_request',
+						});
 					}
 
 					const cookielessFlow = await startFlow();
@@ -1720,7 +1723,10 @@ describe('Generated application security', () => {
 					});
 
 					expect(cookieless.status).toBe(403);
-					expect(await cookieless.json()).toEqual({ error: 'Invalid SAML state.' });
+					expect(await cookieless.json()).toEqual({
+						error: 'Invalid SAML state.',
+						code: 'forbidden',
+					});
 					expect(cookieHeader(cookieless)).not.toContain('strata_session=');
 
 					const postValidAssertion = (cookie: string) =>
@@ -1737,7 +1743,10 @@ describe('Generated application security', () => {
 					const wrongBrowser = await postValidAssertion(stateHeaders.cookie);
 
 					expect(wrongBrowser.status).toBe(403);
-					expect(await wrongBrowser.json()).toEqual({ error: 'Invalid SAML state.' });
+					expect(await wrongBrowser.json()).toEqual({
+						error: 'Invalid SAML state.',
+						code: 'forbidden',
+					});
 					expect(cookieHeader(wrongBrowser)).not.toContain('strata_session=');
 
 					const binding = enterpriseIdentityBinding(

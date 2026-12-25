@@ -356,7 +356,7 @@ test('captured error policies isolate production redaction and ignore later ambi
 		expect(await safe.text()).toContain('Something went wrong.');
 		expect(await debug.text()).toContain('development diagnostics');
 		expect(unowned.headers.get('content-type')).toContain('application/json');
-		expect(await unowned.json()).toEqual({ error: 'ownerless' });
+		expect(await unowned.json()).toEqual({ code: 'bad_request', error: 'ownerless' });
 	} finally {
 		log.mockRestore();
 	}

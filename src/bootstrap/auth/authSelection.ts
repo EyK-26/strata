@@ -14,7 +14,7 @@ export type SwitchableCapability = (typeof SWITCHABLE)[number];
 /** Capabilities the account schema and directory are built from: fixed in code. */
 const FIXED = ['mfa', 'emailVerification', 'passkeys'] as const;
 
-const GUARDS = ['api', 'jwt', 'session'];
+const GUARDS = ['api', 'session'];
 
 const KEYS = [
 	'guards',

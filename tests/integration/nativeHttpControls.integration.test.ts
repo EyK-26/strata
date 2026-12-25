@@ -243,7 +243,7 @@ describe('native HTTP controls and streaming consumption limits', () => {
 				expect(response.status).toBe(413);
 				expect(await response.json()).toEqual({
 					error: 'Payload Too Large',
-					code: 'PAYLOAD_TOO_LARGE',
+					code: 'payload_too_large',
 				});
 			}
 

@@ -13,7 +13,6 @@ import {
 	DatabaseTokenGuard,
 	invalidAuth,
 } from '@getstrata/core/auth/guard';
-import { signJwt } from '@getstrata/core/auth/jwt';
 import {
 	hasMinimumOrgRole,
 	runWithMembershipSnapshot,
@@ -50,7 +49,7 @@ test('the opaque token guard can use a dedicated scheme without enabling session
 	expect(() => new DatabaseTokenGuard(directory, 'Basic')).toThrow('scheme');
 });
 
-test('arbitrary guard names dispatch in registration order before the fallback', async () => {
+test('a composite dispatches in order and stops at the first guard that answers', async () => {
 	const seen: string[] = [];
 
 	const guard = (name: string, outcome: AuthOutcome): AuthGuard => ({
@@ -62,44 +61,34 @@ test('arbitrary guard names dispatch in registration order before the fallback',
 		},
 	});
 
-	const auth = new AuthManager(
-		guard(
-			'fallback',
-			authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'basic'),
-		),
+	const fallback = guard(
+		'fallback',
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'basic'),
 	);
 
-	auth.registerGuard('z-custom', guard('first', absentAuth));
-	auth.registerGuard(
-		'a-custom',
-		guard('second', authenticatedAuth({ isActive: true, authVersion: 0, id: 'second' }, 'bearer')),
+	const auth = new AuthManager(
+		new CompositeGuard([
+			guard('first', absentAuth),
+			guard(
+				'second',
+				authenticatedAuth({ isActive: true, authVersion: 0, id: 'second' }, 'bearer'),
+			),
+			fallback,
+		]),
 	);
+
 	expect(await auth.resolve(request('sIgNaTuRe proof'))).toEqual({
 		isActive: true,
 		authVersion: 0,
 		id: 'second',
 	});
 	expect(seen).toEqual(['first', 'second']);
-	expect(auth.guardNames()).toEqual(['default', 'z-custom', 'a-custom']);
-
 	seen.length = 0;
-	auth.registerGuard(
-		'z-custom',
-		guard(
-			'replacement',
-			authenticatedAuth({ isActive: true, authVersion: 0, id: 'replacement' }, null),
-		),
+	const absent = new AuthManager(
+		new CompositeGuard([guard('first', absentAuth), guard('second', absentAuth), fallback]),
 	);
-	expect(await auth.resolve(request('Signature proof'))).toEqual({
-		isActive: true,
-		authVersion: 0,
-		id: 'replacement',
-	});
-	expect(seen).toEqual(['replacement']);
-	seen.length = 0;
-	auth.registerGuard('z-custom', guard('first', absentAuth));
-	auth.registerGuard('a-custom', guard('second', absentAuth));
-	expect(await auth.resolveWithSource(request('Signature proof'))).toEqual({
+
+	expect(await absent.resolveWithSource(request('Signature proof'))).toEqual({
 		user: { isActive: true, authVersion: 0, id: 'fallback' },
 		credentialSource: 'basic',
 	});
@@ -109,18 +98,19 @@ test('arbitrary guard names dispatch in registration order before the fallback',
 test('explicit credentials cannot select absence guards, even under reserved names', async () => {
 	let fallback = 0;
 
-	const auth = new AuthManager({
-		authenticate: () => {
-			fallback++;
+	const auth = new AuthManager(
+		new CompositeGuard([
+			{ schemes: ['bearer', 'basic', 'Custom'], authenticate: () => absentAuth },
+			{
+				authenticate: () => {
+					fallback++;
 
-			return authenticatedAuth({ isActive: true, authVersion: 0, id: 'browser' }, 'session');
-		},
-	});
+					return authenticatedAuth({ isActive: true, authVersion: 0, id: 'browser' }, 'session');
+				},
+			},
+		]),
+	);
 
-	auth.registerGuard('api', {
-		schemes: ['bearer', 'basic', 'Custom'],
-		authenticate: () => absentAuth,
-	});
 	for (const [header, expected] of [
 		['Bearer proof', 'bearer'],
 		['Basic proof', 'basic'],
@@ -142,19 +132,14 @@ test('explicit credentials cannot select absence guards, even under reserved nam
 	expect(await new AuthManager(empty).authenticate(request())).toBe(absentAuth);
 });
 
-test('scheme snapshots validate metadata and retain explicit named use', async () => {
+test('scheme snapshots validate and copy what a guard declares', async () => {
 	const schemes = ['X_Company+Proof', 'x_company+proof'];
 
-	const guard = {
+	const auth = new AuthManager({
 		schemes,
 		authenticate: () =>
 			authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'guest'),
-	};
-
-	const auth = new AuthManager({ authenticate: () => absentAuth }).registerGuard(
-		'arbitrary',
-		guard,
-	);
+	});
 
 	schemes.splice(0, schemes.length, 'changed');
 	expect(await auth.resolve(request('X_Company+Proof proof'))).toEqual({
@@ -165,26 +150,18 @@ test('scheme snapshots validate metadata and retain explicit named use', async (
 	expect(await auth.resolve(request('changed proof'))).toBeNull();
 
 	for (const invalid of [null, 'bearer', [null], ['two words'], [' leading'], new Array(1)]) {
-		expect(() =>
-			auth.registerGuard('arbitrary', {
-				schemes: invalid as never,
-				authenticate: () => absentAuth,
-			}),
+		expect(
+			() => new AuthManager({ schemes: invalid as never, authenticate: () => absentAuth }),
 		).toThrow('Auth guard schemes must be HTTP scheme tokens or an empty string.');
-		expect(auth.use('arbitrary')).toBe(guard);
 	}
 
-	const named = {
+	const never = new AuthManager({
 		schemes: [],
 		authenticate: () =>
-			authenticatedAuth({ isActive: true, authVersion: 0, id: 'named-only' }, 'session'),
-	};
+			authenticatedAuth({ isActive: true, authVersion: 0, id: 'unselected' }, 'session'),
+	});
 
-	auth.registerGuard('manual', named);
-	expect(await auth.resolve(request())).toBeNull();
-	expect(await auth.use('manual').authenticate(request('Unknown proof'))).toEqual(
-		authenticatedAuth({ isActive: true, authVersion: 0, id: 'named-only' }, 'session'),
-	);
+	expect(await never.resolve(request())).toBeNull();
 });
 
 test('nested composites and aliases share work only within one attempt', async () => {
@@ -216,7 +193,6 @@ test('nested composites and aliases share work only within one attempt', async (
 
 	const auth = new AuthManager(new CompositeGuard([outer, expensive, success]));
 
-	auth.registerGuard('unrelated-name', expensive).registerGuard('nested-alias', inner);
 	expect(await auth.resolve(request('Custom proof'))).toEqual({
 		isActive: true,
 		authVersion: 0,
@@ -265,14 +241,19 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 	]) {
 		let later = 0;
 
-		const auth = new AuthManager({
-			schemes: ['custom'],
-			authenticate: () => {
-				later++;
+		const auth = new AuthManager(
+			new CompositeGuard([
+				{ schemes: ['custom'], authenticate: () => terminal },
+				{
+					schemes: ['custom'],
+					authenticate: () => {
+						later++;
 
-				return authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'session');
-			},
-		}).registerGuard('chosen', { schemes: ['custom'], authenticate: () => terminal });
+						return authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'session');
+					},
+				},
+			]),
+		);
 
 		expect(await auth.authenticate(request('Custom proof'))).toEqual(terminal);
 		expect(later).toBe(0);
@@ -280,7 +261,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 
 	const thrown = new Error('Custom credential store unavailable');
 
-	const broken = new AuthManager(composite).registerGuard('failing', {
+	const broken = new AuthManager({
 		schemes: ['custom'],
 		authenticate: () => {
 			throw thrown;
@@ -298,54 +279,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 	await expect(broken.resolve(request('Custom proof'))).rejects.toBe(thrown);
 });
 
-test('named role-scoped wrappers carry declarations into another manager', async () => {
-	const first = new AuthManager(
-		{ authenticate: () => absentAuth },
-		{ roleAbilities: () => ['documents:read'] },
-	).registerGuard('warehouse', {
-		schemes: ['Custom'],
-		authenticate: () =>
-			authenticatedAuth(
-				{ isActive: true, authVersion: 0, id: 1, role: 'member', abilities: ['*'] },
-				'bearer',
-			),
-	});
-
-	const scoped = first.use('warehouse');
-
-	expect(scoped.schemes).toEqual(['custom']);
-	expect(first.use('warehouse')).toBe(scoped);
-	const second = new AuthManager(scoped);
-
-	expect((await second.resolve(request('Custom proof')))?.abilities).toEqual(['documents:read']);
-	const empty = new AuthManager(new CompositeGuard([]), { roleAbilities: () => [] });
-
-	expect(await empty.use().authenticate(request())).toBe(absentAuth);
-
-	let calls = 0;
-
-	const leaf: AuthGuard = {
-		schemes: ['custom'],
-		authenticate: () => {
-			calls++;
-
-			return absentAuth;
-		},
-	};
-
-	const nested = new CompositeGuard([leaf]);
-
-	const source = new AuthManager(nested, { roleAbilities: () => [] });
-
-	const target = new AuthManager(new CompositeGuard([source.use(), nested, leaf]));
-
-	expect(await target.authenticate(request('Custom proof'))).toEqual(invalidAuth(null));
-	expect(calls).toBe(1);
-});
-
 test('metadata dispatches native schemes and shares Basic verification', async () => {
-	const secret = 'declared-schemes-fixture-signing-key-at-least-32-bytes';
-
 	let basic = 0;
 
 	let session = 0;
@@ -364,10 +298,9 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 			},
 		},
 		{
-			mechanisms: ['api', 'jwt', 'basic', 'session'],
+			mechanisms: ['api', 'basic', 'session'],
 			production: true,
 			allowDevHeaders: false,
-			jwtSecret: secret,
 			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
 			hasSessionCredential: () => true,
 			readSession: () => {
@@ -382,9 +315,6 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 	);
 
 	expect((await auth.resolve(request('Bearer opaque')))?.id).toBe(2);
-	expect(
-		(await auth.resolve(request(`Bearer ${signJwt({ sub: 4, authVersion: 0 }, { secret })}`)))?.id,
-	).toBe(4);
 	const proof = request(`Basic ${btoa('member@example.test:correct')}`);
 
 	expect(await auth.check(proof)).toBe(true);

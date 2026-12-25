@@ -6,7 +6,7 @@ import {
 	currentCredentialSource,
 	runWithAuthContext,
 } from '@getstrata/core/auth/authContext';
-import { AuthManager } from '@getstrata/core/auth/guard';
+import { AuthManager, CompositeGuard } from '@getstrata/core/auth/guard';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { DatabaseDefinition } from '@getstrata/core/database/driverPorts';
 import { defineModel, Model } from '@getstrata/core/database/model';
@@ -218,38 +218,41 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 			async (invoke) => {
 				const marker = new AsyncLocalStorage<string>();
 
-				const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
+				const auth = new AuthManager(
+					new CompositeGuard([
+						{
+							schemes: ['bearer'],
+							authenticate(request) {
+								return authFixtureOutcome(
+									(async () => {
+										const match = /^Bearer fixture-(\d+)$/.exec(
+											request.headers.get('authorization') ?? '',
+										);
 
-				auth.registerGuard('api', {
-					schemes: ['bearer'],
-					authenticate(request) {
-						return authFixtureOutcome(
-							(async () => {
-								const match = /^Bearer fixture-(\d+)$/.exec(
-									request.headers.get('authorization') ?? '',
+										return match
+											? { isActive: true, authVersion: 0, id: Number(match[1]), role: 'member' }
+											: null;
+									})(),
+									'bearer',
 								);
+							},
+						},
+						{
+							authenticate(request) {
+								return authFixtureOutcome(
+									(async () => {
+										const match = /fixture_user=(\d+)/.exec(request.headers.get('cookie') ?? '');
 
-								return match
-									? { isActive: true, authVersion: 0, id: Number(match[1]), role: 'member' }
-									: null;
-							})(),
-							'bearer',
-						);
-					},
-				});
-				auth.registerGuard('web', {
-					authenticate(request) {
-						return authFixtureOutcome(
-							(async () => {
-								const match = /fixture_user=(\d+)/.exec(request.headers.get('cookie') ?? '');
+										return match
+											? { isActive: true, authVersion: 0, id: Number(match[1]), role: 'member' }
+											: null;
+									})(),
+								);
+							},
+						},
+					]),
+				);
 
-								return match
-									? { isActive: true, authVersion: 0, id: Number(match[1]), role: 'member' }
-									: null;
-							})(),
-						);
-					},
-				});
 				const kernel = createHttpKernel(
 					createMockDependencies(
 						new ServiceContainer(),

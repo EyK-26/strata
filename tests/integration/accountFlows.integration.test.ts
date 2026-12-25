@@ -89,7 +89,6 @@ const options: AccountServicesOptions = {
 	},
 	production: false,
 	allowDevHeaders: false,
-	jwtSecret: secret,
 	sessionSecret: secret,
 	signatureSecret: secret,
 	readSession: () => null,
@@ -143,7 +142,6 @@ const browserConfig = {
 	users: true,
 	cookie: true,
 	token: true,
-	jwt: false,
 	signedUrls: true,
 	guards: ['session', 'api'],
 	tenantTable: true,
@@ -164,7 +162,6 @@ const tokenServices = createAccountServices(
 		users: true,
 		cookie: false,
 		token: true,
-		jwt: false,
 		signedUrls: true,
 		guards: ['api'],
 		tenantTable: true,
@@ -181,7 +178,6 @@ const sessionServices = createAccountServices(
 		users: true,
 		cookie: true,
 		token: false,
-		jwt: false,
 		signedUrls: true,
 		guards: ['session'],
 		oidc: true,
@@ -364,7 +360,7 @@ test('JSON sign-in maps every password outcome and refunds only challenges and s
 		run((ports) =>
 			flows.signIn(ports, request(), { email: enrolled.email, password, mfa_code: code }),
 		),
-	).rejects.toMatchObject({ status: 422, message: 'mfa_invalid' });
+	).rejects.toMatchObject({ status: 422, code: 'mfa_invalid' });
 	expect(admission.refunds).toBe(2);
 
 	if (signedIn.status !== 'signed-in') {

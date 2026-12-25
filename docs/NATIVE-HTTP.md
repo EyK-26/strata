@@ -56,7 +56,7 @@ Bun serves native values itself, so module middleware, security headers and requ
 
 ## Unknown paths
 
-The framework 404, for a path no route serves or a handler that returns `null`, is JSON (`{"error":"Not Found"}`, `Cache-Control: no-store`) in an API-only application (`FRONTEND_MODE=api`), whatever the client accepts. With views enabled it is JSON for a request that prefers JSON (an `/api/` path, or `Accept: application/json` without `text/html`) and the HTML error page otherwise.
+The framework 404, for a path no route serves or a handler that returns `null`, is JSON (`{"error":"Not Found","code":"not_found"}`, `Cache-Control: no-store`) in an API-only application (`FRONTEND_MODE=api`), whatever the client accepts. With views enabled it is JSON for a request that prefers JSON (an `/api/` path, or `Accept: application/json` without `text/html`) and the HTML error page otherwise.
 
 ## Request identifiers and handler responses
 
@@ -125,6 +125,10 @@ before the handler runs.
 After lookup and authorization, conditional reads apply to `200 OK` responses
 to GET and HEAD. HEAD and 304 responses carry no body. Redirects, partial
 responses, and returned or thrown errors retain their normal handling.
+A write that returns a model record on such a route (`etag: true`; a `resource()` whose
+`show` sends the tag does so for `store` and `update`) sends the row's `ETag` too, so a
+client can write again without reading first.
+
 When a conditional read supplies both headers, `If-Match` is evaluated first.
 
 Use the strong `ETag` from a row-only read for `If-Match` on bound updates and
@@ -238,7 +242,7 @@ A request body over its route limit and within the native ceiling is answered by
 the framework, whether its length was declared or it arrived chunked:
 
 - The response is a 413 with `Connection: close`, and one access log entry with a
-  request ID. Every non-SCIM framework 413 carries `code: "PAYLOAD_TOO_LARGE"`
+  request ID. Every non-SCIM framework 413 carries `code: "payload_too_large"`
   in JSON; SCIM routes answer with the RFC 7644 error shape.
 - Over HTTP/1.1 the server closes the connection after the response and does not
   receive the rest of the body. A client still uploading can see the connection

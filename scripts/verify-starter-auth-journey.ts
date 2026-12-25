@@ -998,6 +998,7 @@ try {
 		assert.deepEqual(JSON.parse(invalidPassword), {
 			error:
 				'Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character.',
+			code: 'validation_failed',
 		});
 	}
 
@@ -1192,9 +1193,9 @@ try {
 				401,
 				'JSON MFA challenge',
 			),
-		) as { error: string };
+		) as { code: string };
 
-		assert.equal(challenge.error, 'mfa_required');
+		assert.equal(challenge.code, 'mfa_required');
 		await status(
 			await request(loginPath, {
 				email,

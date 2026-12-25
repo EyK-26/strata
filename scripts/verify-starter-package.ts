@@ -94,7 +94,7 @@ try {
 		assert.ok(agents.includes(`frontend=${frontend}; database=postgres; auth=${auth};`));
 		const env = await readFile(join(app, '.env'), 'utf8');
 
-		assert.doesNotMatch(env, /^AUTH_DEV_HEADERS=true|^JWT_SECRET=/m);
+		assert.doesNotMatch(env, /^AUTH_DEV_HEADERS=true/m);
 		assert.equal(/^SESSION_SECRET=.+/m.test(env), frontend === 'react');
 		assert.match(env, /^TOKEN_HASH_PEPPER=.+/m);
 		assert.ok(agents.includes('src/models/'));

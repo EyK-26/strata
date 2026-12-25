@@ -66,7 +66,7 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 
 				expect(rejected?.status === 'rejected' ? rejected.reason : null).toMatchObject({
 					status: 422,
-					message: 'mfa_invalid',
+					code: 'mfa_invalid',
 				});
 				await expect(persistAcceptedTotpStep(database, 1, stored, step)).rejects.toMatchObject({
 					status: 422,

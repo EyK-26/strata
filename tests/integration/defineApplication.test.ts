@@ -2432,7 +2432,6 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		'ADMIN_API_TOKEN',
 		'MEMBER_API_TOKEN',
 		'SCIM_BEARER_TOKEN',
-		'JWT_SECRET',
 		'OAUTH_STATE_SECRET',
 		'KMS_ENCRYPTION_KEYRING',
 		'STRIPE_WEBHOOK_SECRET',
@@ -2709,10 +2708,7 @@ test('application auth factories receive no ambient session reader and role-scop
 	});
 
 	ok(captured);
-	// Without JWT_SECRET the JWT key is its own per-process key, never the session secret.
 	expect(captured.sessionSecret).toBeTruthy();
-	expect(captured.jwtSecret).toBeTruthy();
-	expect(captured.jwtSecret).not.toBe(captured.sessionSecret);
 	// Sessions are read only by an application-supplied guard, never by the framework default.
 	expect(
 		captured.readSession(

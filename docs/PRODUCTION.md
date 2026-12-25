@@ -91,7 +91,6 @@ An application without `auth` asks for no `TOKEN_HASH_PEPPER`, and an API withou
 | `SIGNED_URL_SECRET`             | Dedicated signing secret for generated account flows without cookie authentication. Follow the selected app's `.env.example`.                      |
 | `TOKEN_HASH_PEPPER`             | Applications with `auth`; use a private key of at least 32 characters for API tokens, account tokens and recovery hashes.                          |
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                                |
-| `JWT_SECRET`                    | Only for a JWT guard the application registers itself; starters do not generate JWT authentication.                                                |
 | `OAUTH_STATE_SECRET`            | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                                        |
 | `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data. MFA is on unless `config/auth.ts` sets `mfa: false`, so the boot requires it. |
 | `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                                         |
@@ -100,7 +99,7 @@ An application without `auth` asks for no `TOKEN_HASH_PEPPER`, and an API withou
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.                        |
 | `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 8.12 or newer; boot refuses an older server.                                               |
 
-Account capabilities are selected in `src/config/auth.ts`, not by environment variables. Email verification and MFA are on unless it says `emailVerification: false` or `mfa: false`. See [authentication](AUTH.md#named-guards).
+Account capabilities are selected in `src/config/auth.ts`, not by environment variables. Email verification and MFA are on unless it says `emailVerification: false` or `mfa: false`. See [authentication](AUTH.md#guards-and-capabilities).
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 
@@ -112,7 +111,7 @@ For PostgreSQL RLS, the runtime role must be non-owning, `NOSUPERUSER`, and `NOB
 
 RLS boots also require `OPERATIONS_DATABASE_URL` for a different, non-superuser `BYPASSRLS` login. Its host, port and database must match the selected runtime URL (`APP_DATABASE_URL` when supplied, otherwise `DATABASE_URL`). The restricted runtime role must not be able to assume that operations role. Provision both roles and their table/sequence grants before deployment; see [PostgreSQL provisioning](POSTGRES-PROVISIONING.md). The application owns the separate operations pool for system work; ordinary requests retain the restricted runtime identity. Keep both credentials private, and keep migration/provisioning administrator credentials out of HTTP and worker environments. Omit `OPERATIONS_DATABASE_URL` when tenancy is `none`; that combination is rejected.
 
-Generated bearer-only projects do not use cookie CSRF. Set `SIGNED_URL_SECRET` for account links, and a positive `API_TOKEN_DEFAULT_EXPIRY_DAYS`. React requires `SESSION_SECRET`. Set a separate `JWT_SECRET` if you explicitly register JWT. Configure working mail delivery and protect the MFA encryption keys and recovery codes. Verify the initial administrator's email and enroll MFA before relying on privileged access. Keep public signup disabled unless the application needs it.
+Generated bearer-only projects do not use cookie CSRF. Set `SIGNED_URL_SECRET` for account links, and a positive `API_TOKEN_DEFAULT_EXPIRY_DAYS`. React requires `SESSION_SECRET`. Configure working mail delivery and protect the MFA encryption keys and recovery codes. Verify the initial administrator's email and enroll MFA before relying on privileged access. Keep public signup disabled unless the application needs it.
 
 Managed PostgreSQL services may allow schema migrations while restricting cluster-wide role provisioning. Qualify those operations separately; `CREATEROLE` alone does not authorize every provisioning operation. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md) and [tenancy](TENANCY.md).
 
@@ -138,7 +137,7 @@ Keep backend access restricted and approve ingress hosts. A direct client with t
 
 Configure each trust mechanism separately:
 
-- `CORS_ALLOWED_ORIGINS`: explicit browser origins; production rejects `*`. `CORS_ADDITIONAL_ALLOWED_HEADERS` extends allowed request-header names and does not grant CSRF exemptions.
+- `CORS_ALLOWED_ORIGINS`: explicit browser origins; production rejects `*`. `CORS_ADDITIONAL_ALLOWED_HEADERS` extends allowed request-header names and does not grant CSRF exemptions. A listed origin's scripts can read the `ETag`, `Retry-After` and `X-Request-Id` response headers.
 - `TRUSTED_PROXIES` (addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS` (a count): which proxies' `X-Forwarded-For` names the client for throttles, logs, sessions and security events. `X-Forwarded-For` is read from the right and stops at the first address that is not a trusted proxy. Use hop mode only when the app is reachable through those proxies alone. Neither setting authorizes origins.
 - `TRUST_FORWARDED_HOST=true`: lets a proxy listed in `TRUSTED_PROXIES` supply `X-Forwarded-Host` for tenant selection. Enable it only when that proxy overwrites or strips the header; see [tenancy](TENANCY.md).
 - `HOST`: TCP listen address only.

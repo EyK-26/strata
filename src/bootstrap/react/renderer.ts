@@ -1,7 +1,10 @@
 /** Server rendering of the pages under `resources/js/pages`, and the files their browser needs. */
 import { join, relative } from 'node:path';
 
+import { NotFoundError } from '@getstrata/core/errors/http';
+import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 import type { FormState } from '@getstrata/core/http/formState';
+import { errorResponse } from '@getstrata/core/http/response';
 import { appLogger } from '@getstrata/core/logging/logger';
 import type { PageReference } from '@getstrata/core/view';
 import type { FunctionComponent, ReactNode } from 'react';
@@ -320,7 +323,9 @@ async function createPageRenderer(options: PageRendererOptions): Promise<PageRen
 			const file = built?.files.get(name);
 
 			if (!file) {
-				return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+				return requestPrefersJson(request)
+					? errorResponse(new NotFoundError(), request, false)
+					: new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 			}
 
 			const compressed = built?.compressed.get(name);

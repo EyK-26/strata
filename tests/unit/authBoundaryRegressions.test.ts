@@ -6,7 +6,6 @@ import {
 } from '@getstrata/bootstrap/auth/metadataAuthManager';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { signJwt, verifyJwt } from '@getstrata/core/auth/jwt';
 import { createOidcClient } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
 import {
@@ -24,7 +23,6 @@ function authOptions(overrides: Partial<MetadataAuthOptions> = {}): MetadataAuth
 		mechanisms: ['basic'],
 		production: true,
 		allowDevHeaders: false,
-		jwtSecret: secret,
 		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
 		readSession: () => null,
 		abilities: { admin: ['*'], member: ['profile:read'] },
@@ -83,7 +81,6 @@ describe('authentication boundary regressions', () => {
 			async () => false,
 		);
 
-		expect(auth.guardNames()).toContain('basic');
 		expect(await auth.resolveWithSource(basicRequest('boundary-password'))).toEqual({
 			user: { isActive: true, authVersion: 0, id: 41, role: 'member', abilities: ['profile:read'] },
 			credentialSource: 'basic',
@@ -150,17 +147,6 @@ describe('authentication boundary regressions', () => {
 					abilities: ['*'],
 				});
 			}
-		}
-	});
-
-	test('JWT verification rejects nonempty signatures with a different length', () => {
-		const token = signJwt({ sub: 41 }, { secret });
-
-		expect(verifyJwt(token, { secret })?.sub).toBe(41);
-		const unsigned = token.slice(0, token.lastIndexOf('.'));
-
-		for (const signature of ['AA', 'A'.repeat(100)]) {
-			expect(verifyJwt(`${unsigned}.${signature}`, { secret })).toBeNull();
 		}
 	});
 

@@ -327,7 +327,7 @@ test(
 						expect([mode, refused.status, await refused.json()]).toEqual([
 							mode,
 							403,
-							{ error: 'Enterprise sign-in is required.' },
+							{ error: 'Enterprise sign-in is required.', code: 'enterprise_sign_in_required' },
 						]);
 					} finally {
 						await dispatch.drain();

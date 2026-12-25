@@ -1,6 +1,5 @@
 import { expect, mock, test } from 'bun:test';
 
-import { signJwt, verifyJwt } from '@getstrata/core/auth/jwt';
 import { createOidcClient } from '@getstrata/core/auth/oauth/oidcIdToken';
 import {
 	createPasswordConfirmCookie,
@@ -12,26 +11,6 @@ import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 let lookup: DnsLookup | undefined;
-
-test('JWT signing rejects absent or whitespace owner secrets even when an ambient secret exists', () => {
-	const previous = process.env.JWT_SECRET;
-
-	process.env.JWT_SECRET = 'ambient-secret-must-not-be-selected';
-	try {
-		for (const secret of [undefined, '', '   ']) {
-			expect(() => signJwt({ sub: 7 }, { secret: secret as never })).toThrow(
-				'Explicit JWT secret is required.',
-			);
-		}
-
-		const token = signJwt({ sub: 7 }, { secret: 'explicit-owner-secret-at-least-32-bytes' });
-
-		expect(verifyJwt(token, { secret: 'explicit-owner-secret-at-least-32-bytes' })?.sub).toBe(7);
-		expect(verifyJwt(token, { secret: process.env.JWT_SECRET })).toBeNull();
-	} finally {
-		restoreEnvVar('JWT_SECRET', previous);
-	}
-});
 
 test('session and password-confirmation writers reject missing owner keys instead of using ambient credentials', () => {
 	const previous = process.env.SESSION_SECRET;

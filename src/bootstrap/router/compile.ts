@@ -159,18 +159,25 @@ function cacheKey(
 	return `strata:route:${plan.name}:${createHash('sha256').update(identity).digest('hex')}`;
 }
 
-/**
- * A cached read: the framework's own entries, under a prefix the application's cache refuses
- * to write, sent with an ETag unless the application turned ETags off.
- */
-function routeCache({ cache, container }: AppDependencies) {
-	const entries = cache instanceof CacheRepository ? cache.frameworkEntries() : cache;
-
-	const policy = snapshotJsonResponsePolicy(
+/** The application's JSON response policy: ETags are sent unless it turned them off. */
+function responsePolicy({ container }: AppDependencies) {
+	return snapshotJsonResponsePolicy(
 		container.has(CORE_JSON_RESPONSE_POLICY_TOKEN)
 			? container.resolve(CORE_JSON_RESPONSE_POLICY_TOKEN)
 			: { etagEnabled: true },
 	);
+}
+
+/**
+ * A cached read: the framework's own entries, under a prefix the application's cache refuses
+ * to write, sent with an ETag unless the application turned ETags off.
+ */
+function routeCache(dependencies: AppDependencies) {
+	const { cache } = dependencies;
+
+	const entries = cache instanceof CacheRepository ? cache.frameworkEntries() : cache;
+
+	const policy = responsePolicy(dependencies);
 
 	return async (
 		key: string,
@@ -576,6 +583,12 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 
 	const paginated = surface === 'api' && (pagination ?? false);
 
+	const rowEtag =
+		surface === 'api' &&
+		etag === true &&
+		!methods.includes('GET') &&
+		responsePolicy(compile.dependencies).etagEnabled;
+
 	const plan: ResponsePlan = Object.freeze({
 		name,
 		surface,
@@ -584,6 +597,7 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 		pagination: paginated,
 		status: status ?? 200,
 		noStore: entry.resource !== undefined,
+		rowEtag,
 	});
 
 	const run = endpoint(compile, plan, options, action);
@@ -595,7 +609,11 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 		...access,
 		...(tokenAbility === undefined ? {} : { tokenAbility }),
 		surface,
-		openApi: operationContract({ ...options, pagination: paginated }, routeSummary(entry.name)),
+		openApi: operationContract(
+			{ ...options, pagination: paginated },
+			routeSummary(entry.name),
+			rowEtag,
+		),
 		...(policy && !model && isRoutePolicy(policy) ? { policy } : {}),
 	};
 

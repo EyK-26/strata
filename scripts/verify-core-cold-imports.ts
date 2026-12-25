@@ -149,12 +149,9 @@ for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports)
 // Development secrets and their carriers retain identity across public entry paths.
 const devEnv={APP_ENV:'local',APP_KEY_PREFIX:'cold-import'};
 const keyPrefixApi=await import('@getstrata/core/runtime/appKeyPrefix');
-const jwtApi=await import('@getstrata/core/auth/jwt');
-assert.equal('signJwt' in keyPrefixApi,false);
 assert.equal('Model' in keyPrefixApi,false);
 const rootJwtSecret=root.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv);
 assert.equal(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv),rootJwtSecret);
-assert.equal(jwtApi.jwtOptionsFromEnvironment(devEnv).secret,rootJwtSecret);
 assert.notEqual(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',{...devEnv,APP_KEY_PREFIX:'other-app'}),rootJwtSecret);
 // Each owner captures its dependencies instead of consulting mutable package state.
 const throttleApi=await import('@getstrata/core/http/memoryThrottleMiddleware');

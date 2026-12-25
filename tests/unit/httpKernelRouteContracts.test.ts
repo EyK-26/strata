@@ -259,7 +259,10 @@ test('API admission reports throttling unavailability when its application store
 
 	expect(response.status).toBe(503);
 	expect(response.headers.get('retry-after')).toBe('1');
-	expect(await response.json()).toEqual({ error: 'Rate limiting is temporarily unavailable.' });
+	expect(await response.json()).toEqual({
+		code: 'service_unavailable',
+		error: 'Rate limiting is temporarily unavailable.',
+	});
 	expect(resolve).toHaveBeenCalledTimes(1);
 	expect(handle).not.toHaveBeenCalled();
 });

@@ -259,5 +259,9 @@ test('a failing JSON renderer preserves the status and the standard refusal', as
 
 	expect(response.status).toBe(422);
 	expect(response.headers.get('cache-control')).toBe('no-store');
-	expect(await response.json()).toEqual({ error: 'Invalid item', details: { name: ['Required'] } });
+	expect(await response.json()).toEqual({
+		code: 'validation_failed',
+		error: 'Invalid item',
+		details: { name: ['Required'] },
+	});
 });

@@ -83,13 +83,4 @@ describe('AuthManager guard validation', () => {
 			new TypeError('Auth guards require authenticate().'),
 		);
 	});
-
-	test('rejects a named guard without authenticate() and keeps the existing registry', () => {
-		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
-
-		expect(() => auth.registerGuard('api', {} as AuthGuard)).toThrow(
-			new TypeError('Auth guards require authenticate().'),
-		);
-		expect(auth.guardNames()).toEqual(['default']);
-	});
 });

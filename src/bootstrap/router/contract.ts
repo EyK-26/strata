@@ -11,7 +11,11 @@ type Documented = Pick<
 >;
 
 /** The operation the declaration implies; `openApi` overrides any part of it. */
-function operationContract(options: Documented, summary: string): HttpRouteContract {
+function operationContract(
+	options: Documented,
+	summary: string,
+	rowEtag = false,
+): HttpRouteContract {
 	const { input, output, pagination, status = 200, openApi } = options;
 
 	const derived: {
@@ -32,6 +36,7 @@ function operationContract(options: Documented, summary: string): HttpRouteContr
 				? output
 				: { schema: { type: 'array', items: output[0].schema } };
 		derived.status = status;
+		derived.etag = rowEtag;
 	} else if (status !== 200) {
 		derived.responses = { [status]: { description: 'Successful response' } };
 	}

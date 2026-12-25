@@ -127,6 +127,7 @@ describe('throttle disposal racing a successful store reply', () => {
 								detail: 'Service Unavailable',
 							}
 						: {
+								code: 'service_unavailable',
 								error: 'Rate limiting is temporarily unavailable.',
 							},
 				);

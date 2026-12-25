@@ -84,16 +84,6 @@
 			"import": "./dist/entries/auth/guard.js",
 			"default": "./dist/entries/auth/guard.js"
 		},
-		"./auth/jwt": {
-			"types": "./dist/core/auth/jwt.d.ts",
-			"import": "./dist/entries/auth/jwt.js",
-			"default": "./dist/entries/auth/jwt.js"
-		},
-		"./auth/jwtGuard": {
-			"types": "./dist/core/auth/jwtGuard.d.ts",
-			"import": "./dist/entries/auth/jwtGuard.js",
-			"default": "./dist/entries/auth/jwtGuard.js"
-		},
 		"./auth/basicAuthGuard": {
 			"types": "./dist/core/auth/basicAuthGuard.d.ts",
 			"import": "./dist/entries/auth/basicAuthGuard.js",

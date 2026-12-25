@@ -8,7 +8,7 @@ import {
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { parseRecoveryHashes } from '@getstrata/core/auth/passwordLogin';
 import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import { ConflictError, HttpError } from '@getstrata/core/errors/http';
+import { ConflictError } from '@getstrata/core/errors/http';
 import { readRequestCookie } from '@getstrata/core/http/cookies';
 import { requireSigningKey } from '@getstrata/core/runtime/appKeyPrefix';
 import { purposeKey } from '@getstrata/core/security/purposeKey';
@@ -48,7 +48,7 @@ export function createMfaEnrollment(
 		| 'withAccount'
 	>,
 	sessions: Pick<ReturnType<typeof createBrowserSessions>, 'startSession'>,
-	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken' | 'issuesApiTokens'>,
+	tokens: Pick<ReturnType<typeof createAccountCredentials>, 'createApiToken'>,
 ) {
 	const { accounts, config } = context;
 
@@ -107,21 +107,6 @@ export function createMfaEnrollment(
 		return given.length === expected.length && timingSafeEqual(given, expected) ? issued : null;
 	}
 
-	/**
-	 * Enrollment revokes every credential, so it must be able to issue the next one. Refused
-	 * before a proposal is handed out, an admission slot is taken or a code is spent.
-	 */
-	function requireReplacementCredential() {
-		if (!context.session && !tokens.issuesApiTokens) {
-			throw new HttpError(
-				409,
-				'MFA enrollment needs a browser session or API tokens to replace this credential.',
-				undefined,
-				'mfa_enrollment_unavailable',
-			);
-		}
-	}
-
 	return {
 		/** The header that discards this browser's pending setup. */
 		discardMfaProposal(): string {
@@ -145,8 +130,6 @@ export function createMfaEnrollment(
 					setupToken: '',
 				};
 			}
-
-			requireReplacementCredential();
 
 			const browser = !usesHeaderConfirmation();
 
@@ -202,8 +185,6 @@ export function createMfaEnrollment(
 					readonly expiresAt?: Date;
 			  }
 		> {
-			requireReplacementCredential();
-
 			const id = Number(user.id);
 
 			return identity.withAccount(ports, id, async (record, child) => {

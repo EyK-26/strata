@@ -88,7 +88,6 @@ async function run(args: string[], runtimeOnly = false) {
 			'SCIM_BEARER_TOKEN',
 			'METRICS_TOKEN',
 			'TOKEN_HASH_PEPPER',
-			'JWT_SECRET',
 			'OAUTH_STATE_SECRET',
 			'KMS_ENCRYPTION_KEYRING',
 			'STRIPE_WEBHOOK_SECRET',

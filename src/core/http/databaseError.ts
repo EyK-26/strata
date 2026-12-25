@@ -73,11 +73,12 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 		case 'DATABASE_POST_COMMIT_FAILED':
 			if (failure.data === 'committed') {
 				return preserveCause(
-					new InternalServerError(failure.message, {
-						code: failure.code,
-						data: 'committed',
-						retryable: false,
-					}),
+					// The write is stored: a client must not send it again.
+					new InternalServerError(
+						failure.message,
+						{ data: 'committed', retryable: false },
+						'write_committed',
+					),
 					error,
 				);
 			}

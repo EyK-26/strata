@@ -95,7 +95,6 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 							mechanisms: ['basic'],
 							production: true,
 							allowDevHeaders: false,
-							jwtSecret: '',
 							readSession: () => null,
 							abilities: { member: [], admin: [] },
 							roleAbilities: () => [],

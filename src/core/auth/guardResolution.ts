@@ -4,7 +4,7 @@ import {
 	validatedAuthOutcome,
 } from '@getstrata/core/auth/authOutcome';
 
-/** Omitted schemes retain no-Authorization fallback; an empty list selects named use only. */
+/** Omitted schemes retain no-Authorization fallback; an empty list selects the guard for no request. */
 interface AuthGuard {
 	/** HTTP Authorization tokens; '' selects requests without an Authorization header. */
 	readonly schemes?: readonly string[];
@@ -127,5 +127,5 @@ async function authenticateGuards(
 	return absentAuth;
 }
 
-export type { AuthGuard, CompositeDelegate, RegisteredAuthGuard };
-export { authenticateGuard, authenticateGuards, registerAuthGuard, registerGuardDelegate };
+export type { AuthGuard, RegisteredAuthGuard };
+export { authenticateGuards, registerAuthGuard, registerGuardDelegate };

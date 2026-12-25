@@ -1,3 +1,6 @@
+import { BadRequestError } from '@getstrata/core/errors/http';
+import { errorResponse } from '@getstrata/core/http/response';
+
 interface Entry<H> {
 	handler: H;
 	params: readonly [name: string, position: number][];
@@ -96,7 +99,7 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 				params[name] = decodeURIComponent(parts[position] ?? '');
 			}
 		} catch {
-			return new Response('Bad Request', { status: 400 });
+			return errorResponse(new BadRequestError(), request, false);
 		}
 		Object.defineProperty(request, 'params', { value: params, configurable: true });
 

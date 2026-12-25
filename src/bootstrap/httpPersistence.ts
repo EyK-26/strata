@@ -8,6 +8,7 @@ import { DB } from '@getstrata/core/database/model';
 import {
 	BadRequestError,
 	ForbiddenError,
+	type HttpError,
 	InternalServerError,
 	InvalidCredentialsError,
 } from '@getstrata/core/errors/http';
@@ -52,10 +53,6 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 		throw Object.assign(new InternalServerError(), { cause: auth.error });
 	}
 
-	if (auth.status === 'invalid') {
-		throw new InvalidCredentialsError();
-	}
-
 	const user = auth.user;
 
 	const name = user?.name;
@@ -88,8 +85,13 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 	});
 }
 
-/** A signed-in request the workspace refuses, raised once it has counted against the rate limit. */
-type Admission = EstablishedRequest & { readonly refusal?: ForbiddenError | undefined };
+/**
+ * A request to refuse once it has counted against the rate limit: a signed-in one the workspace
+ * does not admit, or one whose credential was not accepted, which counts as an anonymous visitor.
+ */
+type Admission = EstablishedRequest & {
+	readonly refusal?: HttpError | Response | undefined;
+};
 
 function workspaceAccess(
 	auth: EstablishedRequest['auth'],
@@ -348,6 +350,8 @@ export function createHttpPersistence(
 						return outcome.error.response;
 					}
 
+					let refusal: Admission['refusal'];
+
 					if (
 						outcome.status === 'invalid' &&
 						outcome.credentialSource === 'session' &&
@@ -359,16 +363,19 @@ export function createHttpPersistence(
 					) {
 						if (presentation && meta.errorFormat !== 'json') {
 							presentation.expiredSession = invalidSessionCookie;
-							outcome = absentAuth;
 						} else {
 							const error = new InvalidCredentialsError();
 
-							const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
-
-							response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
-
-							return response;
+							refusal = (await webErrorResponse(error, request)) ?? errorResponse(error);
+							refusal.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
 						}
+
+						outcome = absentAuth;
+					}
+
+					if (outcome.status === 'invalid') {
+						refusal = new InvalidCredentialsError();
+						outcome = absentAuth;
 					}
 
 					let auth = together?.auth ?? snapshotAuth(outcome);
@@ -488,6 +495,7 @@ export function createHttpPersistence(
 						tenant,
 						memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
 						workspaceHostname,
+						refusal,
 					});
 				},
 			);
@@ -535,6 +543,10 @@ export function createHttpPersistence(
 
 		if (refused) {
 			return refused;
+		}
+
+		if (established.refusal instanceof Response) {
+			return established.refusal;
 		}
 
 		if (established.refusal) {

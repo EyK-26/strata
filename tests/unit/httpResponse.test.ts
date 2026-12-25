@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { ConflictError, ForbiddenError } from '@getstrata/core/errors/http';
-import { createJsonErrorMiddleware, withErrorHandling } from '@getstrata/core/http/response';
+import { ConflictError, ForbiddenError, HttpError } from '@getstrata/core/errors/http';
+import {
+	createJsonErrorMiddleware,
+	refusalResponse,
+	withErrorHandling,
+} from '@getstrata/core/http/response';
 import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 
 const previousFrontendMode = process.env.FRONTEND_MODE;
@@ -11,6 +15,34 @@ afterEach(() => {
 		delete process.env.FRONTEND_MODE;
 	} else {
 		process.env.FRONTEND_MODE = previousFrontendMode;
+	}
+});
+
+test('a refusal a handler answers with is not logged as a failure', async () => {
+	const lines: string[] = [];
+
+	const record = (message: string) => lines.push(message);
+
+	const response = await runWithLogger(
+		{ debug: record, info: record, warn: record, error: record },
+		async () => refusalResponse(503, 'Try again later.'),
+	);
+
+	expect([response.status, await response.json()]).toEqual([
+		503,
+		{ error: 'Try again later.', code: 'service_unavailable' },
+	]);
+	expect(lines).toEqual([]);
+});
+
+test('every status the framework names has a code of its own', () => {
+	for (const [status, code] of [
+		[408, 'request_timeout'],
+		[502, 'bad_gateway'],
+		[418, 'request_failed'],
+		[599, 'internal_error'],
+	] as const) {
+		expect(new HttpError(status, 'refused').code).toBe(code);
 	}
 });
 
@@ -30,7 +62,10 @@ describe('withErrorHandling', () => {
 
 			expect(response.status).toBe(500);
 			expect(response.headers.get('cache-control')).toBe('no-store');
-			expect(await response.json()).toEqual({ error: 'Internal server error.' });
+			expect(await response.json()).toEqual({
+				code: 'internal_error',
+				error: 'Internal server error.',
+			});
 
 			const logged = errorLog.mock.calls.map((call) => String(call[0])).join('\n');
 
@@ -54,7 +89,10 @@ describe('withErrorHandling', () => {
 
 			expect(response.status).toBe(409);
 			expect(response.headers.get('cache-control')).toBe('no-store');
-			expect(await response.json()).toEqual({ error: 'Email is already registered.' });
+			expect(await response.json()).toEqual({
+				code: 'conflict',
+				error: 'Email is already registered.',
+			});
 			expect(errorLog).not.toHaveBeenCalled();
 		} finally {
 			errorLog.mockRestore();
@@ -99,7 +137,10 @@ describe('createJsonErrorMiddleware', () => {
 
 		expect(response.status).toBe(403);
 		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(await response.json()).toEqual({ error: 'Invalid or missing CSRF token.' });
+		expect(await response.json()).toEqual({
+			code: 'forbidden',
+			error: 'Invalid or missing CSRF token.',
+		});
 	});
 });
 
@@ -119,7 +160,7 @@ test('API error context overrides HTML negotiation in nested legacy wrappers', a
 
 	expect(response.status).toBe(403);
 	expect(response.headers.get('content-type')).toContain('application/json');
-	expect(await response.json()).toEqual({ error: 'Signature rejected.' });
+	expect(await response.json()).toEqual({ code: 'forbidden', error: 'Signature rejected.' });
 });
 
 test('private JSON preserves payload, status and multiple cookies without changing public defaults', async () => {
@@ -160,6 +201,6 @@ test('API context keeps throttle errors JSON inside HTML owners on custom prefix
 		expect(response.status).toBe(429);
 		expect(response.headers.get('content-type')).toContain('application/json');
 		expect(response.headers.get('retry-after')).toBe('23');
-		expect(await response.json()).toEqual({ error: 'limited' });
+		expect(await response.json()).toEqual({ code: 'too_many_requests', error: 'limited' });
 	}
 });

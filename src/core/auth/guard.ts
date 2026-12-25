@@ -17,10 +17,8 @@ import { isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';
 import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
 import {
-	authenticateGuard,
 	authenticateGuards,
 	type AuthGuard,
-	type CompositeDelegate,
 	registerAuthGuard,
 	type RegisteredAuthGuard,
 	registerGuardDelegate,
@@ -142,11 +140,8 @@ class DatabaseTokenGuard implements AuthGuard {
 	authenticate(request: Request): Promise<AuthOutcome> {
 		const token = readBearerToken(request, this.scheme);
 
-		return authenticateProof(
-			'bearer',
-			authorizationScheme(request) === this.scheme &&
-				(this.scheme !== 'bearer' || token?.split('.').length !== 3),
-			() => this.resolveUser(token),
+		return authenticateProof('bearer', authorizationScheme(request) === this.scheme, () =>
+			this.resolveUser(token),
 		);
 	}
 	async resolve(request: Request): Promise<AuthUser | null> {
@@ -196,14 +191,10 @@ class AuthManager {
 		Request,
 		{ authorization: string | null; mfaCode: string | null; result: Promise<AuthOutcome> }
 	>();
-	private readonly namedGuards = new Map<string, RegisteredAuthGuard>();
-	private dispatchGuards: readonly RegisteredAuthGuard[];
-	private readonly scopedGuards = new WeakMap<AuthGuard, AuthGuard>();
+	private readonly guard: RegisteredAuthGuard;
 	private readonly roleAbilities: RoleAbilityResolver | undefined;
 	private readonly credentialCeiling?: () => readonly string[];
 	constructor(guard: AuthGuard, options: AuthManagerOptions = {}) {
-		const registered = registerAuthGuard(guard);
-
 		if (options.roleAbilities !== undefined && typeof options.roleAbilities !== 'function') {
 			throw new TypeError('Role abilities must be resolved by a function.');
 		}
@@ -211,56 +202,7 @@ class AuthManager {
 		this.roleAbilities = options.roleAbilities;
 		this.credentialCeiling = options.credentialCeiling;
 
-		this.namedGuards.set('default', registered);
-		this.dispatchGuards = [registered];
-	}
-	registerGuard(name: string, next: AuthGuard): this {
-		const trimmed = name.trim();
-
-		if (!trimmed) {
-			throw new Error('Auth guard name must not be empty.');
-		}
-
-		this.namedGuards.set(trimmed, registerAuthGuard(next));
-		const registered = [...this.namedGuards.values()];
-
-		// Explicit registrations retain insertion order; the constructor guard is the fallback.
-		this.dispatchGuards = [...registered.slice(1), ...registered.slice(0, 1)];
-		this.basicResolutions = new WeakMap();
-
-		return this;
-	}
-	use(name = 'default'): AuthGuard {
-		const registered = this.namedGuards.get(name);
-
-		if (!registered) {
-			throw new Error(`Unknown auth guard "${name}".`);
-		}
-
-		const found = registered.guard;
-
-		if (!this.roleAbilities) {
-			return found;
-		}
-
-		let scoped = this.scopedGuards.get(found);
-
-		if (!scoped) {
-			const resolve: CompositeDelegate = async (request, attempt) =>
-				this.withRoleAbilities(await authenticateGuard(found, request, attempt));
-
-			scoped = {
-				schemes: registered.schemes,
-				authenticate: (request) => resolve(request),
-			};
-			registerGuardDelegate(scoped, scoped.authenticate, resolve);
-			this.scopedGuards.set(found, scoped);
-		}
-
-		return scoped;
-	}
-	guardNames(): string[] {
-		return [...this.namedGuards.keys()];
+		this.guard = registerAuthGuard(guard);
 	}
 	async authenticate(request?: Request): Promise<AuthOutcome> {
 		return this.withRoleAbilities(await this.authenticateIdentity(request));
@@ -380,7 +322,7 @@ class AuthManager {
 	private async authenticateRequest(request: Request): Promise<AuthOutcome> {
 		const scheme = authorizationScheme(request);
 
-		const outcome = await authenticateGuards(this.dispatchGuards, request, scheme);
+		const outcome = await authenticateGuards([this.guard], request, scheme);
 
 		if (outcome.status !== 'absent' || !request.headers.has('authorization')) {
 			return outcome;

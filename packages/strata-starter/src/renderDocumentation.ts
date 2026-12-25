@@ -29,7 +29,9 @@ test("an administrator creates a project", async () => {
 
   const client = app.actingAs(admin);
 
-  (await client.post("api.projects.store", {})).assertInvalid("name");
+  (await client.post("api.projects.store", {}))
+    .assertInvalid("name")
+    .assertJsonPath("code", "validation_failed");
   (await client.post("api.projects.store", { name: "Roof" }))
     .assertCreated()
     .assertJson({ name: "Roof" });

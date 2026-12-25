@@ -713,7 +713,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 				);
 
 				if (method !== 'POST') {
-					assert.deepEqual(await denied.json(), { error: 'Not Found' });
+					assert.deepEqual(await denied.json(), { error: 'Not Found', code: 'not_found' });
 				}
 			}
 

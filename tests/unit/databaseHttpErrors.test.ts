@@ -298,8 +298,8 @@ test('confirmed commits retain the do-not-retry receipt in the HTTP error', () =
 
 	expect(mapped.status).toBe(500);
 	expect(mapped.message).toBe('Database work failed after commit.');
+	expect(mapped.code).toBe('write_committed');
 	expect(mapped.details).toEqual({
-		code: 'DATABASE_POST_COMMIT_FAILED',
 		data: 'committed',
 		retryable: false,
 	});

@@ -8,18 +8,17 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
-const features = { users: true, cookie: false, token: true, jwt: false, signedUrls: false };
+const features = { users: true, cookie: false, token: true, signedUrls: false };
 
 test('auth owners capture independent peppers and ignore later environment mutations', () => {
 	const environment = { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'owner-a-pepper' };
 
-	const first = createAuthRuntimeConfig({ environment, production: true, jwtSecret: '' }, features);
+	const first = createAuthRuntimeConfig({ environment, production: true }, features);
 
 	const second = createAuthRuntimeConfig(
 		{
 			environment: { ...environment, TOKEN_HASH_PEPPER: 'owner-b-pepper' },
 			production: true,
-			jwtSecret: '',
 		},
 		features,
 	);
@@ -47,14 +46,12 @@ test('auth owners capture independent peppers and ignore later environment mutat
 	expect(hashApiToken('same-token', first.tokenPepper)).not.toBe(
 		hashApiToken('same-token', second.tokenPepper),
 	);
-	expect(() =>
-		createAuthRuntimeConfig({ environment: {}, production: true, jwtSecret: '' }, features),
-	).toThrow('TOKEN_HASH_PEPPER');
+	expect(() => createAuthRuntimeConfig({ environment: {}, production: true }, features)).toThrow(
+		'TOKEN_HASH_PEPPER',
+	);
 	expect(
-		createAuthRuntimeConfig(
-			{ environment: {}, production: true, jwtSecret: '' },
-			{ ...features, users: false },
-		).tokenPepper,
+		createAuthRuntimeConfig({ environment: {}, production: true }, { ...features, users: false })
+			.tokenPepper,
 	).toBe('');
 });
 

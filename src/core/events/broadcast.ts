@@ -1,5 +1,7 @@
 import type { Server, WebSocketHandler } from 'bun';
 
+import { refusalResponse } from '../http/response';
+
 type Channel = Readonly<{ tenant: string; channel: string }>;
 
 type Subscription = { topic: string; revoked: AbortSignal; dispose?: () => void };
@@ -63,17 +65,17 @@ export function privateBroadcast<Event>(options: {
 		websocket,
 		async upgrade(request: Request, server: Pick<Server<Subscription>, 'upgrade'>) {
 			if (request.method !== 'GET' || request.headers.get('origin') !== origin) {
-				return new Response(null, { status: 403 });
+				return refusalResponse(403, 'Forbidden', undefined, request);
 			}
 
 			const grant = await authorize(request);
 
 			if (!grant || grant.revoked.aborted) {
-				return new Response(null, { status: 403 });
+				return refusalResponse(403, 'Forbidden', undefined, request);
 			}
 
 			if (!server.upgrade(request, { data: { topic: topic(grant), revoked: grant.revoked } })) {
-				return new Response(null, { status: 400 });
+				return refusalResponse(400, 'Bad Request', undefined, request);
 			}
 
 			return undefined;

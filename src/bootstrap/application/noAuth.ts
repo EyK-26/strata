@@ -26,7 +26,6 @@ const NO_AUTH: AppDefinition<ApplicationAuthServices>['auth'] = Object.freeze({
 			signatureSecret: environment.SIGNED_URL_SECRET?.trim() ?? '',
 			sessionEnabled: false,
 			tokenEnabled: false,
-			jwtEnabled: false,
 			basicEnabled: false,
 			sessionCookie: { cookieName: 'strata_session', production: production === true },
 			// Read only for password-confirm routes, which boot refuses here.

@@ -90,8 +90,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/auth/emailVerification`
 - `@getstrata/core/auth/guard`
 - `@getstrata/core/auth/intendedUrlCookie`
-- `@getstrata/core/auth/jwt`
-- `@getstrata/core/auth/jwtGuard`
 - `@getstrata/core/auth/membershipContext`
 - `@getstrata/core/auth/membershipContextMiddleware`
 - `@getstrata/core/auth/membershipService`

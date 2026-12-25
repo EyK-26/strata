@@ -11,7 +11,7 @@ docker compose --env-file /dev/null -f docker-compose.monitoring.yml config --qu
 env APP_ENV=production APP_URL=https://validation.example.test MAIL_DRIVER=smtp \
   POSTGRES_USER= POSTGRES_PASSWORD=validation-only STRATA_APP_PASSWORD=validation-only \
   REDIS_PASSWORD=validation-only SESSION_SECRET=validation-only \
-  TOKEN_HASH_PEPPER=validation-only JWT_SECRET=validation-only \
+  TOKEN_HASH_PEPPER=validation-only \
   SHUTDOWN_TIMEOUT_MS= STOP_GRACE_PERIOD= \
   docker compose --env-file /dev/null -f docker-compose.prod.yml -f docker-compose.monitoring.yml \
   --profile administration config --quiet

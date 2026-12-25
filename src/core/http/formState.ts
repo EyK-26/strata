@@ -34,12 +34,41 @@ const MAX_VALUE_LENGTH = 4096;
 
 const TOO_LONG = 'This was too long to keep. Please enter it again.';
 
-/** Matched in a field name without its punctuation, so `api_key` and `apiKey` are one. */
-const SENSITIVE_PART =
-	/password|passcode|passphrase|secret|token|apikey|accesskey|privatekey|cardnumber|cvc|cvv|mfacode|otpcode|totp|onetimecode|twofactorcode|recoverycode|backupcode/;
+/** A word of a field name that is secret wherever it stands. */
+const SECRET_WORD =
+	/password|passwd|passphrase|passcode|secrets?$|^(?:pwd|otp|totp|cvc|cvv|ssn|(?:api|access|private|secret)keys?)$/;
 
-/** Names that are part of ordinary words, so they are matched whole. */
-const SENSITIVE_NAME = /^(?:otp|pin|securitycode)$/;
+/** Secret as one word or as neighbouring words: `api_key`, `apiKey` and `apikey` are one. */
+const SECRET_PHRASE =
+	/^(?:(?:api|access|private|secret|encryption|signing)keys?|pass(?:word|phrase|code)s?|(?:api|access|refresh|auth)tokens|tokenvalue|creditcard(?:number)?|cardnumber|cardno|ccnumber|(?:mfa|otp|sms|auth|verification|backup|recovery|security|twofactor|onetime)codes?|pin(?:code|number|confirm|confirmation)|(?:card|user|account|login|security|bank|atm|sim|current|new|old|confirm)pin)$/;
+
+/** Secret only as the whole name: `map_pin` and `max_tokens` are not. */
+const SECRET_NAME = /^(?:pin|tokens)$/;
+
+/** The words of a field name, split at punctuation and capitals, without trailing digits. */
+function words(name: string): string[] {
+	return name
+		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.map((word) => word.replace(/(?<!\d)\d+$/, ''))
+		.filter(Boolean);
+}
+
+function looksSecret(name: string): boolean {
+	const parts = words(name);
+
+	return (
+		// `refresh_token`, not `tokens_used`.
+		parts.at(-1)?.endsWith('token') === true ||
+		SECRET_NAME.test(parts.join(' ')) ||
+		parts.some(
+			(word, index) =>
+				SECRET_WORD.test(word) ||
+				[1, 2, 3].some((size) => SECRET_PHRASE.test(parts.slice(index, index + size).join(''))),
+		)
+	);
+}
 
 type OldInput = Record<string, string | string[]>;
 
@@ -114,15 +143,7 @@ function oldInput(request: Request, input: FormInput | undefined): OldInput {
 
 	const files = new Set<string>();
 
-	const kept = (name: string) => {
-		const plain = name.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-		return (
-			!sensitive.has(name.toLowerCase()) &&
-			!SENSITIVE_PART.test(plain) &&
-			!SENSITIVE_NAME.test(plain)
-		);
-	};
+	const kept = (name: string) => !sensitive.has(name.toLowerCase()) && !looksSecret(name);
 
 	for (const [posted, value] of submitted.get(request) ?? []) {
 		const list = posted.endsWith('[]') && !declared.has(posted);

@@ -188,7 +188,10 @@ describe('createPrivilegedTenantResolver', () => {
 			const response = errorResponse(await rejected(read(4)), undefined, false);
 
 			expect(response.status).toBe(503);
-			expect(await response.json()).toEqual({ error: 'Database is temporarily unavailable.' });
+			expect(await response.json()).toEqual({
+				code: 'service_unavailable',
+				error: 'Database is temporarily unavailable.',
+			});
 
 			const interrupted = rejected(read(4));
 

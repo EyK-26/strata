@@ -37,7 +37,10 @@ describe('text liveness probe without dependency pings', () => {
 				} else {
 					expect(response.status).toBe(405);
 					expect(response.headers.get('allow')).toBe('GET, HEAD');
-					expect(await response.text()).toBe('');
+					expect(await response.json()).toEqual({
+						error: 'Method Not Allowed',
+						code: 'method_not_allowed',
+					});
 				}
 			}
 

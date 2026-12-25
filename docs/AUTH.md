@@ -1,8 +1,7 @@
 # Authentication and authorization
 
 React apps use cookie sessions. Add `--api-tokens` for external clients. The
-API-only starter uses opaque bearer tokens. Other guards, including JWT, are
-available to applications through explicit framework configuration.
+API-only starter uses opaque bearer tokens.
 
 ## Signing in
 
@@ -36,8 +35,7 @@ that declare `token: "identity"`. These routes may require an authenticated
 account, such as `GET /api/v1/auth/me`. A protected application action declares
 a named `ability` and applies its resource policy. The token must contain that
 ability, the account must still hold it, and its policy must still allow the
-action. Routes with neither declaration refuse every bearer credential, API tokens
-and JWTs alike. OpenAPI records this contract under `x-strata-token-access`. RLS scopes tokens with
+action. Routes with neither declaration refuse every bearer credential. OpenAPI records this contract under `x-strata-token-access`. RLS scopes tokens with
 abilities to the workspace that issued them. An identity-only token works
 across approved hosts on identity routes, with zero workspace abilities.
 
@@ -112,7 +110,7 @@ The initial-admin CLI requires at least 16 Unicode code points and at most
 256 UTF-8 bytes, with at least one non-whitespace character. It also checks for control characters and the demo
 password.
 
-## Named guards
+## Guards and capabilities
 
 `src/config/auth.ts` names the users model, the guards and each account
 capability:
@@ -134,7 +132,7 @@ export default defineAuth({
 | Setting             | Default       | When on                                                                                                                                                                                                    |
 | ------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`             | required      | Your users model. Accounts need a model and at least one guard.                                                                                                                                            |
-| `guards`            | `['session']` | `session` (browser accounts and pages), `api` (opaque tokens) and `jwt`.                                                                                                                                   |
+| `guards`            | `['session']` | `session` (browser accounts and pages) and `api` (opaque tokens).                                                                                                                                          |
 | `registration`      | `false`       | Register routes answer. They are always mounted and answer 404 while off. Also creates accounts on first single sign-on.                                                                                   |
 | `emailVerification` | `true`        | Verification routes and the check behind `auth: 'verified'`.                                                                                                                                               |
 | `mfa`               | `true`        | TOTP enrollment and challenge. The boot requires `KMS_ENCRYPTION_KEYRING`.                                                                                                                                 |
@@ -193,12 +191,7 @@ stops with the list of missing page files when a selected capability has none.
 `accountsOf(app)` from `@getstrata/bootstrap/application` returns `accounts` (the account
 directory) and `accountServices`, the token that resolves the account services:
 `boot.context.container.resolve(accountServices)`.
-`AuthManager` keeps a default guard and any extra named guards.
-
-For a custom guard, pass the capabilities it needs. `DatabaseTokenGuard`
-takes a token resolver, `JwtGuard` an account directory and signing key, and
-`BasicAuthGuard` account lookup, credential verification and recovery
-persistence. Register JWT explicitly if an integration needs it.
+Services authenticate with API tokens, each with its own abilities and expiry.
 
 ### Account services and workflows
 
@@ -251,16 +244,10 @@ must not change another application's authorization.
 
 Opaque API tokens still store their own ability list on the `api_tokens` row.
 
-On each request `AuthManager` reads the scheme of the `Authorization` header and tries only
-the guards that declare that scheme in `schemes`, in registration order, with the guard
-passed to the constructor last:
-
-- `Bearer` tries the guards that declare `bearer` (the opaque token guard and the JWT guard). A guard that does not recognise the credential's shape passes it on: opaque tokens are not three dotted parts, so the JWT guard skips them, and the database token guard skips JWTs.
-- `Basic` tries the guards that declare `basic`.
-- With no `Authorization` header it tries the guards that declare the empty scheme `''` (cookie sessions). A guard that declares no `schemes` takes part only in this case.
-- A header with any other scheme authenticates no one; it never falls back to the session.
-
-Call `auth.use(name)` when a route must accept one registered guard only.
+On each request the scheme of the `Authorization` header selects the guard. `Bearer` (or your
+`apiTokenScheme`) is read by the API token guard and `Basic` by the Basic guard. With no
+`Authorization` header the session cookie is read. A header with any other scheme authenticates
+no one; it never falls back to the session.
 
 ## CSRF
 
@@ -286,7 +273,7 @@ A missing CSRF token on an API route is JSON 403, not a 500.
 
 The starter rejects wildcard token requests. Issued abilities are bounded by current permissions.
 
-When you register JWT explicitly, keep claims narrowly scoped. `JwtGuard` looks up the user and rejects a token whose `authVersion` is not the account's current `auth_version`, and any token for an account whose record lacks a valid status or epoch. The current account record supplies `role` and email verification state, so a demotion applies to existing JWTs immediately. Pass `abilities` (a role-to-abilities resolver, as the kernel's auth provider does) to intersect the token's claims with the current role's grants. Opaque token issuance stores the explicitly requested and authorized abilities. Omitted abilities produce `[]`.
+Opaque token issuance stores the explicitly requested and authorized abilities. Omitted abilities produce `[]`.
 
 Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not the same as a token ability.
 
@@ -358,7 +345,7 @@ the record membership test and the list constraint in the same policy.
 
 Opaque API tokens use `Authorization: Bearer …` by default. Set
 `defineAuth({ …, apiTokenScheme: 'Token' })` in `src/config/auth.ts` to use `Authorization: Token …`.
-Scheme names are case-insensitive. Session authentication, JWT and SCIM keep their
+Scheme names are case-insensitive. Session authentication and SCIM keep their
 own credential formats.
 
 For HTML admin screens limited to `users.is_admin`, declare `{ auth: "verified", admin: true }` on a web route. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
@@ -413,7 +400,7 @@ Declare requirements on the route or its group. React starters with cookie authe
 
 - When email verification is enabled, `{ surface: "web", auth: "verified" }` sends signed-in HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
 - An unsigned `GET /email/verify` renders the verification page. Opening the signed browser link with GET consumes the one-time token. A browser already signed in to the verified account continues to `/` with a confirmation message. An anonymous browser or a browser signed in to another account goes to `/login`. Verification leaves the browser's session and identity as they were. JSON clients submit the signed query to `POST /api/v1/auth/verify-email`, with CSRF in a cookie-enabled app. Token consumption and the account update are atomic. A database or observer failure leaves the original link retryable. An invalid, expired or reused token cannot verify the account again.
-- Password reset updates the hash, advances `users.auth_version` (and sets `users.session_valid_after`), deletes `sessions` rows, and deletes `api_tokens` for that user. JWTs and signed or database cookie sessions issued under the previous epoch are refused. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply.
+- Password reset updates the hash, advances `users.auth_version` (and sets `users.session_valid_after`), deletes `sessions` rows, and deletes `api_tokens` for that user. Signed or database cookie sessions issued under the previous epoch are refused. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply.
 - Sensitive actions require a fresh password confirmation with `passwordConfirm: true`, for example `{ surface: "web", auth: "verified", passwordConfirm: true }`. Browser sessions confirm with a cookie. A client that authenticates with a header sends `X-Password-Confirmation` instead, on routes that admit its credential. In a React app with `--api-tokens`, `confirm-password` and the MFA routes refuse API tokens, so there the header serves HTTP Basic clients; an API-only app accepts it from API tokens and Basic. MFA enrollment requires confirmation. The browser page `GET /account/mfa` asks for it before showing the QR code, and then shows the same setup secret on reloads and after a mistyped code until you enroll, cancel or ten minutes pass. A refused code or password answers 422 on the form. An account without a password (single sign-on only) confirms by signing in again with its provider. The proof is signed with a key derived from the app's signing secret (`SIGNED_URL_SECRET`, else `SESSION_SECRET` or `OAUTH_STATE_SECRET`).
 
 The account cookies are the session cookie, `<APP_KEY_PREFIX>_csrf`, `<APP_KEY_PREFIX>_mfa_pending` (a password sign-in awaiting its second factor), `<APP_KEY_PREFIX>_password_confirmed` and `<APP_KEY_PREFIX>_password_confirmed_mfa_setup`, the ten-minute setup cookie, which holds the `setupToken`. All take the `__Host-` prefix in production.
@@ -424,7 +411,7 @@ Browser state lasts ten minutes, validates canonical encodings and rejects issua
 
 ## Single-use MFA recovery codes
 
-`completePasswordLogin` validates the submitted TOTP/recovery code against a user snapshot. When it returns `consumedRecoveryHash`, await `persistConsumedRecoveryHash` before creating a session/token or accepting the request. The persistence helper conditionally updates the exact validated recovery-code snapshot and requires one affected row. Stale, missing or inaccessible rows reject with `UnprocessableEntityError(422, "mfa_invalid")`; database failures propagate. The helper returns `Promise<void>`, so an awaited call fails closed without a boolean check.
+`completePasswordLogin` validates the submitted TOTP/recovery code against a user snapshot. When it returns `consumedRecoveryHash`, await `persistConsumedRecoveryHash` before creating a session/token or accepting the request. The persistence helper conditionally updates the exact validated recovery-code snapshot and requires one affected row. Stale, missing or inaccessible rows reject with an `UnprocessableEntityError` whose `code` is `mfa_invalid`; database failures propagate. The helper returns `Promise<void>`, so an awaited call fails closed without a boolean check.
 
 Only the winning request may proceed. A competing request, including one using another code from a now-stale snapshot, must reload/authenticate again; the helper does not retry stale decisions. A rejected stale write cannot reintroduce previously consumed hashes. Hashes and plaintext recovery codes are never included in rejection details. Ordinary TOTP and non-MFA logins perform no recovery-code write. Basic authentication maps rejected claims to no authenticated user and uses the verified user identifier's RLS scope, restoring the caller's scope afterwards.
 
@@ -443,12 +430,6 @@ Results use weak Request keys rather than a credential/global-user cache. Changi
 The setup proposal expires after ten minutes and binds the proposed secret to the account and its current credential epoch. Enrollment checks the `setupToken` and current TOTP under the account lock. An already-enrolled account receives a status summary. Submitting a new enrollment for that account returns a conflict. An account change that invalidates the epoch also causes a conflict before recovery codes are shown.
 
 Enrollment records the accepted TOTP step, stores protected MFA data and revokes older credentials in one transaction. If that transaction fails, the previous account state and credentials remain usable. Only the successful response shows plaintext recovery codes. If the response is lost, sign in with a fresh code from the configured authenticator, confirm the account, then use the MFA management endpoint to regenerate recovery codes. A later setup GET only reports the remaining count. If the authenticator and recovery codes are both unavailable, use the application's account recovery procedure. [MFA management](#json-cookie-account-lifecycle)
-
-## JWT issuance and revocation precision
-
-Framework-signed JWTs retain millisecond issuance precision in the NumericDate `iat` claim. RFC 7519 permits fractional NumericDates. Revocation does not depend on it: the guard compares the token's `authVersion` with the account's epoch, so a revocation in the same millisecond as issuance still refuses the earlier token. Expiration uses integer seconds and the configured TTL. An integer `iat` is an equally valid NumericDate and is accepted.
-
-Consumers must accept valid fractional NumericDates. For account-wide revocation and concurrent issuance, use the existing credential epoch and account lock. [Account state and revocation](#admission-issuance-and-revocation)
 
 ## Sessions table
 
@@ -487,18 +468,16 @@ Use the components selected by your starter. Check these differences before adap
 | Variable                        | Meaning                                                                                                                                                                                                   |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SESSION_SECRET`                | Required for React flash messages or cookie authentication. Use at least 32 characters.                                                                                                                   |
-| `JWT_SECRET`                    | HS256 key, 32+ characters. Never falls back to `SESSION_SECRET`; outside production an unset key is random per process                                                                                    |
-| `JWT_TTL_SECONDS`               | Default 3600                                                                                                                                                                                              |
 | `AUTH_DEV_HEADERS`              | `GuestGuard`: production (`isProductionEnv`, including staging) is always null. Local `AUTH_DEV_HEADERS=true` still reads request headers.                                                                |
 | Identity response headers       | Never set. `x-authenticated-user-id`, `x-tenant-id`, and `x-tenant-region` are not written on responses. CORS still allowlists `X-Authenticated-User-Id`, `X-Authenticated-User-Role`, and `X-Tenant-Id`. |
 | `TOKEN_HASH_PEPPER`             | Required in production for every app, 32+ characters: it keys API tokens, reset and verification tokens and MFA recovery codes                                                                            |
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Required in production when token auth is on                                                                                                                                                              |
 
 MFA, email verification, registration and the sign-in providers are selected in
-[`src/config/auth.ts`](#named-guards). With `mfa`, cookie apps get `/login/mfa`
-and `/account/mfa`. Password login (HTML MFA, token, JWT and Basic mint) goes
+[`src/config/auth.ts`](#guards-and-capabilities). With `mfa`, cookie apps get `/login/mfa`
+and `/account/mfa`. Password login (HTML MFA, token and Basic mint) goes
 through `completePasswordLogin` when the user is enrolled. Enrollment is
-optional. JwtGuard does not run TOTP on each request. The boot requires
+optional. The boot requires
 `KMS_ENCRYPTION_KEYRING`, even locally. Version 2 of the keyring writes
 authenticated `enc:v2:` envelopes with separate encryption and lookup keys,
 retaining identified decrypt keys across rotation. Plaintext MFA and v1
@@ -521,15 +500,15 @@ export default createAccountStateMigration('0006_account_state', {
 });
 ```
 
-The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Rows keep their other values and tenant policies. Without the option, a users-only/token/JWT schema needs no sessions table. Ordinary rollback removes the columns only while `users` is empty, so it never discards an account's security state; the destructive development `migrate:fresh` drops it regardless. Authentication performs no implicit DDL.
+The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Rows keep their other values and tenant policies. Without the option, a users-only/token schema needs no sessions table. Ordinary rollback removes the columns only while `users` is empty, so it never discards an account's security state; the destructive development `migrate:fresh` drops it regardless. Authentication performs no implicit DDL.
 
 ### Admission, issuance and revocation
 
-`AuthUserRecord.is_active: boolean` and `auth_version: number` are required, for the built-in directory and custom ones alike. A custom directory's records are still checked at runtime: only `is_active === true` with an epoch that is a non-negative safe integer admits. A record without either value, or with a value of another type, fails closed on every path: JWT, signed and database cookie sessions and Basic authenticate no one, `completePasswordLogin` returns `{ ok: false, error: 'account_inactive' }`, and the cookie session store refuses to create a session (`UnauthorizedError`). The built-in directory reads such a row as an inactive account whose epoch, when itself invalid, is `-1` (no credential carries it), so every path denies it exactly as it denies a deactivated account: password sign-in reports `account_inactive` only once the password verifies (a wrong password reads as an unknown account), existing sessions, tokens and Basic credentials authenticate no one (401), SSO is denied, password reset stays neutral and sends nothing, passkey login treats it as unknown, and nothing is issued. No path answers with a server error. JWT and signed-session guards load current directory state and match the credential's `authVersion`; a credential without one is refused. `createSessionCookie(id, { authVersion, remember? }, options)` requires the epoch and writes the one signed-session format `v2.<id>.<issuedAt>.<ttlSeconds>.<authVersion>.<signature>`. The reader takes the lifetime from the signed payload, so `createSessionReader` needs only the cookie name and secret; a cookie in any other format is ignored and its holder signs in again. Database-cookie sessions compare their persisted version with the current account version. Every principal carries the required `AuthUser.isActive` and `authVersion`. The built-in guards project them from the account record; a custom guard, `resolveUserFromToken`, `verifyCredentials` and a cookie session `mapUser` must project them from live, trusted state (a token-carried status is not a live lookup). A principal without `isActive === true` and an epoch that is a non-negative safe integer is refused as an invalid credential on every path, including custom guard outcomes and the request-less `AuthManager` lookup of the installed auth context. The development header guard projects `isActive: true` and epoch `0`. Expiration remains enforced. The epoch is the only revocation readers compare; `session_valid_after` is still written but no guard reads it, so a timestamp-only custom write revokes nothing. Every security revocation must advance the epoch.
+`AuthUserRecord.is_active: boolean` and `auth_version: number` are required, for the built-in directory and custom ones alike. A custom directory's records are still checked at runtime: only `is_active === true` with an epoch that is a non-negative safe integer admits. A record without either value, or with a value of another type, fails closed on every path: signed and database cookie sessions and Basic authenticate no one, `completePasswordLogin` returns `{ ok: false, error: 'account_inactive' }`, and the cookie session store refuses to create a session (`UnauthorizedError`). The built-in directory reads such a row as an inactive account whose epoch, when itself invalid, is `-1` (no credential carries it), so every path denies it exactly as it denies a deactivated account: password sign-in reports `account_inactive` only once the password verifies (a wrong password reads as an unknown account), existing sessions, tokens and Basic credentials authenticate no one (401), SSO is denied, password reset stays neutral and sends nothing, passkey login treats it as unknown, and nothing is issued. No path answers with a server error. Signed-session guards load current directory state and match the credential's `authVersion`; a credential without one is refused. `createSessionCookie(id, { authVersion, remember? }, options)` requires the epoch and writes the one signed-session format `v2.<id>.<issuedAt>.<ttlSeconds>.<authVersion>.<signature>`. The reader takes the lifetime from the signed payload, so `createSessionReader` needs only the cookie name and secret; a cookie in any other format is ignored and its holder signs in again. Database-cookie sessions compare their persisted version with the current account version. Every principal carries the required `AuthUser.isActive` and `authVersion`. The built-in guards project them from the account record; `resolveUserFromToken`, `verifyCredentials` and a cookie session `mapUser` must project them from live, trusted state (a token-carried status is not a live lookup). A principal without `isActive === true` and an epoch that is a non-negative safe integer is refused as an invalid credential on every path, including the request-less `AuthManager` lookup of the installed auth context. The development header guard projects `isActive: true` and epoch `0`. Expiration remains enforced. The epoch is the only revocation readers compare; `session_valid_after` is still written but no guard reads it, so a timestamp-only custom write revokes nothing. Every security revocation must advance the epoch.
 
-The account store's `runWithLockedAuthUser` reloads the account under identified-user bypass and an explicit transaction, using `lockForUpdate`. Password verification and cookie/API/JWT issuance, pending MFA completion, SSO issuance and password confirmation participate in this protocol. Enterprise SSO loads a durable provider binding, then issuance checks the bound account under its row lock. Password login (`withLoginAccount`) takes the same email lookup, password hash and locked read whether or not the email belongs to an account: a missing account locks an id no account uses, so response time does not reveal registered emails. SCIM locks the same tenant-scoped user row. Thus issuance either commits before suspension and is revoked by it, or reads the new state after suspension and refuses issuance. Already admitted requests are not cancelled globally. MFA configuration compares the admission epoch and a conditional snapshot so an old in-flight request cannot replace security state after a status transition.
+The account store's `runWithLockedAuthUser` reloads the account under identified-user bypass and an explicit transaction, using `lockForUpdate`. Password verification and cookie/API issuance, pending MFA completion, SSO issuance and password confirmation participate in this protocol. Enterprise SSO loads a durable provider binding, then issuance checks the bound account under its row lock. Password login (`withLoginAccount`) takes the same email lookup, password hash and locked read whether or not the email belongs to an account: a missing account locks an id no account uses, so response time does not reveal registered emails. SCIM locks the same tenant-scoped user row. Thus issuance either commits before suspension and is revoked by it, or reads the new state after suspension and refuses issuance. Already admitted requests are not cancelled globally. MFA configuration compares the admission epoch and a conditional snapshot so an old in-flight request cannot replace security state after a status transition.
 
-`revokeUserSessions(sql, id)` increments the epoch and updates the timestamp watermark in one UPDATE, then deletes stored sessions and (by default) API tokens. It does not open a transaction: call inside the **same transaction/account lock** as status/password changes. Real deletion errors propagate and roll everything back. Optional missing Postgres credential tables are checked without aborting the transaction; concurrent DDL failures still propagate. Every call advances the epoch, so it requires the account-state migration. Custom issuers and custom revocation flows must follow the same protocol; raw `signJwt` does not acquire database locks.
+`revokeUserSessions(sql, id)` increments the epoch and updates the timestamp watermark in one UPDATE, then deletes stored sessions and (by default) API tokens. It does not open a transaction: call inside the **same transaction/account lock** as status/password changes. Real deletion errors propagate and roll everything back. Optional missing Postgres credential tables are checked without aborting the transaction; concurrent DDL failures still propagate. Every call advances the epoch, so it requires the account-state migration. Custom issuers and custom revocation flows must follow the same protocol.
 
 ### Enterprise SSO identity links
 
@@ -571,17 +550,16 @@ through `POST /api/v1/auth/verification-notification`.
 With MFA selected, a verified account first confirms its current password with
 `POST /api/v1/auth/confirm-password`. How the proof travels depends on the credential:
 
-| Credential                   | Confirmation                                        | Setup requests                                              |
-| ---------------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
-| Browser session              | A session-bound cookie.                             | Return the cookies and the CSRF token.                      |
-| API token, JWT or HTTP Basic | `{ confirmation, expiresAt }` in the response body. | Send `X-Password-Confirmation: <confirmation>`. No cookies. |
-| No session or API tokens     | As above, for a JWT or Basic client.                | MFA setup answers 409 `mfa_enrollment_unavailable`.         |
+| Credential              | Confirmation                                        | Setup requests                                              |
+| ----------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
+| Browser session         | A session-bound cookie.                             | Return the cookies and the CSRF token.                      |
+| API token or HTTP Basic | `{ confirmation, expiresAt }` in the response body. | Send `X-Password-Confirmation: <confirmation>`. No cookies. |
 
 A React app with `--api-tokens` refuses API tokens on these routes, so only Basic clients use
 the header there.
 
 A proof names the account, its credential epoch and the credential that confirmed:
-the session, the API token, or the exact JWT or Basic credentials. Another credential
+the session, the API token, or the exact Basic credentials. Another credential
 of the same account confirms for itself. It lasts `PASSWORD_CONFIRM_TIMEOUT` seconds
 (10800 by default). Routes declared with `passwordConfirm: true` follow the same rule
 and answer 423 without a proof.
@@ -617,7 +595,9 @@ React apps with cookie authentication also include forms and redirects for brows
 
 ### Explicit development header identities
 
-Starters do not generate a header-only auth stack. An application that registers `GuestGuard` for development registers it on the published `AuthManager`, not a partial manager of its own, so `requireUser`, named guards and credential-source handling share the framework contract. Named/default `GuestGuard` resolutions retain `guest` source metadata; the name of a guard does not turn a header identity into a cookie, bearer or Basic credential. Persisted/custom session, bearer and Basic guards retain their source classification and ordering.
+Starters do not generate a header-only auth stack. With `AUTH_DEV_HEADERS=true` outside
+production and staging, the application's `AuthManager` also reads the `x-authenticated-user-*`
+headers through `GuestGuard`, and reports `guest` as their credential source.
 
 A non-null guest-source identity is a non-cookie development proof only when `AUTH_DEV_HEADERS` is exactly `true` and the environment is outside production/staging. Such resource writes do not need an account/CSRF endpoint. Anonymous requests, cookie sessions, disabled or malformed flags, forged source headers and production/staging guest contexts retain CSRF admission. This exemption does not authenticate an otherwise missing identity. `GuestGuard` itself continues to refuse production/staging, even when the dev flag is true.
 

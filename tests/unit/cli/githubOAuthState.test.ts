@@ -157,5 +157,8 @@ test('GitHub returns a private provisioning error after a verified provider sign
 	);
 
 	expect(response.status).toBe(403);
-	expect(await response.json()).toEqual({ error: 'GitHub user is not provisioned.' });
+	expect(await response.json()).toEqual({
+		code: 'forbidden',
+		error: 'GitHub user is not provisioned.',
+	});
 });

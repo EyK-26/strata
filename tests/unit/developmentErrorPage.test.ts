@@ -140,7 +140,7 @@ describe('outside local and development', () => {
 
 		const json = await fail(env, error, { accept: 'application/json' });
 
-		expect(json.text).toBe('{"error":"Internal server error."}');
+		expect(json.text).toBe('{"error":"Internal server error.","code":"internal_error"}');
 		expect([...json.response.headers]).toEqual([
 			['cache-control', 'no-store'],
 			['content-type', 'application/json;charset=utf-8'],
@@ -473,6 +473,7 @@ describe('in local and development', () => {
 
 		expect(response.status).toBe(500);
 		expect(JSON.parse(text)).toEqual({
+			code: 'internal_error',
 			error: 'Internal server error.',
 			debug: {
 				name: 'Error',
@@ -608,7 +609,7 @@ describe('in local and development', () => {
 
 		const json = await fail(local, error, { accept: 'application/json' });
 
-		expect(json.text).toBe('{"error":"Internal server error."}');
+		expect(json.text).toBe('{"error":"Internal server error.","code":"internal_error"}');
 	});
 
 	test('the status and the log line are those of production', async () => {

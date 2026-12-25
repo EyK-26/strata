@@ -50,7 +50,7 @@ describe('createRequireAbilityMiddleware', () => {
 
 		expect(response.status).toBe(403);
 		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(await response.json()).toEqual({ error: 'Token ability required.' });
+		expect(await response.json()).toEqual({ code: 'forbidden', error: 'Token ability required.' });
 	});
 
 	test('JSON denials keep checker details private and never invoke the handler', async () => {
@@ -74,7 +74,7 @@ describe('createRequireAbilityMiddleware', () => {
 
 		expect(response.status).toBe(403);
 		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(await response.json()).toEqual({ error: 'Denied.' });
+		expect(await response.json()).toEqual({ code: 'forbidden', error: 'Denied.' });
 	});
 
 	test('allows wildcard abilities', async () => {

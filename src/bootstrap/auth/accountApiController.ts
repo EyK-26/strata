@@ -7,7 +7,7 @@ import { ConflictError } from '@getstrata/core/errors/http';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '@getstrata/core/http/csrfToken';
 import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import { privateJsonResponse, refusalResponse } from '@getstrata/core/http/response';
 import { parseJsonBody } from '@getstrata/core/http/validation';
 import { emailRule, required, stringRule } from '@getstrata/core/validation/rules';
 
@@ -122,12 +122,17 @@ export const issuedApiToken = defineJsonResource<{ token: string; expiresAt: Dat
 	},
 });
 
-function loginDenied(error: PasswordLoginDenial['error']): Response {
-	if (error === 'invalid_credentials') {
-		return privateJsonResponse({ error: 'Invalid credentials' }, { status: 422 });
-	}
+const LOGIN_DENIALS = {
+	invalid_credentials: [422, 'Invalid credentials'],
+	account_inactive: [422, 'This account is not active.'],
+	mfa_required: [401, 'A code from your authenticator is required.'],
+	mfa_invalid: [422, 'That authentication code is not valid.'],
+} as const;
 
-	return privateJsonResponse({ error }, { status: error === 'mfa_required' ? 401 : 422 });
+function loginDenied(error: PasswordLoginDenial['error']): Response {
+	const [status, message] = LOGIN_DENIALS[error];
+
+	return refusalResponse(status, message, error);
 }
 
 export interface AccountApiControllerOptions {
@@ -222,7 +227,7 @@ export class AccountApiController {
 			!authServices.config.registrationEnabled ||
 			authServices.config.enterpriseSsoRequired(ports.established.tenant.id)
 		) {
-			return privateJsonResponse({ error: 'Not found' }, { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const { name, email, password } = await parseJsonBody(request, parseRegisterCredentials);
@@ -275,9 +280,10 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'membership-required') {
-			return privateJsonResponse(
-				{ error: 'Active workspace membership required.' },
-				{ status: 403 },
+			return refusalResponse(
+				403,
+				'Active workspace membership required.',
+				'workspace_membership_required',
 			);
 		}
 
@@ -317,7 +323,7 @@ export class AccountApiController {
 		const { authServices } = this;
 
 		if (!authServices.csrf) {
-			return privateJsonResponse({ error: 'Not found' }, { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		return privateJsonResponse(
@@ -357,11 +363,11 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'invalid') {
-			return privateJsonResponse({ error: 'Invalid or expired reset link.' }, { status: 403 });
+			return refusalResponse(403, 'Invalid or expired reset link.', 'invalid_link');
 		}
 
 		if (outcome.status === 'invalid-password') {
-			return privateJsonResponse({ error: newPasswordHelp }, { status: 422 });
+			return refusalResponse(422, newPasswordHelp);
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -373,10 +379,7 @@ export class AccountApiController {
 		const outcome = await authServices.workflows.verifyEmail(ports, request);
 
 		if (outcome.status === 'invalid') {
-			return privateJsonResponse(
-				{ error: 'Invalid or expired verification link.' },
-				{ status: 403 },
-			);
+			return refusalResponse(403, 'Invalid or expired verification link.', 'invalid_link');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -414,11 +417,11 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'unconfirmed') {
-			return privateJsonResponse({ error: 'Could not confirm your password.' }, { status: 403 });
+			return refusalResponse(403, 'Could not confirm your password.', 'invalid_credentials');
 		}
 
 		if (outcome.status === 'duplicate') {
-			return privateJsonResponse({ error: 'The address is already in use.' }, { status: 409 });
+			return refusalResponse(409, 'The address is already in use.');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -441,7 +444,7 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'unconfirmed') {
-			return privateJsonResponse({ error: 'Could not confirm your password.' }, { status: 403 });
+			return refusalResponse(403, 'Could not confirm your password.', 'invalid_credentials');
 		}
 
 		return privateJsonResponse(accountOkResponse(true));
@@ -459,7 +462,7 @@ export class AccountApiController {
 			: credentialSource === 'bearer' && user?.tokenId !== undefined;
 
 		if (!user || !supported) {
-			return privateJsonResponse({ error: 'Unsupported credential.' }, { status: 403 });
+			return refusalResponse(403, 'Unsupported credential.');
 		}
 
 		const command = await parseJsonBody(request, (payload) =>
@@ -473,7 +476,7 @@ export class AccountApiController {
 		}
 
 		if (outcome.status === 'unconfirmed') {
-			return privateJsonResponse({ error: 'Confirm your password.' }, { status: 403 });
+			return refusalResponse(403, 'Confirm your password.', 'password_confirmation_required');
 		}
 
 		return privateJsonResponse({ devices: outcome.devices, tokens: outcome.tokens });
@@ -494,7 +497,7 @@ export class AccountApiController {
 			case 'changed':
 				throw new ConflictError('Account changed. Sign in again.');
 			case 'incorrect':
-				return privateJsonResponse({ error: 'That password is not correct.' }, { status: 422 });
+				return refusalResponse(422, 'That password is not correct.', 'invalid_credentials');
 		}
 
 		if (outcome.status === 'issued') {
@@ -544,17 +547,15 @@ export class AccountApiController {
 			case 'refused':
 				return outcome.response;
 			case 'unconfirmed':
-				return privateJsonResponse({ error: 'Confirm your password.' }, { status: 403 });
+				return refusalResponse(403, 'Confirm your password.', 'password_confirmation_required');
 			case 'already-enrolled':
-				return privateJsonResponse(
-					{ error: 'An authenticator is already enrolled.' },
-					{ status: 409 },
-				);
+				return refusalResponse(409, 'An authenticator is already enrolled.');
 			case 'invalid-setup':
 			case 'invalid-code':
-				return privateJsonResponse(
-					{ error: 'Could not confirm that code or setup proposal.' },
-					{ status: 422 },
+				return refusalResponse(
+					422,
+					'Could not confirm that code or setup proposal.',
+					'mfa_invalid',
 				);
 			case 'enrolled': {
 				const response = privateJsonResponse({
@@ -584,7 +585,7 @@ export class AccountApiController {
 		const action = mfaActions.find((allowed) => allowed === fields.action);
 
 		if (!action) {
-			return privateJsonResponse({ error: 'Invalid MFA action.' }, { status: 422 });
+			return refusalResponse(422, 'Invalid MFA action.');
 		}
 
 		const result = await authServices.workflows.manageMfa(ports, request, user, {
@@ -596,11 +597,11 @@ export class AccountApiController {
 			case 'refused':
 				return result.response;
 			case 'unconfirmed':
-				return privateJsonResponse({ error: 'Confirmation required.' }, { status: 423 });
+				return refusalResponse(423, 'Confirmation required.');
 			case 'invalid-code':
-				return privateJsonResponse({ error: 'Could not confirm that code.' }, { status: 422 });
+				return refusalResponse(422, 'Could not confirm that code.', 'mfa_invalid');
 			case 'required':
-				return privateJsonResponse({ error: 'Administrator MFA is required.' }, { status: 403 });
+				return refusalResponse(403, 'Administrator MFA is required.', 'mfa_enrollment_required');
 			case 'changed':
 				return privateJsonResponse({ recoveryCodes: result.recoveryCodes });
 		}
@@ -624,10 +625,7 @@ export class AccountApiController {
 
 		return changed
 			? privateJsonResponse(accountOkResponse(true))
-			: privateJsonResponse(
-					{ error: 'No applicable workspace membership change.' },
-					{ status: 404 },
-				);
+			: refusalResponse(404, 'No applicable workspace membership change.');
 	};
 
 	readonly listWorkspaceInvitations: BusinessRouteHandler = async (request, ports) => {
@@ -647,6 +645,6 @@ export class AccountApiController {
 
 		return accepted
 			? privateJsonResponse(accountOkResponse(true))
-			: privateJsonResponse({ error: 'No pending workspace invitation.' }, { status: 404 });
+			: refusalResponse(404, 'No pending workspace invitation.');
 	};
 }

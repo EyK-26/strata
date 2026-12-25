@@ -1,7 +1,7 @@
 import type { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
 import { GitHubOAuthProvider } from '@getstrata/core/auth/oauth/providers';
 import type { SamlServiceProvider } from '@getstrata/core/auth/saml/samlServiceProvider';
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import { refusalResponse } from '@getstrata/core/http/response';
 import {
 	clearOAuthPkceCookie,
 	clearOidcPkceCookie,
@@ -25,9 +25,7 @@ import { enterpriseFailureResponse, recordEnterpriseFailure } from './enterprise
 
 function ssoLoginResponse(outcome: SsoLoginOutcome, label: string, request?: Request): Response {
 	const failure = (status: number, error: string) =>
-		request
-			? enterpriseFailureResponse(request, status, error)
-			: privateJsonResponse({ error }, { status });
+		request ? enterpriseFailureResponse(request, status, error) : refusalResponse(status, error);
 
 	switch (outcome.status) {
 		case 'not-provisioned':
@@ -84,7 +82,7 @@ export class SingleSignOnController {
 		const connection = authServices.saml?.(request, ports);
 
 		if (!connection) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -111,7 +109,7 @@ export class SingleSignOnController {
 		const connection = authServices.saml?.(request, ports);
 
 		if (!connection) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const { provider } = connection;
@@ -127,7 +125,7 @@ export class SingleSignOnController {
 		const connection = authServices.saml?.(request, ports);
 
 		if (!connection) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -179,7 +177,7 @@ export class SingleSignOnController {
 		const { authServices, github } = this;
 
 		if (!github || authServices.config.enterpriseSsoRequired(ports.established.tenant.id)) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const issued = createOAuthState(authServices.config.oauth);
@@ -202,7 +200,7 @@ export class SingleSignOnController {
 		const { authServices, github } = this;
 
 		if (!github || authServices.config.enterpriseSsoRequired(ports.established.tenant.id)) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const url = new URL(request.url);
@@ -214,7 +212,7 @@ export class SingleSignOnController {
 		const pkce = readOAuthPkceCookie(request, state, authServices.config.oauth);
 
 		if (!code || !verifySignedOAuthStateValue(state ?? '', authServices.config.oauth) || !pkce) {
-			const denied = privateJsonResponse({ error: 'Invalid GitHub OAuth state.' }, { status: 403 });
+			const denied = refusalResponse(403, 'Invalid GitHub OAuth state.');
 
 			denied.headers.append('set-cookie', clearOAuthPkceCookie(authServices.config.oauth));
 
@@ -224,10 +222,7 @@ export class SingleSignOnController {
 		const profile = await github.exchangeCode(code, undefined, pkce).catch(() => null);
 
 		if (!profile) {
-			const failed = privateJsonResponse(
-				{ error: 'Invalid GitHub OAuth response.' },
-				{ status: 400 },
-			);
+			const failed = refusalResponse(400, 'Invalid GitHub OAuth response.');
 
 			failed.headers.append('set-cookie', clearOAuthPkceCookie(authServices.config.oauth));
 
@@ -250,7 +245,7 @@ export class SingleSignOnController {
 		const connection = authServices.oidc?.(request, ports.established.tenant.id);
 
 		if (!connection) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const { provider, stateOptions } = connection;
@@ -290,7 +285,7 @@ export class SingleSignOnController {
 		const connection = authServices.oidc?.(request, ports.established.tenant.id);
 
 		if (!connection) {
-			return new Response('Not found', { status: 404 });
+			return refusalResponse(404, 'Not found');
 		}
 
 		const { provider, stateOptions } = connection;

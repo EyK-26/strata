@@ -405,9 +405,11 @@ routes as `?_method=`, and posts multipart when a field starts as `null` or a `F
 with parameters takes them as `useForm(name, fields, { params: { task: task.id } })`.
 
 A refused post shows the form again with `errors` and what was typed, but never a file, nor a
-field whose name says it is secret: a password, passcode, passphrase, token, secret, API,
-access or private key, card number or CVC, PIN or one-time, two-factor or recovery code. A plain
-`code` is kept. Name any other field not to send back in `static sensitive` of the input class:
+field whose name says it is secret: a password, passcode, passphrase, secret or `ssn`; an API,
+access, private, secret, encryption or signing key; a card number, `credit_card` or CVC; a
+one-time, two-factor, SMS, verification, auth, recovery, backup or security code; a PIN (`pin`,
+`pin_code`, `user_pin`); `tokens`, `api_tokens`, or a name ending in `token`. The name is read word
+by word, so `secretary`, `tokens_used`, `max_tokens`, `map_pin` and a plain `code` are kept. Name any other field not to send back in `static sensitive` of the input class:
 
 ```ts
 class OpenAccount extends WebFormRequest.rules({ iban: [required(), stringRule()] }) {
@@ -494,13 +496,15 @@ const report = await api.request('/api/v1/reports/export'); // a plain fetch Res
 
 **Arguments.** Path parameters come first, then the body, then an options object with
 `query`, `headers`, `signal`, `ifMatch` and `contentType`. Pass `ifMatch` wherever a route
-documents `If-Match`.
+documents `If-Match`. A write given `ifMatch: undefined` throws before anything is sent, so a
+record whose ETag was not read is never overwritten by accident. Where a route does not
+require `If-Match`, leave it out for an unconditional write.
 
 **Results.** A success carries `data`, `status`, `etag` (when the response has one),
 `headers` and `response`. A paginated response puts its items in `data` and its pagination
 in `meta`. A failure carries `status`, `error` (the body's `error`, `detail` or `message`,
-otherwise `HTTP <status>`), `body` and `headers`; a 422 also has
-`errors: { [field]: string[] }`.
+otherwise `HTTP <status>`), `code` (the body's [code](#error-bodies)), `body` and `headers`; a
+422 with field errors also has `errors: { [field]: string[] }`.
 
 **Types.** Components, resources, request bodies and other responses are exported
 (`Project`, `ProjectInput`, `AuthLoginInput`, `AuthMe`).
@@ -653,13 +657,13 @@ action's own `ability` replaces the derived one and is required of sessions too;
 `tokenAbility` replaces it for tokens only. Both must be non-empty strings and also
 work on any route. `route:list` shows them as `ability:` and `token-ability:`.
 
-A token credential is an API token or any bearer credential, including a JWT. A route
+A token credential is an API token or any other bearer credential. A route
 with no ability and no `token: 'identity'` (any authenticated token) refuses every one
 of them with 403, as do
 `abilities: false` and web routes that declare none:
 
 ```ts
-// Sessions only: API tokens and JWTs get 403, whatever abilities they hold.
+// Sessions only: API tokens get 403, whatever abilities they hold.
 resource('/payouts', PayoutController, { model: Payout, abilities: false });
 ```
 
@@ -718,7 +722,8 @@ signed provider callbacks. A module's `order` controls its relative assembly ord
 
 A route with a `model` and a `policy` (`{ resource: 'tasks', action: 'view' }`) binds the
 record named by its one path parameter; `key` selects another column. `etag: true` sends the
-row's validator and `requireIfMatch: true` demands it on writes: a stale or missing tag returns 412. See [conditional requests](NATIVE-HTTP.md#conditional-requests). `cache: { tags }` stores
+row's validator, on a read of the bound record and on a write that returns a record (which
+needs no `model`), and `requireIfMatch: true` demands it on writes: a stale or missing tag returns 412. See [conditional requests](NATIVE-HTTP.md#conditional-requests). `cache: { tags }` stores
 a `GET` response per visitor and workspace until a write to a tagged model drops it, and
 sends it `private, must-revalidate` with an `ETag`. A stored response is sent without running
 the action, so declare `policy` on the route: `authorize()` inside a cached action throws.
@@ -781,6 +786,49 @@ Each receives `status`, `title`, `message`, `errors` and `membershipRequired` as
 inside the layout. A route that established a user's identity can use
 that snapshot in its error layout. If a custom renderer fails, the framework logs
 the rendering failure and supplies a built-in error page.
+
+### Error bodies
+
+Every refusal the framework answers in JSON is `{ "error": string, "code": string }`, with
+`details` where there is more to say (the field errors of a 422). `error` is a message for
+people and may change; `code` is stable, and a client decides by it. SCIM routes answer in the
+protocol's own shape, and the `/health` and `/ready` probes report a `status`.
+
+| Status | `code`                           |
+| ------ | -------------------------------- |
+| 400    | `bad_request`                    |
+| 401    | `unauthorized`                   |
+| 403    | `forbidden`                      |
+| 404    | `not_found`                      |
+| 405    | `method_not_allowed`             |
+| 408    | `request_timeout`                |
+| 409    | `conflict`                       |
+| 412    | `precondition_failed`            |
+| 413    | `payload_too_large`              |
+| 415    | `unsupported_media_type`         |
+| 422    | `validation_failed`              |
+| 423    | `password_confirmation_required` |
+| 429    | `too_many_requests`              |
+| 500    | `internal_error`                 |
+| 502    | `bad_gateway`                    |
+| 503    | `service_unavailable`            |
+| 504    | `gateway_timeout`                |
+
+A refusal a client answers differently has its own code:
+
+- `csrf_token_mismatch`: fetch a new CSRF token and send the request again.
+- `token_ability_missing`: the API token lacks the route's ability.
+- `email_unverified`: the account has to verify its address first.
+- `invalid_credentials`, `account_inactive`, `mfa_required`, `mfa_invalid`: sign-in and
+  account forms. `mfa_enrollment_required`: an administrator has to enrol an authenticator.
+- `enterprise_sign_in_required`: the workspace signs in through its identity provider.
+- `workspace_membership_required`: the account is not an active member of the workspace.
+- `invalid_link`: a password reset or verification link is invalid or has expired.
+- `write_committed`: the write is stored although a step after it failed. Do not send it again.
+
+Your own `HttpError` takes the code as its third argument after the status and message
+(`new ConflictError('Already archived.', undefined, 'already_archived')`); without one it has
+the code of its status, and any other status answers `request_failed` or `internal_error`.
 
 ### The development error page
 

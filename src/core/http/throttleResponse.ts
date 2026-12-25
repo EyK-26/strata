@@ -2,6 +2,7 @@ import { htmlErrorResponse } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
 import { currentRequestMeta } from './requestMetaContext';
+import { refusalResponse } from './response';
 
 async function tooManyRequestsResponse(
 	request: Request,
@@ -15,13 +16,11 @@ async function tooManyRequestsResponse(
 		requestPrefersJson(request) ||
 		!(currentRequestMeta().viewsEnabled ?? false)
 	) {
-		return Response.json(
-			{ error: message },
-			{
-				status: 429,
-				headers: retryAfter,
-			},
-		);
+		const response = refusalResponse(429, message, undefined, request);
+
+		response.headers.set('retry-after', retryAfter['retry-after']);
+
+		return response;
 	}
 
 	const html = await htmlErrorResponse({

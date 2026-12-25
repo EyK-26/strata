@@ -72,7 +72,7 @@ test('public ORM facades retain defaults and omit unrelated or private capabilit
 
 	expect(model).toContain('defineModel');
 	expect(model).toContain('modelEffects');
-	for (const name of ['signJwt', 'createBoundModel', 'getModelBinding', 'modelFacade']) {
+	for (const name of ['createBoundModel', 'getModelBinding', 'modelFacade']) {
 		expect(model).not.toContain(name);
 	}
 

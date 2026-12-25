@@ -361,7 +361,8 @@ test('post-commit SMTP failures retain safe HTTP diagnostics without exposing ob
 			expect(response.status).toBe(500);
 			expect(await response.json()).toEqual({
 				error: 'Database work failed after commit.',
-				details: { code: 'DATABASE_POST_COMMIT_FAILED', data: 'committed', retryable: false },
+				code: 'write_committed',
+				details: { data: 'committed', retryable: false },
 			});
 			expect(lines).toHaveLength(1);
 			expect(lines[0]).not.toContain('private');
@@ -383,6 +384,7 @@ test('only an isolated explicit mail failure is rendered as service unavailable'
 		expect(direct.status).toBe(503);
 		expect(await direct.json()).toEqual({
 			error: 'Mail delivery is unavailable. Try again later.',
+			code: 'service_unavailable',
 		});
 		const failed = async (mixed: boolean) =>
 			db
@@ -419,6 +421,7 @@ test('only an isolated explicit mail failure is rendered as service unavailable'
 		expect(response.status).toBe(503);
 		expect(await response.json()).toEqual({
 			error: 'Mail delivery is unavailable. Try again later.',
+			code: 'service_unavailable',
 		});
 		expect(lines).toHaveLength(1);
 		expect(JSON.parse(lines[0] ?? '')).toMatchObject({
@@ -441,6 +444,6 @@ test('only an isolated explicit mail failure is rendered as service unavailable'
 
 		expect(mixed.status).toBe(500);
 		expect(await mixed.json()).toMatchObject({
-			details: { code: 'DATABASE_POST_COMMIT_FAILED', data: 'committed', retryable: false },
+			details: { data: 'committed', retryable: false },
 		});
 	}));

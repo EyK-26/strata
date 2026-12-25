@@ -686,7 +686,10 @@ postgresAdminTest(
 				});
 
 				expect(collision.status).toBe(403);
-				expect(await collision.json()).toEqual({ error: 'OIDC user is not provisioned.' });
+				expect(await collision.json()).toEqual({
+					error: 'OIDC user is not provisioned.',
+					code: 'forbidden',
+				});
 				expect(await signedIn({ cookie: mergeCookies(collision) })).toBe(401);
 				expect(await account(localEmail)).toEqual([before]);
 				expect(await signedIn({ authorization: `Bearer ${localToken}` })).toBe(200);
@@ -714,7 +717,10 @@ postgresAdminTest(
 				const otherSubject = await sso(origin, { ...provider, subject: 'other-directory-user' });
 
 				expect(otherSubject.status).toBe(403);
-				expect(await otherSubject.json()).toEqual({ error: 'OIDC user is not provisioned.' });
+				expect(await otherSubject.json()).toEqual({
+					error: 'OIDC user is not provisioned.',
+					code: 'forbidden',
+				});
 				expect(await signedIn({ cookie: mergeCookies(otherSubject) })).toBe(401);
 				const bindings = await admin.unsafe<{ workspace_id: number; user_id: number }[]>(
 					'SELECT workspace_id, user_id FROM auth_external_identities',

@@ -28,9 +28,10 @@ import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineModel, field } from '@getstrata/core/database/model';
-import { NotFoundError, ValidationError } from '@getstrata/core/errors/http';
+import { HttpError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
 import { FormRequest, QueryFormRequest } from '@getstrata/core/http/formRequest';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import { defineJsonResource } from '@getstrata/core/http/resources';
@@ -214,6 +215,7 @@ async function serve(
 		notes = new NotePolicy(),
 		registry = false,
 		verification = false,
+		etags = true,
 		tenancy = 'rls' as 'none' | 'rls',
 	} = {},
 ): Promise<void> {
@@ -237,6 +239,7 @@ async function serve(
 		requireAbility: () => undefined,
 	});
 	container.set(LABEL, { label: 'from the application' });
+	container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, { etagEnabled: etags });
 
 	await withBoundDatabase(
 		{
@@ -289,7 +292,7 @@ async function serve(
 					tenancy,
 					features: {
 						sessionEnabled: false,
-						etagEnabled: true,
+						etagEnabled: etags,
 						emailVerificationRequired: verification,
 						viewsEnabled: false,
 						publicReadsEnabled: publicReads,
@@ -1268,6 +1271,176 @@ describe('declared routes at runtime', () => {
 			},
 			undefined,
 			{ notes: new Policies() },
+		);
+	});
+
+	test.each([true, false])(
+		'sends the tag `show` would with what a write returns, unless ETags are off (%p)',
+		async (etags) => {
+			const routes = defineRoutes({
+				tasks: resource('/tasks', TaskController, {
+					model: Task,
+					input: { store: StoreTask, update: StoreTask },
+					output: taskResource,
+					actions: { show: { etag: true } },
+				}),
+				copy: post('/copies', () => Task.find(1), {
+					output: taskResource,
+					etag: true,
+					openApi: {
+						responses: {
+							200: { description: 'Copied', headers: { 'X-Copy': { schema: { type: 'string' } } } },
+						},
+					},
+				}),
+				silent: post('/silent', () => Task.find(1), { output: taskResource }),
+				// `If-Match` alone makes `show` send the tag, so the writes do too.
+				pins: resource('/pins', TaskController, {
+					model: Task,
+					policy: 'tasks',
+					input: { store: StoreTask, update: StoreTask },
+					output: taskResource,
+					requireIfMatch: true,
+					actions: { store: { etag: false } },
+				}),
+				// A read sends the tag of the record it names, whatever it returns.
+				peek: get('/peek/:id', () => Task.create({ title: 'Other' }), {
+					model: Task,
+					policy: { resource: 'tasks', action: 'view' },
+					output: taskResource,
+					etag: true,
+				}),
+			});
+
+			await serve(
+				routes,
+				async ({ request, json, inventory }) => {
+					const shown = (await request('/tasks/1')).headers.get('etag');
+
+					const stored = await json('/tasks', 1, 'POST', { title: 'New' });
+
+					const updated = await json('/tasks/1', 1, 'PUT', { title: 'New' });
+
+					const copied = await request('/copies', 1, { method: 'POST' });
+
+					const silent = await request('/silent', 1, { method: 'POST' });
+
+					const peeked = await request('/peek/1');
+
+					const pinned = await json('/pins', 1, 'POST', { title: 'New' });
+
+					const rewritten = await request('/pins/1', 1, {
+						method: 'PUT',
+						headers: { 'content-type': 'application/json', 'if-match': shown ?? '*' },
+						body: JSON.stringify({ title: 'New' }),
+					});
+
+					expect([stored.status, updated.status, copied.status]).toEqual([201, 200, 200]);
+					expect([peeked.status, pinned.status, rewritten.status]).toEqual([200, 201, 200]);
+					expect(peeked.headers.get('etag')).toBe(shown);
+					expect(rewritten.headers.get('etag')).toBe(shown);
+					expect(pinned.headers.get('etag')).toBeNull();
+					expect(stored.headers.get('cache-control')).toBe('private, no-store');
+					expect(silent.headers.get('etag')).toBeNull();
+
+					if (!etags) {
+						for (const response of [stored, updated, copied]) {
+							expect(response.headers.get('etag')).toBeNull();
+						}
+
+						return;
+					}
+
+					// The mock answers an update and a read with the same row, an insert with another.
+					expect(updated.headers.get('etag')).toBe(shown);
+					expect(copied.headers.get('etag')).toBe(shown);
+					expect(stored.headers.get('etag')).toMatch(/^"/);
+					expect(stored.headers.get('etag')).not.toBe(shown);
+
+					const spec = generateOpenApiSpec(inventory);
+
+					for (const [path, method, status] of [
+						['/api/v1/tasks', 'post', '201'],
+						['/api/v1/tasks/{id}', 'put', '200'],
+						['/api/v1/copies', 'post', '200'],
+					] as const) {
+						const operation = Reflect.get(Object(spec.paths[path]), method);
+
+						expect(operation.responses[status].headers).toHaveProperty('ETag');
+					}
+
+					// A header the author declared stays beside it.
+					expect(
+						Reflect.get(Object(spec.paths['/api/v1/copies']), 'post').responses[200].headers,
+					).toHaveProperty('X-Copy');
+				},
+				undefined,
+				{ etags },
+			);
+		},
+	);
+
+	test('answers every refusal of every kind of route with a message and its code', async () => {
+		const routes = defineRoutes({
+			tasks: resource('/tasks', TaskController, {
+				model: Task,
+				input: { store: StoreTask, update: StoreTask },
+				output: taskResource,
+				requireIfMatch: true,
+			}),
+			label: get('/label', [TaskController, 'label'], { auth: 'required' }),
+			verified: get('/verified', () => ({}), { auth: 'verified' }),
+			fails: get(
+				'/fails/:status',
+				({ request }) => {
+					const status = Number(new URL(request.url).pathname.split('/').at(-1));
+
+					throw status === 500 ? new Error('private') : new HttpError(status, `Refused ${status}`);
+				},
+				{ auth: 'required' },
+			),
+		});
+
+		await serve(
+			routes,
+			async ({ request }) => {
+				const json = (body: string, type = 'application/json') => ({
+					method: 'POST',
+					headers: { 'content-type': type },
+					body,
+				});
+
+				const cases: [string, number, RequestInit, number, string][] = [
+					['/label', 0, {}, 401, 'unauthorized'],
+					['/verified', 1, {}, 403, 'email_unverified'],
+					['/tasks/1', 2, {}, 404, 'not_found'],
+					['/tasks/99', 1, {}, 404, 'not_found'],
+					['/nowhere', 1, {}, 404, 'not_found'],
+					['/label', 1, { method: 'DELETE' }, 405, 'method_not_allowed'],
+					['/tasks/1', 1, { method: 'DELETE' }, 412, 'precondition_failed'],
+					['/tasks', 1, json('{'), 400, 'bad_request'],
+					['/tasks', 1, json('title', 'text/plain'), 415, 'unsupported_media_type'],
+					['/tasks', 1, json('{}'), 422, 'validation_failed'],
+					['/fails/409', 1, {}, 409, 'conflict'],
+					['/fails/423', 1, {}, 423, 'password_confirmation_required'],
+					['/fails/429', 1, {}, 429, 'too_many_requests'],
+					['/fails/503', 1, {}, 503, 'service_unavailable'],
+					['/fails/418', 1, {}, 418, 'request_failed'],
+					['/fails/500', 1, {}, 500, 'internal_error'],
+				];
+
+				for (const [path, user, init, status, code] of cases) {
+					const response = await request(path, user, init);
+
+					const body = Object(await response.json());
+
+					expect([path, response.status, body.code]).toEqual([path, status, code]);
+					expect(typeof body.error).toBe('string');
+					expect(Object.keys(body).filter((key) => key !== 'details')).toEqual(['error', 'code']);
+				}
+			},
+			undefined,
+			{ verification: true },
 		);
 	});
 

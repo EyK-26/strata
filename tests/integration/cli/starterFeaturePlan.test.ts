@@ -274,7 +274,6 @@ describe('compiled decision consumption', () => {
 			users: true,
 			cookie: false,
 			token: true,
-			jwt: false,
 			signedUrls: true,
 		};
 
@@ -285,7 +284,6 @@ describe('compiled decision consumption', () => {
 				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 			},
 			production: true,
-			jwtSecret: 'production-jwt-secret-dedicated-fixture',
 		};
 
 		expect(() => createAuthRuntimeConfig(options, features)).toThrow('SIGNED_URL_SECRET');

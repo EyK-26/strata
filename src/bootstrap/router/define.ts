@@ -309,10 +309,15 @@ function checkRoute(name: string, methods: readonly string[], options: RouteOpti
 		refuse(name, 'a bound model needs a policy, such as { resource: "tasks", action: "view" }.');
 	}
 
-	for (const key of ['key', 'conceal', 'etag', 'requireIfMatch'] as const) {
+	for (const key of ['key', 'conceal', 'requireIfMatch'] as const) {
 		if (options[key] !== undefined && !options.model) {
 			refuse(name, `${key} applies to a bound model.`);
 		}
+	}
+
+	// A write sends the tag of the record it returns, so it needs no model bound.
+	if (options.etag !== undefined && !options.model && methods.includes('GET')) {
+		refuse(name, 'etag applies to a bound model or to a route that writes.');
 	}
 }
 
@@ -487,6 +492,9 @@ function resourceBuilder(
 		...Object.values(routes).map((route) => route?.options),
 	].some((declared) => declared?.requireIfMatch === true);
 
+	// Where `show` sends the row's tag, so do `store` and `update`: a client writes again with it.
+	const shown = options.actions?.show?.etag ?? sendsEtag;
+
 	const build = (route: ResourceRoute): RoutePlanEntry => {
 		const { label, methods, suffix, own, form } = route;
 
@@ -515,6 +523,9 @@ function resourceBuilder(
 				? { requireIfMatch: demanded }
 				: {}),
 			...(member && route.method === 'show' && sendsEtag ? { etag: own.etag ?? true } : {}),
+			...(shown && (route.method === 'store' || route.method === 'update')
+				? { etag: own.etag ?? true }
+				: {}),
 		});
 
 		checkRoute(label, methods, merged);

@@ -575,7 +575,10 @@ describe('HttpKernel', () => {
 			);
 
 			expect(response.status).toBe(403);
-			expect(await response.json()).toEqual({ error: 'reports:export required' });
+			expect(await response.json()).toEqual({
+				error: 'reports:export required',
+				code: 'forbidden',
+			});
 		} finally {
 			restoreEnvVar('FRONTEND_MODE', previous);
 		}
@@ -607,7 +610,10 @@ describe('HttpKernel', () => {
 
 			expect(response.status).toBe(403);
 			expect(response.headers.get('content-type')).toContain('json');
-			expect(await response.json()).toEqual({ error: 'reports:export required' });
+			expect(await response.json()).toEqual({
+				error: 'reports:export required',
+				code: 'forbidden',
+			});
 		} finally {
 			restoreEnvVar('FRONTEND_MODE', previous);
 		}
@@ -894,6 +900,7 @@ describe('HttpKernel', () => {
 			expect(jsonUnconfirmed.status).toBe(423);
 			expect(await jsonUnconfirmed.json()).toEqual({
 				error: 'Password confirmation required.',
+				code: 'password_confirmation_required',
 			});
 
 			const confirmed = await handler(
@@ -934,6 +941,7 @@ describe('HttpKernel', () => {
 		expect(unverified.status).toBe(403);
 		expect(await unverified.json()).toEqual({
 			error: 'Your email address is not verified.',
+			code: 'email_unverified',
 		});
 	});
 
@@ -1025,7 +1033,10 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 			if (views === 'with explicit views features') {
 				expect(body).toContain('fixture error view');
 			} else {
-				expect(JSON.parse(body)).toEqual({ error: 'Internal server error.' });
+				expect(JSON.parse(body)).toEqual({
+					error: 'Internal server error.',
+					code: 'internal_error',
+				});
 			}
 
 			expect(body).not.toContain('private backend credential');

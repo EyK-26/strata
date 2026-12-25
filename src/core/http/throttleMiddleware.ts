@@ -5,6 +5,7 @@ import { readClientIp, throttleAddressIdentity } from './clientIp';
 import type { Middleware } from './middleware';
 import { type RedisThrottleStoreOptions, selectThrottleStore } from './redisThrottleStore';
 import { currentRequestMeta, requestMethod } from './requestMetaContext';
+import { refusalResponse } from './response';
 import { tooManyRequestsResponse } from './throttleResponse';
 
 interface ThrottleQuotaContext {
@@ -126,13 +127,11 @@ function resolveThrottleIdentity(): string {
 type DisposableThrottle = Middleware & { dispose(): void };
 
 function throttleUnavailableResponse(): Response {
-	return Response.json(
-		{ error: 'Rate limiting is temporarily unavailable.' },
-		{
-			status: 503,
-			headers: { 'retry-after': '1' },
-		},
-	);
+	const response = refusalResponse(503, 'Rate limiting is temporarily unavailable.');
+
+	response.headers.set('retry-after', '1');
+
+	return response;
 }
 
 function resolveThrottleQuota(

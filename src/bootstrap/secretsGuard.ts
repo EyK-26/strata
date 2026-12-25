@@ -31,7 +31,6 @@ const MIN_SECRET_LENGTH = 32;
 /** HMAC keys: each one that is set must be at least MIN_SECRET_LENGTH characters. */
 const HMAC_SECRETS = [
 	'SESSION_SECRET',
-	'JWT_SECRET',
 	'TOKEN_HASH_PEPPER',
 	'SIGNED_URL_SECRET',
 	'OAUTH_STATE_SECRET',

@@ -207,6 +207,7 @@ const spec = generateOpenApiSpec([
 ]);
 
 spec.components.schemas = {
+	...spec.components.schemas,
 	FormFields: { type: 'object', additionalProperties: { type: 'integer' } },
 	'Selection/~': {
 		type: 'object',

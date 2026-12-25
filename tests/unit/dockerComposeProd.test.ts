@@ -43,13 +43,6 @@ describe('docker-compose.prod.yml', () => {
 		}
 	});
 
-	test('starter images do not require a JWT secret', async () => {
-		const text = await readFile(join(import.meta.dir, '../../docker-compose.prod.yml'), 'utf8');
-
-		// Starters generate no JWT guard; JWT_SECRET is only for one an application registers.
-		expect(text).not.toContain('JWT_SECRET');
-	});
-
 	test('the monitoring overlay publishes on loopback and authenticates scrapes from a Compose secret', async () => {
 		const base = join(import.meta.dir, '../..');
 

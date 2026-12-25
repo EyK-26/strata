@@ -1,7 +1,7 @@
 /** Passkey management, sign-in and the browser script that drives them. */
 
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import { privateJsonResponse, refusalResponse } from '@getstrata/core/http/response';
 import type {
 	OpenApiParameter,
 	OpenApiResponse,
@@ -43,7 +43,7 @@ function protocol() {
 }
 
 function deny() {
-	return privateJsonResponse({ error: 'Passkey request denied.' }, { status: 422 });
+	return refusalResponse(422, 'Passkey request denied.');
 }
 
 export function passkeyRoutes(

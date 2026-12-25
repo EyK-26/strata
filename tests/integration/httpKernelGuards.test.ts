@@ -211,7 +211,10 @@ describe('HttpKernel authenticated web wrappers', () => {
 		const locked = await confirmed(signedIn('/api/account/export', json));
 
 		expect(locked.status).toBe(423);
-		expect(await locked.json()).toEqual({ error: 'Password confirmation required.' });
+		expect(await locked.json()).toEqual({
+			error: 'Password confirmation required.',
+			code: 'password_confirmation_required',
+		});
 
 		const cookie = createPasswordConfirmCookie(
 			9,

@@ -7,12 +7,9 @@ import {
 	AuthManager,
 	type AuthOutcome,
 	CompositeGuard,
-	DatabaseTokenGuard,
 	GuestGuard,
 	invalidAuth,
 } from '@getstrata/core/auth/guard';
-import { signJwt } from '@getstrata/core/auth/jwt';
-import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { AuthAccountNotFoundError } from '@getstrata/core/contracts/authUserDirectory';
@@ -82,28 +79,6 @@ test('composite stops on invalid/error outcomes and never consults a weaker guar
 		expect(await composite.authenticate(request())).toEqual(outcome);
 		expect(later).toBe(0);
 	}
-});
-
-test('bearer dispatch skips the wrong bearer format but preserves invalid supplied provenance', async () => {
-	const secret = 'outcome-fixture-signing-key-at-least-32-characters';
-
-	const tokens = new DatabaseTokenGuard({ resolveUserFromToken: async () => null });
-
-	const jwt = new JwtGuard({
-		secret,
-		directory: {
-			findByIdOrThrow: async (id) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
-		},
-	});
-
-	const auth = new AuthManager(new CompositeGuard([tokens, jwt]));
-
-	auth.registerGuard('api', tokens).registerGuard('jwt', jwt);
-	expect(
-		(await auth.authenticate(request(`Bearer ${signJwt({ sub: 1, authVersion: 0 }, { secret })}`)))
-			.status,
-	).toBe('authenticated');
-	expect(await auth.authenticate(request('Bearer invalid'))).toEqual(invalidAuth('bearer'));
 });
 
 test('missing accounts deny while operational failures retain exact unknown errors', async () => {
@@ -187,7 +162,10 @@ test('HTTP maps invalid proofs to 401 and every unknown error to 500 without run
 		expect(handled).toBe(false);
 
 		if (outcome.status === 'error') {
-			expect(await response.json()).toEqual({ error: 'Internal server error.' });
+			expect(await response.json()).toEqual({
+				code: 'internal_error',
+				error: 'Internal server error.',
+			});
 		}
 	}
 });
@@ -306,59 +284,6 @@ test('session and recovery adapters must return exact true before authentication
 	expect(await basic.authenticate(proof)).toEqual(invalidAuth('basic'));
 });
 
-test('JWT uses a complete safe numeric subject and the matching fresh account identity', async () => {
-	const secret = 'strict-subject-fixture-secret-at-least-32-characters';
-
-	let lookups = 0;
-
-	const guard = new JwtGuard({
-		secret,
-		directory: {
-			findByIdOrThrow: async (id) => {
-				lookups++;
-
-				return { id, role: 'member', is_active: true, auth_version: 0 };
-			},
-		},
-	});
-
-	for (const sub of [
-		'1junk',
-		'1.5',
-		' 1',
-		'0x1',
-		'1e0',
-		'01',
-		'',
-		0,
-		-1,
-		1.5,
-		Number.MAX_SAFE_INTEGER + 1,
-	]) {
-		expect(await guard.authenticate(request(`Bearer ${signJwt({ sub }, { secret })}`))).toEqual(
-			invalidAuth('bearer'),
-		);
-	}
-
-	expect(lookups).toBe(0);
-	const valid = await guard.authenticate(
-		request(`Bearer ${signJwt({ sub: '1', authVersion: 0 }, { secret })}`),
-	);
-
-	expect(valid.status).toBe('authenticated');
-	expect(valid.user?.id).toBe(1);
-	const mismatched = new JwtGuard({
-		secret,
-		directory: {
-			findByIdOrThrow: async () => ({ id: 2, role: 'admin', is_active: true, auth_version: 0 }),
-		},
-	});
-
-	expect(
-		await mismatched.authenticate(request(`Bearer ${signJwt({ sub: 1 }, { secret })}`)),
-	).toEqual(invalidAuth('bearer'));
-});
-
 test('session account lookup must return the exact identity carried by the proof', async () => {
 	let validityChecks = 0;
 
@@ -380,22 +305,4 @@ test('session account lookup must return the exact identity carried by the proof
 
 	expect(await guard.authenticate(request())).toEqual(invalidAuth('session'));
 	expect(validityChecks).toBe(0);
-});
-
-test('JWT guard rejects an explicitly empty bearer without consulting account storage', async () => {
-	let lookups = 0;
-
-	const guard = new JwtGuard({
-		secret: 'explicit-jwt-empty-bearer-fixture-secret',
-		directory: {
-			findByIdOrThrow: async (id) => {
-				lookups++;
-
-				return { id, role: 'member', is_active: true, auth_version: 0 };
-			},
-		},
-	});
-
-	expect(await guard.authenticate(request('Bearer'))).toEqual(invalidAuth('bearer'));
-	expect(lookups).toBe(0);
 });

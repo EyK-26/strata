@@ -514,7 +514,10 @@ test('missing writes and lookups preserve their documented absence results', asy
 
 		assert.equal(response.status, 500);
 		assert.equal(response.headers.get('Cache-Control'), 'no-store');
-		assert.deepEqual(await response.json(), { error: 'Internal server error.' });
+		assert.deepEqual(await response.json(), {
+			error: 'Internal server error.',
+			code: 'internal_error',
+		});
 		await expect(table.findByIdOrThrow(404, () => new Error('custom missing'))).rejects.toThrow(
 			'custom missing',
 		);

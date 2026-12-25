@@ -207,9 +207,6 @@ export {
 	requireAuthCapability,
 	validatedAuthOutcome,
 } from '../core/auth/guard.ts';
-export type { JwtPayload } from '../core/auth/jwt.ts';
-export { jwtTtlSeconds, signJwt, verifyJwt } from '../core/auth/jwt.ts';
-export { JwtGuard } from '../core/auth/jwtGuard.ts';
 export {
 	currentOrganizationIds,
 	currentOrgRole,

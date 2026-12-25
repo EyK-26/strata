@@ -209,7 +209,7 @@ describe('completePasswordLogin', () => {
 				withSql(sql, (database) => persistConsumedRecoveryHash(database, 1, raw, 'used')),
 			).rejects.toMatchObject({
 				status: 422,
-				message: 'mfa_invalid',
+				code: 'mfa_invalid',
 			});
 		}
 

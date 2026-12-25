@@ -240,7 +240,10 @@ try {
 	async function denied(response: Response, status: number, message: string) {
 		assert.equal(response.status, status);
 		assert.ok(response.headers.get('content-type')?.includes('application/json'));
-		assert.deepEqual(await response.json(), { error: message });
+		assert.deepEqual(await response.json(), {
+			error: message,
+			code: status === 400 ? 'bad_request' : 'forbidden',
+		});
 		assert.ok(
 			!response.headers.getSetCookie().some((value) => value.startsWith(`${prefix}_session=`)),
 		);

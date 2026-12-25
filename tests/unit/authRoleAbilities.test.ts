@@ -10,6 +10,7 @@ import {
 	absentAuth,
 	authenticatedAuth,
 	AuthManager,
+	CompositeGuard,
 	DatabaseTokenGuard,
 	GuestGuard,
 	invalidAuth,
@@ -35,10 +36,6 @@ for (const source of ['session', 'basic', 'bearer'] as const) {
 		};
 
 		const auth = new AuthManager(guard, { roleAbilities });
-
-		if (source !== 'session') {
-			auth.registerGuard(source === 'bearer' ? 'api' : 'basic', guard);
-		}
 
 		const req = request(source === 'session' ? undefined : source === 'basic' ? 'Basic' : 'Bearer');
 
@@ -176,23 +173,13 @@ test('named and shared guards retain the ability policy of each manager', async 
 		authenticate: () => authenticatedAuth(principal, 'bearer'),
 	};
 
-	const first = new AuthManager(
-		{ authenticate: () => absentAuth },
-		{
-			roleAbilities: () => ['first:read'],
-		},
-	).registerGuard('api', guard);
+	const first = new AuthManager(guard, { roleAbilities: () => ['first:read'] });
 
-	const second = new AuthManager(
-		{ authenticate: () => absentAuth },
-		{
-			roleAbilities: () => ['second:read'],
-		},
-	).registerGuard('api', guard);
+	const second = new AuthManager(guard, { roleAbilities: () => ['second:read'] });
 
 	const [a, b] = await Promise.all([
-		first.use('api').authenticate(request('Bearer')),
-		second.use('api').authenticate(request('Bearer')),
+		first.authenticate(request('Bearer')),
+		second.authenticate(request('Bearer')),
 	]);
 
 	expect(a.status).toBe('authenticated');
@@ -200,7 +187,6 @@ test('named and shared guards retain the ability policy of each manager', async 
 	expect(a.user?.abilities).toEqual(['first:read']);
 	expect(b.user?.abilities).toEqual(['second:read']);
 	expect(principal.abilities).toEqual(['*']);
-	expect(first.use('api')).toBe(first.use('api'));
 });
 
 test('ambient bearer principals retain their credential capability limits', async () => {
@@ -239,12 +225,7 @@ test('role grants are refreshed outside the cached one-use Basic proof', async (
 		},
 	};
 
-	const auth = new AuthManager(
-		{ authenticate: () => absentAuth },
-		{
-			roleAbilities: () => grants,
-		},
-	).registerGuard('basic', guard);
+	const auth = new AuthManager(guard, { roleAbilities: () => grants });
 
 	const req = request('Basic');
 
@@ -286,7 +267,17 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 	let proofs = 0;
 
 	const auth = new AuthManager(
-		{ authenticate: () => absentAuth },
+		{
+			schemes: ['basic'],
+			authenticate: () => {
+				proofs++;
+
+				return authenticatedAuth(
+					{ isActive: true, authVersion: 0, id: 7, role: 'member' },
+					'basic',
+				);
+			},
+		},
 		{
 			roleAbilities: () => {
 				if (failing) {
@@ -296,14 +287,7 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 				return ['profile:read'];
 			},
 		},
-	).registerGuard('basic', {
-		schemes: ['basic'],
-		authenticate: () => {
-			proofs++;
-
-			return authenticatedAuth({ isActive: true, authVersion: 0, id: 7, role: 'member' }, 'basic');
-		},
-	});
+	);
 
 	const req = request('Basic');
 
@@ -314,18 +298,16 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 
 	for (const abilities of ['*', null, ['*', 42]]) {
 		const malformed = new AuthManager(
-			{ authenticate: () => absentAuth },
 			{
-				roleAbilities,
+				schemes: ['bearer'],
+				authenticate: () =>
+					authenticatedAuth(
+						{ isActive: true, authVersion: 0, id: 7, role: 'admin', abilities: abilities as never },
+						'bearer',
+					),
 			},
-		).registerGuard('api', {
-			schemes: ['bearer'],
-			authenticate: () =>
-				authenticatedAuth(
-					{ isActive: true, authVersion: 0, id: 7, role: 'admin', abilities: abilities as never },
-					'bearer',
-				),
-		});
+			{ roleAbilities },
+		);
 
 		const outcome = await malformed.authenticate(request('Bearer'));
 
@@ -344,16 +326,19 @@ test('failed credentials bypass role resolution and session fallback', async () 
 	let fallback = 0;
 
 	const auth = new AuthManager(
-		{
-			authenticate: () => {
-				fallback++;
+		new CompositeGuard([
+			{ schemes: ['bearer'], authenticate: () => invalidAuth('bearer') },
+			{
+				authenticate: () => {
+					fallback++;
 
-				return authenticatedAuth(
-					{ isActive: true, authVersion: 0, id: 99, role: 'admin' },
-					'session',
-				);
+					return authenticatedAuth(
+						{ isActive: true, authVersion: 0, id: 99, role: 'admin' },
+						'session',
+					);
+				},
 			},
-		},
+		]),
 		{
 			roleAbilities: () => {
 				grants++;
@@ -361,10 +346,7 @@ test('failed credentials bypass role resolution and session fallback', async () 
 				return ['*'];
 			},
 		},
-	).registerGuard('api', {
-		schemes: ['bearer'],
-		authenticate: () => invalidAuth('bearer'),
-	});
+	);
 
 	const outcome = await auth.authenticate(request('Bearer'));
 

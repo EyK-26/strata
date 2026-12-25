@@ -1,4 +1,4 @@
-import { UnauthorizedError, ValidationError } from '@getstrata/core/errors/http';
+import { NotFoundError, UnauthorizedError, ValidationError } from '@getstrata/core/errors/http';
 import { flashResponse } from '@getstrata/core/http/flashSession';
 import { parseFormBody } from '@getstrata/core/http/parseFormBody';
 import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
@@ -271,7 +271,7 @@ export class AccountWebController {
 			!authServices.config.registrationEnabled ||
 			authServices.config.enterpriseSsoRequired(ports.established.tenant.id)
 		) {
-			return new Response('Not found', { status: 404 });
+			throw new NotFoundError();
 		}
 
 		return this.renderRegistration(request);
@@ -284,7 +284,7 @@ export class AccountWebController {
 			!authServices.config.registrationEnabled ||
 			authServices.config.enterpriseSsoRequired(ports.established.tenant.id)
 		) {
-			return new Response('Not found', { status: 404 });
+			throw new NotFoundError();
 		}
 
 		const fields = await parseFormBody(request);

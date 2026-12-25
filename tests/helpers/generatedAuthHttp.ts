@@ -219,6 +219,7 @@ export async function verifyGeneratedAuthHttp(
 		assert.equal(browserLogout.status, 403, 'Browser logout must deny API token credentials.');
 		assert.deepEqual(await browserLogout.json(), {
 			error: 'This route does not accept API tokens.',
+			code: 'forbidden',
 		});
 		await me({ authorization: `Bearer ${body.token}` }, 200);
 		await me({ cookie: other.cookie }, 200, runtimeFixtureAdminEmail, 'member');

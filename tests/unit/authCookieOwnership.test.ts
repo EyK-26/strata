@@ -4,7 +4,6 @@ import {
 	createIntendedUrlCookie,
 	intendedUrlCookieOptionsFromEnvironment,
 } from '@getstrata/core/auth/intendedUrlCookie';
-import { jwtOptionsFromEnvironment, signJwt, verifyJwt } from '@getstrata/core/auth/jwt';
 import {
 	createPasswordConfirmCookie,
 	hasFreshPasswordConfirmation,
@@ -38,33 +37,27 @@ test('two applications keep cookie names, keys, flags and lifetimes when source 
 		APP_ENV: 'production',
 		APP_KEY_PREFIX: 'app_a',
 		SESSION_SECRET: 'app-a-session-secret',
-		JWT_SECRET: 'app-a-jwt-secret-at-least-32-bytes',
 		SESSION_TTL_SECONDS: '120',
 		PASSWORD_CONFIRM_TIMEOUT: '90',
-		JWT_TTL_SECONDS: '60',
 	};
 
 	const sessionA = sessionCookieOptionsFromEnvironment(env),
 		passwordA = passwordConfirmOptionsFromEnvironment(env),
 		intendedA = intendedUrlCookieOptionsFromEnvironment(env),
 		flashA = flashSessionOptionsFromEnvironment(env),
-		csrfA = csrfTokenOptionsFromEnvironment(env),
-		jwtA = jwtOptionsFromEnvironment(env);
+		csrfA = csrfTokenOptionsFromEnvironment(env);
 
 	Object.assign(env, {
 		APP_ENV: 'local',
 		APP_KEY_PREFIX: 'app_b',
 		SESSION_SECRET: 'app-b-session-secret',
-		JWT_SECRET: 'app-b-jwt-secret-at-least-32-bytes',
 		SESSION_TTL_SECONDS: '900',
 		PASSWORD_CONFIRM_TIMEOUT: '600',
-		JWT_TTL_SECONDS: '600',
 	});
 	const sessionB = sessionCookieOptionsFromEnvironment(env),
 		passwordB = passwordConfirmOptionsFromEnvironment(env),
 		flashB = flashSessionOptionsFromEnvironment(env),
-		csrfB = csrfTokenOptionsFromEnvironment(env),
-		jwtB = jwtOptionsFromEnvironment(env);
+		csrfB = csrfTokenOptionsFromEnvironment(env);
 
 	const session = createSessionCookie(7, { authVersion: 3 }, sessionA);
 
@@ -96,16 +89,6 @@ test('two applications keep cookie names, keys, flags and lifetimes when source 
 	expect(
 		verifyCsrfToken(request(csrf.cookie), csrf.token, { ...csrfB, cookieName: csrfA.cookieName }),
 	).toBe(false);
-	const jwt = signJwt({ sub: 7 }, jwtA);
-
-	const payload = verifyJwt(jwt, { secret: jwtA.secret });
-
-	if (typeof payload?.exp !== 'number' || typeof payload.iat !== 'number') {
-		throw new Error('Missing JWT lifetime');
-	}
-
-	expect(payload.exp - Math.floor(payload.iat)).toBe(60);
-	expect(verifyJwt(jwt, { secret: jwtB.secret })).toBeNull();
 	const signed = temporarySignedUrl('/download', 60, {}, sessionA.secret);
 
 	expect(hasValidSignature(signed, sessionA.secret)).toBe(true);

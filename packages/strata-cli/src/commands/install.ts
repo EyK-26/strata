@@ -293,6 +293,21 @@ function addSettings(root: string, { env }: Capability): boolean {
 	return addition !== '' || missing !== '';
 }
 
+const MANAGE_PANEL = `<div data-passkeys="manage" dangerouslySetInnerHTML={{ __html: "" }} />
+<script defer src="/_strata/passkeys.js"></script>`;
+
+/** Signing in with a passkey needs one, and only the panel lets a user add it. */
+function hasManagePanel(root: string): boolean {
+	const pages = join(root, 'resources/js');
+
+	return (
+		existsSync(pages) &&
+		Array.from(new Bun.Glob('**/*.{tsx,jsx}').scanSync({ cwd: pages })).some((file) =>
+			/data-passkeys=["']manage["']/.test(readFileSync(join(pages, file), 'utf8')),
+		)
+	);
+}
+
 async function installCapability(
 	root: string,
 	entry: Capability,
@@ -391,6 +406,12 @@ async function installCapability(
 
 	if (migration) {
 		print(`Run bun strata migrate to apply ${migration.file}.`);
+	}
+
+	if (name === 'passkeys' && choices.views && !hasManagePanel(root)) {
+		print(
+			`No page lets users add a passkey. Put this on a page signed-in users see, such as resources/js/pages/home.tsx:\n${MANAGE_PANEL}`,
+		);
 	}
 
 	if (byHand) {

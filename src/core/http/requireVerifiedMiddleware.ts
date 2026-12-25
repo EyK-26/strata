@@ -11,6 +11,8 @@ import type { Middleware } from './middleware';
 
 const UNVERIFIED_MESSAGE = 'Your email address is not verified.';
 
+const UNVERIFIED_CODE = 'email_unverified';
+
 const VERIFY_NOTICE_PATH = '/email/verify';
 
 function createRequireVerifiedMiddleware(
@@ -30,7 +32,7 @@ function createRequireVerifiedMiddleware(
 		}
 
 		if (requestPrefersJson(request)) {
-			return errorResponse(new ForbiddenError(UNVERIFIED_MESSAGE));
+			return errorResponse(new ForbiddenError(UNVERIFIED_MESSAGE, undefined, UNVERIFIED_CODE));
 		}
 
 		const headers = new Headers({ Location: VERIFY_NOTICE_PATH });

@@ -168,10 +168,14 @@ describe('generateOpenApiSpec', () => {
 		const directory = operation(spec, '/directory', 'get');
 
 		expect(critical?.security).toEqual([{ bearerAuth: [], signedUrlAuth: [] }]);
-		expect(critical?.responses).toEqual({
-			'401': { description: 'Unauthorized' },
-			'403': { description: 'Forbidden' },
-			'423': { description: 'Password confirmation required' },
+		const content: Record<string, { schema: { $ref: string } }> = {
+			'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+		};
+
+		expect<unknown>(critical?.responses).toEqual({
+			'401': { description: 'Unauthorized', content },
+			'403': { description: 'Forbidden', content },
+			'423': { description: 'Password confirmation required', content },
 			default: { description: 'Response from the handler' },
 		});
 		expect(critical).toHaveProperty('x-strata-middleware', [

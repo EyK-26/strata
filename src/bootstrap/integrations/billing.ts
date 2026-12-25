@@ -4,7 +4,7 @@
  */
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
 import { BadRequestError } from '@getstrata/core/errors/http';
-import { jsonResponse } from '@getstrata/core/http/response';
+import { jsonResponse, refusalResponse } from '@getstrata/core/http/response';
 import { verifyStripeWebhookSignature } from '@getstrata/core/security/stripeWebhook';
 
 import type { AppRouteMap } from '../contracts';
@@ -209,7 +209,7 @@ export function billingRoutes(
 	/** The workspace is the one linked to the customer of a correctly signed event. */
 	const verifiedTenant: VerifiedTenantResolver = async (request, ports) => {
 		if (!secret) {
-			return jsonResponse({ error: 'STRIPE_WEBHOOK_SECRET is not set.' }, { status: 503 });
+			return refusalResponse(503, 'STRIPE_WEBHOOK_SECRET is not set.');
 		}
 
 		const body = await request.clone().text();
@@ -237,8 +237,7 @@ export function billingRoutes(
 		);
 
 		return (
-			workspace?.tenant_id ??
-			jsonResponse({ error: 'Stripe customer is not linked to a workspace.' }, { status: 409 })
+			workspace?.tenant_id ?? refusalResponse(409, 'Stripe customer is not linked to a workspace.')
 		);
 	};
 

@@ -91,8 +91,6 @@ export function createAccountCredentials(
 
 	return {
 		createApiToken,
-		/** Whether this application has the model and lifetime `createApiToken` needs. */
-		issuesApiTokens: Boolean(ApiToken) && config.tokenExpiryDays !== null,
 		tokenGrants,
 		methods: {
 			/**

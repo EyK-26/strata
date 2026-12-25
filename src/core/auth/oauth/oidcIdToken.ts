@@ -3,7 +3,64 @@ import { constants, createHash, createPublicKey, createVerify, type KeyObject } 
 import { safeFetch } from '../../security/safeFetch';
 import type { DnsLookup } from '../../security/safeUrl';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
-import { decodeJwtClaims, decodeJwtHeader, type JwtPayload } from '../jwt';
+
+/** The claims of a verified ID token, as the issuer wrote them. */
+interface IdTokenClaims {
+	sub: string | number;
+	exp?: number;
+	nbf?: number;
+	iat?: number;
+	iss?: string;
+	aud?: string | string[];
+	[key: string]: unknown;
+}
+
+function decodeJsonSegment(value: string): unknown {
+	try {
+		return JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+	} catch {
+		return null;
+	}
+}
+
+/** The header fields verifiers select on; a malformed header yields null. */
+function decodeJwtHeader(segment: string): { alg: unknown; kid: unknown } | null {
+	const header = decodeJsonSegment(segment);
+
+	if (typeof header !== 'object' || header === null || Array.isArray(header)) {
+		return null;
+	}
+
+	return {
+		alg: 'alg' in header ? header.alg : undefined,
+		kid: 'kid' in header ? header.kid : undefined,
+	};
+}
+
+/**
+ * Decode the claims of a token whose signature has already been verified. The subject must
+ * be a string or number, so identity never derives from a coerced object or boolean. The
+ * remaining claims are carried through as the issuer wrote them: IdTokenClaims types them
+ * optimistically and every consumer coerces or rechecks them before use.
+ */
+function decodeJwtClaims(segment: string): IdTokenClaims | null {
+	const claims = decodeJsonSegment(segment);
+
+	if (
+		typeof claims !== 'object' ||
+		claims === null ||
+		Array.isArray(claims) ||
+		!('sub' in claims)
+	) {
+		return null;
+	}
+
+	if (typeof claims.sub !== 'string' && typeof claims.sub !== 'number') {
+		return null;
+	}
+
+	return claims as IdTokenClaims;
+}
 
 interface OidcDiscovery {
 	/** Identical to the configured issuer (OpenID Connect Discovery 1.0, section 4.3). */
@@ -46,7 +103,7 @@ interface OidcNetworkPolicy {
 
 interface OidcClient {
 	loadDiscovery(issuer: string): Promise<OidcDiscovery>;
-	verifyIdToken(token: string, options: OidcVerificationOptions): Promise<JwtPayload>;
+	verifyIdToken(token: string, options: OidcVerificationOptions): Promise<IdTokenClaims>;
 	fetchOptions(url: string): ReturnType<typeof oidcSafeFetchOptions>;
 }
 
@@ -345,7 +402,7 @@ function oidcAccessTokenHash(accessToken: string): string {
 }
 
 function assertIdTokenClaims(
-	payload: JwtPayload,
+	payload: IdTokenClaims,
 	options: {
 		issuer: string;
 		clientId: string;
@@ -436,7 +493,7 @@ async function verifyOidcIdToken(
 	token: string,
 	options: OidcVerificationOptions,
 	state: OidcState,
-): Promise<JwtPayload> {
+): Promise<IdTokenClaims> {
 	const parts = token.split('.');
 
 	if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {

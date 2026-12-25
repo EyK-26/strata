@@ -1,4 +1,4 @@
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import { refusalResponse } from '@getstrata/core/http/response';
 
 import { type createAccountAccess, deferAuthEffect } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';
@@ -66,9 +66,10 @@ export function createPasswordSignIn(
 
 			return {
 				status: 'refused',
-				response: privateJsonResponse(
-					{ error: 'Enterprise sign-in is required.' },
-					{ status: 403 },
+				response: refusalResponse(
+					403,
+					'Enterprise sign-in is required.',
+					'enterprise_sign_in_required',
 				),
 			};
 		}

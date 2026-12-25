@@ -93,6 +93,15 @@ function completePasswordLogin(
 	return { ok: false, error: 'mfa_invalid' };
 }
 
+/** The second factor was spent or replaced by the time it was to be consumed. */
+function invalidSecondFactor() {
+	return new UnprocessableEntityError(
+		'That authentication code is not valid.',
+		undefined,
+		'mfa_invalid',
+	);
+}
+
 async function persistConsumedRecoveryHash(
 	sql: DatabaseSession | TransactionSession,
 	userId: number,
@@ -106,7 +115,7 @@ async function persistConsumedRecoveryHash(
 	const hashes = parseRecoveryHashes(currentRaw);
 
 	if (typeof currentRaw !== 'string' || !hashes.includes(consumedHash)) {
-		throw new UnprocessableEntityError('mfa_invalid');
+		throw invalidSecondFactor();
 	}
 
 	const dialect = sql.dialect;
@@ -117,7 +126,7 @@ async function persistConsumedRecoveryHash(
 	});
 
 	if (rows.length !== 1) {
-		throw new UnprocessableEntityError('mfa_invalid');
+		throw invalidSecondFactor();
 	}
 }
 
@@ -132,7 +141,7 @@ async function persistAcceptedTotpStep(
 	}
 
 	if (!currentSecret || !Number.isSafeInteger(consumedStep) || consumedStep < 0) {
-		throw new UnprocessableEntityError('mfa_invalid');
+		throw invalidSecondFactor();
 	}
 
 	const dialect = sql.dialect;
@@ -155,7 +164,7 @@ async function persistAcceptedTotpStep(
 	});
 
 	if (rows.length !== 1) {
-		throw new UnprocessableEntityError('mfa_invalid');
+		throw invalidSecondFactor();
 	}
 }
 

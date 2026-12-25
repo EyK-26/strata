@@ -255,7 +255,10 @@ describe('native registered-route preflights', () => {
 				expect(response.status).toBe(405);
 				expect(response.headers.get('allow')).toBe('GET, PATCH, HEAD, OPTIONS');
 				expect(response.headers.get('x-request-id')).toBeTruthy();
-				expect(await response.json()).toEqual({ error: 'Method Not Allowed' });
+				expect(await response.json()).toEqual({
+					code: 'method_not_allowed',
+					error: 'Method Not Allowed',
+				});
 			}
 
 			expect(hits).toBe(0);

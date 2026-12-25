@@ -1405,7 +1405,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 					),
 				).toEqual([{ n: 1 }]);
 
-				const none = { status: 404, body: { error: 'No pending workspace invitation.' } };
+				const none = {
+					status: 404,
+					body: { error: 'No pending workspace invitation.', code: 'not_found' },
+				};
 
 				await account('stranger');
 				expect(await (await visitor('stranger')).accept()).toEqual(none);

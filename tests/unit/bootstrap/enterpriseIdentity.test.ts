@@ -102,7 +102,10 @@ test('enterprise login failures give browsers a generic noncacheable redirect an
 		expect(response.status).toBe(401);
 		expect(response.headers.get('location')).toBeNull();
 		expect(response.headers.get('cache-control')).toBe('private, no-store');
-		expect(await response.json()).toEqual({ error: 'SSO response was rejected.' });
+		expect(await response.json()).toEqual({
+			code: 'unauthorized',
+			error: 'SSO response was rejected.',
+		});
 	}
 });
 

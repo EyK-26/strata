@@ -102,7 +102,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			const manager = createMetadataAuthManager(
 				directory,
 				{
-					mechanisms: ['api', 'jwt', 'basic', 'session'],
+					mechanisms: ['api', 'basic', 'session'],
 					mfaSecrets: createMfaSecretCodec({
 						APP_ENV: 'test',
 						KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
@@ -110,7 +110,6 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					tokenPepper: resolveTokenPepper(process.env),
 					production: false,
 					allowDevHeaders: true,
-					jwtSecret: 'app-specific-signing-secret-dedicated-fixture',
 					hasSessionCredential: () => true,
 					readSession() {
 						sessionReads++;

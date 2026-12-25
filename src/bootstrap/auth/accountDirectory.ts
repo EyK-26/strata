@@ -243,7 +243,7 @@ export function defineAccountDirectory({
 
 		return {
 			async resolveUserFromToken(token: string) {
-				if (!ApiToken || !token || token.split('.').length === 3) {
+				if (!ApiToken || !token) {
 					return null;
 				}
 

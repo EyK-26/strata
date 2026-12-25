@@ -27,7 +27,6 @@ export type AuthDefinition = Readonly<
 		readonly signedUrls: boolean;
 		readonly cookie: boolean;
 		readonly token: boolean;
-		readonly jwt: boolean;
 	}
 >;
 

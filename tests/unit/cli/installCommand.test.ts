@@ -155,6 +155,34 @@ describe('strata install', () => {
 		expect(app.lines).toContain('Run bun strata env:init to create .env.');
 	});
 
+	test('says which element to add while no page holds the manage panel', async () => {
+		const login = '<div data-passkeys="login" />';
+
+		const without = application({ 'resources/js/pages/auth/login.tsx': login });
+
+		await without.run('passkeys');
+
+		const told = without.lines.join('\n');
+
+		expect(told).toContain('resources/js/pages/home.tsx');
+		expect(told).toContain('<div data-passkeys="manage"');
+		expect(told).toContain('<script defer src="/_strata/passkeys.js">');
+
+		const held = application({
+			'resources/js/pages/account.tsx': '<div data-passkeys="manage" />',
+		});
+
+		await held.run('passkeys');
+
+		expect(held.lines.join('\n')).not.toContain('data-passkeys');
+
+		const api = application({ 'src/app.ts': definition('') });
+
+		await api.run('passkeys');
+
+		expect(api.lines.join('\n')).not.toContain('data-passkeys');
+	});
+
 	test('changes nothing when bun add fails', async () => {
 		const app = application();
 

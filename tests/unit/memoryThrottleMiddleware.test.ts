@@ -38,7 +38,10 @@ describe('createMemoryThrottleMiddleware', () => {
 		const blocked = await middleware(request, next);
 
 		expect(blocked.status).toBe(429);
-		expect(await blocked.json()).toEqual({ error: 'Too many requests.' });
+		expect(await blocked.json()).toEqual({
+			code: 'too_many_requests',
+			error: 'Too many requests.',
+		});
 		expect(blocked.headers.get('retry-after')).toBe('60');
 	});
 

@@ -299,7 +299,7 @@ ${setUp(['values', param])}  const client = await admin();
 ${
 	required.length
 		? `
-  (await client.post(${route('store')}, {})).assertInvalid(${required.map(({ name }) => `"${name}"`).join(', ')});
+  (await client.post(${route('store')}, {})).assertInvalid(${required.map(({ name }) => `"${name}"`).join(', ')}).assertJsonPath("code", "validation_failed");
 `
 		: ''
 }
@@ -312,8 +312,8 @@ ${
   // A new record and a changed one are held to the same rules.
   for (const [name, value] of [
 ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
-    (await client.post(${route('store')}, { ...values, [name]: value })).assertInvalid(name);
-    (await client.patch(${routeFor('update')}, { [name]: value }, { match })).assertInvalid(name);
+    (await client.post(${route('store')}, { ...values, [name]: value })).assertInvalid(name).assertJsonPath("code", "validation_failed");
+    (await client.patch(${routeFor('update')}, { [name]: value }, { match })).assertInvalid(name).assertJsonPath("code", "validation_failed");
   }
 });
 `

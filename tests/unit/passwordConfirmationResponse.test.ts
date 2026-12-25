@@ -37,6 +37,7 @@ for (const authenticated of [false, true]) {
 		expect(response.headers.get('location')).toBeNull();
 		expect(response.headers.get('cache-control')).toContain('no-store');
 		expect(await response.json()).toEqual({
+			code: authenticated ? 'password_confirmation_required' : 'unauthorized',
 			error: authenticated ? 'Password confirmation required.' : 'Authentication required.',
 		});
 	});
@@ -82,7 +83,10 @@ for (const authVersion of [0, 5]) {
 		const substituted = await authenticate(request);
 
 		expect(substituted.status).toBe(423);
-		expect(await substituted.json()).toEqual({ error: 'Password confirmation required.' });
+		expect(await substituted.json()).toEqual({
+			code: 'password_confirmation_required',
+			error: 'Password confirmation required.',
+		});
 
 		const confirmationPair =
 			createPasswordConfirmCookie(7, authVersion, confirmationOptions).split(';')[0] ?? '';

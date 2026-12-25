@@ -385,9 +385,6 @@ export function accountApiRoutes(
 								},
 							}),
 						},
-						409: {
-							description: 'Enrollment is unavailable to this account (mfa_enrollment_unavailable)',
-						},
 					},
 				},
 			}),
@@ -419,8 +416,7 @@ export function accountApiRoutes(
 							}),
 						},
 						409: {
-							description:
-								'An authenticator is already enrolled, the account changed or enrollment is unavailable to it (mfa_enrollment_unavailable)',
+							description: 'An authenticator is already enrolled or the account changed',
 						},
 						429: { description: 'Too many enrollment attempts' },
 					},

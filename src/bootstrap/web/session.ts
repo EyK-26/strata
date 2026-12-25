@@ -568,8 +568,6 @@ export class CookieSessionAuthManager extends AuthManager {
 
 		super(guard, options);
 		this.authEvents = options.authEvents;
-		this.registerGuard('web', guard);
-		this.registerGuard('session', guard);
 	}
 
 	async signIn(

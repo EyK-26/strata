@@ -1,11 +1,9 @@
-import { jwtEnvSchema, jwtOptionsFromEnvironment } from '@getstrata/core/auth/jwt';
 import {
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
@@ -16,7 +14,6 @@ import { createEnterpriseConfig } from './enterpriseConfig';
 export interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly production: boolean;
-	readonly jwtSecret: string;
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
 	readonly oauthStateSecret?: string;
@@ -31,7 +28,6 @@ export interface AuthRuntimeFeatures {
 	readonly tenantTable?: boolean;
 	readonly cookie: boolean;
 	readonly token: boolean;
-	readonly jwt: boolean;
 	readonly signedUrls: boolean;
 	readonly github?: boolean;
 	readonly oidc?: boolean;
@@ -53,12 +49,6 @@ export function createAuthRuntimeConfig(
 
 	// Validated whether or not the feature is on, as boot validates every framework variable.
 	const tokenExpiryDays = resolveDefaultTokenExpiryDays(env.API_TOKEN_DEFAULT_EXPIRY_DAYS);
-
-	const numeric = resolveEnv(jwtEnvSchema, env);
-
-	if (features.jwt && !options.jwtSecret.trim()) {
-		throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
-	}
 
 	if (features.cookie && !options.sessionSecret?.trim()) {
 		throw new TypeError('SESSION_SECRET is required for cookie authentication.');
@@ -130,8 +120,7 @@ export function createAuthRuntimeConfig(
 		sessionCookie,
 		sessionEnabled: features.cookie,
 		tokenEnabled: features.token,
-		jwtEnabled: features.jwt,
-		basicEnabled: (features.token || features.jwt) && env.AUTH_BASIC_ENABLED === 'true',
+		basicEnabled: features.token && env.AUTH_BASIC_ENABLED === 'true',
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',
@@ -160,11 +149,6 @@ export function createAuthRuntimeConfig(
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
 		scimTenantForToken: scim ? createScimTokenResolver(env) : () => null,
 		tokenExpiryDays: features.token ? tokenExpiryDays : null,
-		jwtTtlSeconds: features.jwt ? (numeric.JWT_TTL_SECONDS ?? 3600) : 3600,
-		jwtSecret: features.jwt ? options.jwtSecret : '',
-		jwt: features.jwt
-			? jwtOptionsFromEnvironment({ ...env, JWT_SECRET: options.jwtSecret })
-			: undefined,
 		signatureSecret,
 		oauth,
 		passwordConfirmation: Object.freeze({

@@ -176,7 +176,10 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 
 		expect(response.status).toBe(504);
 		expect(response.headers.get('x-policy')).toBe('public');
-		expect(await response.json()).toEqual({ error: 'Request deadline exceeded.' });
+		expect(await response.json()).toEqual({
+			code: 'gateway_timeout',
+			error: 'Request deadline exceeded.',
+		});
 		const reason = await bounded(aborted.promise, 'handler abort');
 
 		expect(reason).toBeInstanceOf(DOMException);

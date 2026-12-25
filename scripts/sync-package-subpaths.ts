@@ -21,8 +21,6 @@ const CORE_SUBPATHS = [
 	'auth/abilityCatalog',
 	'auth/emailVerification',
 	'auth/guard',
-	'auth/jwt',
-	'auth/jwtGuard',
 	'auth/basicAuthGuard',
 	'auth/tokenAbilityChecker',
 	'auth/membershipContext',

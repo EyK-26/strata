@@ -879,7 +879,7 @@ function renderMethod(
 		...(query.length
 			? [`{ query${requiredQuery ? '' : '?'}: { ${objectType(query, registry).join('; ')} } }`]
 			: []),
-		// A required validator may be undefined: the server then answers with a typed failure.
+		// A required validator may be passed as read; a write refuses one that is undefined.
 		...(ifMatch
 			? [
 					`{ ifMatch${ifMatch.required ? '' : '?'}: string${ifMatch.required ? ' | undefined' : ''} }`,

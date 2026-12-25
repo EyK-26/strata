@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import { ApiTokenGuard, AuthManager, CompositeGuard, GuestGuard } from '@getstrata/core/auth/guard';
@@ -163,9 +164,6 @@ describe('AuthManager', () => {
 
 		const auth = new AuthManager(new CompositeGuard([sessionGuard]));
 
-		auth.registerGuard('web', sessionGuard);
-		auth.registerGuard('session', sessionGuard);
-
 		expect(
 			await auth.resolveWithSource(
 				new Request('http://example.test', { headers: { authorization: 'Bearer garbage' } }),
@@ -190,9 +188,7 @@ describe('Basic request resolution', () => {
 			release = resolve;
 		});
 
-		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
-
-		auth.registerGuard('basic', {
+		const auth = new AuthManager({
 			schemes: ['basic'],
 			authenticate: () =>
 				authFixtureOutcome(
@@ -204,6 +200,7 @@ describe('Basic request resolution', () => {
 					})(),
 				),
 		});
+
 		const req = request();
 
 		const results = Promise.all([auth.user(req), auth.check(req), auth.requireUser(req)]);
@@ -217,15 +214,14 @@ describe('Basic request resolution', () => {
 		]);
 		expect(await auth.user(request())).toEqual({ isActive: true, authVersion: 0, id: 2 });
 	});
-	test('invalidates Basic results after credential, scheme or guard changes', async () => {
+	test('invalidates Basic results after credential or scheme changes', async () => {
 		let calls = 0;
 
-		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
-
-		auth.registerGuard('basic', {
+		const auth = new AuthManager({
 			schemes: ['basic'],
 			authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: ++calls }),
 		});
+
 		const req = request();
 
 		expect((await auth.user(req))?.id).toBe(1);
@@ -237,28 +233,24 @@ describe('Basic request resolution', () => {
 		expect(await auth.user(req)).toBeNull();
 		req.headers.set('authorization', 'Basic another');
 		expect((await auth.user(req))?.id).toBe(4);
-		auth.registerGuard('basic', {
-			schemes: ['basic'],
-			authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: 99 }),
-		});
-		expect((await auth.user(req))?.id).toBe(99);
 	});
 	test('retains denial only within that request and does not retain infrastructure errors', async () => {
 		let calls = 0;
 
-		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
+		let answer = async (): Promise<AuthUser | null> => null;
 
-		auth.registerGuard('basic', {
+		const auth = new AuthManager({
 			schemes: ['basic'],
 			authenticate: () =>
 				authFixtureOutcome(
 					(async () => {
 						calls++;
 
-						return null;
+						return await answer();
 					})(),
 				),
 		});
+
 		const req = request();
 
 		expect(await auth.user(req)).toBeNull();
@@ -268,22 +260,19 @@ describe('Basic request resolution', () => {
 		expect(calls).toBe(2);
 		let failed = true;
 
-		auth.registerGuard('basic', {
-			schemes: ['basic'],
-			authenticate: () =>
-				authFixtureOutcome(
-					(async () => {
-						if (failed) {
-							failed = false;
-							throw new Error('SQL unavailable');
-						}
+		answer = async () => {
+			if (failed) {
+				failed = false;
+				throw new Error('SQL unavailable');
+			}
 
-						return { isActive: true, authVersion: 0, id: 7 };
-					})(),
-				),
-		});
-		await expect(auth.user(req)).rejects.toThrow('SQL unavailable');
-		expect(await auth.user(req)).toEqual({ isActive: true, authVersion: 0, id: 7 });
+			return { isActive: true, authVersion: 0, id: 7 };
+		};
+
+		const next = request();
+
+		await expect(auth.user(next)).rejects.toThrow('SQL unavailable');
+		expect(await auth.user(next)).toEqual({ isActive: true, authVersion: 0, id: 7 });
 	});
 	test('an older failed resolution cannot discard a newer credential result', async () => {
 		let calls = 0;
@@ -294,13 +283,12 @@ describe('Basic request resolution', () => {
 			rejectOld = reject;
 		});
 
-		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
-
-		auth.registerGuard('basic', {
+		const auth = new AuthManager({
 			schemes: ['basic'],
 			authenticate: () =>
 				authFixtureOutcome(++calls === 1 ? old : { isActive: true, authVersion: 0, id: 8 }),
 		});
+
 		const req = request();
 
 		const failure = auth.user(req).catch((error: unknown) => error);

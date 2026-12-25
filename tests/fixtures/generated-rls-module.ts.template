@@ -46,7 +46,7 @@ try {
 
 		assert.equal(response.status, status, `${method} ${base}${suffix}: ${text}`);
 		if (status === 404) {
-			assert.deepEqual(JSON.parse(text), { error: 'Not Found' });
+			assert.deepEqual(JSON.parse(text), { error: 'Not Found', code: 'not_found' });
 		}
 		if (status === 200 || status === 201) {
 			assert.equal(response.headers.get('cache-control'), 'private, no-store');

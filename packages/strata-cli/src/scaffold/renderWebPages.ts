@@ -193,10 +193,11 @@ function Delete({ id }: { id: number }) {
   );
 }
 
-export default function ${leaf}Index({ records, previous, next }: {
+export default function ${leaf}Index({ records, previous, next, last }: {
   records: readonly ReturnType<typeof ${presenter}>[];
   previous: string | null;
   next: string | null;
+  last: string | null;
 }) {
   return (
     <section className="section">
@@ -210,7 +211,8 @@ export default function ${leaf}Index({ records, previous, next }: {
           </li>
         ))}
       </ul>
-      {records.length === 0 && <p>Nothing yet.</p>}
+      {records.length === 0 && !last && <p>Nothing yet.</p>}
+      {last && <p>This page does not exist. <a href={last}>Go to the last page</a></p>}
       <p>
         {previous && <a href={previous}>Previous</a>} {next && <a href={next}>Next</a>}
       </p>
@@ -247,12 +249,16 @@ export class ${controller} {
       return url.pathname + url.search;
     };
 
+    // A page past the end, such as one whose last record was deleted.
+    const beyond = meta.page > meta.last_page;
+
     return view(
       Index,
       {
         records: data.map(${presenter}),
-        previous: meta.page > 1 ? link(meta.page - 1) : null,
+        previous: meta.page > 1 && !beyond ? link(meta.page - 1) : null,
         next: meta.page < meta.last_page ? link(meta.page + 1) : null,
+        last: beyond ? link(meta.last_page) : null,
       },
       { layout: { title: "${label(route)}" } },
     );

@@ -269,7 +269,7 @@ test('workspace storefront and account recovery', async () => {
 		});
 		assert.equal(unchanged.status, 304);
 		const denied = await request(promotion, 404, { method: 'DELETE', headers: admin });
-		assert.deepEqual(await denied.json(), { error: 'Not Found' });
+		assert.deepEqual(await denied.json(), { error: 'Not Found', code: 'not_found' });
 		const edit = (name: string) =>
 			api.promotions.update(id, { name }, { headers: admin, ifMatch: etag });
 		const edits = await Promise.all([edit('Expired promotion'), edit('Retired promotion')]);
@@ -282,7 +282,7 @@ test('workspace storefront and account recovery', async () => {
 		assert.deepEqual(listing.data, [saved.data]);
 		await request(promotion, 204, { method: 'DELETE', headers: admin });
 		const missing = await request(promotion, 404, { method: 'DELETE', headers: admin });
-		assert.deepEqual(await missing.json(), { error: 'Not Found' });
+		assert.deepEqual(await missing.json(), { error: 'Not Found', code: 'not_found' });
 		await request(promotion, 404, { headers: admin });
 		const form = new FormData();
 		const png = Buffer.from(

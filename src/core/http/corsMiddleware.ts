@@ -100,6 +100,19 @@ function createCorsMiddleware(
 	};
 }
 
+/** Response headers a browser client reads from another origin, beside the safelisted ones. */
+const EXPOSED_HEADERS = ['ETag', 'Retry-After', 'X-Request-Id'];
+
+/** Keep what a handler already exposes. */
+function exposeHeaders(headers: Headers): void {
+	const names = [
+		...(headers.get('Access-Control-Expose-Headers')?.split(',') ?? []),
+		...EXPOSED_HEADERS,
+	].map((name) => name.trim());
+
+	headers.set('Access-Control-Expose-Headers', [...new Set(names.filter(Boolean))].join(', '));
+}
+
 /** Compile the application policy once. The caller owns the outgoing response headers. */
 function createCorsResponseHeaders(options: CorsOptions = {}) {
 	const captured = resolveCorsConfig(options);
@@ -141,6 +154,7 @@ function createCorsResponseHeaders(options: CorsOptions = {}) {
 			headers.set('Access-Control-Allow-Methods', methods);
 			headers.set('Access-Control-Allow-Headers', allowedHeaders);
 			headers.set('Access-Control-Max-Age', maxAge);
+			exposeHeaders(headers);
 
 			if (!allowAll) {
 				headers.set('Access-Control-Allow-Credentials', 'true');

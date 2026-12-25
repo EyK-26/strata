@@ -19,6 +19,8 @@ export interface Failure<Status extends number, Body = unknown> {
 	status: Status;
 	/** The server's `error`, `detail` or `message`, or `HTTP <status>`. */
 	error: string;
+	/** The server's stable reason, such as `precondition_failed`; absent from a foreign answer. */
+	code: string | undefined;
 	body: Body;
 	headers: globalThis.Headers;
 	response: globalThis.Response;
@@ -74,7 +76,7 @@ interface CookieClientOptions extends CommonClientOptions {
 
 export type ClientOptions = TokenClientOptions | CookieClientOptions;
 
-export type ErrorResponse = { "error": string; "code"?: string; "details"?: { [key: string]: unknown } };
+export type ErrorResponse = { "error": string; "code": string; "details"?: { [key: string]: unknown } };
 
 export type User = { "userName": string; "externalId"?: string; "name": { "formatted"?: string; "familyName"?: string; "givenName"?: string; "middleName"?: string; "honorificPrefix"?: string; "honorificSuffix"?: string }; "displayName": string; "active": boolean; "emails": ({ "value": string; "type"?: string; "primary"?: boolean })[]; "schemas": (string)[]; "id": string; "meta": { "resourceType": "User"; "location": string; "version": string; "created": string; "lastModified": string } };
 
@@ -301,6 +303,12 @@ function $fieldErrors(details: unknown): Record<string, string[]> {
 
 async function $call<Result>(request: $Request, input: $Call): Promise<Result> {
 	const { method, path, options, payload, expect } = input;
+	// A record that was not read has no tag, and writing without one overwrites whatever it holds.
+	if (options && 'ifMatch' in options && options.ifMatch === undefined && method !== 'GET' && method !== 'HEAD') {
+		throw new TypeError(
+			method + ' ' + path + ': ifMatch is undefined. Pass the etag the record was read with, or leave ifMatch out to write whatever it holds.',
+		);
+	}
 	const headers = new globalThis.Headers();
 	for (const [name, value] of Object.entries(options?.headers ?? {})) {
 		if (value !== undefined) headers.set(name, String(value));
@@ -344,6 +352,7 @@ async function $call<Result>(request: $Request, input: $Call): Promise<Result> {
 			ok: false,
 			status,
 			error: reason ?? 'HTTP ' + status,
+			code: $isRecord(body) && typeof body.code === 'string' ? body.code : undefined,
 			body,
 			...(status === 422 ? { errors: $fieldErrors($isRecord(body) ? body.details : undefined) } : {}),
 			headers: response.headers,
@@ -436,7 +445,7 @@ export function createClient(options: ClientOptions = {}) {
 		/** Send any request with the client's base URL, credentials and CSRF handling. */
 		request,
 		/** Read the current account */
-		async user(options?: CallOptions): Promise<Success<200, { "id": number; "name": string | null; "email": string | null; "platformRole": string; "abilities": (string)[]; "workspace": { "id": number; "slug": string; "role": string | null; "effectiveRole": string | null } }> | Failure<401> | OtherFailure<401>> {
+		async user(options?: CallOptions): Promise<Success<200, { "id": number; "name": string | null; "email": string | null; "platformRole": string; "abilities": (string)[]; "workspace": { "id": number; "slug": string; "role": string | null; "effectiveRole": string | null } }> | Failure<401, ErrorResponse> | OtherFailure<401>> {
 			return $call(request, { method: "GET", path: "/api/user", options, expect: { 200: "json" } });
 		},
 		async health(options?: CallOptions): Promise<Success<200, string> | Failure<503, string> | OtherFailure<503>> {
@@ -446,7 +455,7 @@ export function createClient(options: ClientOptions = {}) {
 			return $call(request, { method: "GET", path: "/live", options, expect: { 200: "text" } });
 		},
 		/** Scrape Prometheus metrics */
-		async metrics(options?: CallOptions): Promise<Success<200, string> | Failure<404> | OtherFailure<404>> {
+		async metrics(options?: CallOptions): Promise<Success<200, string> | Failure<404, ErrorResponse> | OtherFailure<404>> {
 			return $call(request, { method: "GET", path: "/metrics", options, expect: { 200: "text" } });
 		},
 		async ready(options?: CallOptions): Promise<Success<200, Ready> | Failure<503, { "status": "not_ready"; "checks"?: { [key: string]: unknown } }> | OtherFailure<503>> {
@@ -454,11 +463,11 @@ export function createClient(options: ClientOptions = {}) {
 		},
 		auth: {
 			/** Confirm the current account password */
-			async confirmPassword(body: AuthConfirmPasswordInput, options?: CallOptions): Promise<Success<200, AuthConfirmPassword> | ValidationFailure<ErrorResponse, "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
+			async confirmPassword(body: AuthConfirmPasswordInput, options?: CallOptions): Promise<Success<200, AuthConfirmPassword> | ValidationFailure<ErrorResponse, "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/confirm-password", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** List or revoke account credentials */
-			async credentials(body: AuthCredentialsInput, options?: CallOptions): Promise<Success<200, AuthCredentials> | ValidationFailure<ErrorResponse, "password" | "revoke"> | Failure<400 | 401 | 403 | 415 | 429> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+			async credentials(body: AuthCredentialsInput, options?: CallOptions): Promise<Success<200, AuthCredentials> | ValidationFailure<ErrorResponse, "password" | "revoke"> | Failure<400 | 401 | 403 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/credentials", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Fetch a browser CSRF token */
@@ -466,79 +475,79 @@ export function createClient(options: ClientOptions = {}) {
 				return $call(request, { method: "GET", path: "/api/v1/auth/csrf", options, expect: { 200: "json" } });
 			},
 			/** Request a password reset */
-			async forgotPassword(body: AuthForgotPasswordInput, options?: CallOptions): Promise<Success<200, AuthForgotPassword> | ValidationFailure<ErrorResponse, "email"> | Failure<400 | 403 | 415 | 429> | OtherFailure<400 | 403 | 415 | 422 | 429>> {
+			async forgotPassword(body: AuthForgotPasswordInput, options?: CallOptions): Promise<Success<200, AuthForgotPassword> | ValidationFailure<ErrorResponse, "email"> | Failure<400 | 403 | 415 | 429, ErrorResponse> | OtherFailure<400 | 403 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/forgot-password", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Sign in with a browser session */
-			async login(body: AuthLoginInput, options?: CallOptions): Promise<Success<200, AuthLogin> | ValidationFailure<ErrorResponse, "email" | "password" | "mfa_code"> | Failure<400 | 401 | 403 | 415 | 429> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+			async login(body: AuthLoginInput, options?: CallOptions): Promise<Success<200, AuthLogin> | ValidationFailure<ErrorResponse, "email" | "password" | "mfa_code"> | Failure<400 | 401 | 403 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/login", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Sign out the current credential */
-			async logout(options?: CallOptions): Promise<Success<200, AuthLogout> | Failure<403> | OtherFailure<403>> {
+			async logout(options?: CallOptions): Promise<Success<200, AuthLogout> | Failure<403, ErrorResponse> | OtherFailure<403>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/logout", options, expect: { 200: "json" } });
 			},
 			/** Read the current account */
-			async me(options?: CallOptions): Promise<Success<200, AuthMe> | Failure<401> | OtherFailure<401>> {
+			async me(options?: CallOptions): Promise<Success<200, AuthMe> | Failure<401, ErrorResponse> | OtherFailure<401>> {
 				return $call(request, { method: "GET", path: "/api/v1/auth/me", options, expect: { 200: "json" } });
 			},
 			/** Register an account */
-			async register(body: AuthRegisterInput, options?: CallOptions): Promise<Success<201, AuthRegister> | ValidationFailure<ErrorResponse, "name" | "email" | "password"> | Failure<400 | 403 | 404 | 415 | 429> | OtherFailure<400 | 403 | 404 | 415 | 422 | 429>> {
+			async register(body: AuthRegisterInput, options?: CallOptions): Promise<Success<201, AuthRegister> | ValidationFailure<ErrorResponse, "name" | "email" | "password"> | Failure<400 | 403 | 404 | 415 | 429, ErrorResponse> | OtherFailure<400 | 403 | 404 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/register", options, payload: $json(body), expect: { 201: "json" } });
 			},
 			/** Complete a password reset */
-			async resetPassword(body: AuthResetPasswordInput, options: CallOptions & { query: { "token": string; "workspace": number; "email": string; "expires": number; "signature": string } }): Promise<Success<200, AuthResetPassword> | ValidationFailure<ErrorResponse, "password"> | Failure<400 | 403 | 415 | 429> | OtherFailure<400 | 403 | 415 | 422 | 429>> {
+			async resetPassword(body: AuthResetPasswordInput, options: CallOptions & { query: { "token": string; "workspace": number; "email": string; "expires": number; "signature": string } }): Promise<Success<200, AuthResetPassword> | ValidationFailure<ErrorResponse, "password"> | Failure<400 | 403 | 415 | 429, ErrorResponse> | OtherFailure<400 | 403 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/reset-password" + $query(options.query, [["token", "scalar", true], ["workspace", "scalar", true], ["email", "scalar", true], ["expires", "scalar", true], ["signature", "scalar", true]]), options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Issue an API token */
-			async tokens(body: AuthTokensInput, options?: CallOptions): Promise<Success<200, AuthTokens> | ValidationFailure<ErrorResponse, "email" | "password" | "mfa_code" | "token_name" | "abilities" | "expires_in_days"> | Failure<400 | 401 | 403 | 415 | 429> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
+			async tokens(body: AuthTokensInput, options?: CallOptions): Promise<Success<200, AuthTokens> | ValidationFailure<ErrorResponse, "email" | "password" | "mfa_code" | "token_name" | "abilities" | "expires_in_days"> | Failure<400 | 401 | 403 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/tokens", options, payload: $json(body), expect: { 200: "json" } });
 			},
 			/** Request another verification link */
-			async verificationNotification(options?: CallOptions): Promise<Success<200, AuthVerificationNotification> | Failure<401 | 403 | 429 | 503> | OtherFailure<401 | 403 | 429 | 503>> {
+			async verificationNotification(options?: CallOptions): Promise<Success<200, AuthVerificationNotification> | Failure<401 | 403 | 429 | 503, ErrorResponse> | OtherFailure<401 | 403 | 429 | 503>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/verification-notification", options, expect: { 200: "json" } });
 			},
 			/** Verify the account email */
-			async verifyEmail(options: CallOptions & { query: { "token": string; "workspace": number; "expires": number; "signature": string } }): Promise<Success<200, AuthVerifyEmail> | Failure<403> | OtherFailure<403>> {
+			async verifyEmail(options: CallOptions & { query: { "token": string; "workspace": number; "expires": number; "signature": string } }): Promise<Success<200, AuthVerifyEmail> | Failure<403, ErrorResponse> | OtherFailure<403>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/verify-email" + $query(options.query, [["token", "scalar", true], ["workspace", "scalar", true], ["expires", "scalar", true], ["signature", "scalar", true]]), options, expect: { 200: "json" } });
 			},
 			/** Accept a workspace invitation */
-			async workspaceInvitation(options?: CallOptions): Promise<Success<200, AuthWorkspaceInvitation> | Failure<401 | 403 | 404> | OtherFailure<401 | 403 | 404>> {
+			async workspaceInvitation(options?: CallOptions): Promise<Success<200, AuthWorkspaceInvitation> | Failure<401 | 403 | 404, ErrorResponse> | OtherFailure<401 | 403 | 404>> {
 				return $call(request, { method: "POST", path: "/api/v1/auth/workspace-invitation", options, expect: { 200: "json" } });
 			},
 			email: {
 				/** Change the account email */
-				async update(body: AuthEmailUpdateInput, options?: CallOptions): Promise<Success<200, AuthEmailUpdate> | ValidationFailure<ErrorResponse, "current_password" | "email"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
+				async update(body: AuthEmailUpdateInput, options?: CallOptions): Promise<Success<200, AuthEmailUpdate> | ValidationFailure<ErrorResponse, "current_password" | "email"> | Failure<400 | 401 | 403 | 409 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
 					return $call(request, { method: "PATCH", path: "/api/v1/auth/email", options, payload: $json(body), expect: { 200: "json" } });
 				},
 			},
 			mfa: {
 				/** Read authenticator setup */
-				async show(options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaShow> | Failure<401 | 403 | 409 | 423> | OtherFailure<401 | 403 | 409 | 423>> {
+				async show(options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaShow> | Failure<401 | 403 | 423, ErrorResponse> | OtherFailure<401 | 403 | 423>> {
 					return $call(request, { method: "GET", path: "/api/v1/auth/mfa", options, expect: { 200: "json" } });
 				},
 				/** Enroll an authenticator */
-				async create(body: AuthMfaCreateInput, options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaCreate> | ValidationFailure<ErrorResponse, "setupToken" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
+				async create(body: AuthMfaCreateInput, options?: CallOptions<{ "X-Password-Confirmation"?: string; [name: string]: string | number | boolean | undefined }>): Promise<Success<200, AuthMfaCreate> | ValidationFailure<ErrorResponse, "setupToken" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
 					return $call(request, { method: "POST", path: "/api/v1/auth/mfa", options, payload: $json(body), expect: { 200: "json" } });
 				},
 				/** Regenerate recovery codes or disable the authenticator */
-				async management(body: AuthMfaManagementInput, options?: CallOptions): Promise<Success<200, AuthMfaManagement> | ValidationFailure<ErrorResponse, "action" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
+				async management(body: AuthMfaManagementInput, options?: CallOptions): Promise<Success<200, AuthMfaManagement> | ValidationFailure<ErrorResponse, "action" | "code"> | Failure<400 | 401 | 403 | 409 | 415 | 423 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 423 | 429>> {
 					return $call(request, { method: "POST", path: "/api/v1/auth/mfa/management", options, payload: $json(body), expect: { 200: "json" } });
 				},
 			},
 			password: {
 				/** Change the account password */
-				async update(body: AuthPasswordUpdateInput, options?: CallOptions): Promise<Success<200, AuthPasswordUpdate> | ValidationFailure<ErrorResponse, "current_password" | "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
+				async update(body: AuthPasswordUpdateInput, options?: CallOptions): Promise<Success<200, AuthPasswordUpdate> | ValidationFailure<ErrorResponse, "current_password" | "password"> | Failure<400 | 401 | 403 | 409 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 409 | 415 | 422 | 429>> {
 					return $call(request, { method: "PATCH", path: "/api/v1/auth/password", options, payload: $json(body), expect: { 200: "json" } });
 				},
 			},
 		},
 		workspace: {
 			/** List pending workspace invitations */
-			async invitations(options?: CallOptions): Promise<Success<200, WorkspaceInvitations> | Failure<401 | 403> | OtherFailure<401 | 403>> {
+			async invitations(options?: CallOptions): Promise<Success<200, WorkspaceInvitations> | Failure<401 | 403, ErrorResponse> | OtherFailure<401 | 403>> {
 				return $call(request, { method: "GET", path: "/api/v1/workspace/invitations", options, expect: { 200: "json" } });
 			},
 			/** Change a workspace membership */
-			async memberships(body: WorkspaceMembershipsInput, options?: CallOptions): Promise<Success<200, WorkspaceMemberships> | Success<202, unknown> | ValidationFailure<ErrorResponse, "action" | "email" | "role" | "invitationId" | "userId"> | Failure<400 | 401 | 403 | 404 | 415 | 429> | OtherFailure<400 | 401 | 403 | 404 | 415 | 422 | 429>> {
+			async memberships(body: WorkspaceMembershipsInput, options?: CallOptions): Promise<Success<200, WorkspaceMemberships> | Success<202, unknown> | ValidationFailure<ErrorResponse, "action" | "email" | "role" | "invitationId" | "userId"> | Failure<400 | 401 | 403 | 404 | 415 | 429, ErrorResponse> | OtherFailure<400 | 401 | 403 | 404 | 415 | 422 | 429>> {
 				return $call(request, { method: "POST", path: "/api/v1/workspace/memberships", options, payload: $json(body), expect: { 200: "json", 202: "" } });
 			},
 		},

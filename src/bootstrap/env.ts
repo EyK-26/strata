@@ -1,6 +1,5 @@
 import { auditExportEnvSchema } from '@getstrata/core/audit/exportAuditLogs';
 import { intendedUrlEnvSchema } from '@getstrata/core/auth/intendedUrlCookie';
-import { jwtEnvSchema } from '@getstrata/core/auth/jwt';
 import { passwordConfirmEnvSchema } from '@getstrata/core/auth/passwordConfirmCookie';
 import { sessionEnvSchema } from '@getstrata/core/auth/sessionCookie';
 import { cacheEnvSchema } from '@getstrata/core/cache/createCacheStore';
@@ -71,7 +70,6 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	uploadEnvSchema,
 	proxyTrustEnvSchema,
 	rateLimitEnvSchema,
-	jwtEnvSchema,
 	tokenExpiryEnvSchema,
 	sessionEnvSchema,
 	enterpriseSessionEnvSchema,

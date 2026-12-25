@@ -443,7 +443,10 @@ try {
 	async function denied(response: Response, status: number, message: string) {
 		assert.equal(response.status, status);
 		assert.ok(response.headers.get('content-type')?.includes('application/json'));
-		assert.deepEqual(await response.json(), { error: message });
+		assert.deepEqual(await response.json(), {
+			error: message,
+			code: status === 400 ? 'bad_request' : 'forbidden',
+		});
 		assert.ok(
 			response.headers
 				.getSetCookie()
@@ -620,7 +623,7 @@ try {
 	const inactive = await request(inactiveIssued.callback, inactiveIssued.cookie);
 
 	assert.equal(inactive.status, 403);
-	assert.deepEqual(await inactive.json(), { error: 'Account unavailable.' });
+	assert.deepEqual(await inactive.json(), { error: 'Account unavailable.', code: 'forbidden' });
 	for (const failure of [
 		'nonce',
 		'issuer',
@@ -714,7 +717,10 @@ try {
 	});
 
 	assert.equal(passwordAttempt.status, 403);
-	assert.deepEqual(await passwordAttempt.json(), { error: 'Enterprise sign-in is required.' });
+	assert.deepEqual(await passwordAttempt.json(), {
+		error: 'Enterprise sign-in is required.',
+		code: 'enterprise_sign_in_required',
+	});
 	email = 'new.q01@example.test';
 	subject = 'owned-provider-new-user';
 	const mapped = await handshake();

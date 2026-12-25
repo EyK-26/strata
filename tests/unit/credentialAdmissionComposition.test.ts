@@ -56,7 +56,10 @@ const fromAddress = <T>(address: string, work: () => Promise<T>) =>
 async function expectUnavailable(response: Response | undefined) {
 	expect(response?.status).toBe(503);
 	expect(response?.headers.get('retry-after')).toBe('1');
-	expect(await response?.json()).toEqual({ error: 'Rate limiting is temporarily unavailable.' });
+	expect(await response?.json()).toEqual({
+		error: 'Rate limiting is temporarily unavailable.',
+		code: 'service_unavailable',
+	});
 }
 
 describe('kernel credential admission ownership', () => {
@@ -235,6 +238,7 @@ describe('Basic credential denial through composed API routes', () => {
 				expect(response.status).toBe(decision === 'limited' ? 429 : 503);
 				expect(response.headers.get('retry-after')).toBe(decision === 'limited' ? '37' : '1');
 				expect(await response.json()).toEqual({
+					code: decision === 'limited' ? 'too_many_requests' : 'service_unavailable',
 					error:
 						decision === 'limited'
 							? 'Too many credential attempts. Try again later.'

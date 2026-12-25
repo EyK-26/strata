@@ -3,13 +3,23 @@ import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
-import { jsonResponse } from '@getstrata/core/http/response';
+import { HttpError } from '@getstrata/core/errors/http';
+import { errorResponse, jsonResponse } from '@getstrata/core/http/response';
 import { RedisClient } from 'bun';
 
 import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies } from './contracts';
 
 type CheckStatus = 'ok' | 'error' | 'skipped';
+
+/** The probes answer reads only. */
+function methodNotAllowed(request: Request): Response {
+	const response = errorResponse(new HttpError(405, 'Method Not Allowed'), request, false);
+
+	response.headers.set('allow', 'GET, HEAD');
+
+	return response;
+}
 
 /** One run of the schema check: why it is not ready, or what it threw. */
 interface SchemaReport {
@@ -467,7 +477,7 @@ class HealthRoutes {
 
 	'/live' = (request?: Request) => {
 		if (request && request.method !== 'GET' && request.method !== 'HEAD') {
-			return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+			return methodNotAllowed(request);
 		}
 
 		return new Response(request?.method === 'HEAD' ? null : 'ok', {
@@ -477,7 +487,7 @@ class HealthRoutes {
 
 	'/health' = async (request?: Request) => {
 		if (request && request.method !== 'GET' && request.method !== 'HEAD') {
-			return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+			return methodNotAllowed(request);
 		}
 
 		const headers = { 'cache-control': 'no-store' };

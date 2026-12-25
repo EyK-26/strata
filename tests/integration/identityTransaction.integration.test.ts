@@ -145,12 +145,13 @@ describe('a credential is verified before anything it selects is read', () => {
 	];
 
 	for (const { name, change, undo, send, only } of refused) {
-		test(`${name} reaches no user, membership or workspace`, () =>
+		test(`${name} reaches no user or membership`, () =>
 			changed(change, undo, async () => {
 				const exchange = await fixture.counter.record(send);
 
 				expect(exchange.result.status).toBe(401);
-				expect([...new Set(tables(exchange.statements))]).toEqual([only]);
+				// The host's workspace is read as for an anonymous visitor, whose limit this counts in.
+				expect([...new Set(tables(exchange.statements))]).toEqual([only, 'tenant']);
 			}));
 	}
 });
@@ -394,12 +395,11 @@ function onItsOwnExecution(work: Parameters<PersistenceInvocation>[1]) {
 	);
 }
 
-test('a credential that no lookup can verify reaches the database not at all', async () => {
+test('a credential that no lookup can verify reads the host workspace alone, in no transaction', async () => {
 	const name = fixture.cookie.split('=')[0];
 
 	const refused: Record<string, string>[] = [
 		{ cookie: `${name}=forged.value` },
-		{ authorization: 'Bearer header.payload.signature' },
 		{ authorization: 'Bearer ' },
 	];
 
@@ -407,7 +407,8 @@ test('a credential that no lookup can verify reaches the database not at all', a
 		const exchange = await fixture.counter.record(() => read(headers));
 
 		expect(exchange.result.status).toBe(401);
-		expect(exchange.statements).toEqual([]);
+		expect(exchange.statements).toHaveLength(1);
+		expect(tables(exchange.statements)).toEqual(['tenant']);
 	}
 });
 

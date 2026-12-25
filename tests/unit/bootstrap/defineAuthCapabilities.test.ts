@@ -53,7 +53,7 @@ test.each([
 	[{ passkeys: 1 }, '"passkeys" must be true or false.'],
 	[{ mfa: () => true }, '"mfa" must be true or false.'],
 	[{ model: 'User' }, '"model" must be your users model class'],
-	[{ guards: ['cookie'] }, '"guards" must list distinct values among "api", "jwt", "session".'],
+	[{ guards: ['cookie'] }, '"guards" must list distinct values among "api", "session".'],
 	[{ guards: 'session' }, '"guards" must list distinct values'],
 ])('%o is refused at definition time', (selection, message) => {
 	expect(refused(selection)).toThrow(message);

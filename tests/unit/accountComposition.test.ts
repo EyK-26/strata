@@ -49,7 +49,6 @@ const options: AccountServicesOptions = {
 	},
 	production: false,
 	allowDevHeaders: false,
-	jwtSecret: secret,
 	sessionSecret: secret,
 	readSession: () => null,
 	abilities: { admin: ['*'], member: ['read'] },
@@ -63,7 +62,6 @@ const config = {
 	users: true,
 	token: true,
 	cookie: false,
-	jwt: false,
 	signedUrls: true,
 	tenantTable: false,
 	serverViews: false,
@@ -399,9 +397,6 @@ test('opaque tokens select the hash and account separately and compare the prior
 
 	const directory = accounts.bindAccounts({ ...codec, revealEmail }, secret).directory(ports);
 
-	expect(await directory.resolveUserFromToken('a.b.c')).toBeNull();
-	expect(scopes).toEqual([]);
-	expect(revealEmail).not.toHaveBeenCalled();
 	expect(await directory.resolveUserFromToken('opaque')).toMatchObject({
 		id: 7,
 		role: 'member',
@@ -426,6 +421,26 @@ test('opaque tokens select the hash and account separately and compare the prior
 	expect(await directory.resolveUserFromToken('opaque')).toBeNull();
 	expect(await directory.resolveUserFromToken('missing')).toBeNull();
 	expect(writes).toHaveLength(1);
+});
+
+test('an empty token, or any token of an application without API tokens, reads nothing', async () => {
+	const { ports, accounts, scopes } = fixture();
+
+	const codec = createFieldEncryptionCodec({});
+
+	const sessionOnly = defineAccountDirectory({
+		model: class User {} as never,
+		oneTimeTokenModel: class AuthOneTimeToken {} as never,
+		rls: true,
+		emailLookup: false,
+	});
+
+	const resolve = (selected: typeof accounts | typeof sessionOnly, value: string) =>
+		selected.bindAccounts(codec, secret).directory(ports).resolveUserFromToken(value);
+
+	expect(await resolve(accounts, '')).toBeNull();
+	expect(await resolve(sessionOnly, 'opaque')).toBeNull();
+	expect(scopes).toEqual([]);
 });
 
 test('guard composition scopes one-time recovery writes and fails closed on missing admission', async () => {

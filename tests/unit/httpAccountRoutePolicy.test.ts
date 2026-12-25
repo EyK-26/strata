@@ -69,7 +69,10 @@ test('an opaque token needs a named route ability or explicit identity admission
 	const denied = await protectedRoute(request);
 
 	expect(denied.status).toBe(403);
-	expect(await denied.json()).toEqual({ error: 'This route does not accept API tokens.' });
+	expect(await denied.json()).toEqual({
+		code: 'forbidden',
+		error: 'This route does not accept API tokens.',
+	});
 	expect(handled).toBe(0);
 	expect((await identityRoute(request)).status).toBe(200);
 	expect(handled).toBe(1);
@@ -162,6 +165,29 @@ test('stateless API writes omit CSRF while browser writes continue to require it
 		const route = routes.route(() => Response.json({ ok: true }));
 
 		expect((await route(write)).status).toBe(sessionEnabled ? 403 : 200);
+	}
+});
+
+test('documents a bearer credential unless the application turned API tokens off', () => {
+	for (const tokenEnabled of [undefined, false]) {
+		const routes = kernel({
+			features: {
+				sessionEnabled: false,
+				tokenEnabled,
+				viewsEnabled: false,
+				publicReadsEnabled: false,
+				emailVerificationRequired: false,
+			},
+		});
+
+		const handler = routes.route(() => Response.json({ ok: true }), {
+			auth: 'required',
+			token: 'identity',
+		});
+
+		const [route] = getRouteInventory(compileRouteMap({ '/test': { GET: handler } }));
+
+		expect(route?.credentials?.bearer).toBe(tokenEnabled !== false);
 	}
 });
 
@@ -402,6 +428,70 @@ test.each(['basic', 'guest'] as const)(
 	},
 );
 
+test.each(['bearer', 'basic', 'session'] as const)(
+	'an unaccepted %s credential is refused and counts against the address, not a valid token',
+	async (source) => {
+		const container = new ServiceContainer();
+
+		container.set(APPLICATION_SETTINGS, runtimeSettings());
+
+		const routes = createHttpKernel(
+			createMockDependencies(
+				container,
+				undefined,
+				undefined,
+				(envelope, work) => withPolicyPersistence({ unsafe: async () => [] }, work, { envelope }),
+				{
+					responsePolicy: { rateLimitPerMinute: 2 },
+					invalidSessionCookie: { name: 'fixture_session', expiredHeader: 'fixture_session=' },
+					metadata: () => ({
+						...details,
+						authenticate: async (request) =>
+							request.headers.has('x-valid')
+								? authenticatedAuth(identity, 'bearer')
+								: invalidAuth(source),
+					}),
+				},
+			),
+		);
+
+		let handled = 0;
+
+		const route = routes.route(
+			() => {
+				handled++;
+
+				return new Response('account');
+			},
+			{ auth: 'required', token: 'identity' },
+		);
+
+		const request = (headers: Record<string, string>) =>
+			new Request('https://example.test/', { headers });
+
+		const refused = () =>
+			route(request(source === 'session' ? { cookie: 'fixture_session=stale' } : {}));
+
+		for (const _ of [1, 2]) {
+			const response = await refused();
+
+			expect([response.status, await response.json()]).toMatchObject([
+				401,
+				{ code: 'unauthorized' },
+			]);
+			expect(response.headers.getSetCookie()).toEqual(
+				source === 'session' ? ['fixture_session='] : [],
+			);
+		}
+
+		expect((await refused()).status).toBe(429);
+		expect(handled).toBe(0);
+		expect((await route(request({ 'x-valid': '1' }))).status).toBe(200);
+		expect(handled).toBe(1);
+		routes.dispose();
+	},
+);
+
 test('a selected workspace rejects malformed tenant headers before the handler receives scoped claims', async () => {
 	const requests: number[] = [];
 
@@ -442,6 +532,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({
+			code: 'bad_request',
 			error: 'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
 		});
 	}
@@ -450,6 +541,7 @@ test('a selected workspace rejects malformed tenant headers before the handler r
 
 	expect(wrong.status).toBe(403);
 	expect(await wrong.json()).toEqual({
+		code: 'forbidden',
 		error: 'Tenant header does not match the selected workspace.',
 	});
 	expect(requests).toEqual([]);
@@ -548,6 +640,7 @@ test('identity and guest routes need no workspace membership, unlike other route
 
 	expect(refused.status).toBe(403);
 	expect(await refused.json()).toEqual({
+		code: 'forbidden',
 		error:
 			'Your account is not a member of this workspace yet. Ask a workspace administrator to invite you.',
 	});
@@ -586,7 +679,7 @@ test('a token without access to the workspace is refused for the token, not the 
 	expect(await refusal({ tokenId: 9 })).toContain(
 		'This API token does not give access to this workspace.',
 	);
-	// A JWT is a bearer credential of the account itself.
+	// A bearer credential that is not an API token is the account's own.
 	expect(await refusal({})).toContain('Your account is not a member of this workspace yet.');
 });
 

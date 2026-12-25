@@ -24,7 +24,6 @@ test('an API token under a scheme of its own is looked up in the shared transact
 	// The identity transaction and the workspace transaction.
 	expect(await statements(renamed, `Token ${renamed.token}`)).toEqual({ status: 200, begins: 2 });
 	expect(await statements(renamed, `Bearer ${renamed.token}`)).toEqual({ status: 401, begins: 0 });
-	expect(await statements(renamed, 'Token a.b.c')).toEqual({ status: 401, begins: 0 });
 });
 
 test('without the API token guard a bearer credential opens no transaction', async () => {

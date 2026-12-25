@@ -255,7 +255,10 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 
 		assert.equal((await metricsOne['/metrics'](scrape(one.secret))).status, 200);
 		assert.equal((await metricsTwo['/metrics'](scrape(two.secret))).status, 200);
-		assert.equal((await metricsOne['/metrics'](scrape(two.secret))).status, 404);
+		const hidden = await metricsOne['/metrics'](scrape(two.secret));
+
+		assert.equal(hidden.status, 404);
+		assert.deepEqual(await hidden.json(), { error: 'Not Found', code: 'not_found' });
 		assert.equal((await metricsTwo['/metrics'](scrape(one.secret))).status, 404);
 		assert.equal(
 			(await metricsOne['/metrics'](scrape('foreign-ambient-metrics-token'))).status,

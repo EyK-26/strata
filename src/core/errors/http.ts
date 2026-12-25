@@ -22,48 +22,76 @@ function defaultHttpMessage(status: number): string {
 	);
 }
 
+/**
+ * The `code` of a refusal that says no more than its status. A refusal a client answers
+ * differently names its own.
+ */
+const DEFAULT_HTTP_CODES: Readonly<Record<number, string>> = Object.freeze({
+	400: 'bad_request',
+	401: 'unauthorized',
+	403: 'forbidden',
+	404: 'not_found',
+	405: 'method_not_allowed',
+	408: 'request_timeout',
+	409: 'conflict',
+	412: 'precondition_failed',
+	413: 'payload_too_large',
+	415: 'unsupported_media_type',
+	422: 'validation_failed',
+	423: 'password_confirmation_required',
+	429: 'too_many_requests',
+	500: 'internal_error',
+	502: 'bad_gateway',
+	503: 'service_unavailable',
+	504: 'gateway_timeout',
+});
+
+function defaultHttpCode(status: number): string {
+	return DEFAULT_HTTP_CODES[status] ?? (status < 500 ? 'request_failed' : 'internal_error');
+}
+
 class HttpError extends Error {
 	readonly status: number;
 	readonly details?: unknown;
-	/** A stable machine-readable reason, for clients that act on a specific refusal. */
-	readonly code?: string;
+	/** A stable machine-readable reason, in snake case. */
+	readonly code: string;
 
 	constructor(status: number, message: string, details?: unknown, code?: string) {
 		super(message);
 		this.name = new.target.name;
 		this.status = status;
 		this.details = details;
-		this.code = code;
+		this.code = code ?? defaultHttpCode(status);
 	}
 }
 
 class BadRequestError extends HttpError {
-	constructor(message: string = defaultHttpMessage(400), details?: unknown) {
-		super(400, message, details);
+	constructor(message: string = defaultHttpMessage(400), details?: unknown, code?: string) {
+		super(400, message, details, code);
 	}
 }
 
 class NotFoundError extends HttpError {
-	constructor(message: string = defaultHttpMessage(404), details?: unknown) {
-		super(404, message, details);
+	constructor(message: string = defaultHttpMessage(404), details?: unknown, code?: string) {
+		super(404, message, details, code);
 	}
 }
 
 class ConflictError extends HttpError {
-	constructor(message: string = defaultHttpMessage(409), details?: unknown) {
-		super(409, message, details);
+	constructor(message: string = defaultHttpMessage(409), details?: unknown, code?: string) {
+		super(409, message, details, code);
 	}
 }
 
 class UnprocessableEntityError extends HttpError {
-	constructor(message: string = defaultHttpMessage(422), details?: unknown) {
-		super(422, message, details);
+	constructor(message: string = defaultHttpMessage(422), details?: unknown, code?: string) {
+		super(422, message, details, code);
 	}
 }
 
 class ValidationError extends HttpError {
-	constructor(message: string = 'Validation failed', details?: unknown) {
-		super(422, message, details);
+	constructor(message: string = 'Validation failed', details?: unknown, code?: string) {
+		super(422, message, details, code);
 	}
 }
 
@@ -74,8 +102,8 @@ class ForbiddenError extends HttpError {
 }
 
 class UnauthorizedError extends HttpError {
-	constructor(message: string = defaultHttpMessage(401), details?: unknown) {
-		super(401, message, details);
+	constructor(message: string = defaultHttpMessage(401), details?: unknown, code?: string) {
+		super(401, message, details, code);
 	}
 }
 
@@ -83,20 +111,20 @@ class UnauthorizedError extends HttpError {
 class InvalidCredentialsError extends UnauthorizedError {}
 
 class PayloadTooLargeError extends HttpError {
-	constructor(message: string = defaultHttpMessage(413), details?: unknown) {
-		super(413, message, details, 'PAYLOAD_TOO_LARGE');
+	constructor(message: string = defaultHttpMessage(413), details?: unknown, code?: string) {
+		super(413, message, details, code);
 	}
 }
 
 class PreconditionFailedError extends HttpError {
-	constructor(message: string = defaultHttpMessage(412), details?: unknown) {
-		super(412, message, details);
+	constructor(message: string = defaultHttpMessage(412), details?: unknown, code?: string) {
+		super(412, message, details, code);
 	}
 }
 
 class InternalServerError extends HttpError {
-	constructor(message: string = defaultHttpMessage(500), details?: unknown) {
-		super(500, message, details);
+	constructor(message: string = defaultHttpMessage(500), details?: unknown, code?: string) {
+		super(500, message, details, code);
 	}
 }
 

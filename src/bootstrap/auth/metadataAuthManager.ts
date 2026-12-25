@@ -7,8 +7,6 @@ import {
 	GuestGuard,
 	requireAuthCapability,
 } from '@getstrata/core/auth/guard';
-import type { VerifyJwtOptions } from '@getstrata/core/auth/jwt';
-import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import {
 	persistAcceptedTotpStep,
 	persistConsumedRecoveryHash,
@@ -30,12 +28,10 @@ import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddlewar
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 export interface MetadataAuthOptions {
-	readonly mechanisms: readonly ('api' | 'jwt' | 'basic' | 'session')[];
+	readonly mechanisms: readonly ('api' | 'basic' | 'session')[];
 	readonly sessionGuard?: AuthGuard;
 	readonly production: boolean;
 	readonly allowDevHeaders: boolean;
-	readonly jwtSecret: string;
-	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
 	readonly tokenPepper?: string;
 	readonly apiTokenScheme?: string;
@@ -58,46 +54,18 @@ export function createMetadataAuthManager(
 ): AuthManager {
 	const enabled = new Set(options.mechanisms);
 
-	if ([...enabled].some((name) => !['api', 'jwt', 'basic', 'session'].includes(name))) {
+	if ([...enabled].some((name) => !['api', 'basic', 'session'].includes(name))) {
 		throw new TypeError('Unknown authentication mechanism.');
 	}
 
-	const named = new Map<string, AuthGuard>();
-
 	const guards: AuthGuard[] = [];
 
-	const add = (name: string, guard: AuthGuard) => {
-		named.set(name, guard);
-		guards.push(guard);
-
-		return guard;
-	};
-
 	if (enabled.has('api')) {
-		const api = add(
-			'api',
+		guards.push(
 			new DatabaseTokenGuard(
 				requireAuthCapability<AuthBearerResolver>(directory, ['resolveUserFromToken'], 'API token'),
 				options.apiTokenScheme,
 			),
-		);
-
-		named.set('access_token', api);
-	}
-
-	if (enabled.has('jwt')) {
-		if (!options.jwtSecret) {
-			throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
-		}
-
-		add(
-			'jwt',
-			new JwtGuard({
-				directory: requireAuthCapability<AuthAccountLookup>(directory, ['findByIdOrThrow'], 'JWT'),
-				...options.jwt,
-				secret: options.jwtSecret,
-				abilities: options.roleAbilities,
-			}),
 		);
 	}
 
@@ -147,8 +115,7 @@ export function createMetadataAuthManager(
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
 		}
 
-		add(
-			'basic',
+		guards.push(
 			new BasicAuthGuard({
 				...basic,
 				credentialAdmission: options.credentialAdmission,
@@ -158,8 +125,7 @@ export function createMetadataAuthManager(
 	}
 
 	if (enabled.has('session')) {
-		const session = add(
-			'web',
+		guards.push(
 			options.sessionGuard !== undefined
 				? requireAuthCapability<AuthGuard>(options.sessionGuard, ['authenticate'], 'custom session')
 				: new SessionGuard(
@@ -185,24 +151,16 @@ export function createMetadataAuthManager(
 						},
 					),
 		);
-
-		named.set('session', session);
 	}
 
 	if (!options.production && options.allowDevHeaders) {
 		guards.push(new GuestGuard({ ...options, abilities: options.abilities }));
 	}
 
-	const auth = new AuthManager(new CompositeGuard(guards), {
+	return new AuthManager(new CompositeGuard(guards), {
 		roleAbilities: options.roleAbilities,
 		credentialCeiling: options.credentialCeiling,
 	});
-
-	for (const [name, guard] of named) {
-		auth.registerGuard(name, guard);
-	}
-
-	return auth;
 }
 
 /** Keep the application's identifier scope around both one-time proof writes. */

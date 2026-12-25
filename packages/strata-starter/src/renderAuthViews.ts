@@ -94,6 +94,16 @@ main {
 
 .auth-field label { display: block; }
 
+[data-passkeys] form {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  margin-top: 1.5rem;
+}
+
+[data-passkeys] form > * { margin: 0; }
+[data-passkeys] label { display: block; width: 100%; }
+
 input[type="email"],
 input[type="password"],
 input[type="text"] {

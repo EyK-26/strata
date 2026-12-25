@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 
 import {
-	CookieSessionAuthManager,
 	CookieSessionGuard,
 	CookieSessionStore,
 	type SessionUser,
@@ -13,9 +12,12 @@ import {
 } from '@getstrata/core/auth/accountState';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { ApiTokenGuard, AuthManager, DatabaseTokenGuard } from '@getstrata/core/auth/guard';
-import { type JwtPayload, signJwt } from '@getstrata/core/auth/jwt';
-import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
+import {
+	ApiTokenGuard,
+	AuthManager,
+	CompositeGuard,
+	DatabaseTokenGuard,
+} from '@getstrata/core/auth/guard';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { completePasswordLogin } from '@getstrata/core/auth/passwordLogin';
 import {
@@ -147,51 +149,6 @@ function directoryFor(record: AuthUserRecord): AuthUserDirectory {
 		},
 	};
 }
-
-test('JWT account status and version reject disabled and stale proofs even at an equal timestamp', async () => {
-	const now = Date.now,
-		instant = now();
-
-	Date.now = () => instant;
-	try {
-		const record = {
-			id: 1,
-			role: 'member',
-			is_active: false,
-			auth_version: 0,
-			session_valid_after: new Date(instant),
-		};
-
-		const guard = new JwtGuard({ secret, directory: directoryFor(record) });
-
-		const old = signJwt({ sub: 1, authVersion: 0 }, { secret });
-
-		expect(await guard.resolve(bearer(old))).toBeNull();
-		record.is_active = true;
-		record.auth_version = 1;
-		expect(await guard.resolve(bearer(old))).toBeNull();
-		const fresh = signJwt({ sub: 1, authVersion: 1 }, { secret });
-
-		expect(await guard.resolve(bearer(fresh))).toMatchObject({ id: 1 });
-		for (const value of [undefined, -1, 0, 1.5, '1', null, Number.MAX_SAFE_INTEGER + 1]) {
-			const malformed: JwtPayload = { sub: 1 };
-
-			Object.assign(malformed, { authVersion: value }); // Signed malformed fixture, not a production issuance path.
-			expect(await guard.resolve(bearer(signJwt(malformed, { secret })))).toBeNull();
-		}
-
-		// A record without a valid status and epoch fails closed, whatever the token carries.
-		for (const state of MALFORMED_ACCOUNT_STATES) {
-			const unversioned = new JwtGuard({ secret, directory: directoryFor(malformedRecord(state)) });
-
-			for (const claims of [{ sub: 1 }, { sub: 1, authVersion: 0 }]) {
-				expect(await unversioned.resolve(bearer(signJwt(claims, { secret })))).toBeNull();
-			}
-		}
-	} finally {
-		Date.now = now;
-	}
-});
 
 test('versioned signed sessions reject stale or missing versions and records without account state', async () => {
 	process.env.SESSION_SECRET = secret;
@@ -366,11 +323,12 @@ test('opaque and static guards reject explicitly inactive principals and AuthMan
 	});
 
 	expect(await manager.user(new Request('http://localhost'))).toBeNull();
-	manager.registerGuard('api', {
+	const bearerManager = new AuthManager({
 		schemes: ['bearer'],
 		authenticate: () => authFixtureOutcome({ authVersion: 0, id: 1, isActive: false }),
 	});
-	expect(await manager.user(bearer('opaque-fixture'))).toBeNull();
+
+	expect(await bearerManager.user(bearer('opaque-fixture'))).toBeNull();
 	record.is_active = true;
 	expect(await opaque.resolve(bearer('opaque-fixture'))).toMatchObject({ id: 1 });
 });
@@ -463,7 +421,7 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 	});
 });
 
-test('native HTTP resolution rechecks live status across cookie, opaque, JWT and Basic requests', async () => {
+test('native HTTP resolution rechecks live status across cookie, opaque and Basic requests', async () => {
 	process.env.TENANCY_DRIVER = 'none';
 	const record = {
 		id: 1,
@@ -516,7 +474,6 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 			const headers: Record<string, string>[] = [
 				{ cookie },
 				{ authorization: 'Bearer opaque-fixture' },
-				{ authorization: `Bearer ${signJwt({ sub: 1, authVersion: 0 }, { secret })}` },
 				{ authorization: `Basic ${btoa('fixture@example.test:Fixture!Password123')}` },
 			];
 
@@ -525,11 +482,13 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 				async fetch(request) {
 					return invoke(
 						async (selected, scoped) => {
-							const auth = new CookieSessionAuthManager(makeStore(selected, scoped));
-
-							auth.registerGuard('api', new DatabaseTokenGuard(directory));
-							auth.registerGuard('jwt', new JwtGuard({ secret, directory }));
-							auth.registerGuard('basic', basic(directory));
+							const auth = new AuthManager(
+								new CompositeGuard([
+									new DatabaseTokenGuard(directory),
+									basic(directory),
+									new CookieSessionGuard(makeStore(selected, scoped)),
+								]),
+							);
 
 							return new Response(null, { status: (await auth.check(request)) ? 200 : 401 });
 						},
@@ -550,15 +509,12 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 						}),
 					);
 
-				expect(await statuses()).toEqual([200, 200, 200, 200]);
+				expect(await statuses()).toEqual([200, 200, 200]);
 				record.is_active = false;
 				record.auth_version++;
-				expect(await statuses()).toEqual([401, 401, 401, 401]);
+				expect(await statuses()).toEqual([401, 401, 401]);
 				record.is_active = true;
-				const response = await fetch(`http://localhost:${server.port}`, { headers: headers[2] });
-
-				expect(response.status).toBe(401);
-				await response.text();
+				expect(await statuses()).toEqual([200, 200, 200]);
 			} finally {
 				await server.stop(true);
 			}

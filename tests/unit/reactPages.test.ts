@@ -528,7 +528,17 @@ describe('the browser build', () => {
 
 			expect(missing.status).toBe(404);
 			expect(missing.headers.get('cache-control')).toBe('no-store');
+			// A browser asking for a script is not answered in JSON.
+			expect(await missing.text()).toBe('Not found');
 		}
+
+		const asked = pages.asset(
+			new Request('http://app.test/_strata/pages/none.js', {
+				headers: { accept: 'application/json' },
+			}),
+		);
+
+		expect([asked.status, await asked.json()]).toMatchObject([404, { code: 'not_found' }]);
 
 		expect((await readPageBuild(root)).hash).toBe(written.hash);
 		const manifest = join(root, 'dist/pages/manifest.json');

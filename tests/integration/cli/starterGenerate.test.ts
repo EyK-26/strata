@@ -1311,7 +1311,6 @@ describe('create-strata generate', () => {
 		expect(env).toContain('TOKEN_HASH_PEPPER=');
 		expect(env).not.toContain('AUTH_DEV_HEADERS=true');
 		expect(env).not.toContain('SESSION_SECRET=');
-		expect(env).not.toContain('JWT_SECRET=');
 
 		const routes = await generatedRouteInventory(['--frontend=api']);
 

@@ -104,7 +104,6 @@ export interface HttpPersistenceOptions {
 		etagEnabled?: boolean;
 		sessionEnabled?: boolean;
 		tokenEnabled?: boolean;
-		jwtEnabled?: boolean;
 		basicEnabled?: boolean;
 	}>;
 	readonly intendedUrl?: import('@getstrata/core/auth/intendedUrlCookie').IntendedUrlCookieOptions;

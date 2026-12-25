@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
 import { intendedUrlTtlSeconds } from '@getstrata/core/auth/intendedUrlCookie';
-import { jwtOptionsFromEnvironment } from '@getstrata/core/auth/jwt';
 import {
 	createPasswordConfirmCookie,
 	passwordConfirmTtlSeconds,
@@ -13,7 +12,7 @@ import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { createOAuthState } from '@getstrata/core/security/oauthState';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
-const features = { users: true, cookie: false, token: true, jwt: true, signedUrls: false };
+const features = { users: true, cookie: false, token: true, signedUrls: false };
 
 test('public registration requires explicit opt-in', () => {
 	const config = (registration?: boolean) =>
@@ -21,7 +20,6 @@ test('public registration requires explicit opt-in', () => {
 			{
 				environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
 				production: false,
-				jwtSecret: 'j'.repeat(40),
 			},
 			{ ...features, registration },
 		);
@@ -33,19 +31,14 @@ test('public registration requires explicit opt-in', () => {
 test('auth runtime snapshots feature policy and resolves documented blank defaults', () => {
 	const environment = {
 		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
-		JWT_TTL_SECONDS: ' ',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: ' ',
 	};
 
-	const config = createAuthRuntimeConfig(
-		{ environment, production: false, jwtSecret: 'j'.repeat(40) },
-		features,
-	);
+	const config = createAuthRuntimeConfig({ environment, production: false }, features);
 
 	environment.TOKEN_HASH_PEPPER = 'changed-after-boot';
 	expect(config.tokenPepper).toBe('fixture-owned-pepper');
 	expect(config.registrationEnabled).toBe(false);
-	expect(config.jwtTtlSeconds).toBe(3600);
 	expect(config.tokenExpiryDays).toBe(30);
 	expect(Object.isFrozen(config)).toBe(true);
 });
@@ -53,17 +46,11 @@ test.each(['12junk', '1.5', '1e3', '9007199254740992', '0'])(
 	'integer environment consumers reject invalid explicit values: %s',
 	(raw) => {
 		const consumers = [
-			() => jwtOptionsFromEnvironment({ JWT_SECRET: 'secret', JWT_TTL_SECONDS: raw }),
 			() => intendedUrlTtlSeconds({ INTENDED_URL_TTL_SECONDS: raw }),
 			() => passwordConfirmTtlSeconds({ PASSWORD_CONFIRM_TIMEOUT: raw }),
 			() => sessionTtlSeconds({ SESSION_TTL_SECONDS: raw }),
 			() => resolveMaxUploadBytes(raw),
 			() => resolveDefaultTokenExpiryDays(raw),
-			() =>
-				createAuthRuntimeConfig(
-					{ environment: { JWT_TTL_SECONDS: raw }, production: false, jwtSecret: 'j'.repeat(40) },
-					features,
-				),
 		];
 
 		for (const consume of consumers) {
@@ -72,54 +59,38 @@ test.each(['12junk', '1.5', '1e3', '9007199254740992', '0'])(
 	},
 );
 
-test('auth configuration exposes numeric expiry contracts for every enabled transport', () => {
+test('auth configuration exposes the token expiry only with the token transport', () => {
 	for (const token of [true, false]) {
-		for (const jwt of [true, false]) {
-			const config = createAuthRuntimeConfig(
-				{
-					environment: {
-						TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
-						API_TOKEN_DEFAULT_EXPIRY_DAYS: '7',
-						JWT_TTL_SECONDS: '120',
-					},
-					production: false,
-					jwtSecret: 'j'.repeat(40),
+		const config = createAuthRuntimeConfig(
+			{
+				environment: {
+					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+					API_TOKEN_DEFAULT_EXPIRY_DAYS: '7',
 				},
-				{ ...features, token, jwt },
-			);
+				production: false,
+			},
+			{ ...features, token },
+		);
 
-			// This assignment guards the published inferred return type as well as runtime values.
-			const numeric: { tokenExpiryDays: number | null; jwtTtlSeconds: number } = config;
+		// This assignment guards the published inferred return type as well as runtime values.
+		const numeric: { tokenExpiryDays: number | null } = config;
 
-			expect(numeric.tokenExpiryDays).toBe(token ? 7 : null);
-			expect(numeric.jwtTtlSeconds).toBe(jwt ? 120 : 3600);
-		}
+		expect(numeric.tokenExpiryDays).toBe(token ? 7 : null);
 	}
 });
 
 test('disabled transports still validate their expiry variables, as boot does', () => {
-	for (const environment of [
-		{ API_TOKEN_DEFAULT_EXPIRY_DAYS: 'invalid' },
-		{ JWT_TTL_SECONDS: 'invalid' },
-	]) {
-		expect(() =>
-			createAuthRuntimeConfig(
-				{ environment, production: false, jwtSecret: '' },
-				{ ...features, token: false, jwt: false },
-			),
-		).toThrow('Invalid environment');
-	}
-});
-
-test('enabled auth transports require explicit composition secrets', () => {
-	expect(() =>
-		createAuthRuntimeConfig({ environment: {}, production: false, jwtSecret: ' ' }, features),
-	).toThrow('Set JWT_SECRET');
 	expect(() =>
 		createAuthRuntimeConfig(
-			{ environment: {}, production: false, jwtSecret: 'j'.repeat(40) },
-			{ ...features, cookie: true },
+			{ environment: { API_TOKEN_DEFAULT_EXPIRY_DAYS: 'invalid' }, production: false },
+			{ ...features, token: false },
 		),
+	).toThrow('Invalid environment');
+});
+
+test('cookie authentication requires an explicit composition secret', () => {
+	expect(() =>
+		createAuthRuntimeConfig({ environment: {}, production: false }, { ...features, cookie: true }),
 	).toThrow('SESSION_SECRET');
 });
 
@@ -131,7 +102,6 @@ test('password confirmation snapshots its protected destination and browser sess
 				SESSION_COOKIE_NAME: 'app_session',
 			},
 			production: true,
-			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 's'.repeat(40),
 		},
 		{ ...features, cookie: true, passwordConfirmFallbackPath: '/account/mfa' },
@@ -154,10 +124,9 @@ test('provider credentials are ignored until the provider is registered', () => 
 				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 			},
 			production: false,
-			jwtSecret: 'unused',
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
-		{ ...features, cookie: true, jwt: false },
+		{ ...features, cookie: true },
 	);
 
 	expect(config.saml).toBeUndefined();
@@ -166,7 +135,6 @@ test('provider credentials are ignored until the provider is registered', () => 
 	expect(config.oauthEnabled).toBe(false);
 	expect(config.oidc.clientSecret).toBe('');
 	expect(config.github.clientSecret).toBe('');
-	expect(config.jwtSecret).toBe('');
 });
 
 test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and tenant options', () => {
@@ -196,7 +164,6 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		{
 			environment,
 			production: true,
-			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
 		{
@@ -235,7 +202,6 @@ test('explicit runtime security options are captured without sharing mutable con
 		{
 			environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
 			production: false,
-			jwtSecret: 'j'.repeat(40),
 			signatureSecret: 'signature-secret',
 			oauthStateSecret: 'oauth-secret',
 			passwordConfirmation,
@@ -250,34 +216,13 @@ test('explicit runtime security options are captured without sharing mutable con
 	expect(Object.isFrozen(config.passwordConfirmation)).toBe(true);
 });
 
-test('positive short JWT lifetimes remain supported for expiry-sensitive consumers', () => {
-	for (const ttl of ['1', '2']) {
-		const config = createAuthRuntimeConfig(
-			{
-				environment: { JWT_TTL_SECONDS: ttl, TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
-				production: false,
-				jwtSecret: 'j'.repeat(40),
-			},
-			features,
-		);
-
-		expect(config.jwtTtlSeconds).toBe(Number(ttl));
-		expect(
-			jwtOptionsFromEnvironment({ JWT_TTL_SECONDS: ttl, JWT_SECRET: 'j'.repeat(40) }).ttlSeconds,
-		).toBe(Number(ttl));
-	}
-});
-
-test('a production app never signs with its JWT key, and an unconfigured key stays blank', () => {
-	const tokenOnly = { users: true, cookie: false, token: true, jwt: false, signedUrls: false };
-
-	const jwtSecret = 'j'.repeat(40);
+test('an unconfigured production key stays blank', () => {
+	const tokenOnly = { users: true, cookie: false, token: true, signedUrls: false };
 
 	const unconfigured = createAuthRuntimeConfig(
 		{
 			environment: { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
 			production: true,
-			jwtSecret,
 		},
 		tokenOnly,
 	);
@@ -303,7 +248,6 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 			},
 			production: true,
-			jwtSecret,
 		},
 		tokenOnly,
 	);
@@ -313,7 +257,7 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 	expect(configured.signatureSecret).toBe(sessionSecret);
 
 	const development = createAuthRuntimeConfig(
-		{ environment: { APP_ENV: 'local' }, production: false, jwtSecret },
+		{ environment: { APP_ENV: 'local' }, production: false },
 		tokenOnly,
 	);
 
@@ -322,18 +266,8 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 		development.oauth.secret,
 		development.signatureSecret,
 	]) {
-		expect(secret).not.toBe(jwtSecret);
 		expect(secret.length).toBeGreaterThanOrEqual(32);
 	}
-});
-
-test('a JWT app without JWT_SECRET names the variable to set', () => {
-	expect(() =>
-		createAuthRuntimeConfig(
-			{ environment: {}, production: true, jwtSecret: ' ' },
-			{ ...features, jwt: true },
-		),
-	).toThrow('Set JWT_SECRET (32+ characters) for JWT authentication.');
 });
 
 const enterpriseEnvironment = {
@@ -358,7 +292,6 @@ function enterpriseRuntime(
 		{
 			environment,
 			production: true,
-			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
 		{ ...features, cookie: true, oidc: true, saml: true, tenantTable, ...selected },
@@ -384,7 +317,6 @@ test('required SSO does not depend on the boot mode', () => {
 			{
 				environment,
 				production: true,
-				jwtSecret: 'j'.repeat(40),
 				sessionSecret: 'session-secret-for-runtime-tests',
 				deferProviderSettings,
 			},
@@ -469,8 +401,8 @@ test('enterprise runtime binds login to the configured callback host and workspa
 
 test('enterprise-free runtime with no user accounts needs no token pepper', () => {
 	const config = createAuthRuntimeConfig(
-		{ environment: {}, production: true, jwtSecret: '' },
-		{ users: false, cookie: false, token: false, jwt: false, signedUrls: false },
+		{ environment: {}, production: true },
+		{ users: false, cookie: false, token: false, signedUrls: false },
 	);
 
 	expect(config.tokenPepper).toBe('');
@@ -729,7 +661,6 @@ test('token-only apps confirm with their signing key and the configured lifetime
 		{
 			environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper', PASSWORD_CONFIRM_TIMEOUT: '60' },
 			production: true,
-			jwtSecret: 'j'.repeat(40),
 			signatureSecret: 'signature-secret',
 		},
 		{ ...features, cookie: false },

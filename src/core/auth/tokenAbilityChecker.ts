@@ -22,7 +22,7 @@ function createTokenAbilityChecker(): AbilityChecker {
 		tokenCan,
 		requireAbility(user, ability) {
 			if (!tokenCan(user, ability)) {
-				throw new ForbiddenError(`Missing ability: ${ability}`);
+				throw new ForbiddenError(`Missing ability: ${ability}`, undefined, 'token_ability_missing');
 			}
 		},
 	};

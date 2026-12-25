@@ -242,7 +242,9 @@ test('generated policies and tests follow the tenancy of the application', () =>
 			expect(plain).toMatch(new RegExp(`member\\.${call}\\(\\s*\\["api\\.shopProducts\\.`));
 		}
 
-		expect(plain).toContain('.assertInvalid("name");');
+		expect(plain).toMatch(
+			/\.assertInvalid\("name"\)\s*\.assertJsonPath\("code", "validation_failed"\);/,
+		);
 		expect(plain).toContain('["name", null],');
 		expect(plain).toContain('["name", "x".repeat(256)],');
 		expect(plain).not.toContain('formData');
@@ -302,6 +304,11 @@ test('--web writes the pages, a controller for them and the routes its forms nee
 
 		expect(controller).toContain('const url = new URL(request.url);');
 		expect(controller).toContain('meta.page < meta.last_page ? link(meta.page + 1) : null');
+		// Past the end there is no previous page to send the visitor to, only the last one.
+		expect(controller).toContain('previous: meta.page > 1 && !beyond');
+		expect(controller).toContain('last: beyond ? link(meta.last_page) : null');
+		expect(index).toContain('{records.length === 0 && !last && <p>Nothing yet.</p>}');
+		expect(index).toContain('This page does not exist. <a href={last}>Go to the last page</a>');
 		expect(await readFile('src/routes/web.ts', 'utf8')).toContain(
 			'only: ["index", "create", "store", "edit", "update", "destroy"]',
 		);

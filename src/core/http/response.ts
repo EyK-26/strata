@@ -1,3 +1,4 @@
+import { HttpError } from '@getstrata/core/errors/http';
 import {
 	logServerError,
 	webErrorResponse,
@@ -33,6 +34,15 @@ function createdResponse(data: unknown, init: ResponseInit = {}): Response {
 
 function noContentResponse(): Response {
 	return new Response(null, { status: 204 });
+}
+
+/** The JSON body of every error the framework answers with. */
+function errorBody({ message, code, details }: Pick<HttpError, 'message' | 'code' | 'details'>): {
+	error: string;
+	code: string;
+	details?: unknown;
+} {
+	return { error: message, code, ...(details === undefined ? {} : { details }) };
 }
 
 function errorResponse(
@@ -83,15 +93,28 @@ function errorResponse(
 		}
 	}
 
-	return Response.json(
-		{
-			error: mappedError.message,
-			...(mappedError.code === undefined ? {} : { code: mappedError.code }),
-			...(mappedError.details === undefined ? {} : { details: mappedError.details }),
-			...(debug ? { debug } : {}),
-		},
-		init,
+	return Response.json({ ...errorBody(mappedError), ...(debug ? { debug } : {}) }, init);
+}
+
+/**
+ * A refusal a handler answers with instead of throwing, so that what it wrote so far is kept.
+ * The body is that of a thrown `HttpError`.
+ */
+function refusalResponse(
+	status: number,
+	message: string,
+	code?: string,
+	request?: Request,
+): Response {
+	const response = errorResponse(
+		new HttpError(status, message, undefined, code),
+		request ?? currentRequestMeta().request,
+		false,
 	);
+
+	response.headers.set('Cache-Control', 'private, no-store');
+
+	return response;
 }
 
 function withErrorHandling<THandler extends (request: Request) => Response | Promise<Response>>(
@@ -190,6 +213,7 @@ export {
 	jsonResponse,
 	noContentResponse,
 	privateJsonResponse,
+	refusalResponse,
 	withErrorHandling,
 	withJsonErrorHandling,
 };

@@ -47,7 +47,10 @@ describe('createRequireGlobalAdminMiddleware', () => {
 			const response = await (user ? runWithAuthUser(user, handle) : handle());
 
 			expect(response.status).toBe(403);
-			expect(await response.json()).toEqual({ error: 'Platform admin access required.' });
+			expect(await response.json()).toEqual({
+				code: 'forbidden',
+				error: 'Platform admin access required.',
+			});
 			expect(admitted).toBe(false);
 			expect(warn.mock.calls).toEqual([
 				['Security event', { event: 'privilege_escalation_blocked', outcome: 'denied' }],

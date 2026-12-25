@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { createSign, generateKeyPairSync } from 'node:crypto';
+import { createHmac, createSign, generateKeyPairSync } from 'node:crypto';
 
-import { signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import {
 	createOidcHandshake,
@@ -476,16 +475,19 @@ describe('OidcProvider', () => {
 		mockPublicDns();
 		const handshake = createOidcHandshake();
 
-		const idToken = signJwt(
-			{
-				sub: 'user-jwt',
-				iss: 'https://issuer.example.com',
-				aud: 'client-id',
-				nonce: handshake.nonce,
-				email: 'jwt@example.com',
-			},
-			{ secret: 'oidc-fixture-client-secret-at-least-32-bytes' },
-		);
+		const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+		const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({
+			sub: 'user-jwt',
+			iss: 'https://issuer.example.com',
+			aud: 'client-id',
+			nonce: handshake.nonce,
+			email: 'jwt@example.com',
+		})}`;
+
+		const idToken = `${unsigned}.${createHmac('sha256', 'oidc-fixture-client-secret')
+			.update(unsigned)
+			.digest('base64url')}`;
 
 		mockOidcNetwork(idToken);
 		const provider = oidcProvider(options);

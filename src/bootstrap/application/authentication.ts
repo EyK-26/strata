@@ -8,7 +8,6 @@ import {
 	resolveAbilitiesForRole,
 } from '@getstrata/core/auth/abilityCatalog';
 import type { MailSender } from '@getstrata/core/mail/mailer';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 import type { AppModule } from '../contracts';
@@ -80,11 +79,6 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		production,
 		deferProviderSettings,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
-		// apps fail at boot without JWT_SECRET; development uses a per-process key.
-		jwtSecret:
-			env.JWT_SECRET?.trim() ||
-			(production ? '' : requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', env)),
 		sessionSecret: secret,
 		signatureSecret:
 			env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',

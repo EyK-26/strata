@@ -275,6 +275,7 @@ try {
 			assert.equal(response.headers.get('Cache-Control'), 'no-store');
 			assert.deepEqual(await response.json(), {
 				error: 'A record with these values already exists.',
+				code: 'conflict',
 			});
 			// Cross-entrypoint construction also checks the adapter's canonical instanceof path;
 			// neither transaction observations nor arbitrary causes may become HTTP details.
@@ -289,6 +290,7 @@ try {
 			const serialized = await enrichedResponse.text();
 			assert.deepEqual(JSON.parse(serialized), {
 				error: 'A record with these values already exists.',
+				code: 'conflict',
 			});
 			assert.equal(serialized.includes(opaqueMarker), false);
 

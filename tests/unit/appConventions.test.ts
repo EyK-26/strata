@@ -21,21 +21,13 @@ test('guard selection is immutable and drives every credential flag', () => {
 		signedUrls: true,
 		cookie: true,
 		token: true,
-		jwt: false,
 	});
 	expect(Object.isFrozen(auth.guards)).toBe(true);
-	expect(defineAuth({ guards: ['jwt'] })).toMatchObject({
-		users: true,
-		jwt: true,
-		cookie: false,
-		token: false,
-	});
 	expect(defineAuth({ guards: [] })).toMatchObject({
 		users: false,
 		signedUrls: false,
 		cookie: false,
 		token: false,
-		jwt: false,
 	});
 	expect(() => defineAuth({ guards: ['api', 'api'] })).toThrow('distinct');
 	// @ts-expect-error An unsupported guard must fail at runtime for JavaScript consumers too.

@@ -108,6 +108,6 @@ test('package SAML ACS binds a fresh signed assertion to the initiating browser'
 
 	expect(replay.status).toBe(400);
 	expect(replay.headers.get('set-cookie')).toContain(`__Host-saml_state_${state}=;`);
-	expect(await replay.json()).toEqual({ error: 'Invalid SAML response.' });
+	expect(await replay.json()).toEqual({ code: 'bad_request', error: 'Invalid SAML response.' });
 	expect(consumes).toBe(2);
 });

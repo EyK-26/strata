@@ -552,7 +552,11 @@ export async function acceptWorkspaceInvite(
 	tenantId?: number,
 ) {
 	if (!user.emailVerifiedAt || user.isActive !== true) {
-		throw new ForbiddenError('Verify your account before joining a workspace.');
+		throw new ForbiddenError(
+			'Verify your account before joining a workspace.',
+			undefined,
+			'email_unverified',
+		);
 	}
 
 	if (!('afterCommit' in db)) {

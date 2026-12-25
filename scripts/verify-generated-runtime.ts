@@ -333,7 +333,7 @@ await runWithRequestMeta({ipAddress:null,userAgent:null,webErrorView:render,view
   assert.equal(api.status,422);
   assert.equal(api.headers.get('cache-control'),'no-store');
   assert.ok(api.headers.get('content-type')?.includes('application/json'));
-  assert.deepEqual(await api.json(),{error:'first',details:{name:['required']}});
+  assert.deepEqual(await api.json(),{error:'first',code:'validation_failed',details:{name:['required']}});
 });
 const fallback=await withErrorHandling(()=>{throw new ValidationError('fallback');},{enabled:true,production:true})(request);
 assert.equal(fallback.status,422);
@@ -408,19 +408,19 @@ async function denied(middleware,user,status,message,request=json(),code){
   const response=await runWithAuthUser(user,()=>middleware(request,async()=>{nextCalls++;return new Response('must not run');}));
   assert.equal(nextCalls,0);
   assert.equal(response.status,status);
-  assert.deepEqual(await response.json(),code===undefined?{error:message}:{error:message,code});
+  assert.deepEqual(await response.json(),{error:message,code});
   assert.equal(response.headers.get('cache-control'),'no-store','Every canonical JSON admission producer must retain the safe error default.');
 }
 const ability=createRequireAbilityMiddleware({tokenCan:()=>false,requireAbility(){throw new ForbiddenError('Missing fixture ability.',{auditOnly:'fixture-private-detail'});}},true)('fixture');
 {
-  await denied(createRequireAuthMiddleware(auth),null,401,'Unauthorized');
-  await denied(createAuthorizeMiddleware(new PolicyGate(),auth,'fixture','view'),member,403,'Forbidden');
-  await denied(createRequireGlobalAdminMiddleware(),member,403,'Platform admin access required.');
-  await denied(ability,member,403,'Missing fixture ability.');
-  await denied(createRequireVerifiedMiddleware(auth,true,intended),member,403,'Your email address is not verified.');
-  await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),null,401,'Authentication required.');
-  await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),member,423,'Password confirmation required.');
-  await denied(createBodySizeLimitMiddleware(1),null,413,'Request body exceeds the 1 byte limit.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'PAYLOAD_TOO_LARGE');
+  await denied(createRequireAuthMiddleware(auth),null,401,'Unauthorized',json(),'unauthorized');
+  await denied(createAuthorizeMiddleware(new PolicyGate(),auth,'fixture','view'),member,403,'Forbidden',json(),'forbidden');
+  await denied(createRequireGlobalAdminMiddleware(),member,403,'Platform admin access required.',json(),'forbidden');
+  await denied(ability,member,403,'Missing fixture ability.',json(),'forbidden');
+  await denied(createRequireVerifiedMiddleware(auth,true,intended),member,403,'Your email address is not verified.',json(),'email_unverified');
+  await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),null,401,'Authentication required.',json(),'unauthorized');
+  await denied(createRequirePasswordConfirmMiddleware(passwordConfirmation),member,423,'Password confirmation required.',json(),'password_confirmation_required');
+  await denied(createBodySizeLimitMiddleware(1),null,413,'Request body exceeds the 1 byte limit.',new Request('https://app.example.test/upload',{method:'POST',headers:{accept:'application/json','content-length':'2'},body:'xx'}),'payload_too_large');
   const success=await runWithAuthUser({id:4,role:'admin'},()=>createRequireGlobalAdminMiddleware()(json(),async()=>new Response('admitted')));
   assert.equal(success.status,200);
   assert.equal(await success.text(),'admitted');
@@ -925,7 +925,10 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			const unknownHost = await fetch(`${origin}/api/v1/auth/csrf`);
 
 			assert.equal(unknownHost.status, 403);
-			assert.deepEqual(await unknownHost.json(), { error: 'Tenant host not found.' });
+			assert.deepEqual(await unknownHost.json(), {
+				error: 'Tenant host not found.',
+				code: 'forbidden',
+			});
 		}
 
 		const login = await fetch(`${origin}/login`, {

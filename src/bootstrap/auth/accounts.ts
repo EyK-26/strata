@@ -91,7 +91,7 @@ export type AccountServicesOptions = Omit<
 	readonly moduleAdminGrants?: ModuleAdminGrants;
 };
 
-type AccountGuard = 'api' | 'jwt' | 'session';
+type AccountGuard = 'api' | 'session';
 
 /** The capabilities `defineAuth` switches. */
 type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification'> &
@@ -137,7 +137,6 @@ export type AuthSelection<
 		readonly signedUrls: G extends readonly [] ? false : AccountGuard[] extends G ? boolean : true;
 		readonly cookie: Selects<G, 'session'>;
 		readonly token: Selects<G, 'api'>;
-		readonly jwt: Selects<G, 'jwt'>;
 	}
 >;
 
@@ -183,7 +182,6 @@ export function defineAuth(
 		signedUrls: users,
 		cookie: guards.includes('session'),
 		token: guards.includes('api'),
-		jwt: guards.includes('jwt'),
 	});
 }
 
@@ -471,10 +469,7 @@ export function createAccountServices(
 				return Boolean(sessions?.store.sessionIdFromRequest(request));
 			}
 
-			const token = authConfig.token ? readBearerToken(request, tokenScheme) : null;
-
-			// No API token has three parts: that is a JWT, or nothing the directory looks up.
-			return token !== null && token.split('.').length !== 3;
+			return authConfig.token && readBearerToken(request, tokenScheme) !== null;
 		};
 
 		const auth = createPersistentAuthManager(
@@ -485,7 +480,6 @@ export function createAccountServices(
 					? { credentialCeiling: workspace.credentialCeiling }
 					: {}),
 				authEvents: events,
-				jwt: config.jwt,
 				tokenPepper: config.tokenPepper,
 				credentialAdmission,
 				mfaSecrets,

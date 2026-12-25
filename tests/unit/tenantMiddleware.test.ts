@@ -116,7 +116,7 @@ describe('tenant selection by host and development header', () => {
 		);
 
 		expect(result.response.status).toBe(403);
-		expect(await result.response.json()).toEqual({ error: 'Tenant not found.' });
+		expect(await result.response.json()).toEqual({ code: 'forbidden', error: 'Tenant not found.' });
 		expect(seen).toEqual([7]);
 	});
 	test('a malformed development header is refused with 400 instead of selecting the default tenant', async () => {
@@ -146,6 +146,7 @@ describe('tenant selection by host and development header', () => {
 
 			expect(refused.response.status, header).toBe(400);
 			expect(await refused.response.json()).toEqual({
+				code: 'bad_request',
 				error: 'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
 			});
 			expect(refused.tenant).toBeNull();

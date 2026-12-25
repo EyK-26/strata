@@ -6,7 +6,9 @@ import {
 	renderTransactionAcquisitionMetrics,
 	type TransactionAcquisitionMetrics,
 } from '@getstrata/core/database/acquisitionMetrics';
+import { NotFoundError } from '@getstrata/core/errors/http';
 import { type OutboxMetricsCollector, renderOutboxMetrics } from '@getstrata/core/events/outbox';
+import { errorResponse } from '@getstrata/core/http/response';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import {
 	type FailedJobMetricsCollector,
@@ -207,7 +209,7 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 	return {
 		'/metrics': async (request: Request) => {
 			if (!authorizeMetrics(request, authorization)) {
-				return new Response('Not Found', { status: 404 });
+				return errorResponse(new NotFoundError(), request, false);
 			}
 
 			return new Response(registry.renderMetrics() + (await collect()), {

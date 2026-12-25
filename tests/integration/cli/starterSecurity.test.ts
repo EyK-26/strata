@@ -452,7 +452,7 @@ describe('starter security flows', () => {
 			});
 
 			expect(withoutMfa.status).toBe(401);
-			expect(await withoutMfa.json()).toMatchObject({ error: 'mfa_required' });
+			expect(await withoutMfa.json()).toMatchObject({ code: 'mfa_required' });
 
 			const withMfa = await fetch(`${origin}/api/v1/auth/tokens`, {
 				method: 'POST',

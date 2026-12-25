@@ -46,6 +46,10 @@ const DEFAULT_RESPONSES = {
 
 const POSITIVE_INTEGER = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 
+const ERROR_CONTENT = {
+	'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } },
+};
+
 const ETAG = {
 	description: 'ETag for this representation.',
 	schema: { type: 'string' },
@@ -350,7 +354,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 	if (route.model) {
 		responses['422'] = {
 			description: 'Request validation failed',
-			content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+			content: ERROR_CONTENT,
 		};
 	}
 
@@ -391,7 +395,26 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 		combined['412'] ??= { description: 'If-Match precondition failed' };
 	}
 
-	return combined;
+	return describeRefusals(route, combined);
+}
+
+/** The body of every refusal; SCIM routes answer in the protocol's own shape. */
+function describeRefusals(
+	route: RegisteredRoute,
+	responses: Record<string, OpenApiResponse>,
+): Record<string, OpenApiResponse> {
+	if (route.middleware.includes('scim')) {
+		return responses;
+	}
+
+	return Object.fromEntries(
+		Object.entries(responses).map(([status, response]) => [
+			status,
+			/^[45]/.test(status) && !response.content
+				? { ...response, content: ERROR_CONTENT }
+				: response,
+		]),
+	);
 }
 
 function generateOpenApiSpec(
@@ -482,11 +505,11 @@ function generateOpenApiSpec(
 				ErrorResponse: {
 					type: 'object',
 					properties: {
-						error: { type: 'string' },
-						code: { type: 'string' },
+						error: { type: 'string', description: 'A message for people.' },
+						code: { type: 'string', description: 'A stable reason, in snake case.' },
 						details: { type: 'object', additionalProperties: true },
 					},
-					required: ['error'],
+					required: ['error', 'code'],
 				},
 			},
 		},

@@ -256,7 +256,6 @@ describe('starter tenancy and private environment contract', () => {
 		expect(example).toContain('\nKMS_ENCRYPTION_KEYRING=\n');
 		expect(env.CSRF_SECRET).toBeUndefined();
 		expect(env.SIGNED_URL_SECRET).toBeUndefined();
-		expect(env.JWT_SECRET).toBeUndefined();
 		// Stripe issues it: the developer fills it in.
 		expect(env.STRIPE_WEBHOOK_SECRET).toBe('');
 		expect(env.GITHUB_CLIENT_SECRET).toBe('');

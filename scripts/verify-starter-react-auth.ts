@@ -965,7 +965,10 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	});
 
 	assert.equal(jsonLogin.status(), 422);
-	assert.deepEqual(await jsonLogin.json(), { error: 'Invalid credentials' });
+	assert.deepEqual(await jsonLogin.json(), {
+		error: 'Invalid credentials',
+		code: 'invalid_credentials',
+	});
 
 	const refused =
 		auth === 'cookie'

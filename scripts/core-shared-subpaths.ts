@@ -34,7 +34,6 @@ export const CORE_SHARED_SUBPATHS = [
 	'auth/authContext',
 	'auth/basicAuthGuard',
 	'auth/guard',
-	'auth/jwtGuard',
 	'auth/membershipContext',
 	'crypto/fieldEncryptionRotation',
 	'database',

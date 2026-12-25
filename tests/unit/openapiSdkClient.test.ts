@@ -450,7 +450,11 @@ describe('the generated client at run time', () => {
 		const stub = server(({ url, method, headers }) => {
 			if (method === 'POST') {
 				return Response.json(
-					{ error: 'The given data was invalid.', details: { name: ['Required'] } },
+					{
+						error: 'The given data was invalid.',
+						code: 'validation_failed',
+						details: { name: ['Required'] },
+					},
 					{ status: 422 },
 				);
 			}
@@ -500,6 +504,8 @@ describe('the generated client at run time', () => {
 			ok: false,
 			status: 412,
 			error: 'HTTP 412',
+			// A body that is not the framework's carries no code.
+			code: undefined,
 			body: '<html>Precondition</html>',
 		});
 		expect(await api.projects.delete(7, { ifMatch: updated.etag })).toMatchObject({
@@ -507,6 +513,20 @@ describe('the generated client at run time', () => {
 			status: 204,
 			data: undefined,
 		});
+
+		// A read has nothing to protect: an unset tag is no precondition.
+		expect(await api.projects.show(7, { ifMatch: undefined })).toMatchObject({ ok: true });
+
+		// A record that was not read has no tag: nothing is sent, rather than an unconditional write.
+		const sent = stub.sent.length;
+
+		await expect(api.projects.delete(7, { ifMatch: undefined })).rejects.toThrow(
+			'ifMatch is undefined',
+		);
+		await expect(api.projects.update(7, { name: 'x' }, { ifMatch: undefined })).rejects.toThrow(
+			'ifMatch is undefined',
+		);
+		expect(stub.sent).toHaveLength(sent);
 
 		expect(await api.projects.list({ query: { page: 2, per_page: 20 } })).toMatchObject({
 			ok: true,
@@ -524,6 +544,7 @@ describe('the generated client at run time', () => {
 			ok: false,
 			status: 422,
 			error: 'The given data was invalid.',
+			code: 'validation_failed',
 			errors: { name: ['Required'] },
 		});
 		expect(stub.sent.at(-1)?.headers.get('Idempotency-Key')).toBe('one');

@@ -387,7 +387,6 @@ export interface ApplicationAuthServices {
 		readonly signatureSecret: string;
 		readonly sessionEnabled?: boolean;
 		readonly tokenEnabled?: boolean;
-		readonly jwtEnabled?: boolean;
 		readonly basicEnabled?: boolean;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
 		readonly scimTenantForToken?: (token: string) => number | null;
@@ -985,7 +984,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				// An application's own `roleAbilities` may grant what no list shows.
 				if (!definition.auth.roleAbilities && auth.grantedAbilities) {
 					assertGrantedAbilities(getRouteInventory(routes), auth.grantedAbilities, {
-						tokens: Boolean(auth.config.tokenEnabled || auth.config.jwtEnabled),
+						tokens: Boolean(auth.config.tokenEnabled),
 					});
 				}
 
@@ -1182,7 +1181,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					sessionEnabled: auth.config.sessionEnabled,
 					tokenEnabled: auth.config.tokenEnabled,
-					jwtEnabled: auth.config.jwtEnabled,
 					basicEnabled: auth.config.basicEnabled,
 					etagEnabled: env.FEATURE_ETAG !== 'false',
 				},

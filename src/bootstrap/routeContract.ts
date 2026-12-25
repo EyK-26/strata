@@ -25,7 +25,13 @@ interface HttpRouteContract extends OpenApiOperation {
 	/** Use the schema from the same serializer returned by the handler. */
 	readonly resource?: Readonly<{ schema: OpenApiSchema }>;
 	readonly status?: number;
+	/** The success response carries the `ETag` of the record it shows. */
+	readonly etag?: boolean;
 }
+
+const ETAG_HEADERS = {
+	ETag: { description: 'ETag of the record as stored.', schema: { type: 'string' } },
+};
 
 const contractKey = Symbol.for('@getstrata/route-contract');
 
@@ -124,7 +130,7 @@ function recordRouteContract(
 ): void {
 	const previous = readRouteContract(inherited);
 
-	const { body, bodyRequired, credentialSources, pagination, resource, status, ...metadata } =
+	const { body, bodyRequired, credentialSources, pagination, resource, status, etag, ...metadata } =
 		declared ?? {};
 
 	const openApi: OpenApiOperation = { ...previous?.openApi, ...metadata };
@@ -198,6 +204,7 @@ function recordRouteContract(
 				description: 'Successful response',
 				...openApi.responses?.[success],
 				content: { 'application/json': { schema } },
+				...(etag ? { headers: { ...ETAG_HEADERS, ...openApi.responses?.[success]?.headers } } : {}),
 			},
 		};
 	} else if (status !== undefined) {
@@ -217,7 +224,7 @@ function recordRouteContract(
 		bearer:
 			accepts('bearer') &&
 			!middleware.includes('token:denied') &&
-			(http?.features?.jwtEnabled === true || http?.features?.tokenEnabled !== false),
+			http?.features?.tokenEnabled !== false,
 		basic: accepts('basic') && http?.features?.basicEnabled,
 		sessionCookies:
 			!accepts('session') || http?.features?.sessionEnabled === false || !cookie

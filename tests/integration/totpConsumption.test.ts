@@ -41,7 +41,7 @@ test('atomic TOTP persistence validates claims and requires exactly one accepted
 			for (const secret of [undefined, null, '']) {
 				await expect(persistAcceptedTotpStep(database, 7, secret, 123)).rejects.toMatchObject({
 					status: 422,
-					message: 'mfa_invalid',
+					code: 'mfa_invalid',
 				});
 			}
 
@@ -165,7 +165,7 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 		for (const outcome of [
 			false,
 			true,
-			new UnprocessableEntityError('mfa_invalid'),
+			new UnprocessableEntityError('Invalid code.', undefined, 'mfa_invalid'),
 			failure,
 			new UnprocessableEntityError('different'),
 		]) {
@@ -187,7 +187,7 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 				},
 			});
 
-			if (outcome instanceof Error && outcome.message !== 'mfa_invalid') {
+			if (outcome instanceof Error && Reflect.get(outcome, 'code') !== 'mfa_invalid') {
 				await expect(guard.resolve(request)).rejects.toBe(outcome);
 			} else {
 				expect((await guard.resolve(request))?.id ?? null).toBe(outcome === true ? 7 : null);

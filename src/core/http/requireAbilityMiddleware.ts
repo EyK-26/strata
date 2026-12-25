@@ -29,8 +29,8 @@ function createRequireAbilityMiddleware(abilityChecker: AbilityChecker, viewsEna
 						throw error;
 					}
 
-					// Admission denials retain their message/status-only public contract.
-					return errorResponse(new HttpError(error.status, error.message));
+					// Admission denials retain their message and code alone as public contract.
+					return errorResponse(new HttpError(error.status, error.message, undefined, error.code));
 				}
 
 				throw error;

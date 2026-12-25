@@ -1126,7 +1126,6 @@ describe('production key strength, pepper and mail', () => {
 		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
 		SESSION_SECRET: 's'.repeat(32),
-		JWT_SECRET: 'j'.repeat(32),
 		SIGNED_URL_SECRET: 'u'.repeat(32),
 		OAUTH_STATE_SECRET: 'o'.repeat(32),
 		CSRF_SECRET: 'c'.repeat(32),
@@ -1138,7 +1137,6 @@ describe('production key strength, pepper and mail', () => {
 	});
 
 	for (const name of [
-		'JWT_SECRET',
 		'SIGNED_URL_SECRET',
 		'OAUTH_STATE_SECRET',
 		'CSRF_SECRET',

@@ -135,6 +135,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			expect(beforeReady?.headers.get('retry-after')).toBe('1');
 			expect(await beforeReady?.json()).toEqual({
 				error: 'Rate limiting is temporarily unavailable.',
+				code: 'service_unavailable',
 			});
 			expect(findByEmail).not.toHaveBeenCalled();
 			expect(verifyCredentials).not.toHaveBeenCalled();
@@ -165,6 +166,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			expect(denied.headers.get('retry-after')).toBe('43');
 			expect(await denied.json()).toEqual({
 				error: 'Too many credential attempts. Try again later.',
+				code: 'too_many_requests',
 			});
 			expect(findByEmail).toHaveBeenCalledTimes(5);
 			expect(verifyCredentials).toHaveBeenCalledTimes(5);

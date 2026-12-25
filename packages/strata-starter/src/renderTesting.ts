@@ -42,7 +42,9 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		'test("a user signs in with an email and a password", async () => {',
 		'  const { email, password } = await app.user();',
 		'',
-		'  (await app.post("/api/v1/auth/login", {})).assertInvalid("email", "password");',
+		'  (await app.post("/api/v1/auth/login", {}))',
+		'    .assertInvalid("email", "password")',
+		'    .assertJsonPath("code", "validation_failed");',
 		'  (await app.post("/api/v1/auth/login", { email, password })).assertOk();',
 		'});',
 		...(redisCache

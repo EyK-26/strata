@@ -181,7 +181,12 @@ describe('route definitions', () => {
 		[
 			'model option without model',
 			() => unchecked({ a: get('/a', run, { etag: true }) }),
-			'etag applies to a bound model.',
+			'etag applies to a bound model or to a route that writes.',
+		],
+		[
+			'conceal without model',
+			() => unchecked({ a: get('/a', run, { conceal: true }) }),
+			'conceal applies to a bound model.',
 		],
 		[
 			'duplicate path',

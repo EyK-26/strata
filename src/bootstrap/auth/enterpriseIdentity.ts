@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import { refusalResponse } from '@getstrata/core/http/response';
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 export type EnterpriseMechanism = 'oidc' | 'saml';
@@ -66,7 +66,7 @@ export function enterpriseFailureResponse(
 				status: 303,
 				headers: { location: '/login?sso_error=1', 'cache-control': 'no-store' },
 			})
-		: privateJsonResponse({ error: message }, { status });
+		: refusalResponse(status, message);
 }
 
 /** Never include provider messages, claims, codes, URLs, or assertions in logs. */

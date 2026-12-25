@@ -6,7 +6,6 @@ import {
 } from '@getstrata/bootstrap/auth/metadataAuthManager';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { DatabaseTokenGuard } from '@getstrata/core/auth/guard';
-import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 
@@ -20,15 +19,12 @@ const email = { findByEmail: async () => null };
 
 const recover = async () => false;
 
-const secret = 'capability-fixture-signing-key-at-least-32-characters';
-
 function options(mechanisms: MetadataAuthOptions['mechanisms']): MetadataAuthOptions {
 	return {
 		mechanisms,
 		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
 		production: true,
 		allowDevHeaders: false,
-		jwtSecret: secret,
 		hasSessionCredential: () => true,
 		readSession: () => null,
 		abilities: { admin: ['*'], member: [] },
@@ -51,16 +47,13 @@ describe('selected authentication capabilities', () => {
 	});
 
 	test("requires each selected mechanism's adapter at assembly", () => {
-		for (const mechanism of ['api', 'jwt', 'basic', 'session'] as const) {
+		for (const mechanism of ['api', 'basic', 'session'] as const) {
 			expect(() => createMetadataAuthManager({}, options([mechanism]), recover)).toThrow(TypeError);
 		}
 
 		expect(() => createMetadataAuthManager(accounts, options(['basic']), recover)).toThrow(
 			TypeError,
 		);
-		expect(() =>
-			createMetadataAuthManager(accounts, { ...options(['jwt']), jwtSecret: '' }, recover),
-		).toThrow(TypeError);
 	});
 
 	test('validates selected optional ports and recovery persistence instead of silently disabling them', () => {
@@ -119,16 +112,19 @@ describe('selected authentication capabilities', () => {
 			id: 'custom-session',
 			abilities: [],
 		});
-		const jwt = createMetadataAuthManager(accounts, options(['jwt']), recover);
-
-		expect(jwt.guardNames()).toContain('jwt');
 		const basic = createMetadataAuthManager(
 			{ ...accounts, verifyCredentials: async () => null },
 			options(['basic']),
 			recover,
 		);
 
-		expect(basic.guardNames()).toContain('basic');
+		expect(
+			await basic.authenticate(
+				new Request('http://example.test/', {
+					headers: { authorization: `Basic ${btoa('a@example.test:wrong')}` },
+				}),
+			),
+		).toMatchObject({ status: 'invalid', credentialSource: 'basic' });
 	});
 
 	test('a minimal bearer resolver retains its private receiver and needs no account lookup', async () => {
@@ -268,8 +264,6 @@ describe('selected authentication capabilities', () => {
 			expect(() => new DatabaseTokenGuard(tokens as never)).toThrow(TypeError);
 		}
 
-		expect(() => new JwtGuard({ directory: {} as never, secret })).toThrow(TypeError);
-		expect(() => new JwtGuard({ directory: accounts, secret: '' })).toThrow(TypeError);
 		expect(() => new SessionGuard(accounts, { ...session, validity: undefined as never })).toThrow(
 			TypeError,
 		);

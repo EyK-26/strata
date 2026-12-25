@@ -8,6 +8,7 @@ import { Logger } from '@getstrata/core/logging/logger';
 import type { BunRequest, Server } from 'bun';
 
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
+import { indexRoutes } from '../../src/bootstrap/web/routeIndex';
 
 const hostname = '127.0.0.1';
 
@@ -192,4 +193,22 @@ test('a native file keeps a large callable map on Bun and wins over overlapping 
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+test('a parameter that does not decode is refused with the error body', async () => {
+	const dispatch = indexRoutes({ '/items/:id': 'item' });
+
+	if (typeof dispatch !== 'function') {
+		throw new Error('Expected an index.');
+	}
+
+	const refused = dispatch(new Request('http://app.test/items/%E0'), '/items/%E0');
+
+	expect(refused).toBeInstanceOf(Response);
+	const response = refused as Response;
+
+	expect([response.status, await response.json()]).toEqual([
+		400,
+		{ code: 'bad_request', error: 'Bad Request' },
+	]);
 });

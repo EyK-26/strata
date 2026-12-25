@@ -40,7 +40,6 @@ test('installer environment excludes application secrets and TLS-disabling or pr
 			APP_DATABASE_URL: 'postgres://runtime-secret.invalid/shared',
 			MIGRATION_DATABASE_URL: 'postgres://migration-secret.invalid/shared',
 			SESSION_SECRET: 'session-secret',
-			JWT_SECRET: 'jwt-secret',
 			TOKEN_HASH_PEPPER: 'token-secret',
 			BUN_PUBLIC_SECRET: 'must-not-become-public',
 			NODE_TLS_REJECT_UNAUTHORIZED: '0',

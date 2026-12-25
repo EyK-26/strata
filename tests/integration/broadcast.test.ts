@@ -43,10 +43,16 @@ test('private native broadcasts bind an authorized tenant, reject client writes 
 	}
 
 	try {
-		expect((await fetch(server.url)).status).toBe(403);
+		const refusal = async (sent?: Record<string, string>) => {
+			const response = await fetch(server.url, { headers: sent });
+
+			return [response.status, await response.json()];
+		};
+
+		expect(await refusal()).toMatchObject([403, { code: 'forbidden' }]);
 		expect(admitted).toBe(0);
-		expect((await fetch(server.url, { headers: { origin } })).status).toBe(403);
-		expect((await fetch(server.url, { headers })).status).toBe(400);
+		expect(await refusal({ origin })).toMatchObject([403, { code: 'forbidden' }]);
+		expect(await refusal(headers)).toMatchObject([400, { code: 'bad_request' }]);
 		const socket = await connect();
 
 		const message = new Promise<string>((resolve) => {

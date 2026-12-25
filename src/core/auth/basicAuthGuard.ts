@@ -87,7 +87,7 @@ class BasicAuthGuard implements AuthGuard {
 		try {
 			return (await this.options.persistRecovery(record, hash)) === true;
 		} catch (error) {
-			if (error instanceof UnprocessableEntityError && error.message === 'mfa_invalid') {
+			if (error instanceof UnprocessableEntityError && error.code === 'mfa_invalid') {
 				return false;
 			}
 
@@ -105,7 +105,7 @@ class BasicAuthGuard implements AuthGuard {
 		try {
 			return (await persistence.persistTotp(record, step)) === true;
 		} catch (error) {
-			if (error instanceof UnprocessableEntityError && error.message === 'mfa_invalid') {
+			if (error instanceof UnprocessableEntityError && error.code === 'mfa_invalid') {
 				return false;
 			}
 

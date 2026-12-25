@@ -141,10 +141,9 @@ describe('create-strata integration extras', () => {
 						OIDC_ALLOW_PRIVATE: 'true',
 					},
 					production,
-					jwtSecret: '',
 					sessionSecret: 'oidc-fixture-session-secret-of-sufficient-length',
 				},
-				{ users: true, cookie: true, token: false, jwt: false, signedUrls: true, oidc: true },
+				{ users: true, cookie: true, token: false, signedUrls: true, oidc: true },
 			);
 
 			expect(config.oidc.networkPolicy).toEqual({ production, allowPrivate: true });

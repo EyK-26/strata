@@ -32,6 +32,8 @@ export interface Failure<Status extends number, Body = unknown> {
 	status: Status;
 	/** The server's \`error\`, \`detail\` or \`message\`, or \`HTTP <status>\`. */
 	error: string;
+	/** The server's stable reason, such as \`precondition_failed\`; absent from a foreign answer. */
+	code: string | undefined;
 	body: Body;
 	headers: globalThis.Headers;
 	response: globalThis.Response;
@@ -261,6 +263,12 @@ function $fieldErrors(details: unknown): Record<string, string[]> {
 
 async function $call<Result>(request: $Request, input: $Call): Promise<Result> {
 	const { method, path, options, payload, expect } = input;
+	// A record that was not read has no tag, and writing without one overwrites whatever it holds.
+	if (options && 'ifMatch' in options && options.ifMatch === undefined && method !== 'GET' && method !== 'HEAD') {
+		throw new TypeError(
+			method + ' ' + path + ': ifMatch is undefined. Pass the etag the record was read with, or leave ifMatch out to write whatever it holds.',
+		);
+	}
 	const headers = new globalThis.Headers();
 	for (const [name, value] of Object.entries(options?.headers ?? {})) {
 		if (value !== undefined) headers.set(name, String(value));
@@ -304,6 +312,7 @@ async function $call<Result>(request: $Request, input: $Call): Promise<Result> {
 			ok: false,
 			status,
 			error: reason ?? 'HTTP ' + status,
+			code: $isRecord(body) && typeof body.code === 'string' ? body.code : undefined,
 			body,
 			...(status === 422 ? { errors: $fieldErrors($isRecord(body) ? body.details : undefined) } : {}),
 			headers: response.headers,

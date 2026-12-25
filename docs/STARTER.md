@@ -63,7 +63,7 @@ are available with either frontend. Consult
 capability; the framework serves the routes and owns the other account models,
 credential lookup, row locking, scoped writes, encryption codecs and HTTP
 handlers. The app keeps its pages, permissions and its own routes. See
-[authentication](AUTH.md#named-guards).
+[authentication](AUTH.md#guards-and-capabilities).
 Every generated app with accounts includes MFA and email verification, which an
 initial administrator needs to complete setup.
 

@@ -79,7 +79,7 @@ describe('createWebServer', () => {
 				return 'html';
 			}
 
-			expect(JSON.parse(body)).toEqual({ error: 'Not Found' });
+			expect(JSON.parse(body)).toEqual({ error: 'Not Found', code: 'not_found' });
 			expect(response.headers.get('cache-control')).toBe('no-store');
 
 			return 'json';
@@ -157,7 +157,10 @@ describe('createWebServer', () => {
 						expect(response.headers.get('content-type')).toContain('application/json');
 						expect(response.headers.get('x-content-type-options')).toBe('nosniff');
 						expect(response.headers.get('cache-control')).toBe('no-store');
-						expect(await response.json()).toEqual({ error: 'Internal server error.' });
+						expect(await response.json()).toEqual({
+							code: 'internal_error',
+							error: 'Internal server error.',
+						});
 					}
 
 					expect(logged).toHaveBeenCalledTimes(2);

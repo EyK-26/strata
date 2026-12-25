@@ -20,7 +20,7 @@ describe('foreign errors never expose their message or details', () => {
 		const response = errorResponse(new UpstreamApiError(401));
 
 		expect(response.status).toBe(401);
-		expect(await response.json()).toEqual({ error: 'Unauthorized' });
+		expect(await response.json()).toEqual({ code: 'unauthorized', error: 'Unauthorized' });
 	});
 
 	test('an HTML response does not render the foreign message', async () => {
@@ -47,7 +47,11 @@ describe('foreign errors never expose their message or details', () => {
 		const response = errorResponse(new NotFoundError('Project not found', { id: 9 }));
 
 		expect(response.status).toBe(404);
-		expect(await response.json()).toEqual({ error: 'Project not found', details: { id: 9 } });
+		expect(await response.json()).toEqual({
+			code: 'not_found',
+			error: 'Project not found',
+			details: { id: 9 },
+		});
 
 		const teapot = new HttpError(418, 'teapot', { brewing: true });
 

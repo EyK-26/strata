@@ -187,8 +187,6 @@ for (const subpath of CORE_SHARED_SUBPATHS) {
 
 	const shimModule = await import(shimPath);
 
-	assert(!('signJwt' in shimModule), subpath + ' must not expose unrelated root JWT helpers');
-
 	for (const exportName of required) {
 		if (!(exportName in shimModule) || shimModule[exportName] === undefined) {
 			errors.push(

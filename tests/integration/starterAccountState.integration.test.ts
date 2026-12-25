@@ -1041,7 +1041,6 @@ for (const tenancy of ['rls'] as const) {
 						environment: { ...process.env, APP_URL: 'http://app.test' },
 						production: false,
 						allowDevHeaders: false,
-						jwtSecret: 'workflow-jwt-secret-at-least-32-characters',
 						sessionSecret: process.env.SESSION_SECRET,
 						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
 						readSession: () => null,
@@ -1706,7 +1705,7 @@ test(
 						expect(denied).toEqual({
 							status: 422,
 							location: null,
-							body: { error: 'account_inactive' },
+							body: { error: 'This account is not active.', code: 'account_inactive' },
 							session: false,
 						});
 						expect(denied).toEqual(await login(deactivated));

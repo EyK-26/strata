@@ -44,7 +44,7 @@ async function verify(database: DatabaseSession) {
 
 	expect(denied?.status === 'rejected' ? denied.reason : null).toMatchObject({
 		status: 422,
-		message: 'mfa_invalid',
+		code: 'mfa_invalid',
 	});
 	await expect(
 		persistConsumedRecoveryHash(database, 1, original, 'used-hash'),

@@ -165,3 +165,25 @@ test('a route limit of its own is documented, the API limit of every route is no
 	expect(JSON.stringify(spec.paths['/general'])).not.toMatch(/429|throttle/);
 	expect(JSON.stringify(spec.paths['/named'])).toContain('429');
 });
+
+test('gives every refusal the error body unless it declares its own or is SCIM', () => {
+	const own = { 'text/plain': { schema: { type: 'string' } } };
+
+	const openApi = {
+		responses: {
+			404: { description: 'Missing' },
+			409: { description: 'Taken', content: own },
+		},
+	};
+
+	const { paths } = generateOpenApiSpec([
+		{ method: 'GET', path: '/plain', middleware: [], openApi },
+		{ method: 'GET', path: '/scim', middleware: ['scim'], openApi },
+	]);
+
+	const responses = (path: string) => Reflect.get(Object(paths[path]), 'get').responses;
+
+	expect(responses('/plain')[404].content).toHaveProperty('application/json');
+	expect(responses('/plain')[409].content).toEqual(own);
+	expect(responses('/scim')[404]).not.toHaveProperty('content');
+});
