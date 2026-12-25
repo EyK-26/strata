@@ -14,7 +14,7 @@ import type {
 import { assertBusinessTransactionSql, transactionBeginSql } from './transactionSql';
 
 type NativeControl = {
-	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
+	execute<Row>(statement: SqlStatement, cancel?: AbortSignal): Promise<readonly Row[]>;
 	control(sql: string): Promise<{ command?: string | null }>;
 	/** An authoritative native COMMIT rejection that ended the transaction. */
 	commitRolledBack?(error: unknown): boolean;
@@ -27,6 +27,7 @@ type NativeControl = {
 	beginWith?(
 		sql: string,
 		opening: SqlStatement,
+		cancel?: AbortSignal,
 	):
 		| Readonly<{
 				begun: Promise<{ command?: string | null }>;
@@ -84,6 +85,7 @@ function nativeTransaction(control: NativeControl) {
 		savepoint?: string,
 		beginSql?: string,
 		opening?: SqlStatement,
+		cancel?: AbortSignal,
 	): Promise<Outcome<R, Settled>> {
 		const phases: ControlEvidence[] = [];
 
@@ -154,7 +156,7 @@ function nativeTransaction(control: NativeControl) {
 
 			if (opening) {
 				assertBusinessTransactionSql(opening.text);
-				const together = control.beginWith?.(startSql, opening);
+				const together = control.beginWith?.(startSql, opening, cancel);
 
 				if (together) {
 					sent = together.begun;
@@ -177,12 +179,12 @@ function nativeTransaction(control: NativeControl) {
 		}
 		const transaction: RawTransaction = Object.freeze({
 			...(opened ? { opened } : {}),
-			execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
+			execute<Row>(statement: SqlStatement, cancel?: AbortSignal): Promise<readonly Row[]> {
 				if (!open || childActive) {
 					return Promise.reject(new Error('Native transaction branch is not active.'));
 				}
 
-				return control.execute<Row>(statement);
+				return control.execute<Row>(statement, cancel);
 			},
 			async savepoint<T>(
 				callback: (child: RawTransaction) => Promise<Decision<T>>,
@@ -287,6 +289,7 @@ function nativeTransaction(control: NativeControl) {
 			work: (tx: RawTransaction) => Promise<Decision<R>>,
 			options?: TransactionCharacteristics,
 			opening?: SqlStatement,
+			cancel?: AbortSignal,
 		): Promise<Terminal<R>> {
 			if (running) {
 				throw new Error('Native pin already has an active transaction.');
@@ -302,6 +305,7 @@ function nativeTransaction(control: NativeControl) {
 						? transactionBeginSql(options)
 						: undefined,
 					opening,
+					cancel,
 				);
 			} finally {
 				running = false;

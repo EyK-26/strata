@@ -8,7 +8,7 @@ import {
 } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-import { createNativePostgresPool } from '../../src/core/database/postgresNative';
+import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -137,7 +137,7 @@ test('native URL prepare=false disables named prepared statements on the reserve
 			const url = new URL(database.url);
 
 			url.searchParams.set('prepare', prepare);
-			const pool = createNativePostgresPool({ url: url.href, max: 1 });
+			const pool = createBunSqlPool({ url: url.href, max: 1 });
 
 			const connection = await pool.reserve();
 

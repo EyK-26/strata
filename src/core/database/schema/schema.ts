@@ -1,4 +1,5 @@
 import { assertSafeIdentifier, enableTenantRlsSql } from '../../tenant/tenantRlsPolicy.ts';
+import { whileTablesEmptySql } from '../migrations/rollbackGuard';
 import type { MigrationDatabase, MigrationDownContext } from '../migrations/types.ts';
 
 import { Blueprint } from './blueprint.ts';
@@ -105,21 +106,13 @@ class SchemaBuilder {
 			return this;
 		}
 
-		// Row security is off for the check only: consecutive downs share one transaction, so a
-		// transaction-wide setting would reach every later down of the batch.
-		this.#statements.push(`DO $rollback$
-DECLARE
-  previous text := current_setting('row_security');
-BEGIN
-  PERFORM set_config('row_security', 'off', true);
-  LOCK TABLE "${name}" IN ACCESS EXCLUSIVE MODE;
-  IF EXISTS (SELECT 1 FROM "${name}") THEN
-    RAISE EXCEPTION 'Cannot roll back ${name} while it contains data.';
-  END IF;
-  DROP TABLE "${name}";
-  PERFORM set_config('row_security', previous, true);
-END
-$rollback$`);
+		this.#statements.push(
+			whileTablesEmptySql({
+				tables: [name],
+				message: `Cannot roll back ${name} while it contains data.`,
+				statements: [`DROP TABLE "${name}"`],
+			}),
+		);
 
 		return this;
 	}

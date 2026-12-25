@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { mapDatabaseError, PersistenceError } from '@getstrata/core/database/errors';
+import { databaseFailure, PersistenceError } from '@getstrata/core/database/errors';
 
 import {
 	runTransactionModels,
@@ -374,7 +374,7 @@ class TransactionRuntime {
 			this.operations.operation(() => {
 				assertActive();
 				const failed = (error: unknown): never => {
-					const mapped = mapDatabaseError(error);
+					const mapped = databaseFailure(error, this.context.signal);
 
 					branch.sqlFailure ??= failure(mapped);
 					throw mapped;
@@ -407,7 +407,9 @@ class TransactionRuntime {
 
 					assertBusinessTransactionSql(statement.text);
 
-					return issue(statement, () => branch.raw.execute<Row>(statement));
+					const cancel = this.ownership.statementCancellation(this.context.signal);
+
+					return issue(statement, () => branch.raw.execute<Row>(statement, cancel));
 				} catch (error) {
 					return rejected(error);
 				}
@@ -519,7 +521,9 @@ class TransactionRuntime {
 							? async (tx: TransactionSession) => {
 									const sent = branch.raw.opened;
 
-									await issue(opening, () => sent ?? branch.raw.execute(opening));
+									const cancel = this.ownership.statementCancellation(this.context.signal);
+
+									await issue(opening, () => sent ?? branch.raw.execute(opening, cancel));
 
 									return work(tx);
 								}
@@ -704,7 +708,29 @@ class TransactionRuntime {
 		return errors;
 	}
 
-	private result<T>(attempt: Attempt<T>, joined: Joined<unknown>, nested: boolean): T {
+	/**
+	 * A transaction that left nothing behind and failed only because one of its signals stopped it
+	 * rejects with that signal's reason, like the statement or the pool wait it stopped.
+	 */
+	private throwIfStopped(
+		errors: readonly unknown[],
+		signals: readonly (AbortSignal | undefined)[],
+	): void {
+		for (const signal of signals) {
+			if (signal?.aborted && errors.every((error) => error === signal.reason)) {
+				throw signal.reason;
+			}
+		}
+	}
+
+	private result<T>(
+		attempt: Attempt<T>,
+		joined: Joined<unknown>,
+		nested: boolean,
+		admission?: AbortSignal,
+	): T {
+		const signals = [this.context.signal, admission];
+
 		const terminal = attempt.terminal;
 
 		const business = attempt.business;
@@ -764,6 +790,10 @@ class TransactionRuntime {
 			!joined.retained
 		) {
 			throw attempt.stage.error;
+		}
+
+		if (data === 'not-started' || data === 'rolled-back') {
+			this.throwIfStopped(sqlFailure ? [...errors, sqlFailure.error] : errors, signals);
 		}
 
 		const options = {
@@ -1022,7 +1052,13 @@ class TransactionRuntime {
 						task,
 						attempt,
 						pool,
-						(callback) => pin.begin(callback, settings, opening),
+						(callback) =>
+							pin.begin(
+								callback,
+								settings,
+								opening,
+								this.ownership.statementCancellation(this.context.signal),
+							),
 						work,
 						admission,
 						opening,
@@ -1033,7 +1069,7 @@ class TransactionRuntime {
 					}
 				});
 
-				const value = this.result(attempt, joined, false);
+				const value = this.result(attempt, joined, false, admission);
 
 				if (
 					attempt.terminal?.data === 'committed' &&

@@ -85,7 +85,7 @@ export function createDatabaseReadinessBindings(
 
 						const [version] = await pool.execute<PostgresServerVersionRow>(
 							{ text: POSTGRES_SERVER_VERSION_SQL, params: [] },
-							{ signal },
+							{ signal, cancel: signal },
 						);
 
 						assertSupportedPostgresVersion(version);
@@ -95,7 +95,7 @@ export function createDatabaseReadinessBindings(
 									text: POSTGRES_RUNTIME_ROLE_SQL,
 									params: [],
 								},
-								{ signal },
+								{ signal, cancel: signal },
 							);
 
 							return rows[0] ?? null;

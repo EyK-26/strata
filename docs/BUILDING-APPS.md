@@ -914,7 +914,8 @@ statement. Input starting with `{` is an object when it reads as one (`{ a: 1 }`
 otherwise (`{ const a = 1 }`). An RLS application reads and writes tenant rows only inside `withWorkspace(id, ...)`.
 A failure prints the error and its causes and the session continues. Ctrl-C interrupts a running
 statement or discards the current input; `.exit` or Ctrl-D leaves. An interrupted statement stops
-waiting for a database connection, but a query the server is already running finishes there.
+waiting for a database connection, and a query the server is already running is
+[cancelled](DATABASE-SESSIONS.md#statement-cancellation).
 
 For scripts, pipe a program or pass `--execute`. The whole program is parsed before any of it runs,
 function declarations are defined first, the other statements run in order, and the first failure
@@ -966,12 +967,10 @@ Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
 `databaseRules(request)` on a form request returns rules that query, run after the others:
 `exists(lookup)`, `unique(lookup)` and, in an application with workspace (RLS) tenancy,
 `activeWorkspaceMember()` from `@getstrata/bootstrap/membershipService`. It accepts a value only
-when it is the id of an account with an active membership of the current workspace. A suspended
+when it is the id of an active account with an active membership of the current workspace (see
+[tenancy](TENANCY.md#authentication-before-tenant-resolution)). A suspended or deactivated
 member, an account of another workspace, no account and a malformed id all get the same message.
-It checks membership, not whether the account can sign in: a deactivated account keeps its
-memberships, so suspend the membership where that matters (see
-[tenancy](TENANCY.md#authentication-before-tenant-resolution)). It locks no row, so a membership can end between the
-check and the write. Generators add it for `users` references, and omit it with `--tenancy=none`.
+It locks no row, so a membership can end between the check and the write. Generators add it for `users` references, and omit it with `--tenancy=none`.
 
 Normalize inputs used by sibling checks in `prepareForValidation`. For example,
 `enumRule` trims a string for its own output. Without preparation, `"business "`

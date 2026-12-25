@@ -512,7 +512,7 @@ describe('M3a explicit persistence boundaries', () => {
 		],
 		[
 			'src/core/database/rawPostgres.ts',
-			'import type { ReservedSQL } from "bun"; import { createNativePostgresPool } from "./postgresNative";',
+			'import type { ReservedSQL } from "bun"; import { createBunSqlPool } from "./postgresNative";',
 		],
 		[
 			'src/core/database/postgresNative.ts',

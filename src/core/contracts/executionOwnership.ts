@@ -33,6 +33,11 @@ interface OwnedBoundary {
 interface OwnedExecution {
 	/** Run verified post-commit observers under one bounded, execution-local lifetime. */
 	readonly afterCommit: (work: () => Promise<void>) => Promise<void>;
+	/**
+	 * What cancels a statement sent under the execution signal `signal`: nothing for the signal of
+	 * post-commit observers, whose statements are left to finish.
+	 */
+	readonly statementCancellation: (signal: AbortSignal) => AbortSignal | undefined;
 	readonly joined: <T>(
 		work: (task: OwnedBoundary) => T | Promise<T>,
 		enter?: OwnedInvocation,

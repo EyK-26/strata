@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { CAPABILITIES } from '../packages/strata-cli/src/capabilities';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
 import { layersFromFlags, parseCreateStrataArgs } from '../packages/strata-starter/src/parseArgs';
-import { createNativePostgresPool } from '../src/core/database/postgresNative';
+import { createBunSqlPool } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
 import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
@@ -316,7 +316,7 @@ try {
 
 						// Verify that test migrations alone prepare the documented local workspace.
 						if (item.profile.layers.tenancy === 'rls') {
-							const db = createNativePostgresPool({ url: test.migrationUrl, max: 1 });
+							const db = createBunSqlPool({ url: test.migrationUrl, max: 1 });
 
 							try {
 								const [tenant] = await db.unsafe("SELECT id FROM tenant WHERE slug = 'default'");

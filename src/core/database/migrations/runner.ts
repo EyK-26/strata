@@ -547,7 +547,11 @@ async function freshDatabase(
 export { withMigrationLock } from './advisoryLock.ts';
 export { createFrameworkSchemaMigration } from './frameworkSchema';
 export { defineMigration, type MigrationDeclaration } from './declaration';
-export { guardMigrationRollback, type MigrationRollbackGuard } from './rollbackGuard.ts';
+export {
+	guardMigrationRollback,
+	type MigrationRollbackGuard,
+	whileTablesEmptySql,
+} from './rollbackGuard.ts';
 export {
 	ensureMigrationsTable,
 	freshDatabase,

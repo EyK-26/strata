@@ -1,5 +1,5 @@
 import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
-import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
+import { whileTablesEmptySql } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import { Schema } from '../database/schema';
 
@@ -36,21 +36,26 @@ function createAccountStateMigration(
 			});
 		},
 		async down(db, context) {
-			await guardMigrationRollback(context, {
-				hasHistory: () => true,
-				message:
-					'Removing account state requires an explicit administrative credential-reset procedure.',
-			});
-			await Schema.run(db, (schema) => {
-				schema.table('users', (table) => {
-					table.dropColumn('auth_version');
-					table.dropColumn('is_active');
-				});
+			const drops = [
+				'ALTER TABLE users DROP COLUMN auth_version, DROP COLUMN is_active',
+				...(options.sessions ? ['ALTER TABLE sessions DROP COLUMN auth_version'] : []),
+			];
 
-				if (options.sessions) {
-					schema.table('sessions', (table) => table.dropColumn('auth_version'));
+			if (context?.operation === 'fresh') {
+				for (const statement of drops) {
+					await db.unsafe(statement);
 				}
-			});
+
+				return;
+			}
+
+			await db.unsafe(
+				whileTablesEmptySql({
+					tables: ['users'],
+					message: 'Cannot roll back account state while there are users.',
+					statements: drops,
+				}),
+			);
 		},
 	};
 }

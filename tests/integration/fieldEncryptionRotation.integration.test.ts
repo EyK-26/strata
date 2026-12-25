@@ -453,7 +453,7 @@ test('cancellation and compare-and-swap failures never advance a durable checkpo
 	});
 });
 test('option, schema, plaintext and identity validation fails closed', async () => {
-	await fixture(async (query, db, options) => {
+	await fixture(async (query, _db, options) => {
 		for (const invalid of [
 			{ maintenanceMode: false },
 			{ runId: '' },
@@ -486,9 +486,6 @@ test('option, schema, plaintext and identity validation fails closed', async () 
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, table: missingTable }),
 		).rejects.toThrow(failure);
-		await expect(createFieldEncryptionRotationMigration('fixture').down(db)).rejects.toThrow(
-			'administrative archival',
-		);
 		for (const mutation of [{ email: 'plaintext' }, { email: 12 }, { email: null }]) {
 			await query()
 				.where({ id: 1 })
@@ -806,7 +803,7 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 				'INSERT INTO strata_encryption_rotation (run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES ($1,$2,$3,$4,$5,$6)',
 				['fixture', 'hash', 'probe', 'lookup', 'claim', false],
 			);
-			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('administrative archival');
+			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('while it contains data');
 			expect(await count()).toBe(1);
 			await freshDatabase(db, [migration]);
 			expect(await count()).toBe(0);

@@ -290,9 +290,10 @@ actual work settles; repeated probes cannot start overlapping producers.
 
 The default response deadline is one second. Database and schema invocations receive the
 probe's AbortSignal. Framework root SQL passes that signal to native pool acquisition,
-so an expired queued probe cannot execute SQL after a connection becomes available.
-Cancellation does not interrupt an already executing query. PostgreSQL ownership and pool
-cleanup still follow the actual operation, including late native reservations.
+so an expired queued probe cannot execute SQL after a connection becomes available, and
+[cancels a query the server is running](DATABASE-SESSIONS.md#statement-cancellation).
+PostgreSQL ownership and pool cleanup still follow the actual operation, including late
+native reservations.
 
 Each runtime lazily creates at most one owned Redis client and reuses it across checks.
 It closes that client during application stop rather than connecting and disconnecting

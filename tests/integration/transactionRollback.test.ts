@@ -109,7 +109,7 @@ async function fixture(
 			observableCheckout: false,
 			isolatedDiscard: false,
 		},
-		execute: raw.execute,
+		execute: (statement) => raw.execute(statement),
 		async checkout() {
 			return { ok: true, value: pin };
 		},

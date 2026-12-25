@@ -1,6 +1,18 @@
 import { migrationFactoryOptions } from '../../database/migrations/factoryOptions';
-import { guardMigrationRollback } from '../../database/migrations/rollbackGuard';
+import { whileTablesEmptySql } from '../../database/migrations/rollbackGuard';
 import type { Migration } from '../../database/migrations/types';
+
+/** What stops the outbox tables from being dropped. */
+const UNDELIVERED_EVENTS = {
+	name: 'strata_outbox_delivery',
+	holding: "status <> 'completed'",
+} as const;
+
+/** Locked in the order publishers write them, so a rollback cannot deadlock with a publication. */
+const GUARDED_OUTBOX_TABLES = [
+	{ name: 'strata_outbox_event', holding: 'FALSE' },
+	UNDELIVERED_EVENTS,
+] as const;
 
 /** Infrastructure tables belong to core; apps choose the file migration name and RLS mode. */
 function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }): Migration {
@@ -44,20 +56,25 @@ function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }):
 			}
 		},
 		async down(db, context) {
-			await guardMigrationRollback(context, {
-				async hasHistory() {
-					const [row] = await db.unsafe<{ pending: number }>(
-						"SELECT COUNT(*) AS pending FROM strata_outbox_delivery WHERE status <> 'completed'",
-					);
+			const drops = ['DROP TABLE strata_outbox_delivery', 'DROP TABLE strata_outbox_event'];
 
-					return Number(row?.pending) > 0;
-				},
-				message: 'Cannot drop outbox tables while undelivered events remain.',
-			});
-			await db.unsafe('DROP TABLE strata_outbox_delivery');
-			await db.unsafe('DROP TABLE strata_outbox_event');
+			if (context?.operation === 'fresh') {
+				for (const statement of drops) {
+					await db.unsafe(statement);
+				}
+
+				return;
+			}
+
+			await db.unsafe(
+				whileTablesEmptySql({
+					tables: GUARDED_OUTBOX_TABLES,
+					message: 'Cannot drop outbox tables while undelivered events remain.',
+					statements: drops,
+				}),
+			);
 		},
 	};
 }
 
-export { createOutboxMigration };
+export { createOutboxMigration, GUARDED_OUTBOX_TABLES };

@@ -94,6 +94,12 @@ class ApplicationStateError extends Error {
 	}
 }
 
+const postCommitSignals = new WeakSet<AbortSignal>();
+
+// One function for every execution, so that giving it to each allocates nothing.
+const statementCancellation = (signal: AbortSignal): AbortSignal | undefined =>
+	postCommitSignals.has(signal) ? undefined : signal;
+
 class OwnedApplication implements Application {
 	readonly id = crypto.randomUUID();
 	readonly completion: Promise<CompletionResult>;
@@ -431,6 +437,8 @@ class OwnedApplication implements Application {
 							}),
 					);
 
+					postCommitSignals.add(lifetime.context.signal);
+
 					try {
 						await taskStorage.run({ ...frame, committed: lifetime }, () => withoutModelScope(work));
 					} finally {
@@ -438,6 +446,7 @@ class OwnedApplication implements Application {
 						lifetime.dispose();
 					}
 				},
+				statementCancellation,
 				joined: <T>(
 					work: (task: OwnedBoundary) => T | Promise<T>,
 					enter?: OwnedInvocation,
@@ -729,7 +738,7 @@ class OwnedApplication implements Application {
 					};
 
 			if (initialization.ok && !executionResources) {
-				return completeExecution(callbacks);
+				return completeExecution(callbacks, context.signal);
 			}
 
 			const bindings = await this.withoutTask(
@@ -763,7 +772,7 @@ class OwnedApplication implements Application {
 				failures.push(failure);
 			}
 
-			return completeExecution({ ...callbacks, failures });
+			return completeExecution({ ...callbacks, failures }, context.signal);
 		} finally {
 			owner.dispose();
 		}

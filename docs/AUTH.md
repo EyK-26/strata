@@ -521,7 +521,7 @@ export default createAccountStateMigration('0006_account_state', {
 });
 ```
 
-The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Rows keep their other values and tenant policies. Without the option, a users-only/token/JWT schema needs no sessions table. Ordinary rollback refuses to remove security state; only the destructive development `migrate:fresh` drops it. Authentication performs no implicit DDL.
+The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Rows keep their other values and tenant policies. Without the option, a users-only/token/JWT schema needs no sessions table. Ordinary rollback removes the columns only while `users` is empty, so it never discards an account's security state; the destructive development `migrate:fresh` drops it regardless. Authentication performs no implicit DDL.
 
 ### Admission, issuance and revocation
 

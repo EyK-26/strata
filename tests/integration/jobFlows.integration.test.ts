@@ -87,7 +87,9 @@ test('a chain retains its tenant-scoped uniqueness through a failure and resumes
 				finished: false,
 				cancelled: false,
 			});
-			await expect(migration.down(db)).rejects.toThrow('outstanding');
+			await expect(migration.down(db)).rejects.toMatchObject({
+				cause: { message: expect.stringContaining('outstanding work') },
+			});
 			expect(await outbox.processNext()).toBe(true);
 			expect(seen).toEqual(['first']);
 			expect((await status())?.completed).toBe(1);

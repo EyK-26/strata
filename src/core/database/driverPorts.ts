@@ -108,7 +108,8 @@ type DisposeAck =
 interface RawTransaction {
 	/** Rows of the opening statement, when the driver sent it together with BEGIN. */
 	readonly opened?: Promise<readonly unknown[]>;
-	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
+	/** `cancel` aborting while the statement runs cancels it on the server. */
+	execute<Row>(statement: SqlStatement, cancel?: AbortSignal): Promise<readonly Row[]>;
 	savepoint<R>(
 		work: (child: RawTransaction) => Promise<Decision<R>>,
 	): Promise<SavepointTerminal<R>>;
@@ -123,6 +124,8 @@ interface RawPin {
 		 * waiting and then expose it as `opened`; otherwise the callback executes it.
 		 */
 		opening?: SqlStatement,
+		/** Cancels `opening` as `RawTransaction.execute` does. BEGIN and COMMIT always finish. */
+		cancel?: AbortSignal,
 	): Promise<Terminal<R>>;
 	release(): Promise<DisposeAck>;
 	discard(): Promise<DisposeAck>;
@@ -135,7 +138,8 @@ interface RawPool {
 	readonly capabilities: DatabaseCapabilities;
 	execute<Row>(
 		statement: SqlStatement,
-		options?: Pick<CheckoutOptions, 'signal'>,
+		/** `signal` abandons the checkout; `cancel` also cancels the statement once it runs. */
+		options?: Readonly<{ signal?: AbortSignal; cancel?: AbortSignal }>,
 	): Promise<readonly Row[]>;
 	checkout(options?: CheckoutOptions): Promise<OpenOutcome<RawPin>>;
 	close(): void | Promise<void>;

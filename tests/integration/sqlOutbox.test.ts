@@ -566,7 +566,9 @@ describe('durable SQL outbox', () => {
 				);
 			});
 			expect((await delivery()).length).toBe(1);
-			await expect(fixture.migration('down')).rejects.toThrow('undelivered');
+			await expect(fixture.migration('down')).rejects.toMatchObject({
+				cause: { message: expect.stringContaining('undelivered') },
+			});
 		});
 	});
 	test('a foreign application selection cannot access the outbox or block its worker', async () => {

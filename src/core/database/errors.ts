@@ -300,6 +300,14 @@ function mapDatabaseError(error: unknown): PersistenceError {
 	);
 }
 
+/**
+ * A boundary's failure under an execution signal: work the signal itself stopped rejects with its
+ * reason, as the web platform does, and every other failure is classified.
+ */
+function databaseFailure(error: unknown, signal: AbortSignal): unknown {
+	return signal.aborted && error === signal.reason ? error : mapDatabaseError(error);
+}
+
 /** Generic operation wrappers preserve unrelated domain errors without knowing HTTP. */
 async function withDatabaseErrorHandling<TValue>(
 	operation: () => Promise<TValue>,
@@ -448,6 +456,7 @@ export type {
 	TransientRetryOptions,
 };
 export {
+	databaseFailure,
 	canRetryPostgresFailure,
 	classifyPostgresFailure,
 	isPostgresError,

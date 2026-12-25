@@ -47,11 +47,9 @@ test.skipIf(!enabled)(
 				);
 
 				if (state !== 'completed') {
-					await expect(rollbackDatabase(db, [outbox])).rejects.toMatchObject({
-						message:
-							'Migration outbox failed during down. Cannot drop outbox tables while undelivered events remain.',
-						cause: { message: expect.stringContaining('undelivered') },
-					});
+					await expect(rollbackDatabase(db, [outbox])).rejects.toThrow(
+						'Cannot drop outbox tables while undelivered events remain.',
+					);
 					expect((await db.unsafe('SELECT id FROM strata_outbox_event')).length).toBe(1);
 					expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
 					await freshDatabase(db, [outbox]);

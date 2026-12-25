@@ -1,4 +1,4 @@
-import { createNativePostgresPool } from '../../src/core/database/postgresNative';
+import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import { type FixtureDatabaseTarget, fixtureDatabaseTarget } from '../../src/db/fixtureSchemaOwner';
 import { freshDatabase } from '../../src/db/migrations/runner';
 
@@ -8,7 +8,7 @@ export type FixtureResetOutcome = 'reset' | 'skipped' | 'unset' | 'unreachable';
 
 /** Whether the checked target answers, connecting with exactly its URL and database name. */
 export async function fixtureDatabaseReachable(target: FixtureDatabaseTarget): Promise<boolean> {
-	const connection = createNativePostgresPool({
+	const connection = createBunSqlPool({
 		url: target.url,
 		max: 1,
 		connectionTimeout: 5,

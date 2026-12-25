@@ -2399,11 +2399,7 @@ for (const stage of ['before checkout', 'after checkout'] as const) {
 					}),
 				);
 
-				assert.ok(error instanceof PersistenceError);
-				assert.equal(error.code, 'DATABASE_TRANSACTION_FAILED');
-				assert.equal(error.data, 'not-started');
-				assert.equal(error.cause, reason);
-				assert.equal(Object.hasOwn(error, 'result'), false);
+				assert.equal(error, reason);
 			});
 			assert.equal(bodies, 0);
 			assert.deepEqual(fixture.events, stage === 'before checkout' ? [] : ['checkout', 'release']);

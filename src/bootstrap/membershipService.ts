@@ -95,27 +95,48 @@ function accountId(value: unknown): number | undefined {
 	return Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : undefined;
 }
 
+// Row-level security shows a member from another home workspace only to a query that names it,
+// so the account is read with its id as the identifier, which is then put back.
+const NAME_ACCOUNT = `SELECT current_setting('app.bypass_identifier', true) AS previous,
+	set_config('app.bypass_identifier', $1, true)`;
+
+const ACTIVE_ACCOUNT = 'SELECT 1 FROM users WHERE id = $1 AND is_active';
+
+const RESTORE_IDENTIFIER = `SELECT set_config('app.bypass_identifier', $1, true)`;
+
+async function activeMemberAccount(db: TransactionSession, userId: number): Promise<boolean> {
+	const memberships = await db.execute({ text: ACTIVE_MEMBERSHIP, params: [userId] });
+
+	if (memberships.length !== 1) {
+		return false;
+	}
+
+	const [named] = await db.execute<{ previous: string | null }>({
+		text: NAME_ACCOUNT,
+		params: [String(userId)],
+	});
+
+	const accounts = await db.execute({ text: ACTIVE_ACCOUNT, params: [userId] });
+
+	await db.execute({ text: RESTORE_IDENTIFIER, params: [named?.previous ?? ''] });
+
+	return accounts.length === 1;
+}
+
 /**
  * A `databaseRules()` rule for a column that references an account: the value must be the id of
- * an account with an active membership of the current workspace. Every other value, a malformed
- * one included, gets the same message. Account ids are integers only, as
- * `workspace_memberships.user_id` is. It checks membership, not whether the account can sign in: a
- * deactivated account keeps its memberships. For workspace (RLS) tenancy only, and it locks no
- * row, so a membership may end before the write it guards commits.
+ * an active account with an active membership of the current workspace. Every other value, a
+ * malformed one included, gets the same message. Account ids are integers only, as
+ * `workspace_memberships.user_id` is. For workspace (RLS) tenancy only, and it locks no row, so
+ * a membership may end before the write it guards commits.
  */
 export function activeWorkspaceMember(text = 'The selected value does not exist.') {
 	return async (value: unknown): Promise<string | undefined> => {
 		const userId = accountId(value);
 
-		if (userId === undefined) {
-			return text;
-		}
-
-		const memberships = await DB.transaction((db) =>
-			db.execute({ text: ACTIVE_MEMBERSHIP, params: [userId] }),
-		);
-
-		return memberships.length === 1 ? undefined : text;
+		return userId !== undefined && (await DB.transaction((db) => activeMemberAccount(db, userId)))
+			? undefined
+			: text;
 	};
 }
 

@@ -155,7 +155,7 @@ function assertBunSqlPoolOptions(
 	resolveNativePostgresOptions(options);
 }
 
-function createNativePostgresPool(options: CreateBunSqlPoolOptions): InstanceType<typeof SQL> {
+function createBunSqlPool(options: CreateBunSqlPoolOptions): InstanceType<typeof SQL> {
 	return new SQL(resolveNativePostgresOptions(options));
 }
 
@@ -199,7 +199,7 @@ function sendBehindBegin(
 export type { CreateBunSqlPoolOptions };
 export {
 	assertBunSqlPoolOptions,
-	createNativePostgresPool,
+	createBunSqlPool,
 	databaseNamedInUrl,
 	isPostgresConstraintReply,
 	postgresUrlOptions,

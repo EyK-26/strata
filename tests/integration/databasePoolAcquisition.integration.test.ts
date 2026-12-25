@@ -6,7 +6,7 @@ import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { resolveDatabaseOptions } from '../../src/bootstrap/databaseCommands';
-import { createNativePostgresPool } from '../../src/core/database/postgresNative';
+import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import {
 	createRawPostgresPool,
 	createRawPostgresPoolFromNative,
@@ -74,7 +74,7 @@ test('exhausted checkouts time out without admitting late SQL or leaking slots',
 
 test('a checkout deadline does not become an active PostgreSQL statement timeout', () =>
 	withIsolatedPostgres(async (database) => {
-		const native = createNativePostgresPool({ url: database.url, max: 1 });
+		const native = createBunSqlPool({ url: database.url, max: 1 });
 
 		await native.unsafe('SELECT 1');
 		const deadlines = new Set<() => void>();

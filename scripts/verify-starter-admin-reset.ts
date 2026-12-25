@@ -163,11 +163,7 @@ try {
 	const rollback = await run([cli, 'migrate:rollback'], { admin: true });
 
 	assert.notEqual(rollback.code, 0);
-	assert.ok(
-		rollback.output.includes(
-			'Encryption rotation checkpoints require explicit administrative archival.',
-		),
-	);
+	assert.ok(rollback.output.includes('Cannot roll back the account schema while it holds users'));
 	assert.deepEqual(await counts(), { users: 1, claims: 1 });
 	for (const mode of ['production', 'staging']) {
 		const denied = await run([cli, 'migrate:fresh'], { admin: true, mode });

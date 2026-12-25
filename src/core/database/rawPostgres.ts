@@ -20,7 +20,7 @@ import type {
 } from './driverPorts';
 import { driverRows, nativeTransaction } from './nativeTransactions';
 import {
-	createNativePostgresPool,
+	createBunSqlPool,
 	isPostgresConstraintReply,
 	poolTimeoutMilliseconds,
 	sendBehindBegin,
@@ -29,8 +29,10 @@ import { postgresDialect } from './sqlDialects';
 
 type PostgresNativeRows = readonly unknown[] & { readonly command?: string | null };
 
+type PostgresNativeQuery = PromiseLike<PostgresNativeRows> & { cancel?(): unknown };
+
 interface PostgresNativeExecutable {
-	unsafe(text: string, params: unknown[]): PromiseLike<PostgresNativeRows>;
+	unsafe(text: string, params: unknown[]): PostgresNativeQuery;
 }
 
 interface PostgresNativeReserved extends PostgresNativeExecutable {
@@ -41,6 +43,8 @@ interface PostgresNativeReserved extends PostgresNativeExecutable {
 // Keep Bun's handle for queries and commit evidence. Track disposal through the lease.
 interface PostgresLease extends Pick<PostgresNativeReserved, 'release' | 'close'> {
 	readonly native: PostgresNativeReserved;
+	/** Set once a cancel request may still be on its way to this connection. */
+	tainted: boolean;
 }
 
 interface PostgresNativePool extends PostgresNativeExecutable {
@@ -121,6 +125,74 @@ function createPoolObservation() {
 	};
 }
 
+/** The server cancelled the statement, or the driver dropped it before the server could run it. */
+function stoppedByCancel(error: unknown): boolean {
+	return (
+		isCancelledReply(error) ||
+		(Error.isError(error) && 'code' in error && error.code === 'ERR_POSTGRES_QUERY_CANCELLED')
+	);
+}
+
+function isCancelledReply(error: unknown): boolean {
+	return Error.isError(error) && 'errno' in error && error.errno === '57014';
+}
+
+/**
+ * The rows of a sent query, cancelled on the server if `signal` aborts first, which then rejects
+ * with the signal's reason. Unless the server answered the cancellation, the request may still be
+ * on its way, and Bun holds the connection's next statement back only for a few seconds: the
+ * connection is marked as one that must not serve anyone else.
+ */
+async function cancelledOnAbort(
+	query: PostgresNativeQuery,
+	signal: AbortSignal,
+	lease: PostgresLease,
+): Promise<PostgresNativeRows> {
+	let requested = false;
+
+	let answered = false;
+
+	const cancel = () => {
+		requested = true;
+		query.cancel?.();
+	};
+
+	signal.addEventListener('abort', cancel, { once: true });
+
+	try {
+		return await query;
+	} catch (error) {
+		if (!requested) {
+			throw error;
+		}
+
+		answered = isCancelledReply(error);
+
+		if (stoppedByCancel(error)) {
+			throw signal.reason;
+		}
+
+		throw error;
+	} finally {
+		signal.removeEventListener('abort', cancel);
+
+		if (requested && !answered) {
+			lease.tainted = true;
+		}
+	}
+}
+
+function send(
+	lease: PostgresLease,
+	statement: SqlStatement,
+	cancel: AbortSignal | undefined,
+): PromiseLike<PostgresNativeRows> {
+	cancel?.throwIfAborted();
+	const query = lease.native.unsafe(statement.text, [...statement.params]);
+
+	return cancel ? cancelledOnAbort(query, cancel, lease) : query;
+}
+
 function postgresPin(lease: PostgresLease): RawPin {
 	let disposal: Promise<DisposeAck> | undefined;
 
@@ -153,14 +225,20 @@ function postgresPin(lease: PostgresLease): RawPin {
 			await lease.close({ timeout: 0 });
 			aborted = true;
 		},
-		execute: async <Row>(statement: SqlStatement) =>
-			driverRows<Row>(await lease.native.unsafe(statement.text, [...statement.params])),
+		execute: async <Row>(statement: SqlStatement, cancel?: AbortSignal) =>
+			driverRows<Row>(await send(lease, statement, cancel)),
 		commitRolledBack: (error) => isPostgresConstraintReply(lease.native, error),
 		control: (sql) => confirmed(sql, lease.native.unsafe(sql, [])),
-		beginWith(sql, opening) {
-			const sent = sendBehindBegin(lease.native, sql, opening);
+		beginWith(sql, opening, cancel) {
+			// An aborted opening is not sent behind BEGIN; executing it then rejects.
+			const sent = cancel?.aborted ? undefined : sendBehindBegin(lease.native, sql, opening);
 
-			return sent && { begun: confirmed(sql, sent.begun), opened: sent.opened };
+			return (
+				sent && {
+					begun: confirmed(sql, sent.begun),
+					opened: cancel ? cancelledOnAbort(sent.opened, cancel, lease) : sent.opened,
+				}
+			);
 		},
 	});
 
@@ -199,14 +277,24 @@ function postgresPin(lease: PostgresLease): RawPin {
 			work: (tx: RawTransaction) => Promise<Decision<R>>,
 			options?: TransactionCharacteristics,
 			opening?: SqlStatement,
+			cancel?: AbortSignal,
 		) {
-			if (disposal || running) {
+			if (disposal || running || lease.tainted) {
 				throw new Error('PostgreSQL pin is no longer available.');
 			}
 
+			const uncommitted = async (tx: RawTransaction): Promise<Decision<R>> => {
+				const decision = await work(tx);
+
+				// A cancel request still on its way could reach COMMIT, so a marked connection rolls back.
+				return lease.tainted && decision?.finish === 'commit'
+					? { finish: 'rollback', result: decision.result }
+					: decision;
+			};
+
 			running = true;
 			try {
-				return await protocol.begin(work, options, opening);
+				return await protocol.begin(uncommitted, options, opening, cancel);
 			} finally {
 				running = false;
 			}
@@ -294,10 +382,12 @@ function createRawPostgresPoolFromNative(
 
 					const acknowledge = observation.lease();
 
-					return {
+					const lease: PostgresLease = {
 						native,
+						tainted: false,
 						async release() {
-							await native.release();
+							// A connection a late cancel request may still reach is closed, not pooled.
+							await (lease.tainted ? native.close({ timeout: 0 }) : native.release());
 							acknowledge();
 						},
 						async close(options?: { timeout?: number }) {
@@ -305,6 +395,8 @@ function createRawPostgresPoolFromNative(
 							acknowledge();
 						},
 					};
+
+					return lease;
 				} finally {
 					observation.nativeSettled();
 				}
@@ -360,20 +452,20 @@ function createRawPostgresPoolFromNative(
 		}),
 		async execute<Row>(
 			statement: SqlStatement,
-			options: Pick<CheckoutOptions, 'signal'> = {},
+			options: Readonly<{ signal?: AbortSignal; cancel?: AbortSignal }> = {},
 		): Promise<readonly Row[]> {
 			if (closed) {
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
 			// Exclusive on purpose, even for one autocommit statement: pipelined on a shared connection, a
-			// slow one would delay other requests' behind it, and cancelling its backend could hit theirs.
+			// slow one would delay other requests' behind it, and Bun cannot cancel it on the server.
 			const lease = await reserve(options.signal);
 
 			let rows: readonly Row[];
 
 			try {
-				rows = driverRows<Row>(await lease.native.unsafe(statement.text, [...statement.params]));
+				rows = driverRows<Row>(await send(lease, statement, options.cancel));
 			} catch (error) {
 				try {
 					await lease.release();
@@ -447,7 +539,7 @@ function createRawPostgresPool(options: PostgresDatabaseOptions): RawPool {
 
 	poolTimeoutMilliseconds(poolTimeout);
 
-	return createRawPostgresPoolFromNative(createNativePostgresPool(options), { poolTimeout });
+	return createRawPostgresPoolFromNative(createBunSqlPool(options), { poolTimeout });
 }
 
 export type { PostgresNativePool, PostgresNativeReserved, PostgresNativeRows };

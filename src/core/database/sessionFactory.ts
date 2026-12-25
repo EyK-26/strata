@@ -1,4 +1,4 @@
-import { mapDatabaseError } from '@getstrata/core/database/errors';
+import { databaseFailure } from '@getstrata/core/database/errors';
 
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionOperations } from '../contracts/executionOperations';
@@ -125,15 +125,18 @@ function createDatabaseSession(
 
 						try {
 							const result = Promise.resolve(
-								pool.execute<Row>(statement, { signal: context.signal }),
+								pool.execute<Row>(statement, {
+									signal: context.signal,
+									cancel: ownership.statementCancellation(context.signal),
+								}),
 							).catch((error: unknown) => {
-								throw mapDatabaseError(error);
+								throw databaseFailure(error, context.signal);
 							});
 
 							return finish ? result.finally(finish) : result;
 						} catch (error) {
 							finish?.();
-							throw mapDatabaseError(error);
+							throw databaseFailure(error, context.signal);
 						}
 					});
 				} catch (error) {

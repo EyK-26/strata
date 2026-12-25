@@ -1,5 +1,5 @@
 import type { ServiceToken } from '../contracts/token';
-import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
+import { whileTablesEmptySql } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import type { TransactionSession } from '../database/session';
 import { type FlowPublisher, jobFlowScope } from '../events/outbox/sqlOutbox';
@@ -36,17 +36,17 @@ export function createJobFlowMigration(name: string): Migration {
 				(tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id',true),'')::bigint)`);
 		},
 		async down(db, context) {
-			await guardMigrationRollback(context, {
-				async hasHistory() {
-					const [row] = await db.unsafe<{ active: boolean }>(
-						"SELECT row_security_active('strata_job_flow') OR EXISTS (SELECT 1 FROM strata_job_flow WHERE finished_at IS NULL) AS active",
-					);
+			const drop = 'DROP TABLE strata_job_flow';
 
-					return row?.active !== false;
-				},
-				message: 'Cannot drop job flows while outstanding work remains.',
-			});
-			await db.unsafe('DROP TABLE strata_job_flow');
+			await db.unsafe(
+				context?.operation === 'fresh'
+					? drop
+					: whileTablesEmptySql({
+							tables: [{ name: 'strata_job_flow', holding: 'finished_at IS NULL' }],
+							message: 'Cannot drop job flows while outstanding work remains.',
+							statements: [drop],
+						}),
+			);
 		},
 	};
 }

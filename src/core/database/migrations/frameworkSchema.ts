@@ -1,7 +1,8 @@
 import { auditLogStatements } from '../../audit/auditSchema';
-import { createOutboxMigration } from '../../events/outbox/migration';
+import { createOutboxMigration, GUARDED_OUTBOX_TABLES } from '../../events/outbox/migration';
 
 import { migrationFactoryOptions } from './factoryOptions';
+import { whileTablesEmptySql } from './rollbackGuard';
 import type { Migration } from './types';
 
 const FAILED_JOB_STATEMENTS: readonly string[] = [
@@ -20,22 +21,12 @@ const FAILED_JOB_STATEMENTS: readonly string[] = [
 
 const TABLES = 'strata_outbox_delivery, strata_outbox_event, audit_log, failed_job';
 
-// Row security is switched off so that history hidden by a policy fails the check, not passes it.
-const GUARDED_DROP = `
-DO $framework_rollback$
-DECLARE
-  previous_row_security TEXT := current_setting('row_security');
-BEGIN
-  PERFORM set_config('row_security','off',true);
-  LOCK TABLE ${TABLES} IN ACCESS EXCLUSIVE MODE;
-  IF EXISTS (SELECT 1 FROM failed_job) OR EXISTS (SELECT 1 FROM audit_log)
-    OR EXISTS (SELECT 1 FROM strata_outbox_delivery WHERE status <> 'completed') THEN
-    RAISE EXCEPTION 'Cannot roll back the framework schema while it holds failed jobs, audit entries or undelivered events.';
-  END IF;
-  DROP TABLE ${TABLES};
-  PERFORM set_config('row_security',previous_row_security,true);
-END;
-$framework_rollback$;`;
+const GUARDED_DROP = whileTablesEmptySql({
+	tables: [...GUARDED_OUTBOX_TABLES, 'audit_log', 'failed_job'],
+	message:
+		'Cannot roll back the framework schema while it holds failed jobs, audit entries or undelivered events.',
+	statements: [`DROP TABLE ${TABLES}`],
+});
 
 /** The tables the framework itself writes: failed jobs, the audit log and the outbox. */
 function createFrameworkSchemaMigration(name: string, options?: { rls?: boolean }): Migration {

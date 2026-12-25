@@ -1,3 +1,4 @@
+import { whileTablesEmptySql } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '../tenant/enableTenantRls';
 
@@ -46,26 +47,17 @@ function createAuditLogMigration(name: string, options: { rls?: boolean } = {}):
 			}
 		},
 		async down(database, context) {
-			if (context?.operation === 'fresh') {
-				await database.unsafe('DROP TABLE audit_log');
+			const drop = 'DROP TABLE audit_log';
 
-				return;
-			}
-
-			await database.unsafe(`
-DO $audit_rollback$
-DECLARE
-  previous_row_security TEXT := current_setting('row_security');
-BEGIN
-  PERFORM set_config('row_security','off',true);
-  LOCK TABLE audit_log IN ACCESS EXCLUSIVE MODE;
-  IF EXISTS (SELECT 1 FROM audit_log) THEN
-    RAISE EXCEPTION 'Cannot roll back audit_log while it contains data.';
-  END IF;
-  DROP TABLE audit_log;
-  PERFORM set_config('row_security',previous_row_security,true);
-END;
-$audit_rollback$;`);
+			await database.unsafe(
+				context?.operation === 'fresh'
+					? drop
+					: whileTablesEmptySql({
+							tables: ['audit_log'],
+							message: 'Cannot roll back audit_log while it contains data.',
+							statements: [drop],
+						}),
+			);
 		},
 	};
 }

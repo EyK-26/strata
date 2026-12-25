@@ -213,20 +213,15 @@ member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
 account under its identified-account policy, as the generated accept route does.
 
 A request that stores another account's id, an assignee for instance, checks it with the
-`activeWorkspaceMember()` database rule from the same module. It accepts the id of an account with
-an active membership of the current workspace and refuses everything else with one message. Account
-ids are integers. The rule exists only for workspace (RLS) tenancy, so generators omit it with
-`--tenancy=none`. It takes no row lock: an application whose write must not outlive the membership
-selects that `workspace_memberships` row `FOR SHARE` in the same transaction.
+`activeWorkspaceMember()` database rule from the same module. It accepts the id of an active
+account (`users.is_active`) with an active membership of the current workspace and refuses
+everything else with one message. Account ids are integers. The rule exists only for workspace
+(RLS) tenancy, so generators omit it with `--tenancy=none`. It takes no row lock: an application
+whose write must not outlive the membership selects that `workspace_memberships` row `FOR SHARE`
+in the same transaction.
 
-The rule checks membership of the workspace, not whether the account can sign in. Deactivating an
-account (`users.is_active = false`, which SCIM `active=false` and SCIM `DELETE` do) revokes its
-credentials but keeps its memberships `active`, so the rule still accepts it. An application that
-needs members who can sign in suspends the membership as well (`{ "action": "suspend", userId }`,
-below) and resumes it on reactivation: SCIM does neither. Only an owner can suspend an admin, so a
-deactivated admin stays accepted until an owner suspends them. An owner's membership cannot be
-suspended and the `role` action cannot change an owner's role, so a deactivated owner stays accepted
-until ownership is transferred, which is a separate operation.
+Deactivating an account, which SCIM `active=false` and SCIM `DELETE` do, revokes its credentials
+and keeps its memberships, so the rule refuses it until it is reactivated.
 
 The generated API accepts membership changes on `POST /api/v1/workspace/memberships`
 with `workspace:manage`.

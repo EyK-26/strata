@@ -73,6 +73,7 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 		joined: async () => {
 			throw new Error('fake');
 		},
+		statementCancellation: () => undefined,
 	};
 
 	const incomplete = valueService(eraseServiceToken(CORE_EXECUTION_OWNERSHIP_TOKEN), {

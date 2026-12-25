@@ -98,12 +98,35 @@ transaction session. Execution and transaction capabilities reject use from the
 wrong run or after their owning work closes. Ignoring a waiter does not detach
 the underlying query or allow shutdown to close its connection early.
 
-Cancellation stops new admission. It does not pretend that an already admitted
-native query stopped, or automatically roll back successful work merely because
-its caller's signal changed. Explicit acquisition cancellation and metrics are
-available only when the selected driver advertises those capabilities; the
-PostgreSQL driver advertises both. A custom driver without them rejects those
-acquisition options before checkout.
+Cancellation stops new admission and [cancels the running statement](#statement-cancellation).
+It does not roll back successful work merely because its caller's signal changed.
+Explicit acquisition cancellation and metrics are available only when the selected
+driver advertises those capabilities; the PostgreSQL driver advertises both. A custom
+driver without them rejects those acquisition options before checkout.
+
+## Statement cancellation
+
+When the execution context's signal aborts, because a request is aborted or a deadline
+passes, the PostgreSQL driver asks the server to cancel the statement that is running,
+pooled or in a transaction. The statement's transaction rolls back. `BEGIN`, `COMMIT`,
+`ROLLBACK` and the statements of post-commit callbacks are left to finish. That exemption
+follows the callback's own execution: a nested `run` that is given the callback's `signal`
+is cancelled when it aborts.
+
+Work that the signal stopped, whether a statement, a transaction or a wait for the pool,
+rejects with `signal.reason` itself. A failure of the database's own that only coincides
+with an abort is still reported as a `PersistenceError`.
+
+When the server does not answer a cancel request by cancelling the statement, the request
+may still be on its way. The driver then closes the connection instead of returning it to
+the pool, and a transaction on it rolls back instead of committing. A `statement_timeout`
+that ends a statement just as its cancel request is sent reports the same code as an
+answered request, so that connection stays pooled and the request could, in that rare case,
+cancel a later statement on it.
+
+PostgreSQL ignores a cancel request that arrives before it has started the statement,
+and the request is sent once. An abort within about a millisecond of sending a statement
+can therefore leave it running to completion, so keep the server-side budgets below.
 
 ## After commit and failures
 

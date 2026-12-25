@@ -8,7 +8,7 @@ import {
 import type { Migration } from '@getstrata/core/database/migrations/types';
 
 import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
-import { createNativePostgresPool } from '../../src/core/database/postgresNative';
+import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import {
 	assertPostgresRoleCannotBypassRls,
 	dropPostgresTablesAsAdmin,
@@ -28,7 +28,7 @@ test('administrative changes stay in the target database despite conflicting amb
 				process.env.PGDATABASE = other.name;
 				const options = { runtimeUrl: target.url, migrationUrl: target.url, production: false };
 
-				const observer = createNativePostgresPool({ url: other.url });
+				const observer = createBunSqlPool({ url: other.url });
 
 				try {
 					await observer.unsafe('CREATE TABLE guard (id int)');

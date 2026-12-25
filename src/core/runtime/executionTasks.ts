@@ -306,7 +306,16 @@ function settleExecutionTasks<T>(
 }
 
 /** Build the public root observation only after all execution-owned cleanup is included. */
-function completeExecution<T>(result: Settlement<T>): T {
+function completeExecution<T>(result: Settlement<T>, signal: AbortSignal): T {
+	// One stop seen twice, as by the pool wait it ended and the work that waited, is its reason.
+	if (
+		signal.aborted &&
+		result.failures.length &&
+		result.failures.every((failure) => failure === signal.reason)
+	) {
+		throw signal.reason;
+	}
+
 	const observed = outcome(result);
 
 	if (observed.ok) {

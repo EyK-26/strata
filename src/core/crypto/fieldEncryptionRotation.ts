@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { snapshotTable } from '../database/definitionSnapshot';
 import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
-import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import { op } from '../database/queryExpression.ts';
 import { Schema } from '../database/schema';
@@ -75,12 +74,8 @@ function createFieldEncryptionRotationMigration(
 		},
 		async down(db, context) {
 			// Removing checkpoints would make interrupted operations appear never started.
-			await guardMigrationRollback(context, {
-				hasHistory: () => true,
-				message: 'Encryption rotation checkpoints require explicit administrative archival.',
-			});
 			await Schema.run(db, (schema) => {
-				schema.drop(checkpointTable.name);
+				schema.dropIfEmpty(checkpointTable.name, context);
 			});
 		},
 	};

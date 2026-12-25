@@ -4,7 +4,7 @@
  * The one exception is SCIM without tenancy: its workspace table and users column exist
  * only when the schema is written for it.
  */
-import { guardMigrationRollback } from '@getstrata/core/database/migrations';
+import { whileTablesEmptySql } from '@getstrata/core/database/migrations';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import {
 	enableTenantRlsSql,
@@ -79,6 +79,9 @@ function tokenPolicies(): string[] {
 	];
 }
 
+/** The workspace the framework itself creates. */
+export const LOCAL_WORKSPACE_SLUG = 'default';
+
 const HOME_TENANT_INDEX = 'CREATE UNIQUE INDEX idx_users_tenant_id ON users(tenant_id,id)';
 
 function homeTenantColumn(rls: boolean): string {
@@ -93,7 +96,11 @@ function tenantStatements(rls: boolean): string[] {
     slug TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))
   )`,
-		...(rls ? [] : ["INSERT INTO tenant (slug) VALUES ('default') ON CONFLICT (slug) DO NOTHING"]),
+		...(rls
+			? []
+			: [
+					`INSERT INTO tenant (slug) VALUES ('${LOCAL_WORKSPACE_SLUG}') ON CONFLICT (slug) DO NOTHING`,
+				]),
 	];
 }
 
@@ -387,18 +394,33 @@ export function createAccountSchemaMigration(
 			}
 		},
 		async down(db, context) {
-			await guardMigrationRollback(context, {
-				hasHistory: () => true,
-				message:
-					'Removing the account schema requires an explicit administrative credential-reset procedure.',
-			});
+			const drops = [
+				...schemaTables(rls, tenants).map((table) => `DROP TABLE IF EXISTS ${table} CASCADE`),
+				'DROP FUNCTION IF EXISTS strata_touch_updated_at()',
+				'DROP FUNCTION IF EXISTS strata_credential_home_tenant()',
+			];
 
-			for (const table of schemaTables(rls, tenants)) {
-				await db.unsafe(`DROP TABLE IF EXISTS ${table} CASCADE`);
+			if (context?.operation === 'fresh') {
+				for (const statement of drops) {
+					await db.unsafe(statement);
+				}
+
+				return;
 			}
 
-			await db.unsafe('DROP FUNCTION IF EXISTS strata_touch_updated_at()');
-			await db.unsafe('DROP FUNCTION IF EXISTS strata_credential_home_tenant()');
+			// Without row-level security the one workspace is the migration's own row. With it, the
+			// local workspace `migrate` creates does not count either.
+			await db.unsafe(
+				whileTablesEmptySql({
+					tables: [
+						'users',
+						'initial_admin_provisioning',
+						...(rls ? [{ name: 'tenant', holding: `slug <> '${LOCAL_WORKSPACE_SLUG}'` }] : []),
+					],
+					message: `Cannot roll back the account schema while it holds users${rls ? ', workspaces' : ''} or a provisioning claim.`,
+					statements: drops,
+				}),
+			);
 		},
 	};
 }
@@ -422,15 +444,27 @@ export function createScimSchemaMigration(name: string): AccountSchemaMigration 
 			}
 		},
 		async down(db, context) {
-			await guardMigrationRollback(context, {
-				hasHistory: () => true,
-				message:
-					'Removing the SCIM schema requires an explicit administrative credential-reset procedure.',
-			});
+			const drops = [
+				'DROP TABLE auth_scim_profiles',
+				'ALTER TABLE users DROP COLUMN tenant_id',
+				'DROP TABLE tenant',
+			];
 
-			await db.unsafe('DROP TABLE auth_scim_profiles');
-			await db.unsafe('ALTER TABLE users DROP COLUMN tenant_id');
-			await db.unsafe('DROP TABLE tenant');
+			if (context?.operation === 'fresh') {
+				for (const statement of drops) {
+					await db.unsafe(statement);
+				}
+
+				return;
+			}
+
+			await db.unsafe(
+				whileTablesEmptySql({
+					tables: ['auth_scim_profiles'],
+					message: 'Cannot roll back the SCIM schema while it holds provisioned profiles.',
+					statements: drops,
+				}),
+			);
 		},
 	};
 }

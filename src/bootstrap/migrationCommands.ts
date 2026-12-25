@@ -18,6 +18,7 @@ import {
 	postgresUrlUsername,
 } from '@getstrata/core/tenant/enableTenantRls';
 
+import { LOCAL_WORKSPACE_SLUG } from './auth/accountSchema';
 import { assertAccountSchemaMatches } from './auth/accountSchemaCheck';
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
@@ -195,7 +196,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			}
 
 			const [workspace] = await transaction.unsafe<{ id: number }>(
-				"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
+				`INSERT INTO tenant (slug) VALUES ('${LOCAL_WORKSPACE_SLUG}') RETURNING id`,
 			);
 
 			if (workspace?.id !== 1) {

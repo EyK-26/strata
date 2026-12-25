@@ -1290,3 +1290,28 @@ test('a child whose close fails keeps the resources of every task above it open'
 	assert.deepEqual(new Set(app.state.retainedResources), new Set(['root', 'parent', 'child']));
 	await app.stop();
 });
+
+test('an aborted execution reports its reason only when nothing else failed', async () => {
+	const app = createApplication({ providers: [] });
+
+	const reason = new Error('the client went away');
+
+	const other = new Error('cleanup failed');
+
+	await app.start();
+	const request = new AbortController();
+
+	const error = await rejected(
+		app.run(
+			{ kind: 'command', actor: { kind: 'system', policy: 'test' }, signal: request.signal },
+			async (scope) => {
+				await scope.acquire(failureSpec('other', other)).catch(() => {});
+				await scope.acquire(failureSpec('stopped', reason)).catch(() => {});
+				request.abort(reason);
+			},
+		),
+	);
+
+	occurrences(error, [other, reason]);
+	await app.stop();
+});

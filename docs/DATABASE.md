@@ -424,6 +424,11 @@ files before rolling them back. Consecutive
 transactional downs share a transaction, so a failed rollback guard leaves that
 segment applied. A nontransactional migration runs on its own.
 
+The framework's own migrations roll back while their tables are empty and refuse once a
+rollback would delete rows: failed jobs, audit entries, undelivered events and unfinished job
+flows; users, the initial administrator claim, and under row-level security any workspace but
+the local `default` one; SCIM profiles; encryption rotation checkpoints.
+
 A fresh reset whose inventory is fully transactional either replaces and reapplies
 the full schema, or preserves the original state when a migration fails. A
 nontransactional migration requires PostgreSQL to commit the reset before

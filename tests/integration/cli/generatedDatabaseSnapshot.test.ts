@@ -119,7 +119,7 @@ try {
 } finally { assert.equal((await runtime.stop()).successful,true); }
 await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,1); }, {environment:snapshot});
 await assert.rejects(() => rollback({...snapshot,APP_ENV:"production"}), /Rollback changes the database schema in the production environment; pass --force to confirm/);
-await assert.rejects(() => rollback(snapshot), /Encryption rotation checkpoints require explicit administrative archival/);
+await assert.rejects(() => rollback(snapshot), /Cannot roll back the account schema while it holds users/);
 await fresh(snapshot);
 await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,0); }, {environment:snapshot});
 console.log("PASS generated root-anchored database snapshot");

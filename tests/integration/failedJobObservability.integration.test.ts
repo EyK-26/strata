@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createMetricsRoutes, createMetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservation,
@@ -459,31 +458,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 			const error = actual.reason;
 
-			expect(error).toBeInstanceOf(AggregateError);
-
-			if (!(error instanceof AggregateError)) {
-				throw error;
-			}
-
-			expect(error.message).toBe('Execution task failures.');
-			expect(error.errors).toHaveLength(2);
-			const [transaction, timeout] = error.errors;
-
-			expect(transaction).toBeInstanceOf(PersistenceError);
-
-			if (!(transaction instanceof PersistenceError)) {
-				throw new Error('Missing transaction disposition.');
-			}
-
-			expect(transaction.code).toBe('DATABASE_TRANSACTION_FAILED');
-			expect(transaction.data).toBe('not-started');
-			expect(Object.hasOwn(transaction, 'result')).toBe(false);
-			expect(timeout).toBeInstanceOf(Error);
-			expect(Object.getPrototypeOf(timeout)).toBe(Error.prototype);
-			expect(timeout.message).toBe('SQL observation timed out.');
-			expect(Object.hasOwn(timeout, 'cause')).toBe(false);
-			expect(transaction.cause).toBe(timeout);
-			expect(error.cause).toBe(transaction);
+			expect(error).toBeInstanceOf(Error);
+			expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+			expect((error as Error).message).toBe('SQL observation timed out.');
+			expect(Object.hasOwn(error as Error, 'cause')).toBe(false);
 			const observedCaller = await bounded(caller, 'Collector waiter did not settle.');
 
 			expect(observedCaller.status).toBe('rejected');

@@ -58,7 +58,7 @@ async function qualify(
 		})(),
 	).rejects.toThrow();
 	// Ordinary rollback must not silently reactivate suspended accounts or revive proofs.
-	await expect(migration.down(db)).rejects.toThrow('administrative');
+	await expect(migration.down(db)).rejects.toThrow('while there are users');
 	await db.unsafe('UPDATE users SET is_active=FALSE WHERE id=1');
 	for (const table of ['sessions', 'api_tokens']) {
 		await db.unsafe(`INSERT INTO ${table} (id,user_id) VALUES (1,1),(2,2)`);
@@ -111,7 +111,7 @@ async function qualify(
 			table.integer('auth_version').default(0);
 		});
 	});
-	await expect(migration.down(db)).rejects.toThrow('administrative');
+	await expect(migration.down(db)).rejects.toThrow('while there are users');
 	await migration.down(db, { operation: 'fresh' });
 	const rows = await db.unsafe<Record<string, unknown>>('SELECT * FROM users ORDER BY id');
 

@@ -2033,11 +2033,11 @@ export default probeModule;
 
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe('ok');
-				// Every starter has encryption rotation checkpoints, so ordinary rollback is refused.
+				// The seeded users stop an ordinary rollback before it drops anything.
 				const { migrations } = await import(join(app, 'src/composition.ts'));
 
 				await expect(migrations.rollback({ ...process.env })).rejects.toThrow(
-					'Encryption rotation checkpoints require explicit administrative archival.',
+					'Cannot roll back the account schema while it holds users',
 				);
 				expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
 				const sql = new SQL(databaseUrl);

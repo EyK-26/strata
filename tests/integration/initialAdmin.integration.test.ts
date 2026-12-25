@@ -352,7 +352,9 @@ console.log("fixture.provisioned");`,
 		).toEqual([{ tenant_id: 1, role: 'owner', status: 'active' }]);
 	}
 
-	await expect(schema.down(db)).rejects.toThrow('administrative credential-reset procedure');
+	await expect(schema.down(db)).rejects.toThrow(
+		'Cannot roll back the account schema while it holds users',
+	);
 	// Deleting the account does not rearm the one-time provisioning command.
 	await db.unsafe(`DELETE FROM ${users} WHERE is_admin=${adminLiteral}`);
 	const removedAdmin = await command('third@example.test');
