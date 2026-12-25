@@ -55,7 +55,7 @@ export async function serveApplication(start) {
 }
 
 export async function buildApplication(application, { root }) {
-  const start = application.createApp ?? application.bootstrapApp;
+  const start = application.boot;
   const server = join(root, 'server.ts');
 
   return {

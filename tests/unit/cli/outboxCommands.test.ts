@@ -70,7 +70,7 @@ test('outbox commands use command boots and preserve shutdown failures', async (
 			`
 let boots = 0;
 let stops = 0;
-export function bootstrapApp({ migrate, mode }) {
+export function boot({ migrate, mode }) {
 	if (migrate !== false || mode !== 'command') throw new Error('unexpected boot options');
 	if (stops !== boots) throw new Error('previous owner was not stopped exactly once');
 	const attempt = ++boots;

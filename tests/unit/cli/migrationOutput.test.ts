@@ -18,11 +18,11 @@ import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 async function writeApplication(root: string, body: string): Promise<string> {
-	const path = join(root, 'createApp.ts');
+	const path = join(root, 'commands.ts');
 
 	await writeFile(
 		path,
-		`export function createApp() { return { context: { async dispose() {} } }; }
+		`export function boot() { return { context: { async dispose() {} } }; }
 export const migrations = {
   async rollback() { return 0; },
   async status() { return []; },
@@ -32,7 +32,7 @@ export const migrations = {
 `,
 	);
 
-	return writeFakeApplication(root, 'createApp.ts');
+	return writeFakeApplication(root, 'commands.ts');
 }
 
 for (const [result, summary] of [
@@ -134,9 +134,9 @@ test('migrate:rollback and migrate:status hand their validated environment to th
 	const previousAppEnv = process.env.APP_ENV;
 
 	try {
-		await writeFakeApplication(root, 'createApp.ts');
+		await writeFakeApplication(root, 'commands.ts');
 		await writeFile(
-			join(root, 'createApp.ts'),
+			join(root, 'commands.ts'),
 			`export const migrations = {
   async migrate() {},
   async fresh() {},
@@ -346,7 +346,7 @@ test('pretend inspects migration history without applying migrations or loading 
 	const output = captureConsole();
 
 	try {
-		const application = join(root, 'createApp.ts');
+		const application = join(root, 'commands.ts');
 
 		const seed = join(root, 'seed.ts');
 
@@ -371,13 +371,13 @@ export const migrations = {
 export { calls };
 `,
 		);
-		const app = { root, application: await writeFakeApplication(root, 'createApp.ts'), seed };
+		const app = { root, application: await writeFakeApplication(root, 'commands.ts'), seed };
 
 		await expect(migrateCommand(app, ['--pretend', '--seed'])).rejects.toThrow(
 			'migrate --pretend cannot run with --seed.',
 		);
 
-		const migrations = await import(join(root, 'createApp.ts'));
+		const migrations = await import(join(root, 'commands.ts'));
 
 		expect(migrations.calls).toBe(0);
 		await migrateCommand(app, ['--pretend']);
@@ -593,7 +593,7 @@ test('--test does not get a destructive command past the environment or database
 		try {
 			await withProcessEnvironment({ ...testTargets, APP_ENV: 'development' }, async () => {
 				await migrateStatusCommand(app, ['--test']);
-				await writeFakeApplication(root, 'createApp.ts');
+				await writeFakeApplication(root, 'commands.ts');
 				expect(
 					await runCli({ cwd: root, exitProcess: false, argv: ['migrate:rollback', '--test'] }),
 				).toBe(0);

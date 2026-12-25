@@ -1,5 +1,5 @@
 /** External installed app, actual HTTP/CSRF and SMTP through an owned Mailpit.
- * Use --published=VERSION and STARTER_JOURNEY_PARENT to qualify registry output. */
+ * STARTER_JOURNEY_PARENT selects where the app is generated. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -29,19 +29,16 @@ import {
 	starterJourneyProfiles,
 } from '../tests/helpers/starterJourneyProfiles';
 
-import { importApplication } from './generated-app.ts';
+import { loadGeneratedApp } from './generated-app.ts';
 
 const internal = process.argv.includes('--internal-guard');
 
-assert.ok(!internal || !process.argv.some((arg) => arg.startsWith('--published=')));
 const selectedProfile = (internal ? guardRegressionProfiles : starterJourneyProfiles).find(
 	(item) => item.name === process.argv[2],
 );
 
 assert.ok(selectedProfile, 'Choose a registered starter journey profile.');
 const profile = selectedProfile;
-
-const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.split('=')[1];
 
 const provision = profile.name === 'api-token-none' || profile.name === 'react-cookie-none';
 
@@ -64,7 +61,6 @@ const fixture = await createGeneratedSecurityApp(
 	],
 	{
 		publicProfile: !internal,
-		publishedVersion,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
 		runtimeRole: 'dedicated',
 	},
@@ -314,7 +310,7 @@ try {
 		assert.equal(await command.exited, 0, 'initial administrator command');
 	}
 
-	const { bootstrapApp } = await importApplication(fixture.app);
+	const { boot: bootGenerated } = await loadGeneratedApp(fixture.app);
 
 	const User: AuthoredModelClass<UserFields, 'id', Model<UserFields, 'id'>> = (
 		await import(join(fixture.app, 'src/models/User.ts'))
@@ -342,7 +338,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts: accountDirectory } = await importApplication(fixture.app);
+	const { accounts: accountDirectory } = await loadGeneratedApp(fixture.app);
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
 	const accountEmails = accountDirectory.bindEmails(createFieldEncryptionCodec(process.env));
@@ -352,7 +348,7 @@ try {
 		effects: readonly ModelEffectsDeclaration[] = [],
 	) {
 		supervisor.signal.throwIfAborted();
-		const boot = await bootstrapApp({
+		const boot = await bootGenerated({
 			migrate: false,
 			mode: 'http',
 			server: { port, native: { hostname: '127.0.0.1' } },

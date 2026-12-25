@@ -38,8 +38,6 @@ const DOCKER_SERVICE_LABELS: Record<DockerServiceName, string> = {
 };
 
 interface CorporateExtras {
-	mfa: boolean;
-	emailVerification: boolean;
 	scim: boolean;
 	metrics: boolean;
 	oauthGithub: boolean;

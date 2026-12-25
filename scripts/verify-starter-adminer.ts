@@ -1,5 +1,4 @@
-/** Real generated Compose, isolated projects/ports, and actual Adminer/database login.
- * --published=VERSION uses the exact registry generator, never source substitution. */
+/** Real generated Compose, isolated projects/ports, and actual Adminer/database login. */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,12 +7,6 @@ import { join } from 'node:path';
 const root = join(import.meta.dir, '..');
 
 const directory = await mkdtemp(join(tmpdir(), 'strata-adminer-'));
-
-const published = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
-if (published && !/^\d+\.\d+\.\d+$/.test(published)) {
-	throw new Error('Exact published version required.');
-}
 
 const database = 'postgres';
 
@@ -138,9 +131,7 @@ try {
 	];
 
 	const generated = await run(
-		published
-			? [process.execPath, 'x', '--bun', `create-strata@${published}`, ...flags]
-			: [process.execPath, join(root, 'packages/strata-starter/cli.ts'), ...flags],
+		[process.execPath, join(root, 'packages/strata-starter/cli.ts'), ...flags],
 		directory,
 	);
 

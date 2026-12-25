@@ -108,6 +108,38 @@ test('a capability that is not selected adds no route', async () => {
 	expect([...minimal].filter((path) => path.includes('workspace'))).toEqual([]);
 });
 
+test('turning MFA or email verification off removes each of its routes and no other', async () => {
+	const optional = {
+		mfa: [
+			'/account/mfa',
+			'/api/v1/auth/confirm-password',
+			'/api/v1/auth/mfa',
+			'/api/v1/auth/mfa/management',
+			'/confirm-password',
+			'/login/mfa',
+		],
+		emailVerification: [
+			'/api/v1/auth/verification-notification',
+			'/api/v1/auth/verify-email',
+			'/email/verification-notification',
+			'/email/verify',
+		],
+	};
+
+	for (const guards of [['session', 'api'], ['session'], ['api']]) {
+		const every = await paths({ guards }, 'none');
+
+		for (const [option, removed] of Object.entries(optional)) {
+			const without = await paths({ guards, [option]: false }, 'none');
+
+			expect([...every].filter((path) => !without.has(path)).sort()).toEqual(
+				removed.filter((path) => guards.includes('session') || path.startsWith('/api/')),
+			);
+			expect([...without].filter((path) => !every.has(path))).toEqual([]);
+		}
+	}
+});
+
 test('a token-only application serves the account API without browser pages', async () => {
 	const api = await paths({ guards: ['api'] }, 'none');
 

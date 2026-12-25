@@ -3,16 +3,18 @@ import assert from 'node:assert/strict';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 
-import { createAppServer } from './composition.ts';
+import { bootApplication } from '@getstrata/bootstrap/application';
+import definition from './app.ts';
 import badgeModule from './modules/badge/index.ts';
 
 const [denied, allowed, ungranted, member] = process.argv.slice(2);
 
 assert.ok(denied && allowed && ungranted && member);
 
-const boot = await createAppServer({
+const boot = await bootApplication(definition, {
+	mode: 'http',
 	migrate: false,
-	server: { port: 0, native: { hostname: '127.0.0.1' } },
+	environment: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
 });
 
 try {
@@ -70,10 +72,10 @@ const profiles = [
 ];
 
 const openings = await Promise.allSettled(
-	profiles.map(({ configured }) => createAppServer({
+	profiles.map(({ configured }) => bootApplication(definition, {
+	mode: 'http',
 		migrate: false,
-		environment: { ...process.env, API_PREFIX: configured },
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		environment: { ...process.env, API_PREFIX: configured, PORT: '0', HOST: '127.0.0.1' },
 	})),
 );
 

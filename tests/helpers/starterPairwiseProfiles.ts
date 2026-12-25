@@ -17,16 +17,7 @@ type Selection = Readonly<Record<string, Value>>;
 
 export type Dimension = Readonly<{ key: string; values: readonly Value[] }>;
 
-const extras = [
-	'mfa',
-	'emailVerification',
-	'scim',
-	'metrics',
-	'oauthGithub',
-	'oidc',
-	'billing',
-	'webhooks',
-] as const;
+const extras = ['scim', 'metrics', 'oauthGithub', 'oidc', 'billing', 'webhooks'] as const;
 
 export const starterPairwiseDimensions: readonly Dimension[] = Object.freeze(
 	[
@@ -160,7 +151,6 @@ export const starterHighRiskSeeds = Object.freeze([
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'smtp',
-			'extras.mfa': true,
 			'extras.billing': true,
 			'extras.webhooks': true,
 			'docker.enabled': true,
@@ -176,7 +166,6 @@ export const starterHighRiskSeeds = Object.freeze([
 			tenancy: 'rls',
 			frontend: 'react',
 			auth: 'cookie',
-			'extras.mfa': true,
 			'extras.oauthGithub': true,
 			'extras.oidc': true,
 		},
@@ -185,7 +174,7 @@ export const starterHighRiskSeeds = Object.freeze([
 
 /**
  * Compiler constraints depend on authentication and frontend. For each fixed pair,
- * enumerate at most 12 selector completions including mandatory assurance capabilities for passkeys.
+ * enumerate at most 12 selector completions.
  * Compiler rejection is authoritative; no full Cartesian profile set is built.
  */
 function completions(fixed: Selection): { candidates: Record<string, Value>[]; reasons: string[] } {
@@ -197,7 +186,6 @@ function completions(fixed: Selection): { candidates: Record<string, Value>[]; r
 		for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
 			const candidate: Record<string, Value> = {
 				...defaults,
-				...(fixed.passkeys ? { 'extras.mfa': true, 'extras.emailVerification': true } : {}),
 				...fixed,
 				frontend,
 				auth,

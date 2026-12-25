@@ -11,7 +11,7 @@ import {
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 import { fixtureLayers, parseFixtureArgs } from '../tests/helpers/starterFixture.ts';
 
-import { importApplication, writeComposition } from './generated-app.ts';
+import { loadGeneratedApp } from './generated-app.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
@@ -91,7 +91,6 @@ async function main(): Promise<void> {
 			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
-		writeComposition(app);
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
@@ -118,9 +117,10 @@ async function main(): Promise<void> {
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
 
-		const { createAppServer } = await importApplication(app);
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-		const bootstrapped = await createAppServer({
+		const bootstrapped = await bootGenerated({
+			mode: 'http',
 			migrate: true,
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 			onConstructed(owner: ApplicationOwner) {

@@ -1,22 +1,15 @@
 /** Installed RLS exporter SQL-scope proof. HTTP is intercepted at the outbound boundary. */
 import assert from 'node:assert/strict';
 
+import { bootApplication } from '@getstrata/bootstrap/application';
 import {
 	type AuditExportSql,
 	createAuditExporter,
 	writeAuditEvent,
 } from '@getstrata/core/audit/exportAuditLogs';
-import type { Application } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 
-const application: {
-	bootstrapApp(options: { migrate: false; mode: 'command' }): Promise<{
-		application: Application;
-		invoke: PersistenceInvocation;
-		operations?: PersistenceInvocation;
-	}>;
-} = await import(new URL('../composition.ts', import.meta.url).href);
-const app = await application.bootstrapApp({ migrate: false, mode: 'command' });
+const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
+const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 let activeSql = 0;
 const runSql: AuditExportSql = (work) => {
 	const invoke = app.operations;

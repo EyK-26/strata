@@ -31,8 +31,6 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 				'--yes',
 				'--frontend=react',
 				'--auth=cookie-token',
-				'--email-verification',
-				'--mfa',
 				`--tenancy=${tenancy}`,
 				'--saml',
 				'--billing',

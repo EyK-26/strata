@@ -1,9 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 test.each(['none', 'rls'])(
 	'Postgres %s account schema creates the TOTP step column',
@@ -20,24 +18,20 @@ test.each(['none', 'rls'])(
 	},
 );
 
-for (const tenancy of ['none', 'rls']) {
-	for (const enabled of [false, true]) {
-		test(`${tenancy} MFA=${enabled} serves the step consumers only when selected`, async () => {
-			const args = ['--frontend=react', '--auth=cookie-token', `--tenancy=${tenancy}`];
+test.each(['none', 'rls'])(
+	'a %s app serves the step consumers',
+	async (tenancy) => {
+		const paths = Object.keys(
+			await generatedRouteInventory([
+				'--frontend=react',
+				'--auth=cookie-token',
+				`--tenancy=${tenancy}`,
+			]),
+		);
 
-			if (enabled) {
-				args.push('--mfa');
-			}
-
-			expect(compileStarterFeatures(fixtureLayers(parseFixtureArgs(args))).decisions.mfa).toBe(
-				enabled,
-			);
-
-			const paths = Object.keys(await generatedRouteInventory(args));
-
-			for (const route of ['/api/v1/auth/mfa POST', '/login/mfa POST']) {
-				expect(paths.includes(route)).toBe(enabled);
-			}
-		}, 60_000);
-	}
-}
+		for (const route of ['/api/v1/auth/mfa POST', '/login/mfa POST']) {
+			expect(paths).toContain(route);
+		}
+	},
+	60_000,
+);

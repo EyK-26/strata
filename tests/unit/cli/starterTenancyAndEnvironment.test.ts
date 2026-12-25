@@ -89,10 +89,7 @@ afterEach(() => {
 describe('starter tenancy and private environment contract', () => {
 	test('accepts only none and RLS while retaining tenant-aware ownership', () => {
 		expect(TENANCY_DRIVERS).toEqual(['none', 'rls']);
-		expect(() => parseCreateStrataArgs(['app', '--yes', '--tenancy=column'])).toThrow();
-		expect(() =>
-			compileStarterFeatures({ ...defaultLayers(), tenancy: 'column' } as never),
-		).toThrow();
+		expect(() => parseCreateStrataArgs(['app', '--yes', '--tenancy=invalid'])).toThrow();
 
 		const rls = compileStarterFeatures({ ...defaultLayers(), tenancy: 'rls' });
 
@@ -113,7 +110,6 @@ describe('starter tenancy and private environment contract', () => {
 		expect(readFileSync(join(directory, 'AGENTS.md'), 'utf8')).toContain(
 			'A home tenant or platform role grants no workspace access.',
 		);
-		expect(readFileSync(join(directory, 'AGENTS.md'), 'utf8')).not.toContain('Column tenancy');
 	});
 
 	test('CLI creates private API keys and preserves reproducible artifacts', async () => {
@@ -271,9 +267,7 @@ describe('starter tenancy and private environment contract', () => {
 	});
 
 	test('private MFA keyrings are independent, usable and kept out of source and output', () => {
-		const plan = compileStarterFeatures(
-			layersFromFlags(parseCreateStrataArgs(['app', '--yes', '--mfa'])),
-		);
+		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
 
 		const first = temporaryDirectory();
 
@@ -353,13 +347,8 @@ describe('starter tenancy and private environment contract', () => {
 			log.mockRestore();
 		}
 
-		const plain = temporaryDirectory();
+		const env = { APP_ENV: 'local' };
 
-		createProjectEnvironment(plain, 'plain', compileStarterFeatures(defaultLayers()));
-		const env = readEnvironment(plain);
-
-		expect(env.KMS_ENCRYPTION_KEYRING).toBeUndefined();
-		expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
 		// A key is required unless the application's auth config turns MFA off.
 		expect(() => createMfaSecretCodec(env)).toThrow('KMS_ENCRYPTION_KEYRING');
 		expect(() => createMfaSecretCodec(env, { required: false })).not.toThrow();

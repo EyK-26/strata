@@ -56,7 +56,7 @@ describe('a session in process', () => {
 		await writeFile(
 			join(defined.root, 'app.ts'),
 			`const session = Reflect.get(globalThis, "tinkerApplication");
-export const createApp = async (options) => {
+export const boot = async (options) => {
 	const booted = await session.app.boot({ ...options, environment: session.environment });
 	const dispose = async () => {
 		session.disposed++;

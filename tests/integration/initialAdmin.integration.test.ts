@@ -16,7 +16,6 @@ import {
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
-import { writeComposition } from '../../scripts/generated-app';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
@@ -37,13 +36,7 @@ async function exercise(
 	const rls = tenancy === 'rls';
 
 	const layers = layersFromFlags(
-		parseCreateStrataArgs([
-			'admin-app',
-			...(rls ? ['--tenancy', 'rls'] : []),
-			'--mfa',
-			'--email-verification',
-			'--yes',
-		]),
+		parseCreateStrataArgs(['admin-app', ...(rls ? ['--tenancy', 'rls'] : []), '--yes']),
 	);
 
 	expect(layers.auth).toBe('cookie');
@@ -56,7 +49,6 @@ async function exercise(
 		layers,
 		templateRoot: resolveTemplateRoot(),
 	});
-	writeComposition(app);
 	const manifest = await Bun.file(join(app, 'package.json')).json();
 
 	for (const part of ['core', 'bootstrap', 'cli'] as const) {
@@ -122,7 +114,9 @@ async function exercise(
 	await Bun.write(
 		join(app, 'observe.ts'),
 		`import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
-import { accountCommands } from "./src/composition.ts";
+import { buildApplication } from "@getstrata/bootstrap/application";
+import definition from "./src/app.ts";
+const { accountCommands } = await buildApplication(definition, { root: import.meta.dir });
 const environment = Object.freeze({ ...process.env });
 await runInitialAdminCommand(process.argv.slice(2), {
   tenantRequired: accountCommands.tenantRequired,

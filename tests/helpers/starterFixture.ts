@@ -22,8 +22,7 @@ function publicAuthFlags(auth: AuthStack): string[] {
 
 /**
  * Exercise individual guard renderers independently of the public app choices: `--auth`
- * selects a stack without the MFA and email verification defaults of the public flags, and
- * may pair it with either frontend.
+ * selects any stack and may pair it with either frontend.
  */
 function parseFixtureArgs(args: string[]): FixtureFlags {
 	const options: string[] = [];

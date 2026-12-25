@@ -26,7 +26,7 @@ async function fixture(rls = false) {
 		join(root, 'application.ts'),
 		`
 import{appendFileSync}from 'node:fs';
-export function createApp(){
+export function boot(){
 return {
 config:{name:'release'},
 context:{dispose:()=>appendFileSync(${JSON.stringify(trace)},'|disposed')},

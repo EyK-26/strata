@@ -8,8 +8,6 @@ function renderAuthConfig(plan: StarterFeaturePlan): string {
 		'model: User,',
 		`guards: ${JSON.stringify(d.authMechanisms)},`,
 		`registration: ${plan.layers.registration === true},`,
-		...(d.emailVerification ? [] : ['emailVerification: false,']),
-		...(d.mfa ? [] : ['mfa: false,']),
 		// Each flag is written out: `strata install` switches it on.
 		`passkeys: ${plan.layers.passkeys === true},`,
 		`github: ${d.github},`,

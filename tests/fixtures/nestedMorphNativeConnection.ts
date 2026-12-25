@@ -2,6 +2,7 @@
 import { afterEach } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { buildApplication } from '@getstrata/bootstrap/application';
 import type { OpenOutcome, ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
@@ -46,18 +47,8 @@ export async function withIsolatedBoundDatabase<T>(
 	assert.ok(engine === 'postgres');
 	const { resolveDatabaseOptions }: typeof import('@getstrata/bootstrap/databaseCommands') =
 		await import('@getstrata/bootstrap/databaseCommands');
-	const {
-		migrations,
-	}: {
-		migrations: {
-			withDatabase<T>(
-				environment: Readonly<Record<string, string | undefined>>,
-				work: (connection: {
-					unsafe<Row>(text: string, params?: readonly unknown[]): Promise<Row[]>;
-				}) => Promise<T>,
-			): Promise<T>;
-		};
-	} = await import(new URL('./src/composition.ts', import.meta.url).href);
+	const { default: definition } = await import(new URL('./src/app.ts', import.meta.url).href);
+	const { migrations } = await buildApplication(definition, { root: import.meta.dir });
 	const runSchema = (schema: Parameters<typeof Schema.run>[1]) =>
 		migrations.withDatabase(Object.freeze({ ...process.env }), (connection) =>
 			Schema.run(connection, schema),

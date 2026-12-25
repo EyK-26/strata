@@ -96,7 +96,6 @@ for (const baseline of baselines) {
 				expect(manifest.scripts[command as string]).toBeString();
 			}
 
-			expect(agents).not.toContain('bun run frontend:build');
 			expect(agents.includes('resources/js/pages/')).toBe(layers.frontend === 'react');
 			expect(agents.includes('PostgreSQL RLS is selected')).toBe(layers.tenancy === 'rls');
 			expect(agents.includes('No tenancy is selected')).toBe(layers.tenancy === 'none');

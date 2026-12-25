@@ -9,8 +9,6 @@ import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
 const modelWriteHooks = process.argv.includes('--model-write-hooks');
 
 const nativeRouteContracts = process.argv.includes('--native-route-contracts');
@@ -43,7 +41,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ publishedVersion, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{ parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
 
 const env = {

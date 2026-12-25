@@ -451,7 +451,7 @@ import type {Application} from '@getstrata/core/contracts/application';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {DB,modelTable} from '@getstrata/core/database/model';
 import {defineTable} from '@getstrata/core/database/table';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
@@ -486,7 +486,7 @@ function nativeDuplicate(error:unknown):boolean{
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const dispatch=createInProcessHandler({routes:app.routes,environment:process.env});
  const stockUrl='http://localhost:3000/api/v1/stock-items';
  const csrfPath='/api/v1/auth/csrf';
@@ -660,10 +660,10 @@ export default async function CatalogSeeder(_context: SeedContext): Promise<void
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import {StockItem} from './src/models/StockItem.ts';
 import {StockItemController} from './src/http/controllers/StockItemController.ts';
-const app=await bootstrapApp({migrate:false,mode:'command'});
+const app=await bootApplication(definition, {migrate:false,mode:'command'});
 try{
  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.generated-seed'}},async({database})=>{
   assert.equal((await database.model(StockItem).find('seeded-001'))?.toObject().sku,'seeded-001');
@@ -677,10 +677,10 @@ console.log('seeder workflow passed');
 			join(fixture.app, 'resource-contract.ts'),
 			`import assert from 'node:assert/strict';
 import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import { bootstrapApp } from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import { ShopWidget } from './src/models/Shop/Widget.ts';
 
-const app = await bootstrapApp({ migrate: false, mode: 'command' });
+const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 try {
   const origin = 'http://localhost:3000';
   const dispatch = createInProcessHandler({ routes: app.routes, environment: process.env });

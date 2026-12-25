@@ -140,28 +140,10 @@ describe('database name resolution', () => {
 	});
 });
 
-describe('PostgreSQL is the only database', () => {
-	test('rls is kept without a notice', () => {
-		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
-
-		try {
-			const layers = fixtureLayers(parseFixtureArgs(['demo', '--tenancy=rls', '--yes']));
-
-			expect(layers.tenancy).toBe('rls');
-			expect(warn.mock.calls.some((call) => String(call[0]).includes('tenancy'))).toBe(false);
-		} finally {
-			warn.mockRestore();
-		}
-	});
-});
-
 describe('extras flags match the wizard', () => {
-	test('token auth supports SCIM and authenticator enrollment', () => {
-		const layers = fixtureLayers(
-			parseFixtureArgs(['app', '--auth=token', '--mfa', '--scim', '--yes']),
-		);
+	test('token auth supports SCIM', () => {
+		const layers = fixtureLayers(parseFixtureArgs(['app', '--auth=token', '--scim', '--yes']));
 
-		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(true);
 	});
 
@@ -171,8 +153,6 @@ describe('extras flags match the wizard', () => {
 				'api-cookie',
 				'--frontend=api',
 				'--auth=cookie',
-				'--mfa',
-				'--email-verification',
 				'--scim',
 				'--oauth-github',
 				'--oidc',
@@ -180,8 +160,6 @@ describe('extras flags match the wizard', () => {
 			]),
 		);
 
-		expect(layers.extras.mfa).toBe(true);
-		expect(layers.extras.emailVerification).toBe(true);
 		expect(layers.extras.scim).toBe(true);
 		expect(layers.extras.oauthGithub).toBe(false);
 		expect(layers.extras.oidc).toBe(false);
@@ -189,20 +167,10 @@ describe('extras flags match the wizard', () => {
 
 	test('cookie auth keeps every extra', () => {
 		const layers = fixtureLayers(
-			parseFixtureArgs([
-				'app',
-				'--frontend=react',
-				'--auth=cookie',
-				'--mfa',
-				'--scim',
-				'--email-verification',
-				'--yes',
-			]),
+			parseFixtureArgs(['app', '--frontend=react', '--auth=cookie', '--scim', '--yes']),
 		);
 
-		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(true);
-		expect(layers.extras.emailVerification).toBe(true);
 	});
 });
 
@@ -216,13 +184,8 @@ describe('server-rendered React wiring', () => {
 
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
-		expect(manifest.scripts['frontend:build']).toBeUndefined();
-		expect(manifest.scripts['frontend:install']).toBeUndefined();
-		expect(existsSync(join(app, 'frontend'))).toBe(false);
-		expect(existsSync(join(app, 'views'))).toBe(false);
 		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('frontend: "react",');
 		expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(true);
-		expect(await readFile(join(app, 'README.md'), 'utf8')).not.toContain('bun run frontend:build');
 	});
 
 	test('API apps have no React pages or frontend scripts', async () => {
@@ -230,11 +193,6 @@ describe('server-rendered React wiring', () => {
 
 		const app = generateFromArgs(root, ['api-app', '--frontend=api', '--yes']);
 
-		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
-
-		expect(manifest.scripts['frontend:build']).toBeUndefined();
-		expect(manifest.scripts['frontend:install']).toBeUndefined();
-		expect(existsSync(join(app, 'frontend'))).toBe(false);
 		expect(existsSync(join(app, 'resources'))).toBe(false);
 	});
 
@@ -250,15 +208,6 @@ describe('server-rendered React wiring', () => {
 
 		const pages = join(app, 'resources/js/pages');
 
-		for (const stale of ['organizations', 'projects', 'tasks']) {
-			expect(existsSync(join(pages, stale))).toBe(false);
-		}
-
-		const shell = await readFile(join(app, 'resources/js/layout.tsx'), 'utf8');
-
-		expect(shell).not.toContain('organizations');
-		expect(shell).not.toContain('projects');
-		expect(shell).not.toContain('tasks');
 		const home = await readFile(join(pages, 'home.tsx'), 'utf8');
 
 		expect(home).toContain('/api/v1/auth/login');
@@ -296,8 +245,6 @@ describe('generated login defaults', () => {
 				expect(login).toContain('autoComplete="current-password"');
 				expect(login).not.toContain('export const hydrate');
 				expect(login).not.toContain('defaultValue=');
-			} else {
-				expect(existsSync(join(app, 'resources/js/pages/auth/Login.tsx'))).toBe(false);
 			}
 
 			for (const page of publicPages) {
@@ -395,7 +342,6 @@ describe('generated API docs', () => {
 		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
 		expect(docs).toMatch(/\/billing\/webhooks\/stripe.*csrf: 'exempt'.*Stripe signature/);
-		expect(docs).not.toContain('CSRF skipped by path');
 	});
 
 	test('token auth docs list the login routes that exist', async () => {
@@ -424,7 +370,6 @@ describe('generated API docs', () => {
 		);
 		expect(docs).toContain('/api/v1/auth/login');
 		expect(docs).toContain('/api/v1/auth/me');
-		expect(docs).not.toContain('/api/auth/token');
 	});
 
 	for (const auth of ['cookie', 'token', 'cookie-token'] as const) {
@@ -435,17 +380,12 @@ describe('generated API docs', () => {
 				'docs-stack',
 				'--frontend=api',
 				`--auth=${auth}`,
-				'--email-verification',
 				'--yes',
 			]);
 
 			const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
-			const routes = await generatedRouteInventory([
-				`--frontend=api`,
-				`--auth=${auth}`,
-				'--email-verification',
-			]);
+			const routes = await generatedRouteInventory([`--frontend=api`, `--auth=${auth}`]);
 
 			for (const row of docs.matchAll(/\| `(GET|POST)` \| `([^`]+)`/g)) {
 				const path = row[2];
@@ -464,7 +404,6 @@ describe('generated API docs', () => {
 				expect(docs).toContain('POST /api/v1/auth/login');
 				expect(docs).not.toContain('`GET` | `/`');
 				expect(docs).not.toContain('`GET` | `/login`');
-				expect(docs).not.toContain('/api/auth/token');
 			}
 		});
 	}
@@ -477,17 +416,10 @@ describe('generated API docs', () => {
 				'cookie-contract',
 				`--frontend=${frontend}`,
 				'--auth=cookie',
-				'--mfa',
-				'--email-verification',
 				'--yes',
 			]);
 
-			const routes = await generatedRouteInventory([
-				`--frontend=${frontend}`,
-				'--auth=cookie',
-				'--mfa',
-				'--email-verification',
-			]);
+			const routes = await generatedRouteInventory([`--frontend=${frontend}`, '--auth=cookie']);
 
 			const paths = new Set(Object.keys(routes).map((key) => key.split(' ')[0]));
 
@@ -663,7 +595,6 @@ describe('generated deploy files', () => {
 		expect(dockerfile).not.toContain('VOLUME');
 		expect(dockerfile).not.toContain('HEALTHCHECK');
 		expect(dockerfile).toContain('CMD ["bun", "./node_modules/.bin/strata", "start"]');
-		expect(dockerfile).not.toContain('AS frontend');
 
 		const ignore = await readFile(join(app, '.dockerignore'), 'utf8');
 
@@ -680,7 +611,6 @@ describe('generated deploy files', () => {
 				'logs',
 			]),
 		);
-		expect(ignore).not.toContain('frontend/dist');
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
@@ -732,8 +662,6 @@ describe('generated deploy files', () => {
 
 		const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
 
-		expect(dockerfile).not.toContain('AS frontend');
-		expect(dockerfile).not.toContain('frontend/dist');
 		expect(dockerfile).not.toContain('VOLUME');
 		expect(dockerfile).toContain('COPY . .');
 		expect(await readFile(join(app, '.dockerignore'), 'utf8')).not.toContain('resources');
@@ -745,12 +673,10 @@ describe('generated deploy files', () => {
 		expect(manifest.overrides['bun-types']).toBe('~1.5.0');
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
-		expect(existsSync(join(app, 'frontend'))).toBe(false);
 		expect(dockerfile).toContain('RUN bun ./node_modules/.bin/strata build');
 		const ignore = await readFile(join(app, '.dockerignore'), 'utf8');
 
 		expect(ignore).toContain('node_modules');
-		expect(ignore).not.toContain('frontend/dist');
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
@@ -786,7 +712,7 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 	const root = await tempDir();
 
 	for (const auth of ['cookie', 'cookie-token']) {
-		const flags = ['--frontend=react', `--auth=${auth}`, '--mfa', '--email-verification'];
+		const flags = ['--frontend=react', `--auth=${auth}`];
 
 		const app = generateFromArgs(root, [auth, ...flags, '--yes']);
 

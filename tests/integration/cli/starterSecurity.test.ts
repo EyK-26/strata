@@ -15,7 +15,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
-import { writeComposition } from '../../../scripts/generated-app';
+import { loadGeneratedApp } from '../../../scripts/generated-app';
 import type { SeedContext } from '../../../src/bootstrap/contracts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
@@ -106,7 +106,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
-	writeComposition(join(directory, name));
 
 	return join(directory, name);
 }
@@ -160,7 +159,6 @@ describe('starter security flows', () => {
 			'--api-tokens',
 			'--tenancy=rls',
 			'--scim',
-			'--mfa',
 			'--yes',
 		]);
 
@@ -184,7 +182,6 @@ describe('starter security flows', () => {
 			'--api-tokens',
 			'--tenancy=rls',
 			'--scim',
-			'--mfa',
 			'--registration',
 			'--yes',
 		]);
@@ -226,11 +223,11 @@ describe('starter security flows', () => {
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
 		process.env.APP_KEY_PREFIX = 'secboot';
 
-		const { bootstrapApp } = await import(`${join(app, 'src/composition.ts')}`);
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 		async function startHttp() {
 			const { value } = await bootOnFreePort(async (port) =>
-				bootstrapApp({
+				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
@@ -242,7 +239,7 @@ describe('starter security flows', () => {
 
 		const boot = await startHttp();
 
-		let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+		let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
 
 		const server = boot.server;
 
@@ -255,7 +252,7 @@ describe('starter security flows', () => {
 		try {
 			expect(boot.operations).toBeUndefined();
 			await seedGeneratedApp(app);
-			command = await bootstrapApp({ mode: 'command', migrate: false });
+			command = await bootGenerated({ mode: 'command', migrate: false });
 
 			if (!command.operations) {
 				throw new Error('Missing fixture operations invocation.');

@@ -6,8 +6,6 @@ import {
 } from './types.ts';
 
 const noneExtras: CorporateExtras = {
-	mfa: false,
-	emailVerification: false,
 	scim: false,
 	metrics: false,
 	oauthGithub: false,
@@ -18,8 +16,6 @@ const noneExtras: CorporateExtras = {
 };
 
 const enterpriseExtras: CorporateExtras = {
-	mfa: true,
-	emailVerification: true,
 	scim: true,
 	metrics: true,
 	oauthGithub: false,

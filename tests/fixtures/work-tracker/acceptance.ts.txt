@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { bootstrapApp, migrations } from "./src/composition.ts";
+import { accountsOf, bootApplication, buildApplication } from "@getstrata/bootstrap/application";
+import definition from "./src/app.ts";
 import { hashPassword } from "@getstrata/core/auth/password";
 import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
-import { accounts } from "./src/composition.ts";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
+const { accounts } = accountsOf(definition);
+const { migrations } = await buildApplication(definition, { root: import.meta.dir });
 assert.equal(process.env.WORK_TRACKER_TENANCY,"rls","supported work tracker profiles use RLS");
 const cookieMode=process.env.WORK_TRACKER_TRANSPORT==="cookie";
 // Keep the public listener bound while the app chooses its own ephemeral port.
@@ -26,9 +28,9 @@ const origin=listener.url.origin;
 process.env.APP_URL=origin;
 process.env.PORT=String(listener.port);
 const app=await(async()=>{
-  let boot:Awaited<ReturnType<typeof bootstrapApp>>|undefined;
+  let boot:Awaited<ReturnType<typeof bootApplication<"http">>>|undefined;
   try{
-    boot=await bootstrapApp({migrate:true,mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}});
+    boot=await bootApplication(definition,{migrate:true,mode:"http",environment:{...process.env,PORT:"0",HOST:"127.0.0.1"}});
     assert.ok(boot.server,"HTTP application owns its native listener");
     upstream=boot.server.url;
     return boot;
@@ -49,7 +51,7 @@ function merge(response:Response,previous=""){
   return [...jar].map(([key,value])=>key+"="+value).join("; ");
 }
 type Selected=import("@getstrata/core/contracts/persistence").SelectedSession;
-let maintenance:Awaited<ReturnType<typeof bootstrapApp>>|undefined;
+let maintenance:Awaited<ReturnType<typeof bootApplication<"command">>>|undefined;
 const invoke=<T>(work:(db:Selected)=>Promise<T>)=>{
   const run=maintenance?.operations;
   assert.ok(run,"RLS fixture setup requires the command owner's operations connection");
@@ -60,7 +62,7 @@ const count=(table:string)=>invoke(async db=>Number((await db.execute<{n:number}
 const failures:unknown[]=[];
 try {
   assert.equal(app.operations,undefined,"HTTP has no operations capability");
-  maintenance=await bootstrapApp({mode:"command",migrate:false});
+  maintenance=await bootApplication(definition,{mode:"command",migrate:false});
   const password=await hashPassword("Reference-password-2026!");
   await invoke(async db=>{
     const [home]=await execute<{slug:string}>(db,"SELECT slug FROM tenant WHERE id=1");
@@ -71,7 +73,7 @@ try {
     const emails=accounts.bindEmails(createFieldEncryptionCodec(process.env));
     for(const [id,tenant] of [[1,1],[2,1],[3,1],[4,2]]){
       const stored=emails.emailColumns(`actor${id}@example.test`);
-      await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,tenant_id) VALUES(?,?,?,?,?,FALSE,?)",[id,"Actor "+id,stored.email,stored.email_lookup,password,tenant]);
+      await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,tenant_id,email_verified_at) VALUES(?,?,?,?,?,FALSE,?,NOW())",[id,"Actor "+id,stored.email,stored.email_lookup,password,tenant]);
       await execute(db,"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(?,?,'member','active')",[tenant,id]);
     }
   });
@@ -169,7 +171,7 @@ try {
     await db.unsafe("DROP FUNCTION reject_reference_outbox()");
   });
   assert.deepEqual({tasks:await count("work_tasks"),audit:await count("work_audit"),events:await count("strata_outbox_event"),deliveries:await count("strata_outbox_delivery")},before,"outbox failure rolls back task and durable audit");
-  const workerApp=await bootstrapApp({mode:"outbox-worker",migrate:false});
+  const workerApp=await bootApplication(definition,{mode:"outbox-worker",migrate:false});
   const polling=workerApp.outboxWorker.start();
   void polling.catch(error=>console.error("Worker polling error",error));
   try {

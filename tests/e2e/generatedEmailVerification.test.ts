@@ -15,7 +15,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 				[
 					'--frontend=react',
 					'--auth=cookie',
-					'--email-verification',
 					'--no-saml',
 					'--no-scim',
 					'--no-metrics',

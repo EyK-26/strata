@@ -24,8 +24,6 @@ postgresAdminTest(
 			'--mail=log',
 			'--no-docker',
 			'--no-scim',
-			'--mfa',
-			'--email-verification',
 			'--no-metrics',
 		]);
 

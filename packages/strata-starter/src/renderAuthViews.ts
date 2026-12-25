@@ -425,7 +425,7 @@ export default function ResetPassword({ passwordHelp }: { passwordHelp: string }
 `,
 	};
 
-	if (plan.decisions.pendingMfa) {
+	if (plan.decisions.cookie) {
 		files['resources/js/pages/auth/mfa-challenge.tsx'] =
 			`import { Form, useForm } from "@getstrata/bootstrap/react";
 import { AuthCard } from "../../components/auth-form";
@@ -543,9 +543,8 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
 `;
 	}
 
-	if (plan.layers.extras.emailVerification) {
-		files['resources/js/pages/auth/verify-email.tsx'] =
-			`import { Form, useForm } from "@getstrata/bootstrap/react";
+	files['resources/js/pages/auth/verify-email.tsx'] =
+		`import { Form, useForm } from "@getstrata/bootstrap/react";
 import { AuthCard } from "../../components/auth-form";
 
 export default function VerifyEmail() {
@@ -561,7 +560,6 @@ export default function VerifyEmail() {
   );
 }
 `;
-	}
 
 	return files;
 }

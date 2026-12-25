@@ -54,19 +54,13 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
-			'--mfa',
-			'--email-verification',
 			'--docker',
 			'--docker-services=postgres,redis,mailpit,adminer',
 		],
 	},
 	{
 		name: 'api-token-security-extras',
-		flags: ['--frontend=api', '--tenancy=none', '--scim', '--email-verification'],
-	},
-	{
-		name: 'react-rls-cookie-security-extras',
-		flags: ['--frontend=react', '--tenancy=rls', '--mfa', '--email-verification'],
+		flags: ['--frontend=api', '--tenancy=none', '--scim'],
 	},
 	{ name: 'defaults', flags: [] },
 	{ name: 'api-passkeys', flags: ['--frontend=api', '--passkeys'] },
@@ -97,8 +91,6 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 			'--api-tokens',
 			'--tenancy',
 			'rls',
-			'--mfa',
-			'--email-verification',
 			'--scim',
 			'--metrics',
 			'--oauth-github',
@@ -112,12 +104,8 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 		flags: ['--frontend', 'api'],
 	},
 	{
-		name: 'react-cookie-security-extras',
-		flags: ['--frontend=react', '--tenancy=none', '--mfa', '--email-verification'],
-	},
-	{
 		name: 'api-token-redis',
-		flags: ['--frontend=api', '--queue=redis', '--cache=redis', '--email-verification'],
+		flags: ['--frontend=api', '--queue=redis', '--cache=redis'],
 	},
 	{
 		name: 'react-rls-cookie-token',

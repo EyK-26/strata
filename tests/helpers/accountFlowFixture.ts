@@ -94,8 +94,6 @@ async function createAccountFlowSchema(admin: SQL) {
 				'--passkeys',
 				'--oidc',
 				'--tenancy=rls',
-				'--mfa',
-				'--email-verification',
 			]),
 		),
 	);

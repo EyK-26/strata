@@ -130,11 +130,11 @@ describe('rules', () => {
 	// the path refuses every escape from the application and allows its own src/bootstrap.
 	test.each([
 		['src/module.ts', '../../src/core/http/response', true],
-		['src/http/controllers/Home.ts', '../../../../src/bootstrap/createApp', true],
+		['src/http/controllers/Home.ts', '../../../../src/bootstrap/application', true],
 		['resources/js/pages/home.tsx', '../../../../packages/strata-cli/src/index', true],
 		['src/module.ts', '../package.json', false],
-		['tests/http.test.ts', '../src/bootstrap/createApp.ts', false],
-		['src/http/controllers/Home.ts', '../../bootstrap/createApp', false],
+		['tests/http.test.ts', '../src/bootstrap/application.ts', false],
+		['src/http/controllers/Home.ts', '../../bootstrap/application', false],
 		['src/module.ts', '@getstrata/bootstrap/contracts', false],
 	] as const)('%s importing %s escapes the application: %p', (file, specifier, forbidden) => {
 		expect(OUTSIDE_APPLICATION.forbids(specifier, file)).toBe(forbidden);
@@ -178,7 +178,7 @@ describe('checkImportRules', () => {
 			'src/rootType.ts': "export type { Application } from '@getstrata/core';\n",
 			'src/barrel.ts':
 				"import type { Model } from '@getstrata/core/database';\nexport type { Model };\n",
-			'src/relative.ts': "export * from '../../src/bootstrap/createApp';\n",
+			'src/relative.ts': "export * from '../../src/bootstrap/application';\n",
 			'src/pages/Dynamic.tsx':
 				"export default async () => <p>{(await import('@getstrata/core/http')).name}</p>;\n",
 			'src/clean.tsx':
@@ -194,7 +194,7 @@ describe('checkImportRules', () => {
 		expect(result.violations.map(formatViolation).sort()).toEqual([
 			"src/barrel.ts: '@getstrata/core/database' (type-import) shared-barrel: import granular @getstrata/core/database/* or @getstrata/core/http/* subpaths, not the barrel",
 			"src/pages/Dynamic.tsx: '@getstrata/core/http' (dynamic-import) shared-barrel: import granular @getstrata/core/database/* or @getstrata/core/http/* subpaths, not the barrel",
-			"src/relative.ts: '../../src/bootstrap/createApp' (import-statement) outside-application: import a public @getstrata/core/* or @getstrata/bootstrap/* subpath, not a path outside the application",
+			"src/relative.ts: '../../src/bootstrap/application' (import-statement) outside-application: import a public @getstrata/core/* or @getstrata/bootstrap/* subpath, not a path outside the application",
 			"src/root.ts: '@getstrata/core' (import-statement) root-entry: import a concrete @getstrata/core/* subpath, not the root @getstrata/core entry",
 			"src/rootType.ts: '@getstrata/core' (type-import) root-entry: import a concrete @getstrata/core/* subpath, not the root @getstrata/core entry",
 		]);

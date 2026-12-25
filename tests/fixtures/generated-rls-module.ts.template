@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 
-import { createAppServer } from './composition.ts';
+import { bootApplication } from '@getstrata/bootstrap/application';
+import definition from './app.ts';
 
 const [phase, first, second, ungranted, blocked, excessive, member, owner] = process.argv.slice(2);
 
 assert.ok(first && second && ungranted && excessive && member && owner);
 
-const boot = await createAppServer({
+const boot = await bootApplication(definition, {
+	mode: 'http',
 	migrate: false,
-	server: { port: 0, native: { hostname: '127.0.0.1' } },
+	environment: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
 });
 
 try {

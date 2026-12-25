@@ -41,23 +41,23 @@ describe('M1 application owner boundary', () => {
 
 	test.each([
 		'import { type Application } from "../contracts/application.ts";',
-		'import { setActiveApplicationContext } from "./applicationRegistry";',
+		'import { createAsyncContextStore } from "./asyncContextStore";',
 		'import type { AppContext } from "../contracts/di";',
 		'import type { Connection } from "@getstrata/core/database/connection";',
 		'import "../contracts/application";',
 		'import { Application } from "../contracts/application";',
 		'import type { Application } from "../contracts/application" with { type: "json" };',
 		'import type { Helper } from "./application/helper";',
-		'const loader = import("./applicationRegistry");',
-		'const path = "./applicationRegistry"; const loader = import(path);',
-		'type Owner = import("./applicationRegistry").Owner;',
-		'import oldOwner = require("./applicationRegistry");',
+		'const loader = import("./asyncContextStore");',
+		'const path = "./asyncContextStore"; const loader = import(path);',
+		'type Owner = import("./asyncContextStore").AsyncContextStore<string>;',
+		'import oldOwner = require("./asyncContextStore");',
 	])('rejects unsupported dependency syntax: %s', async (source) => {
 		expect((await inspect(source)).some((issue) => issue.rule === 'dependency')).toBe(true);
 	});
 
 	test.each([
-		'const load = require; load("./applicationRegistry");',
+		'const load = require; load("./asyncContextStore");',
 		'require("bun").serve({});',
 		'const { serve } = Bun; serve({});',
 		'Bun["serve"]({});',
@@ -106,7 +106,7 @@ describe('M1 application owner boundary', () => {
 		'declare namespace Runtime { const value: unknown; }',
 		'import type { Provider } from "./di";',
 		'export { Application };',
-		'export type { Owner } from "../runtime/applicationRegistry";',
+		'export type { AsyncContextStore } from "../runtime/asyncContextStore";',
 	])('rejects contract value/dependency declarations: %s', async (source) => {
 		expect((await inspect(runtime, source)).some((issue) => issue.rule === 'contract-value')).toBe(
 			true,
@@ -171,7 +171,7 @@ describe('M3b1 explicit SQL compiler boundary', () => {
 				'import type { Connection } from "./connection.ts";',
 				'import { getDatabaseDriver } from "../schema/driver.ts";',
 				'import { getDefaultConnection } from "./defaultConnection.ts";',
-				'import { resolveApplicationDependencies } from "../runtime/applicationRegistry.ts";',
+				'import { createAsyncContextStore } from "../runtime/asyncContextStore.ts";',
 			]) {
 				expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 			}
@@ -209,8 +209,8 @@ describe('M2.3 cache and operation boundaries', () => {
 		],
 		['src/bootstrap/bindings/cache.ts', 'import { outsideCacheProvider } from "../outsideCache";'],
 		[
-			'src/bootstrap/cachedJson.ts',
-			'import { resolveApplicationCache } from "./applicationRegistry";',
+			'src/bootstrap/health.ts',
+			'import { createAsyncContextStore } from "../core/runtime/asyncContextStore";',
 		],
 		[
 			'src/core/cache/repository.ts',
@@ -310,7 +310,7 @@ describe('M2.1 neutral value graph', () => {
 	test.each([
 		[
 			'src/core/runtime/serviceGraph.ts',
-			'import { resolveApplicationCache } from "./applicationRegistry";',
+			'import { createAsyncContextStore } from "./asyncContextStore";',
 		],
 		['src/core/runtime/serviceGraph.ts', 'import type { Request } from "../http/route";'],
 		[
@@ -622,7 +622,7 @@ describe('M3b2 exact ORM closure', () => {
 		['src/core/database/modelQuery.ts', 'const builder = import("./whereBuilder.ts");'],
 		[
 			'src/core/database/modelQuery.ts',
-			'type Owner = import("../runtime/applicationRegistry").Owner;',
+			'type Store = import("../runtime/asyncContextStore").AsyncContextStore<string>;',
 		],
 		['src/core/auth/password.ts', 'import type { Owner } from "../contracts/application";'],
 		['src/core/auth/password.ts', 'import { hash } from "bun";'],

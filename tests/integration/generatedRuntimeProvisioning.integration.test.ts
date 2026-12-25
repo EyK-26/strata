@@ -14,7 +14,6 @@ import {
 } from '../../packages/strata-starter/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
-import { writeComposition } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -104,13 +103,9 @@ for (const [frontend, auth, tenancy] of [
 					templateRoot: resolveTemplateRoot(),
 				});
 
-				writeComposition(app);
-
 				expect(plan.layers.auth).toBe(auth);
 
 				if (standard) {
-					expect(plan.decisions.mfa).toBe(true);
-					expect(plan.decisions.emailVerification).toBe(true);
 					expect(plan.layers.registration).not.toBe(true);
 				}
 
@@ -159,7 +154,7 @@ for (const [frontend, auth, tenancy] of [
 					...(session ? ['SESSION_SECRET'] : []),
 					...(!cookie ? ['SIGNED_URL_SECRET'] : []),
 					...(token ? ['API_TOKEN_DEFAULT_EXPIRY_DAYS'] : []),
-					...(standard ? ['KMS_ENCRYPTION_KEYRING'] : []),
+					'KMS_ENCRYPTION_KEYRING',
 				]) {
 					expect(productionDocs, key).toContain(`\`${key}\``);
 				}
@@ -221,7 +216,9 @@ for (const [frontend, auth, tenancy] of [
 				await Bun.write(
 					join(app, 'probe.ts'),
 					`import {strict as assert} from "node:assert";
-import {accountServices,bootstrapApp} from "./src/composition.ts";
+import {accountsOf,bootApplication} from "@getstrata/bootstrap/application";
+import definition from "./src/app.ts";
+const {accountServices}=accountsOf(definition);
 assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proof must not load development env files");
 if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie")){
  assert.equal(process.env.SESSION_SECRET,undefined,"API-only boot must not require a cookie key");
@@ -234,7 +231,7 @@ if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
 if(process.env.TENANCY_DRIVER==="none")assert.equal(process.env.OPERATIONS_DATABASE_URL,undefined);
-const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
+const app=await bootApplication(definition,{mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
  const authServices=app.context.container.resolve(accountServices);
@@ -288,9 +285,7 @@ try {
 						MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 						// Only the documented variables: no FEATURE_* flags. The generated config
 						// and the framework defaults decide what is enforced.
-						...(standard
-							? { KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')) }
-							: {}),
+						KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')),
 					};
 
 					for (const key of ['APP_DATABASE_URL', 'MIGRATION_DATABASE_URL', 'STRATA_APP_PASSWORD']) {
@@ -347,29 +342,27 @@ try {
 						}
 					}
 
-					if (standard) {
-						// MFA is on, so the boot guard refuses a deployment that left out the keyring.
-						const { KMS_ENCRYPTION_KEYRING: _keyring, ...withoutKeyring } = env;
+					// MFA is on, so the boot guard refuses a deployment that left out the keyring.
+					const { KMS_ENCRYPTION_KEYRING: _keyring, ...withoutKeyring } = env;
 
-						const refused = Bun.spawn([process.execPath, '--no-env-file', join(app, 'probe.ts')], {
-							cwd: app,
-							env: withoutKeyring,
-							stdout: 'pipe',
-							timeout: 10000,
-							killSignal: 'SIGKILL',
-							stderr: 'pipe',
-						});
+					const refused = Bun.spawn([process.execPath, '--no-env-file', join(app, 'probe.ts')], {
+						cwd: app,
+						env: withoutKeyring,
+						stdout: 'pipe',
+						timeout: 10000,
+						killSignal: 'SIGKILL',
+						stderr: 'pipe',
+					});
 
-						const [exit, stderr] = await Promise.all([
-							refused.exited,
-							new Response(refused.stderr).text(),
-						]);
+					const [exit, stderr] = await Promise.all([
+						refused.exited,
+						new Response(refused.stderr).text(),
+					]);
 
-						expect(exit).not.toBe(0);
-						expect(stderr).toContain(
-							'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
-						);
-					}
+					expect(exit).not.toBe(0);
+					expect(stderr).toContain(
+						'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
+					);
 
 					const runtime = new SQL(postgresUrlOptions(url.href));
 

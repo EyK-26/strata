@@ -12,31 +12,23 @@ const frontend = process.argv[3] ?? (mode === 'sso' ? 'react' : 'api');
 
 const queue = process.argv[4] ?? 'sync';
 
-const publishedVersion = process.argv
-	.find((arg) => arg.startsWith('--published='))
-	?.slice('--published='.length);
-
 assert.ok(['sso', 'http', 'webhook', 'orm'].includes(mode));
 assert.ok(queue === 'sync' || queue === 'redis');
 
 assert.ok(['api', 'react'].includes(frontend));
 assert.ok(mode !== 'sso' || frontend === 'react', 'Browser SSO requires React server views.');
-const fixture = await createGeneratedSecurityApp(
-	'none',
-	[
-		`--frontend=${frontend}`,
-		'--auth=cookie',
-		'--tenancy=none',
-		'--cache=array',
-		`--queue=${queue}`,
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		...(mode === 'sso' ? ['--oidc', '--mfa'] : []),
-		...(mode === 'webhook' ? ['--webhooks'] : []),
-	],
-	{ publishedVersion, assurance: mode === 'sso' ? undefined : false },
-);
+const fixture = await createGeneratedSecurityApp('none', [
+	`--frontend=${frontend}`,
+	'--auth=cookie',
+	'--tenancy=none',
+	'--cache=array',
+	`--queue=${queue}`,
+	'--mail=log',
+	'--no-scim',
+	'--no-metrics',
+	...(mode === 'sso' ? ['--oidc'] : []),
+	...(mode === 'webhook' ? ['--webhooks'] : []),
+]);
 
 let active: ReturnType<typeof Bun.spawn> | undefined;
 
@@ -165,7 +157,6 @@ try {
 			mode,
 			frontend,
 			queue,
-			packageSource: publishedVersion ?? 'packed candidate',
 		}),
 	);
 } finally {

@@ -21,7 +21,7 @@ import {
 } from '../tests/helpers/isolatedPostgres.ts';
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 
-import { importApplication, writeComposition } from './generated-app.ts';
+import { loadGeneratedApp } from './generated-app.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
@@ -121,8 +121,6 @@ async function main(): Promise<void> {
 			templateRoot: resolveTemplateRoot(),
 		});
 
-		writeComposition(app);
-
 		// Write .env as create-strata does: MFA is on by default and reads the private keyring.
 		createProjectEnvironment(app, 'integrations-smoke', features);
 		const keyring = (await readFile(join(app, '.env'), 'utf8')).match(
@@ -210,9 +208,10 @@ async function main(): Promise<void> {
 
 		process.env.STRIPE_WEBHOOK_SECRET = stripeWebhookSecret;
 
-		const { createAppServer } = await importApplication(app);
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-		const bootstrapped = await createAppServer({
+		const bootstrapped = await bootGenerated({
+			mode: 'http',
 			migrate: true,
 			server: { port: listenPort, native: { hostname: '127.0.0.1' } },
 			onConstructed(owner: ApplicationOwner) {

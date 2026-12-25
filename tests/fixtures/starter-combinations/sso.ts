@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { resolve } from 'node:path';
 
+import { accountsOf, bootApplication } from '@getstrata/bootstrap/application';
 import type { Application } from '@getstrata/core/contracts/application';
 import { generateTotp } from '@getstrata/core/security/totp';
 
@@ -143,20 +144,19 @@ Object.assign(process.env, {
 let owner: Application | undefined;
 const failures: unknown[] = [];
 try {
-	const { createAppServer } = await import(resolve(appDir, 'src/composition.ts'));
+	const { default: definition } = await import(resolve(appDir, 'src/app.ts'));
 	const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
 	const selectedPort = reservation.port;
 	origin = reservation.url.origin;
 	await reservation.stop(true);
 	process.env.APP_URL = origin;
 	process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
-	const app = await createAppServer({
+	const app = await bootApplication(definition, {
+		mode: 'http',
 		migrate: false,
-		server: { port: selectedPort, native: { hostname: '127.0.0.1' } },
-		onConstructed: (application: Application) => {
-			owner = application;
-		},
+		environment: { ...process.env, PORT: String(selectedPort), HOST: '127.0.0.1' },
 	});
+	owner = app.application;
 	const server = app.server;
 	assert.ok(server);
 	origin = server.url.origin;
@@ -235,9 +235,9 @@ try {
 	// The provider email alone must never link a password account. Verify the
 	// contact address, then bind the exact issuer, client and provider subject.
 	const { enterpriseIdentityBinding } = await import('@getstrata/bootstrap/auth/accounts');
-	const { accounts } = await import(resolve(appDir, 'src/composition.ts'));
+	const { accounts } = accountsOf((await import(resolve(appDir, 'src/app.ts'))).default);
 	const { createFieldEncryptionCodec } = await import('@getstrata/core/crypto/fieldEncryption');
-	const lookup: string = accounts
+	const lookup = accounts
 		.bindEmails(createFieldEncryptionCodec({ ...process.env }))
 		.emailColumns(email).email_lookup;
 	const database = new Bun.SQL(required(process.env.DATABASE_URL));

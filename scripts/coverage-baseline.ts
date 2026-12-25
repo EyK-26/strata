@@ -27,8 +27,8 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 	starter: {
 		'packages/strata-starter/cli.ts': null,
 		'packages/strata-starter/src/copy.ts': { funcs: 100, lines: 98.21 },
-		'packages/strata-starter/src/generate.ts': { funcs: 100, lines: 96.61 },
-		'packages/strata-starter/src/parseArgs.ts': { funcs: 100, lines: 98.39 },
+		'packages/strata-starter/src/generate.ts': { funcs: 100, lines: 96.86 },
+		'packages/strata-starter/src/parseArgs.ts': { funcs: 100, lines: 98.76 },
 		'packages/strata-starter/src/prompt.ts': { funcs: 95.45, lines: 95.47 },
 		'packages/strata-starter/src/selectPrompt.ts': { funcs: 100, lines: 83.77 },
 	},

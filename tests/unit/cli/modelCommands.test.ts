@@ -131,7 +131,7 @@ export const migrations = {
   },
 };
 
-export async function createApp(options) {
+export async function boot(options) {
   state.boots.push(options);
   if (state.fail) throw new TypeError("confidential");
   return {

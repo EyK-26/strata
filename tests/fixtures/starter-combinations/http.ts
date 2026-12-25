@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
+import { bootApplication } from '@getstrata/bootstrap/application';
 import type { Application } from '@getstrata/core/contracts/application';
 
 const appDir = process.cwd();
-const { createAppServer } = await import(resolve(appDir, 'src/composition.ts'));
+const { default: definition } = await import(resolve(appDir, 'src/app.ts'));
 let owner: Application | undefined;
 const failures: unknown[] = [];
 const completions: Array<{ message: string; path: string; requestId: string }> = [];
@@ -16,14 +17,15 @@ const sink = {
 	},
 };
 try {
-	const app = await createAppServer({
+	// `logging` is the framework's own boot option, not one of the public ones.
+	const options = {
+		mode: 'http' as const,
 		migrate: false,
 		logging: { sink },
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
-		onConstructed: (application: Application) => {
-			owner = application;
-		},
-	});
+		environment: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
+	};
+	const app = await bootApplication(definition, options);
+	owner = app.application;
 	const server = app.server;
 	assert.ok(server);
 	let checks = 0;

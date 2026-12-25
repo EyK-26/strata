@@ -92,7 +92,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 
 	expect(Object.keys(cliCommands({ root })).sort()).toEqual(withoutApplication);
 	expect(Object.keys(cliCommands({ root, application: '' })).sort()).toEqual(withoutApplication);
-	expect(Object.keys(cliCommands({ root, application: '/app/createApp.ts' })).sort()).toEqual([
+	expect(Object.keys(cliCommands({ root, application: '/app/commands.ts' })).sort()).toEqual([
 		'about',
 		'auth:provision-admin',
 		'auth:reset-mfa',
@@ -130,7 +130,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 });
 
 test('the CLI handlers pass their arguments to the commands they wrap', async () => {
-	const commands = cliCommands({ root: '/app', application: '/app/createApp.ts' });
+	const commands = cliCommands({ root: '/app', application: '/app/commands.ts' });
 
 	await expect(run(commands, 'dev')).rejects.toThrow('No src/app.ts here.');
 	await expect(run(commands, 'dev', '--seed')).rejects.toThrow(
@@ -182,7 +182,7 @@ test('the migration and account commands need what defineApplication returns', a
 test('the account commands report what the application did and refuse what it lacks', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-account-commands-'));
 
-	const application = join(root, 'createApp.ts');
+	const application = join(root, 'commands.ts');
 
 	const output = captureConsole();
 
@@ -203,7 +203,7 @@ export const accountCommands = {
 export { calls };
 `,
 		);
-		const app = { root, application: await writeFakeApplication(root, 'createApp.ts') };
+		const app = { root, application: await writeFakeApplication(root, 'commands.ts') };
 
 		const input = (async function* () {
 			yield new TextEncoder().encode('Provision!Password123\n');

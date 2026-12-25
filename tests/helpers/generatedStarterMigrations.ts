@@ -6,7 +6,6 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
-import { writeComposition } from '../../scripts/generated-app.ts';
 import { composeIntegrations } from '../../src/bootstrap/integrations/compose';
 import type { Migration } from '../../src/core/database/migrations/types';
 import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';
@@ -23,8 +22,6 @@ function fullStarterArgs(name: string, tenancy: Tenancy): string[] {
 		'--frontend=react',
 		'--auth=cookie-token',
 		'--api-tokens',
-		'--email-verification',
-		'--mfa',
 		`--tenancy=${tenancy}`,
 		'--saml',
 		'--scim',
@@ -80,7 +77,6 @@ async function withGeneratedStarterMigrations<T>(
 			layers: fixtureLayers(parseFixtureArgs(fullStarterArgs('migrations', tenancy))),
 			templateRoot: resolveTemplateRoot(),
 		});
-		writeComposition(app);
 
 		const directory = join(app, 'src/db/migrations');
 

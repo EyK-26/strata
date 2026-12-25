@@ -450,9 +450,9 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 		await Bun.write(
 			seed,
 			`import assert from 'node:assert/strict';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 
-const app = await bootstrapApp({migrate:false,mode:'command'});
+const app = await bootApplication(definition, {migrate:false,mode:'command'});
 const failures: unknown[] = [];
 try {
   await app.seed(({accounts}) => accounts.create({
@@ -583,14 +583,14 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 	await Bun.write(
 		probe,
 		`import assert from 'node:assert/strict';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import {getRouteInventory} from '@getstrata/bootstrap/routePlan';
 import {CORE_TRACING_RUNTIME_TOKEN} from '@getstrata/core/contracts/serviceTokens';
 import {createRequire} from 'node:module';
-let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
+let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 try{
   for(const mode of ['command',...(${productionRls} ? ['http' as const] : [])] as const){
-    app=await bootstrapApp({migrate:false,mode});
+    app=await bootApplication(definition, {migrate:false,mode});
     assert.equal(app.context.container.has(CORE_TRACING_RUNTIME_TOKEN),false);
     assert.ok(!Object.keys(createRequire(import.meta.url).cache).some(path=>path.includes('/@opentelemetry/')));
     if(mode==='http'){
@@ -619,11 +619,11 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await Bun.write(
 			data,
 			`import assert from 'node:assert/strict';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
-let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
+let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 // 42501 is PostgreSQL's insufficient_privilege SQLSTATE.
 function nativeDdlDenial(error:unknown):boolean{
   if(error instanceof PersistenceError)return error.code==='DATABASE_OPERATION_FAILED'&&nativeDdlDenial(error.cause);
@@ -631,7 +631,7 @@ function nativeDdlDenial(error:unknown):boolean{
   return error!==null&&typeof error==='object'&&(('errno' in error&&error.errno==='42501')||('code' in error&&error.code==='42501'));
 }
 try{
-  app=await bootstrapApp({migrate:false,mode:'command'});
+  app=await bootApplication(definition, {migrate:false,mode:'command'});
   const invoke=app.invoke;const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.runtime-data'}};
   await invoke(envelope,async({database})=>{const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(runtimeRole)});});
   await assert.rejects(()=>invoke(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_ddl (id INTEGER)',params:[]})),nativeDdlDenial);

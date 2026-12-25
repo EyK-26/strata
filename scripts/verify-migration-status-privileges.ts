@@ -6,22 +6,16 @@ import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
-const fixture = await createGeneratedSecurityApp(
-	'rls',
-	[
-		'--frontend=api',
-		'--tenancy=rls',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
-	],
-	{ publishedVersion, assurance: false },
-);
+const fixture = await createGeneratedSecurityApp('rls', [
+	'--frontend=api',
+	'--tenancy=rls',
+	'--cache=array',
+	'--queue=sync',
+	'--mail=log',
+	'--no-scim',
+	'--no-metrics',
+	'--no-docker',
+]);
 
 const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
 

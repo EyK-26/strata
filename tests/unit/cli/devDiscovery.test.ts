@@ -114,9 +114,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 		let observation: Promise<[number, string, string]> | undefined;
 
 		try {
-			await writeFakeApplication(root, 'createApp.ts');
+			await writeFakeApplication(root, 'commands.ts');
 			await writeFile(
-				join(root, 'createApp.ts'),
+				join(root, 'commands.ts'),
 				`
 import {appendFile} from "node:fs/promises";
 await appendFile("migration-events","import\\n");

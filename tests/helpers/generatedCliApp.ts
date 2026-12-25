@@ -9,7 +9,6 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs';
-import { writeComposition } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { encryptionKeyring } from './encryptionKeyring';
@@ -104,7 +103,6 @@ async function createGeneratedCliApp({
 		},
 		'bun',
 	);
-	writeComposition(directory);
 
 	const tsconfig = await writeSourceTsconfig(join(parent, 'source-tsconfig.json'));
 

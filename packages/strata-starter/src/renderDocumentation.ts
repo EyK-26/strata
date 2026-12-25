@@ -40,15 +40,15 @@ test("an administrator creates a project", async () => {
 `;
 
 function accountSetup(plan: StarterFeaturePlan): string {
-	const { cookie, emailVerification, mfa } = plan.decisions;
+	const { cookie } = plan.decisions;
 
 	const csrf = cookie
-		? `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. Refresh the token after ${mfa ? 'a successful session sign-in, session logout or browser MFA enrollment' : 'a successful session sign-in or logout'} because the CSRF cookie rotates. Send the calling page’s \`Origin\`. By default it must match the request URL’s origin (scheme, host and port) as seen by the server. Production also accepts the origin of \`APP_URL\` behind a TLS-terminating proxy. An explicit \`CSRF_TARGET_ORIGIN\` requires that single origin and a matching \`Host\`. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.`
+		? `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. Refresh the token after a successful session sign-in, session logout or browser MFA enrollment because the CSRF cookie rotates. Send the calling page’s \`Origin\`. By default it must match the request URL’s origin (scheme, host and port) as seen by the server. Production also accepts the origin of \`APP_URL\` behind a TLS-terminating proxy. An explicit \`CSRF_TARGET_ORIGIN\` requires that single origin and a matching \`Host\`. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.`
 		: 'Bearer-only apps accept anonymous account requests and bearer-authenticated writes without CSRF cookies or an Origin header.';
 
 	return `${csrf}
 
-\`MAIL_DRIVER=log\` redacts signed links. To test ${emailVerification ? 'verification and password reset' : 'password reset'} locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
+\`MAIL_DRIVER=log\` redacts signed links. To test verification and password reset locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
 
 \`\`\`dotenv
 MAIL_DRIVER=smtp
@@ -112,7 +112,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (plan.decisions.cookie) {
 		rows.push(
-			`| \`POST\` | \`/api/v1/auth/login\` | \`{ email, password${plan.decisions.mfa ? ', mfa_code?' : ''} }\` sets the session cookie and returns \`{ ok: true }\`. Requires CSRF and rotates it on success.${plan.decisions.mfa ? ' Supply a current code or one-use recovery code for an enrolled account.' : ''} |`,
+			`| \`POST\` | \`/api/v1/auth/login\` | \`{ email, password, mfa_code? }\` sets the session cookie and returns \`{ ok: true }\`. Requires CSRF and rotates it on success. Supply a current code or one-use recovery code for an enrolled account. |`,
 		);
 
 		if (!plan.decisions.token) {
@@ -120,36 +120,25 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		}
 	}
 
-	if (plan.decisions.emailVerification) {
-		rows.push('| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token. |');
-	}
+	rows.push('| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token. |');
 
 	rows.push(
 		`| \`POST\` | \`/api/v1/auth/credentials\` | ${plan.decisions.cookie ? 'Use the browser session with CSRF and supply `{ password }` or a recent session-bound confirmation.' : 'Use the current opaque token and supply `{ password }`.'} Include a returned handle as \`revoke\` to revoke it. |`,
 	);
 
-	if (
-		plan.decisions.cookieVerification ||
-		(plan.decisions.token && plan.decisions.emailVerification)
-	) {
-		rows.push(
-			'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. A 503 means delivery is unavailable. Try again later. |',
-		);
-	}
+	rows.push(
+		'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. A 503 means delivery is unavailable. Try again later. |',
+	);
 
-	if (plan.decisions.mfa) {
-		rows.push(
-			`| \`POST\` | \`/api/v1/auth/confirm-password\` | ${plan.decisions.cookie ? 'Confirm the password in the verified browser session. Send CSRF and retain the confirmation cookie.' : 'Confirm the password with the current token. Returns `{ confirmation, expiresAt }`; send the value as `X-Password-Confirmation`.'} |`,
-		);
-	}
+	rows.push(
+		`| \`POST\` | \`/api/v1/auth/confirm-password\` | ${plan.decisions.cookie ? 'Confirm the password in the verified browser session. Send CSRF and retain the confirmation cookie.' : 'Confirm the password with the current token. Returns `{ confirmation, expiresAt }`; send the value as `X-Password-Confirmation`.'} |`,
+	);
 
-	if (plan.decisions.mfa) {
-		rows.push(
-			`| \`GET\` | \`/api/v1/auth/mfa\` | Use a verified ${plan.decisions.cookie ? 'browser session' : 'bearer account'}. Requires the ${plan.decisions.cookie ? 'confirmation cookie' : '`X-Password-Confirmation` header'} (423 without it). Returns \`{ secret, otpauth, setupToken }\` for a new enrollment, or the enrolled status and remaining recovery-code count.${plan.decisions.cookie ? ' Return the setup cookie to keep the same secret.' : ''} |`,
-			`| \`POST\` | \`/api/v1/auth/mfa\` | ${plan.decisions.cookie ? 'Submit `{ code, setupToken }` with the same confirmed session and CSRF. Keep the replacement session and fetch a fresh CSRF token.' : 'Submit `{ code, setupToken }` with the current token and `X-Password-Confirmation`. Keep the replacement identity-only token.'} Save the returned recovery codes. Enrollment revokes prior credentials. |`,
-			`| \`POST\` | \`/api/v1/auth/mfa/management\` | Submit \`{ action, code${plan.decisions.cookie ? '' : ', password'} }\` with \`action\` set to \`regenerate\` or \`disable\`.${plan.decisions.cookie ? ' Use the confirmed session and CSRF.' : ''} Both actions revoke current credentials without issuing a replacement. Regeneration returns new recovery codes once. |`,
-		);
-	}
+	rows.push(
+		`| \`GET\` | \`/api/v1/auth/mfa\` | Use a verified ${plan.decisions.cookie ? 'browser session' : 'bearer account'}. Requires the ${plan.decisions.cookie ? 'confirmation cookie' : '`X-Password-Confirmation` header'} (423 without it). Returns \`{ secret, otpauth, setupToken }\` for a new enrollment, or the enrolled status and remaining recovery-code count.${plan.decisions.cookie ? ' Return the setup cookie to keep the same secret.' : ''} |`,
+		`| \`POST\` | \`/api/v1/auth/mfa\` | ${plan.decisions.cookie ? 'Submit `{ code, setupToken }` with the same confirmed session and CSRF. Keep the replacement session and fetch a fresh CSRF token.' : 'Submit `{ code, setupToken }` with the current token and `X-Password-Confirmation`. Keep the replacement identity-only token.'} Save the returned recovery codes. Enrollment revokes prior credentials. |`,
+		`| \`POST\` | \`/api/v1/auth/mfa/management\` | Submit \`{ action, code${plan.decisions.cookie ? '' : ', password'} }\` with \`action\` set to \`regenerate\` or \`disable\`.${plan.decisions.cookie ? ' Use the confirmed session and CSRF.' : ''} Both actions revoke current credentials without issuing a replacement. Regeneration returns new recovery codes once. |`,
+	);
 
 	if (layers.extras.metrics) {
 		rows.push(
@@ -296,10 +285,6 @@ See the [integrations guide](${GUIDES}/INTEGRATIONS.md).
 
 /** The first production administrator, then what a local one needs. */
 function renderFirstAdmin({ decisions }: StarterFeaturePlan): string {
-	if (!decisions.initialAdmin) {
-		return 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.';
-	}
-
 	const tenant = decisions.tenantTable ? ' --tenant 1' : '';
 
 	return `Create the first administrator after migrating, with a password from a private file (16 characters or more):

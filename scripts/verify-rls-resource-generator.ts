@@ -541,9 +541,9 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 		await writeFile(
 			join(fixture.app, 'src/seed-branch.ts'),
 			`import assert from 'node:assert/strict';
-import { bootstrapApp } from '${applicationSpecifier('src')}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src')}';
 
-const app = await bootstrapApp({ migrate: false, mode: 'command' });
+const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 try {
   await app.seed(({ accounts }) => accounts.create({ email: '${branch.email}', password: 'StrataDemo!ChangeMe', verified: true }), { workspaceId: ${branch.id} });
 } finally {
@@ -559,12 +559,12 @@ try {
 			`import assert from 'node:assert/strict';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { DB } from '@getstrata/core/database/model';
-import { bootstrapApp } from '${applicationSpecifier('src')}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src')}';
 import { createSeededNoteFactory } from './db/factories/SeededNoteFactory.ts';
 import SeededNoteSeeder from './db/seeders/SeededNoteSeeder.ts';
 import { SeededNote } from './models/SeededNote.ts';
 
-const app = await bootstrapApp({ migrate: false, mode: 'command' });
+const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 try {
   const inWorkspace = <T>(tenantId: number, work: (selected: TransactionSession) => Promise<T>) =>
     app.invoke({ kind: 'command', tenant: { id: tenantId }, actor: { kind: 'system', policy: 'fixture.generated-rls' } },

@@ -14,25 +14,19 @@ const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(
 const webhooks = process.argv.includes('--webhooks');
 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
-const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
-const fixture = await createGeneratedSecurityApp(
-	tenancy,
-	[
-		'--frontend=api',
-		'--auth=cookie',
-		`--tenancy=${tenancy}`,
-		'--billing',
-		webhooks ? '--webhooks' : '--no-webhooks',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-docker',
-		'--no-scim',
-		'--no-metrics',
-	],
-	{ publishedVersion, assurance: false },
-);
+const fixture = await createGeneratedSecurityApp(tenancy, [
+	'--frontend=api',
+	'--auth=cookie',
+	`--tenancy=${tenancy}`,
+	'--billing',
+	webhooks ? '--webhooks' : '--no-webhooks',
+	'--cache=array',
+	'--queue=sync',
+	'--mail=log',
+	'--no-docker',
+	'--no-scim',
+	'--no-metrics',
+]);
 
 const env = {
 	...Object.fromEntries(
@@ -88,7 +82,7 @@ import type {Application} from '@getstrata/core/contracts/application';
 import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {getRouteInventory} from '@getstrata/bootstrap/routePlan';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
 const events=defineTable<{id:string;event_type:string},'id'>({name:'stripe_webhook_event',primaryKey:'id',columns:['id','event_type']});
@@ -103,7 +97,7 @@ function missingTable(error:unknown,table:string):boolean{
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  if(process.argv[2]==='present'){
   const hooks=getRouteInventory(app.routes).filter(r=>r.path.startsWith('/api/v1/webhooks')&&!r.implicitHead);
   assert.deepEqual(hooks.map(r=>r.method+' '+r.path).sort(),${webhooks} ? [
@@ -163,7 +157,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '@getstrata/core/database/schema';import {migrations} from '${applicationSpecifier()}';await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import {Schema} from '@getstrata/core/database/schema';import {buildApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';const {migrations}=await buildApplication(definition,{root:process.cwd()});await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);

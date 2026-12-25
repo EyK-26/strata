@@ -44,7 +44,7 @@ import { appendFileSync } from 'node:fs';
 
 const note = (message) => appendFileSync(${JSON.stringify(marker)}, message + '\\n');
 
-export async function createApp(options) {
+export async function boot(options) {
   note(JSON.stringify(options));
   return { context: { async dispose() { note('disposed'); } }, queue: 'the app queue' };
 }
@@ -165,7 +165,7 @@ export async function loadAppModules() {
 
   return [{ name: "reports", commands: command() }, { name: "inventory", commands: command() }];
 }
-export function createApp() { throw new Error("Unexpected application boot"); }
+export function boot() { throw new Error("Unexpected application boot"); }
 `,
 		);
 
@@ -195,7 +195,7 @@ export async function loadAppModules() {
     ] },
   ];
 }
-export function createApp() { throw new Error("Unexpected application boot"); }
+export function boot() { throw new Error("Unexpected application boot"); }
 `,
 		);
 
@@ -383,7 +383,7 @@ test.each(invalidModuleDeclarations)(
 test.each([
 	[
 		'keeps the commands of src/commands when there is no module loader',
-		'export function createApp() { throw new Error("help must not boot the application"); }',
+		'export function boot() { throw new Error("help must not boot the application"); }',
 		false,
 	],
 	[

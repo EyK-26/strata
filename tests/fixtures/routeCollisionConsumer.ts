@@ -1,7 +1,7 @@
 /** Installed public route collection and real HTTP precedence contract. */
 import assert from 'node:assert/strict';
 
-import type { InitializedAppContext } from '@getstrata/bootstrap';
+import { bootApplication } from '@getstrata/bootstrap/application';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
@@ -11,22 +11,15 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import type { Application } from '@getstrata/core/contracts/application';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
-const application: {
-	createApp(options: {
-		migrate: false;
-		onConstructed(owner: Application): undefined;
-	}): Promise<{ context: InitializedAppContext; application: Application }>;
-} = await import(new URL('../composition.ts', import.meta.url).href);
+const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
 let owner: Application | undefined;
 const failures: unknown[] = [];
 let server: ReturnType<typeof createWebServer> | undefined;
 try {
-	const app = await application.createApp({
+	const app = await bootApplication(definition, {
 		migrate: false,
-		onConstructed: (application) => {
-			owner = application;
-		},
 	});
+	owner = app.application;
 	const modules: AppModule[] = [
 		{
 			name: 'read',

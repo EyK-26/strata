@@ -59,8 +59,6 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										'--docker',
 										...(extras
 											? [
-													'--mfa',
-													'--email-verification',
 													'--scim',
 													'--metrics',
 													'--oauth-github',
@@ -116,20 +114,14 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
 										// The token model is the framework's.
 										expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
-										expect(existsSync(join(app, 'frontend'))).toBe(false);
 										expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(
 											frontend === 'react',
 										);
 										expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(
 											frontend === 'react' && cookie,
 										);
-										// The framework enforces both unless the auth config turns them off.
-										const authConfig = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
-
-										expect(authConfig.includes('mfa: false')).toBe(!extras);
-										expect(authConfig.includes('emailVerification: false')).toBe(!extras);
-
 										// Parse representative generated source per distinct core/extras shape. Infrastructure cross-product still checks env/Compose consistency.
+
 										if (cache === 'array' && queue === 'sync' && mail === 'log') {
 											for (const path of await files(app)) {
 												if (!/\.(ts|tsx)$/.test(path) || path.endsWith('.d.ts')) {

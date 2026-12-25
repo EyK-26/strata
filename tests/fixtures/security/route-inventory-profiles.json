@@ -31,38 +31,8 @@
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"]
 	},
 	{
-		"name": "api-cookie-all",
-		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa", "--email-verification"]
-	},
-	{
-		"name": "api-cookie-mfa",
-		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"]
-	},
-	{
-		"name": "api-cookie-verification",
-		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"]
-	},
-	{
-		"name": "api-token-bare",
-		"args": ["--frontend=api", "--auth=token", "--tenancy=none"]
-	},
-	{
-		"name": "api-token-all",
-		"args": ["--frontend=api", "--tenancy=none", "--mfa", "--email-verification"]
-	},
-	{
 		"name": "api-cookie-token-bare",
 		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"]
-	},
-	{
-		"name": "api-cookie-token-all",
-		"args": [
-			"--frontend=api",
-			"--auth=cookie-token",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification"
-		]
 	},
 	{
 		"name": "react-cookie-bare",
@@ -70,22 +40,7 @@
 	},
 	{
 		"name": "react-cookie-all",
-		"args": [
-			"--frontend=react",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		]
-	},
-	{
-		"name": "react-cookie-mfa",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--mfa"]
-	},
-	{
-		"name": "react-cookie-verification",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--email-verification"]
+		"args": ["--frontend=react", "--tenancy=rls", "--oauth-github", "--oidc"]
 	},
 	{
 		"name": "react-cookie-github",
@@ -101,15 +56,7 @@
 	},
 	{
 		"name": "react-token-all",
-		"args": [
-			"--frontend=react",
-			"--auth=token",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		]
+		"args": ["--frontend=react", "--auth=token", "--tenancy=rls", "--oauth-github", "--oidc"]
 	},
 	{
 		"name": "react-cookie-token-bare",
@@ -117,15 +64,7 @@
 	},
 	{
 		"name": "react-cookie-token-all",
-		"args": [
-			"--frontend=react",
-			"--api-tokens",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		]
+		"args": ["--frontend=react", "--api-tokens", "--tenancy=rls", "--oauth-github", "--oidc"]
 	},
 	{
 		"name": "react-no-tenancy-every-capability",

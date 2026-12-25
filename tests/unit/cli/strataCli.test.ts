@@ -26,7 +26,7 @@ const APPLICATION = `export const migrations = {
   async status() { return []; },
   async fresh() { console.log("fresh"); },
 };
-export async function createApp() { return { context: { async dispose() {} } }; }
+export async function boot() { return { context: { async dispose() {} } }; }
 `;
 
 async function createTempApp(): Promise<string> {

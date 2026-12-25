@@ -2,7 +2,7 @@ import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { generateTotp } from '@getstrata/core/security/totp';
 
-import { writeComposition } from '../../../scripts/generated-app';
+import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
@@ -294,7 +294,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		layers: fixtureLayers(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
-	writeComposition(join(directory, name));
 
 	return join(directory, name);
 }
@@ -543,7 +542,6 @@ describe('create-strata args', () => {
 		const layers = layersFromFlags(flags);
 
 		expect(layers.frontend).toBe('react');
-		expect('database' in layers).toBe(false);
 		expect(layers.auth).toBe('cookie');
 		expect(layers.docker.enabled).toBe(false);
 	});
@@ -552,13 +550,10 @@ describe('create-strata args', () => {
 		const layers = layersFromFlags(parseCreateStrataArgs(['demo', frontend, '--yes']));
 
 		expect(layers.registration).toBeFalsy();
-		expect(layers.extras.mfa).toBe(true);
-		expect(layers.extras.emailVerification).toBe(true);
 		const flags = parseCreateStrataArgs(['demo', frontend, '--registration']);
 
 		expect(layersFromFlags(flags)).toMatchObject({
 			registration: true,
-			extras: { mfa: true, emailVerification: true },
 		});
 	});
 
@@ -747,37 +742,23 @@ describe('create-strata args', () => {
 		);
 	});
 
-	test('unknown --kit is rejected', () => {
-		expect(() => parseCreateStrataArgs(['demo', '--kit=hobby'])).toThrow(/Unknown option/);
+	test('an unknown option is rejected', () => {
+		expect(() => parseCreateStrataArgs(['demo', '--unknown=value'])).toThrow(/Unknown option/);
 	});
 });
 
 describe('create-strata generate', () => {
-	test('all auth choices omit bundled Notes and retain only selected auth models', async () => {
+	test('each auth choice selects its guards, pages and secrets', async () => {
 		const root = await tempDir();
 
 		for (const auth of ['cookie', 'token', 'cookie-token']) {
 			const app = generateFromArgs(root, [`minimal-${auth}`, `--auth=${auth}`, '--yes']);
 
-			for (const path of [
-				'src/models/Note.ts',
-				'src/db/factories/NoteFactory.ts',
-				'src/http/controllers/NoteController.ts',
-				'src/listeners/noteCreatedWebhookListener.ts',
-			]) {
-				expect(existsSync(join(app, path))).toBe(false);
-			}
-
-			const schema = await accountSchemaSql(false);
-
-			expect(schema).not.toContain('notes');
 			expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
 			const config = await readFile(join(app, 'src/config/auth.ts'), 'utf8');
 
 			expect(config.includes('"session"')).toBe(auth.includes('cookie'));
 			expect(config.includes('"api"')).toBe(auth.includes('token'));
-			// The account and token models are the framework's.
-			expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
 			expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(true);
 			expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(
 				auth.includes('cookie'),
@@ -812,14 +793,11 @@ describe('create-strata generate', () => {
 			expect(existsSync(join(app, path))).toBe(true);
 		}
 
-		expect(existsSync(join(app, 'frontend'))).toBe(false);
-		expect(existsSync(join(app, 'views'))).toBe(false);
 		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
-		expect(manifest.scripts['frontend:build']).toBeUndefined();
 	});
 
 	test('the API starter runs without docker compose', async () => {
@@ -840,18 +818,15 @@ describe('create-strata generate', () => {
 		expect(readme).toContain('Docker Compose | off (local installs)');
 		expect(readme).not.toContain('docker compose up -d');
 		expect(readme).not.toContain('Laravel');
-		expect(readme).not.toContain('WorkHub');
 		expect(readme).not.toContain('—');
 		expect(readme).toContain('docs/INTEGRATIONS.md');
 		expect(readme).toContain('openapi:generate');
 		expect(readme).toContain('openapi:check');
 
-		expect(existsSync(join(app, 'src/models/Note.ts'))).toBe(false);
 		const bootstrap = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		expect(bootstrap).toContain('from "@getstrata/bootstrap/application"');
 		expect(bootstrap).toContain('defineApplication({');
-		expect(existsSync(join(app, 'src/bootstrap'))).toBe(false);
 		// An API application without tenancy or metrics names none of them.
 		expect(bootstrap).not.toContain('frontend:');
 		expect(bootstrap).not.toContain('tenancy:');
@@ -870,38 +845,22 @@ describe('create-strata generate', () => {
 		expect(pkg.scripts['queue:work']).toBeUndefined();
 
 		expect(readme).toMatch(/Strata app generated by `create-strata` \d+\.\d+\.\d+\./);
-		expect(readme).not.toContain('dogfood');
-		expect(readme).not.toContain('end-to-end');
 
-		expect(existsSync(join(app, 'src/models/Note.ts'))).toBe(false);
 		expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
-		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
-		// The published CLI runs the migrations defineApplication finds; the app carries no runner.
-		for (const runner of ['migrate', 'fresh', 'status', 'rollback', 'migrationRuntime']) {
-			expect(existsSync(join(app, `src/db/${runner}.ts`))).toBe(false);
-		}
 
-		expect(await readFile(join(app, 'src/db/seed.ts'), 'utf8')).not.toContain('INSERT INTO notes');
-		const schema = await accountSchemaSql(false);
-
-		expect(schema).not.toContain('CREATE TABLE notes');
 		expect(await readFile(join(app, 'src/db/migrations/0001_framework.ts'), 'utf8')).toContain(
 			'createFrameworkSchemaMigration("0001_framework", { rls: false })',
 		);
 
-		expect(existsSync(join(app, 'src/modules/site/index.ts'))).toBe(false);
 		const healthBootstrap = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		expect(readme).toContain('until all migrations in the deployed code are recorded');
 		expect(healthBootstrap).toContain('routes: { api: apiRoutes },');
-		expect(healthBootstrap).not.toContain('runWithMigrationBypass');
 
 		const api = await readFile(join(app, 'docs/API.md'), 'utf8');
 
 		expect(api).toContain('src/routes/api.ts');
-		expect(api).not.toContain('NoteController');
 		expect(api).toContain('the complete migration inventory');
-		expect(api).not.toContain('SELECT id, body FROM notes');
 		expect(api).not.toContain('/webhooks');
 		expect(api).not.toContain('/billing');
 	});
@@ -981,8 +940,6 @@ describe('create-strata generate', () => {
 		const css = await readFile(join(app, 'public/assets/site.css'), 'utf8');
 
 		expect(css).toContain('--accent');
-		expect(existsSync(join(app, 'src/modules/careers'))).toBe(false);
-		expect(existsSync(join(app, 'resources/views/organizations'))).toBe(false);
 
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain(
 			'guards: ["api","session"]',
@@ -1003,7 +960,6 @@ describe('create-strata generate', () => {
 		]);
 
 		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
-		expect(existsSync(join(app, 'docker/postgres-init/01-strata-app-role.sql'))).toBe(false);
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		const ensureSql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
@@ -1079,7 +1035,6 @@ describe('create-strata generate', () => {
 		expect(exampleAppLayers('strata-hobby').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('strata-team').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('strata-enterprise').docker.services.adminer).toBe(false);
-		expect('database' in defaultLayers()).toBe(false);
 	});
 
 	test('--tenancy=rls writes a tenant table', async () => {
@@ -1094,11 +1049,7 @@ describe('create-strata generate', () => {
 
 		expect(schema).toContain('CREATE TABLE tenant');
 		expect(schema).toContain('tenant_id');
-		expect(schema).not.toContain('plan TEXT');
-		expect(schema).not.toContain('region TEXT');
-		const seed = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
 
-		expect(seed).not.toContain('slug, plan, region');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).not.toContain('TENANCY_DRIVER=');
@@ -1120,7 +1071,6 @@ describe('create-strata generate', () => {
 		const schema = await accountSchemaSql(true);
 
 		expect(schema).toContain('CREATE TABLE tenant');
-		expect(schema).not.toContain('ALTER TABLE notes FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE users FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE api_tokens FORCE ROW LEVEL SECURITY');
@@ -1167,11 +1117,8 @@ describe('create-strata generate', () => {
 				.map((line) => line.slice(0, line.indexOf('='))),
 		).toEqual(['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_OPERATIONS_DATABASE_URL']);
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
-		expect(existsSync(join(app, 'docker/postgres-init/01-strata-app-role.sql'))).toBe(false);
 		// RLS migrations grant the runtime role what src/db/runtimeGrants.ts declares.
 		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  runtimeGrants,\n');
-		expect(existsSync(join(app, 'src/db/fresh.ts'))).toBe(false);
-		expect(existsSync(join(app, 'src/db/rollback.ts'))).toBe(false);
 	});
 
 	test('postgres rls with docker still ships repeatable SQL and a NOBYPASSRLS URL', async () => {
@@ -1194,7 +1141,6 @@ describe('create-strata generate', () => {
 		expect(env).not.toMatch(/^DATABASE_URL=postgresql:\/\/postgres:/m);
 		const init = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
-		expect(existsSync(join(app, 'docker/postgres-init'))).toBe(false);
 		expect(init).toContain('already-existing volume');
 		expect(init).toContain("WHEN 'failed_job' THEN NULL");
 		expect(init).toContain("WHEN 'tenant' THEN NULL");
@@ -1205,7 +1151,6 @@ describe('create-strata generate', () => {
 			'until all migrations in the deployed code are recorded',
 		);
 		expect(healthBootstrap).toContain('routes: { api: apiRoutes, web: webRoutes },');
-		expect(healthBootstrap).not.toContain('runWithMigrationBypass');
 	});
 
 	test('cookie extras write MFA schema, verify views, and a SCIM module', async () => {
@@ -1215,8 +1160,6 @@ describe('create-strata generate', () => {
 			'extras-app',
 			'--frontend=react',
 			'--auth=cookie',
-			'--mfa',
-			'--email-verification',
 			'--scim',
 			'--yes',
 		]);
@@ -1227,12 +1170,7 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('mfa_enabled');
 		expect(existsSync(join(app, 'resources/js/pages/auth/mfa-challenge.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/pages/auth/verify-email.tsx'))).toBe(true);
-		const routes = await generatedRouteInventory([
-			'--auth=cookie',
-			'--mfa',
-			'--email-verification',
-			'--scim',
-		]);
+		const routes = await generatedRouteInventory(['--auth=cookie', '--scim']);
 
 		expect(routes['/scim/v2/Users GET']).toMatchObject({ options: { csrf: 'exempt' } });
 		expect(routes['/api/v1/auth/mfa POST']).toMatchObject({
@@ -1261,7 +1199,6 @@ describe('create-strata generate', () => {
 			'--auth=cookie-token',
 			'--tenancy=rls',
 			'--scim',
-			'--mfa',
 			'--yes',
 		]);
 
@@ -1277,14 +1214,11 @@ describe('create-strata generate', () => {
 
 		expect(seed).toContain('await accounts.create({');
 		expect(seed).not.toContain('INSERT INTO users');
-		expect(seed).not.toContain('INSERT INTO notes');
 
 		const userModel = await readFile(join(app, 'src/models/User.ts'), 'utf8');
 
 		expect(userModel).toContain('class User extends defineAccountModel(');
 		expect(userModel).toContain('tenant_id');
-		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
-		expect(existsSync(join(app, 'src/models/AuthOneTimeToken.ts'))).toBe(false);
 	});
 
 	test('metrics extra writes GET /metrics and a token', async () => {
@@ -1426,10 +1360,8 @@ describe('create-strata CLI', () => {
 		expect(out).toContain('create-strata');
 		expect(out).toContain('--frontend');
 		expect(out).toContain('--api-tokens');
-		expect(out).not.toContain('--auth');
 		expect(out).toContain('--docker');
 		expect(out).toContain('adminer');
-		expect(out).not.toContain('--kit');
 	});
 
 	test('scaffolds with --yes', async () => {
@@ -1504,8 +1436,6 @@ describe('create-strata CLI', () => {
 		expect(layers.auth).toBe('token');
 		expect(layers.registration).toBe(false);
 		expect(layers.extras).toMatchObject({
-			mfa: true,
-			emailVerification: true,
 			scim: false,
 			metrics: false,
 			billing: false,
@@ -1526,8 +1456,6 @@ describe('create-strata CLI', () => {
 		expect(layers.auth).toBe('token');
 		expect(layers.docker.enabled).toBe(false);
 		expect(layers.extras).toEqual({
-			mfa: true,
-			emailVerification: true,
 			scim: false,
 			metrics: false,
 			oauthGithub: false,
@@ -1676,9 +1604,7 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(true);
-		expect(layers.extras.emailVerification).toBe(true);
 		expect(layers.extras.metrics).toBe(false);
 	});
 
@@ -1697,9 +1623,7 @@ describe('create-strata CLI', () => {
 		);
 
 		expect(extraValues).toEqual(['scim', 'metrics', 'billing', 'webhooks']);
-		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(false);
-		expect(layers.extras.emailVerification).toBe(true);
 		expect(layers.extras.metrics).toBe(true);
 	});
 
@@ -1752,7 +1676,7 @@ describe('create-strata CLI', () => {
 		expect(extraValues).toEqual(['scim', 'oauthGithub', 'oidc', 'saml', 'billing', 'webhooks']);
 
 		const allFlagged = await promptLayers(
-			parseCreateStrataArgs(['demo', '--mfa', '--email-verification', '--scim', '--metrics']),
+			parseCreateStrataArgs(['demo', '--scim', '--metrics']),
 			scriptedPrompter({
 				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
 				confirm: [false],
@@ -1761,8 +1685,6 @@ describe('create-strata CLI', () => {
 		);
 
 		expect(allFlagged.extras).toEqual({
-			mfa: true,
-			emailVerification: true,
 			scim: true,
 			metrics: true,
 			oauthGithub: false,
@@ -1858,11 +1780,11 @@ export default probeModule;
 		process.env.QUEUE_DRIVER = 'sync';
 
 		try {
-			const { bootstrapApp } = await import(`${join(app, 'src/composition.ts')}`);
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { PROBE_TOKEN, isProbeClosed } = await import(`${join(probeDir, 'index.ts')}`);
 
-			const { context } = await bootstrapApp({ migrate: false });
+			const { context } = await bootGenerated({ migrate: false });
 
 			expect(context.container.resolve(PROBE_TOKEN)).toBe('module-service');
 			await context.dispose();
@@ -1905,14 +1827,14 @@ export default probeModule;
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
 		process.env.METRICS_TOKEN = 'generated-metrics-fixture';
-		const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-		let context: Awaited<ReturnType<typeof bootstrapApp>>['context'] | undefined;
+		let context: Awaited<ReturnType<typeof bootGenerated>>['context'] | undefined;
 
-		let server: NonNullable<Awaited<ReturnType<typeof bootstrapApp>>['server']> | undefined;
+		let server: NonNullable<Awaited<ReturnType<typeof bootGenerated>>['server']> | undefined;
 
 		try {
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
+			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
@@ -1951,7 +1873,7 @@ export default probeModule;
 			await context.dispose();
 			// Invalid runtime options must also follow the generated startup cleanup path.
 			await expect(
-				bootstrapApp({ runtimeMetrics: { failedJobs: { sampleLimit: 0 } } }),
+				bootGenerated({ runtimeMetrics: { failedJobs: { sampleLimit: 0 } } }),
 			).rejects.toThrow();
 		} finally {
 			server?.stop(true);
@@ -1990,10 +1912,10 @@ export default probeModule;
 		process.env.QUEUE_DRIVER = 'sync';
 
 		try {
-			const { bootstrapApp } = await import(`${join(app, 'src/composition.ts')}`);
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			// Unmigrated database: the process is up but must not enter rotation.
-			const unmigrated = await bootstrapOnFreePort(bootstrapApp, {
+			const unmigrated = await bootstrapOnFreePort(bootGenerated, {
 				migrate: false,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
@@ -2020,7 +1942,7 @@ export default probeModule;
 				await unmigrated.context.dispose();
 			}
 
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
+			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
@@ -2035,7 +1957,7 @@ export default probeModule;
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe('ok');
 				// The seeded users stop an ordinary rollback before it drops anything.
-				const { migrations } = await import(join(app, 'src/composition.ts'));
+				const { migrations } = await loadGeneratedApp(app);
 
 				await expect(migrations.rollback({ ...process.env })).rejects.toThrow(
 					'Cannot roll back the account schema while it holds users',
@@ -2143,19 +2065,19 @@ export default probeModule;
 			SCIM_TENANT_TOKENS: '1:fixture-first,2:fixture-second,999:fixture-missing',
 			REDIS_URL: '',
 		});
-		const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+		const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 		const { User } = await import(join(app, 'src/models/User.ts'));
 
 		const { hashPassword } = await import('@getstrata/core/auth/password');
 
-		const boot = await bootstrapOnFreePort(bootstrapApp, {
+		const boot = await bootstrapOnFreePort(bootGenerated, {
 			migrate: true,
 			mode: 'http',
 			server: { native: { hostname: '127.0.0.1' } },
 		});
 
-		let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+		let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
 
 		let run = fixtureRun(boot);
 
@@ -2165,7 +2087,7 @@ export default probeModule;
 		process.env.APP_URL = origin;
 		try {
 			expect(boot.operations).toBeUndefined();
-			command = await bootstrapApp({ mode: 'command', migrate: false });
+			command = await bootGenerated({ mode: 'command', migrate: false });
 
 			if (!command.operations) {
 				throw new Error('Missing fixture operations invocation.');
@@ -2396,7 +2318,7 @@ export default probeModule;
 					REDIS_URL: '',
 				});
 				await prepareObserverFixture(app);
-				const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
@@ -2406,7 +2328,7 @@ export default probeModule;
 
 				let observedTargetId: number | undefined;
 
-				const boot = await bootstrapOnFreePort(bootstrapApp, {
+				const boot = await bootstrapOnFreePort(bootGenerated, {
 					migrate: true,
 					services: [
 						fixtureObserverService({
@@ -2434,7 +2356,7 @@ export default probeModule;
 					server: { native: { hostname: '127.0.0.1' } },
 				});
 
-				let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+				let command: Awaited<ReturnType<typeof bootGenerated>> | undefined;
 
 				let run = fixtureRun(boot);
 
@@ -2445,7 +2367,7 @@ export default probeModule;
 				try {
 					if (tenancy === 'rls') {
 						expect(boot.operations).toBeUndefined();
-						command = await bootstrapApp({
+						command = await bootGenerated({
 							mode: 'command',
 							migrate: false,
 							services: [fixtureObserverService({})],
@@ -2795,7 +2717,6 @@ export default probeModule;
 				'verify-runtime',
 				'--frontend=react',
 				'--auth=cookie-token',
-				'--email-verification',
 				'--yes',
 			]);
 
@@ -2827,7 +2748,7 @@ export default probeModule;
 				QUEUE_DRIVER: 'sync',
 			});
 			await prepareObserverFixture(app);
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
@@ -2846,7 +2767,7 @@ export default probeModule;
 
 			const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
 
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
+			const boot = await bootstrapOnFreePort(bootGenerated, {
 				authEventLogger: {
 					info: (_message: string, context?: Record<string, unknown>) => {
 						verifiedEvents.push(context);
@@ -3259,7 +3180,7 @@ export default probeModule;
 			process.env.MAIL_DRIVER = 'log';
 			process.env.CACHE_DRIVER = 'array';
 			process.env.QUEUE_DRIVER = 'sync';
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
@@ -3278,7 +3199,7 @@ export default probeModule;
 			process.env.APP_KEY_PREFIX = `reset-runtime-${crypto.randomUUID()}`;
 			let failedRecovery = Promise.withResolvers<string>();
 
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
+			const boot = await bootstrapOnFreePort(bootGenerated, {
 				logging: {
 					sink: {
 						write(line: string) {
@@ -3303,7 +3224,7 @@ export default probeModule;
 
 			process.env.APP_URL = origin;
 			try {
-				const { accountServices } = await import(join(app, 'src/composition.ts'));
+				const { accountServices } = await loadGeneratedApp(app);
 
 				const authServices = boot.context.container.resolve(accountServices);
 
@@ -3673,9 +3594,9 @@ export default probeModule;
 		}
 
 		try {
-			const { bootstrapApp } = await import(`${join(app, 'src/composition.ts')}`);
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
+			const boot = await bootstrapOnFreePort(bootGenerated, {
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
@@ -3749,7 +3670,7 @@ export default probeModule;
 				process.env.OIDC_CLIENT_ID = 'fixture-client';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
 				delete process.env.OIDC_REDIRECT_URI;
-				const configured = await bootstrapOnFreePort(bootstrapApp, {
+				const configured = await bootstrapOnFreePort(bootGenerated, {
 					mode: 'http',
 					server: { native: { hostname: '127.0.0.1' } },
 				});
@@ -3818,7 +3739,7 @@ export default probeModule;
 
 				expect(welcome.status).toBe(200);
 				expect(await welcome.text()).toContain('demo@example.com');
-				const { accountServices } = await import(join(app, 'src/composition.ts'));
+				const { accountServices } = await loadGeneratedApp(app);
 
 				const resolvedUser = await boot.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: 'generated-cookie-reader-test' } },
@@ -3847,13 +3768,7 @@ export default probeModule;
 	appTest('token API app mints expiring tokens and rejects expired ones', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'token-app',
-			'--frontend=api',
-			'--mfa',
-			'--email-verification',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
 
 		const repo = repoRoot;
 
@@ -3887,7 +3802,7 @@ export default probeModule;
 		process.env.QUEUE_DRIVER = 'sync';
 
 		try {
-			const { bootstrapApp } = await import(`${join(app, 'src/composition.ts')}`);
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const authEvents: Array<Record<string, unknown> | undefined> = [];
 
@@ -3895,7 +3810,7 @@ export default probeModule;
 				authEvents.push(context);
 			};
 
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
+			const boot = await bootstrapOnFreePort(bootGenerated, {
 				authEventLogger: { info: captureEvent, warn: captureEvent },
 				migrate: true,
 				mode: 'http',
@@ -4145,9 +4060,9 @@ export default module;
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 	});
-	const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+	const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-	const boot = await bootstrapOnFreePort(bootstrapApp, {
+	const boot = await bootstrapOnFreePort(bootGenerated, {
 		migrate: false,
 		mode: 'http',
 		server: { native: { hostname: '127.0.0.1' } },

@@ -21,7 +21,7 @@ return {inventory:[{method:'GET',path:'/admin',middleware:['auth'],credentials:{
 details:env.missing?undefined:{config:{production:true,mail:'smtp'},models:[{name:'Product',table:'products',primaryKey:'id',columns:['id']}],policies:['catalog'],events:['stock.listener']}};
 }
 export const migrations={migrate(){},rollback(){},fresh(){},status:async env=>{if(env.noHistory)throw new Error('confidential');return [{status:env.invalidServices?'pending':'up'}]}};
-export async function createApp({environment:env,mode,migrate}){
+export async function boot({environment:env,mode,migrate}){
 if(mode!=='command'||migrate!==false)throw new Error('unexpected boot');
 state.boots++;
 const invalid=env.invalidServices;

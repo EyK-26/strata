@@ -12,7 +12,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../tests/helpers/samlFixture.ts';
 
-import { applicationSpecifier, importApplication } from './generated-app.ts';
+import { applicationSpecifier, loadGeneratedApp } from './generated-app.ts';
 
 const tenancy = process.argv[2];
 
@@ -127,12 +127,12 @@ try {
 		delete process.env[name];
 	}
 
-	const { bootstrapApp } = await importApplication(fixture.app);
+	const { boot: bootGenerated } = await loadGeneratedApp(fixture.app);
 
 	async function startServer() {
 		await stop?.();
 		stop = undefined;
-		const server = await bootstrapApp({
+		const server = await bootGenerated({
 			migrate: false,
 			mode: 'http',
 			server: { port, native: { hostname: '127.0.0.1' } },
@@ -154,7 +154,7 @@ try {
 	let invokeReadback = boot.invoke;
 
 	if (tenancy === 'rls') {
-		const command = await bootstrapApp({ migrate: false, mode: 'command' });
+		const command = await bootGenerated({ migrate: false, mode: 'command' });
 
 		stopReadback = async () =>
 			assert.equal(
@@ -255,7 +255,7 @@ try {
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
 
-	const { accounts } = await importApplication(fixture.app);
+	const { accounts } = await loadGeneratedApp(fixture.app);
 
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
 
@@ -445,9 +445,9 @@ try {
 	await Bun.write(
 		replayProbe,
 		`import assert from "node:assert/strict";
-import {bootstrapApp} from "${applicationSpecifier()}";
+import {bootApplication} from "@getstrata/bootstrap/application";import definition from "${applicationSpecifier()}";
 import {createSqlSamlAssertionReplayStore} from "@getstrata/core/auth/saml/samlServiceProvider";
-const app=await bootstrapApp({migrate:false,mode:"command"});
+const app=await bootApplication(definition,{migrate:false,mode:"command"});
 let outcome="consumed";const failures:unknown[]=[];
 try {
   console.log("SAML_NATIVE_REPLAY_READY");

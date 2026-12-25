@@ -44,7 +44,7 @@ export function isListenConflict(error: unknown): boolean {
 	);
 }
 
-/** `bootstrapApp(options)` on a free port: fills in `server.port` and retries listen conflicts. */
+/** `bootstrap(options)` on a free port: fills in `server.port` and retries listen conflicts. */
 export async function bootstrapOnFreePort<
 	B extends (options: { server: { port: number } }) => Promise<unknown>,
 >(

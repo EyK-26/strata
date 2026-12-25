@@ -133,7 +133,7 @@ async function bootAttempt(
 
 	const record = (name: string) => events.push(`${name}:${phase()}`);
 
-	const { boot: bootstrapApp } = composeDefinition<ApplicationAuthServices>({
+	const { boot: bootComposed } = composeDefinition<ApplicationAuthServices>({
 		root,
 		database: () => isolatedConnection(database),
 
@@ -176,7 +176,7 @@ async function bootAttempt(
 		},
 	});
 
-	const app: BootstrappedApp = await bootstrapApp({
+	const app: BootstrappedApp = await bootComposed({
 		mode,
 		migrate,
 		environment: {

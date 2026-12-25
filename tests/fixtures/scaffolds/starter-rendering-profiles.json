@@ -5,15 +5,7 @@
 	},
 	{
 		"name": "react-cookie-tools",
-		"args": [
-			"--frontend=react",
-			"--mfa",
-			"--email-verification",
-			"--cache=redis",
-			"--queue=redis",
-			"--mail=smtp",
-			"--docker"
-		]
+		"args": ["--frontend=react", "--cache=redis", "--queue=redis", "--mail=smtp", "--docker"]
 	},
 	{
 		"name": "react-combined-rls",
@@ -21,8 +13,6 @@
 			"--frontend=react",
 			"--api-tokens",
 			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
 			"--scim",
 			"--metrics",
 			"--oauth-github",
@@ -57,8 +47,6 @@
 			"--frontend=api",
 			"--auth=cookie-token",
 			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
 			"--scim",
 			"--metrics",
 			"--no-docker"

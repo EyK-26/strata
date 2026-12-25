@@ -2,23 +2,18 @@
  * Where a generated application starts. Scripts and end-to-end tests load it through this module,
  * so a change to the generated layout is made here.
  */
-import { copyFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
-/**
- * The composed application of the generated src/app.ts, for code that boots it in process. A
- * generator writes it, with `writeComposition`, beside the application's own files.
- */
-const APPLICATION_ENTRY = 'src/composition.ts';
+import type {
+	ApplicationBootOptions,
+	BootMode,
+	BootstrappedAppFor,
+} from '@getstrata/bootstrap/application';
 
-/** Adds src/composition.ts and the server entry src/serve.ts to a generated application. */
-function writeComposition(root: string): string {
-	for (const file of ['composition.ts', 'serve.ts']) {
-		copyFileSync(join(import.meta.dir, `../tests/fixtures/${file}.txt`), join(root, 'src', file));
-	}
+import { bootstrapOf } from '../packages/strata-cli/src/loadApplication.ts';
+import type { BootstrapOptions } from '../src/bootstrap/application/compose.ts';
 
-	return root;
-}
+const APPLICATION_ENTRY = 'src/app.ts';
 
 /** How a module in `directory`, relative to the application root, imports the entry. */
 function applicationSpecifier(directory = '.'): string {
@@ -27,9 +22,26 @@ function applicationSpecifier(directory = '.'): string {
 	return path.startsWith('.') ? path : `./${path}`;
 }
 
-/** The entry's exports, loaded into this process. */
-function importApplication(root: string) {
-	return import(join(root, APPLICATION_ENTRY));
+/** A boot, with the listener, the observers and the extra services a test gives it. */
+type GeneratedBootOptions<M extends BootMode> = ApplicationBootOptions<M> &
+	Pick<BootstrapOptions, 'server' | 'onConstructed' | 'services'>;
+
+/**
+ * A generated application composed in this process, with the framework it was installed with, so
+ * that both share one instance. `accounts` and `accountServices` exist when it has auth.
+ */
+async function loadGeneratedApp(root: string) {
+	const framework = await bootstrapOf(root);
+
+	const { default: definition } = await import(join(root, APPLICATION_ENTRY));
+
+	const application = await framework.buildApplication(definition, { root });
+
+	const boot: <M extends BootMode = 'command'>(
+		options?: GeneratedBootOptions<M>,
+	) => Promise<BootstrappedAppFor<NoInfer<M>>> = application.boot;
+
+	return { ...application, ...(definition.auth && framework.accountsOf(definition)), boot };
 }
 
-export { APPLICATION_ENTRY, applicationSpecifier, importApplication, writeComposition };
+export { APPLICATION_ENTRY, applicationSpecifier, loadGeneratedApp };

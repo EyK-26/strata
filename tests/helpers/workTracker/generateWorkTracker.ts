@@ -14,7 +14,6 @@ import {
 	type GenerateOptions,
 	usesTenantTable,
 } from '../../../packages/strata-starter/src/types.ts';
-import { writeComposition } from '../../../scripts/generated-app.ts';
 
 import {
 	renderWorkTrackerDomain,
@@ -142,7 +141,6 @@ function generateWorkTrackerProject(options: GenerateOptions): StarterFeaturePla
 	const plan = workTrackerPlan(options);
 
 	generateProject(options);
-	writeComposition(options.targetDir);
 	addWorkTrackerReference(options.targetDir, plan);
 
 	return plan;

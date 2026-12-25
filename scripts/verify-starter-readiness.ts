@@ -11,9 +11,6 @@ import { installerEnvironment } from './installer-environment';
 
 const repo = join(import.meta.dir, '..');
 
-const published = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
-assert.ok(!published || /^\d+\.\d+\.\d+$/.test(published));
 const root = await mkdtemp(join(tmpdir(), 'strata-ready-'));
 
 const name = 'ready-postgres',
@@ -161,9 +158,7 @@ try {
 	const generated = await command(
 		[
 			process.execPath,
-			...(published
-				? ['x', '--bun', `create-strata@${published}`]
-				: [join(repo, 'packages/strata-starter/cli.ts')]),
+			join(repo, 'packages/strata-starter/cli.ts'),
 			name,
 			'--yes',
 			'--frontend=react',
@@ -176,7 +171,6 @@ try {
 		root,
 		0,
 		180000,
-		published ? installerEnv : env,
 	);
 
 	const readme = await readFile(join(app, 'README.md'), 'utf8');
@@ -247,26 +241,11 @@ try {
 	const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 	for (const part of ['core', 'bootstrap', 'cli'] as const) {
-		if (published) {
-			manifest.dependencies[`@getstrata/${part}`] = published;
-		} else {
-			manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, root)}`;
-		}
+		manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, root)}`;
 	}
 
 	await writeFile(join(app, 'package.json'), JSON.stringify(manifest));
 	await command([process.execPath, 'install'], app, 0, 180000, installerEnv);
-
-	if (published) {
-		for (const part of ['core', 'bootstrap', 'cli']) {
-			assert.equal(
-				JSON.parse(
-					await readFile(join(app, `node_modules/@getstrata/${part}/package.json`), 'utf8'),
-				).version,
-				published,
-			);
-		}
-	}
 
 	await command([process.execPath, 'run', 'db:migrate']);
 	await command([process.execPath, 'run', 'db:migrate']);

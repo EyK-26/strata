@@ -328,7 +328,7 @@ export default {
 
 	let selected: Readonly<Record<string, string | undefined>> | undefined;
 
-	const { boot: bootstrapApp } = composeDefinition({
+	const { boot: bootComposed } = composeDefinition({
 		...definition,
 		frontend: 'react',
 		ensureDatabase: async (options) => {
@@ -346,7 +346,7 @@ export default {
 		},
 	});
 
-	const boot = await bootstrapApp({
+	const boot = await bootComposed({
 		migrate: true,
 		onConstructed: (owner) => {
 			owners.push(owner);
@@ -776,7 +776,7 @@ test('every invalid variable is reported together before secrets, provisioning o
 	const reached: string[] = [];
 
 	const {
-		app: { boot: bootstrapApp },
+		app: { boot: bootComposed },
 	} = await fixture({
 		createPublicTenancy: () => {
 			reached.push('tenancy');
@@ -791,7 +791,7 @@ test('every invalid variable is reported together before secrets, provisioning o
 		},
 	});
 
-	const failure = await bootstrapApp({
+	const failure = await bootComposed({
 		environment: {
 			APP_ENV: 'production',
 			DATABASE_URL: UNOPENED_POSTGRES.url,
@@ -820,10 +820,10 @@ test('every invalid variable is reported together before secrets, provisioning o
 
 test('Redis entries are independent of the array store capacity', async () => {
 	const {
-		app: { boot: bootstrapApp },
+		app: { boot: bootComposed },
 	} = await fixture();
 
-	const boot = await bootstrapApp({
+	const boot = await bootComposed({
 		environment: {
 			...process.env,
 			DATABASE_URL: UNOPENED_POSTGRES.url,
@@ -877,7 +877,7 @@ test.each([
 	const reached: string[] = [];
 
 	const {
-		app: { boot: bootstrapApp },
+		app: { boot: bootComposed },
 	} = await fixture({
 		ensureDatabase: async () => {
 			reached.push('provision');
@@ -887,7 +887,7 @@ test.each([
 		},
 	});
 
-	const failure = await bootstrapApp({
+	const failure = await bootComposed({
 		environment: { ...process.env, DATABASE_URL: UNOPENED_POSTGRES.url, ...settings },
 		migrate: true,
 		onConstructed: (owner) => {

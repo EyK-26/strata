@@ -17,9 +17,9 @@ for (const command of ['dev', 'start']) {
 			let observation: Promise<[number, string, string]> | undefined;
 
 			try {
-				await writeFakeApplication(root, 'createApp.ts');
+				await writeFakeApplication(root, 'commands.ts');
 				await writeFile(
-					join(root, 'createApp.ts'),
+					join(root, 'commands.ts'),
 					`
 import {appendFile} from 'node:fs/promises';
 await appendFile('events', 'import\\n');

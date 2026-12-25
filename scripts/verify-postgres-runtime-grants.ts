@@ -6,26 +6,23 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp(
-	'rls',
-	[
-		'--frontend=react',
-		'--auth=cookie',
-		'--tenancy=rls',
-		'--cache=array',
-		'--queue=redis',
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--docker-services=postgres',
-	],
-	{ assurance: false },
-);
+const fixture = await createGeneratedSecurityApp('rls', [
+	'--frontend=react',
+	'--auth=cookie',
+	'--tenancy=rls',
+	'--cache=array',
+	'--queue=redis',
+	'--mail=log',
+	'--no-scim',
+	'--no-metrics',
+	'--docker-services=postgres',
+]);
 
 let admin: SQL | undefined;
 
@@ -46,6 +43,8 @@ const env = {
 	),
 	APP_ENV: 'local',
 	DATABASE_URL: runtime.href,
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+	FEATURE_FIELD_ENCRYPTION: 'false',
 	APP_DATABASE_URL: runtime.href,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	STRATA_APP_PASSWORD: ownedPassword,
@@ -89,7 +88,6 @@ async function run(args: string[], runtimeOnly = false) {
 			'METRICS_TOKEN',
 			'TOKEN_HASH_PEPPER',
 			'OAUTH_STATE_SECRET',
-			'KMS_ENCRYPTION_KEYRING',
 			'STRIPE_WEBHOOK_SECRET',
 		]) {
 			delete childEnv[key];
@@ -116,13 +114,13 @@ import { createBunSqlPool } from "@getstrata/core/database/bunSql";
 import type { Application } from "@getstrata/core/contracts/application";
 import { createFailedJobService } from "@getstrata/core/queue/createAppQueue";
 import {defineTable} from '@getstrata/core/database/table';
-import { bootstrapApp } from "${applicationSpecifier()}";
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";
 for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
 const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});
 let owner:Application|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
 try {
-  const app = await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+  const app = await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
   sql = createBunSqlPool({ url: process.env.DATABASE_URL!, max: 1 });
   const [identity] = await sql.unsafe<
     { current_user: string; rolsuper: boolean; rolbypassrls: boolean; rolcreatedb:boolean; rolcreaterole:boolean; rolinherit:boolean }[]

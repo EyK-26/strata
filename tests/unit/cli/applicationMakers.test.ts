@@ -216,7 +216,7 @@ calls.push(selection);
 return work(selected);
 }};
 export const services={};
-export async function createApp(){
+export async function boot(){
 return {services,context:{async dispose(){calls.push('disposed')}},invoke(selection,work){calls.push(selection);return work({database,policy})}};
 }
 `,

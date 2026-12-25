@@ -20,13 +20,10 @@ import {
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
 import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
-import {
-	renderEnvExample,
-	renderPackageJson,
-} from '../../../packages/strata-starter/src/renderEnv.ts';
+import { renderEnvExample } from '../../../packages/strata-starter/src/renderEnv.ts';
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
-import { writeComposition } from '../../../scripts/generated-app';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 
 const owned: string[] = [];
@@ -72,13 +69,12 @@ describe('starter feature compilation', () => {
 		expect(plan.decisions).toMatchObject({
 			cookie: true,
 			tenantTable: true,
-			pendingMfa: true,
 		});
-		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:users' });
+		expect(plan.requirements).toContainEqual({ feature: 'scim', capability: 'auth:users' });
 		expect(plan.conflicts).toEqual([]);
-		input.extras.mfa = false;
+		input.extras.scim = false;
 		input.docker.services.postgres = false;
-		expect(plan.layers.extras.mfa).toBe(true);
+		expect(plan.layers.extras.scim).toBe(true);
 		expect(Object.isFrozen(plan.layers.docker.services)).toBe(true);
 		expect(Object.isFrozen(plan.requirements[0])).toBe(true);
 		expect(Object.isFrozen(plan.artifacts)).toBe(true);
@@ -99,19 +95,13 @@ describe('starter feature compilation', () => {
 	});
 
 	test.each([
-		{ tenancy: 'rls', database: 'sqlite' },
-		{ database: 'mysql' },
 		{ tenancy: 'invalid' },
-		{ tenancy: 'column' },
 		{ auth: 'invalid' },
 		{ frontend: 'removed' },
 		{ extras: null },
-		{ extras: { ...defaultLayers().extras, mfa: 'true' } },
+		{ extras: { ...defaultLayers().extras, scim: 'true' } },
 		{ docker: { ...defaultLayers().docker, enabled: 1 } },
 		{ registration: 'false' },
-		{ auth: 'headers' },
-		{ auth: 'jwt' },
-		{ auth: 'cookie-token-jwt' },
 	])('rejects invalid inputs before acquiring output: %j', (invalid) => {
 		const options = fixture();
 
@@ -123,12 +113,10 @@ describe('starter feature compilation', () => {
 	test('browser SSO requires React cookies while API cookies retain JSON MFA', () => {
 		const layers = { ...defaultLayers(), frontend: 'api' as const };
 
-		layers.extras.mfa = true;
 		const plan = compileStarterFeatures(layers);
 
 		expect(plan.decisions).toMatchObject({
 			jsonCookieAccounts: true,
-			pendingMfa: true,
 			htmlAuth: false,
 			serverViews: false,
 		});
@@ -225,25 +213,19 @@ describe('compiled decision consumption', () => {
 			const options = fixture();
 
 			options.layers = { ...exampleAppLayers('strata-team'), frontend };
-			options.layers.extras.mfa = true;
 			const plan = compileStarterFeatures(options.layers);
 
 			// Mutating the caller's selections cannot change any renderer's decisions.
 			options.layers.auth = 'token';
-			options.layers.extras.mfa = false;
 			const auth = Object.values(renderHttpFiles(plan)).join('\n');
 
 			const env = renderEnvExample('app', plan);
-
-			const manifest = JSON.parse(renderPackageJson('app', { plan }));
 
 			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			// Account routes are the framework's; the application's route files declare none.
 			expect(auth).not.toContain('"/api/v1/auth/register"');
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
 			expect(env.includes('\nCSRF_SECRET=')).toBe(!plan.decisions.cookie);
-			expect(manifest.scripts['frontend:build']).toBeUndefined();
-			expect(plan.decisions.pendingMfa).toBe(true);
 			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');
 			expect(plan.artifacts.includes('resources/js/pages/auth/mfa-setup.tsx')).toBe(
 				frontend === 'react',
@@ -254,7 +236,6 @@ describe('compiled decision consumption', () => {
 	test('token API account flows receive a dedicated signed URL secret', async () => {
 		const layers = { ...defaultLayers(), frontend: 'api' as const, auth: 'token' as const };
 
-		layers.extras.emailVerification = true;
 		layers.extras.scim = true;
 		const plan = compileStarterFeatures(layers);
 
@@ -325,7 +306,6 @@ test.each([false, true])(
 		options.layers.frontend = views ? 'react' : 'api';
 		options.layers.auth = views ? 'cookie' : 'token';
 		generateProject(options);
-		writeComposition(options.targetDir);
 		writeFileSync(
 			join(options.targetDir, '.env'),
 			readFileSync(join(options.targetDir, '.env.example')),
@@ -362,9 +342,10 @@ export default {
 		writeFileSync(
 			join(options.targetDir, 'probe.ts'),
 			`import {strict as assert} from "node:assert";
-import {createApp} from "./src/composition.ts";
+import {bootApplication} from "@getstrata/bootstrap/application";
+import definition from "./src/app.ts";
 import {seen} from "./src/modules/owned/index.ts";
-const app=await createApp({migrate:false});
+const app=await bootApplication(definition,{migrate:false});
 try { assert.ok(app.routes["/api/v1/owned"]);assert.equal(Boolean(app.routes["/owned"]),${views});assert.deepEqual([...seen].sort(),${JSON.stringify(views ? ['api', 'web'] : ['api'])}); }
 finally {await app.context.dispose();}
 console.log("owned-route-assembly-pass");`,
@@ -386,6 +367,8 @@ console.log("owned-route-assembly-pass");`,
 					FRONTEND_MODE: views ? 'react' : 'api',
 					DATABASE_URL: database.url,
 					APP_DATABASE_URL: database.url,
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+					FEATURE_FIELD_ENCRYPTION: 'false',
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 				},

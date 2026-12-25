@@ -1,6 +1,0 @@
-// Written by the test suite: the server entry a test can instrument or spawn.
-import { serveApplication } from '@getstrata/bootstrap/application';
-
-import { createAppServer } from './composition.ts';
-
-await serveApplication(() => createAppServer(), { exitOnFailure: true });

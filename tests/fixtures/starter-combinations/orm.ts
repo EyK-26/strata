@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
+import { bootApplication } from '@getstrata/bootstrap/application';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -12,7 +13,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 import type { FailedJobRecord } from '@getstrata/core/queue/types';
 
-const { bootstrapApp } = await import(resolve('src/composition.ts'));
+const { default: definition } = await import(resolve('src/app.ts'));
 type OrderRow = { id: number; reference: string; status: string };
 type LineRow = {
 	id: number;
@@ -102,9 +103,10 @@ const frozenDefinition = defineModel({
 	observers: [frozenObserver],
 	construct: (state, binding) => new FrozenOrderEntity(state, binding),
 });
-const app = await bootstrapApp({
+// `persistence` and `services` are the framework's own boot options, not public ones.
+const options = {
 	migrate: false,
-	mode: 'command',
+	mode: 'command' as const,
 	persistence: {
 		models: [lineDefinition, orderDefinition, observedDefinition, frozenDefinition],
 	},
@@ -133,7 +135,8 @@ const app = await bootstrapApp({
 			}),
 		}),
 	],
-});
+};
+const app = await bootApplication(definition, options);
 const run = <T>(work: (database: DatabaseSession) => T | Promise<T>): Promise<T> =>
 	app.invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'fixture.orm' } },

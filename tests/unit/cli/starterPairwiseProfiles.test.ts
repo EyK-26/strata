@@ -12,8 +12,6 @@ const axes: Record<string, readonly (string | boolean)[]> = {
 	cache: ['array', 'redis'],
 	queue: ['sync', 'redis'],
 	mail: ['log', 'smtp'],
-	'extras.mfa': [false, true],
-	'extras.emailVerification': [false, true],
 	'extras.scim': [false, true],
 	'extras.metrics': [false, true],
 	'extras.oauthGithub': [false, true],
@@ -58,13 +56,6 @@ function unsupportedPair(a: string, av: Value, b: string, bv: Value): boolean {
 	if (
 		chosen.frontend === 'api' &&
 		['extras.oauthGithub', 'extras.oidc'].some((extra) => chosen[extra] === true)
-	) {
-		return true;
-	}
-
-	if (
-		chosen.passkeys === true &&
-		(chosen['extras.emailVerification'] === false || chosen['extras.mfa'] === false)
 	) {
 		return true;
 	}
@@ -129,7 +120,7 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 798, feasible: 792, covered: 792, impossible: 6 });
+		}).toEqual({ total: 646, feasible: 642, covered: 642, impossible: 4 });
 		for (const [axis, values] of entries) {
 			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
 				new Set(values),
@@ -184,10 +175,10 @@ describe('starter constrained pairwise planning inventory', () => {
 			'rls-react-combined-redis-smtp',
 			'cookie-rls-no-docker',
 		]);
-		expect(inventory.profiles).toHaveLength(14);
+		expect(inventory.profiles).toHaveLength(12);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('5fa3ba78aac2dc38ee24ad846b10e2191d95a9c020d5bc8f88ab9102fb8ef152');
+		).toBe('c7d366e90dbf1c4dea5291defdf986472ed365284ce1832ea815ae3080d080b0');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.kind).toBe('compiler-valid-planning-inventory');
 	});

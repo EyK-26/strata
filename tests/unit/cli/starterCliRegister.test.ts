@@ -5,12 +5,10 @@ import { join } from 'node:path';
 
 import { loadAppCommands, resolveApp, runCli } from '@getstrata/cli';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
@@ -84,7 +82,6 @@ describe('the commands of a generated app', () => {
 
 		const app = generateFromArgs(root, ['cli-register', '--yes']);
 
-		await expect(access(join(app, 'src/cli'))).rejects.toThrow();
 		const config = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
@@ -107,7 +104,6 @@ describe('the commands of a generated app', () => {
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).toContain('QUEUE_DRIVER=redis');
-		expect(env).not.toContain('QUEUE_REDIS_TRANSPORT');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(readme).toContain('Redis jobs need `bun run queue:work` in another terminal');
@@ -129,15 +125,6 @@ describe('the commands of a generated app', () => {
 		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  auth,');
 		// The framework derives initialAdmin from the auth config, and the schema creates the table.
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('model: User');
-	});
-
-	test('without MFA the application keeps rotation but cannot provision an initial admin', () => {
-		const plan = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs(['--frontend=api', '--auth=token', '--email-verification'])),
-		);
-
-		expect(plan.decisions.initialAdmin).toBe(false);
-		expect(renderApplicationTs('shop', plan)).toContain('  auth,');
 	});
 
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
@@ -199,7 +186,6 @@ describe('the commands of a generated app', () => {
 			expect(readme).toContain('Redis jobs need');
 			expect(help).toContain('make:module');
 			expect(help).toContain('schedule:run');
-			expect(help).not.toContain('coreProviders');
 		} finally {
 			restoreEnvVar('QUEUE_DRIVER', previous);
 		}

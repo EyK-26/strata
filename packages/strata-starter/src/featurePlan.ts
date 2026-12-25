@@ -25,8 +25,6 @@ export interface FeatureRequirement {
 		| 'database:postgres'
 		| 'auth:cookie'
 		| 'auth:users'
-		| 'auth:mfa'
-		| 'auth:email-verification'
 		| 'tenancy:enabled'
 		| 'config:signed-urls'
 		| 'frontend:react';
@@ -41,9 +39,6 @@ export interface StarterFeaturePlan {
 	readonly decisions: Readonly<{
 		rls: boolean;
 		schemaTenants: boolean;
-		initialAdmin: boolean;
-		mfa: boolean;
-		emailVerification: boolean;
 		scim: boolean;
 		github: boolean;
 		oidc: boolean;
@@ -58,7 +53,6 @@ export interface StarterFeaturePlan {
 		authMechanisms: readonly string[];
 		sessionSecret: boolean;
 		tenantUsers: boolean;
-		cookieVerification: boolean;
 		tokenLoginPath: '/api/v1/auth/login' | '/api/v1/auth/tokens';
 		htmlCookieAccounts: boolean;
 		dedicatedSigningSecret: boolean;
@@ -66,7 +60,6 @@ export interface StarterFeaturePlan {
 		token: boolean;
 		htmlAuth: boolean;
 		tenantTable: boolean;
-		pendingMfa: boolean;
 	}>;
 	readonly services: Readonly<{
 		required: readonly DockerServiceName[];
@@ -78,8 +71,6 @@ export interface StarterFeaturePlan {
 }
 
 const EXTRA_KEYS: readonly (keyof CorporateExtras)[] = [
-	'mfa',
-	'emailVerification',
 	'scim',
 	'metrics',
 	'oauthGithub',
@@ -92,14 +83,6 @@ const EXTRA_KEYS: readonly (keyof CorporateExtras)[] = [
 export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan {
 	if (!input || typeof input !== 'object') {
 		throw new Error('Starter layers are required.');
-	}
-
-	// Layer manifests record `database: "postgres"`; any other stored choice is refused, not ignored.
-	if (
-		Object.hasOwn(input, 'database') &&
-		(input as { database?: unknown }).database !== 'postgres'
-	) {
-		throw new Error('Invalid starter database: PostgreSQL is the only database Strata supports.');
 	}
 
 	const choices = {
@@ -174,23 +157,6 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		throw new Error('Invalid passkeys setting.');
 	}
 
-	if (input.passkeys) {
-		requirements.push(
-			{ feature: 'passkeys', capability: 'auth:mfa' },
-			{ feature: 'passkeys', capability: 'auth:email-verification' },
-		);
-
-		if (
-			!input.extras.mfa ||
-			!input.extras.emailVerification ||
-			!['cookie', 'cookie-token', 'token'].includes(input.auth)
-		) {
-			conflicts.push(
-				'Passkeys require a password starter with MFA and email verification available.',
-			);
-		}
-	}
-
 	if (conflicts.length) {
 		throw new Error(`Invalid starter feature plan: ${conflicts.join(' ')}`);
 	}
@@ -251,15 +217,11 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		// React flash messages are signed even when authentication uses no session.
 		sessionSecret: cookie || serverViews,
 		tenantUsers: tenantTable,
-		cookieVerification: cookie && layers.extras.emailVerification,
 		tokenLoginPath: cookie ? ('/api/v1/auth/tokens' as const) : ('/api/v1/auth/login' as const),
 		htmlCookieAccounts: cookie && serverViews,
 		dedicatedSigningSecret: !cookie,
 		rls: layers.tenancy === 'rls',
 		schemaTenants: tenantTable || layers.extras.scim,
-		initialAdmin: layers.extras.mfa && layers.extras.emailVerification,
-		mfa: layers.extras.mfa,
-		emailVerification: layers.extras.emailVerification,
 		scim: layers.extras.scim,
 		github: layers.extras.oauthGithub && cookie && serverViews,
 		oidc: layers.extras.oidc && cookie && serverViews,
@@ -277,7 +239,6 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		token,
 		htmlAuth: cookie && serverViews,
 		tenantTable,
-		pendingMfa: layers.extras.mfa && cookie,
 	});
 
 	const artifacts = [
@@ -310,19 +271,11 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 			'resources/js/pages/auth/register.tsx',
 			'resources/js/pages/auth/forgot-password.tsx',
 			'resources/js/pages/auth/reset-password.tsx',
-		);
-	}
-
-	if (decisions.pendingMfa && decisions.htmlAuth) {
-		artifacts.push(
 			'resources/js/pages/auth/mfa-challenge.tsx',
 			'resources/js/pages/auth/mfa-setup.tsx',
 			'resources/js/pages/auth/confirm-password.tsx',
+			'resources/js/pages/auth/verify-email.tsx',
 		);
-	}
-
-	if (decisions.htmlAuth && layers.extras.emailVerification) {
-		artifacts.push('resources/js/pages/auth/verify-email.tsx');
 	}
 
 	return Object.freeze({

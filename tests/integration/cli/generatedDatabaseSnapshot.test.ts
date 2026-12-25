@@ -7,7 +7,6 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate';
-import { writeComposition } from '../../../scripts/generated-app';
 import type { IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../../helpers/migrationPostgres';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -65,7 +64,6 @@ async function verifySnapshot(
 		),
 		templateRoot: resolveTemplateRoot(),
 	});
-	writeComposition(directory);
 	const keyring = JSON.stringify({
 		version: 2,
 		activeKeyId: 'fixture',
@@ -91,9 +89,10 @@ import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
 import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";
 import { withMigrationDatabase as withDatabase } from "@getstrata/bootstrap/databaseCommands";
-import { migrations } from "./src/composition.ts";
+import { buildApplication } from "@getstrata/bootstrap/application";
+import definition from "./src/app.ts";
 import { seedGeneratedApp } from ${JSON.stringify(join(root, 'tests/helpers/seedGeneratedApp.ts'))};
-const { migrate, fresh, status, rollback } = migrations;
+const { migrations: { migrate, fresh, status, rollback } } = await buildApplication(definition, { root: import.meta.dir });
 const withMigrationDatabase = <T>(work: (db: import("@getstrata/core/database/migrations/types").MigrationDatabase) => Promise<T>, controls: { environment: Readonly<Record<string, string | undefined>> }) => withDatabase(databaseOptions(controls.environment), work, controls);
 const selected = ${JSON.stringify(database.runtimeUrl)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
 const countSql = "SELECT COUNT(*)::int AS count FROM users";
@@ -165,7 +164,7 @@ export const migrations = {
   async status(){return [];},
   async rollback(){return 0;},
 };
-export async function createApp(){return {config:{},services:{},context:{dispose:async()=>{}}};}
+export async function boot(){return {config:{},services:{},context:{dispose:async()=>{}}};}
 export default async function seed({environment}:{environment:unknown}){if(environment!==selected)throw new Error("seed received another snapshot");}`,
 	);
 	const { migrateCommand, migrateFreshCommand } =

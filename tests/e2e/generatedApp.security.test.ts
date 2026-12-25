@@ -13,7 +13,7 @@ import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 import type { LivePostgresRole } from '@getstrata/core/tenant/enableTenantRls';
 
-import { importApplication } from '../../scripts/generated-app.ts';
+import { loadGeneratedApp } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -146,9 +146,10 @@ async function startOwned(
 			}
 		}
 
-		const { createAppServer } = await importApplication(appRoot);
+		const { boot: bootGenerated } = await loadGeneratedApp(appRoot);
 
-		const app = await createAppServer({
+		const app = await bootGenerated({
+			mode: 'http',
 			migrate: false,
 			server: { port, native: { hostname: '127.0.0.1' } },
 			onConstructed: (owner: Application) => {
@@ -266,7 +267,7 @@ beforeAll(async () => {
 	process.env.APP_ENV_METRICS = 'local';
 	process.env.METRICS_TOKEN = '';
 
-	const { migrations } = await importApplication(appRoot);
+	const { migrations } = await loadGeneratedApp(appRoot);
 
 	await migrations.migrate({ ...process.env });
 	await seedGeneratedApp(appRoot);
@@ -1205,7 +1206,7 @@ describe('Generated application security', () => {
 		const recovery = await getBrowserForm('/forgot-password');
 
 		const { accountServices }: { accountServices: ServiceToken<{ mail: MailSender }> } =
-			await importApplication(appRoot);
+			await loadGeneratedApp(appRoot);
 
 		const services = mainApp.context.container.resolve(accountServices);
 
@@ -1512,7 +1513,7 @@ describe('Generated application security', () => {
 						accountServices: ServiceToken<{
 							config: { sessionCookie: { cookieName: string; production: boolean } };
 						}>;
-					} = await importApplication(appRoot);
+					} = await loadGeneratedApp(appRoot);
 
 					const cookie = app.context.container.resolve(accountServices).config.sessionCookie;
 

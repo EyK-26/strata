@@ -22,8 +22,6 @@ test('installed generated modules enforce create policy and use their boot API p
 		'--mail=log',
 		'--no-docker',
 		'--no-scim',
-		'--mfa',
-		'--email-verification',
 		'--no-metrics',
 	]);
 

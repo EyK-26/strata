@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
 import type { InitializedAppContext } from '@getstrata/bootstrap';
+import { bootApplication } from '@getstrata/bootstrap/application';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
-import type { Application, TransportDefinition } from '@getstrata/core/contracts/application';
+import type { Application } from '@getstrata/core/contracts/application';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -39,17 +40,7 @@ assert.ok(scope && /^strata-protocol-[0-9a-f-]{36}$/.test(scope), 'Use a fresh o
 const queueRuntime = resolveQueueRuntimeConfig({
 	APP_KEY_PREFIX: scope,
 });
-const application: {
-	createApp(options: {
-		migrate: false;
-		mode: 'command';
-		transports: readonly TransportDefinition[];
-	}): Promise<{
-		context: InitializedAppContext;
-		application: Application;
-		queueServices: QueueServices;
-	}>;
-} = await import(new URL('../composition.ts', import.meta.url).href);
+const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
 const observer = new RedisClient(url);
 const taskId = 'public-protocol';
 // Ownership receipt for cleanup only; every lease operation uses the public store.
@@ -140,11 +131,13 @@ try {
 				queueRuntime.visibilityMs,
 			),
 	});
-	app = await application.createApp({
+	// `transports` is the framework's own boot option, not a public one.
+	const options = {
 		migrate: false,
-		mode: 'command',
+		mode: 'command' as const,
 		transports: [secondStreamWorker.transport, streamWorker.transport],
-	});
+	};
+	app = await bootApplication(definition, options);
 	assert.equal(appKeyPrefix(), scope);
 	const effects: string[] = [];
 	class ProtocolJob extends Job<{ kind: string }> {

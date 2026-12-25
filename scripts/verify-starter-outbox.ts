@@ -380,7 +380,7 @@ async function completed(id: string, timeout: number): Promise<Snapshot> {
 	throw new Error(`Real delivery did not complete: ${JSON.stringify(last)}`);
 }
 
-const typeContract = `import type {BootstrappedApp} from '${applicationSpecifier('src')}';
+const typeContract = `import type {BootstrappedApp} from '@getstrata/bootstrap/application';
 import type {DatabaseSession,TransactionSession} from '@getstrata/core/database/session';
 export function publisherContract(app:BootstrappedApp,tx:TransactionSession,db:DatabaseSession):void{
  void app.outbox.publish(tx,'fixture.installed-outbox',{}, {tenantId:1});
@@ -428,13 +428,13 @@ const listener:DurableListener={name:${JSON.stringify(listenerName)},event:${JSO
 
 const data = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
-import {bootstrapApp} from '${applicationSpecifier('src')}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src')}';
 import {Note} from './models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const ids=${JSON.stringify([firstId, secondId])};
 let owner:Application|undefined,result:unknown;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  assert.equal(Object.isFrozen(app.outbox),true);assert.deepEqual(Object.keys(app.outbox),['publish']);assert.equal(Object.getPrototypeOf(app.outbox),Object.prototype);
  const action=process.argv[2];
  result=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.installed-outbox'},tenant:{id:1}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:1},async selected=>{

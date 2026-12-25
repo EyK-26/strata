@@ -18,7 +18,6 @@ import { createStarterPairwiseInventory } from '../tests/helpers/starterPairwise
 
 import { candidatePackage } from './candidate-packages';
 /** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
-import { writeComposition } from './generated-app.ts';
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
 
@@ -174,7 +173,6 @@ try {
 			layers: profile.layers,
 			templateRoot: resolveTemplateRoot(),
 		});
-		writeComposition(app);
 		record.stages.generation = 'pass';
 		const file = join(app, 'package.json');
 

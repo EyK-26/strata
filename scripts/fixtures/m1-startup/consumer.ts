@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
+import { bootApplication, serveApplication } from '@getstrata/bootstrap/application';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 
 import { type Attempt, attempts, begin, captureOwner } from './state.ts';
@@ -112,23 +114,16 @@ try {
 		process.env.HOST = '127.0.0.1';
 	}
 
-	type Bootstrapped = {
-		application: import('@getstrata/core/contracts/application').Application;
-		context: { dispose(): Promise<void>; drain(): Promise<void> };
-		server?: ReturnType<typeof Bun.serve>;
-		routes: Record<string, unknown>;
-	};
-
 	type Options = {
 		migrate: false;
 		onConstructed: typeof captureOwner;
 		server?: { port: number; native: { hostname: string } };
 	};
 
-	const api: {
-		createApp(options: Options): Promise<Bootstrapped>;
-		createAppServer(options: Options): Promise<Bootstrapped>;
-	} = await import(new URL('../composition.ts', import.meta.url).href);
+	const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
+
+	const start = (mode: 'command' | 'http', options: Options) =>
+		bootApplication(definition, { ...options, mode, root: join(import.meta.dir, '../..') });
 
 	const options: Options = {
 		migrate: false,
@@ -141,7 +136,7 @@ try {
 	const callerCleanup = false;
 
 	if (spec.mode.startsWith('native-bind')) {
-		// The generated entrypoint reports a boot failure and exits 1; record the exit here so the
+		// A server entrypoint reports a boot failure and exits 1; record the exit here so the
 		// probe can inspect the original error the entrypoint rethrows after it.
 		const exit = Object.getOwnPropertyDescriptor(process, 'exit');
 
@@ -156,15 +151,18 @@ try {
 		});
 
 		try {
-			await import(new URL('../serve.ts', import.meta.url).href);
+			// No `server`: the listener is the one PORT names, which is taken.
+			await serveApplication(() => start('http', { migrate: false, onConstructed: captureOwner }), {
+				exitOnFailure: true,
+			});
 		} catch (caught) {
 			error = caught;
 		} finally {
 			assert.ok(exit);
 			Object.defineProperty(process, 'exit', exit);
 		}
-		assert.deepEqual(exits, [1], 'The generated entrypoint exits 1 when startup fails.');
-		assert.ok(error, 'The occupied generated entrypoint must reject.');
+		assert.deepEqual(exits, [1], 'The entrypoint exits 1 when startup fails.');
+		assert.ok(error, 'The occupied entrypoint must reject.');
 		const errors = leaves(error);
 
 		report.nativeBindFailureRetained = errors.some((e) => Reflect.get(e, 'code') === 'EADDRINUSE');
@@ -182,10 +180,7 @@ try {
 		}
 	} else {
 		try {
-			const app =
-				spec.mode === 'drain-failure'
-					? await api.createApp(options)
-					: await api.createAppServer(options);
+			const app = await start(spec.mode === 'drain-failure' ? 'command' : 'http', options);
 
 			context = app.context;
 			assert.equal(first.owner, app.application);
@@ -369,7 +364,7 @@ try {
 		);
 		const retry = begin('success');
 
-		const app = await api.createAppServer(options);
+		const app = await start('http', options);
 
 		context = app.context;
 		assert.equal(retry.factoryCalls, 1);

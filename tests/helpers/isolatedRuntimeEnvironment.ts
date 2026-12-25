@@ -1,3 +1,5 @@
+import { encryptionKeyring } from './encryptionKeyring.ts';
+
 // Capture the host login before any generated app replaces its process environment.
 const runtimeDatabaseSource = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
@@ -15,5 +17,8 @@ export function isolatedRuntimeEnvironment(databaseUrl: string) {
 		DATABASE_URL: runtime.href,
 		APP_DATABASE_URL: runtime.href,
 		MIGRATION_DATABASE_URL: databaseUrl,
+		// What the generated .env sets: MFA needs a keyring, and field encryption stays off.
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+		FEATURE_FIELD_ENCRYPTION: 'false',
 	};
 }

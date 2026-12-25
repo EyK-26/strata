@@ -10,7 +10,6 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { writeComposition } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -77,10 +76,11 @@ import assert from 'node:assert/strict';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 import { setSystemTime } from 'bun:test';
-import { bootstrapApp } from './src/composition.ts';
+import { bootApplication } from '@getstrata/bootstrap/application';
+import definition from './src/app.ts';
 
 const [mode, adminUrl] = process.argv.slice(2);
-const boot = await bootstrapApp({ mode: 'http', server: { port: 0, native: { hostname: '127.0.0.1' } } });
+const boot = await bootApplication(definition, { mode: 'http', server: { port: 0, native: { hostname: '127.0.0.1' } } });
 const admin = new SQL(adminUrl);
 const origin = 'http://127.0.0.1:' + boot.server.port;
 const jar = new Map();
@@ -194,15 +194,12 @@ for (const mode of ['token', 'cookie', 'cookie-token']) {
 							'--frontend=api',
 							`--auth=${mode}`,
 							'--tenancy=none',
-							'--mfa',
-							'--email-verification',
 							'--registration',
 							'--yes',
 						]),
 					),
 					templateRoot: resolveTemplateRoot(),
 				});
-				writeComposition(app);
 				const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 				for (const part of ['core', 'bootstrap', 'cli']) {
@@ -261,12 +258,9 @@ test('a production token app documents no session secret', async () => {
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: fixtureLayers(
-				parseFixtureArgs(['app', '--frontend=api', '--auth=token', '--mfa', '--yes']),
-			),
+			layers: fixtureLayers(parseFixtureArgs(['app', '--frontend=api', '--auth=token', '--yes'])),
 			templateRoot: resolveTemplateRoot(),
 		});
-		writeComposition(app);
 		expect(Object.keys(await productionEnvironment(app))).not.toContain('SESSION_SECRET');
 	} finally {
 		await rm(root, { recursive: true, force: true });

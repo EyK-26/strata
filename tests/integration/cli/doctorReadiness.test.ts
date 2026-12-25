@@ -26,7 +26,7 @@ beforeAll(async () => {
 	await writeFile(
 		join(defined.root, 'app.ts'),
 		`const app = Reflect.get(globalThis, "doctorApplication");
-export const createApp = (options) => app.boot(options);
+export const boot = (options) => app.boot(options);
 export const inspectRoutes = (environment) => app.inspectRoutes(environment);
 export const migrations = app.migrations;
 `,
@@ -195,7 +195,7 @@ test('missing provider settings stop HTTP boots only, and doctor fails for them'
 	await writeFile(
 		join(unconfigured, 'app.ts'),
 		`const app = Reflect.get(globalThis, "doctorApplication");
-export const createApp = (options) => app.boot(options);
+export const boot = (options) => app.boot(options);
 export const inspectRoutes = (environment) => app.inspectRoutes(environment);
 export const migrations = app.migrations;
 `,

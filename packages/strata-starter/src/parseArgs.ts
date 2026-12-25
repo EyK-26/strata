@@ -226,8 +226,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 		}
 
 		const boolFlags: Array<[string, keyof StarterLayers['extras'], boolean]> = [
-			['--mfa', 'mfa', true],
-			['--email-verification', 'emailVerification', true],
 			['--scim', 'scim', true],
 			['--no-scim', 'scim', false],
 			['--metrics', 'metrics', true],
@@ -394,10 +392,6 @@ function applyDockerFlags(layers: StarterLayers, flags: ParsedFlags): StarterLay
 }
 
 function extraFlagName(extra: keyof StarterLayers['extras']): string {
-	if (extra === 'emailVerification') {
-		return 'email-verification';
-	}
-
 	if (extra === 'oauthGithub') {
 		return 'oauth-github';
 	}
@@ -446,8 +440,6 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 function layersFromFlags(flags: ParsedFlags): StarterLayers {
 	const layers = defaultLayers();
 
-	layers.extras.mfa = true;
-	layers.extras.emailVerification = true;
 	layers.frontend = flags.frontend ?? layers.frontend;
 
 	if (layers.frontend === 'api' && flags.apiTokens) {

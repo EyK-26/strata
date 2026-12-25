@@ -31,7 +31,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { writeComposition } from '../../../scripts/generated-app';
+import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { workspaceQueueIdentity } from '../../../src/bootstrap/application/services';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -75,7 +75,7 @@ afterEach(() => {
 async function accountEmails(
 	app: string,
 ): Promise<(email: string) => { email: string; email_lookup: string }> {
-	const { accounts } = await import(join(app, 'src/composition.ts'));
+	const { accounts } = await loadGeneratedApp(app);
 
 	const emails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
 
@@ -119,8 +119,6 @@ async function withApp(
 			`--frontend=${frontend}`,
 			`--tenancy=${tenancy}`,
 			'--api-tokens',
-			'--mfa',
-			'--email-verification',
 			'--registration',
 			...features,
 			'--yes',
@@ -134,7 +132,6 @@ async function withApp(
 			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
-		writeComposition(app);
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		for (const part of ['core', 'bootstrap', 'cli']) {
@@ -334,14 +331,14 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated enrollment without tenancy rolls back every write boundary and recovers an unreceived success without replaying secrets',
 	async () =>
 		withApp('none', async (app, admin) => {
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const emailColumns = await accountEmails(app);
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({
+				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
@@ -607,14 +604,14 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated Postgres RLS enrollment races disclose only the winning recovery page before and after MFA reset',
 	async () =>
 		withApp('rls', async (app, admin) => {
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const emailColumns = await accountEmails(app);
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({
+				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
@@ -652,7 +649,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 			try {
 				expect(boot.operations).toBeUndefined();
-				command = await bootstrapApp({ migrate: false, mode: 'command' });
+				command = await bootGenerated({ migrate: false, mode: 'command' });
 
 				if (!command?.operations) {
 					throw new Error('Missing fixture operations invocation.');
@@ -875,10 +872,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated workspace grants follow live membership, assurance and explicit token scope',
 	async () =>
 		withApp('rls', async (app, db) => {
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
-				bootstrapApp({
+				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
@@ -1037,7 +1034,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated workspace jobs and commands reauthorize at execution with the signed identity',
 	async () =>
 		withApp('rls', async (app, db) => {
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { default: definition } = await import(join(app, 'src/app.ts'));
 
@@ -1049,7 +1046,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 			const emailColumns = await accountEmails(app);
 
-			const boot: BootstrappedApp = await bootstrapApp({ mode: 'command', migrate: true });
+			const boot: BootstrappedApp = await bootGenerated({ mode: 'command', migrate: true });
 
 			try {
 				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
@@ -1202,12 +1199,12 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated RLS invitations reveal no account and admit only the invited email',
 	async () =>
 		withApp('rls', async (app, db) => {
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const emailColumns = await accountEmails(app);
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({
+				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
@@ -1616,12 +1613,12 @@ for (const frontend of ['react', 'api'] as const) {
 						GITHUB_CLIENT_ID: 'fixture-client',
 						GITHUB_CLIENT_SECRET: 'fixture-client-secret',
 					});
-					const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+					const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 					const emailColumns = await accountEmails(app);
 
 					const { value: boot } = await bootOnFreePort(async (port) =>
-						bootstrapApp({
+						bootGenerated({
 							migrate: true,
 							mode: 'http',
 							server: { port, native: { hostname: '127.0.0.1' } },

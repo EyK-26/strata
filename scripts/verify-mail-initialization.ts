@@ -23,7 +23,8 @@ try {
 		`import {strict as assert} from "node:assert";
 assert.equal(process.env.MAIL_DRIVER,"smtp");assert.equal(process.env.MAIL_HOST,undefined);
 const {Mailer,createMailDriver}=await import("@getstrata/core/mail/mailer");
-const {createApp}=await import("${applicationSpecifier()}");assert.equal(typeof createApp,"function");
+const {buildApplication}=await import("@getstrata/bootstrap/application");
+const application=await buildApplication((await import("${applicationSpecifier()}")).default,{root:process.cwd()});assert.equal(typeof application.boot,"function");
 let calls=0;const failure=new Error("owned-provider-error");const signal=AbortSignal.abort();
 const custom=new Mailer({async send(message){calls++;assert.equal(message.signal,signal);if(calls===2)throw failure;}});
 await custom.send({to:"fixture@example.test",subject:"fixture",body:"No network",signal});

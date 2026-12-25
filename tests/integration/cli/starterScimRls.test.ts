@@ -17,8 +17,9 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { writeComposition } from '../../../scripts/generated-app';
+import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -109,7 +110,6 @@ postgresAdminTest(
 				layers: fixtureLayers(flags),
 				templateRoot: resolveTemplateRoot(),
 			});
-			writeComposition(app);
 			await installObserverFixture(app);
 			const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
@@ -138,6 +138,8 @@ postgresAdminTest(
 				TENANCY_DRIVER: 'rls',
 				AUTH_DEV_HEADERS: 'false',
 				SESSION_SECRET: 'dev-scim-rls-secret-at-least-32-characters',
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+				FEATURE_FIELD_ENCRYPTION: 'false',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				MAIL_DRIVER: 'log',
@@ -145,7 +147,7 @@ postgresAdminTest(
 				SCIM_BEARER_TOKEN: '',
 				SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
 			});
-			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
+			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
 			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
@@ -162,7 +164,7 @@ postgresAdminTest(
 			});
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({
+				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
@@ -199,7 +201,7 @@ postgresAdminTest(
 
 			try {
 				expect(boot.operations).toBeUndefined();
-				command = await bootstrapApp({ migrate: false, mode: 'command', services: [observer] });
+				command = await bootGenerated({ migrate: false, mode: 'command', services: [observer] });
 
 				if (!command?.operations) {
 					throw new Error('Missing fixture operations invocation.');

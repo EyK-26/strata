@@ -79,8 +79,6 @@ try {
 			'--frontend=react',
 			'--api-tokens',
 			'--passkeys',
-			'--mfa',
-			'--email-verification',
 			'--tenancy=rls',
 			'--cache=redis',
 			'--queue=redis',

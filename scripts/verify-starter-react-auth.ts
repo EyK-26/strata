@@ -33,8 +33,6 @@ const mfa = process.argv.includes('--mfa');
 const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10) ?? 'none';
 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
-const publishedVersion = process.argv.find((a) => a.startsWith('--published='))?.slice(12);
-
 const fixture = await createGeneratedSecurityApp(
 	tenancy,
 	[
@@ -45,11 +43,10 @@ const fixture = await createGeneratedSecurityApp(
 		'--queue=sync',
 		'--mail=log',
 		'--no-docker',
-		...(mfa ? ['--mfa'] : []),
 		'--no-scim',
 		'--no-metrics',
 	],
-	{ publishedVersion, publicProfile: true, runtimeRole: 'dedicated' },
+	{ publicProfile: true, runtimeRole: 'dedicated' },
 );
 
 let origin = '';
@@ -284,13 +281,13 @@ const responseLog = (response: BrowserResponse): void => {
 const accountProbe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
 import type {SelectedSession} from '@getstrata/core/contracts/persistence';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  await app.invoke(envelope,async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const mutate=async(selected:SelectedSession)=>{
    const user=await selected.model(User).where({email:'demo@example.com'${tenancy !== 'none' ? ',tenant_id:1' : ''}}).first();assert.ok(user,'Missing fixture user');
@@ -533,14 +530,14 @@ cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><tit
 import type {Application} from '@getstrata/core/contracts/application';
 import type {SelectedSession} from '@getstrata/core/contracts/persistence';
 import {defineTable} from '@getstrata/core/database/table';
-import {bootstrapApp} from '${applicationSpecifier()}';
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
 import {Note} from './src/models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-other-tenant'}};
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
  const other=await operations(envelope,async({database})=>{const tenant=await database.table(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
  await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{

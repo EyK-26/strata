@@ -1,5 +1,5 @@
 /** Real generated/installed app behind an owned HTTPS edge; no application adapter.
- * --published=VERSION qualifies exact registry packages. No mail; the database is a throwaway
+ * No mail; the database is a throwaway
  * PostgreSQL fixture. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -9,12 +9,11 @@ import type { Subprocess } from 'bun';
 import type { Browser } from 'playwright';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 import { applicationSpecifier } from './generated-app.ts';
 import { launchChromium } from './playwright-chromium';
-
-const publishedVersion = process.argv.find((value) => value.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
 	'none',
@@ -30,10 +29,8 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-docker',
 	],
 	{
-		publishedVersion,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
 		runtimeRole: 'dedicated',
-		assurance: false,
 	},
 );
 
@@ -162,7 +159,7 @@ try {
 		`import type { AppModule } from '@getstrata/bootstrap/contracts';
 import {defineRoutes,match,type Context,type ModuleServices} from '@getstrata/bootstrap/routes';
 import {resolveCsrfTokenForRequest} from '@getstrata/core/http/csrfToken';
-import {accountServices} from '${applicationSpecifier('src/modules/target')}';
+import {accountsOf} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src/modules/target')}';const {accountServices}=accountsOf(definition);
 class ProxyForm {
  private readonly csrf;
  constructor(services: ModuleServices){this.csrf=services.resolve(accountServices).csrf!;}
@@ -208,9 +205,9 @@ const app: AppModule={name:'proxy-form',webRoutes:defineRoutes({form:match(['GET
 	await writeFile(
 		probe,
 		`import assert from 'node:assert/strict';
-import {bootstrapApp} from '${applicationSpecifier()}';
-let server: Awaited<ReturnType<typeof bootstrapApp>>['server'];
-let application: Awaited<ReturnType<typeof bootstrapApp>>['application']|undefined;
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+let server: Awaited<ReturnType<typeof bootApplication<'http'>>>['server'];
+let application: Awaited<ReturnType<typeof bootApplication<'http'>>>['application']|undefined;
 let edge: ReturnType<typeof Bun.serve>|undefined;
 const failures: unknown[]=[];
 let primaryCount=0;
@@ -231,7 +228,7 @@ try{
  }});
  const publicOrigin='https://forms.localhost:'+edge.port;
  process.env.APP_URL=publicOrigin;process.env.CSRF_TARGET_ORIGIN=process.env.INVALID_CSRF_TARGET??publicOrigin;
- const app=await bootstrapApp({migrate:false,mode:'http',server:{port:0,native:{hostname:'127.0.0.1'}},onConstructed:owner=>{application=owner;return undefined}});
+ const app=await bootApplication(definition, {migrate:false,mode:'http',server:{port:0,native:{hostname:'127.0.0.1'}},onConstructed:owner=>{application=owner;return undefined}});
  // Early construction also retains the owner if startup rejects.
  const constructed=application;application=app.application;server=app.server;
  assert.equal(constructed,application,'Returned boot must retain the early constructed owner');
@@ -270,6 +267,8 @@ if(signalled){
 		APP_ENV: 'production',
 		APP_DEBUG: 'false',
 		DATABASE_URL: fixture.runtimeUrl,
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+		FEATURE_FIELD_ENCRYPTION: 'false',
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		AUTH_DEV_HEADERS: 'false',
@@ -540,7 +539,6 @@ if(signalled){
 		'Invalid startup must observe the constructed application owner.',
 	);
 	result = {
-		version: publishedVersion ?? 'candidate-packages',
 		generatedProvider: true,
 		adapter: false,
 		browser: 422,

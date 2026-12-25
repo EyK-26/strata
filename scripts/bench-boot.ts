@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 
-import { importApplication } from './generated-app.ts';
+import { loadGeneratedApp } from './generated-app.ts';
 
 const before = process.memoryUsage().rss;
 
 const start = performance.now();
 
-const { createAppServer } = await importApplication(process.cwd());
+const { boot: bootGenerated } = await loadGeneratedApp(process.cwd());
 
 const imported = performance.now();
 
-const app = await createAppServer({
+const app = await bootGenerated({
+	mode: 'http',
 	migrate: false,
 	server: { port: 0, native: { hostname: '127.0.0.1' } },
 });

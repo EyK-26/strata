@@ -1,7 +1,7 @@
 /** Real HTTP consumer using only public installed bootstrap/core APIs. */
 import assert from 'node:assert/strict';
 
-import type { InitializedAppContext } from '@getstrata/bootstrap';
+import { bootApplication } from '@getstrata/bootstrap/application';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { asset, type Context, defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { routeParams, toRouteRequest } from '@getstrata/bootstrap/web/routing';
@@ -29,25 +29,18 @@ const businessHandler = async (context: Context) => {
 	);
 	return Response.json({ id: context.params.id, livePorts: true });
 };
-// This URL resolves only after copying into the generated app. Its bootstrap is
+// This URL resolves only after copying into the generated app. It is
 // typechecked there; use its real providers and the already migrated runtime URL.
-const application: {
-	createApp(options: {
-		migrate: false;
-		onConstructed(owner: Application): undefined;
-	}): Promise<{ context: InitializedAppContext; application: Application }>;
-} = await import(new URL('../composition.ts', import.meta.url).href);
+const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
 let owner: Application | undefined;
 const moduleFailures: unknown[] = [];
 let moduleServer: ReturnType<typeof createWebServer> | undefined;
 try {
-	const app = await application.createApp({
+	const app = await bootApplication(definition, {
 		migrate: false,
-		onConstructed: (application) => {
-			owner = application;
-		},
 	});
-	const file = Bun.file(new URL('../composition.ts', import.meta.url));
+	owner = app.application;
+	const file = Bun.file(new URL('../app.ts', import.meta.url));
 	const routes = buildModuleRoutes(app.context.dependencies, {
 		modules: [
 			{

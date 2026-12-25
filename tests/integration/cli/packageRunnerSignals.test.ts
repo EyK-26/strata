@@ -122,7 +122,7 @@ await Bun.write("ready.json", JSON.stringify({ pid: process.pid, parent: process
 			join(root, 'app.ts'),
 			`import { stopped } from "./journal.ts";
 
-export async function bootstrapApp() {
+export async function boot() {
   const polling = Promise.withResolvers<void>();
   let stopping: Promise<{ successful: true; snapshot: { errors: [] } }> | undefined;
   return {
@@ -146,7 +146,6 @@ export async function bootstrapApp() {
     },
   };
 }
-export const createApp = bootstrapApp;
 `,
 		);
 	}

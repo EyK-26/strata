@@ -10,7 +10,6 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { candidatePackage } from '../../scripts/candidate-packages';
-import { writeComposition } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 
@@ -34,22 +33,19 @@ export async function createGeneratedSecurityApp(
 	tenancy: 'rls' | 'none' = 'rls',
 	extraFlags: readonly string[] = [],
 	options: {
-		publishedVersion?: string;
 		/** An installed public CLI and the runtime archives to install, for comparisons. */
 		installed?: { generator: string; archives: Record<'core' | 'bootstrap' | 'cli', string> };
 		parentDirectory?: string;
 		reference?: 'work-tracker';
 		publicProfile?: boolean;
 		runtimeRole?: 'dedicated';
-		/** Generate without the MFA and email verification defaults. */
-		assurance?: false;
 	} = {},
 ) {
 	const installedGenerator = options.installed?.generator;
 
-	if ((options.publishedVersion || installedGenerator) && options.reference) {
+	if (installedGenerator && options.reference) {
 		throw new Error(
-			'Reference selection requires the candidate generator; the published CLI has no reference option.',
+			'Reference selection requires the candidate generator; an installed CLI has no reference option.',
 		);
 	}
 
@@ -65,10 +61,6 @@ export async function createGeneratedSecurityApp(
 
 	if (!['rls', 'none'].includes(tenancy)) {
 		throw new Error('Invalid generated fixture tenancy.');
-	}
-
-	if (options.publishedVersion !== undefined && !/^\d+\.\d+\.\d+$/.test(options.publishedVersion)) {
-		throw new Error('Exact published version required.');
 	}
 
 	if (
@@ -98,8 +90,7 @@ export async function createGeneratedSecurityApp(
 		'--frontend=react',
 		`--tenancy=${tenancy}`,
 		'--api-tokens',
-		...(options.assurance === false ? [] : ['--mfa', '--email-verification']),
-		...(!options.publishedVersion ? ['--registration'] : []),
+		'--registration',
 		'--metrics',
 		'--yes',
 	];
@@ -142,94 +133,48 @@ export async function createGeneratedSecurityApp(
 			);
 		}
 
-		if (options.publishedVersion) {
-			if (!/^\d+\.\d+\.\d+$/.test(options.publishedVersion)) {
-				throw new Error('Exact published version required.');
+		owner.admit();
+
+		if (!installedGenerator) {
+			const generation = {
+				projectName: 'security-acceptance',
+				targetDir: app,
+				layers,
+				templateRoot: resolveTemplateRoot(),
+			};
+
+			if (options.reference === 'work-tracker') {
+				generateWorkTrackerProject(generation);
+			} else {
+				generateProject(generation);
 			}
-
-			if (!installedGenerator) {
-				await owner.runChild(
-					[
-						'bun',
-						'x',
-						'--bun',
-						`create-strata@${options.publishedVersion}`,
-						'app',
-						...publishedStarterArgs(flags),
-					],
-					root,
-					60000,
-				);
-			}
-
-			// Registry qualification pins the requested release rather than allowing
-			// an older generator's caret ranges to install a newer runtime silently.
-			owner.admit();
-			const manifestPath = join(app, 'package.json');
-
-			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-
-			for (const part of ['core', 'bootstrap', 'cli']) {
-				manifest.dependencies[`@getstrata/${part}`] = options.publishedVersion;
-			}
-
-			owner.admit();
-			await writeFile(manifestPath, JSON.stringify(manifest));
-			await owner.runChild(['bun', 'install'], app, 60000);
-			for (const part of ['core', 'bootstrap', 'cli'] as const) {
-				const manifest = JSON.parse(
-					await readFile(join(app, `node_modules/@getstrata/${part}/package.json`), 'utf8'),
-				);
-
-				if (manifest.version !== options.publishedVersion) {
-					throw new Error(`Unexpected published ${part} version: ${manifest.version}`);
-				}
-			}
-		} else {
-			owner.admit();
-
-			if (!installedGenerator) {
-				const generation = {
-					projectName: 'security-acceptance',
-					targetDir: app,
-					layers,
-					templateRoot: resolveTemplateRoot(),
-				};
-
-				if (options.reference === 'work-tracker') {
-					generateWorkTrackerProject(generation);
-				} else {
-					generateProject(generation);
-				}
-			}
-
-			owner.admit();
-			const manifestPath = join(app, 'package.json');
-
-			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-
-			if (!installedGenerator) {
-				const samlPeer = JSON.parse(
-					await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
-				);
-
-				// This suite enables SAML at runtime; an external app must install its optional peer.
-				manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
-			}
-
-			for (const part of ['core', 'bootstrap', 'cli'] as const) {
-				owner.admit();
-				const archive = options.installed?.archives[part] ?? (await candidatePackage(part, root));
-
-				manifest.dependencies[`@getstrata/${part}`] = `file:${archive}`;
-			}
-
-			owner.admit();
-			await writeFile(manifestPath, JSON.stringify(manifest));
-			await owner.runChild(['bun', 'install', '--prefer-offline'], app, 30000);
 		}
 
-		writeComposition(app);
+		owner.admit();
+		const manifestPath = join(app, 'package.json');
+
+		const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+
+		if (!installedGenerator) {
+			const samlPeer = JSON.parse(
+				await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
+			);
+
+			// This suite enables SAML at runtime; an external app must install its optional peer.
+			manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
+		}
+
+		for (const part of ['core', 'bootstrap', 'cli'] as const) {
+			owner.admit();
+			const archive = options.installed?.archives[part] ?? (await candidatePackage(part, root));
+
+			manifest.dependencies[`@getstrata/${part}`] = `file:${archive}`;
+		}
+
+		owner.admit();
+		await writeFile(manifestPath, JSON.stringify(manifest));
+		await owner.runChild(['bun', 'install', '--prefer-offline'], app, 30000);
+
 		owner.admit();
 		owner.database = 'attempted';
 		await control.unsafe(`CREATE DATABASE ${databaseName}`);

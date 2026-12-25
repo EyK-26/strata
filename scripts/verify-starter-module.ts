@@ -22,8 +22,6 @@ const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 
 assert.ok(['cookie', 'token', 'cookie-token'].includes(auth));
 const redisServices = process.argv.includes('--redis');
 
-const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
 const dev = process.argv.includes('--dev');
 
 const withWeb = process.argv.includes('--with-web');
@@ -62,13 +60,11 @@ const fixture = await createGeneratedSecurityApp(
 		`--cache=${redisServices ? 'redis' : 'array'}`,
 		`--queue=${redisServices ? 'redis' : 'sync'}`,
 		'--mail=smtp',
-		'--mfa',
-		'--email-verification',
 		'--no-scim',
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ publishedVersion, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{ parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
 
 let origin = '';
@@ -493,14 +489,14 @@ try {
 		await writeFile(
 			grantFile,
 			`import assert from "node:assert/strict";
-import { bootstrapApp } from "${applicationSpecifier()}";
+import {bootApplication} from '@getstrata/bootstrap/application';import definition from "${applicationSpecifier()}";
 import type {Application} from '@getstrata/core/contracts/application';
 import { ApiToken } from "@getstrata/bootstrap/auth/accountModels";
 import { User } from "./src/models/User.ts";
 import { hashApiToken, resolveTokenPepper } from "@getstrata/core/auth/tokenHash";
 let owner:Application|undefined;const errors:unknown[]=[];
 try {
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const plain=process.env.MODULE_QUALIFICATION_TOKEN;assert.ok(plain);
  assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.module-issued-token-grant'}},async({database})=>{

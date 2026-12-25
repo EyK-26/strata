@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring.ts';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
 import {
 	postgresAdminReachable,
@@ -22,7 +23,7 @@ for (const [tenancy, transport, frontend] of [
 			const fixture = await createGeneratedSecurityApp(
 				tenancy,
 				[`--frontend=${frontend}`, `--auth=${transport}`, '--no-scim', '--no-metrics'],
-				{ reference: 'work-tracker', assurance: false },
+				{ reference: 'work-tracker' },
 			);
 
 			try {
@@ -62,6 +63,8 @@ for (const [tenancy, transport, frontend] of [
 						MAIL_DRIVER: 'log',
 						WORK_TRACKER_TRANSPORT: transport,
 						WORK_TRACKER_TENANCY: tenancy,
+						KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+						FEATURE_FIELD_ENCRYPTION: 'false',
 					},
 					stdout: 'pipe',
 					stderr: 'pipe',

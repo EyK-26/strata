@@ -38,7 +38,7 @@ await serveApplication(async () => {
 			await writeFakeApplication(root, 'app.ts');
 			await writeFile(
 				join(root, 'app.ts'),
-				`export async function bootstrapApp() {
+				`export async function boot() {
   throw new Error(${JSON.stringify(MESSAGE)});
 }
 `,
