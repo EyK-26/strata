@@ -81,22 +81,15 @@ def require(condition, label):
         raise ValueError(f"Invalid or incomplete comparison at {label}")
 
 
-def stable_version(value):
-    return isinstance(value, str) and re.fullmatch(r"(?:0|[1-9][0-9]{0,15})(?:\.(?:0|[1-9][0-9]{0,15})){2}", value) and all(
-        int(part) <= 2**53 - 1 for part in value.split("."))
-
-
 def validate(rows):
     require(rows, "empty input")
     first = rows[0]
-    mode_fields = ("quick", "wire", "fixed", "shopOnly", "comparison", "baselineRelease", "candidateRelease")
+    mode_fields = ("quick", "wire", "fixed", "shopOnly", "base")
     mode = tuple(first[key] for key in mode_fields)
-    quick, wire, fixed, shop_only, comparison, baseline, candidate = mode
+    quick, wire, fixed, shop_only, base = mode
     require(all(type(flag) is bool for flag in (quick, fixed, shop_only)), "mode")
     require(wire is None or (type(wire) is int and 0 <= wire <= 2**53 - 1), "wire delay")
-    require(comparison in ("application", "explicit", "selection", "same-version"), "comparison")
-    require(not fixed or comparison == "explicit", "fixed source requires explicit comparison")
-    require(stable_version(baseline) and stable_version(candidate), "package versions")
+    require(isinstance(base, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base), "base commit")
     expected = plan(quick, wire, shop_only)
     groups = ["shop"] if wire is not None else ["shop", "contention"]
     if wire is None and not shop_only:
@@ -121,14 +114,6 @@ def validate(rows):
         require(row["tenancy"] == ("none" if key[0] == "none" else "rls"), key)
         require(all(type(row[field]) is type(value) and row[field] == value
                     for field, value in zip(mode_fields, mode)), label)
-        packed = comparison == "selection" or (side == "B" and comparison != "same-version")
-        packed_generator = packed and not fixed
-        require(row["installed"] == (candidate if packed else baseline), (label, "installed version"))
-        require(row["source"] == ("packed" if packed else "registry"), (label, "package source"))
-        require(row["generatorVersion"] == (candidate if packed_generator else baseline), (label, "generator version"))
-        require(row["generatorSource"] == ("packed" if packed_generator else "registry"), (label, "generator source"))
-        api = "static" if side == "B" and comparison in ("application", "selection") else "explicit"
-        require(row["modelApi"] == api, (label, "model API"))
         artifacts = row["packages"]
         require(isinstance(artifacts, dict) and artifacts.keys() == RUNTIME_PACKAGES | GENERATOR_PACKAGES
                 and all(isinstance(value, str) and re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", value)
@@ -189,8 +174,6 @@ def validate(rows):
         require(label[:2] not in paired[key], ("duplicate", key))
         paired[key][label[:2]] = row
     require(blocks == labels and len(rows) == rounds * 2 * len(expected), "round order or cases")
-    if comparison in ("selection", "same-version"):
-        require(evidence["A"] == evidence["B"], "identical control archives")
     if fixed:
         require(all(evidence["A"][name] == evidence["B"][name] for name in GENERATOR_PACKAGES),
                 "fixed generator archives")
@@ -203,10 +186,8 @@ def summarize(rows):
     prefix = "Smoke only" if first["quick"] else "Medians of four balanced rounds"
     print(f"### {prefix} · PostgreSQL relay delay {first['wire']} ms" if first["wire"] is not None
           else f"### {prefix} · direct PostgreSQL")
-    for side in ("A", "B"):
-        row = next(r for r in rows if r["side"] == side)
-        print(f"{side} uses {row['source']} {row['installed']} and the {row['modelApi']} model API "
-              f"with the {row['generatorSource']} {row['generatorVersion']} generator.")
+    generator = "the base commit's generator" if first["fixed"] else "its own generator"
+    print(f"A is the base commit {first['base']}. B is the working tree, with {generator}.")
     print("Each cell shows A → B. Rate change is the median and range of paired changes.")
     print("Times in ms. CPU includes the client. RSS is sampled peak MiB. Drains use deliveries/s,")
     print("cost per delivery and batch time. Contention uses groups of four requests. A refill includes invalidation.")

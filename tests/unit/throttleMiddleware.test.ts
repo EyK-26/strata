@@ -274,7 +274,7 @@ describe('distributed throttle failure boundaries', () => {
 });
 
 describe('application-owned quota policy', () => {
-	test('default limits never interpret legacy plan names', async () => {
+	test('without a quota policy, tenant metadata never changes the limit', async () => {
 		for (const plan of ['free', 'pro', 'enterprise', 'custom']) {
 			const middleware = createThrottleMiddleware({
 				redisUrl: 'redis://unused',

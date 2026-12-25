@@ -1,89 +1,44 @@
 import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { type Context, defineRoutes, get, type ModuleServices } from '@getstrata/bootstrap/routes';
+import { type Context, defineRoutes, get, view } from '@getstrata/bootstrap/routes';
 
+import Home from '../../../resources/js/pages/home.tsx';
+import Catalog from '../../../resources/js/pages/shop/catalog.tsx';
 import { Product, toCatalogProduct } from '../shop/index.ts';
 
-const staticModelApi = process.env.SHOP_MODEL_API === 'static';
-
-async function render(
-	views: ModuleServices['views'],
-	name: string,
-	data: Record<string, unknown>,
-	title: string,
-	request: Request,
-	start: number,
-) {
-	const rendering = performance.now();
-	const response = await views.render(name, data, { request, layout: { title } });
-	response.headers.set(
-		'server-timing',
-		`page;dur=${rendering - start}, view;dur=${performance.now() - rendering}`,
-	);
-	return response;
-}
-
 class BenchOrmController {
-	private readonly views: ModuleServices['views'];
-
-	constructor({ views }: ModuleServices) {
-		this.views = views;
+	dashboard() {
+		return view(Home, { signedIn: true }, { layout: { title: 'Workspace dashboard' } });
 	}
 
-	dashboard({ request }: Context) {
-		return render(
-			this.views,
-			'home',
-			{},
-			'Workspace dashboard',
-			request,
-			performance.now(),
-		);
-	}
-
-	async product({ request, database }: Context) {
-		const start = performance.now();
+	async product({ request }: Context) {
 		const id = Number(new URL(request.url).searchParams.get('id'));
-		const query = staticModelApi ? Product.query() : database.model(Product).query();
-		const item = await query.with('category').findOrFail(id);
-		return render(
-			this.views,
-			'shop/catalog',
+		const item = await Product.query().with('category').findOrFail(id);
+		return view(
+			Catalog,
 			{ products: [toCatalogProduct(item)] },
-			'Product details',
-			request,
-			start,
+			{ layout: { title: 'Product details' } },
 		);
 	}
 
-	async products({ request, database }: Context) {
-		const start = performance.now();
-		const query = staticModelApi ? Product.query() : database.model(Product).query();
-		const { data, meta } = await query
+	async products() {
+		const { data, meta } = await Product.query()
 			.where({ category_id: 1 })
 			.with('category')
 			.orderBy({ id: 'asc' })
 			.paginate({ page: 1, perPage: 20 });
-		return render(
-			this.views,
-			'shop/catalog',
+		return view(
+			Catalog,
 			{ products: data.map(toCatalogProduct) },
-			`Catalog page ${meta.page} of ${meta.last_page}`,
-			request,
-			start,
+			{ layout: { title: `Catalog page ${meta.page} of ${meta.last_page}` } },
 		);
 	}
 
-	async catalog({ request, database }: Context) {
-		const start = performance.now();
-		const query = staticModelApi ? Product.query() : database.model(Product).query();
-		const products = await query.with('category').orderBy({ id: 'asc' }).limit(1000).get();
-		return render(
-			this.views,
-			'shop/catalog',
+	async catalog() {
+		const products = await Product.query().with('category').orderBy({ id: 'asc' }).limit(1000).get();
+		return view(
+			Catalog,
 			{ products: products.map(toCatalogProduct) },
-			'Full catalog',
-			request,
-			start,
+			{ layout: { title: 'Full catalog' } },
 		);
 	}
 }

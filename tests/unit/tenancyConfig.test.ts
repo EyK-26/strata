@@ -27,7 +27,7 @@ describe('tenancyConfig', () => {
 
 	test('rejects an unknown driver through every reader', () => {
 		for (const read of [readTenancyDriver, isTenancyEnabled, isRlsTenancy]) {
-			expect(() => read({ TENANCY_DRIVER: 'column' })).toThrow(/TENANCY_DRIVER/);
+			expect(() => read({ TENANCY_DRIVER: 'shared' })).toThrow(/TENANCY_DRIVER/);
 		}
 	});
 

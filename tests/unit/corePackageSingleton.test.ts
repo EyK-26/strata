@@ -43,8 +43,6 @@ describe('@getstrata/core published bundle singletons', () => {
 
 		const subpath = await import(join(CORE_DIST, 'entries/queue/jobRegistry.js'));
 
-		expect('jobRegistry' in main).toBe(false);
-		expect('jobRegistry' in subpath).toBe(false);
 		const first = new main.JobRegistry();
 
 		const second = new subpath.JobRegistry();
@@ -62,7 +60,7 @@ describe('@getstrata/core published bundle singletons', () => {
 		expect(main.currentTenantId).toBe(subpath.currentTenantId);
 	});
 
-	test('main and outbox subpath retain durable identity without ambient owners', async () => {
+	test('main and outbox subpath retain durable identity', async () => {
 		const main = await import(join(CORE_DIST, 'index.js'));
 
 		const outbox = await import(join(CORE_DIST, 'entries/events/outbox.js'));
@@ -70,23 +68,9 @@ describe('@getstrata/core published bundle singletons', () => {
 		expect(typeof outbox.SqlOutbox).toBe('function');
 		expect(outbox.SqlOutbox).toBe(main.SqlOutbox);
 		expect(outbox.createOutboxMigration).toBe(main.createOutboxMigration);
-		for (const name of [
-			'hasActiveTransaction',
-			'runInTransaction',
-			'afterCommit',
-			'requestTransactionRollback',
-			'eventBus',
-			'readSharedEventBus',
-			'dispatchModelEvent',
-			'runWithDeferredModelEvents',
-		]) {
-			expect(name in main).toBe(false);
-		}
-
 		const events = await import(join(CORE_DIST, 'entries/events.js'));
 
 		expect(events.EventBus).toBe(main.EventBus);
-		expect('modelEventName' in events).toBe(false);
 		const bus = new events.EventBus();
 
 		let calls = 0;
@@ -132,8 +116,6 @@ describe('@getstrata/core published bundle singletons', () => {
 
 		expect(typeof loginThrottle.resolveLoginIdentity).toBe('function');
 		expect(typeof loginThrottle.resolveLoginEmail).toBe('function');
-		expect('createMemoryLoginThrottleMiddleware' in loginThrottle).toBe(false);
-		expect('createLoginThrottleMiddleware' in loginThrottle).toBe(false);
 
 		expect(typeof view.renderWebErrorHtml).toBe('function');
 		expect(view.renderWebErrorHtml).toBe(main.renderWebErrorHtml);

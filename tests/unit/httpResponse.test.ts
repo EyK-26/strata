@@ -144,7 +144,7 @@ describe('createJsonErrorMiddleware', () => {
 	});
 });
 
-test('API error context overrides HTML negotiation in nested legacy wrappers', async () => {
+test('API error context overrides HTML negotiation in nested wrappers', async () => {
 	process.env.FRONTEND_MODE = 'react';
 	const handler = withErrorHandling(
 		async (_request: Request) => {

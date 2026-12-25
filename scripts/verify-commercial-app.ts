@@ -8,7 +8,6 @@ import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
 
-import { writeComposition } from './generated-app.ts';
 import { installerEnvironment } from './installer-environment';
 
 const repo = dirname(import.meta.dir);
@@ -157,8 +156,6 @@ try {
 		[...strata, 'make:listener', 'Shop/PrepareReceipt', '--event=order.placed', '--durable'],
 		installEnv,
 	);
-	// The shop's module and test boot the application in process.
-	writeComposition(shop);
 	for (const [source, target] of Object.entries(sources)) {
 		const destination = join(shop, target);
 

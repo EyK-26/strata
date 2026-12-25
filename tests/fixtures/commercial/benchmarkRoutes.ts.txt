@@ -10,12 +10,7 @@ import {
 import { workerBenchListeners } from '../../../benchWorkers.ts';
 import { Product, toCatalogProduct } from '../shop/index.ts';
 
-const staticModelApi = process.env.SHOP_MODEL_API === 'static';
-
 export const fills = new Map<string, number>();
-
-const query = ({ database }: Context) =>
-	staticModelApi ? Product.query() : database.model(Product).query();
 
 class BenchmarkController {
 	constructor(private readonly services: ModuleServices) {}
@@ -31,13 +26,13 @@ class BenchmarkController {
 
 	async item(context: Context) {
 		const id = Number(new URL(context.request.url).searchParams.get('id'));
-		return Response.json(toCatalogProduct(await query(context).with('category').findOrFail(id)));
+		return Response.json(toCatalogProduct(await Product.query().with('category').findOrFail(id)));
 	}
 
 	async fill(context: Context) {
 		const key = 'item.' + new URL(context.request.url).searchParams.get('batch');
 		fills.set(key, (fills.get(key) ?? 0) + 1);
-		return toCatalogProduct(await query(context).with('category').findOrFail(1));
+		return toCatalogProduct(await Product.query().with('category').findOrFail(1));
 	}
 
 	async attachment({ request }: Context) {

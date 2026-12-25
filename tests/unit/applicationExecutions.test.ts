@@ -44,7 +44,7 @@ test('execution and transaction setup fail if the native abort accessor is missi
 	}
 });
 
-test('execution children require a sealed parent and inherit typed values without legacy fallback', () => {
+test('execution children require a sealed parent and inherit typed values without a string fallback', () => {
 	const Token = createServiceToken<object>('parent');
 
 	const Alias = createServiceToken<object>('child alias');
@@ -61,8 +61,8 @@ test('execution children require a sealed parent and inherit typed values withou
 
 	assert.equal(child.has(Token), true);
 	assert.equal(child.resolve(Token), value);
-	assert.throws(() => child.has('legacy' as never), /opaque service token/);
-	assert.throws(() => child.resolve('legacy' as never));
+	assert.throws(() => child.has('parent' as never), /opaque service token/);
+	assert.throws(() => child.resolve('parent' as never));
 	child.alias(Alias, Token);
 	assert.equal(child.resolve(Alias), value);
 	child.set(Token, {});

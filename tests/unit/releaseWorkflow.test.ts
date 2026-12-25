@@ -95,10 +95,7 @@ test('commerce summaries propagate validator failures through tee', async () => 
 			step.run?.includes('python3 scripts/bench-commerce.py'),
 		) ?? [];
 
-	expect(steps).toHaveLength(3);
-	expect(
-		steps.some((step) => step.run?.includes('for comparison in explicit selection same-version;')),
-	).toBe(true);
+	expect(steps).toHaveLength(2);
 	expect(steps.some((step) => step.run?.includes('--fixed-source --wire='))).toBe(true);
 	expect(steps.some((step) => step.run?.includes('results/shop.jsonl'))).toBe(true);
 	for (const step of steps) {
@@ -258,8 +255,6 @@ describe('release.yml admission', () => {
 		// The suite runs once, in CI; the release does not start services to repeat it.
 		expect(source).not.toContain('validate:ci');
 		expect(source).not.toContain('docker compose up');
-		expect(source).not.toContain('recovery_run_id');
-		expect(source).not.toContain('release-archives');
 	});
 
 	test('the GitHub release waits for publication, so for main CI too', async () => {

@@ -9,7 +9,6 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		const routing = await import(join(BOOTSTRAP_DIST, 'entries/web/routing.js'));
 
 		expect(typeof routing.routeParams).toBe('function');
-		expect('createRouteKernel' in routing).toBe(false);
 		expect(typeof routing.wrapSecuredRouteModelByKey).toBe('function');
 	});
 

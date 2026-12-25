@@ -3,11 +3,13 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { comparisonSides, parseOptions } from '../../scripts/bench-commerce-options';
+import { parseOptions } from '../../scripts/bench-commerce-options';
 import {
+	extractCommit,
 	packageIdentity,
 	packageNames,
 	packedArtifact,
+	resolveCommit,
 	validatePackageVersion,
 	verifyInstall,
 	verifyPackageLock,
@@ -15,51 +17,82 @@ import {
 
 const output = 'shop.jsonl';
 
-const version = '14.1.0';
+const version = '15.1.0';
 
 const name = '@getstrata/core';
 
 const integrity = `sha512-${'A'.repeat(86)}==`;
 
 describe('commerce benchmark options', () => {
-	test('keeps explicit provenance for equal versions across comparison modes', () => {
-		expect(parseOptions([output])).toMatchObject({ baseline: version, comparison: 'application' });
-		expect(parseOptions([output, '--baseline=15.0.0', '--fixed-source', '--wire=0'])).toMatchObject(
-			{
-				baseline: '15.0.0',
-				comparison: 'explicit',
-				wire: 0,
-			},
-		);
-		expect(comparisonSides('application', false)).toEqual([
-			{ side: 'A', packaged: false, candidateGenerator: false, modelApi: 'explicit' },
-			{ side: 'B', packaged: true, candidateGenerator: true, modelApi: 'static' },
-		]);
-		expect(comparisonSides('selection', false).map(({ packaged }) => packaged)).toEqual([
-			true,
-			true,
-		]);
-		expect(comparisonSides('same-version', false).map(({ packaged }) => packaged)).toEqual([
-			false,
-			false,
-		]);
+	test('compares a named base and fixes the generated source for diagnostics', () => {
+		expect(parseOptions([output, '--base=origin/main'])).toMatchObject({
+			base: 'origin/main',
+			fixed: false,
+			wire: null,
+		});
+		expect(parseOptions([output, '--base=a1b2', '--fixed-source', '--wire=0'])).toMatchObject({
+			fixed: true,
+			wire: 0,
+		});
+		expect(parseOptions([output, '--base=a1b2', '--redis-control=core.tgz'])).toMatchObject({
+			fixed: true,
+			redisControl: 'core.tgz',
+		});
 	});
 
 	for (const args of [
-		['--baseline=latest'],
-		['--baseline=14.01.0'],
-		['--baseline=9007199254740992.0.0'],
-		['--baseline=14.1.0', '--baseline=15.0.0'],
-		['--comparison=other'],
-		['--comparison=selection', '--fixed-source'],
-		['--wire=-1'],
-		['--wire=0', '--redis-control=a.tgz'],
-		['--quick='],
+		[],
+		['--base='],
+		['--base=a', '--base=b'],
+		['--base=a', '--other=b'],
+		['--base=a', '--fixed-source=yes'],
+		['--base=a', '--wire=-1'],
+		['--base=a', '--wire=0', '--redis-control=a.tgz'],
+		['--base=a', '--redis-control=a.tar'],
+		['--base=a', '--quick='],
 	]) {
-		test(`rejects ${args.join(' ')}`, () => {
+		test(`rejects ${args.join(' ') || 'a run without a base'}`, () => {
 			expect(() => parseOptions([output, ...args])).toThrow();
 		});
 	}
+});
+
+describe('commerce base checkout', () => {
+	test('extracts the files of the commit, not of the working tree', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'bench-commerce-base-'));
+
+		try {
+			const repository = join(root, 'repository');
+
+			await mkdir(repository);
+			const git = (...args: string[]) => {
+				const child = Bun.spawnSync(
+					['git', '-c', 'user.name=bench', '-c', 'user.email=bench@example.test', ...args],
+					{ cwd: repository, env: { PATH: process.env.PATH, HOME: root } },
+				);
+
+				expect(child.exitCode).toBe(0);
+			};
+
+			git('init', '--quiet');
+			await Bun.write(join(repository, 'package.json'), 'committed');
+			git('add', '.');
+			git('commit', '--quiet', '--message=base');
+			await Bun.write(join(repository, 'package.json'), 'edited');
+			await Bun.write(join(repository, 'untracked'), '');
+
+			const commit = resolveCommit(repository, 'HEAD');
+
+			expect(commit).toMatch(/^[0-9a-f]{40}$/);
+			await extractCommit(repository, commit, join(root, 'base'));
+			expect(await Bun.file(join(root, 'base/package.json')).text()).toBe('committed');
+			expect(await Bun.file(join(root, 'base/untracked')).exists()).toBe(false);
+			expect(() => resolveCommit(repository, 'missing')).toThrow('git rev-parse');
+			expect(() => resolveCommit(repository, '--all')).toThrow('git rev-parse');
+		} finally {
+			await rm(root, { force: true, recursive: true });
+		}
+	});
 });
 
 describe('commerce package identity', () => {
@@ -88,28 +121,25 @@ describe('commerce package identity', () => {
 
 		const archive = '/owned/core-14.1.0.tgz';
 
-		const registry = { name, version, integrity } as const;
-
-		const packed = { ...registry, archive };
-
-		const registryLock = [`${name}@${version}`, '', {}, integrity];
+		const artifact = { name, version, integrity, archive } as const;
 
 		const spec = `file:${archive}`;
 
-		expect(() => verifyPackageLock(root, registry, version, registryLock)).not.toThrow();
+		const entry = [`${name}@../owned/core-14.1.0.tgz`, {}, integrity];
+
+		expect(() => verifyPackageLock(root, artifact, spec, entry)).not.toThrow();
+		expect(() => verifyPackageLock(root, artifact, version, entry)).toThrow(
+			'Wrong dependency spec',
+		);
 		expect(() =>
-			verifyPackageLock(root, packed, spec, [`${name}@../owned/core-14.1.0.tgz`, {}, integrity]),
-		).not.toThrow();
-		expect(() => verifyPackageLock(root, packed, spec, registryLock)).toThrow('Wrong archive path');
-		expect(() =>
-			verifyPackageLock(root, registry, version, [`${name}@${archive}`, {}, integrity]),
-		).toThrow('Wrong registry lock');
-		expect(() =>
-			verifyPackageLock(root, packed, spec, [`${name}@/other/core-14.1.0.tgz`, {}, integrity]),
+			verifyPackageLock(root, artifact, spec, [`${name}@${version}`, '', {}, integrity]),
 		).toThrow('Wrong archive path');
 		expect(() =>
-			verifyPackageLock(root, registry, version, [`${name}@${version}`, '', {}, 'different']),
-		).toThrow('Wrong lock integrity');
+			verifyPackageLock(root, artifact, spec, [`${name}@/other/core-14.1.0.tgz`, {}, integrity]),
+		).toThrow('Wrong archive path');
+		expect(() => verifyPackageLock(root, artifact, spec, [entry[0], {}, 'different'])).toThrow(
+			'Wrong lock integrity',
+		);
 	});
 
 	test('reads the tar manifest and rejects a different archive after installation', async () => {
@@ -125,7 +155,7 @@ describe('commerce package identity', () => {
 			const tar = Bun.spawnSync(['tar', '-czf', archive, 'package'], { cwd: root });
 
 			expect(tar.exitCode).toBe(0);
-			await expect(packedArtifact(name, '15.0.0', archive)).rejects.toThrow(
+			await expect(packedArtifact(name, '16.0.0', archive)).rejects.toThrow(
 				'Wrong package version',
 			);
 			const artifact = await packedArtifact(name, version, archive);

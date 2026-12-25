@@ -483,9 +483,9 @@ export default valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, ({ tenant, maxAtte
 
 The policy receives the request, current tenant, framework-resolved user/token/client identity, registered route template (or `__unmatched__`) and configured base limit. It returns a non-negative safe integer: zero denies every request. Missing/unknown metadata should use an application-defined conservative limit. The policy runs before store consumption; invalid results or exceptions produce a secret-safe 503. Keep it fast and synchronous: load metadata in the trusted tenant resolver, rather than making provider calls in the policy. The fixed window (`decaySeconds`) and bucket namespace/tenant/method/route/identity remain framework mechanisms. Changing a quota does not reset its current counter. Redis increment and expiry stay atomic; Redis failures still produce 503 without a local fallback. All replicas must deploy the same policy and window configuration.
 
-Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota token does not loosen them. Explicit local throttles can use the same policy, but retain their existing process-local storage semantics; bounded storage and normalized local bucket identities are a separate follow-up.
+Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota token does not loosen them. Explicit local throttles can use the same policy; their counters stay in one process (see [below](#bounded-process-local-throttles)).
 
-Redis throttles apply no implicit plan multipliers: plan-based limits come from an application policy and metadata resolver. Generated tenant seeds insert only the slug.
+Without a quota policy, tenant metadata never changes a limit: plan-based limits come from an application policy and metadata resolver. Generated tenant seeds insert only the slug.
 
 ### Bounded process-local throttles
 

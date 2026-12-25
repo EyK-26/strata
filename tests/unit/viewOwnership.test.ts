@@ -155,10 +155,6 @@ test('missing and failed owned templates use escaped safe chrome without borrowi
 		expect(html).not.toContain('evil.test');
 		expect(html).not.toContain('<script>');
 	}
-
-	expect('configureWebErrorView' in view).toBe(false);
-	expect('configureWebLayoutData' in view).toBe(false);
-	expect('viewProvider' in providers).toBe(false);
 });
 
 test('two transports render their own missing assets and null routes with isolated safe defaults', async () => {

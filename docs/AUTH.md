@@ -480,8 +480,8 @@ through `completePasswordLogin` when the user is enrolled. Enrollment is
 optional. The boot requires
 `KMS_ENCRYPTION_KEYRING`, even locally. Version 2 of the keyring writes
 authenticated `enc:v2:` envelopes with separate encryption and lookup keys,
-retaining identified decrypt keys across rotation. Plaintext MFA and v1
-fallbacks are rejected in every environment. The CLI generates private per-app
+retaining identified decrypt keys across rotation. Plaintext MFA secrets
+are rejected in every environment. The CLI generates private per-app
 local keys; production keys are externally managed. See
 [rotation configuration](ENCRYPTION-ROTATION.md). SAML ACS and OIDC sign-in
 send enrolled users to the same challenge.

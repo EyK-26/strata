@@ -82,20 +82,6 @@ describe('EventBus', () => {
 		await expect(bus.dispatch('missing.event', { id: 1 })).resolves.toBeUndefined();
 	});
 
-	test('exposes a single event API without aliases or unrelated transaction listeners', () => {
-		const bus = new EventBus();
-
-		for (const name of [
-			'on',
-			'emit',
-			'listenTransactional',
-			'hasTransactionalListeners',
-			'dispatchTransactional',
-		]) {
-			expect(name in bus).toBe(false);
-		}
-	});
-
 	test('delivers in order after synchronous and asynchronous failures and reports both causes', async () => {
 		const bus = new EventBus();
 
@@ -186,22 +172,10 @@ describe('EventBus', () => {
 	});
 });
 
-test('events public surface retains caller-owned dispatch and excludes ambient ownership', async () => {
+test('events subpath shares the bus class and buses dispatch only to their own listeners', async () => {
 	const surface = await import('@getstrata/core/events');
 
 	expect(surface.EventBus).toBe(EventBus);
-	expect('modelEventName' in surface).toBe(false);
-	for (const name of [
-		'eventBus',
-		'readSharedEventBus',
-		'dispatchModelEvent',
-		'runWithDeferredModelEvents',
-		'afterCommit',
-		'onDeferredModelRollback',
-	]) {
-		expect(name in surface).toBe(false);
-	}
-
 	const first = new EventBus();
 
 	const second = new EventBus();

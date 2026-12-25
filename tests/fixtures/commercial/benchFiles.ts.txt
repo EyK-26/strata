@@ -99,7 +99,6 @@ export async function measureFiles({
 		await measure(`multipart-${label}`, send, 4, n);
 	};
 
-	// Keep the legacy sample in the same position and verify the same response.
 	await upload('64k', 64 * KiB);
 	await upload('4k', 4 * KiB);
 	await upload('1m', MiB, Math.min(samples, 48));

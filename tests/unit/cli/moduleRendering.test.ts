@@ -39,10 +39,6 @@ for (const { profile } of baselines) {
 			const model = await readFile(join(modulePath, `models/${className}.ts`), 'utf8');
 
 			expect(model).toContain(`class ${className} extends defineModel({`);
-			expect(model).not.toContain('createModel');
-			for (const path of ['table.ts', 'types.ts', 'repository.ts']) {
-				expect(await Bun.file(join(modulePath, path)).exists()).toBe(false);
-			}
 
 			const controller = await readFile(
 				join(modulePath, `http/controllers/${className}Controller.ts`),

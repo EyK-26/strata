@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 
+import { bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
 import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { Job } from '@getstrata/core/queue';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
 import { RedisClient } from 'bun';
 
-import { bootstrapApp, type BootstrappedApp } from './src/composition.ts';
+import application from './src/app.ts';
 import { fills } from './src/modules/benchmark/index.ts';
 
 type SoakContext = {
@@ -114,7 +115,7 @@ async function failedStartup(redisUrl: string) {
 }
 
 async function scheduledCommand(environment: SoakContext['environment'], interval: number) {
-	const command = await bootstrapApp({ mode: 'command', environment });
+	const command = await bootApplication(application, { mode: 'command', environment });
 	try {
 		const tenantId = 1 + (interval % 2);
 		const execution = { kind: 'command', tenant: { id: tenantId } } as const;
@@ -168,7 +169,7 @@ async function background(ctx: SoakContext, interval: number) {
 		body: JSON.stringify({ reference, product: 900 }),
 	});
 	assert((await response.json()).id);
-	const owner = await bootstrapApp({ mode: 'outbox-worker', environment });
+	const owner = await bootApplication(application, { mode: 'outbox-worker', environment });
 	try {
 		const loop = owner.outboxWorker.start();
 		try {
@@ -193,7 +194,7 @@ async function background(ctx: SoakContext, interval: number) {
 	} finally {
 		await stopClean(owner.application);
 	}
-	const worker = await bootstrapApp({ mode: 'worker', environment });
+	const worker = await bootApplication(application, { mode: 'worker', environment });
 	try {
 		let executed = 0;
 		class Sample extends Job<{ reference: string }> {

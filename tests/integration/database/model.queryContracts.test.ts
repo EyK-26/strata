@@ -265,7 +265,7 @@ describe('public Model query and projection contracts', () => {
 			});
 			await db.execute({ text: 'INSERT INTO query_graph_edges VALUES (20,1)', params: [] });
 			await db.execute({ text: 'INSERT INTO query_graph_pivot VALUES (1,3)', params: [] });
-			// This legacy API accepts dynamic record/alias maps. Keep that existing public
+			// This API accepts dynamic record/alias maps. Keep that public
 			// boundary explicit rather than casting concrete table queries to erased ones.
 			const Node = db.model(NodeDefinition);
 

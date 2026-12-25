@@ -267,17 +267,17 @@ test('untyped string service keys reject before changing existing registrations'
 
 	container.set(token, 7);
 	for (const operation of [
-		() => container.set('legacy' as never, 1),
-		() => container.singleton('legacy' as never, () => 1),
-		() => container.bind('legacy' as never, () => 1),
-		() => container.instance('legacy' as never, 1),
-		() => container.initialize('legacy' as never, () => 1, new AbortController().signal),
-		() => container.get('legacy' as never),
-		() => container.resolve('legacy' as never),
-		() => container.make('legacy' as never),
-		() => container.has('legacy' as never),
-		() => container.alias(token, 'legacy' as never),
-		() => container.alias<number>('legacy' as never, token),
+		() => container.set('name' as never, 1),
+		() => container.singleton('name' as never, () => 1),
+		() => container.bind('name' as never, () => 1),
+		() => container.instance('name' as never, 1),
+		() => container.initialize('name' as never, () => 1, new AbortController().signal),
+		() => container.get('name' as never),
+		() => container.resolve('name' as never),
+		() => container.make('name' as never),
+		() => container.has('name' as never),
+		() => container.alias(token, 'name' as never),
+		() => container.alias<number>('name' as never, token),
 	]) {
 		expect(operation).toThrow('Expected an opaque service token.');
 		expect(container.resolve(token)).toBe(7);

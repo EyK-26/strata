@@ -53,7 +53,7 @@ describe('operations database configuration', () => {
 
 	test('an unknown tenancy cannot acquire or omit an operations login', () => {
 		for (const env of [{}, { OPERATIONS_DATABASE_URL: url }]) {
-			expect(() => resolveOperationsDatabase(env, main, 'column' as never)).toThrow(
+			expect(() => resolveOperationsDatabase(env, main, 'shared' as never)).toThrow(
 				'tenancy must be none or rls',
 			);
 		}

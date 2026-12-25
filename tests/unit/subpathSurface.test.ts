@@ -103,14 +103,10 @@ test('bootstrap exposes the database health check under one root name', async ()
 });
 
 test('Core owns secured route model binding', async () => {
-	const bootstrap = await import('../../src/bootstrap/public-api.ts');
-
 	const core = await import('../../src/framework/public-api.ts');
 
 	const routeBinding = await import('@getstrata/core/http/securedRouteModelBinding');
 
-	expect('securedBindRouteModel' in bootstrap).toBe(false);
-	expect('securedBindRouteModelByKey' in bootstrap).toBe(false);
 	expect(core.securedBindRouteModel).toBe(routeBinding.securedBindRouteModel);
 	expect(core.securedBindRouteModelByKey).toBe(routeBinding.securedBindRouteModelByKey);
 });

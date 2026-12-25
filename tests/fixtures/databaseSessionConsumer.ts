@@ -13,7 +13,6 @@ import {
 import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { PersistenceError } from '@getstrata/core/database/errors';
-// M3b1 installed compiler imports; existing public package entrypoints.
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -46,8 +45,8 @@ for (const entry of [
 function publicTypes(db: DatabaseSession, tx: TransactionSession) {
 	const tenancy: Core.TenancyDriver[] = ['none', 'rls'];
 
-	// @ts-expect-error Installed public declarations reject retired column-only tenancy.
-	tenancy.push('column');
+	// @ts-expect-error A tenancy driver is one of the declared values.
+	tenancy.push('schema');
 	const result: Promise<readonly { value: number }[]> = db.execute<{ value: number }>({
 		text: 'SELECT 1 AS value',
 		params: [],
@@ -110,7 +109,7 @@ function explicitCompilerTypes(session: DatabaseSession) {
 	const positive: { text: string; params: unknown[] } = buildSelectQuery(session.dialect, table, {
 		where: { id: 17 },
 	});
-	// @ts-expect-error Installed compiler no longer accepts a dialect-free call.
+	// @ts-expect-error The installed compiler needs a dialect.
 	buildSelectQuery(table, { where: { id: 17 } });
 	// @ts-expect-error A driver string is not an explicit SqlDialect value.
 	buildSelectQuery('pgsql', table);

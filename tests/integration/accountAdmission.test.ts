@@ -379,8 +379,8 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 
 		const guard = new CookieSessionGuard(store, () => ({ isActive: true, authVersion: 0, id: 1 }));
 
-		// PostgreSQL returns BOOLEAN columns as booleans; the numeric and string forms of
-		// removed drivers fail closed.
+		// PostgreSQL returns BOOLEAN columns as booleans; numeric and string forms
+		// fail closed.
 		// A missing status fails closed too.
 		for (const disabled of [false, 0, '0', 1, '1', null, 'false', undefined]) {
 			active = disabled;

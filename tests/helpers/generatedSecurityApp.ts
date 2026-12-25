@@ -35,8 +35,8 @@ export async function createGeneratedSecurityApp(
 	extraFlags: readonly string[] = [],
 	options: {
 		publishedVersion?: string;
-		/** Installed public CLI, with its templates beside it, for commerce comparisons. */
-		installedGenerator?: string;
+		/** An installed public CLI and the runtime archives to install, for comparisons. */
+		installed?: { generator: string; archives: Record<'core' | 'bootstrap' | 'cli', string> };
 		parentDirectory?: string;
 		reference?: 'work-tracker';
 		publicProfile?: boolean;
@@ -45,7 +45,9 @@ export async function createGeneratedSecurityApp(
 		assurance?: false;
 	} = {},
 ) {
-	if ((options.publishedVersion || options.installedGenerator) && options.reference) {
+	const installedGenerator = options.installed?.generator;
+
+	if ((options.publishedVersion || installedGenerator) && options.reference) {
 		throw new Error(
 			'Reference selection requires the candidate generator; the published CLI has no reference option.',
 		);
@@ -132,9 +134,9 @@ export async function createGeneratedSecurityApp(
 
 		owner.postgres = control;
 
-		if (options.installedGenerator) {
+		if (installedGenerator) {
 			await owner.runChild(
-				['bun', options.installedGenerator, 'app', ...publishedStarterArgs(flags)],
+				['bun', installedGenerator, 'app', ...publishedStarterArgs(flags)],
 				root,
 				60000,
 			);
@@ -145,7 +147,7 @@ export async function createGeneratedSecurityApp(
 				throw new Error('Exact published version required.');
 			}
 
-			if (!options.installedGenerator) {
+			if (!installedGenerator) {
 				await owner.runChild(
 					[
 						'bun',
@@ -186,7 +188,7 @@ export async function createGeneratedSecurityApp(
 		} else {
 			owner.admit();
 
-			if (!options.installedGenerator) {
+			if (!installedGenerator) {
 				const generation = {
 					projectName: 'security-acceptance',
 					targetDir: app,
@@ -206,7 +208,7 @@ export async function createGeneratedSecurityApp(
 
 			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 
-			if (!options.installedGenerator) {
+			if (!installedGenerator) {
 				const samlPeer = JSON.parse(
 					await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
 				);
@@ -217,7 +219,9 @@ export async function createGeneratedSecurityApp(
 
 			for (const part of ['core', 'bootstrap', 'cli'] as const) {
 				owner.admit();
-				manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, root)}`;
+				const archive = options.installed?.archives[part] ?? (await candidatePackage(part, root));
+
+				manifest.dependencies[`@getstrata/${part}`] = `file:${archive}`;
 			}
 
 			owner.admit();

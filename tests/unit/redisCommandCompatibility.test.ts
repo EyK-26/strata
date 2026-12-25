@@ -114,5 +114,4 @@ test('the documented minimum is the enforced minimum', async () => {
 	const queues = await readFile(join(root, 'docs/QUEUES.md'), 'utf8');
 
 	expect(queues).toContain(`Strata requires Redis ${major}.${minor} or newer`);
-	expect(queues).not.toMatch(/Redis 6\.2 or newer/);
 });

@@ -248,7 +248,7 @@ describe('awaited password write casts', () => {
 			});
 
 			try {
-				const hydrated = Account.hydrate({ id: 1, name: 'one', password: 'legacy-plaintext' });
+				const hydrated = Account.hydrate({ id: 1, name: 'one', password: 'stored-plaintext' });
 
 				hydrated.mergeAttributes({ password: 'another-plaintext' });
 				expect(hydrated.get('password')).toBe('another-plaintext');

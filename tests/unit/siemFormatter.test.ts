@@ -68,7 +68,7 @@ describe('siemFormatter', () => {
 	});
 });
 
-test('SIEM formatting redacts legacy payloads and carries stable delivery identifiers', () => {
+test('SIEM formatting redacts nested payloads and carries stable delivery identifiers', () => {
 	const event = formatSiemAuditEvent({
 		id: 42,
 		action: 'changed',

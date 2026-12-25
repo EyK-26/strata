@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { createCacheBindings } from '@getstrata/bootstrap';
+import { bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
 import { CORE_CACHE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { defineDurableListener } from '@getstrata/core/events/outbox';
@@ -9,7 +9,7 @@ import { streamQueueKey, streamRetryKey } from '@getstrata/core/queue/redisQueue
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
-import type { BootstrappedApp } from './src/composition.ts';
+import application from './src/app.ts';
 
 type Database = ReturnType<typeof createBunSqlPool>;
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -30,14 +30,6 @@ type Context = {
 	backlog: number;
 };
 
-function workerBindings(environment: Environment) {
-	return createCacheBindings({
-		driver: 'redis',
-		redisUrl: environment.REDIS_URL,
-		namespace: `${environment.APP_KEY_PREFIX}:worker:`,
-		ttlMs: 120000,
-	});
-}
 const parallelism = 4;
 const observerIntervalMs = 20;
 const outboxEvent = 'bench.worker.receipt';
@@ -130,8 +122,7 @@ function statementDelta(before: Map<string, number>, after: Map<string, number>)
 }
 
 async function measureOutbox({ measure, db, environment, apps, app, backlog, samples }: Context) {
-	const { bootstrapApp } = await import('./src/composition.ts');
-	const outbox = await bootstrapApp({ mode: 'outbox-worker', environment });
+	const outbox = await bootApplication(application, { mode: 'outbox-worker', environment });
 	apps.push(outbox);
 	const completed = async () =>
 		Number((await db`SELECT count(*) AS n FROM orders WHERE placed_at IS NOT NULL`)[0].n);
@@ -210,10 +201,9 @@ async function measureOutbox({ measure, db, environment, apps, app, backlog, sam
 
 	const workers = await Promise.all(
 		Array.from({ length: 2 }, async () => {
-			const worker = await bootstrapApp({
+			const worker = await bootApplication(application, {
 				mode: 'outbox-worker',
 				environment,
-				services: workerBindings(environment),
 			});
 			apps.push(worker);
 			return worker.outboxWorker;
@@ -328,7 +318,6 @@ export async function measureQueue(
 	{ app, environment, measure, samples, apps, db }: Context,
 	sustained?: number,
 ) {
-	const { bootstrapApp } = await import('./src/composition.ts');
 	const url = environment.REDIS_URL;
 	assert(url && environment.APP_KEY_PREFIX);
 	const redis = new RedisClient(url);
@@ -469,7 +458,7 @@ export async function measureQueue(
 		);
 	try {
 		const beforeFailures = Number((await db`SELECT count(*) AS n FROM failed_job`)[0].n);
-		const sequential = await bootstrapApp({ mode: 'worker', environment });
+		const sequential = await bootApplication(application, { mode: 'worker', environment });
 		apps.push(sequential);
 		for (const target of [sequential, app])
 			target.registry.register(Receipt.jobName, () => new Receipt());
@@ -499,9 +488,8 @@ export async function measureQueue(
 		assert.equal(await depth(), 0);
 		assert((await sequential.application.stop()).successful);
 
-		const worker = await bootstrapApp({
+		const worker = await bootApplication(application, {
 			mode: 'worker',
-			services: workerBindings(environment),
 			environment: {
 				...environment,
 				QUEUE_CONCURRENCY: String(parallelism),

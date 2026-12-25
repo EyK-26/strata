@@ -501,9 +501,9 @@ describe('Redis cache script replies', () => {
 });
 
 test('invalid cache settings, tags and enumeration replies are rejected', async () => {
-	const obsolete = { ...fast, maxEntries: 7 };
+	const misplaced = { ...fast, maxEntries: 7 };
 
-	expect(() => normalizeRedisCacheOptions(1000, obsolete)).toThrow(
+	expect(() => normalizeRedisCacheOptions(1000, misplaced)).toThrow(
 		'Unknown Redis cache option: maxEntries',
 	);
 	const [store] = sharedStores(1);

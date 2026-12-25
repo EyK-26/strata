@@ -13,7 +13,7 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-test('guarded application history survives rollback and legacy reset; explicit reset reapplies', async () => {
+test('guarded application history survives rollback; a fresh reset reapplies', async () => {
 	return withIsolatedPostgres(async (database) => {
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 

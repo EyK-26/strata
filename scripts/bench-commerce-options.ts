@@ -1,17 +1,9 @@
 import assert from 'node:assert/strict';
 
-import { parseStableVersion } from './stable-version';
-
-export const defaultBaseline = '14.1.0';
-
-const comparisons = ['application', 'explicit', 'selection', 'same-version'] as const;
-
-type Comparison = (typeof comparisons)[number];
-
 export function parseOptions([output, ...args]: string[]) {
 	assert(
 		output && !output.startsWith('-'),
-		'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl [--baseline=VERSION] [--comparison=application|explicit|selection|same-version] [--quick] [--shop-only] [--fixed-source] [--wire=MS | --redis-control=CORE.tgz]',
+		'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl --base=COMMIT [--quick] [--shop-only] [--fixed-source] [--wire=MS | --redis-control=CORE.tgz]',
 	);
 	const values = new Map<string, string | undefined>();
 
@@ -24,7 +16,7 @@ export function parseOptions([output, ...args]: string[]) {
 			assert(value === undefined, `Unexpected option value: ${arg}`);
 		} else {
 			assert(
-				['--baseline', '--comparison', '--wire', '--redis-control'].includes(key) && value,
+				['--base', '--wire', '--redis-control'].includes(key) && value,
 				`Invalid benchmark option: ${arg}`,
 			);
 		}
@@ -32,9 +24,9 @@ export function parseOptions([output, ...args]: string[]) {
 		values.set(key, value);
 	}
 
-	const baseline = values.get('--baseline') ?? defaultBaseline;
+	const base = values.get('--base');
 
-	assert(parseStableVersion(baseline), 'Baseline must be an exact stable release version');
+	assert(base, 'Name the commit to compare the working tree with: --base=COMMIT');
 	const redisControl = values.get('--redis-control');
 
 	assert(!redisControl || redisControl.endsWith('.tgz'), 'Redis control must be a core tarball');
@@ -52,30 +44,7 @@ export function parseOptions([output, ...args]: string[]) {
 
 	const shopOnly = values.has('--shop-only');
 
-	const requested = values.get('--comparison') ?? (fixed ? 'explicit' : 'application');
-
-	const comparison = comparisons.find((mode) => mode === requested);
-
-	assert(comparison, `Unknown comparison: ${requested}`);
 	assert(!redisControl || (wire === null && !shopOnly), 'Redis control has its own workloads');
-	assert(
-		!fixed || comparison === 'explicit',
-		'Fixed generated source requires the explicit comparison',
-	);
 
-	return { output, baseline, comparison, quick, shopOnly, fixed, wire, redisControl };
-}
-
-export function comparisonSides(comparison: Comparison, fixed: boolean) {
-	return (['A', 'B'] as const).map((side) => {
-		const packaged = side === 'B' ? comparison !== 'same-version' : comparison === 'selection';
-
-		return {
-			side,
-			packaged,
-			candidateGenerator: packaged && !fixed,
-			modelApi:
-				side === 'B' && ['application', 'selection'].includes(comparison) ? 'static' : 'explicit',
-		};
-	});
+	return { output, base, quick, shopOnly, fixed, wire, redisControl };
 }

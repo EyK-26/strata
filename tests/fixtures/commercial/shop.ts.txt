@@ -1,3 +1,4 @@
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import {
 	type Context,
@@ -32,7 +33,6 @@ import {
 
 import Catalog from '../../../resources/js/pages/shop/catalog.tsx';
 
-import type { BootstrappedApp } from '../../composition.ts';
 import { publishOrderPlaced } from '../../events/OrderPlaced.ts';
 
 class Category extends defineModel({
@@ -57,8 +57,6 @@ export class Product extends defineModel({
 		return this.belongsTo(Category, 'category_id');
 	}
 }
-
-const staticModelApi = process.env.SHOP_MODEL_API !== 'explicit';
 
 const CheckoutRequest = FormRequest.rules({
 	product: [required(), positiveIntegerRule()],
@@ -88,9 +86,9 @@ const toOrder = defineJsonResource<{ id: number }>()({
 	id: { schema: { type: 'integer', minimum: 1 }, read: ({ id }) => id },
 });
 
-async function catalogPage({ request, database }: Context) {
+async function catalogPage({ request }: Context) {
 	const category = new URL(request.url).searchParams.get('category');
-	const query = staticModelApi ? Product.query() : database.model(Product).query();
+	const query = Product.query();
 	const products =
 		category === null
 			? query

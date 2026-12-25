@@ -64,8 +64,8 @@ describe('requestIdMiddleware', () => {
 });
 
 describe('wrapRouteHandler', () => {
-	test('legacy non-handler values keep their identity and are normalized only by module builders', () => {
-		const response = new Response('legacy');
+	test('non-handler values keep their identity and are normalized only by module builders', () => {
+		const response = new Response('static');
 
 		const metadata = { static: 'metadata' };
 

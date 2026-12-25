@@ -6,6 +6,6 @@ test('public form multiplicity supports app-owned rejection over real HTTP', asy
 	expect(await verifyFormMultiplicity()).toEqual({
 		preservedForms: true,
 		rejectedAmbiguity: true,
-		legacyLastText: true,
+		lastTextWins: true,
 	});
 });

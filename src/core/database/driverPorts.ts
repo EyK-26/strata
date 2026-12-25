@@ -22,7 +22,7 @@ type DatabaseCapabilities = Readonly<{
 }>;
 
 /** PostgreSQL is the only engine, so a connection is its `postgres://` URL and pool settings. */
-type PostgresDatabaseOptions = Readonly<{
+type DatabaseConnectionOptions = Readonly<{
 	url: string;
 	max?: number;
 	idleTimeout?: number;
@@ -31,8 +31,6 @@ type PostgresDatabaseOptions = Readonly<{
 	/** Maximum time waiting for a framework-owned connection, in seconds; not a query timeout. */
 	poolTimeout?: number;
 }>;
-
-type DatabaseConnectionOptions = PostgresDatabaseOptions;
 
 type DatabaseDefinition = Readonly<{
 	default: string;
@@ -160,7 +158,6 @@ export type {
 	DisposeAck,
 	FailureTag,
 	NativeState,
-	PostgresDatabaseOptions,
 	RawPin,
 	RawPool,
 	RawTransaction,

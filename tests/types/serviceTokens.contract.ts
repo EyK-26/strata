@@ -44,11 +44,11 @@ export function serviceTokenContracts(
 
 	void widened;
 	// @ts-expect-error Services are resolved by token, not by string.
-	services.resolve<string>('legacy');
+	services.resolve<string>('app.role');
 	// @ts-expect-error Membership queries take a token.
-	services.has('legacy');
+	services.has('app.role');
 	// @ts-expect-error Dependency helper requires a typed token.
-	resolveService(dependencies, 'legacy');
+	resolveService(dependencies, 'app.role');
 }
 
 export function namedHandlerServices(queue: QueueDispatcher) {

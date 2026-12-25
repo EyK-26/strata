@@ -58,8 +58,8 @@ test('interleaved crypto owners retain keyrings and feature flags and reject pla
 		expect(secrets.revealMfaSecret(secrets.protectMfaSecret('secret'))).toBe('secret');
 	}
 
-	expect(() => productionMfa.revealMfaSecret('legacy-plaintext')).toThrow('must be encrypted');
-	expect(() => developmentMfa.revealMfaSecret('legacy-plaintext')).toThrow('must be encrypted');
+	expect(() => productionMfa.revealMfaSecret('plaintext-secret')).toThrow('must be encrypted');
+	expect(() => developmentMfa.revealMfaSecret('plaintext-secret')).toThrow('must be encrypted');
 	expect(() => createFieldEncryptionCodec(firstEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 	expect(() => createMfaSecretCodec(secondEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 });

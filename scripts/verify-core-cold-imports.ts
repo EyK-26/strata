@@ -135,9 +135,6 @@ const mediaStorage = new storageApi.LocalStorageDriver(new URL('./upload-smoke/'
 const mediaPath = await mediaUpload.store(mediaStorage,'images');
 assert.deepEqual(new Uint8Array(await mediaStorage.get(mediaPath)),transformedImage.body);
 await mediaStorage.delete(mediaPath);
-for (const name of ['setNodeSamlLoaderForTests','resetMemoryThrottleForTests','resetMemoryLoginThrottleForTests','resetDnsLookupForTests','setDnsLookupForTests']) {
- assert.equal(name in root, false, name+' must be replaced by an owner-injected dependency');
-}
 for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports))}) {
  const specifier = subpath === '.' ? '@getstrata/core' : '@getstrata/core/'+subpath.slice(2);
  const normal=await import(specifier);

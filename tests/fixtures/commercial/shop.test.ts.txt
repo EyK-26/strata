@@ -1,6 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { accountsOf, bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { passwordConfirmCookieName } from '@getstrata/core/auth/passwordConfirmCookie';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
@@ -12,8 +13,7 @@ import {
 import { generateTotp } from '@getstrata/core/security/totp';
 
 import { createClient } from '../sdk/typescript/client.ts';
-import { accounts } from '../src/composition.ts';
-import { bootstrapApp, type BootstrappedApp } from '../src/composition.ts';
+import application from '../src/app.ts';
 import { OrderPlaced, publishOrderPlaced } from '../src/events/OrderPlaced.ts';
 import { receiptSchedule, registerReceipts } from '../src/modules/shop/index.ts';
 
@@ -78,10 +78,9 @@ test('workspace storefront and account recovery', async () => {
 	let worker: BootstrappedApp | undefined;
 	let outboxWorker: BootstrappedApp | undefined;
 	try {
-		app = await bootstrapApp({
+		app = await bootApplication(application, {
 			mode: 'http',
-			environment,
-			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			environment: { ...environment, PORT: '0', HOST: '127.0.0.1' },
 		});
 		assert.ok(app.server);
 		upstream = app.server.url;
@@ -90,7 +89,7 @@ test('workspace storefront and account recovery', async () => {
 		const [workspace] = await db`INSERT INTO tenant(slug) VALUES('other') RETURNING id`;
 		assert.equal(workspace.id, 2);
 		// Write account emails through the account services, which set users.email_lookup.
-		const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+		const { emailColumns } = accountsOf(application).accounts.bindEmails(createFieldEncryptionCodec(environment));
 		for (const [id, name, address, tenantId] of [
 			[1, 'Administrator', administrator, 1],
 			[2, 'Buyer', buyer, 1],
@@ -368,7 +367,7 @@ test('workspace storefront and account recovery', async () => {
 				status,
 			}));
 		assert.deepEqual(await deliveries(), deliveryState('pending'));
-		const outbox = await bootstrapApp({ mode: 'outbox-worker', environment });
+		const outbox = await bootApplication(application, { mode: 'outbox-worker', environment });
 		outboxWorker = outbox;
 		const polling = outbox.outboxWorker.start();
 		void polling.catch(() => {});
@@ -385,7 +384,7 @@ test('workspace storefront and account recovery', async () => {
 			await outbox.outboxWorker.stop();
 		}
 
-		worker = await bootstrapApp({ mode: 'worker', environment });
+		worker = await bootApplication(application, { mode: 'worker', environment });
 		registerReceipts(worker, environment);
 		const categories = async (headers: HeadersInit) =>
 			(await request(categoriesPath, 200, { headers })).json();

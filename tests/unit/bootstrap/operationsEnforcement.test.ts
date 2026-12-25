@@ -126,7 +126,7 @@ for (const tenancy of ['none'] as const) {
 }
 
 test('an unknown tenancy fails before boot construction or delegated service authority', () => {
-	expect(() => fixture('column' as never)).toThrow('tenancy must be none or rls');
+	expect(() => fixture('shared' as never)).toThrow('tenancy must be none or rls');
 	const invoke: PersistenceInvocation = async () => {
 		throw new Error('Rejected tenancy cannot invoke persistence.');
 	};
@@ -135,7 +135,7 @@ test('an unknown tenancy fails before boot construction or delegated service aut
 
 	for (const options of [{}, { operations }]) {
 		expect(() =>
-			createApplicationServices({ TENANCY_DRIVER: 'column' }, invoke, tmpdir(), options),
+			createApplicationServices({ TENANCY_DRIVER: 'shared' }, invoke, tmpdir(), options),
 		).toThrow('TENANCY_DRIVER');
 	}
 });

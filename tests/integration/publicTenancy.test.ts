@@ -5,7 +5,6 @@ import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
 	CORE_AUTH_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	CORE_TENANT_RESOLVER_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { HttpError } from '@getstrata/core/errors/http';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
@@ -165,7 +164,6 @@ describe('trusted public tenancy', () => {
 					const container = new ServiceContainer();
 
 					container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
-					container.set(CORE_TENANT_RESOLVER_TOKEN, async (id) => ({ id, slug: `tenant-${id}` }));
 					container.set(CORE_PUBLIC_TENANCY_TOKEN, {
 						resolveTenantId: async (host) =>
 							host === 'catalog.example' ? 7 : host === 'other.example' ? 8 : null,
@@ -193,7 +191,7 @@ describe('trusted public tenancy', () => {
 										container.resolve(CORE_AUTH_TOKEN).authenticate(request),
 									memberships: async () => [],
 									workspaceAbilities: () => [],
-									tenant: container.resolve(CORE_TENANT_RESOLVER_TOKEN),
+									tenant: async (id) => ({ id, slug: `tenant-${id}` }),
 								}),
 							},
 						),

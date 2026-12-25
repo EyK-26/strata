@@ -2,7 +2,7 @@ import { formDataToRecord, parseFormBody } from '@getstrata/core/http/parseFormB
 
 const form = new FormData();
 
-const legacy: Record<string, string> = formDataToRecord(form);
+const single: Record<string, string> = formDataToRecord(form);
 
 const preserved: Record<string, (string | File)[]> = formDataToRecord(form, {
 	preserveRepeated: true,
@@ -18,7 +18,7 @@ const parsed: Promise<Record<string, (string | File)[]>> = parseFormBody(request
 	preserveRepeated: true,
 });
 
-void legacy;
+void single;
 void preserved;
 void numeric;
 void parsed;

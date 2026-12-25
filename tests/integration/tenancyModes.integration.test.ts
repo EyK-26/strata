@@ -34,31 +34,31 @@ const unavailable: PersistenceInvocation = async () => {
 	throw new Error('Rejected configuration must not invoke persistence.');
 };
 
-test('obsolete tenancy is rejected at environment and programmatic entry points', () => {
-	const environment = { TENANCY_DRIVER: 'column' };
+test('an unknown tenancy is rejected at environment and programmatic entry points', () => {
+	const environment = { TENANCY_DRIVER: 'shared' };
 
 	for (const read of [readTenancyDriver, isTenancyEnabled, isRlsTenancy]) {
 		expect(() => read(environment)).toThrow('TENANCY_DRIVER must be one of rls, none');
 	}
 
-	expect(() => composeDefinition({ tenancy: 'column' } as never)).toThrow(
+	expect(() => composeDefinition({ tenancy: 'shared' } as never)).toThrow(
 		'tenancy must be none or rls',
 	);
-	expect(() => createHttpPersistence(unavailable, { tenancy: 'column' } as never)).toThrow(
+	expect(() => createHttpPersistence(unavailable, { tenancy: 'shared' } as never)).toThrow(
 		'tenancy must be none or rls',
 	);
 	expect(() =>
-		resolveOperationsDatabase({}, { url: 'postgres://app@localhost/test' }, 'column' as never),
+		resolveOperationsDatabase({}, { url: 'postgres://app@localhost/test' }, 'shared' as never),
 	).toThrow('tenancy must be none or rls');
 	expect(() =>
 		createSqlOutboxBindings({
 			invoke: unavailable,
 			connection: 'test',
-			tenancy: 'column' as never,
+			tenancy: 'shared' as never,
 			listeners: [],
 		}),
 	).toThrow('Explicit outbox owner, connection and tenancy');
-	expect(() => new SqlOutbox({ tenancy: 'column' } as never)).toThrow(
+	expect(() => new SqlOutbox({ tenancy: 'shared' } as never)).toThrow(
 		'tenancy must be none or rls',
 	);
 	expect(() => cacheStoreOptionsFromEnvironment(environment, { tenantScoped: false })).toThrow(

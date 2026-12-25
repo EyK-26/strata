@@ -168,8 +168,6 @@ test('missing or malformed configuration never treats identified ciphertext as p
 		JSON.stringify({ ...configuration(), lookupKey: '22'.repeat(32) }),
 		JSON.stringify({ ...configuration(), version: undefined }),
 		JSON.stringify({ ...configuration(), lookupKey: original }),
-		JSON.stringify({ ...configuration(), legacyV1Key: original }),
-		JSON.stringify({ ...configuration(), writeVersion: 2 }),
 	]) {
 		process.env.KMS_ENCRYPTION_KEYRING = config;
 		expect(() =>

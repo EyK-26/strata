@@ -79,12 +79,12 @@ export function routeHandlerContracts(
 	kernel.route<Request>(handler);
 	// @ts-expect-error A response handler must return a Response.
 	kernel.route((req: ItemRequest) => req.params.id, { surface: 'web' });
-	// Plain Request handlers remain supported.
-	const legacy: RouteHandler = kernel.route((req: Request) => new Response(req.url), {
+	// A handler may take a plain Request.
+	const plainHandler: RouteHandler = kernel.route((req: Request) => new Response(req.url), {
 		surface: 'web',
 	});
 
-	legacy(plain);
+	plainHandler(plain);
 	const native = kernel.route(
 		(req: Request, selected) => {
 			const samePorts: typeof ports = selected;

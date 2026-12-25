@@ -15,7 +15,7 @@ type Row = {
 	metadata?: { gt: number } | null;
 	untyped?: unknown;
 	// biome-ignore lint/suspicious/noExplicitAny: Verify that any-valued columns still reject operators.
-	legacy_data?: any;
+	any_data?: any;
 };
 
 export const modelInputTable = defineTable<Row, 'id'>({
@@ -30,7 +30,7 @@ export const modelInputTable = defineTable<Row, 'id'>({
 		'created_at',
 		'metadata',
 		'untyped',
-		'legacy_data',
+		'any_data',
 	],
 });
 
@@ -46,12 +46,12 @@ class Featured extends Product {
 	}
 }
 
-class Legacy extends Model<Row, 'id'> {}
+class Plain extends Model<Row, 'id'> {}
 
 export async function modelInputContracts(
 	products: BoundModel<Row, 'id', Product>,
 	featured: BoundModel<Row, 'id', Featured>,
-	legacy: BoundModel<Row, 'id', Legacy>,
+	plain: BoundModel<Row, 'id', Plain>,
 	tableQuery: TableQuery<Row, 'id'>,
 ): Promise<void> {
 	// Defaults/generated/timestamp/nullable columns need not be provided on every write.
@@ -63,10 +63,10 @@ export async function modelInputContracts(
 
 	subclass.featured();
 	product.label();
-	await legacy.create({ title: 'legacy' });
+	await plain.create({ title: 'plain' });
 	await products.firstOrNew({ title: 'book', active: true, note: null, created_at: new Date() });
 	await products.firstOrCreate({ title: 'book', price: 10 }, { metadata: { gt: 1 } });
-	await products.updateOrCreate({ title: 'book', metadata: null, untyped: 'raw', legacy_data: 1n });
+	await products.updateOrCreate({ title: 'book', metadata: null, untyped: 'raw', any_data: 1n });
 	await products.where({ price: op({ gte: 10 }), active: true, note: op({ isNull: true }) }).get();
 	await products
 		.query()
@@ -172,7 +172,7 @@ export async function modelInputContracts(
 	// @ts-expect-error Operators are rejected even for a field with unknown values.
 	await products.firstOrCreate({ untyped: op({ json: { gt: 1 } }) });
 	// @ts-expect-error Operators are rejected even for a field typed as any.
-	await products.updateOrCreate({ legacy_data: op({ isNull: true }) });
+	await products.updateOrCreate({ any_data: op({ isNull: true }) });
 	// @ts-expect-error Structured attributes belong in the separate write values.
 	await products.updateOrCreate({ metadata: { gt: 1 } });
 	// @ts-expect-error Matching requires known columns.

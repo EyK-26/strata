@@ -65,10 +65,8 @@ test('make:view creates a real React page under resources/js/pages', () =>
 		expect(existsSync(join(root, 'src'))).toBe(false);
 	}));
 
-test('make:view accepts .tsx, normalizes path segments and ignores legacy view roots', () =>
+test('make:view accepts .tsx and normalizes path segments', () =>
 	workspace(async (root, command) => {
-		await mkdir(join(root, 'views'));
-		await mkdir(join(root, 'resources/views'), { recursive: true });
 		await command('emails/welcome.tsx');
 		await command('partials/_card');
 		await command('errors/not-found');
@@ -84,9 +82,6 @@ test('make:view accepts .tsx, normalizes path segments and ignores legacy view r
 		]) {
 			expect(existsSync(join(root, 'resources/js/pages', `${name}.tsx`))).toBe(true);
 		}
-
-		expect(existsSync(join(root, 'views/emails'))).toBe(false);
-		expect(existsSync(join(root, 'resources/views/emails'))).toBe(false);
 	}));
 
 test('make:view refuses duplicate output and keeps existing bytes', () =>

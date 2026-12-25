@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join, resolve, sep } from 'node:path';
 
+import { installerEnvironment } from './installer-environment';
 import { checkReleaseReadiness } from './release-readiness';
 
 export const packageFolders = {
@@ -26,7 +27,7 @@ export type PackageArtifact = {
 	name: PackageName;
 	version: string;
 	integrity: string;
-	archive?: string;
+	archive: string;
 };
 
 export function validatePackageVersion(
@@ -57,37 +58,26 @@ export function packageIdentity(
 	assert.equal(manifest.version, version, `Wrong package version for ${name}`);
 }
 
-export async function publishedArtifact(
-	name: PackageName,
-	version: string,
-): Promise<PackageArtifact> {
-	const response = await fetch(
-		`https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`,
-		{
-			redirect: 'error',
-			signal: AbortSignal.timeout(20000),
-		},
-	);
+function run(cwd: string, command: string[], timeout = 60000) {
+	const child = Bun.spawnSync(command, { cwd, env: installerEnvironment(), timeout });
 
-	assert(response.ok, `Cannot verify published ${name}@${version}: ${response.status}`);
-	const manifest = await response.json();
+	assert.equal(child.exitCode, 0, `${command.join(' ')} failed: ${child.stderr.toString()}`);
 
-	assert(manifest && typeof manifest === 'object' && 'name' in manifest && 'version' in manifest);
-	packageIdentity(manifest, name, version);
-	assert(
-		'dist' in manifest &&
-			manifest.dist &&
-			typeof manifest.dist === 'object' &&
-			'integrity' in manifest.dist,
-	);
-	const { integrity } = manifest.dist;
+	return child.stdout.toString().trim();
+}
 
-	assert(
-		typeof integrity === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity),
-		`Invalid registry integrity for ${name}`,
-	);
+export function resolveCommit(root: string, commit: string) {
+	return run(root, ['git', 'rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`]);
+}
 
-	return { name, version, integrity };
+/** The committed files of `commit`, with nothing of the working tree. */
+export async function extractCommit(root: string, commit: string, destination: string) {
+	const tar = `${destination}.tar`;
+
+	await mkdir(destination);
+	run(root, ['git', 'archive', '--format=tar', `--output=${tar}`, commit]);
+	run(destination, ['tar', '-xf', tar]);
+	await rm(tar);
 }
 
 function integrity(bytes: Uint8Array) {
@@ -114,26 +104,41 @@ export async function packedArtifact(
 	return { name, version, archive, integrity: hash };
 }
 
-export function packGenerator(
-	name: (typeof generatorNames)[number],
-	root: string,
-	destination: string,
-) {
-	const pack = Bun.spawnSync(['npm', 'pack', '--silent', '--pack-destination', destination], {
-		cwd: join(root, 'packages', packageFolders[name]),
-		timeout: 30000,
-	});
+/** Build the packages of the checkout at `source` and pack each into `destination`. */
+export async function buildPackages(source: string, destination: string) {
+	const version = validatePackageVersion(
+		await Promise.all(
+			packageNames.map((name) =>
+				Bun.file(join(source, 'packages', packageFolders[name], 'package.json')).json(),
+			),
+		),
+	);
 
-	assert.equal(pack.exitCode, 0, pack.stderr.toString());
-	const file = pack.stdout.toString().trim();
+	await mkdir(destination);
+	run(source, [process.execPath, 'run', 'build:packages'], 600000);
+	const artifacts: PackageArtifact[] = [];
 
-	assert(file === basename(file) && file.endsWith('.tgz'), `Invalid archive filename for ${name}`);
+	for (const name of packageNames) {
+		const file = run(join(source, 'packages', packageFolders[name]), [
+			'npm',
+			'pack',
+			'--silent',
+			'--pack-destination',
+			destination,
+		]);
 
-	return join(destination, file);
+		assert(
+			file === basename(file) && file.endsWith('.tgz'),
+			`Invalid archive filename for ${name}`,
+		);
+		artifacts.push(await packedArtifact(name, version, join(destination, file)));
+	}
+
+	return artifacts;
 }
 
 export function packageSpec(artifact: PackageArtifact) {
-	return artifact.archive ? `file:${artifact.archive}` : artifact.version;
+	return `file:${artifact.archive}`;
 }
 
 export function verifyPackageLock(
@@ -142,22 +147,17 @@ export function verifyPackageLock(
 	spec: string,
 	entry: unknown,
 ) {
-	const { archive, name, integrity, version } = artifact;
+	const { archive, name, integrity } = artifact;
 
 	assert.equal(spec, packageSpec(artifact), `Wrong dependency spec for ${name}`);
 	assert(Array.isArray(entry) && typeof entry[0] === 'string', `No lock entry for ${name}`);
 	assert.equal(entry.at(-1), integrity, `Wrong lock integrity for ${name}`);
-
-	if (archive) {
-		assert(entry[0].startsWith(`${name}@`), `Wrong archive lock name for ${name}`);
-		assert.equal(
-			resolve(root, entry[0].slice(name.length + 1)),
-			archive,
-			`Wrong archive path for ${name}`,
-		);
-	} else {
-		assert.equal(entry[0], `${name}@${version}`, `Wrong registry lock for ${name}`);
-	}
+	assert(entry[0].startsWith(`${name}@`), `Wrong archive lock name for ${name}`);
+	assert.equal(
+		resolve(root, entry[0].slice(name.length + 1)),
+		archive,
+		`Wrong archive path for ${name}`,
+	);
 }
 
 export async function verifyInstall(root: string, artifacts: readonly PackageArtifact[]) {
@@ -177,14 +177,11 @@ export async function verifyInstall(root: string, artifacts: readonly PackageArt
 		assert(location.startsWith(installedRoot + sep), `${name} resolves outside the consumer`);
 		packageIdentity(await Bun.file(join(location, 'package.json')).json(), name, version);
 		verifyPackageLock(root, artifact, manifest.dependencies[name], lock.packages[name]);
-
-		if (archive) {
-			assert.equal(
-				integrity(await readFile(archive)),
-				artifact.integrity,
-				`Archive changed for ${name}`,
-			);
-		}
+		assert.equal(
+			integrity(await readFile(archive)),
+			artifact.integrity,
+			`Archive changed for ${name}`,
+		);
 	}
 }
 

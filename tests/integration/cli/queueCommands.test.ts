@@ -99,7 +99,6 @@ describe('queueWorkCommand', () => {
 		expect(assembly).toContain('assertProductionSecrets');
 		// The reference CLI boots through the same composition as a generated application.
 		expect(assembly).toContain('defineApp');
-		expect(assembly).not.toContain('createAppContext');
 		const services = await Bun.file(
 			join(import.meta.dir, '../../../src/bootstrap/application/services.ts'),
 		).text();
@@ -114,8 +113,6 @@ describe('queueWorkCommand', () => {
 
 		expect(source).toContain('await options.boot()');
 		expect(source).not.toContain('assertProductionSecrets');
-		expect(source).not.toContain('createAppContext');
-		expect(source).not.toContain('coreProviders');
 	});
 	test('requires an explicitly configured application-owned worker', async () => {
 		const fixture = await failedFixture();

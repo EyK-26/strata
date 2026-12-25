@@ -20,7 +20,7 @@ export async function schedulerContracts(store: SchedulerLeaseStore): Promise<vo
 		void [identity, when, signal];
 	});
 
-	schedule.command('* * * * *', 'legacy', () => {});
+	schedule.command('* * * * *', 'report', () => {});
 	const options: SchedulerRunOptions = {
 		coordination: 'redis',
 		namespace: 'app:schedule',

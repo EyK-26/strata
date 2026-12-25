@@ -173,64 +173,59 @@ the per-change checks focused on counts, ownership and response semantics.
 
 ## Generated commerce application
 
-Use a fresh disposable PostgreSQL 19 and Redis pair, with the local ports free.
-The overlay enables `pg_stat_statements` at server startup. This procedure
-creates and drops roles and databases. Use the repository root, an empty output
-path and the pinned Bun version.
+This compares an application built from a base commit's packages with one built
+from the working tree. Use a fresh disposable PostgreSQL 19 and Redis pair, with
+the local ports free. The overlay enables `pg_stat_statements` at server
+startup. This procedure creates and drops roles and databases. Use the
+repository root, an empty output path and the pinned Bun version.
 
 ```sh
 bun install --frozen-lockfile
-bun run build:packages
 export COMPOSE_FILE=docker-compose.yml:scripts/bench-commerce.yml
 docker compose up -d postgres redis --wait
-scripts/with-host-env.sh bun scripts/bench-commerce.ts shop.jsonl --baseline=14.1.0
+scripts/with-host-env.sh bun scripts/bench-commerce.ts shop.jsonl --base=origin/main
 python3 scripts/bench-commerce.py shop.jsonl
 docker compose down --volumes
 ```
 
+`--base` takes a commit, tag or `origin/BRANCH`. The runner extracts it with
+`git archive`, installs its locked dependencies, and builds and packs its five
+packages. It does the same for the working tree, uncommitted changes included.
+Side A is the base and side B the working tree. Each side generates its
+applications with its own generator. The fixtures and the test harness come
+from the working tree, so the base must accept the same generator options and
+public API.
+
 Append `--quick` for one correctness pair with four samples. The full comparison
-uses four pairs in AB, BA, AB, BA order. `--baseline` defaults to the published
-14.1.0 release. It accepts an exact stable release version. The runner reads the
-candidate version from all five local package manifests and requires their versions
-to agree. The JSONL records registry and packed provenance and the five package
-integrities independently of their version numbers. The runner verifies the two CLI
-distributions, installed runtime peer resolution, archive and registry integrity,
-lock entries and package locations. Each set of cases gets a fresh generated app,
+uses four pairs in AB, BA, AB, BA order. The JSONL records the base commit and
+the five package integrities of each side. The runner verifies the two CLI
+distributions, installed runtime peer resolution, archive integrity, lock
+entries and package locations. Each set of cases gets a fresh generated app,
 database, restricted runtime login, operations identity and Redis namespace.
 Installation, seeding and initial sign-in happen before measurement. Summarize
-older JSONL with the runner version that produced it.
+JSONL with the runner version that produced it.
 
-| `--comparison`          | A                           | B                                         |
-| ----------------------- | --------------------------- | ----------------------------------------- |
-| `application` (default) | Published, explicit session | Packed, static API                        |
-| `explicit`              | Published, explicit session | Packed, explicit session                  |
-| `selection`             | Packed, explicit session    | Same packed packages, static API          |
-| `same-version`          | Published, explicit session | Same published packages, explicit session |
+Use `--shop-only` to run only the shop, checkout contention, persistence, outbox
+and soak workloads. Compare a commit with itself to measure the noise of a host.
 
-Use `--shop-only` to run the shop, checkout contention, persistence, outbox and
-soak workloads during each comparison. Run the controls sequentially on the same host.
+A push that changes the sources, the packages or the benchmark files runs every
+workload once, the commit against itself, so the benchmark keeps working.
 
-```sh
-for comparison in explicit selection same-version; do
-  file="$comparison.jsonl"
-  scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --comparison="$comparison" --shop-only
-  python3 scripts/bench-commerce.py "$file"
-done
-```
-
-The **Commerce benchmarks** workflow runs manually or on eligible branch pushes
-whose last commit includes `[bench-commerce]`. It retains the runner details,
-candidate SHA and JSONL for 14 days. Its `controls` input also runs the three
-comparisons above in the same job. After the direct test, run the following
+The full **Commerce benchmarks** comparison runs manually or on branch pushes
+whose last commit includes `[bench-commerce]`. It compares with `origin/main`
+unless the `base` input names another revision, and retains the runner details,
+candidate SHA and JSONL for 14 days. After the direct test, run the following
 diagnostics on the same disposable services to hold generated source constant.
-The loopback relay counts completed PostgreSQL protocol cycles and adds zero
-or two milliseconds to server replies. Compare the two releases within each
-mode. Relay overhead makes these times unsuitable as direct server latencies.
+`--fixed-source` generates both applications with the base generator and
+installs each side's runtime packages. The loopback relay counts completed
+PostgreSQL protocol cycles and adds zero or two milliseconds to server replies.
+Compare the two sides within each mode. Relay overhead makes these times
+unsuitable as direct server latencies.
 
 ```sh
 for delay in 0 2; do
   file="wire-$delay.jsonl"
-  scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --fixed-source --wire="$delay"
+  scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --base=origin/main --fixed-source --wire="$delay"
   python3 scripts/bench-commerce.py "$file"
 done
 ```
@@ -238,18 +233,18 @@ done
 ### Isolating Redis worker costs
 
 Select the `redis` input when manually running **Commerce benchmarks** to run only
-the queue comparison. It uses the chosen baseline generator for all three builds
-and compares the published release, the packed candidate and a disposable candidate
-build with `redisStreamsWorker.ts` restored from the baseline release tag. When the candidate
-already uses the released worker, this third build is a repeatability check.
-Each of the six possible orders runs once. Each worker warms up on 120 tenant jobs before processing
+the queue comparison. It uses the base generator for all three builds and
+compares the base, the working tree and a disposable build of the working tree
+with `redisStreamsWorker.ts` taken from the base. When both have the same
+worker, this third build is a repeatability check. Each of the six possible
+orders runs once. Each worker warms up on 120 tenant jobs before processing
 1,000 more at concurrency four. The `redis-tenant-sustained` rows in
 `results/redis.jsonl` include CPU, loop lag, admission latency, completion
 latency, retries and final reservation settlement time. The ordinary commerce
 summary expects a two-way comparison and does not consume this file.
 
 To run this comparison locally, supply the rebuilt core archive to
-`scripts/with-host-env.sh bun scripts/bench-commerce.ts redis.jsonl --redis-control=/absolute/path/control.tgz`.
+`scripts/with-host-env.sh bun scripts/bench-commerce.ts redis.jsonl --base=origin/main --redis-control=/absolute/path/control.tgz`.
 Use `--quick` for a single correctness round only.
 
 ### Reading the commerce measurements
@@ -260,7 +255,7 @@ Use `--quick` for a single correctness round only.
   A contended miss is a group of four readers with one loader. Refill includes
   invalidation. The separate non-tenant app checks public and per-user keys.
   `sustained-catalog` alternates 1,000 validated listing and detail requests at
-  concurrency four. The static variant calls `Product.query()` in the actual routes.
+  concurrency four.
 - **Checkout** compares the hot row with a serial run, distributed stock and
   eight clients in two workspaces. The fixture reconciles all stock, order
   references and outbox events and verifies rollback on duplicate references.

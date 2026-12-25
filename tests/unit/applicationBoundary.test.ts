@@ -207,7 +207,7 @@ describe('M2.3 cache and operation boundaries', () => {
 			'src/core/runtime/application.ts',
 			'import { CORE_EXECUTION_OPERATIONS_TOKEN } from "../contracts/executionOperations";',
 		],
-		['src/bootstrap/bindings/cache.ts', 'import { legacyCacheProvider } from "../legacyCache";'],
+		['src/bootstrap/bindings/cache.ts', 'import { outsideCacheProvider } from "../outsideCache";'],
 		[
 			'src/bootstrap/cachedJson.ts',
 			'import { resolveApplicationCache } from "./applicationRegistry";',
@@ -216,7 +216,7 @@ describe('M2.3 cache and operation boundaries', () => {
 			'src/core/cache/repository.ts',
 			'import { createAsyncContextStore } from "../runtime/asyncContextStore";',
 		],
-	])('rejects a second owner or legacy lookup in %s', (file, source) => {
+	])('rejects a second owner or ambient lookup in %s', (file, source) => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 	});
 
@@ -340,7 +340,7 @@ describe('M2.1 neutral value graph', () => {
 	test.each([
 		['src/core/contracts/token.ts', 'const key = Symbol.for("application.tokens");'],
 		['src/core/config/applicationConfig.ts', 'const input = process.env;'],
-		['src/core/runtime/serviceGraph.ts', 'resolveApplicationCache();'],
+		['src/core/runtime/serviceGraph.ts', 'currentSqlDialect();'],
 		['src/core/runtime/resourceJournal.ts', 'const input = process.env;'],
 		['src/core/config/configSnapshot.ts', 'const input = globalThis.config;'],
 	])('rejects ambient ownership in %s', (file, source) => {
@@ -406,7 +406,7 @@ describe('M2.2b execution context boundary', () => {
 	test.each([
 		['src/core/contracts/executionContext.ts', 'const token = Symbol.for("execution.context");'],
 		['src/core/runtime/executionContext.ts', 'const context = process.env;'],
-		['src/core/runtime/executionContext.ts', 'const value = resolveApplicationConfig();'],
+		['src/core/runtime/executionContext.ts', 'const value = currentSqlDialect();'],
 	])('rejects ambient execution ownership in %s', (file, source) => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'ambient-capability')).toBe(
 			true,
@@ -569,7 +569,7 @@ describe('M3a explicit persistence boundaries', () => {
 		['src/core/http/databaseError.ts', 'import { ConflictError } from "../errors/http";'],
 		['src/core/database/driverPorts.ts', 'export type { HttpError } from "../errors/http";'],
 	])(
-		'rejects HTTP leakage, native broadening, legacy routing, or duplicate identity in %s',
+		'rejects HTTP leakage, native broadening, ambient routing, or duplicate identity in %s',
 		(file, source) => {
 			expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 		},
@@ -652,7 +652,7 @@ describe('M3b2 exact ORM closure', () => {
 			'const config = process.env;',
 			'fetch("https://example.test");',
 			'const fallback = globalThis.Bun;',
-			'getDefaultDatabasePool();',
+			'currentSqlDialect();',
 		]) {
 			expect(inspectModule(file, source).some((issue) => issue.rule === 'ambient-capability')).toBe(
 				true,
@@ -705,7 +705,7 @@ describe('explicit after-commit policy graph', () => {
 		],
 		[
 			'src/core/tenant/scopedDatabasePolicy.ts',
-			'import {runWithScopedTenantTransaction} from "./legacyDatabaseTenantContext";',
+			'import {runWithScopedTenantTransaction} from "./ambientDatabaseTenantContext";',
 		],
 		[
 			'src/core/database/definitions.ts',
@@ -720,7 +720,7 @@ describe('explicit after-commit policy graph', () => {
 			'src/core/tenant/scopedDatabasePolicy.ts',
 			'import {OwnedExecution} from "../contracts/executionOwnership";',
 		],
-	])('rejects sibling/legacy ownership and executable type-only edges in %s', (file, source) => {
+	])('rejects sibling ownership and executable type-only edges in %s', (file, source) => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 	});
 });

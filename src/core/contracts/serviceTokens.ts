@@ -15,7 +15,7 @@ import type { PrometheusRegistry } from '../metrics/prometheus';
 import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
-import type { PublicTenancyOptions, TenantResolver } from '../tenant/tenantMiddleware';
+import type { PublicTenancyOptions } from '../tenant/tenantMiddleware';
 import type { TracingRuntime } from '../tracing/otel';
 
 import type { AuthAccountLookup } from './authUserDirectory';
@@ -28,8 +28,6 @@ const CORE_THROTTLE_QUOTA_POLICY_TOKEN = createServiceToken<ThrottleQuotaPolicy>
 );
 
 const CORE_PUBLIC_TENANCY_TOKEN = createServiceToken<PublicTenancyOptions>('core.publicTenancy');
-
-const CORE_TENANT_RESOLVER_TOKEN = createServiceToken<TenantResolver>('core.tenantResolver');
 
 const CORE_HTTP_CLEANUP_TOKEN =
 	createServiceToken<(cleanup: () => void) => void>('core.httpCleanup');
@@ -141,7 +139,6 @@ export {
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
 	CORE_STORAGE_TOKEN,
-	CORE_TENANT_RESOLVER_TOKEN,
 	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 	FAILED_JOB_SERVICE_TOKEN,

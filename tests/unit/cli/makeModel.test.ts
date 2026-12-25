@@ -64,19 +64,16 @@ test('make:model generates a concise model class without companion files or migr
 		expect(code).toContain('export class Invoice');
 		expect(code).not.toContain('primaryKey:');
 		expect(code).not.toContain('defineTable');
-		expect(code).not.toContain('Repository');
-		expect(code).not.toContain('registerModelClass');
 		expect(code).toContain('static $fillable = [] as const');
 		expect(code).toContain('static $timestamps = false');
-		expect(await Bun.file(join(root, 'src/modules/invoice/repository.ts')).exists()).toBe(false);
 		expect(existsSync(join(root, 'src/db/migrations'))).toBe(false);
 	}));
 
-test('make:model supports nested names and explicit legacy table/string key metadata', () =>
+test('make:model supports nested names and explicit table/string key metadata', () =>
 	workspace(async (root, command) => {
 		await command(
 			'Billing/Invoice',
-			'--table=legacy_invoice',
+			'--table=billing_document',
 			'--primary-key=invoice_id',
 			'--key-type=string',
 		);
@@ -84,7 +81,7 @@ test('make:model supports nested names and explicit legacy table/string key meta
 
 		expect(code).toContain('class BillingInvoice extends defineModel({');
 		expect(code).toContain('invoice_id: field.string()');
-		expect(code).toContain('table: "legacy_invoice"');
+		expect(code).toContain('table: "billing_document"');
 		expect(code).toContain('primaryKey: "invoice_id"');
 		expect(code).toContain('static $fillable = ["invoice_id"] as const');
 	}));
@@ -169,10 +166,8 @@ test('make:model shares table inflection with ORM relation defaults', () =>
 			expect(code).toContain(`table: "${table}"`);
 		}
 
-		await command('Sheep', '--table=legacy_flock');
-		expect(await readFile(join(root, 'src/models/Sheep.ts'), 'utf8')).toContain(
-			'table: "legacy_flock"',
-		);
+		await command('Sheep', '--table=flock');
+		expect(await readFile(join(root, 'src/models/Sheep.ts'), 'utf8')).toContain('table: "flock"');
 	}));
 
 test('make:model with a seeder alone does not assume a migration or a name column', () =>

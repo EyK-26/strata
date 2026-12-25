@@ -27,7 +27,7 @@ export async function verifyFormMultiplicity() {
 		port: 0,
 		native: { hostname: '127.0.0.1' },
 		handle: async (request) => {
-			if (new URL(request.url).pathname === '/legacy') {
+			if (new URL(request.url).pathname === '/record') {
 				return Response.json(await parseFormBody(request));
 			}
 
@@ -98,7 +98,7 @@ export async function verifyFormMultiplicity() {
 					['email', 'two'],
 				]),
 				200,
-				'/legacy',
+				'/record',
 			),
 			{ email: 'two' },
 		);
@@ -106,5 +106,5 @@ export async function verifyFormMultiplicity() {
 		await server.stop(true);
 	}
 
-	return { preservedForms: true, rejectedAmbiguity: true, legacyLastText: true };
+	return { preservedForms: true, rejectedAmbiguity: true, lastTextWins: true };
 }

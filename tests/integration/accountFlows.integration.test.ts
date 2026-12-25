@@ -1079,10 +1079,10 @@ test('password reset requests are neutral and a signed link sets one password', 
 });
 
 test('existing short and long passwords remain valid for exact sign-in and account proofs', async () => {
-	for (const legacyPassword of [' 📦 ', ` ${'📦'.repeat(510)} `]) {
-		const { id, email } = await createUser({ password: legacyPassword });
+	for (const exactPassword of [' 📦 ', ` ${'📦'.repeat(510)} `]) {
+		const { id, email } = await createUser({ password: exactPassword });
 
-		const payload = { email, password: legacyPassword };
+		const payload = { email, password: exactPassword };
 
 		const principal = { id, authVersion: 0 };
 
@@ -1100,16 +1100,16 @@ test('existing short and long passwords remain valid for exact sign-in and accou
 			await run((ports) => flows.issueToken(ports, request(), parseTokenCredentials(payload))),
 		).toMatchObject({ status: 'issued' });
 		expect(
-			await run((ports) => flows.confirmPassword(ports, confirmRequest, principal, legacyPassword)),
+			await run((ports) => flows.confirmPassword(ports, confirmRequest, principal, exactPassword)),
 		).toMatchObject({ status: 'confirmed' });
 		expect(
 			await run((ports) =>
-				flows.manageCredentials(ports, request(), principal, { password: legacyPassword }),
+				flows.manageCredentials(ports, request(), principal, { password: exactPassword }),
 			),
 		).toMatchObject({ status: 'managed' });
 		expect(
 			await run((ports) =>
-				flows.signIn(ports, request(), { email, password: legacyPassword.trim() }),
+				flows.signIn(ports, request(), { email, password: exactPassword.trim() }),
 			),
 		).toEqual({ status: 'denied', error: 'invalid_credentials' });
 	}

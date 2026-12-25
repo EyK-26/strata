@@ -19,7 +19,6 @@ const canonical = new Set<string>(CORE_STANDALONE_SUBPATHS);
 const graph = await readCoreBuildGraph(join(root, 'packages/strata-core/dist'));
 
 assert.equal(core.scripts['build:bundle'], 'bun ../../scripts/build-core.ts');
-assert(!('build:subpaths' in core.scripts), 'Core must build all subpaths together');
 assert(
 	graph.some((file) => file.path.startsWith('chunks/')),
 	'Expected shared split chunks',

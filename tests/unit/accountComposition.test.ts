@@ -311,7 +311,7 @@ test('administrators require both assurance factors, and password checks cannot 
 
 	account.auth_version = 2;
 	expect(await directory.findByIdOrThrow(7)).toMatchObject({ is_active: true, auth_version: 2 });
-	// PostgreSQL returns BOOLEAN columns as booleans; the numeric forms of removed drivers fail closed.
+	// PostgreSQL returns BOOLEAN columns as booleans; numeric forms fail closed.
 	for (const active of [1, 0, '1', null, undefined]) {
 		account.is_active = active;
 		expect(await directory.findByIdOrThrow(7)).toMatchObject({
@@ -373,19 +373,19 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 test('plaintext account emails are stored normalized, with or without a lookup column', () => {
 	const plaintext = createFieldEncryptionCodec({});
 
-	const legacy = fixture(false, false).accounts.bindEmails(plaintext);
+	const withoutLookup = fixture(false, false).accounts.bindEmails(plaintext);
 
-	expect(legacy.emailColumns(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
-	expect(legacy.emailWhere(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
-	expect(legacy.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
+	expect(withoutLookup.emailColumns(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
+	expect(withoutLookup.emailWhere(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
+	expect(withoutLookup.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
 
-	const current = fixture(false, true).accounts.bindEmails(plaintext);
+	const withLookup = fixture(false, true).accounts.bindEmails(plaintext);
 
-	expect(current.emailColumns(' A@Example.TEST ')).toEqual({
+	expect(withLookup.emailColumns(' A@Example.TEST ')).toEqual({
 		email: 'a@example.test',
 		email_lookup: 'a@example.test',
 	});
-	expect(current.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
+	expect(withLookup.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
 });
 
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
@@ -657,7 +657,7 @@ test('account mail goes through the application sender, never a driver built fro
 	await services.mail.send({ to: 'p@example.test', subject: 'Verify', body: 'link' });
 	expect(sent).toEqual([{ to: 'p@example.test', subject: 'Verify', body: 'link' }]);
 
-	// Password reset dispatch is required where the generated bootstrap used to check it.
+	// Password reset dispatch is required.
 	for (const dispatch of [undefined, 'later']) {
 		expect(() =>
 			createAccountServices(

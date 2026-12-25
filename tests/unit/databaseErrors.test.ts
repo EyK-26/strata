@@ -18,7 +18,7 @@ describe('isUniqueConstraintError', () => {
 			true,
 		);
 		expect(isUniqueConstraintError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: 23505 })).toBe(true);
-		// Driver codes that are not a SQLSTATE (the removed SQLite driver's, for one) are not classified.
+		// Driver codes that are not a SQLSTATE are not classified.
 		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_UNIQUE' })).toBe(false);
 		expect(isUniqueConstraintError(new Error('nope'))).toBe(false);
 		expect(isUniqueConstraintError(new PersistenceError('DATABASE_UNIQUE_CONSTRAINT'))).toBe(true);

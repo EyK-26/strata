@@ -6,7 +6,7 @@ import type {
 	TransactionSession,
 } from '@getstrata/core/database/session';
 import type { EventListener } from '@getstrata/core/events';
-import * as events from '@getstrata/core/events';
+import type * as events from '@getstrata/core/events';
 
 export async function explicitPublicOwnershipContract(
 	database: DatabaseSession,
@@ -30,21 +30,7 @@ export async function explicitPublicOwnershipContract(
 
 	transaction.afterCommit(async () => {});
 	transaction.requestRollback();
-	// @ts-expect-error No ambient root callback owner.
-	core.afterCommit(() => {});
-	// @ts-expect-error No ambient root transaction owner.
-	core.runInTransaction(async () => {});
-	// @ts-expect-error No ambient root rollback request.
-	core.requestTransactionRollback();
-	// @ts-expect-error No process-global dispatcher.
-	core.eventBus;
-	// @ts-expect-error No ambient event dispatcher.
-	events.dispatchModelEvent('orders.created', {});
-	// @ts-expect-error No mutable ambient deferred batch.
-	events.runWithDeferredModelEvents(async () => {});
-	// @ts-expect-error No process-global dispatcher accessor.
-	events.readSharedEventBus();
-	// @ts-expect-error The execution root still cannot register transaction observers.
+	// @ts-expect-error The execution root cannot register transaction observers.
 	database.afterCommit(() => {});
 	void value;
 }

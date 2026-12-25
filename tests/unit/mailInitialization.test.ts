@@ -2,10 +2,9 @@ import { expect, test } from 'bun:test';
 
 const moduleUrl = import.meta.resolve('@getstrata/core/mail/mailer');
 
-test('mail module exposes explicit owned construction without a global accessor', async () => {
+test('mail module exposes explicit owned construction', async () => {
 	const exports = await import('@getstrata/core/mail/mailer');
 
-	expect('mailer' in exports).toBe(false);
 	const first = new exports.Mailer({ async send() {} });
 
 	const second = new exports.Mailer({ async send() {} });

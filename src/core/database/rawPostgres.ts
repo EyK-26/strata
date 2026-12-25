@@ -8,10 +8,10 @@ import type { OpenOutcome } from '../contracts/application';
 
 import type {
 	CheckoutOptions,
+	DatabaseConnectionOptions,
 	DatabasePoolSnapshot,
 	Decision,
 	DisposeAck,
-	PostgresDatabaseOptions,
 	RawPin,
 	RawPool,
 	RawTransaction,
@@ -534,7 +534,7 @@ function createRawPostgresPoolFromNative(
 	});
 }
 
-function createRawPostgresPool(options: PostgresDatabaseOptions): RawPool {
+function createRawPostgresPool(options: DatabaseConnectionOptions): RawPool {
 	const poolTimeout = options.poolTimeout;
 
 	poolTimeoutMilliseconds(poolTimeout);

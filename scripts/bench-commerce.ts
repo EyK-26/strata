@@ -1,4 +1,7 @@
-/** Compare installed consumers. Each invocation owns a database, role, directory and Redis namespace. */
+/**
+ * Compare applications installed from a base commit's packages with ones installed from the
+ * working tree's. Each invocation owns a database, role, directory and Redis namespace.
+ */
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,29 +13,22 @@ import { availablePort } from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-import { comparisonSides, parseOptions } from './bench-commerce-options';
+import { parseOptions } from './bench-commerce-options';
 import {
+	buildPackages,
+	extractCommit,
 	generatorNames,
 	type PackageArtifact,
-	packageFolders,
-	packageNames,
 	packageSpec,
 	packedArtifact,
-	packGenerator,
-	publishedArtifact,
+	resolveCommit,
 	runtimeNames,
-	validatePackageVersion,
 	verifyInstall,
 	verifyRuntimePeers,
 } from './bench-commerce-packages';
-import {
-	candidatePackage,
-	CandidatePackageOwnershipError,
-	prepareCandidatePackages,
-} from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 
-const { output, baseline, comparison, quick, shopOnly, fixed, wire, redisControl } = parseOptions(
+const { output, base, quick, shopOnly, fixed, wire, redisControl } = parseOptions(
 	process.argv.slice(2),
 );
 
@@ -44,13 +40,7 @@ const root = join(import.meta.dir, '..');
 
 const dir = join(root, 'tests/fixtures/commercial');
 
-const current = validatePackageVersion(
-	await Promise.all(
-		packageNames.map((name) =>
-			Bun.file(join(root, 'packages', packageFolders[name], 'package.json')).json(),
-		),
-	),
-);
+const baseCommit = resolveCommit(root, base);
 
 const archiveRoot = await realpath(await mkdtemp(join(tmpdir(), 'strata-commerce-')));
 
@@ -65,17 +55,17 @@ const groups =
 
 const rounds = quick ? 1 : 4;
 
-type Side = ReturnType<typeof comparisonSides>[number];
-
 type Group = (typeof groups)[number] | 'redis';
 
-type Generators = { entry: string; artifacts: PackageArtifact[] };
+type Generator = { entry: string; artifacts: PackageArtifact[] };
 
-function install(cwd: string) {
-	const child = Bun.spawnSync([process.execPath, 'install'], {
+type Side = { side: 'A' | 'B' | 'control'; generator: Generator; runtime: PackageArtifact[] };
+
+function install(cwd: string, flags: string[] = []) {
+	const child = Bun.spawnSync([process.execPath, 'install', ...flags], {
 		cwd,
 		env: installerEnvironment(),
-		timeout: 60000,
+		timeout: 180000,
 	});
 
 	assert.equal(child.exitCode, 0, child.stderr.toString());
@@ -83,8 +73,8 @@ function install(cwd: string) {
 
 // Both public generator packages bundle the same CLI. Install them away from
 // the workspace so app generation also exercises the packaged templates.
-async function generators(artifacts: PackageArtifact[], source: string): Promise<Generators> {
-	const cwd = join(archiveRoot, source);
+async function installGenerator(artifacts: PackageArtifact[], label: string): Promise<Generator> {
+	const cwd = join(archiveRoot, label);
 
 	await mkdir(cwd);
 	const dependencies = Object.fromEntries(
@@ -109,24 +99,37 @@ async function generators(artifacts: PackageArtifact[], source: string): Promise
 	return { entry, artifacts };
 }
 
-async function measure(
-	side: Side | (Omit<Side, 'side'> & { side: 'control' }),
-	round: number,
-	group: Group,
-	generator: Generators,
-	artifacts: PackageArtifact[],
-) {
+async function buildSide(side: 'A' | 'B', source: string): Promise<Side> {
+	const artifacts = await buildPackages(source, join(archiveRoot, `${side}-archives`));
+
+	const runtime = artifacts.filter(({ name }) => runtimeNames.some((part) => part === name));
+
+	const generators = artifacts.filter(({ name }) => generatorNames.some((part) => part === name));
+
+	return { side, runtime, generator: await installGenerator(generators, `${side}-generator`) };
+}
+
+async function measure({ side, generator, runtime }: Side, round: number, group: Group) {
 	const tenancy = group === 'none' ? 'none' : 'rls';
 
 	const prefix = `shop-${crypto.randomUUID()}`;
 
+	const [core, bootstrap, cliArchive] = runtime;
+
+	assert(core && bootstrap && cliArchive);
 	const fixture = await createGeneratedSecurityApp(
 		tenancy,
 		['--cache=redis', '--queue=redis', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
 		{
-			publishedVersion: side.candidateGenerator ? undefined : baseline,
 			publicProfile: true,
-			installedGenerator: generator.entry,
+			installed: {
+				generator: generator.entry,
+				archives: {
+					core: core.archive,
+					bootstrap: bootstrap.archive,
+					cli: cliArchive.archive,
+				},
+			},
 			runtimeRole: 'dedicated',
 		},
 	);
@@ -136,18 +139,7 @@ async function measure(
 	const redis = new RedisClient(redisUrl);
 
 	try {
-		if (fixed && side.packaged) {
-			const manifest = await Bun.file(join(app, 'package.json')).json();
-
-			for (const artifact of artifacts) {
-				manifest.dependencies[artifact.name] = packageSpec(artifact);
-			}
-
-			await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
-			install(app);
-		}
-
-		await verifyInstall(app, artifacts);
+		await verifyInstall(app, runtime);
 		await verifyRuntimePeers(app);
 
 		const port = await availablePort();
@@ -172,7 +164,6 @@ async function measure(
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			DATABASE_URL: fixture.runtimeUrl,
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl,
-			SHOP_MODEL_API: side.modelApi,
 		};
 
 		function run(args: string[], extra: Record<string, string> = {}) {
@@ -186,7 +177,7 @@ async function measure(
 
 			if (child.exitCode !== 0) {
 				throw new Error(
-					`${args[0]} failed for ${side.side}/${group}: ${child.stderr.toString().slice(-4000)}`,
+					`${args[0]} failed for ${side}/${group}: ${child.stderr.toString().slice(-4000)}`,
 				);
 			}
 		}
@@ -253,31 +244,16 @@ async function measure(
 			}
 		}
 
-		const installed = side.packaged ? current : baseline;
-
-		const source = side.packaged ? 'packed' : 'registry';
-
-		const generatorSource = side.candidateGenerator ? 'packed' : 'registry';
-
-		const generatorVersion = side.candidateGenerator ? current : baseline;
-
 		const packages = Object.fromEntries(
-			[...artifacts, ...generator.artifacts].map(({ name, integrity }) => [name, integrity]),
+			[...runtime, ...generator.artifacts].map(({ name, integrity }) => [name, integrity]),
 		);
 
 		for (const row of rows) {
 			stream.write(
 				`${JSON.stringify({
 					...row,
-					side: side.side,
-					modelApi: side.modelApi,
-					comparison,
-					baselineRelease: baseline,
-					candidateRelease: current,
-					installed,
-					source,
-					generatorSource,
-					generatorVersion,
+					side,
+					base: baseCommit,
 					packages,
 					round,
 					group,
@@ -291,7 +267,7 @@ async function measure(
 		}
 
 		await stream.flush();
-		console.log(`Round ${round} · ${side.side}/${group} · ${rows.length} workloads`);
+		console.log(`Round ${round} · ${side}/${group} · ${rows.length} workloads`);
 	} finally {
 		try {
 			let cursor = '0';
@@ -313,53 +289,27 @@ async function measure(
 }
 
 async function compare() {
-	const [a, b] = comparisonSides(comparison, fixed);
+	const checkout = join(archiveRoot, 'base');
 
-	assert(a && b);
-	const publishedRuntime = await Promise.all(
-		runtimeNames.map((name) => publishedArtifact(name, baseline)),
-	);
+	await extractCommit(root, baseCommit, checkout);
+	install(checkout, ['--frozen-lockfile', '--ignore-scripts']);
+	const a = await buildSide('A', checkout);
 
-	const published = await generators(
-		await Promise.all(generatorNames.map((name) => publishedArtifact(name, baseline))),
-		'registry',
-	);
+	const built = await buildSide('B', root);
 
-	const packedRuntime: PackageArtifact[] = [];
-
-	if (a.packaged || b.packaged) {
-		await prepareCandidatePackages(archiveRoot);
-		process.env.STRATA_TEST_PACKAGE_DIR = archiveRoot;
-		for (const part of ['core', 'bootstrap', 'cli'] as const) {
-			packedRuntime.push(
-				await packedArtifact(
-					`@getstrata/${part}`,
-					current,
-					await candidatePackage(part, archiveRoot),
-				),
-			);
-		}
-	}
-
-	const packed =
-		a.candidateGenerator || b.candidateGenerator
-			? await generators(
-					await Promise.all(
-						generatorNames.map((name) =>
-							packedArtifact(name, current, packGenerator(name, root, archiveRoot)),
-						),
-					),
-					'packed',
-				)
-			: published;
+	// With fixed source, both applications come from the base commit's generator.
+	const b = fixed ? { ...built, generator: a.generator } : built;
 
 	if (redisControl) {
 		const path = join(archiveRoot, 'redis-control.tgz');
 
 		await copyFile(resolve(redisControl), path);
-		const controlCore = await packedArtifact('@getstrata/core', current, path);
+		const [candidateCore, ...others] = b.runtime;
 
-		const control = { ...b, side: 'control' } as const;
+		assert(candidateCore);
+		const controlCore = await packedArtifact('@getstrata/core', candidateCore.version, path);
+
+		const control: Side = { ...b, side: 'control', runtime: [controlCore, ...others] };
 
 		// Each package set runs twice in each position and precedes each peer equally often.
 		const orders = [
@@ -373,14 +323,7 @@ async function compare() {
 
 		for (const [round, order] of orders.entries()) {
 			for (const side of order) {
-				const archives =
-					side.side === 'control'
-						? [controlCore, ...packedRuntime.slice(1)]
-						: side.packaged
-							? packedRuntime
-							: publishedRuntime;
-
-				await measure(side, round + 1, 'redis', published, archives);
+				await measure(side, round + 1, 'redis');
 			}
 
 			if (quick) {
@@ -393,30 +336,19 @@ async function compare() {
 
 	for (let round = 0; round < rounds; round++) {
 		for (const side of round % 2 === 0 ? [a, b] : [b, a]) {
-			const generator = side.candidateGenerator ? packed : published;
-
-			const artifacts = side.packaged ? packedRuntime : publishedRuntime;
-
 			for (const group of groups) {
-				await measure(side, round + 1, group, generator, artifacts);
+				await measure(side, round + 1, group);
 			}
 		}
 	}
 }
 
-let packerOwnsArchives = false;
-
 try {
 	await compare();
-} catch (error) {
-	packerOwnsArchives = error instanceof CandidatePackageOwnershipError;
-	throw error;
 } finally {
 	try {
 		await stream.end();
 	} finally {
-		if (!packerOwnsArchives) {
-			await rm(archiveRoot, { recursive: true, force: true });
-		}
+		await rm(archiveRoot, { recursive: true, force: true });
 	}
 }

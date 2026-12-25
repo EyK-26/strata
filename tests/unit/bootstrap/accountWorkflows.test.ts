@@ -182,7 +182,7 @@ test('new passwords count exact Unicode code points and enforce the UTF-8 byte l
 	});
 });
 
-test('login and token proofs preserve short and legacy-size passwords exactly', () => {
+test('login and token proofs preserve short and long passwords exactly', () => {
 	const email = 'Member@EXAMPLE.com';
 
 	for (const password of [' \t ', ' 📦 ', ' e\u0301 ', 'a'.repeat(1024), '📦'.repeat(1024)]) {

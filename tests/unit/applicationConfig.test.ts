@@ -335,7 +335,7 @@ test('configuration ignores undefined options and rejects an array whose extra k
 	);
 });
 
-test('missing or malformed explicit input never activates a legacy environment default', () => {
+test('missing or malformed explicit input never activates an environment default', () => {
 	let conversions = 0;
 
 	for (const input of [undefined, null, 3, 'not a mapping', []]) {

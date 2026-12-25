@@ -1,26 +1,24 @@
 // Runs in the generated shop. Keep the privileged observation connection out of app configuration.
 import assert from 'node:assert/strict';
 
+import { accountsOf, bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 
 import { startPostgresWire } from './benchWire.ts';
-import { accounts } from './src/composition.ts';
-import { bootstrapApp, type BootstrappedApp } from './src/composition.ts';
+import application from './src/app.ts';
 import { loads } from './src/modules/bench-cache/index.ts';
 
 const {
 	SHOP_FIXTURE_SEED_URL: seed,
 	SAMPLES,
 	SHOP_GROUP,
-	SHOP_MODEL_API,
 	WIRE_DELAY,
 	...environment
 } = process.env;
 assert(seed && environment.APP_URL && environment.PORT);
-assert(SHOP_MODEL_API === 'static' || SHOP_MODEL_API === 'explicit');
 const origin = environment.APP_URL;
 const db = createBunSqlPool({ url: seed });
 const shop = SHOP_GROUP !== 'none';
@@ -238,11 +236,8 @@ try {
 		environment.DATABASE_URL = wire.runtimeUrl;
 		environment.OPERATIONS_DATABASE_URL = wire.operationsUrl;
 	}
-	const app = await bootstrapApp({
-		mode: 'http',
-		environment,
-		server: { port: Number(environment.PORT), native: { hostname: '127.0.0.1' } },
-	});
+	environment.HOST = '127.0.0.1';
+	const app = await bootApplication(application, { mode: 'http', environment });
 	apps.push(app);
 	const metrics = await app.application.run((scope) => scope.resolve(DATABASE_POOL_METRICS_TOKEN));
 	pool = () => {
@@ -262,7 +257,7 @@ try {
 		return { acquired, inflight, pending, waitMs };
 	};
 	const hash = await hashPassword(credentials.password);
-	const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+	const { emailColumns } = accountsOf(application).accounts.bindEmails(createFieldEncryptionCodec(environment));
 	if (shop) await db`INSERT INTO tenant(slug) VALUES ('other')`;
 	for (const id of [1, 2]) {
 		const { email, email_lookup } = emailColumns(
@@ -298,13 +293,15 @@ try {
 	if (!shop || primary) await measure('anonymous-hit', welcome);
 	assert.equal(loads.public, 1);
 	if (!shop) {
-		const hit = async (auth: HeadersInit) =>
-			assert.deepEqual(await get('/private-cache', auth), { id: 1, count: 1 });
-		await hit(first);
-		await measure('token-hit', () => hit(first));
-		await measure('session-hit', () => hit(session));
-		assert.equal(loads.private, 1);
-		assert.deepEqual(await get('/private-cache', second), { id: 2, count: 2 });
+		// A stored response belongs to one visitor, so each credential fills its own entry.
+		const hit = async (auth: HeadersInit, count: number) =>
+			assert.deepEqual(await get('/private-cache', auth), { id: 1, count });
+		await hit(first, 1);
+		await measure('token-hit', () => hit(first, 1));
+		await hit(session, 2);
+		await measure('session-hit', () => hit(session, 2));
+		assert.equal(loads.private, 2);
+		assert.deepEqual(await get('/private-cache', second), { id: 2, count: 3 });
 	} else {
 		const { fills } = await import('./src/modules/benchmark/index.ts');
 		const ctx = {
@@ -377,10 +374,12 @@ try {
 				await measure('cache-hit', () => fill(0));
 				await measure('cache-hit-serial', () => fill(0), 1);
 				await measure('cache-hit-parallel', () => fill(0), Math.min(12, samples));
-				await measure('cache-session-hit', async () =>
-					assert.equal((await get('/fill?batch=0', session)).name, 'Apparel'),
-				);
-				assert.equal(fills.get('item.0'), 1);
+				const sessionFill = async () =>
+					assert.equal((await get('/fill?batch=0', session)).name, 'Apparel');
+				await sessionFill();
+				await measure('cache-session-hit', sessionFill);
+				// A stored response belongs to one visitor: the token and the session fill their own.
+				assert.equal(fills.get('item.0'), 2);
 				await measure('cache-miss', (i) => fill(i + 1));
 				assert.equal(fills.size, samples + 1);
 				await measure(
@@ -391,7 +390,7 @@ try {
 					1,
 				);
 				assert.equal(fills.size, samples * 2 + 1);
-				assert([...fills.values()].every((count) => count === 1));
+				assert([...fills].every(([key, count]) => count === (key === 'item.0' ? 2 : 1)));
 				await measure(
 					'cache-refill',
 					async () => {
@@ -400,7 +399,7 @@ try {
 					},
 					1,
 				);
-				assert.equal(fills.get('item.0'), samples + 1);
+				assert.equal(fills.get('item.0'), samples + 2);
 				await measure('form-invalid', async (i) => {
 					await (await post('/orders', { product: -1, reference: String(i) }, 422)).arrayBuffer();
 				});
@@ -454,7 +453,7 @@ try {
 			assert.equal(pool().inflight, 0);
 			assert.equal(pool().pending, 0);
 			if (primary) {
-				await (await import('./benchPersistence.ts')).measurePersistence(ctx, SHOP_MODEL_API);
+				await (await import('./benchPersistence.ts')).measurePersistence(ctx);
 			}
 			if (primary && !wire) {
 				await measure('sustained-catalog', async (i) => {

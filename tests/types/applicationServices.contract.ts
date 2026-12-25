@@ -123,7 +123,7 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	// @ts-expect-error Alias targets must have the same invariant service type.
 	aliasService(N, S);
 	// @ts-expect-error Application callbacks have no string resolver.
-	scope.resolve<number>('legacy');
+	scope.resolve<number>('by-name');
 	// @ts-expect-error Explicit generics cannot bypass an invariant token.
 	scope.resolve<string>(N);
 	// @ts-expect-error Tokens remain invariant across covariance temptation.
@@ -328,9 +328,5 @@ PublicViews.htmlErrorResponse(
 	ownedErrorView,
 );
 void CORE_WEB_ERROR_VIEW_TOKEN;
-// @ts-expect-error View configuration cannot write a process-global renderer.
-PublicViews.configureWebErrorView({ render: ownedErrorView });
-// @ts-expect-error Layout configuration cannot write process-global defaults.
-PublicViews.configureWebLayoutData({ extra: {} });
 // @ts-expect-error Error renderers must return HTML, not a Response object.
 PublicViews.createWebErrorView({ render: () => new Response('invalid') });

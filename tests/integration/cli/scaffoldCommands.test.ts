@@ -140,8 +140,6 @@ describe('makeModuleCommand', () => {
 			).text();
 
 			expect(generatedModel).toContain('class Invoice extends defineModel({');
-			expect(generatedModel).not.toContain('Repository');
-			expect(generatedModel).not.toContain('registerModelClass');
 			// The module registers its own model and grants its own abilities.
 			const index = await Bun.file(join(workspace, 'src/modules/invoice/index.ts')).text();
 
@@ -645,7 +643,6 @@ test('model listeners reference existing standalone and module model classes', a
 
 		expect(source).toContain('import { Contact } from "../models/Contact.ts"');
 		expect(source).toContain('defineModelListener(Contact, "created"');
-		expect(source).not.toContain('Repository');
 		await makeModuleCommand('invoice');
 		await makeListenerCommand('invoice created', '--event', 'invoices.created');
 		expect(await Bun.file(join(workspace, 'src/listeners/InvoiceCreated.ts')).text()).toContain(

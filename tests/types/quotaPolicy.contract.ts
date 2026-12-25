@@ -1,8 +1,5 @@
-import type { TenantContext, ThrottleQuotaPolicy } from '@getstrata/core';
-import {
-	CORE_TENANT_RESOLVER_TOKEN,
-	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
+import type { TenantContext, TenantResolver, ThrottleQuotaPolicy } from '@getstrata/core';
+import { CORE_THROTTLE_QUOTA_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 /** Checked against source and packed packages; never executed. */
 import { valueService } from '@getstrata/core/contracts/services';
 import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
@@ -23,11 +20,15 @@ export function quotaContracts(): void {
 	};
 
 	valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, policy);
-	valueService(CORE_TENANT_RESOLVER_TOKEN, async () => tenant);
+	const resolver: TenantResolver = async () => tenant;
+
+	void resolver;
 	// @ts-expect-error A quota policy must return a synchronous number.
 	valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, async () => 1);
 	// @ts-expect-error Resolver results must include the tenant identity.
-	valueService(CORE_TENANT_RESOLVER_TOKEN, async () => ({ slug: 'bad' }));
+	const anonymous: TenantResolver = async () => ({ slug: 'bad' });
+
+	void anonymous;
 	createThrottleMiddleware({
 		redisUrl: 'redis://local',
 		maxAttempts: 1,
