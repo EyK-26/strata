@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import * as Bootstrap from '@getstrata/bootstrap';
 import { createCacheBindings } from '@getstrata/bootstrap';
 import * as Core from '@getstrata/core';
-import { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 import {
 	CORE_EXECUTION_CONTEXT_TOKEN,
 	type ExecutionContext,
@@ -13,7 +13,7 @@ import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/execu
 import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
 
 assert.equal(Core.CORE_EXECUTION_OPERATIONS_TOKEN, CORE_EXECUTION_OPERATIONS_TOKEN);
-assert.equal(Core.CORE_CACHE_TOKEN, CORE_CACHE_TOKEN);
+assert.equal(Core.CACHE_TOKEN, CACHE_TOKEN);
 assert.equal('CORE_CACHE_BACKEND_TOKEN' in Bootstrap, false);
 const paths = [];
 for (const entry of [
@@ -82,7 +82,7 @@ try {
 	run = app
 		.run((scope) => {
 			scope.resolve(Resource);
-			const cache = scope.resolve(CORE_CACHE_TOKEN);
+			const cache = scope.resolve(CACHE_TOKEN);
 			const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 			operations.assertActive();
 			void cache.remember('actual', async () => {
@@ -190,7 +190,7 @@ try {
 			sourceContext = source.context;
 			savedSourceScope = source;
 			sourceHandle = source.resolve(HandoffResource);
-			const sourceCache = source.resolve(CORE_CACHE_TOKEN);
+			const sourceCache = source.resolve(CACHE_TOKEN);
 			const sourceOperations = source.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 			// Admit NEW work before returning the request; retain the ORIGINAL run Promise.
 			handedOffJob = handoff.run(
@@ -201,7 +201,7 @@ try {
 					tenant: { id: 22 },
 				},
 				async (job) => {
-					const targetCache = job.resolve(CORE_CACHE_TOKEN);
+					const targetCache = job.resolve(CACHE_TOKEN);
 					try {
 						jobContext = job.context;
 						jobHandle = job.resolve(HandoffResource);

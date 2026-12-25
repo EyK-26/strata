@@ -1,12 +1,12 @@
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import { CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 /**
  * What `billing` and `webhooks` in `defineApplication` add to an application: routes, the durable
  * listener, the delivery job and the runtime grants of their tables.
  */
 import type { DurableListener } from '@getstrata/core/events/outbox';
 
-import { APPLICATION_BILLING } from '../application/services';
+import { BILLING_TOKEN } from '../applicationTokens';
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies } from '../contracts';
 import type { JobManifestEntry } from '../discovery';
@@ -77,7 +77,7 @@ export function composeIntegrations(
 								routes: billingRoutes(kernel, {
 									rls,
 									onEvent,
-									secret: dependencies.container.resolve(APPLICATION_BILLING).stripeSecret,
+									secret: dependencies.container.resolve(BILLING_TOKEN).stripeSecret,
 								}),
 							},
 						]),
@@ -88,7 +88,7 @@ export function composeIntegrations(
 								routes: webhookRoutes(kernel, {
 									rls,
 									webhooks: dependencies.container.resolve(APPLICATION_WEBHOOKS),
-									queue: dependencies.container.resolve(CORE_QUEUE_TOKEN),
+									queue: dependencies.container.resolve(QUEUE_TOKEN),
 								}),
 							},
 						]

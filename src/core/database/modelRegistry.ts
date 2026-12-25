@@ -350,8 +350,8 @@ function prepareRegistry(
 						});
 					}
 
-					afterCommit.add(effect.action, effect.afterCommit, async ({ row, schedule }) => {
-						await register(row, schedule);
+					afterCommit.add(effect.action, effect.afterCommit, async ({ row, context, schedule }) => {
+						await register(row, schedule, context);
 					});
 				} else {
 					throw new TypeError('After-commit listener must be a function or registration.');

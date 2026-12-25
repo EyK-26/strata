@@ -3,7 +3,7 @@ import type { AppDependencies } from '@getstrata/core/contracts/di';
 import {
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
-	CORE_LOGGER_TOKEN,
+	LOGGER_TOKEN,
 	type SharedThrottleStore,
 } from '@getstrata/core/contracts/serviceTokens';
 import type { ServiceResolver } from '@getstrata/core/contracts/token';
@@ -150,8 +150,7 @@ export function createApplicationContext(
 	let application: Application;
 
 	const configuredLogger = (): LogWriter | undefined =>
-		options.logger ??
-		(container.has(CORE_LOGGER_TOKEN) ? container.resolve(CORE_LOGGER_TOKEN) : undefined);
+		options.logger ?? (container.has(LOGGER_TOKEN) ? container.resolve(LOGGER_TOKEN) : undefined);
 
 	const withLogger = <T>(work: () => T): T => {
 		const logger = configuredLogger();

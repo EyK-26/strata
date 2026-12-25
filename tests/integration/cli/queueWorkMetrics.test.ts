@@ -1,11 +1,14 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
-import type { QueueCommandApplication } from '@getstrata/cli/queueFailed';
-import { resolveQueueMetricsListener, runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import type { QueueCommandApplication } from '../../../packages/strata-cli/src/queueFailed';
+import {
+	resolveQueueMetricsListener,
+	runQueueWorkerCommand,
+} from '../../../packages/strata-cli/src/queueWorker';
 import { redisTest } from '../../helpers/infrastructure';
 import { captureConsole } from '../../unit/cli/helpers';
 

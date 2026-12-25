@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -101,6 +101,58 @@ test('the schema and the application have to agree on tenancy and SCIM', () => {
 	expect(check(rls, 'rls')).not.toThrow();
 	expect(check([], 'rls')).not.toThrow();
 });
+
+test.each([
+	['its own manifest', { dependencies: { '@getstrata/framework': '1' } }, undefined, true],
+	['its development list', { devDependencies: { '@getstrata/framework': '1' } }, undefined, true],
+	[
+		'a workspace root above it',
+		{},
+		{ workspaces: ['apps/*'], dependencies: { '@getstrata/framework': '1' } },
+		true,
+	],
+	[
+		'a directory above that is no workspace',
+		{},
+		{ dependencies: { '@getstrata/framework': '1' } },
+		false,
+	],
+	[
+		'a workspace it is no member of',
+		{},
+		{ workspaces: { packages: ['packages/*'] }, dependencies: { '@getstrata/framework': '1' } },
+		false,
+	],
+	['nothing', {}, undefined, false],
+])(
+	'the SCIM refusal names the import of an application declaring the framework in %s',
+	async (_where, own, above, framework) => {
+		const top = await mkdtemp(join(tmpdir(), 'strata-schema-'));
+
+		const root = join(top, 'apps/shop');
+
+		try {
+			await mkdir(root, { recursive: true });
+			await writeFile(join(root, 'package.json'), JSON.stringify(own));
+
+			if (above) {
+				await writeFile(join(top, 'package.json'), JSON.stringify(above));
+			}
+
+			expect(() =>
+				assertAccountSchemaMatches([migration({ rls: false })], {
+					tenancy: 'none',
+					scim: true,
+					root,
+				}),
+			).toThrow(
+				`createScimSchemaMigration from "${framework ? '@getstrata/framework/migrations' : '@getstrata/bootstrap/auth/accountSchema'}"`,
+			);
+		} finally {
+			await rm(top, { recursive: true, force: true });
+		}
+	},
+);
 
 test.each([
 	['rls', 'none', {}],

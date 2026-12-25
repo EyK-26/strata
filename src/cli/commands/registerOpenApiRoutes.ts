@@ -1,5 +1,7 @@
-import { type AppBootstrap, registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
-
+import {
+	type AppBootstrap,
+	registerAppOpenApiRoutes,
+} from '../../../packages/strata-cli/src/openapi';
 import { compileRoutePlan } from '../../bootstrap/routeCompiler';
 
 /** Deterministic private CLI fixture. Actual generated API/HTML contracts run in packed-app E2E. */

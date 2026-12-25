@@ -1,4 +1,4 @@
-import { createOpenApiGenerateCommand } from '@getstrata/cli/openapi';
+import { createOpenApiGenerateCommand } from '../../../packages/strata-cli/src/openapi';
 
 import { bootstrapFixtureRoutes } from './registerOpenApiRoutes';
 

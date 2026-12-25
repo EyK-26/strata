@@ -239,7 +239,7 @@ test('model, factory and module journey preserves factory and typechecks emitted
 		makeListenerCommand('ProductCreated', '--event', 'products.created'),
 	).rejects.toThrow('Listener already exists');
 	expect(await listener.text()).toBe(originalListener);
-	expect(originalListener).toContain('defineModelListener(Product, "created"');
+	expect(originalListener).toMatch(/defineModelListener\(\s*Product,\s*"created"/);
 	await makeJobCommand('SendProductJob');
 	await makeControllerCommand('ProductController');
 	await makeRequestCommand('StoreProductRequest');

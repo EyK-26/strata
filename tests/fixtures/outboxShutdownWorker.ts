@@ -1,5 +1,4 @@
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
@@ -14,6 +13,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { runOutboxWorkerCommand } from '../../packages/strata-cli/src/outboxWorker';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { createIsolatedPostgres, isolatedConnection } from '../helpers/isolatedPostgres';

@@ -8,6 +8,7 @@
         "@getstrata/bootstrap": "workspace:*",
         "@getstrata/cli": "workspace:*",
         "@getstrata/core": "workspace:*",
+        "@getstrata/framework": "workspace:*",
         "@opentelemetry/api": ">=1.10.0",
         "@opentelemetry/context-async-hooks": ">=3.2.0",
         "@opentelemetry/core": ">=3.2.0",
@@ -18,7 +19,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": ">=2.6.11",
-        "@happy-dom/global-registrator": ">=20",
+        "@happy-dom/global-registrator": ">=21.0.4",
         "@node-saml/node-saml": ">=5.2.0",
         "@simplewebauthn/server": ">=14.2.1",
         "@stylistic/eslint-plugin": ">=6.1.0",
@@ -46,7 +47,7 @@
       "name": "@getstrata/bootstrap",
       "version": "17.0.0",
       "peerDependencies": {
-        "@getstrata/core": "^17.0.0",
+        "@getstrata/core": "17.0.0",
         "@simplewebauthn/server": "^14.2.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -64,8 +65,8 @@
         "strata": "./cli.ts",
       },
       "peerDependencies": {
-        "@getstrata/bootstrap": "^17.0.0",
-        "@getstrata/core": "^17.0.0",
+        "@getstrata/bootstrap": "17.0.0",
+        "@getstrata/core": "17.0.0",
       },
     },
     "packages/strata-core": {
@@ -86,6 +87,14 @@
       "optionalPeers": [
         "@node-saml/node-saml",
       ],
+    },
+    "packages/strata-framework": {
+      "name": "@getstrata/framework",
+      "version": "17.0.0",
+      "dependencies": {
+        "@getstrata/bootstrap": "17.0.0",
+        "@getstrata/core": "17.0.0",
+      },
     },
     "packages/strata-starter": {
       "name": "@getstrata/starter",
@@ -144,6 +153,8 @@
     "@getstrata/cli": ["@getstrata/cli@workspace:packages/strata-cli"],
 
     "@getstrata/core": ["@getstrata/core@workspace:packages/strata-core"],
+
+    "@getstrata/framework": ["@getstrata/framework@workspace:packages/strata-framework"],
 
     "@getstrata/starter": ["@getstrata/starter@workspace:packages/strata-starter"],
 

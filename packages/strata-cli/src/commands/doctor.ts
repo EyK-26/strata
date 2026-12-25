@@ -1,6 +1,6 @@
 import { APPLICATION_SETTINGS } from '@getstrata/bootstrap/config';
 import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
-import { CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { withoutSecrets } from '@getstrata/core/runtime/appEnv';
 import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 import { RedisClient } from 'bun';
@@ -332,7 +332,7 @@ async function storageCheck(app: Runtime): Promise<DoctorCheck> {
 
 	try {
 		await app.context.container
-			.resolve(CORE_STORAGE_TOKEN)
+			.resolve(STORAGE_TOKEN)
 			.exists('strata-doctor/read-probe', { signal: AbortSignal.timeout(2000) });
 	} catch (error) {
 		return warning(

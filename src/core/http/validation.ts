@@ -1,7 +1,7 @@
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { BadRequestError, HttpError, ValidationError } from '@getstrata/core/errors/http';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { positiveIntegerRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 function buildRequestCacheKey(fallbackPath: string, request?: Request): string {
 	if (!request) {
@@ -214,9 +214,7 @@ function readOptionalEnum<TValue extends string>(
 }
 
 function readRequiredPositiveInt(payload: Record<string, unknown>, field: string): number {
-	const rule = positiveIntegerRule();
-
-	const value = rule.normalize(payload[field]);
+	const value = rule.integer({ minimum: 1 }).normalize(payload[field]);
 
 	if (value === undefined) {
 		throw new ValidationError(`"${field}" is required and must be a positive integer.`);

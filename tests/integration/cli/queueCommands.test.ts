@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import {
-	type QueueCommandApplication,
-	queueFailedCommand,
-	queueFlushFailedCommand,
-	queueRetryCommand,
-} from '@getstrata/cli/queueFailed';
-import { runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { type FailedJobReplayer, Job } from '@getstrata/core/queue';
@@ -16,6 +9,13 @@ import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
 import type { FailedJobId, FailedJobRecord } from '@getstrata/core/queue/types';
 
+import {
+	type QueueCommandApplication,
+	queueFailedCommand,
+	queueFlushFailedCommand,
+	queueRetryCommand,
+} from '../../../packages/strata-cli/src/queueFailed';
+import { runQueueWorkerCommand } from '../../../packages/strata-cli/src/queueWorker';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 
 const jobRegistry = new JobRegistry();

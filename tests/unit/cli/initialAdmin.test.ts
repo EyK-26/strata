@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { type InitialAdminInput, runInitialAdminCommand } from '@getstrata/cli/initialAdmin';
-
+import {
+	type InitialAdminInput,
+	runInitialAdminCommand,
+} from '../../../packages/strata-cli/src/initialAdmin';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 
 const args = [

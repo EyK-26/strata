@@ -1,0 +1,130 @@
+{
+	"name": "@getstrata/framework",
+	"version": "17.0.0",
+	"description": "The public API of Strata: what an application imports.",
+	"license": "MIT",
+	"author": "EyK-26",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/EyK-26/strata.git",
+		"directory": "packages/strata-framework"
+	},
+	"files": [
+		"dist",
+		"LICENSE",
+		"README.md",
+		"CHANGELOG.md"
+	],
+	"type": "module",
+	"exports": {
+		"./application": {
+			"types": "./dist/application.d.ts",
+			"import": "./dist/application.js",
+			"default": "./dist/application.js"
+		},
+		"./auth": {
+			"types": "./dist/auth.d.ts",
+			"import": "./dist/auth.js",
+			"default": "./dist/auth.js"
+		},
+		"./config": {
+			"types": "./dist/config.d.ts",
+			"import": "./dist/config.js",
+			"default": "./dist/config.js"
+		},
+		"./database": {
+			"types": "./dist/database.d.ts",
+			"import": "./dist/database.js",
+			"default": "./dist/database.js"
+		},
+		"./errors": {
+			"types": "./dist/errors.d.ts",
+			"import": "./dist/errors.js",
+			"default": "./dist/errors.js"
+		},
+		"./http": {
+			"types": "./dist/http.d.ts",
+			"import": "./dist/http.js",
+			"default": "./dist/http.js"
+		},
+		"./listeners": {
+			"types": "./dist/listeners.d.ts",
+			"import": "./dist/listeners.js",
+			"default": "./dist/listeners.js"
+		},
+		"./logging": {
+			"types": "./dist/logging.d.ts",
+			"import": "./dist/logging.js",
+			"default": "./dist/logging.js"
+		},
+		"./mail": {
+			"types": "./dist/mail.d.ts",
+			"import": "./dist/mail.js",
+			"default": "./dist/mail.js"
+		},
+		"./migrations": {
+			"types": "./dist/migrations.d.ts",
+			"import": "./dist/migrations.js",
+			"default": "./dist/migrations.js"
+		},
+		"./model": {
+			"types": "./dist/model.d.ts",
+			"import": "./dist/model.js",
+			"default": "./dist/model.js"
+		},
+		"./queue": {
+			"types": "./dist/queue.d.ts",
+			"import": "./dist/queue.js",
+			"default": "./dist/queue.js"
+		},
+		"./react": {
+			"types": "./dist/react.d.ts",
+			"import": "./dist/react.js",
+			"default": "./dist/react.js"
+		},
+		"./routes": {
+			"types": "./dist/routes.d.ts",
+			"import": "./dist/routes.js",
+			"default": "./dist/routes.js"
+		},
+		"./schedule": {
+			"types": "./dist/schedule.d.ts",
+			"import": "./dist/schedule.js",
+			"default": "./dist/schedule.js"
+		},
+		"./services": {
+			"types": "./dist/services.d.ts",
+			"import": "./dist/services.js",
+			"default": "./dist/services.js"
+		},
+		"./storage": {
+			"types": "./dist/storage.d.ts",
+			"import": "./dist/storage.js",
+			"default": "./dist/storage.js"
+		},
+		"./testing": {
+			"types": "./dist/testing.d.ts",
+			"import": "./dist/testing.js",
+			"default": "./dist/testing.js"
+		},
+		"./validation": {
+			"types": "./dist/validation.d.ts",
+			"import": "./dist/validation.js",
+			"default": "./dist/validation.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.build.json",
+		"prepublishOnly": "bun run build"
+	},
+	"dependencies": {
+		"@getstrata/bootstrap": "17.0.0",
+		"@getstrata/core": "17.0.0"
+	},
+	"engines": {
+		"bun": ">=1.5.0"
+	}
+}

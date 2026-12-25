@@ -1,7 +1,7 @@
 /** The server render and the browser build of the pages under `resources/js/pages`. */
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 
 import { appLogger } from '@getstrata/core/logging/logger';
 
@@ -344,38 +344,60 @@ export default function Boxes() {
 		expect(scripts.join('')).not.toContain(process.env.PATH);
 	});
 
-	test.each(['react', '@getstrata/bootstrap'])(
-		'takes a build made with another version of %s as out of date',
-		async (name) => {
-			// No JSX: the stand-in package has no runtime for it.
-			const root = await application({
-				'pages/still.tsx': 'export default function Still() { return null; }\n',
-			});
+	test('takes a build made with another version of React as out of date', async () => {
+		// No JSX: the stand-in package has no runtime for it.
+		const root = await application({
+			'pages/still.tsx': 'export default function Still() { return null; }\n',
+		});
 
-			// Without the repository's path aliases, the installed packages resolve.
-			await writeFile(join(root, 'tsconfig.json'), '{}');
+		// Without the repository's path aliases, the installed packages resolve.
+		await writeFile(join(root, 'tsconfig.json'), '{}');
 
-			// Both stand in, so that neither is looked for in this repository's built packages.
-			const install = async (installed: string, version: string) => {
-				const directory = join(root, 'node_modules', installed);
+		const install = async (version: string) => {
+			const directory = join(root, 'node_modules/react');
 
-				await mkdir(directory, { recursive: true });
-				await writeFile(
-					join(directory, 'package.json'),
-					JSON.stringify({ version, exports: { '.': './index.js', './react': './index.js' } }),
-				);
-				await writeFile(join(directory, 'index.js'), '');
-			};
+			await mkdir(directory, { recursive: true });
+			await writeFile(
+				join(directory, 'package.json'),
+				JSON.stringify({ version, exports: { '.': './index.js' } }),
+			);
+			await writeFile(join(directory, 'index.js'), '');
+		};
 
-			await install('react', '1.0.0');
-			await install('@getstrata/bootstrap', '1.0.0');
+		await install('1.0.0');
 
-			const { hash } = await writePageBuild(root);
+		const { hash } = await writePageBuild(root);
 
-			await install(name, '1.0.1');
-			expect((await buildPages(root)).hash).not.toBe(hash);
-		},
-	);
+		await install('1.0.1');
+		expect((await buildPages(root)).hash).not.toBe(hash);
+	});
+
+	test('takes a build made with another version of the framework as out of date', async () => {
+		const root = await application({ 'pages/still.tsx': page('<p>x</p>', '') });
+
+		// The build names the package it stands in, so a copy of it stands for another release.
+		const framework = await application({});
+
+		await copyFile(
+			resolve(import.meta.dir, '../../src/bootstrap/react/build.ts'),
+			join(framework, 'build.ts'),
+		);
+
+		const release = (version: string) =>
+			writeFile(join(framework, 'package.json'), JSON.stringify({ version }));
+
+		const { buildPages: built }: typeof import('../../src/bootstrap/react/build') = await import(
+			join(framework, 'build.ts')
+		);
+
+		await release('1.0.0');
+
+		const { hash } = await built(root);
+
+		await release('1.0.1');
+
+		expect((await built(root)).hash).not.toBe(hash);
+	});
 
 	test('warns once about a page that needs hydrate to do what it says', async () => {
 		const root = await application({
@@ -423,7 +445,7 @@ describe('the browser build', () => {
 		[
 			"import { appLogger } from '@getstrata/core/logging/logger';",
 			'appLogger',
-			'imports only @getstrata/bootstrap/react',
+			'imports only @getstrata/framework/react',
 		],
 		["import { secret } from '../../../server';", 'secret', 'It is outside resources/js'],
 	])('refuses %s', async (statement, used, reason) => {
@@ -442,6 +464,16 @@ describe('the browser build', () => {
 		for (let attempt = 0; attempt < 2; attempt++) {
 			await expect(pages.render('bad', {}, context)).rejects.toThrow();
 		}
+	});
+
+	test('builds a page that imports the client from the framework package', async () => {
+		const root = await application({
+			'pages/form.tsx': `import { Form, useForm } from '@getstrata/framework/react';\n${page(
+				'<Form form={useForm({})} action="projects.store" />',
+			)}`,
+		});
+
+		expect((await buildPages(root)).pages.form?.routes).toContain('projects.store');
 	});
 
 	test('builds nothing for an application without a hydrating page', async () => {

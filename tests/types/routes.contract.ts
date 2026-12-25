@@ -20,7 +20,7 @@ import { defineModel, field } from '@getstrata/core/database/model';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import type { PaginationQuery } from '@getstrata/core/http/pagination';
 import { defineJsonResource } from '@getstrata/core/http/resources';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import type { UrlOf } from '../../src/bootstrap/router/types';
 
@@ -34,9 +34,9 @@ class Task extends defineModel({
 	fields: { id: field.number(), done: field.boolean() },
 }) {}
 
-class StoreProject extends FormRequest.rules({ name: [required(), stringRule()] }) {}
+class StoreProject extends FormRequest.rules({ name: [rule.required(), rule.string()] }) {}
 
-class UpdateProject extends FormRequest.rules({ title: [required(), stringRule()] }) {}
+class UpdateProject extends FormRequest.rules({ title: [rule.required(), rule.string()] }) {}
 
 const projectResource = defineJsonResource<Project>()({
 	id: { schema: { type: 'integer' }, read: (project) => project.get('id') },

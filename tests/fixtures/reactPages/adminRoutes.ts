@@ -1,11 +1,11 @@
 /** A resource, for the form types of its actions; nothing serves it. */
 import { defineModel, field } from '@getstrata/core/database/model';
 import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { type Context, defineRoutes, post, resource } from '../../../src/bootstrap/routes';
 
-class StoreNote extends WebFormRequest.rules({ body: [required(), stringRule()] }) {}
+class StoreNote extends WebFormRequest.rules({ body: [rule.required(), rule.string()] }) {}
 
 class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
 

@@ -1,9 +1,9 @@
 import { type FactoryServiceDeclaration, service } from '@getstrata/core/contracts/services';
 import {
 	assertStorageDriver,
-	CORE_STORAGE_TOKEN,
 	createStorageDriver,
 	snapshotStorageConfig,
+	STORAGE_TOKEN,
 	type StorageConfig,
 	type StorageDriver,
 	StorageManager,
@@ -31,7 +31,7 @@ function createStorageBindings(
 	}
 
 	return Object.freeze([
-		service(CORE_STORAGE_TOKEN, {
+		service(STORAGE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => new StorageManager(create()),
@@ -40,4 +40,4 @@ function createStorageBindings(
 }
 
 export type { StorageBindingOptions };
-export { CORE_STORAGE_TOKEN, createStorageBindings };
+export { STORAGE_TOKEN, createStorageBindings };

@@ -4,7 +4,7 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { LogContext, LogWriter } from '@getstrata/core/logging/logger';
 import { defineProvider } from '@getstrata/core/runtime/application';
 
@@ -250,7 +250,7 @@ for (const source of ['context option', 'logger service'] as const) {
 							{
 								name: 'fixture.logger',
 								register({ container }) {
-									container.set(CORE_LOGGER_TOKEN, logger);
+									container.set(LOGGER_TOKEN, logger);
 								},
 							} satisfies AssemblyStep,
 						]

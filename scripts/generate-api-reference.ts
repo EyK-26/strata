@@ -8,7 +8,6 @@ interface PackageApi {
 const PACKAGE_MANIFESTS = [
 	'packages/strata-core/package.json',
 	'packages/strata-bootstrap/package.json',
-	'packages/strata-cli/package.json',
 ] as const;
 
 const INTRO =

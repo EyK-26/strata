@@ -47,6 +47,25 @@ A connection can fail after commit before the operator receives success. Inspect
 
 ## Adoption and supported customization
 
-`bun strata auth:provision-admin` runs `runInitialAdminCommand` from `@getstrata/cli/initialAdmin` for bounded input validation and credential-safe failures, then the `accountCommands.provisionInitialAdmin` of an application whose `auth` has accounts. It writes the account directory's user columns and the transactional claim. For a custom identity schema or administrator policy, register a distinct command such as `ops:provision-admin` in `src/commands`. Built-in command names are reserved. Use `runInitialAdminCommand` for input validation and the framework’s hashing, transaction and RLS services for persistence. If an application's deployment is invitation-only or uses external identity, supply its appropriate administrative flow instead of creating a password account.
+`bun strata auth:provision-admin` validates its input within bounds, reports failures without credentials and calls the `accountCommands.provisionInitialAdmin` of an application whose `auth` has accounts. It writes the account directory's user columns and the transactional claim. For a custom identity schema or administrator policy, register a distinct command such as `ops:provision-admin` in `src/commands`. Built-in command names are reserved. `withDatabase` and `withWorkspace` pass a command the `accounts` helper that seeds have: it hashes the password, stores the address the way sign-in looks it up and, under RLS, adds the workspace membership. It leaves an address that already has an account as it is, and enforces no password rule of its own.
+
+```ts
+import type { NamedCommand } from '@getstrata/bootstrap/contracts';
+
+export default {
+	name: 'ops:provision-admin',
+	description: 'Create an administrator from a password on standard input',
+	arguments: [{ name: 'email', description: 'The address of the account' }],
+	async run({ args, withDatabase }) {
+		const password = (await Bun.stdin.text()).replace(/\r?\n$/, '');
+
+		await withDatabase((_database, accounts) =>
+			accounts.create({ email: args.email!, password, attributes: { is_admin: true } }),
+		);
+	},
+} satisfies NamedCommand;
+```
+
+`withDatabase` is no transaction: an account stays when a later step of the command fails. In an RLS application, take the workspace as an argument and use `withWorkspace(id, (database, accounts) => ...)`, which is one. There the account joins the workspace with the role `member`; `auth:provision-admin` makes it the `owner`. If an application's deployment is invitation-only or uses external identity, supply its appropriate administrative flow instead of creating a password account.
 
 Demo seeds stay development-only. This command does not audit, disable or rotate accounts already present in the database. Additional administrators, lost-admin recovery, tenant lifecycle and session/token revocation remain explicit application administration with its own authorization/audit requirements. Provisioning does not substitute for deployment security review or provider qualification.

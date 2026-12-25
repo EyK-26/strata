@@ -39,6 +39,11 @@
 			"import": "./dist/entries/application.js",
 			"default": "./dist/entries/application.js"
 		},
+		"./applicationTokens": {
+			"types": "./dist/bootstrap/applicationTokens.d.ts",
+			"import": "./dist/entries/applicationTokens.js",
+			"default": "./dist/entries/applicationTokens.js"
+		},
 		"./auth/accountApiController": {
 			"types": "./dist/bootstrap/auth/accountApiController.d.ts",
 			"import": "./dist/entries/auth/accountApiController.js",
@@ -128,6 +133,11 @@
 			"types": "./dist/bootstrap/listeners.d.ts",
 			"import": "./dist/entries/listeners.js",
 			"default": "./dist/entries/listeners.js"
+		},
+		"./jobs": {
+			"types": "./dist/bootstrap/jobs.d.ts",
+			"import": "./dist/entries/jobs.js",
+			"default": "./dist/entries/jobs.js"
 		},
 		"./discovery": {
 			"types": "./dist/bootstrap/discovery.d.ts",
@@ -257,7 +267,7 @@
 		"prepublishOnly": "bun run build"
 	},
 	"peerDependencies": {
-		"@getstrata/core": "^17.0.0",
+		"@getstrata/core": "17.0.0",
 		"@simplewebauthn/server": "^14.2.1",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1"

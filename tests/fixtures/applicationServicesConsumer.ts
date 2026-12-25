@@ -4,17 +4,17 @@ import { join } from 'node:path';
 
 import * as BootstrapRoot from '@getstrata/bootstrap';
 import * as BootstrapConfig from '@getstrata/bootstrap/config';
-import { CORE_CACHE_TOKEN as bootstrapCacheToken } from '@getstrata/bootstrap/config';
+import { CACHE_TOKEN as bootstrapCacheToken } from '@getstrata/bootstrap/config';
 import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
 import * as Root from '@getstrata/core';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_CACHE_TOKEN as cacheToken } from '@getstrata/core/cache/tokens';
+import { CACHE_TOKEN as cacheToken } from '@getstrata/core/cache/tokens';
 import { configInteger, parseApplicationConfig } from '@getstrata/core/config/applicationConfig';
 import * as Execution from '@getstrata/core/contracts/executionContext';
 import * as ExecutionOperations from '@getstrata/core/contracts/executionOperations';
 import * as ServiceTokens from '@getstrata/core/contracts/serviceTokens';
-import { CORE_CACHE_TOKEN as serviceToken } from '@getstrata/core/contracts/serviceTokens';
+import { CACHE_TOKEN as serviceToken } from '@getstrata/core/contracts/serviceTokens';
 import * as Services from '@getstrata/core/contracts/services';
 import * as Tokens from '@getstrata/core/contracts/token';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
@@ -37,7 +37,7 @@ assert.equal(
 );
 assert.equal(Root.valueService, Services.valueService);
 assert.equal(Root.aliasService, Services.aliasService);
-for (const token of [Root.CORE_CACHE_TOKEN, serviceToken, bootstrapCacheToken])
+for (const token of [Root.CACHE_TOKEN, serviceToken, bootstrapCacheToken])
 	assert.equal(token, cacheToken);
 assert.equal(Tokens.isServiceToken(cacheToken), true);
 
@@ -73,14 +73,14 @@ for (const [path, module] of Object.entries(publicModules)) {
 	}
 }
 const expectedOpaque = [
-	'CORE_MAIL_TOKEN',
-	'CORE_STORAGE_TOKEN',
+	'MAIL_TOKEN',
+	'STORAGE_TOKEN',
 	'CORE_JSON_RESPONSE_POLICY_TOKEN',
 	'CORE_TRACING_RUNTIME_TOKEN',
 	'QUEUE_JOB_REGISTRY_TOKEN',
-	'CORE_CACHE_TOKEN',
-	'CORE_QUEUE_TOKEN',
-	'CORE_EVENT_BUS_TOKEN',
+	'CACHE_TOKEN',
+	'QUEUE_TOKEN',
+	'EVENTS_TOKEN',
 	'CORE_POLICY_GATE_TOKEN',
 	'CORE_AUTH_TOKEN',
 	'CORE_ABILITY_CHECKER_TOKEN',
@@ -91,7 +91,6 @@ const expectedOpaque = [
 	'DATABASE_SESSION_TOKEN',
 	'CORE_HTTP_CLEANUP_TOKEN',
 	'CORE_PUBLIC_TENANCY_TOKEN',
-	'CORE_THROTTLE_QUOTA_POLICY_TOKEN',
 	'CORE_HTTP_THROTTLES_TOKEN',
 	'CORE_VIEW_RENDERER_TOKEN',
 	'CORE_WEB_ERROR_VIEW_TOKEN',
@@ -332,12 +331,12 @@ try {
 	const contexts: Runtime.ExecutionContext[] = [];
 	await app.run(async (scope) => {
 		saved = scope;
-		const mail = scope.resolve(Root.CORE_MAIL_TOKEN);
-		assert.equal(mail, scope.resolve(Mail.CORE_MAIL_TOKEN));
+		const mail = scope.resolve(Root.MAIL_TOKEN);
+		assert.equal(mail, scope.resolve(Mail.MAIL_TOKEN));
 		await mail.send({ to: 'fixture@example.test', subject: 'packed identity', body: 'owned mail' });
 		assert.equal(sent.length, 1);
-		const storage = scope.resolve(Root.CORE_STORAGE_TOKEN);
-		assert.equal(storage, scope.resolve(Storage.CORE_STORAGE_TOKEN));
+		const storage = scope.resolve(Root.STORAGE_TOKEN);
+		assert.equal(storage, scope.resolve(Storage.STORAGE_TOKEN));
 		await storage.put('identity.txt', 'owned storage');
 		assert.equal(
 			new TextDecoder().decode((await storage.get('identity.txt')) ?? undefined),
@@ -383,7 +382,7 @@ try {
 		assert.equal(scope.resolve(Alias), 5);
 		assert.equal(scope.resolve(second), 2);
 		assert.equal(scope.resolve(Result), 49);
-		assert.equal(scope.resolve(Root.CORE_CACHE_TOKEN), cache);
+		assert.equal(scope.resolve(Root.CACHE_TOKEN), cache);
 		assert.equal(scope.resolve(bootstrapCacheToken), cache);
 		assert.equal(await scope.resolve(serviceToken).remember('identity', async () => 7), 7);
 	});

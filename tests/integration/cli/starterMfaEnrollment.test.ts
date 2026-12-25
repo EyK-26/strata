@@ -1216,12 +1216,12 @@ test.skipIf(!adminSource || !runtimeSource)(
 			let outage = false;
 
 			// The application's own copy of the framework owns the token.
-			const { CORE_MAIL_TOKEN } = await import(
+			const { MAIL_TOKEN } = await import(
 				Bun.resolveSync('@getstrata/core/contracts/serviceTokens', app)
 			);
 
 			const delivery = spyOn<{ send(message: MailMessage): Promise<void> }, 'send'>(
-				boot.context.container.resolve(CORE_MAIL_TOKEN),
+				boot.context.container.resolve(MAIL_TOKEN),
 				'send',
 			);
 

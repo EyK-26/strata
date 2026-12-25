@@ -3,8 +3,8 @@ import { access, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadAppCommands, resolveApp, runCli } from '@getstrata/cli';
-
+import { loadAppCommands, resolveApp } from '../../../packages/strata-cli/src/resolveApp';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -223,7 +223,7 @@ describe('the commands of a generated app', () => {
 			join(app, 'queue-probe.ts'),
 			`import assert from "node:assert/strict";
 import { applicationCommands } from ${JSON.stringify(join(repoRoot, 'packages/strata-cli/src/applicationCommands.ts'))};
-import { resolveApp } from "@getstrata/cli";
+import { resolveApp } from ${JSON.stringify(join(repoRoot, 'packages/strata-cli/src/resolveApp.ts'))};
 const queueWorkCommand = await applicationCommands(await resolveApp())["queue:work"]!();
 import { bootApplication } from "@getstrata/bootstrap/application";
 import app from "./src/app.ts";

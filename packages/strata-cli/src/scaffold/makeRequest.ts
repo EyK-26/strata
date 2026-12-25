@@ -3,10 +3,10 @@ import { toPascalCase } from './utils';
 
 function requestScaffold(groups: string[], className: string) {
 	const content = `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
+import { rule } from "@getstrata/core/validation/rules";
 
 class ${className} extends FormRequest.rules({
-  name: [required(), stringRule(), minLength(1), maxLength(255)],
+  name: [rule.required(), rule.string(), rule.minLength(1), rule.maxLength(255)],
 }) {}
 
 type ${className}Data = ReturnType<${className}["validatePayload"]>;

@@ -10,7 +10,7 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import { Logger } from '@getstrata/core/logging/logger';
@@ -42,7 +42,7 @@ container.set(APPLICATION_SETTINGS, {
 	appUrl: 'https://bench.example',
 	apiPrefix: '/api/v1',
 });
-container.set(CORE_LOGGER_TOKEN, logger);
+container.set(LOGGER_TOKEN, logger);
 const options: HttpPersistenceOptions = {
 	metadata: Object.assign(
 		(): never => {

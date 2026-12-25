@@ -1,36 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 
 import { WebFormRequest } from '../../src/core/http/webFormRequest';
-import {
-	jsonRule,
-	nullable,
-	numberRule,
-	optional,
-	pattern,
-	required,
-	sometimes,
-	stringRule,
-	type ValidationRule,
-} from '../../src/core/validation/rules';
+import { rule, type ValidationRule } from '../../src/core/validation/rules';
 
 const refused = 'refused';
 
 /** A rule list whose value a blank input cannot be, with a filled value it takes. */
 const TYPES: ReadonlyArray<readonly [string, ValidationRule[], string, unknown]> = [
-	['pattern', [stringRule(), pattern(/^\d+$/)], '7', '7'],
-	['number', [numberRule()], '7', 7],
-	['json', [jsonRule()], '[7]', [7]],
+	['pattern', [rule.string(), rule.pattern(/^\d+$/)], '7', '7'],
+	['number', [rule.number()], '7', 7],
+	['json', [rule.json()], '[7]', [7]],
 ];
 
 /** The leading rules, then what a blank input and a missing field give: nothing, null or a value. */
 const CASES = [
-	['required', () => [required()], refused, refused],
-	['sometimes, required', () => [sometimes(), required()], refused, {}],
-	['sometimes', () => [sometimes()], {}, {}],
-	['nullable', () => [nullable()], { code: null }, {}],
-	['sometimes, nullable', () => [sometimes(), nullable()], { code: null }, {}],
-	['default', () => [optional().default('5')], 'default', 'default'],
-	['sometimes, default', () => [sometimes(), optional().default('5')], {}, {}],
+	['required', () => [rule.required()], refused, refused],
+	['sometimes, required', () => [rule.sometimes(), rule.required()], refused, {}],
+	['sometimes', () => [rule.sometimes()], {}, {}],
+	['nullable', () => [rule.nullable()], { code: null }, {}],
+	['sometimes, nullable', () => [rule.sometimes(), rule.nullable()], { code: null }, {}],
+	['default', () => [rule.optional().default('5')], 'default', 'default'],
+	['sometimes, default', () => [rule.sometimes(), rule.optional().default('5')], {}, {}],
 ] as const;
 
 async function submit(rules: readonly ValidationRule[], body: string): Promise<unknown> {
@@ -72,7 +62,7 @@ describe('a blank form input', () => {
 
 	test('says that a required field is required', async () => {
 		const Request_ = WebFormRequest.rules({
-			code: [sometimes(), required(), stringRule(), pattern(/^\d+$/)],
+			code: [rule.sometimes(), rule.required(), rule.string(), rule.pattern(/^\d+$/)],
 		});
 
 		const request = new Request('http://localhost/codes', {

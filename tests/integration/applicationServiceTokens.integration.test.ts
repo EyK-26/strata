@@ -5,19 +5,24 @@ import { join } from 'node:path';
 
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { defineEventListener } from '@getstrata/bootstrap/listeners';
+import { defineJob } from '@getstrata/bootstrap/jobs';
+import {
+	defineDurableListener,
+	defineEventListener,
+	defineModelListener,
+} from '@getstrata/bootstrap/listeners';
 import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
-	CORE_CACHE_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
+	CACHE_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
-	CORE_LOGGER_TOKEN,
-	CORE_MAIL_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-	CORE_QUEUE_TOKEN,
-	CORE_STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
+	EVENTS_TOKEN,
+	LOGGER_TOKEN,
+	MAIL_TOKEN,
+	QUEUE_TOKEN,
+	STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { service, type ServiceDeclaration, valueService } from '@getstrata/core/contracts/services';
 import {
@@ -26,26 +31,23 @@ import {
 	serviceTokenName,
 } from '@getstrata/core/contracts/token';
 import { defineModel, field } from '@getstrata/core/database/model';
-import { defineDurableListener } from '@getstrata/core/events/outbox';
 import type { MailSender } from '@getstrata/core/mail/mailer';
-import { defineJob, Job, type JobContext } from '@getstrata/core/queue/job';
+import { Job, type JobContext, rateLimited, withoutOverlapping } from '@getstrata/core/queue/job';
+import { LocalStorageDriver } from '@getstrata/core/storage/storage';
+import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
 import {
 	type ApplicationAuthServices,
 	composeDefinition,
 } from '../../src/bootstrap/application/compose';
+import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 /**
  * Every framework service has one public token, an application service can depend on each, and
  * those tokens and the application's own resolve wherever the application runs code.
  */
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
-import {
-	APPLICATION_ENVIRONMENT,
-	APPLICATION_INVOKE,
-	APPLICATION_OUTBOX,
-	APPLICATION_URL,
-} from '../../src/bootstrap/moduleServices';
+import { APPLICATION_INVOKE } from '../../src/bootstrap/moduleServices';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -75,16 +77,16 @@ afterEach(async () => {
 const GREETING = createServiceToken<{ text: string }>('probe.greeting');
 
 const TOKENS = {
-	url: APPLICATION_URL,
-	mail: CORE_MAIL_TOKEN,
-	cache: CORE_CACHE_TOKEN,
-	storage: CORE_STORAGE_TOKEN,
-	queue: CORE_QUEUE_TOKEN,
-	events: CORE_EVENT_BUS_TOKEN,
-	logger: CORE_LOGGER_TOKEN,
-	outbox: APPLICATION_OUTBOX,
+	url: URL_TOKEN,
+	mail: MAIL_TOKEN,
+	cache: CACHE_TOKEN,
+	storage: STORAGE_TOKEN,
+	queue: QUEUE_TOKEN,
+	events: EVENTS_TOKEN,
+	logger: LOGGER_TOKEN,
+	outbox: OUTBOX_TOKEN,
 	invoke: APPLICATION_INVOKE,
-	environment: APPLICATION_ENVIRONMENT,
+	environment: ENVIRONMENT_TOKEN,
 	own: GREETING,
 };
 
@@ -107,10 +109,17 @@ function resolveAll(resolve: <T>(token: ServiceToken<T>) => T): Resolved {
 
 const seen = new Map<string, Resolved>();
 
-const DefinedProbe = defineJob<Record<string, never>, typeof TOKENS>({
+/** What a handler reads from the `services` it receives, by token and by name. */
+function record(place: string, services: ModuleServices): void {
+	const { cache, events, logger, mail, storage, queue, outbox, url } = services;
+
+	seen.set(place, resolveAll(services.resolve));
+	seen.set(`${place} getters`, { cache, events, logger, mail, storage, queue, outbox, url });
+}
+
+const DefinedProbe = defineJob({
 	name: 'probe.defined',
-	dependencies: TOKENS,
-	handle: (_payload, _context, services) => void seen.set('defined job', services),
+	handle: (_payload: object, _context, services) => record('defined job', services),
 });
 
 class ClassProbe extends Job {
@@ -129,6 +138,17 @@ class ClassProbe extends Job {
 	}
 }
 
+const attempts: string[] = [];
+
+const Gated = defineJob({
+	name: 'probe.gated',
+	middleware: [
+		withoutOverlapping('probe', 1000),
+		rateLimited({ key: 'probe', maxAttempts: 1, decaySeconds: 60 }),
+	],
+	handle: () => void attempts.push('handled'),
+});
+
 class Note extends defineModel({
 	table: 'note',
 	fields: { id: field.number(), body: field.string() },
@@ -136,6 +156,32 @@ class Note extends defineModel({
 	static $fillable = ['body'] as const;
 	static $timestamps = false;
 }
+
+/** The workspace each service of a listener acted for, by listener. */
+const workspaces: Record<string, Record<string, number | undefined>> = {};
+
+/** What a listener does with its services, by the workspace they act for. */
+async function useWorkspace(listener: string, services: ModuleServices): Promise<void> {
+	workspaces[listener] = {};
+	await services.cache.put(`probe:${listener}`, listener, 60_000);
+	await services.mail.send({ to: 'a@example.test', subject: listener, body: '' });
+	await services.storage.put(`probe/${listener}`, listener);
+	await services.queue.dispatch(new DefinedProbe(), { listener });
+}
+
+const workspaceListeners = [
+	defineModelListener(Note, 'created', (_row, _context, services) =>
+		useWorkspace('model listener', services),
+	),
+	defineEventListener('probe.workspace', (_payload, _context, services) =>
+		useWorkspace('event listener', services),
+	),
+	defineDurableListener({
+		name: 'probe.workspace',
+		event: 'probe.workspaced',
+		handle: (_event, _context, services) => useWorkspace('durable listener', services),
+	}),
+];
 
 const AUTH = createServiceToken<ApplicationAuthServices>('probe.auth');
 
@@ -173,7 +219,13 @@ const probeModule: AppModule = {
 	}),
 };
 
-async function fixture(providers: readonly ServiceDeclaration[] = []) {
+interface FixtureOptions {
+	readonly providers?: readonly ServiceDeclaration[];
+	/** Partitions the cache and adds the listeners that record their workspace. */
+	readonly workspaces?: boolean;
+}
+
+async function fixture({ providers = [], workspaces: partitioned = false }: FixtureOptions = {}) {
 	seen.clear();
 
 	const database = await createIsolatedPostgres('service_tokens');
@@ -205,6 +257,8 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 		database: () => isolatedConnection(database),
 		tenancy: 'none',
 		frontend: 'api',
+		tenantScopedCache: partitioned,
+		resolveTenant: async (_database, id) => ({ id, slug: `workspace-${id}` }),
 		register: {
 			models: [Note],
 			providers: [
@@ -213,18 +267,17 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 				...providers,
 			],
 			modules: [probeModule],
-			jobs: [DefinedProbe, ClassProbe],
+			jobs: [DefinedProbe, ClassProbe, Gated],
 			listeners: [
-				defineEventListener('probe.event', {
-					dependencies: TOKENS,
-					handle: (_payload, _context, services) => void seen.set('event listener', services),
-				}),
+				...(partitioned ? workspaceListeners : []),
+				defineEventListener('probe.event', (_payload, _context, services) =>
+					record('event listener', services),
+				),
 				defineDurableListener({
 					name: 'probe.durable',
 					event: 'probe.published',
-					dependencies: TOKENS,
 					handle: (_event, _context, services) => {
-						seen.set('durable listener', services);
+						record('durable listener', services);
 						delivered();
 					},
 				}),
@@ -336,10 +389,14 @@ test('every framework and application token resolves wherever the application ru
 
 	await boot.queue.dispatch(new DefinedProbe(), {});
 	await boot.queue.dispatch(new ClassProbe(), {});
-	await boot.context.container.resolve(CORE_EVENT_BUS_TOKEN).dispatch('probe.event', {});
+	await boot.context.container.resolve(EVENTS_TOKEN).dispatch('probe.event', {});
 
 	for (const place of ['controller', 'defined job', 'class job', 'event listener']) {
 		same(place);
+	}
+
+	for (const place of ['defined job', 'event listener']) {
+		sameGetters(seen.get(`${place} getters`), expected);
 	}
 
 	// The invocation a service receives reaches the application's database.
@@ -348,7 +405,7 @@ test('every framework and application token resolves wherever the application ru
 	await invoke({ kind: 'command', actor: { kind: 'system', policy: 'probe' } }, ({ database }) =>
 		database.transaction((tx) =>
 			boot.context.container
-				.resolve(APPLICATION_OUTBOX)
+				.resolve(OUTBOX_TOKEN)
 				.publish(tx, 'probe.published', {}, { tenantId: null }),
 		),
 	);
@@ -366,6 +423,7 @@ test('every framework and application token resolves wherever the application ru
 	await worker.outboxWorker.stop();
 	await polling;
 	same('durable listener', undefined, worker.context.container.resolve(EVERYTHING));
+	sameGetters(seen.get('durable listener getters'), worker.context.container.resolve(EVERYTHING));
 
 	const command = await app.boot({ environment, onConstructed });
 
@@ -380,6 +438,134 @@ test('every framework and application token resolves wherever the application ru
 	same('module schedule', undefined, commandValues);
 });
 
+test('every listener acts for the workspace of what it listens to', async () => {
+	const { app, testing: environment, onConstructed } = await fixture({ workspaces: true });
+
+	const acted = (service: string) => {
+		const listener = seenBy.at(-1) ?? '';
+
+		Object.assign(workspaces[listener] ?? {}, { [service]: currentTenant()?.id });
+	};
+
+	const seenBy: string[] = [];
+
+	const disk = new LocalStorageDriver(await mkdtemp(join(tmpdir(), 'strata-workspaces-')));
+
+	disk.put = async (key) => {
+		seenBy.push(key.replace(/^.*probe\//, ''));
+		acted('storage');
+
+		return key;
+	};
+
+	const boot = await app.boot({
+		mode: 'outbox-worker',
+		environment,
+		onConstructed,
+		testing: {
+			services: [
+				valueService(MAIL_TOKEN, {
+					send: async ({ subject }) => {
+						seenBy.push(subject);
+						acted('mail');
+					},
+				}),
+				// A job is signed for the workspace that is current at its dispatch.
+				valueService(QUEUE_TOKEN, {
+					dispatch: async (_job, payload) => {
+						seenBy.push(String(Reflect.get(payload, 'listener')));
+						acted('queue');
+					},
+				}),
+			],
+			storage: disk,
+		},
+	});
+
+	const workspace = { id: 7, slug: 'workspace-7' };
+
+	const actor = { kind: 'system', policy: 'probe' } as const;
+
+	// The commit is outside the workspace, as that of a request with row-level security is.
+	await boot.invoke({ kind: 'command', actor }, ({ database }) =>
+		database.transaction(async (tx) => {
+			await runWithTenant(workspace, () => tx.model(Note).create({ body: 'x' }));
+		}),
+	);
+	await boot.invoke({ kind: 'command', actor, tenant: { id: workspace.id } }, ({ database }) =>
+		database.transaction((tx) =>
+			boot.outbox.publish(tx, 'probe.workspaced', {}, { tenantId: workspace.id }),
+		),
+	);
+	await runWithTenant(workspace, () =>
+		boot.context.container.resolve(EVENTS_TOKEN).dispatch('probe.workspace', {}),
+	);
+	const polling = boot.outboxWorker.start();
+
+	for (let i = 0; i < 300 && !workspaces['durable listener']?.queue; i++) {
+		await Bun.sleep(10);
+	}
+
+	await boot.outboxWorker.stop();
+	await polling;
+
+	const cache = boot.context.container.resolve(CACHE_TOKEN);
+
+	for (const listener of ['model listener', 'event listener', 'durable listener']) {
+		const cached = await runWithTenant(workspace, () => cache.get(`probe:${listener}`));
+
+		expect<unknown>({ listener, cached, ...workspaces[listener] }).toEqual({
+			listener,
+			cached: listener,
+			mail: 7,
+			storage: 7,
+			queue: 7,
+		});
+	}
+});
+
+test('job middleware locks and counts in the stores of the application', async () => {
+	const { app, environment, onConstructed } = await fixture();
+
+	// A refused attempt is recorded as a failed job.
+	const sql = new SQL(environment.DATABASE_URL);
+
+	await sql.unsafe(
+		'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY, job_name VARCHAR(255) NOT NULL, job_id TEXT NOT NULL, handoff TEXT, delivery_key TEXT UNIQUE, payload JSONB NOT NULL, exception TEXT NOT NULL, failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
+	);
+	const boot = await app.boot({ environment, onConstructed });
+
+	attempts.length = 0;
+	await boot.queue.dispatch(new Gated(), {});
+	await boot.queue.dispatch(new Gated(), {});
+	const failed = await sql.unsafe('SELECT exception FROM failed_job');
+
+	await sql.close();
+	expect(attempts).toEqual(['handled']);
+	expect(failed).toEqual([{ exception: expect.stringContaining('quota') }]);
+});
+
+test('two applications on one Redis count their job quotas apart', async () => {
+	const { app, environment, onConstructed } = await fixture();
+
+	attempts.length = 0;
+
+	for (const application of ['first', 'second']) {
+		const boot = await app.boot({
+			environment: {
+				...environment,
+				REDIS_URL: process.env.REDIS_URL,
+				APP_KEY_PREFIX: `${application}-${crypto.randomUUID()}`,
+			},
+			onConstructed,
+		});
+
+		await boot.queue.dispatch(new Gated(), {});
+	}
+
+	expect(attempts).toEqual(['handled', 'handled']);
+});
+
 test('a test replaces a service by its token, and an unknown token is refused', async () => {
 	const { app, testing: test, onConstructed, accountMail } = await fixture();
 
@@ -391,11 +577,11 @@ test('a test replaces a service by its token, and an unknown token is refused', 
 		environment: test,
 		onConstructed,
 		testing: {
-			services: [valueService(CORE_MAIL_TOKEN, mail), valueService(GREETING, { text: 'Hi' })],
+			services: [valueService(MAIL_TOKEN, mail), valueService(GREETING, { text: 'Hi' })],
 		},
 	});
 
-	expect(boot.services.resolve(CORE_MAIL_TOKEN)).toBe(mail);
+	expect(boot.services.resolve(MAIL_TOKEN)).toBe(mail);
 	expect(boot.services.resolve(EVERYTHING).mail).toBe(mail);
 	expect(boot.services.resolve(EVERYTHING).own).toEqual({ text: 'Hi' });
 	// Account mail is sent through the replacement too.
@@ -491,8 +677,8 @@ test('invalidation after a model write goes to the replaced cache and queue', as
 		onConstructed,
 		testing: {
 			services: [
-				valueService(CORE_CACHE_TOKEN, cache as never),
-				valueService(CORE_QUEUE_TOKEN, queue as never),
+				valueService(CACHE_TOKEN, cache as never),
+				valueService(QUEUE_TOKEN, queue as never),
 			],
 		},
 	});
@@ -516,7 +702,7 @@ test('the logger is replaced through its sink, not through testing.services', as
 		app.boot({
 			environment: testing,
 			onConstructed,
-			testing: { services: [valueService(CORE_LOGGER_TOKEN, console)] },
+			testing: { services: [valueService(LOGGER_TOKEN, console)] },
 		}),
 	).rejects.toThrow('logging.sink');
 });
@@ -549,16 +735,16 @@ test.each([
 		{ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1' },
 	],
 ])('a provider cannot take %s, which already has an owner', async (_label, token, extra) => {
-	const { app, environment, onConstructed } = await fixture([
-		valueService(token as ServiceToken<unknown>, {}),
-	]);
+	const { app, environment, onConstructed } = await fixture({
+		providers: [valueService(token as ServiceToken<unknown>, {})],
+	});
 
 	await expect(
 		app.boot({ environment: { ...environment, ...extra }, onConstructed }),
 	).rejects.toThrow(`Application service "${serviceTokenName(token)}" is already provided`);
 });
 
-test("a replaced APPLICATION_URL reaches an action's url and the application's", async () => {
+test("a replaced URL_TOKEN reaches an action's url and the application's", async () => {
 	const { app, testing, onConstructed } = await fixture();
 
 	const replaced = () => 'https://replaced.example.test/';
@@ -569,7 +755,7 @@ test("a replaced APPLICATION_URL reaches an action's url and the application's",
 		migrate: false,
 		onConstructed,
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
-		testing: { services: [valueService(APPLICATION_URL, replaced)] },
+		testing: { services: [valueService(URL_TOKEN, replaced)] },
 	});
 
 	expect((await fetch(new URL('/api/v1/controller', boot.server?.url))).status).toBe(200);

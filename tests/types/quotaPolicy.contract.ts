@@ -1,7 +1,6 @@
+import { defineApplication } from '@getstrata/bootstrap/application';
 import type { TenantContext, TenantResolver, ThrottleQuotaPolicy } from '@getstrata/core';
-import { CORE_THROTTLE_QUOTA_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 /** Checked against source and packed packages; never executed. */
-import { valueService } from '@getstrata/core/contracts/services';
 import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
 
 export function quotaContracts(): void {
@@ -19,12 +18,20 @@ export function quotaContracts(): void {
 		return maxAttempts;
 	};
 
-	valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, policy);
+	defineApplication({ name: 'quota', throttles: { api: { quota: policy } } });
+	// The policy of an inline setting is typed by the setting.
+	defineApplication({
+		name: 'quota',
+		throttles: {
+			api: { quota: ({ tenant, maxAttempts }) => (tenant ? maxAttempts : 1) },
+			uploads: { maxAttempts: 10, decaySeconds: 60 },
+		},
+	});
 	const resolver: TenantResolver = async () => tenant;
 
 	void resolver;
 	// @ts-expect-error A quota policy must return a synchronous number.
-	valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, async () => 1);
+	defineApplication({ name: 'quota', throttles: { api: { quota: async () => 1 } } });
 	// @ts-expect-error Resolver results must include the tenant identity.
 	const anonymous: TenantResolver = async () => ({ slug: 'bad' });
 

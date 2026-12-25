@@ -1,8 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
+import { defineJob } from '@getstrata/bootstrap/jobs';
+import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { CacheRepository } from '@getstrata/core/cache/repository';
+import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
-import { defineJob, withoutOverlapping } from '@getstrata/core/queue/job';
+import { withoutOverlapping } from '@getstrata/core/queue/job';
 import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -25,7 +28,6 @@ test('a chain retains its tenant-scoped uniqueness through a failure and resumes
 
 	const Step = defineJob({
 		name: 'sync',
-		dependencies: {},
 		async handle({ message }: { message: string }, ctx) {
 			const flow = required(ctx.flow);
 
@@ -134,7 +136,6 @@ test('parallel batch deliveries keep independent progress and rollback active wr
 
 	const Step = defineJob({
 		name: 'parallel',
-		dependencies: {},
 		async handle(_payload: object, ctx) {
 			const flow = required(ctx.flow);
 
@@ -195,7 +196,6 @@ test('rejects invalid declarations and identity mismatches without running unsco
 
 	const Tenant = defineJob({
 		name: 'tenant',
-		dependencies: {},
 		tenantScope: 'database',
 		handle(_payload: { value: string }) {
 			calls++;
@@ -267,13 +267,16 @@ test('overlap excludes a sibling step while the outer flow transaction is settli
 
 	const release = Promise.withResolvers<void>();
 
-	const cache = new SimpleCache();
+	const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 60_000 }));
+
+	const services = new ServiceContainer();
+
+	services.set(CACHE_TOKEN, cache);
 
 	let called = 0;
 
 	const Step = defineJob({
 		name: 'overlap',
-		dependencies: {},
 		middleware: [
 			async ({ context }, next) => {
 				await next();
@@ -283,7 +286,7 @@ test('overlap excludes a sibling step while the outer flow transaction is settli
 					await release.promise;
 				}
 			},
-			withoutOverlapping(cache, 'shared', 5000),
+			withoutOverlapping('shared', 5000),
 		],
 		handle() {
 			called++;
@@ -295,7 +298,7 @@ test('overlap excludes a sibling step while the outer flow transaction is settli
 	const flows = new JobFlows(() => outbox, [Step]);
 
 	await withOutboxes(
-		[{ listeners: [flows.listener], maxAttempts: 1 }],
+		[{ listeners: [flows.listener], maxAttempts: 1, services }],
 		async ({ db, transaction, outboxes }) => {
 			outbox = required(outboxes[0]);
 			await migration.up(db);
@@ -325,6 +328,72 @@ test('overlap excludes a sibling step while the outer flow transaction is settli
 			expect(await transaction((tx) => flows.status(tx, id))).toMatchObject({
 				completed: 2,
 				finished: true,
+			});
+		},
+	);
+});
+
+test('jobs of two names with one overlap key do not exclude each other in a flow', async () => {
+	const entered = Promise.withResolvers<void>();
+
+	const release = Promise.withResolvers<void>();
+
+	const ran: string[] = [];
+
+	const hold = async (job: string) => {
+		ran.push(job);
+
+		if (job === 'first') {
+			entered.resolve();
+			await release.promise;
+		}
+	};
+
+	const [First, Second] = ['first', 'second'].map((name) =>
+		defineJob({
+			name,
+			middleware: [withoutOverlapping('shared', 5000)],
+			handle: () => hold(name),
+		}),
+	);
+
+	let outbox: SqlOutbox;
+
+	const flows = new JobFlows(() => outbox, [required(First), required(Second)]);
+
+	const services = new ServiceContainer();
+
+	services.set(
+		CACHE_TOKEN,
+		new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 60_000 })),
+	);
+
+	await withOutboxes(
+		[{ listeners: [flows.listener], maxAttempts: 1, services }],
+		async ({ db, transaction, outboxes }) => {
+			outbox = required(outboxes[0]);
+			await migration.up(db);
+
+			const id = required(
+				await transaction((tx) =>
+					flows.batch(tx, [flows.step(required(First), {}), flows.step(required(Second), {})]),
+				),
+			);
+
+			const active = outbox.processNext();
+
+			try {
+				await entered.promise;
+				await outbox.processNext();
+				expect(ran).toEqual(['first', 'second']);
+			} finally {
+				release.resolve();
+				await active;
+			}
+
+			expect(await transaction((tx) => flows.status(tx, id))).toMatchObject({
+				completed: 2,
+				failed: 0,
 			});
 		},
 	);

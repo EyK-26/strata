@@ -1,7 +1,7 @@
 import { type FactoryServiceDeclaration, service } from '@getstrata/core/contracts/services';
 import {
-	CORE_MAIL_TOKEN,
 	LogMailDriver,
+	MAIL_TOKEN,
 	type MailDriver,
 	Mailer,
 	type SmtpConfig,
@@ -37,7 +37,7 @@ function createMailBindings(options: MailBindingOptions): readonly FactoryServic
 	}
 
 	return Object.freeze([
-		service(CORE_MAIL_TOKEN, {
+		service(MAIL_TOKEN, {
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => new Mailer(create()),
@@ -46,4 +46,4 @@ function createMailBindings(options: MailBindingOptions): readonly FactoryServic
 }
 
 export type { MailBindingOptions };
-export { CORE_MAIL_TOKEN, createMailBindings };
+export { MAIL_TOKEN, createMailBindings };

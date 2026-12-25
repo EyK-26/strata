@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { CORE_MAIL_TOKEN, Mailer } from '@getstrata/core/mail/mailer';
+import { MAIL_TOKEN, Mailer } from '@getstrata/core/mail/mailer';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { createMailBindings } from '../../src/bootstrap/bindings/mail';
@@ -13,7 +13,7 @@ test('explicit log mail binding delivers through the owned service and redacts d
 	try {
 		await app.start();
 		await app.run(async (scope) => {
-			await scope.resolve(CORE_MAIL_TOKEN).send({
+			await scope.resolve(MAIL_TOKEN).send({
 				to: 'recipient@example.test',
 				subject: 'Verify account',
 				body: 'Visit https://app.example.test/verify?token=secret',
@@ -57,7 +57,7 @@ test('SMTP binding validates and captures settings before startup without openin
 	try {
 		await app.start();
 		await app.run(async (scope) => {
-			expect(scope.resolve(CORE_MAIL_TOKEN)).toBeInstanceOf(Mailer);
+			expect(scope.resolve(MAIL_TOKEN)).toBeInstanceOf(Mailer);
 		});
 	} finally {
 		expect((await app.stop()).successful).toBe(true);

@@ -57,7 +57,7 @@ function durableListener(
 	event: string,
 	linked?: { file: string; type: string },
 ): string {
-	return `import { defineDurableListener } from "@getstrata/core/events/outbox";
+	return `import { defineDurableListener } from "@getstrata/bootstrap/listeners";
 ${
 	linked
 		? `import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
@@ -67,7 +67,6 @@ ${
 export default defineDurableListener({
   name: "${name}",
   event: ${linked?.type ?? JSON.stringify(event)},
-  dependencies: {},
   async handle(event, { database, signal }) {
     signal.throwIfAborted();${
 			linked
@@ -142,17 +141,14 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 		content = `import { defineEventListener } from "@getstrata/bootstrap/listeners";
 import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
 
-export default defineEventListener(${linked.type}, {
-  dependencies: {},
-  async handle(payload, { signal }) {
-    signal.throwIfAborted();
-    if (!is${linked.type}Payload(payload)) {
-      throw new Error("Invalid ${optionValue} payload.");
-    }
+export default defineEventListener(${linked.type}, async (payload, { signal }) => {
+  signal.throwIfAborted();
+  if (!is${linked.type}Payload(payload)) {
+    throw new Error("Invalid ${optionValue} payload.");
+  }
 
-    // The payload is typed after validation.
-    void payload;
-  },
+  // The payload is typed after validation.
+  void payload;
 });
 `;
 	} else if (table && action && extra.length === 0 && LIFECYCLE_EVENTS.has(action)) {
@@ -181,25 +177,19 @@ export default defineEventListener(${linked.type}, {
 		content = `import { defineModelListener } from "@getstrata/bootstrap/listeners";
 import { ${modelName} } from "${relativeImport(directory, modelPath)}";
 
-export default defineModelListener(${modelName}, ${JSON.stringify(action)}, {
-  dependencies: {},
-  async handle(record, { execution }) {
-    execution.signal.throwIfAborted();
-    // Runs after the model change commits.
-    void record;
-  },
+export default defineModelListener(${modelName}, ${JSON.stringify(action)}, async (record, { execution }) => {
+  execution.signal.throwIfAborted();
+  // Runs after the model change commits.
+  void record;
 });
 `;
 	} else {
 		content = `import { defineEventListener } from "@getstrata/bootstrap/listeners";
 
-export default defineEventListener(${JSON.stringify(optionValue)}, {
-  dependencies: {},
-  async handle(payload, { signal }) {
-    signal.throwIfAborted();
-    // Validate this event's payload before processing it.
-    void payload;
-  },
+export default defineEventListener(${JSON.stringify(optionValue)}, async (payload, { signal }) => {
+  signal.throwIfAborted();
+  // Validate this event's payload before processing it.
+  void payload;
 });
 `;
 	}

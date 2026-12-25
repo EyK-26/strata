@@ -1,4 +1,5 @@
 import type { Migration } from '@getstrata/core/database/migrations/types';
+import { dependsOnPackage } from '@getstrata/core/runtime/appEnv';
 
 import { bootRefusal } from '../bootRefusal';
 
@@ -20,7 +21,12 @@ function written(migration: Migration): Written | undefined {
  */
 export function assertAccountSchemaMatches(
 	migrations: readonly Migration[],
-	application: { readonly tenancy: 'none' | 'rls'; readonly scim: boolean },
+	application: {
+		readonly tenancy: 'none' | 'rls';
+		readonly scim: boolean;
+		/** The application's directory, whose dependencies say what it imports from. */
+		readonly root?: string;
+	},
 ): void {
 	const schemas = migrations.flatMap((migration) => {
 		const schema = written(migration);
@@ -43,8 +49,13 @@ export function assertAccountSchemaMatches(
 	}
 
 	if (application.scim && !schemas.some(({ schema }) => schema.scim === true)) {
+		const from =
+			application.root && dependsOnPackage(application.root, '@getstrata/framework')
+				? '@getstrata/framework/migrations'
+				: '@getstrata/bootstrap/auth/accountSchema';
+
 		throw bootRefusal(
-			`The auth configuration selects SCIM, but no migration writes its tables: add one with createScimSchemaMigration from "@getstrata/bootstrap/auth/accountSchema" and declare tenant_id on the users model.`,
+			`The auth configuration selects SCIM, but no migration writes its tables: add one with createScimSchemaMigration from "${from}" and declare tenant_id on the users model.`,
 		);
 	}
 }

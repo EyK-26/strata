@@ -54,7 +54,7 @@ interface HttpRouteOptions<T extends Request = Request> {
 	/**
 	 * A named throttle: the built-in `api` request limit or the credential throttles `login` and
 	 * `register`, or one the
-	 * application registered with `defineThrottles` under `CORE_HTTP_THROTTLES_TOKEN`.
+	 * application declares in the `throttles` of `defineApplication`.
 	 */
 	readonly throttle?: RouteThrottleName;
 	readonly onThrottled?: BusinessRouteHandler<T>;

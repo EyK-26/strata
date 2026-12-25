@@ -12,8 +12,8 @@ beforeAll(async () => {
 	// outbox:work claims nothing, so reads no table, without a registered listener.
 	await Bun.write(
 		join(app.directory, 'src/listeners/probe.ts'),
-		`import { defineDurableListener } from "@getstrata/core/events/outbox";
-export default defineDurableListener({ name: "probe", event: "probe.created", dependencies: {}, handle() {} });
+		`import { defineDurableListener } from "@getstrata/bootstrap/listeners";
+export default defineDurableListener({ name: "probe", event: "probe.created", handle() {} });
 `,
 	);
 }, 120_000);

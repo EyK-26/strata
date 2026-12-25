@@ -51,7 +51,7 @@ test('an RLS seed is refused when requests run as a role that bypasses the polic
 			Promise.resolve(work({ database: { execute: async () => [role] } }))) as never,
 		rls: true,
 		services: {} as never,
-		resolveTenant: async () => ({ id: 1 }),
+		resolveTenant: async () => ({ id: 1, slug: 'default' }),
 	});
 
 	await expect(
@@ -62,7 +62,7 @@ test('an RLS seed is refused when requests run as a role that bypasses the polic
 });
 
 /** An RLS runner over a fake database that records when the transaction commits. */
-function rlsRunner(workspace: object | null, journal: string[]) {
+function rlsRunner(workspace: { id: number; slug: string } | null, journal: string[]) {
 	const database = {
 		execute: async () => [
 			{
@@ -131,7 +131,7 @@ test('the accounts of a seed are reported only once it has committed', async () 
 		work()) as never);
 
 	try {
-		const seed = rlsRunner({ id: 1 }, journal);
+		const seed = rlsRunner({ id: 1, slug: 'default' }, journal);
 
 		await seed(create);
 		expect(journal).toEqual(['commit', 'Created owner@example.test.']);

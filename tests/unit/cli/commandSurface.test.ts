@@ -9,9 +9,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { type CommandContracts, runCli, type StrataCommandMap } from '@getstrata/cli';
-import { scaffoldCommands } from '@getstrata/cli/scaffold';
-
+import { runCli } from '../../../packages/strata-cli/src/runCli';
+import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
+import type { CommandContracts, StrataCommandMap } from '../../../packages/strata-cli/src/types';
 import { commands as repositoryCommands, contracts } from '../../../src/cli/register';
 
 import { captureConsole } from './helpers';

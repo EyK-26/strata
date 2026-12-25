@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Release check over the packed @getstrata/core, bootstrap and cli tarballs, installed in a
- * consumer outside the repository (the repository's path aliases would hide every defect here):
+ * Release check over the packed @getstrata/core, bootstrap, framework and cli tarballs, installed
+ * in a consumer outside the repository (the repository's path aliases would hide every defect here):
  *
  * 1. Declarations: `tsc --skipLibCheck false` over an import of every export subpath, under
  *    `moduleResolution` bundler and nodenext. A declaration that names a monorepo path, an
@@ -17,19 +17,24 @@
  * 4. Runtime: under Node.js every entry fails with the package's "requires Bun" message.
  * 5. Docs samples: the TypeScript blocks of the guides in DOCS_SAMPLE_FILES compile against the
  *    installed packages, with the application names they assume declared in DOCS_SAMPLE_PRELUDE.
+ * 6. Application: a project that depends only on @getstrata/framework and cli, installed both
+ *    hoisted and isolated, gets one copy of core and bootstrap, builds a hydrating page with
+ *    `strata build`, compiles and imports every framework path, types its route names through @getstrata/framework/routes, and is offered
+ *    no auto-import of ours but the listed framework names (and cli's).
  *
  * Run after `bun run build:packages`: bun scripts/verify-packed-packages.ts
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { autoImportOffers } from './editor-completions';
 import { unsupportedRuntimeMessage } from './runtime-guard';
 
 const ROOT = join(import.meta.dir, '..');
 
-const PACKAGES = ['strata-core', 'strata-bootstrap', 'strata-cli'] as const;
+const PACKAGES = ['strata-core', 'strata-bootstrap', 'strata-framework', 'strata-cli'] as const;
 
 interface Manifest {
 	name: string;
@@ -257,13 +262,12 @@ class Invoice extends defineModel({ table: 'invoices', fields: { id: field.numbe
 const token = createServiceToken('invoice.service');
 const alias = createServiceToken('invoice.alias');
 const observed = [];
-const listener = defineModelListener(Invoice, 'created', {
-  dependencies: { invoice: alias },
-  handle(_row, _context, { invoice }) { observed.push(invoice); },
+const listener = defineModelListener(Invoice, 'created', (_row, _context, services) => {
+  observed.push(services.resolve(alias));
 });
-const forbidden = defineModelListener(Invoice, 'updated', {
-  dependencies: { ownership: CORE_EXECUTION_OWNERSHIP_TOKEN },
-  handle() { assert.fail('Framework authority reached the listener'); },
+const forbidden = defineModelListener(Invoice, 'updated', (_row, _context, services) => {
+  services.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+  assert.fail('Framework authority reached the listener');
 });
 const owner = createApplication({
   providers: [],
@@ -279,10 +283,10 @@ try {
   for (const id of [1, 2]) {
     await owner.run(async (scope) => {
       const notify = scope.resolve(listener.services[0].token);
-      await notify({ id }, { execution: scope.context });
+      await notify.register({ id }, (work) => work(), () => ({ execution: scope.context }));
       assert.equal(observed[id - 1], scope.resolve(token));
       const notifyForbidden = scope.resolve(forbidden.services[0].token);
-      await assert.rejects(async () => notifyForbidden({ id }, { execution: scope.context }), /framework capability/);
+      await assert.rejects(async () => notifyForbidden.register({ id }, (work) => work(), () => ({ execution: scope.context })), /framework capability/);
     });
   }
   assert.notEqual(observed[0], observed[1]);
@@ -314,6 +318,210 @@ async function pack(packageDirectory: string, destination: string): Promise<stri
 	}
 
 	return join(destination, file);
+}
+
+const APPLICATION_ROUTES = `import { defineRoutes, get, type Context } from '@getstrata/framework/routes';
+
+const routes = defineRoutes({ link: get('/links/:id', () => null) });
+
+declare module '@getstrata/framework/routes' {
+	interface RouteRegistry {
+		web: typeof routes;
+	}
+}
+
+export function links({ url }: Context) {
+	// @ts-expect-error No route has this name.
+	url('missing');
+
+	return url('link', { id: 1 });
+}
+`;
+
+const APPLICATION_FILES: Readonly<Record<string, string>> = {
+	'src/app.ts': `import { defineApplication } from '@getstrata/framework/application';
+
+export default defineApplication({ name: 'packed', frontend: 'react' });
+`,
+	'resources/js/pages/counter.tsx': `import { useForm } from '@getstrata/framework/react';
+
+export const hydrate = true;
+
+export default function Counter() {
+	return <p>{String(useForm({}).processing)}</p>;
+}
+`,
+};
+
+/** \`strata build\` writes the script of a hydrating page, and another framework version outdates it. */
+async function pageBuildProblems(directory: string, bootstrap: string): Promise<string[]> {
+	const build = async () => {
+		const built = await run(['bun', 'node_modules/.bin/strata', 'build'], directory);
+
+		if (built.exitCode !== 0) {
+			throw new Error(`strata build failed:\n${built.output}`);
+		}
+
+		return JSON.parse(await readFile(join(directory, 'dist/pages/manifest.json'), 'utf8')) as {
+			hash: string;
+			pages: Record<string, { script: string }>;
+		};
+	};
+
+	const first = await build();
+
+	const script = first.pages.counter?.script;
+
+	if (!script || !(await Bun.file(join(directory, 'dist/pages', script)).exists())) {
+		return ['strata build wrote no script for the hydrating page.'];
+	}
+
+	const manifest = join(bootstrap, 'package.json');
+
+	const released = await readFile(manifest, 'utf8');
+
+	// A new file, not a rewrite: an install may share its files with the package cache.
+	await rm(manifest);
+	await writeFile(manifest, released.replace(/("version": ")[^"]+/, '$199.0.0'));
+
+	const second = await build();
+
+	await rm(manifest);
+	await writeFile(manifest, released);
+
+	return first.hash === second.hash
+		? ['A page build does not change with the framework version.']
+		: [];
+}
+
+/** The names each framework path lists, read from its published declarations. */
+async function listedNames(installed: string, specifiers: readonly string[]) {
+	const listed = new Map<string, Set<string>>();
+
+	for (const specifier of specifiers) {
+		const path = specifier.slice('@getstrata/framework/'.length);
+
+		const source = await readFile(join(installed, 'dist', `${path}.d.ts`), 'utf8');
+
+		const names = [...source.matchAll(/\{([^}]*)\}/g)].flatMap(([, group]) =>
+			(group ?? '').split(',').map((name) => name.trim()),
+		);
+
+		listed.set(specifier, new Set(names.filter(Boolean)));
+	}
+
+	return listed;
+}
+
+/** What is wrong with a project that lists only the framework and cli packages. */
+async function applicationProblems(
+	directory: string,
+	linker: 'hoisted' | 'isolated',
+	manifest: object,
+	specifiers: readonly string[],
+	compilerOptions: object,
+): Promise<string[]> {
+	const problems: string[] = [];
+
+	await mkdir(join(directory, 'src'), { recursive: true });
+	await writeFile(join(directory, 'package.json'), JSON.stringify(manifest));
+
+	const installed = await run(['bun', 'install', '--linker', linker], directory);
+
+	if (installed.exitCode !== 0) {
+		return [`install failed:\n${installed.output}`];
+	}
+
+	let bootstrap = '';
+
+	for (const name of ['core', 'bootstrap']) {
+		const copies = new Set<string>();
+
+		const manifests = new Bun.Glob(`node_modules/**/@getstrata/${name}/package.json`);
+
+		for await (const path of manifests.scan({ cwd: directory, dot: true })) {
+			copies.add(await realpath(join(directory, path)));
+		}
+
+		if (copies.size !== 1) {
+			problems.push(`${copies.size} copies of @getstrata/${name}: ${[...copies].join(', ')}`);
+		} else if (name === 'bootstrap') {
+			bootstrap = dirname([...copies].join(''));
+		}
+	}
+
+	for (const [file, source] of Object.entries(APPLICATION_FILES)) {
+		await mkdir(dirname(join(directory, file)), { recursive: true });
+		await writeFile(join(directory, file), source);
+	}
+
+	if (bootstrap) {
+		problems.push(...(await pageBuildProblems(directory, bootstrap)));
+	}
+
+	// A command that loads src/app.ts: the command line finds the application's own framework.
+	const commands = await run(['bun', 'node_modules/.bin/strata', 'event:list'], directory, {
+		APP_ENV: 'test',
+		DATABASE_URL: 'postgres://strata@127.0.0.1:1/unused',
+	});
+
+	if (commands.exitCode !== 0) {
+		problems.push(`strata event:list failed:\n${commands.output}`);
+	}
+
+	await writeFile(join(directory, 'src/routes.ts'), APPLICATION_ROUTES);
+	await writeFile(
+		join(directory, 'src/all.ts'),
+		specifiers
+			.map((specifier, index) => `export * as m${index} from ${JSON.stringify(specifier)};\n`)
+			.join(''),
+	);
+	await writeFile(join(directory, 'src/empty.ts'), 'export {};\n\n');
+	await writeFile(
+		join(directory, 'tsconfig.json'),
+		JSON.stringify({ compilerOptions, include: ['src'] }),
+	);
+
+	const compiled = await run([join(directory, 'node_modules/.bin/tsc'), '-p', '.'], directory);
+
+	if (compiled.exitCode !== 0) {
+		problems.push(`tsc failed:\n${compiled.output}`);
+	}
+
+	const imported = await run(['bun', 'src/all.ts'], directory);
+
+	if (imported.exitCode !== 0) {
+		problems.push(`import failed:\n${imported.output}`);
+	}
+
+	const listed = await listedNames(
+		join(directory, 'node_modules/@getstrata/framework'),
+		specifiers,
+	);
+
+	const offered = await autoImportOffers(directory, 'src/empty.ts');
+
+	for (const { name, moduleSpecifier } of offered) {
+		const ours = /getstrata/.test(moduleSpecifier);
+
+		if (!ours) {
+			continue;
+		}
+
+		if (!listed.get(moduleSpecifier)?.has(name)) {
+			problems.push(`auto-import offers ${name} from ${moduleSpecifier}`);
+		}
+	}
+
+	const silent = specifiers.filter(
+		(specifier) => !offered.some(({ moduleSpecifier }) => moduleSpecifier === specifier),
+	);
+
+	if (silent.length > 0) {
+		problems.push(`auto-import offers nothing from ${silent.join(', ')}`);
+	}
+
+	return problems;
 }
 
 async function main(): Promise<void> {
@@ -361,6 +569,8 @@ async function main(): Promise<void> {
 					private: true,
 					type: 'module',
 					dependencies: { ...tarballs, ...optionalPeers },
+					// The packages pin each other: without this the pins are fetched from the registry.
+					overrides: tarballs,
 					devDependencies: {
 						typescript: await installedVersion('typescript'),
 						'@types/bun': await installedVersion('@types/bun'),
@@ -392,11 +602,11 @@ async function main(): Promise<void> {
 			join(consumer, 'src/requests.ts'),
 			`
 import { FormRequest } from '@getstrata/core/http';
-import { arrayRule, integerRule, objectRule, required, stringRule } from '@getstrata/core/validation';
+import { rule } from '@getstrata/core/validation';
 
-export const Edit = FormRequest.rules({ sku: [required(), stringRule()] });
+export const Edit = FormRequest.rules({ sku: [rule.required(), rule.string()] });
 export class Checkout extends FormRequest.rules({
-  lines: [required(), arrayRule(objectRule({ quantity: [required(), integerRule()] }))],
+  lines: [rule.required(), rule.array(rule.object({ quantity: [rule.required(), rule.integer()] }))],
 }) {}
 `,
 		);
@@ -538,6 +748,43 @@ export class Checkout extends FormRequest.rules({
 			failures.push(`Packed handler services failed:\n${handler.output}`);
 		} else {
 			console.log('Bootstrap listeners share Core execution services across packed entries.');
+		}
+
+		const application = manifests.find(({ name }) => name === '@getstrata/framework');
+
+		if (!application) {
+			throw new Error('@getstrata/framework was not packed.');
+		}
+
+		for (const linker of ['hoisted', 'isolated'] as const) {
+			const problems = await applicationProblems(
+				join(workspace, `application-${linker}`),
+				linker,
+				{
+					name: 'strata-packed-application',
+					private: true,
+					type: 'module',
+					dependencies: {
+						'@getstrata/framework': tarballs['@getstrata/framework'],
+						'@getstrata/cli': tarballs['@getstrata/cli'],
+						...optionalPeers,
+					},
+					overrides: tarballs,
+					devDependencies: {
+						typescript: await installedVersion('typescript'),
+						'@types/bun': await installedVersion('@types/bun'),
+						'@types/react': await installedVersion('@types/react'),
+					},
+				},
+				exportSpecifiers(application),
+				{ ...profiles.bundler, jsx: 'react-jsx' },
+			);
+
+			if (problems.length > 0) {
+				failures.push(`Application (${linker}):\n${problems.join('\n')}`);
+			} else {
+				console.log(`An application of the framework package alone works ${linker}.`);
+			}
 		}
 
 		const peerExports = new Map(

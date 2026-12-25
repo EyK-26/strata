@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import type { Application } from '@getstrata/core/contracts/application';
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { resourceService, service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
@@ -53,7 +53,7 @@ test('module services are built in dependency order, once for each boot', async 
 	});
 
 	const report = service(Report, {
-		dependencies: [Ledger, CORE_LOGGER_TOKEN],
+		dependencies: [Ledger, LOGGER_TOKEN],
 		create: (entries) => {
 			trace.push('report');
 

@@ -1,5 +1,5 @@
 import type { JobManifestEntry } from '@getstrata/bootstrap';
-import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { MailSender } from '@getstrata/core/mail/mailer';
 import { sendMarkdownMail } from '@getstrata/core/mail/markdownMailable';
 import {
@@ -25,8 +25,8 @@ export function notificationChannelContracts(): void {
 
 	const container = new ServiceContainer();
 
-	container.set(CORE_MAIL_TOKEN, sender);
-	const resolved: MailSender = container.resolve(CORE_MAIL_TOKEN);
+	container.set(MAIL_TOKEN, sender);
+	const resolved: MailSender = container.resolve(MAIL_TOKEN);
 
 	const sms: NotificationChannel = {
 		async send(recipient, notification) {
@@ -44,7 +44,7 @@ export function notificationChannelContracts(): void {
 
 	void invalid;
 	// @ts-expect-error A mail service must implement the mail sending capability.
-	container.set(CORE_MAIL_TOKEN, {});
+	container.set(MAIL_TOKEN, {});
 }
 
 export async function notificationDeliveryContracts(

@@ -1,7 +1,8 @@
 import { parseStableVersion } from './stable-version.ts';
 
-const STRATA_CARET_PIN_PATTERN =
-	/((["'])(?:@getstrata\/[a-z-]+|create-strata)\2[^\n]{0,40}?(["']))\^\d+\.\d+\.\d+(\3)/g;
+/** A version of one of our packages: exact between the packages, a caret in a generated app. */
+const STRATA_PIN_PATTERN =
+	/((["'])(?:@getstrata\/[a-z-]+|create-strata)\2[^\n]{0,40}?(["'])\^?)\d+\.\d+\.\d+(\3)/g;
 
 const PACKAGE_VERSION_PATTERN = /^(\s*"version"\s*:\s*")\d+\.\d+\.\d+(",?\s*)$/m;
 
@@ -34,7 +35,7 @@ function setPackageVersion(text: string, version: string): string {
 }
 
 function retargetStrataPins(text: string, version: string): string {
-	return text.replace(STRATA_CARET_PIN_PATTERN, `$1^${version}$4`);
+	return text.replace(STRATA_PIN_PATTERN, `$1${version}$4`);
 }
 
 const README_PACKAGE_VERSION_PATTERN = /Package version: \*\*\d+\.\d+\.\d+\*\*/;

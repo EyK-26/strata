@@ -259,18 +259,18 @@ function typeRules(spec: FieldSpec): string[] {
 
 	switch (type) {
 		case 'string':
-			return ['stringRule()', `maxLength(${length ?? 255})`];
+			return ['rule.string()', `rule.maxLength(${length ?? 255})`];
 		case 'text':
-			return ['stringRule()'];
+			return ['rule.string()'];
 		case 'integer':
-			return ['integerRange(-2_147_483_648, 2_147_483_647)'];
+			return ['rule.integer({ minimum: -2_147_483_648, maximum: 2_147_483_647 })'];
 		case 'bigint':
 			// A key is positive.
-			return [spec.relation ? 'bigintString(1n)' : 'bigintString()'];
+			return [spec.relation ? 'rule.bigint(1n)' : 'rule.bigint()'];
 		case 'enum':
-			return [`enumRule([${enumValues(spec)}])`];
+			return [`rule.enum([${enumValues(spec)}])`];
 		case 'float':
-			return ['numberRule()'];
+			return ['rule.number()'];
 		case 'decimal': {
 			const { scale, whole } = digits(spec);
 
@@ -278,21 +278,21 @@ function typeRules(spec: FieldSpec): string[] {
 			// precision equal to scale no integer digit fits but a zero.
 			const integer = whole > 0 ? `[0-9]{1,${whole}}` : '0?';
 
-			return [`decimal(0, ${scale})`, `pattern(/^[+-]?${integer}(?:[.]|$)/)`];
+			return [`rule.decimal(0, ${scale})`, `rule.pattern(/^[+-]?${integer}(?:[.]|$)/)`];
 		}
 		case 'boolean':
-			return ['booleanRule()'];
+			return ['rule.boolean()'];
 		case 'uuid':
 			return [
-				'stringRule()',
-				'pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)',
+				'rule.string()',
+				'rule.pattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)',
 			];
 		case 'date':
-			return ['dateRule()'];
+			return ['rule.date()'];
 		case 'timestamp':
-			return ['dateTimeRule()'];
+			return ['rule.timestamp()'];
 		case 'json':
-			return ['jsonRule()'];
+			return ['rule.json()'];
 		default:
 			return [];
 	}
@@ -301,8 +301,8 @@ function typeRules(spec: FieldSpec): string[] {
 /** The rules of one field; an `optional` one may be left out. */
 function requestRules(spec: FieldSpec, optional: boolean): string[] {
 	return [
-		...(optional ? ['sometimes()'] : []),
-		spec.nullable ? 'nullable()' : spec.type === 'json' ? 'present()' : 'required()',
+		...(optional ? ['rule.sometimes()'] : []),
+		spec.nullable ? 'rule.nullable()' : spec.type === 'json' ? 'rule.present()' : 'rule.required()',
 		...typeRules(spec),
 	];
 }
@@ -334,10 +334,6 @@ function renderRequest(
 		list: requestRules(spec, partial || spec.default !== undefined),
 	}));
 
-	const imports = [
-		...new Set(rules.flatMap(({ list }) => list.map((rule) => rule.slice(0, rule.indexOf('('))))),
-	].sort();
-
 	// An account id alone says nothing about this workspace: the reference must name a member.
 	const members = tenant
 		? fields
@@ -349,7 +345,7 @@ function renderRequest(
 	const base = web ? 'WebFormRequest' : 'FormRequest';
 
 	return `import { ${base} } from "@getstrata/core/http/${web ? 'webFormRequest' : 'formRequest'}";
-${members.length ? 'import { activeWorkspaceMember } from "@getstrata/bootstrap/membershipService";\n' : ''}import { ${imports.join(', ')} } from "@getstrata/core/validation/rules";
+${members.length ? 'import { activeWorkspaceMember } from "@getstrata/bootstrap/membershipService";\n' : ''}import { rule } from "@getstrata/core/validation/rules";
 
 ${named ? 'export ' : ''}class ${className} extends ${base}.rules({
 ${rules.map(({ name, list }) => `  ${name}: [${list.join(', ')}],`).join('\n')}

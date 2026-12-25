@@ -52,8 +52,8 @@ test('the checklist renders each kind of column into a module', async () => {
 		).join('\n');
 
 		for (const line of [
-			'code: [required(), stringRule(), maxLength(4)],',
-			'price: [required(), decimal(0, 2), pattern(/^[+-]?[0-9]{1,6}(?:[.]|$)/)],',
+			'code: [rule.required(), rule.string(), rule.maxLength(4)],',
+			'price: [rule.required(), rule.decimal(0, 2), rule.pattern(/^[+-]?[0-9]{1,6}(?:[.]|$)/)],',
 			'src/db/factories/GadgetFactory.ts, in the definition:',
 			'shop_id: 1, // TODO: the key of a shops record',
 			'owner_id: null,',
@@ -104,13 +104,13 @@ test('sample values and rules suit the column they are for', () => {
 	const mood = columnSpec(column('c', 'mood', { base: 'mood', labels: ['sad', 'happy'] }));
 
 	expect(testValue(mood)).toEqual({ create: '"sad"', update: '"happy"' });
-	expect(requestRules(mood, false)).toEqual(['required()', 'enumRule(["sad", "happy"])']);
+	expect(requestRules(mood, false)).toEqual(['rule.required()', 'rule.enum(["sad", "happy"])']);
 	expect(testValue(columnSpec(column('c', 'one', { base: 'one', labels: ['x'] }))).update).toBe(
 		'"x"',
 	);
 	expect(at('smallint', 'smallint', { unique: true })).toMatchObject({
 		factory: 'Math.floor(Math.random() * 30_000)',
-		rules: ['integerRange(-32_768, 32_767)'],
+		rules: ['rule.integer({ minimum: -32_768, maximum: 32_767 })'],
 	});
 	const numeric = (type: string, extra = {}) =>
 		columnSpec(column('c', type, { base: 'numeric', ...extra }));
@@ -157,7 +157,7 @@ test('an added account reference gets the member rule only where rows are isolat
 
 		expect(fresh).toContain('in the class body (import activeWorkspaceMember from');
 		expect(fresh).toContain('return { owner_id: activeWorkspaceMember() };');
-		expect(fresh).toContain('in the rules (import integerRange, required from');
+		expect(fresh).toContain('in the rules (import rule from');
 		expect(addedChecklist(source, added, root).join('\n')).not.toContain('activeWorkspaceMember');
 
 		// A request that already holds a member rule takes one more entry, and no second import.
@@ -165,8 +165,7 @@ test('an added account reference gets the member rule only where rows are isolat
 			request,
 			`import { activeWorkspaceMember } from "somewhere";
 import {
-  integerRange,
-  required,
+  rule,
 } from "@getstrata/core/validation/rules";
 
 class Request {
@@ -192,7 +191,7 @@ test('a decimal rule compiles and matches what the column holds, whatever its di
 	const rule = (type: string) => {
 		const text = requestRules(columnSpec(column('c', type, { base: 'numeric' })), false).at(-1);
 
-		const source = /^pattern\(\/(.*)\/\)$/.exec(text ?? '')?.[1];
+		const source = /^rule\.pattern\(\/(.*)\/\)$/.exec(text ?? '')?.[1];
 
 		return new RegExp(source ?? '(');
 	};

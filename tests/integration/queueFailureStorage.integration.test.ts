@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { queueFailedCommand } from '@getstrata/cli/queueFailed';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
 import { RedisStreamsWorker } from '@getstrata/core/queue/redisQueue';
 import { SQL } from 'bun';
 
+import { queueFailedCommand } from '../../packages/strata-cli/src/queueFailed';
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

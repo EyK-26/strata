@@ -1,11 +1,10 @@
-import { defineDurableListener } from '@getstrata/core/events/outbox';
+import { defineDurableListener } from '@getstrata/bootstrap/listeners';
 
 import { isOrderPlacedPayload, OrderPlaced } from '../../events/OrderPlaced.ts';
 
 export default defineDurableListener({
 	name: 'shop-prepare-receipt',
 	event: OrderPlaced,
-	dependencies: {},
 	async handle(event, { database }) {
 		if (!isOrderPlacedPayload(event.payload)) {
 			throw new Error('Invalid order.placed payload.');

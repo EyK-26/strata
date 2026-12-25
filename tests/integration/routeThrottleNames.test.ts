@@ -12,10 +12,10 @@ import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
 import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
-	defineThrottles,
 	routeThrottleKeyPrefix,
 	type ThrottleAttempt,
 	type ThrottleStore,
+	validateThrottles,
 } from '@getstrata/core/http/throttleMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -181,7 +181,7 @@ describe('built-in route throttles keep their limits and stored keys', () => {
 const uploads = (container: ServiceContainer) =>
 	container.set(
 		CORE_HTTP_THROTTLES_TOKEN,
-		defineThrottles({ uploads: { maxAttempts: 2, decaySeconds: 30 } }),
+		validateThrottles({ uploads: { maxAttempts: 2, decaySeconds: 30 } }),
 	);
 
 describe('applications register named route throttles', () => {
@@ -233,7 +233,7 @@ describe('applications register named route throttles', () => {
 		const kernel = kernelWith(store, {}, (container) =>
 			container.set(
 				CORE_HTTP_THROTTLES_TOKEN,
-				defineThrottles(
+				validateThrottles(
 					Object.fromEntries(names.map((name) => [name, { maxAttempts: 1, decaySeconds: 60 }])),
 				),
 			),
@@ -271,7 +271,7 @@ describe('applications register named route throttles', () => {
 
 		let container: ServiceContainer | undefined;
 
-		// Bound without defineThrottles: the kernel validates the raw map itself.
+		// Bound without validation: the kernel validates the raw map itself.
 		const kernel = kernelWith(store, {}, (owned) => {
 			container = owned;
 			owned.set(CORE_HTTP_THROTTLES_TOKEN, source);
@@ -281,7 +281,7 @@ describe('applications register named route throttles', () => {
 			const first = kernel.route(ok, { throttle: 'uploads', csrf: 'exempt' });
 
 			source.uploads.maxAttempts = 100;
-			container?.set(CORE_HTTP_THROTTLES_TOKEN, defineThrottles({ exports: source.uploads }));
+			container?.set(CORE_HTTP_THROTTLES_TOKEN, validateThrottles({ exports: source.uploads }));
 			const second = kernel.route(ok, { throttle: 'uploads', csrf: 'exempt' });
 
 			expect(() => kernel.route(ok, { throttle: 'exports' })).toThrow(
@@ -362,11 +362,11 @@ describe('applications register named route throttles', () => {
 	});
 });
 
-describe('defineThrottles', () => {
+describe('validateThrottles', () => {
 	test('returns a frozen copy of valid limits', () => {
 		const source = { uploads: { maxAttempts: 5, decaySeconds: 60 } };
 
-		const defined = defineThrottles(source);
+		const defined = validateThrottles(source);
 
 		source.uploads.maxAttempts = 50;
 		expect(defined).toEqual({ uploads: { maxAttempts: 5, decaySeconds: 60 } });
@@ -377,14 +377,24 @@ describe('defineThrottles', () => {
 	test('rejects built-in names, malformed names, malformed limits and malformed maps', () => {
 		const limit = { maxAttempts: 1, decaySeconds: 1 };
 
+		for (const setting of [limit, { quota: 1 }, { quota: () => 1, decaySeconds: 1 }, null]) {
+			expect(() => validateThrottles({ api: setting as never })).toThrow(
+				'The "api" throttle takes only a quota function; API_RATE_LIMIT sets its base limit.',
+			);
+		}
+
+		const quota = () => 1;
+
+		expect(validateThrottles({ api: { quota } })).toEqual({ api: { quota } });
+
 		for (const name of ['login', 'register']) {
-			expect(() => defineThrottles({ [name]: limit })).toThrow(
+			expect(() => validateThrottles({ [name]: limit })).toThrow(
 				`The "${name}" throttle is built in and cannot be redefined.`,
 			);
 		}
 
 		for (const name of ['', 'Uploads', '1uploads', 'up:loads', 'up loads', 'a'.repeat(49)]) {
-			expect(() => defineThrottles({ [name]: limit })).toThrow(
+			expect(() => validateThrottles({ [name]: limit })).toThrow(
 				`Invalid throttle name ${JSON.stringify(name)}`,
 			);
 		}
@@ -400,18 +410,18 @@ describe('defineThrottles', () => {
 			null,
 			'5/minute',
 		]) {
-			expect(() => defineThrottles({ uploads: value as never })).toThrow(
+			expect(() => validateThrottles({ uploads: value as never })).toThrow(
 				'Throttle "uploads" needs positive whole numbers for maxAttempts and decaySeconds.',
 			);
 		}
 
 		expect(() =>
-			defineThrottles({ uploads: { maxAttempts: 1, decaySeconds: 25 * 86_400 } }),
+			validateThrottles({ uploads: { maxAttempts: 1, decaySeconds: 25 * 86_400 } }),
 		).toThrow('Throttle decaySeconds must be a finite window of at most 24 days.');
 
 		for (const map of [null, [], 'uploads']) {
-			expect(() => defineThrottles(map as never)).toThrow(
-				'Named throttles must be an object of limits.',
+			expect(() => validateThrottles(map as never)).toThrow(
+				'"throttles" must be an object of limits.',
 			);
 		}
 	});

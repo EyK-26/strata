@@ -23,7 +23,7 @@ test('rendered routes and controllers parse and keep service resolution in const
 			if (path.includes('/controllers/')) {
 				expect(source, path).toMatch(/export class \w+Controller/);
 				expect(source, path).not.toMatch(
-					/ModuleRouteContext|\.container\.|CORE_VIEW_RENDERER_TOKEN|STARTER_BILLING_OPTIONS_TOKEN|APPLICATION_OUTBOX/,
+					/ModuleRouteContext|\.container\.|CORE_VIEW_RENDERER_TOKEN|STARTER_BILLING_OPTIONS_TOKEN|OUTBOX_TOKEN/,
 				);
 			}
 		}

@@ -36,14 +36,18 @@ const OUTPUT = join('dist', 'pages');
 
 const MANIFEST = 'manifest.json';
 
-/** The directory of the generated entries, which exist in memory alone. */
-const ENTRIES = '.strata-entry';
+/**
+ * The directory of the generated entries, which exist in memory alone. It lies in this package, so
+ * that their import of `hydrate` resolves here: an application need not list the package.
+ */
+const ENTRIES = join(import.meta.dir, '.strata-entry');
 
 const ASSET_IMPORT = /\.(?:css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i;
 
 const ROUTE_NAME = /(["'`])([A-Za-z][\w-]*(?:\.[\w-]+)*)\1/g;
 
-const CLIENT = '@getstrata/bootstrap/react';
+/** What page code imports from the framework. */
+const CLIENTS = ['@getstrata/framework/react', '@getstrata/bootstrap/react'];
 
 /** A file name of its own for each page: no two page names give the same one. */
 function entryName(page: string): string {
@@ -86,9 +90,9 @@ async function loadPages(root: string): Promise<PageModule[]> {
 	);
 }
 
-/** The version of the installed package the application resolves `specifier` into. */
-async function installedVersion(root: string, specifier: string): Promise<string> {
-	let directory = dirname(Bun.resolveSync(specifier, root));
+/** The version of the package that holds `file`. */
+async function packageVersion(file: string): Promise<string> {
+	let directory = dirname(file);
 
 	while (!(await Bun.file(join(directory, 'package.json')).exists())) {
 		directory = dirname(directory);
@@ -106,8 +110,9 @@ async function sourceHash(root: string): Promise<string> {
 	const hash = new Bun.CryptoHasher('sha256');
 
 	// An application without sources may have neither installed.
-	for (const name of files.length ? ['react', CLIENT] : []) {
-		hash.update(`${name}@${await installedVersion(root, name)}\0`);
+	if (files.length) {
+		hash.update(`react@${await packageVersion(Bun.resolveSync('react', root))}\0`);
+		hash.update(`framework@${await packageVersion(import.meta.path)}\0`);
 	}
 
 	for (const path of files.sort()) {
@@ -172,12 +177,12 @@ function refusedImport(root: string, path: string, importer: string): string | u
 		return 'Pages import no stylesheet or asset files: put them in public/ and link them from resources/js/layout.tsx.';
 	}
 
-	if (path === CLIENT) {
+	if (CLIENTS.includes(path)) {
 		return undefined;
 	}
 
 	if (path.startsWith('@getstrata/')) {
-		return `Page code imports only ${CLIENT} from the framework; use "import type" for types.`;
+		return `Page code imports only ${CLIENTS[0]} from the framework; use "import type" for types.`;
 	}
 
 	const resolved = Bun.resolveSync(path, dirname(importer));
@@ -200,7 +205,7 @@ function guard(root: string): import('bun').BunPlugin {
 				if (within(root, importer) && !importer.includes(`${sep}node_modules${sep}`)) {
 					const refusal = refusedImport(root, path, importer);
 
-					if (refusal && !within(join(root, ENTRIES), importer)) {
+					if (refusal) {
 						throw new Error(`${relative(root, importer)} imports "${path}". ${refusal}`);
 					}
 				}
@@ -226,8 +231,8 @@ async function buildPages(root: string): Promise<PageBuild> {
 
 	const entries = Object.fromEntries(
 		hydrating.map((page) => [
-			join(root, ENTRIES, `${entryName(page.name)}.ts`),
-			`import { hydratePage } from "${CLIENT}/hydrate";\nimport page from ${JSON.stringify(page.file)};\nhydratePage(page);\n`,
+			join(ENTRIES, `${entryName(page.name)}.ts`),
+			`import { hydratePage } from "@getstrata/bootstrap/react/hydrate";\nimport page from ${JSON.stringify(page.file)};\nhydratePage(page);\n`,
 		]),
 	);
 

@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 
-import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { CACHE_TOKEN, QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { service, type ServiceDeclaration, valueService } from '@getstrata/core/contracts/services';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
@@ -24,7 +24,7 @@ import {
 } from '../application/definition';
 import { APPLICATION_QUEUE } from '../application/services';
 import { LISTENABLE_EVENT_BUS_TOKEN } from '../eventBusToken';
-import { CORE_EVENT_BUS_TOKEN } from '../events';
+import { EVENTS_TOKEN } from '../events';
 import { createInProcessHandler } from '../web/server';
 
 import {
@@ -237,12 +237,12 @@ export async function startTestApplication(options: UseApplicationOptions) {
 	const replaced = new Set(options.services?.map(({ token }) => token));
 
 	const services = [
-		service(CORE_QUEUE_TOKEN, {
+		service(QUEUE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
 			create: (selected) => queue.wrap(selected.capabilities.dispatcher),
 		}),
-		valueService(CORE_EVENT_BUS_TOKEN, bus),
+		valueService(EVENTS_TOKEN, bus),
 		valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),
 	].filter(({ token }) => !replaced.has(token));
 
@@ -335,7 +335,7 @@ export async function startTestApplication(options: UseApplicationOptions) {
 		tools: testTools,
 		async reset() {
 			await database.reset();
-			await booted.context.container.resolve(CORE_CACHE_TOKEN).flush();
+			await booted.context.container.resolve(CACHE_TOKEN).flush();
 			await clearRedis();
 			lines.splice(0);
 			mail.clear();

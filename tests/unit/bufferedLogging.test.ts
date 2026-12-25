@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
 	appLogger,
@@ -313,7 +313,7 @@ test('boot resolves LOG_LEVEL independently and pauses output until resource own
 			defineProvider({
 				name: 'logging.test',
 				setup(scope) {
-					scope.resolve(CORE_LOGGER_TOKEN).error('owned');
+					scope.resolve(LOGGER_TOKEN).error('owned');
 				},
 			}),
 		],
@@ -544,7 +544,7 @@ test('application teardown bounds blocked log output and closes only its explici
 			defineProvider({
 				name: 'blocked.logs',
 				setup(scope) {
-					scope.resolve(CORE_LOGGER_TOKEN).error('retained');
+					scope.resolve(LOGGER_TOKEN).error('retained');
 				},
 			}),
 		],
@@ -588,7 +588,7 @@ test('startup failure rolls back the acquired logging resource', async () => {
 			defineProvider({
 				name: 'startup.failure',
 				setup(scope) {
-					scope.resolve(CORE_LOGGER_TOKEN).info('starting');
+					scope.resolve(LOGGER_TOKEN).info('starting');
 					throw new Error('setup failed');
 				},
 			}),
@@ -649,7 +649,7 @@ test('reused service declarations still allocate an independent logger for each 
 				defineProvider({
 					name: 'logger.identity',
 					setup(scope) {
-						loggers.push(scope.resolve(CORE_LOGGER_TOKEN));
+						loggers.push(scope.resolve(LOGGER_TOKEN));
 					},
 				}),
 			],

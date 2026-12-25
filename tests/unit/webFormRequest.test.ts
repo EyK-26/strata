@@ -2,21 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import {
-	arrayRule,
-	booleanRule,
-	emailRule,
-	enumRule,
-	integerRule,
-	jsonRule,
-	nullable,
-	optional,
-	pattern,
-	present,
-	required,
-	sometimes,
-	stringRule,
-} from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 class CreateWidgetRequest extends WebFormRequest<{ name: string }> {
 	constructor(private readonly allowed: boolean = true) {
@@ -182,15 +168,15 @@ describe('WebFormRequest', () => {
 
 describe('schema-based web form requests', () => {
 	const ProjectRequest = WebFormRequest.rules({
-		name: [required(), stringRule()],
-		status: [required(), enumRule(['open', 'closed'])],
-		seats: [optional(), integerRule()],
-		billing: [optional(), emailRule()],
-		priority: { label: 'Priority', rules: [sometimes(), enumRule(['low', 'high'])] },
-		notes: [optional(), stringRule()],
-		archived: [optional(), booleanRule()],
-		tags: [optional(), arrayRule(stringRule())],
-		members: [optional(), arrayRule(integerRule())],
+		name: [rule.required(), rule.string()],
+		status: [rule.required(), rule.enum(['open', 'closed'])],
+		seats: [rule.optional(), rule.integer()],
+		billing: [rule.optional(), rule.email()],
+		priority: { label: 'Priority', rules: [rule.sometimes(), rule.enum(['low', 'high'])] },
+		notes: [rule.optional(), rule.string()],
+		archived: [rule.optional(), rule.boolean()],
+		tags: [rule.optional(), rule.array(rule.string())],
+		members: [rule.optional(), rule.array(rule.integer())],
 	});
 
 	const fields: [string, string][] = [
@@ -233,7 +219,7 @@ describe('schema-based web form requests', () => {
 		});
 
 		test(`${encoding}: emptying a nullable number clears it`, async () => {
-			const Task = WebFormRequest.rules({ hours: [nullable(), integerRule()] });
+			const Task = WebFormRequest.rules({ hours: [rule.nullable(), rule.integer()] });
 
 			await expect(
 				new Task().validate(
@@ -275,11 +261,11 @@ describe('schema-based web form requests', () => {
 			).resolves.toMatchObject({ tags: ['x', 'y'] });
 		});
 
-		test(`${encoding}: blank entries leave an array empty, which required() refuses`, async () => {
+		test(`${encoding}: blank entries leave an array empty, which rule.required() refuses`, async () => {
 			await expect(
 				submit(encode([...fields, ['tags', ''], ['members', ' ']])),
 			).resolves.toMatchObject({ tags: [], members: [] });
-			const Required = WebFormRequest.rules({ tags: [required(), arrayRule(stringRule())] });
+			const Required = WebFormRequest.rules({ tags: [rule.required(), rule.array(rule.string())] });
 
 			await expect(
 				new Required().validate(
@@ -360,9 +346,9 @@ describe('schema-based web form requests', () => {
 
 test('a jsonRule field of a form is read as JSON, and a JSON body is taken as it is', async () => {
 	const Settings = WebFormRequest.rules({
-		required: [present(), jsonRule()],
-		cleared: [nullable(), jsonRule()],
-		defaulted: [sometimes(), present(), jsonRule()],
+		required: [rule.present(), rule.json()],
+		cleared: [rule.nullable(), rule.json()],
+		defaulted: [rule.sometimes(), rule.present(), rule.json()],
 	});
 
 	const form = (values: Record<string, string>) =>
@@ -401,9 +387,9 @@ test('a jsonRule field of a form is read as JSON, and a JSON body is taken as it
 
 test('a blank input of a pattern that refuses empty text is not filled in', async () => {
 	const Keys = WebFormRequest.rules({
-		cleared: [nullable(), stringRule(), pattern(/^[0-9]+$/)],
-		kept: [nullable(), stringRule(), pattern(/^[0-9]*$/)],
-		needed: [required(), stringRule(), pattern(/^[0-9]+$/g)],
+		cleared: [rule.nullable(), rule.string(), rule.pattern(/^[0-9]+$/)],
+		kept: [rule.nullable(), rule.string(), rule.pattern(/^[0-9]*$/)],
+		needed: [rule.required(), rule.string(), rule.pattern(/^[0-9]+$/g)],
 	});
 
 	const form = (values: Record<string, string>) =>

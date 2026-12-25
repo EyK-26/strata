@@ -279,7 +279,7 @@ function handleAttempt(
 	execution: ExecutionContext | undefined,
 ): Promise<void> {
 	if (job.tenantScope !== 'database') {
-		return runJobHandler(job, envelope.payload, context, (scope) =>
+		return runJobHandler(job, envelope.name, envelope.payload, context, (scope) =>
 			job.handle(envelope.payload, scope, execution),
 		);
 	}
@@ -298,7 +298,7 @@ function handleAttempt(
 		);
 	}
 
-	return runJobHandler(job, envelope.payload, context, ({ signal }) =>
+	return runJobHandler(job, envelope.name, envelope.payload, context, ({ signal }) =>
 		withTenantDatabase(async (tenantDatabase) => {
 			signal.throwIfAborted();
 			await job.handle(envelope.payload, { ...rest, tenant, tenantDatabase, signal }, execution);

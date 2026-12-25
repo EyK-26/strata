@@ -661,12 +661,12 @@ test('model:sync prints the lines that expose a column and where a removed one i
 	await app.run('model:sync', ['Product', '--dry-run']);
 	const output = app.text();
 
-	const stamp = 'added: [nullable(), dateTimeRule()],';
+	const stamp = 'added: [rule.nullable(), rule.timestamp()],';
 
 	for (const line of [
-		'src/http/requests/StoreProductRequest.ts, in the rules (import dateTimeRule, nullable from "@getstrata/core/validation/rules"):\n    ' +
+		'src/http/requests/StoreProductRequest.ts, in the rules (import rule from "@getstrata/core/validation/rules"):\n    ' +
 			stamp,
-		'src/http/requests/UpdateProductRequest.ts, in the rules (import dateTimeRule, nullable, sometimes from "@getstrata/core/validation/rules"):\n    added: [sometimes(), nullable(), dateTimeRule()],',
+		'src/http/requests/UpdateProductRequest.ts, in the rules (import rule from "@getstrata/core/validation/rules"):\n    added: [rule.sometimes(), rule.nullable(), rule.timestamp()],',
 		'src/db/factories/ProductFactory.ts, in the definition:\n    added: null,',
 		'src/db/seeders/ProductSeeder.ts, in the values passed to create():\n    added: null,',
 		'src/http/resources/ProductResource.ts, in the resource (import serializeDate from "@getstrata/core/http/resources"):\n    added: { schema: ',

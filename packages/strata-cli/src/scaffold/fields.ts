@@ -1,6 +1,6 @@
 /** The `--fields` grammar shared by every generator. */
 import type { ModelFieldType } from '@getstrata/core/database/model';
-import { bigintString } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import type { KeyColumn } from './tableDeclarations.ts';
 
@@ -245,7 +245,7 @@ function defaultValue(
 			return shape.values?.includes(text) ? text : undefined;
 		case 'bigint':
 			// As written in decimal, `-007` is -7: the rule then judges the range.
-			return /^-?\d+$/.test(text) ? bigintString().normalize(String(BigInt(text))) : undefined;
+			return /^-?\d+$/.test(text) ? rule.bigint().normalize(String(BigInt(text))) : undefined;
 		case 'string':
 			return text && text.length <= 255 ? text : undefined;
 		case 'text':

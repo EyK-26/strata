@@ -18,6 +18,7 @@ const AUTHOR = 'EyK-26';
 const PACKAGE_DIRS: Record<string, string> = {
 	'@getstrata/core': 'packages/strata-core/package.json',
 	'@getstrata/bootstrap': 'packages/strata-bootstrap/package.json',
+	'@getstrata/framework': 'packages/strata-framework/package.json',
 	'@getstrata/cli': 'packages/strata-cli/package.json',
 	'@getstrata/starter': 'packages/strata-starter/package.json',
 	'create-strata': 'packages/create-strata/package.json',
@@ -52,8 +53,8 @@ type Manifest = Partial<Record<(typeof RANGE_SECTIONS)[number], Record<string, s
 
 /**
  * The framework packages are released together, and an install holds one copy of each class
- * they compare with `instanceof`. Their ranges stay on one major (`bun run bump` retargets
- * them): a minimum would let a later core major meet an older bootstrap or CLI.
+ * they compare with `instanceof`. They pin each other to the exact release (`bun run bump`
+ * retargets the pins).
  */
 function isFrameworkPackage(name: string): boolean {
 	return name.startsWith('@getstrata/') || name === 'create-strata';
@@ -97,7 +98,7 @@ function checkDependencyRanges(
 
 				if (range !== expected) {
 					mismatches.push(
-						`${file}: ${section}.${name} must be ${expected}; framework packages move together on one major.`,
+						`${file}: ${section}.${name} must be ${expected}; framework packages move together.`,
 					);
 				}
 
@@ -185,9 +186,7 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 		};
 
 		packages.push(packageJson);
-		mismatches.push(
-			...checkDependencyRanges(relativePath, packageJson, locked, () => `^${release}`),
-		);
+		mismatches.push(...checkDependencyRanges(relativePath, packageJson, locked, () => release));
 
 		const optionalPeer = OPTIONAL_RUNTIME_PEERS[name];
 

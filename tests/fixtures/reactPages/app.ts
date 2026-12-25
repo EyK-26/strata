@@ -2,8 +2,7 @@ import { defineModel, field } from '@getstrata/core/database/model';
 /** A small application for the pages in `resources/js`, over PostgreSQL with row-level security. */
 import { ValidationError } from '@getstrata/core/errors/http';
 import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { booleanRule, required, stringRule } from '@getstrata/core/validation/rules';
-import { fileRule } from '@getstrata/core/validation/uploads';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { buildApplication, defineApplication } from '../../../src/bootstrap/application';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
@@ -58,18 +57,18 @@ class Project extends defineModel({
 	static $timestamps = false;
 }
 
-class StoreProject extends WebFormRequest.rules({ name: [required(), stringRule()] }) {}
+class StoreProject extends WebFormRequest.rules({ name: [rule.required(), rule.string()] }) {}
 
 class UpdateProject extends WebFormRequest.rules({
-	name: [required(), stringRule()],
-	cover: [fileRule({ types: ['text/plain'], maxBytes: 1000 })],
+	name: [rule.required(), rule.string()],
+	cover: [rule.file({ types: ['text/plain'], maxBytes: 1000 })],
 }) {}
 
 class UpdatePreferences extends WebFormRequest.rules({
-	name: [required(), stringRule()],
-	visible: [booleanRule()],
-	colour: [required(), stringRule()],
-	cover: [fileRule({ types: ['text/plain'], maxBytes: 1000 })],
+	name: [rule.required(), rule.string()],
+	visible: [rule.boolean()],
+	colour: [rule.required(), rule.string()],
+	cover: [rule.file({ types: ['text/plain'], maxBytes: 1000 })],
 }) {}
 
 const shown = (project: Project) => ({ id: project.get('id'), name: project.get('name') });

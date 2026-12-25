@@ -279,7 +279,15 @@ function shutdown(mode: Mode): string[] {
 /** The fields each mode's result carries beyond those every mode shares. */
 const OWN_FIELDS: Record<Mode, readonly string[]> = {
 	http: ['server'],
-	command: ['unmetCapabilities', 'models', 'services', 'schedule', 'seed', 'outboxOperations'],
+	command: [
+		'unmetCapabilities',
+		'models',
+		'services',
+		'commandScope',
+		'schedule',
+		'seed',
+		'outboxOperations',
+	],
 	worker: ['worker'],
 	'outbox-worker': ['outboxWorker'],
 };

@@ -3,11 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runCli } from '@getstrata/cli';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';
 
 import { secretsCheckCommand } from '../../../packages/strata-cli/src/commands/secretsCheck';
 import * as loader from '../../../packages/strata-cli/src/loadApplication';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 import type { ComposedApplication } from '../../../src/bootstrap/application';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 

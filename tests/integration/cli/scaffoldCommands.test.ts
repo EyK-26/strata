@@ -3,8 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ensureDirectory } from '@getstrata/cli/scaffold';
-
+import { ensureDirectory } from '../../../packages/strata-cli/src/scaffold';
 import { captureConsole, repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
@@ -39,7 +38,7 @@ afterEach(async () => {
 describe('makeModuleCommand', () => {
 	test('creates a module scaffold in a temp directory', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -84,7 +83,7 @@ describe('makeModuleCommand', () => {
 
 	test('creates web scaffolds when --web is passed', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -107,7 +106,7 @@ describe('makeModuleCommand', () => {
 	test('writes React pages under resources/js/pages even when views/ exists', async () => {
 		await withTempWorkspace(async (workspace) => {
 			await ensureDirectory(join(workspace, 'views'));
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -125,7 +124,7 @@ describe('makeModuleCommand', () => {
 
 	test('make:module registers its model and abilities in its own manifest', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -154,14 +153,14 @@ describe('makeModuleCommand', () => {
 	});
 
 	test('requires a module name', async () => {
-		const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+		const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeModuleCommand()).rejects.toThrow('make:module requires a name.');
 	});
 
 	test('rejects duplicate modules', async () => {
 		await withTempWorkspace(async () => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await makeModuleCommand('duplicate-module');
 			await expect(makeModuleCommand('duplicate-module')).rejects.toThrow('Module already exists:');
@@ -172,7 +171,7 @@ describe('makeModuleCommand', () => {
 		'RLS app writes a tenant-owned API module and separate migration (explicit flag %s)',
 		async (explicit) => {
 			await withTempWorkspace(async (workspace) => {
-				const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+				const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 				await ensureDirectory(join(workspace, 'src'));
 				await writeFile(
@@ -220,7 +219,7 @@ describe('makeModuleCommand', () => {
 
 	test('a React RLS app can scaffold the API and workspace list page together', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await ensureDirectory(join(workspace, 'src'));
 			await writeFile(
@@ -243,7 +242,7 @@ describe('makeModuleCommand', () => {
 
 	test('RLS mode requires an app configured for RLS before writing output', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
 			await ensureDirectory(join(workspace, 'src'));
@@ -258,7 +257,7 @@ describe('makeModuleCommand', () => {
 
 	test('RLS mode leaves a retryable workspace when the migration cannot be written', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await ensureDirectory(join(workspace, 'src'));
 			await writeFile(
@@ -279,7 +278,7 @@ describe('makeModuleCommand', () => {
 	});
 
 	test('rejects invalid module names', async () => {
-		const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+		const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeModuleCommand('!!!')).rejects.toThrow(
 			'make:module requires a valid relative name',
@@ -290,7 +289,7 @@ describe('makeModuleCommand', () => {
 describe('makeMigrationCommand', () => {
 	test('creates a migration file in the temp migrations directory', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeMigrationCommand } = await import('@getstrata/cli/scaffold');
+			const { makeMigrationCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -322,13 +321,13 @@ describe('makeMigrationCommand', () => {
 	});
 
 	test('requires a migration name', async () => {
-		const { makeMigrationCommand } = await import('@getstrata/cli/scaffold');
+		const { makeMigrationCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeMigrationCommand()).rejects.toThrow('make:migration requires a name.');
 	});
 
 	test('rejects invalid migration names', async () => {
-		const { makeMigrationCommand } = await import('@getstrata/cli/scaffold');
+		const { makeMigrationCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeMigrationCommand('!!!')).rejects.toThrow(
 			'make:migration requires a valid relative name',
@@ -339,9 +338,9 @@ describe('makeMigrationCommand', () => {
 describe('makeFactoryCommand', () => {
 	test('creates a factory file for an existing module', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
-			const { makeFactoryCommand } = await import('@getstrata/cli/scaffold');
+			const { makeFactoryCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await makeModuleCommand('widget');
 
@@ -374,7 +373,7 @@ describe('makeFactoryCommand', () => {
 	});
 
 	test('requires a model name', async () => {
-		const { makeFactoryCommand } = await import('@getstrata/cli/scaffold');
+		const { makeFactoryCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeFactoryCommand()).rejects.toThrow('make:factory requires a model name.');
 	});
@@ -383,7 +382,7 @@ describe('makeFactoryCommand', () => {
 describe('makeJobCommand', () => {
 	test('creates a job file under src/jobs', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeJobCommand } = await import('@getstrata/cli/scaffold');
+			const { makeJobCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -398,14 +397,14 @@ describe('makeJobCommand', () => {
 			expect(await Bun.file(jobPath).exists()).toBe(true);
 			const jobSource = await Bun.file(jobPath).text();
 
-			expect(jobSource).toContain('from "@getstrata/core/queue"');
+			expect(jobSource).toContain('from "@getstrata/bootstrap/jobs"');
 			expect(jobSource).toContain('name: "send-invoice"');
 			expect(output.logs[0]).toBe('Created job in: src/jobs/SendInvoiceJob.ts');
 		});
 	});
 
 	test('requires a job name', async () => {
-		const { makeJobCommand } = await import('@getstrata/cli/scaffold');
+		const { makeJobCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeJobCommand()).rejects.toThrow('make:job requires a job name.');
 	});
@@ -414,7 +413,7 @@ describe('makeJobCommand', () => {
 describe('makePolicyCommand', () => {
 	test('creates a named policy without requiring a module', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makePolicyCommand } = await import('@getstrata/cli/scaffold');
+			const { makePolicyCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -465,7 +464,7 @@ assert.equal(await policy[action](user,{id:5}),user?.role==="admin",action);
 	});
 
 	test('requires a policy name', async () => {
-		const { makePolicyCommand } = await import('@getstrata/cli/scaffold');
+		const { makePolicyCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makePolicyCommand()).rejects.toThrow('make:policy requires a policy name.');
 	});
@@ -474,7 +473,7 @@ assert.equal(await policy[action](user,{id:5}),user?.role==="admin",action);
 describe('makeRequestCommand', () => {
 	test('creates a named FormRequest without requiring a module', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeRequestCommand } = await import('@getstrata/cli/scaffold');
+			const { makeRequestCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await makeRequestCommand('StoreCatalogRequest');
 			const path = join(workspace, 'src/http/requests/StoreCatalogRequest.ts');
@@ -489,7 +488,7 @@ describe('makeRequestCommand', () => {
 	});
 
 	test('requires a request name', async () => {
-		const { makeRequestCommand } = await import('@getstrata/cli/scaffold');
+		const { makeRequestCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeRequestCommand()).rejects.toThrow('make:request requires a request name.');
 	});
@@ -498,7 +497,7 @@ describe('makeRequestCommand', () => {
 describe('makeListenerCommand', () => {
 	test('creates a listener file under src/listeners', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
+			const { makeListenerCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			const output = captureConsole();
 
@@ -510,8 +509,8 @@ describe('makeListenerCommand', () => {
 
 			const listenerPath = join(workspace, 'src/listeners/InvoicePaid.ts');
 
-			expect(await Bun.file(listenerPath).text()).toContain(
-				'export default defineEventListener("invoice.paid"',
+			expect(await Bun.file(listenerPath).text()).toMatch(
+				/export default defineEventListener\(\s*"invoice\.paid"/,
 			);
 			expect(
 				output.logs.some((line) => line.includes('discovers this listener for "invoice.paid"')),
@@ -520,7 +519,7 @@ describe('makeListenerCommand', () => {
 	});
 
 	test('requires a listener name', async () => {
-		const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
+		const { makeListenerCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeListenerCommand('--event', 'invoice.paid')).rejects.toThrow(
 			'make:listener takes one name, --event',
@@ -529,7 +528,7 @@ describe('makeListenerCommand', () => {
 
 	test('rejects an invalid event directory before writing a listener', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
+			const { makeListenerCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			await ensureDirectory(join(workspace, 'src'));
 			await writeFile(join(workspace, 'src/events'), 'this path is a file');
@@ -597,7 +596,7 @@ test('make:model emits an executable class usable through session registration a
 
 test('job names with a Job suffix do not repeat it', async () => {
 	await withTempWorkspace(async (workspace) => {
-		const { makeJobCommand } = await import('@getstrata/cli/scaffold');
+		const { makeJobCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await makeJobCommand('SendInvoiceJob');
 		const source = await Bun.file(join(workspace, 'src/jobs/SendInvoiceJob.ts')).text();
@@ -614,9 +613,9 @@ test('model listeners reference existing standalone and module model classes', a
 		const { makeModelCommand } =
 			await import('../../../packages/strata-cli/src/scaffold/makeModel');
 
-		const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+		const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
-		const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
+		const { makeListenerCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 		await expect(makeListenerCommand('missing', '--event=contacts.created')).rejects.toThrow(
 			'Model Contact was not found',
@@ -632,8 +631,8 @@ test('model listeners reference existing standalone and module model classes', a
 		] as const) {
 			await makeModelCommand(model);
 			await makeListenerCommand(`Watch${model}`, '--event', `${table}.created`);
-			expect(await Bun.file(join(workspace, 'src/listeners', `Watch${model}.ts`)).text()).toContain(
-				`defineModelListener(${model}, "created"`,
+			expect(await Bun.file(join(workspace, 'src/listeners', `Watch${model}.ts`)).text()).toMatch(
+				new RegExp(`defineModelListener\\(\\s*${model},\\s*"created"`),
 			);
 		}
 
@@ -642,7 +641,7 @@ test('model listeners reference existing standalone and module model classes', a
 		const source = await Bun.file(join(workspace, 'src/listeners/Welcome.ts')).text();
 
 		expect(source).toContain('import { Contact } from "../models/Contact.ts"');
-		expect(source).toContain('defineModelListener(Contact, "created"');
+		expect(source).toMatch(/defineModelListener\(\s*Contact,\s*"created"/);
 		await makeModuleCommand('invoice');
 		await makeListenerCommand('invoice created', '--event', 'invoices.created');
 		expect(await Bun.file(join(workspace, 'src/listeners/InvoiceCreated.ts')).text()).toContain(
@@ -662,7 +661,7 @@ test('module compatibility checks selected app choices before writes or boot', a
 				join(workspace, 'src/app.ts'),
 				`export default { ${choices.views ? 'frontend: "react", ' : ''}tenancy: "${choices.tenancy}", auth: {} };`,
 			);
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+			const { makeModuleCommand } = await import('../../../packages/strata-cli/src/scaffold');
 
 			if (choices.tenancy === 'rls') {
 				await makeModuleCommand('Product', '--web');

@@ -171,7 +171,7 @@ is `RATE_LIMIT_PER_MINUTE` requests per API identity, HTTP method and registered
 integer, 120 when unset. An invalid value stops the application at boot. A route receives
 its throttle after authentication and tenant resolution, before business work starts.
 Web routes and routes with an explicit `throttle` option
-(`'login'`, `'register'` or a name registered with `defineThrottles`; see
+(`'login'`, `'register'` or a name in the `throttles` of `defineApplication`; see
 [tenancy](TENANCY.md)) do not take the API limit.
 
 The application owns the throttle store used by its kernels. With the memory

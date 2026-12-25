@@ -1,5 +1,4 @@
 export { createSqlOutboxBindings } from './bindings';
-export { defineDurableListener, type DurableListenerDefinition } from './defineDurableListener';
 export type {
 	OutboxMetricState,
 	OutboxMetricsCollector,

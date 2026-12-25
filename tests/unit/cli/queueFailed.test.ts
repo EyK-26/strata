@@ -1,9 +1,10 @@
 import { expect, mock, spyOn, test } from 'bun:test';
 
-import { queueFailedCommand } from '@getstrata/cli/queueFailed';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
 import { createApplication } from '@getstrata/core/runtime/application';
+
+import { queueFailedCommand } from '../../../packages/strata-cli/src/queueFailed';
 
 test('requires a valid row ID and an explicit local environment before booting', async () => {
 	const boot = mock(() => {

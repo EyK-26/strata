@@ -15,7 +15,7 @@ import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import { FormRequest } from '@getstrata/core/http/formRequest';
@@ -23,7 +23,7 @@ import { NO_PROXY_TRUST } from '@getstrata/core/http/proxyTrust';
 import { Logger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
@@ -62,7 +62,7 @@ const config = runtimeSettings();
 
 config.appUrl = 'https://probe.example';
 container.set(APPLICATION_SETTINGS, config);
-container.set(CORE_LOGGER_TOKEN, logger);
+container.set(LOGGER_TOKEN, logger);
 container.set(HTTP_PERSISTENCE_OPTIONS, {
 	// Only the signed-in workload presents a credential, so only it reaches this.
 	metadata: Object.assign(
@@ -93,7 +93,7 @@ const dependencies = {
 
 const kernel = createHttpKernel(dependencies);
 
-class Named extends FormRequest.rules({ name: [required(), stringRule()] }) {}
+class Named extends FormRequest.rules({ name: [rule.required(), rule.string()] }) {}
 
 const hello = () => Response.json({ ok: true });
 

@@ -139,7 +139,7 @@ async function bootCommandContext(
 ) {
 	const application = await (await loadApplication(app)).boot({ mode: 'command', environment });
 
-	const { config, invoke, operations, outbox, queue, services, url } = application;
+	const { commandScope, config, invoke, operations, outbox, queue, services, url } = application;
 
 	const context: Pick<
 		Parameters<ApplicationCommand['run']>[0],
@@ -147,19 +147,8 @@ async function bootCommandContext(
 	> = {
 		app: { config, invoke, operations, outbox, queue, url },
 		services,
-		withDatabase: (work) => invoke({ kind: 'command' }, ({ database }) => work(database)),
-		async withWorkspace(workspaceId, work) {
-			const tenantId = Number(workspaceId);
-
-			if (!workspaceId || !/^[1-9]\d*$/.test(workspaceId) || !Number.isSafeInteger(tenantId)) {
-				throw new Error('workspace-id must be a positive integer.');
-			}
-
-			return invoke(
-				{ kind: 'command', tenant: { id: tenantId }, signal: signal?.() },
-				({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId }, work),
-			);
-		},
+		withDatabase: (work) => commandScope.withDatabase(work, signal?.()),
+		withWorkspace: (workspaceId, work) => commandScope.withWorkspace(workspaceId, work, signal?.()),
 	};
 
 	return { application, context };

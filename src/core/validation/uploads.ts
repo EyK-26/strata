@@ -51,7 +51,7 @@ export function fileReader({ types, maxBytes = DEFAULT_MAX_UPLOAD_BYTES }: FileP
 }
 
 /**
- * A file field of a request class; the validated input holds the `File`. Its declared type and
+ * A file field of a request class (`rule.file`); the validated input holds the `File`. Its declared type and
  * size are checked with the other rules, and its content before the request is accepted.
  */
 export function fileRule(policy: FilePolicy): FileValidationRule {

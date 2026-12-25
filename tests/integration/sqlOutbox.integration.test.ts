@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
@@ -29,12 +29,12 @@ import {
 	type DurableListener,
 	type SqlOutbox,
 } from '@getstrata/core/events/outbox';
-import { defineJob } from '@getstrata/core/queue/job';
 import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { runOutboxWorkerCommand } from '../../packages/strata-cli/src/outboxWorker';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresDialect } from '../../src/core/database/sqlDialects';
@@ -122,7 +122,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	const FlowStep = defineJob({
 		name: 'effect.flow',
-		dependencies: {},
 		async handle({ key }: { key: string }, ctx) {
 			if (!ctx.withTenantDatabase || !ctx.tenant) {
 				throw new Error('Missing tenant.');

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
 	CORE_AUTH_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
-	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
@@ -158,7 +158,7 @@ describe('HttpKernel', () => {
 		config.redisUrl = '';
 		const dependencies = createKernelDependencies(config);
 
-		dependencies.container.set(CORE_THROTTLE_QUOTA_POLICY_TOKEN, () => 0);
+		dependencies.container.set(CORE_HTTP_THROTTLES_TOKEN, { api: { quota: () => 0 } });
 		const kernel = createHttpKernel(dependencies);
 
 		const response = await kernel.route(async () => new Response('bypass'))(

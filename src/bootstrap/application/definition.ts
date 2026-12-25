@@ -2,6 +2,10 @@ import { join, resolve } from 'node:path';
 
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
+import {
+	type ApplicationThrottles,
+	validateThrottles,
+} from '@getstrata/core/http/throttleMiddleware';
 import type { MailDriver } from '@getstrata/core/mail/mailer';
 import { findApplicationRoot } from '@getstrata/core/runtime/appEnv';
 import type { AuthEventLogger } from '@getstrata/core/security/securityEvents';
@@ -81,6 +85,11 @@ export interface ApplicationInput<
 		/** Forget a model's cached reads when it is written; on by default. */
 		readonly invalidateOnModelWrite?: boolean;
 	};
+	/**
+	 * The application's own route throttles by name, and `api.quota` to decide each caller's
+	 * attempt limit on the API.
+	 */
+	readonly throttles?: ApplicationThrottles;
 	/** RLS: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
 }
@@ -125,7 +134,10 @@ function defineApplication<const A extends AuthDefinition | undefined = undefine
 		);
 	}
 
-	const definition = Object.freeze({ ...input });
+	const definition = Object.freeze({
+		...input,
+		throttles: input.throttles === undefined ? undefined : validateThrottles(input.throttles),
+	});
 
 	DEFINITIONS.add(definition);
 
@@ -201,6 +213,7 @@ function compose(app: ApplicationDefinition, root: string) {
 		tenantScopedCache: app.cache?.tenantScoped,
 		queueIdentity: app.queue?.identity,
 		outbox: app.outbox,
+		throttles: app.throttles,
 		automaticModelCacheInvalidation: app.cache?.invalidateOnModelWrite,
 		register: app.register,
 		resolveTenant,

@@ -2,7 +2,20 @@ import { ValidationError } from '@getstrata/core/errors/http';
 
 import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
-import { isJsonObject } from './conditions';
+import {
+	after,
+	before,
+	different,
+	distinct,
+	isJsonObject,
+	multipleOf,
+	prohibitedIf,
+	requiredIf,
+	requiredUnless,
+	requiredWith,
+	same,
+} from './conditions';
+import { fileRule } from './uploads';
 
 type RuleSchema = Exclude<OpenApiSchema, boolean>;
 
@@ -464,7 +477,7 @@ function booleanRule(): ValueValidationRule<boolean, 'boolean'> {
 	});
 }
 
-function numberRule(options: IntegerValidationOptions = {}): ValueValidationRule<number, 'number'> {
+function numberRule(options: NumberValidationOptions = {}): ValueValidationRule<number, 'number'> {
 	return parsedRule('number', 'a finite number', (value) => {
 		const parsed =
 			typeof value === 'number'
@@ -585,12 +598,17 @@ function objectRule<const TSchema extends ValidationSchema>(
 	);
 }
 
-interface IntegerValidationOptions {
+interface NumberValidationOptions {
 	/** Default true coerces whole decimal form strings; false requires JSON numbers. */
 	allowNumericStrings?: boolean;
 }
 
-function integerValue(value: unknown, options: IntegerValidationOptions): number | undefined {
+interface IntegerValidationOptions extends NumberValidationOptions {
+	minimum?: number;
+	maximum?: number;
+}
+
+function integerValue(value: unknown, options: NumberValidationOptions): number | undefined {
 	if (typeof value === 'number') {
 		return Number.isSafeInteger(value) ? value : undefined;
 	}
@@ -608,14 +626,40 @@ function integerValue(value: unknown, options: IntegerValidationOptions): number
 	return undefined;
 }
 
+/** What the message says an integer must be, within the bounds that were asked for. */
+function integerDescription({ minimum, maximum }: IntegerValidationOptions): string {
+	if (maximum !== undefined) {
+		return minimum === undefined
+			? `an integer of at most ${maximum}`
+			: `an integer between ${minimum} and ${maximum}`;
+	}
+
+	if (minimum === undefined) {
+		return 'an integer';
+	}
+
+	return minimum === 1 ? 'a positive integer' : `an integer of at least ${minimum}`;
+}
+
 function integerRule(
 	options: IntegerValidationOptions = {},
 ): ValueValidationRule<number, 'integer'> {
-	return parsedRule('integer', 'an integer', (value) => integerValue(value, options), {
-		type: 'integer',
-		minimum: Number.MIN_SAFE_INTEGER,
-		maximum: Number.MAX_SAFE_INTEGER,
-	});
+	const { minimum = Number.MIN_SAFE_INTEGER, maximum = Number.MAX_SAFE_INTEGER } = options;
+
+	if (!Number.isSafeInteger(minimum) || !Number.isSafeInteger(maximum) || minimum > maximum) {
+		throw new TypeError('Integer bounds must be safe integers in ascending order.');
+	}
+
+	return parsedRule(
+		'integer',
+		integerDescription(options),
+		(value) => {
+			const parsed = integerValue(value, options);
+
+			return parsed !== undefined && parsed >= minimum && parsed <= maximum ? parsed : undefined;
+		},
+		{ type: 'integer', minimum, maximum },
+	);
 }
 
 /** A PostgreSQL BIGINT as text, which keeps the digits a number would lose. */
@@ -668,42 +712,6 @@ function confirmed(fieldName: string): ValidationRule {
 
 		return undefined;
 	};
-}
-
-function positiveIntegerRule(
-	options: IntegerValidationOptions = {},
-): ValueValidationRule<number, 'integer'> {
-	return parsedRule(
-		'integer',
-		'a positive integer',
-		(value) => {
-			const parsed = integerValue(value, options);
-
-			return parsed !== undefined && parsed > 0 ? parsed : undefined;
-		},
-		{ type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-	);
-}
-
-function integerRange(
-	minimum: number,
-	maximum: number,
-	options: IntegerValidationOptions = {},
-): ValueValidationRule<number, 'integer'> {
-	if (!Number.isSafeInteger(minimum) || !Number.isSafeInteger(maximum) || minimum > maximum) {
-		throw new TypeError('Integer range bounds must be safe integers in ascending order.');
-	}
-
-	return parsedRule(
-		'integer',
-		`an integer between ${minimum} and ${maximum}`,
-		(value) => {
-			const parsed = integerValue(value, options);
-
-			return parsed !== undefined && parsed >= minimum && parsed <= maximum ? parsed : undefined;
-		},
-		{ type: 'integer', minimum, maximum },
-	);
 }
 
 /** Checks run after decoding and validating a request, using the caller's scoped query. */
@@ -952,59 +960,54 @@ function validationObjectSchema(schema: ValidationSchema): RuleSchema {
 	};
 }
 
+/** Every built-in rule of a request field. A rule of your own is a function of this shape. */
+const rule = Object.freeze({
+	required,
+	present,
+	optional,
+	nullable,
+	sometimes,
+	string: stringRule,
+	integer: integerRule,
+	bigint: bigintString,
+	number: numberRule,
+	boolean: booleanRule,
+	enum: enumRule,
+	array: arrayRule,
+	object: objectRule,
+	json: jsonRule,
+	file: fileRule,
+	email: emailRule,
+	url: urlRule,
+	date: dateRule,
+	timestamp: dateTimeRule,
+	decimal,
+	minLength,
+	maxLength,
+	pattern,
+	multipleOf,
+	confirmed,
+	same,
+	different,
+	distinct,
+	before,
+	after,
+	requiredIf,
+	requiredUnless,
+	requiredWith,
+	prohibitedIf,
+	message,
+});
+
 export type {
 	DatabaseRule,
 	DatabaseRules,
 	IntegerValidationOptions,
+	NumberValidationOptions,
 	ValidatedObject,
 	ValidationRule,
 	ValidationSchema,
 	ValueValidationRule,
 };
-export {
-	arrayRule,
-	bigintString,
-	booleanRule,
-	confirmed,
-	dateRule,
-	dateTimeRule,
-	decimal,
-	sometimes,
-	emailRule,
-	enumRule,
-	exists,
-	integerRange,
-	integerRule,
-	jsonRule,
-	maxLength,
-	message,
-	minLength,
-	nullable,
-	present,
-	numberRule,
-	objectRule,
-	optional,
-	pattern,
-	positiveIntegerRule,
-	required,
-	stringRule,
-	unique,
-	urlRule,
-	validateDatabaseRules,
-	validateObject,
-	validationObjectSchema,
-};
-
-export {
-	after,
-	before,
-	different,
-	distinct,
-	multipleOf,
-	prohibitedIf,
-	requiredIf,
-	requiredUnless,
-	requiredWith,
-	same,
-} from './conditions';
+export { exists, rule, unique, validateDatabaseRules, validateObject, validationObjectSchema };
 export { createTranslator } from './translator';

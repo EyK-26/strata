@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
+import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
 import {
 	consumeRedisThrottle,
 	createRedisThrottleConsumer,
@@ -14,6 +15,8 @@ import {
 	createThrottleMiddleware,
 	redisThrottleKey,
 } from '@getstrata/core/http/throttleMiddleware';
+import type { JobContext } from '@getstrata/core/queue/job';
+import { JOB_THROTTLE_TOKEN, rateLimited } from '@getstrata/core/queue/job';
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
@@ -26,6 +29,45 @@ import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
 const describeRedis = redisUrl ? describe : describe.skip;
+
+describeRedis('job quotas', () => {
+	test.each([
+		['memory', () => createMemoryThrottleStore()],
+		['Redis', () => createRedisThrottleStore({ redisUrl })],
+	])('two windows on one key count separately in the %s store', async (_name, createStore) => {
+		const store = createStore();
+
+		const key = crypto.randomUUID();
+
+		const windows = [1, 60].map((decaySeconds) =>
+			rateLimited({ key, maxAttempts: 2, decaySeconds }),
+		);
+
+		const input = {
+			name: 'report',
+			payload: {},
+			context: {
+				services: {
+					resolve: (token: unknown) => (token === JOB_THROTTLE_TOKEN ? store : undefined),
+				},
+			} as unknown as JobContext,
+		};
+
+		const attempt = async () => {
+			for (const window of windows) {
+				await window(input, async () => {});
+			}
+		};
+
+		try {
+			await attempt();
+			await attempt();
+			await expect(attempt()).rejects.toThrow('quota');
+		} finally {
+			store.dispose();
+		}
+	});
+});
 
 describeRedis('atomic distributed throttles', () => {
 	test('Redis credential reservations refund only their original window', async () => {

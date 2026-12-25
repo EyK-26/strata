@@ -28,7 +28,7 @@ export {
 	recordPolicy,
 	routePolicy,
 } from '@getstrata/core/auth/policy';
-export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+export { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 export type {
 	ConfigIntegerBounds,
 	DeepReadonly,
@@ -63,8 +63,8 @@ export {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
-	CORE_MAIL_TOKEN,
-	CORE_STORAGE_TOKEN,
+	MAIL_TOKEN,
+	STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 export type {
@@ -405,7 +405,6 @@ export type {
 	DurableEvent,
 	DurableListener,
 	DurableListenerContext,
-	DurableListenerDefinition,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
@@ -422,7 +421,6 @@ export {
 	createOutboxMetricsCollector,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
-	defineDurableListener,
 	MAX_FAILED_OUTBOX_DELIVERIES,
 	renderOutboxMetrics,
 	SqlOutbox,
@@ -561,13 +559,13 @@ export {
 } from '../core/http/signedUrl.ts';
 export type {
 	DisposableThrottle,
+	ApplicationThrottles,
 	NamedThrottle,
-	NamedThrottles,
 	ThrottleOptions,
 	ThrottleQuotaContext,
 	ThrottleQuotaPolicy,
 } from '../core/http/throttleMiddleware.ts';
-export { createThrottleMiddleware, defineThrottles } from '../core/http/throttleMiddleware.ts';
+export { createThrottleMiddleware } from '../core/http/throttleMiddleware.ts';
 export {
 	expectObject,
 	getQueryParams,
@@ -659,15 +657,13 @@ export {
 } from '../core/queue/failedJobMetrics.ts';
 export type {
 	ApplicationQueue,
-	DefinedJob,
 	FailedJobReplayer,
-	JobDefinition,
 	QueueCapabilities,
 	QueueController,
 	QueueDispatcher,
 	QueuePriority,
 } from '../core/queue/index.ts';
-export { defineJob, Job, snapshotQueuePayload } from '../core/queue/index.ts';
+export { Job, snapshotQueuePayload } from '../core/queue/index.ts';
 export { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '../core/queue/jobRegistry.ts';
 export {
 	createFailedJobService,
@@ -816,33 +812,7 @@ export type {
 	ValidationRule,
 	ValidationSchema,
 } from '../core/validation/rules.ts';
-export {
-	arrayRule,
-	booleanRule,
-	dateRule,
-	dateTimeRule,
-	emailRule,
-	enumRule,
-	exists,
-	integerRange,
-	bigintString,
-	integerRule,
-	maxLength,
-	message,
-	minLength,
-	numberRule,
-	objectRule,
-	nullable,
-	optional,
-	pattern,
-	present,
-	positiveIntegerRule,
-	required,
-	stringRule,
-	unique,
-	urlRule,
-	validateObject,
-} from '../core/validation/rules.ts';
+export { exists, rule, unique, validateObject } from '../core/validation/rules.ts';
 export {
 	createWebErrorView,
 	createWebLayoutDataResolver,

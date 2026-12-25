@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -185,7 +186,10 @@ for (const [frontend, auth, tenancy] of [
 					const installed = Object.fromEntries(
 						['core', 'bootstrap', 'cli'].map((part) => [
 							part,
-							createRequire(join(app, 'package.json')).resolve(`@getstrata/${part}`),
+							// The command line package exports nothing: an application runs its binary.
+							part === 'cli'
+								? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
+								: createRequire(join(app, 'package.json')).resolve(`@getstrata/${part}`),
 						]),
 					);
 

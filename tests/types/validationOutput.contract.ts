@@ -1,24 +1,12 @@
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import type { OpenApiSchema } from '@getstrata/core/openapi/registeredRoute';
-import {
-	arrayRule,
-	booleanRule,
-	enumRule,
-	integerRule,
-	numberRule,
-	objectRule,
-	optional,
-	required,
-	stringRule,
-	validateObject,
-	type ValidationSchema,
-} from '@getstrata/core/validation/rules';
+import { rule, validateObject, type ValidationSchema } from '@getstrata/core/validation/rules';
 
 const schema = {
-	name: [required(), stringRule()],
-	count: [required(), integerRule()],
-	status: [required(), stringRule(), enumRule(['draft', 'active'])],
-	page: [integerRule()],
+	name: [rule.required(), rule.string()],
+	count: [rule.required(), rule.integer()],
+	status: [rule.required(), rule.string(), rule.enum(['draft', 'active'])],
+	page: [rule.integer()],
 } as const satisfies ValidationSchema;
 
 const result = validateObject({ name: 'Relay', count: '2', status: 'draft' }, schema);
@@ -46,13 +34,13 @@ void [name, count, status, page, retainedString, requiredPage, unsupportedStatus
 
 class StoreCheckout extends FormRequest.rules({
 	items: [
-		required(),
-		arrayRule(
-			objectRule({
-				quantity: [integerRule(), optional().default(1)],
-				method: [enumRule(['pickup', 'delivery'])],
-				numericFlag: [booleanRule(), numberRule()],
-				note: [optional().default('No note')],
+		rule.required(),
+		rule.array(
+			rule.object({
+				quantity: [rule.integer(), rule.optional().default(1)],
+				method: [rule.enum(['pickup', 'delivery'])],
+				numericFlag: [rule.boolean(), rule.number()],
+				note: [rule.optional().default('No note')],
 			}),
 		),
 	],

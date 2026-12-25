@@ -3,11 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	CORE_AUTH_TOKEN,
-	CORE_POLICY_GATE_TOKEN,
-	CORE_QUEUE_TOKEN,
-} from '@getstrata/bootstrap/config';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppDependencies, AppRouteMap } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes, mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
@@ -42,7 +38,7 @@ function createTestDependencies(): AppDependencies {
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	dependencies.container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	dependencies.container.set(CORE_QUEUE_TOKEN, inlineQueue());
+	dependencies.container.set(QUEUE_TOKEN, inlineQueue());
 	dependencies.container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

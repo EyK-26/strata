@@ -1,11 +1,12 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { defineEventListener } from '@getstrata/bootstrap/listeners';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { MAIL_TOKEN, QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
@@ -13,6 +14,7 @@ import { DB, defineModel, field } from '@getstrata/core/database/model';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
+import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
 import {
@@ -213,7 +215,7 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 
 		try {
 			expect(boot.testTools).toBeDefined();
-			await boot.context.container.resolve(CORE_MAIL_TOKEN).send(sent);
+			await boot.context.container.resolve(MAIL_TOKEN).send(sent);
 			expect(mail.api.sent()).toEqual([sent]);
 			expect(defaultMailCreations).toBe(0);
 		} finally {
@@ -356,9 +358,22 @@ test('RLS account commands and schema health use the isolated operations login',
 					passkeys: true,
 				});
 
+				const jobWorkspaces: (number | undefined)[] = [];
+
+				class NoteWorkspace extends Job {
+					static override readonly jobName = 'module.note-workspace';
+
+					async handle() {
+						jobWorkspaces.push(currentTenant()?.id);
+					}
+				}
+
 				const provisioning = composeDefinition({
 					...base,
-					register: { models: [User, ApiToken, AuthOneTimeToken] },
+					register: {
+						models: [User, ApiToken, AuthOneTimeToken],
+						modules: [{ name: 'notes', jobs: [NoteWorkspace] }],
+					},
 					auth: {
 						...base.auth,
 						session: true,
@@ -482,6 +497,75 @@ test('RLS account commands and schema health use the isolated operations login',
 								workspaceId: 2,
 							}),
 						).rejects.toThrow('cannot create workspaces or write another workspace');
+					}
+
+					// Code a seed or a command calls reads the workspace it writes in as the current one.
+					const cache = command.services.resolve(CACHE_TOKEN);
+
+					const queue = command.services.resolve(QUEUE_TOKEN);
+
+					const write = async (writer: string) => {
+						await cache.put(writer, 'written');
+						await queue.dispatch(new NoteWorkspace(), {});
+					};
+
+					const heldBy = (id: number) =>
+						runWithTenant({ id, slug: 'probe' }, async () => [
+							await cache.get<string>('seed'),
+							await cache.get<string>('command'),
+						]);
+
+					await command.seed(() => write('seed'), { workspaceId: 2 });
+					await command.commandScope.withWorkspace('2', () => write('command'));
+					expect(jobWorkspaces).toEqual([2, 2]);
+					expect(await heldBy(2)).toEqual(['written', 'written']);
+					expect(await heldBy(1)).toEqual([undefined, undefined]);
+
+					const account = { email: 'Script@Example.test', password: 'Script!Password1' };
+
+					await command.commandScope.withWorkspace('2', (_database, accounts) =>
+						accounts.create(account),
+					);
+					await expect(
+						command.commandScope.withDatabase((_database, accounts) => accounts.create(account)),
+					).rejects.toThrow('inside a workspace');
+					await expect(command.commandScope.withWorkspace('99', () => {})).rejects.toThrow(
+						'Workspace 99 does not exist',
+					);
+					await expect(command.commandScope.withWorkspace('0', () => {})).rejects.toThrow(
+						'positive integer',
+					);
+					expect(
+						await admin.unsafe(
+							"SELECT m.tenant_id AS workspace, m.role, u.email_lookup, u.password LIKE '$argon2id$%' AS hashed FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'script@example.test'",
+						),
+					).toEqual([
+						{ workspace: 2, role: 'member', email_lookup: 'script@example.test', hashed: true },
+					]);
+
+					// A transaction can still fail as it commits; until then no account is announced.
+					await admin.unsafe(
+						'CREATE TABLE late_check (id INTEGER REFERENCES tenant (id) DEFERRABLE INITIALLY DEFERRED); GRANT INSERT ON late_check TO PUBLIC',
+					);
+					const printed = spyOn(console, 'log').mockImplementation(() => {});
+
+					try {
+						const late = (id: number, email: string) =>
+							command.commandScope.withWorkspace('2', async (database, accounts) => {
+								await accounts.create({ ...account, email });
+								await database.execute({
+									text: 'INSERT INTO late_check (id) VALUES ($1)',
+									params: [id],
+								});
+							});
+
+						await expect(late(99, 'late@example.test')).rejects.toThrow();
+						expect(printed.mock.calls).toEqual([]);
+						await late(2, 'kept@example.test');
+						expect(printed.mock.calls).toEqual([['Created kept@example.test.']]);
+					} finally {
+						printed.mockRestore();
+						await admin.unsafe('DROP TABLE late_check');
 					}
 				} finally {
 					expect((await command.application.stop()).successful).toBe(true);

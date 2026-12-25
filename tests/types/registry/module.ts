@@ -1,11 +1,12 @@
 /** A module whose keys start with its name lists them as `web:<module>` and `api:<module>`. */
-import { defineRoutes, get, type UrlFor } from '@getstrata/bootstrap/routes';
+import type { UrlFor } from '@getstrata/bootstrap/routes';
+import { defineRoutes, get } from '@getstrata/framework/routes';
 
 const api = defineRoutes({ 'tasks.index': get('/tasks', () => null) });
 
 const web = defineRoutes({ 'tasks.edit': get('/tasks/:task', () => null) });
 
-declare module '@getstrata/bootstrap/routes' {
+declare module '@getstrata/framework/routes' {
 	interface RouteRegistry {
 		'api:tasks': typeof api;
 		'web:tasks': typeof web;

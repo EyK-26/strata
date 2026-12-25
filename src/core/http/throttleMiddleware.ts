@@ -338,61 +338,94 @@ interface NamedThrottle {
 	readonly decaySeconds: number;
 }
 
-/** Named route throttles, keyed by the name a route's `throttle` option uses. */
-type NamedThrottles = Readonly<Record<string, NamedThrottle>>;
+/**
+ * The `throttles` setting of an application: its own route throttles, keyed by the name a
+ * route's `throttle` option uses, and the attempt limit of the built-in API throttle.
+ */
+interface ApplicationThrottles {
+	readonly api?: { readonly quota: ThrottleQuotaPolicy };
+	readonly [name: string]: NamedThrottle | { readonly quota: ThrottleQuotaPolicy } | undefined;
+}
 
-/** Credential throttles the framework owns; an application cannot redefine them. */
-const BUILT_IN_ROUTE_THROTTLES: ReadonlySet<string> = new Set(['api', 'login', 'register']);
+/** Credential throttles the framework owns; an application cannot set them. */
+const CREDENTIAL_THROTTLES: ReadonlySet<string> = new Set(['login', 'register']);
 
 const THROTTLE_NAME = /^[a-z][a-z0-9-]{0,47}$/;
 
-/** Validate and freeze an application's named route throttles. */
-function defineThrottles(throttles: Readonly<Record<string, NamedThrottle>>): NamedThrottles {
+/** Untyped callers can pass anything; read a setting without trusting the shape. */
+function settingField(setting: unknown, key: string): unknown {
+	return typeof setting === 'object' && setting !== null ? Reflect.get(setting, key) : undefined;
+}
+
+function isQuota(value: unknown): value is ThrottleQuotaPolicy {
+	return typeof value === 'function';
+}
+
+function validateApiThrottle(setting: unknown): { readonly quota: ThrottleQuotaPolicy } {
+	const quota = settingField(setting, 'quota');
+
+	if (!isQuota(quota) || Object.keys(Object(setting)).length !== 1) {
+		throw new TypeError(
+			'The "api" throttle takes only a quota function; API_RATE_LIMIT sets its base limit.',
+		);
+	}
+
+	return Object.freeze({ quota });
+}
+
+function validateNamedThrottle(name: string, setting: unknown): NamedThrottle {
+	if (!THROTTLE_NAME.test(name)) {
+		throw new TypeError(
+			`Invalid throttle name ${JSON.stringify(name)}: use up to 48 lowercase letters, digits and hyphens, starting with a letter.`,
+		);
+	}
+
+	if (CREDENTIAL_THROTTLES.has(name)) {
+		throw new TypeError(`The "${name}" throttle is built in and cannot be redefined.`);
+	}
+
+	const maxAttempts = settingField(setting, 'maxAttempts');
+
+	const decaySeconds = settingField(setting, 'decaySeconds');
+
+	if (
+		typeof maxAttempts !== 'number' ||
+		typeof decaySeconds !== 'number' ||
+		!Number.isSafeInteger(maxAttempts) ||
+		!Number.isSafeInteger(decaySeconds) ||
+		maxAttempts < 1 ||
+		decaySeconds < 1
+	) {
+		throw new TypeError(
+			`Throttle "${name}" needs positive whole numbers for maxAttempts and decaySeconds.`,
+		);
+	}
+
+	const fields = Object.keys(Object(setting));
+
+	if (fields.some((field) => field !== 'maxAttempts' && field !== 'decaySeconds')) {
+		throw new TypeError(`Throttle "${name}" takes only maxAttempts and decaySeconds.`);
+	}
+
+	assertThrottlePolicy({ maxAttempts, decaySeconds });
+
+	return Object.freeze({ maxAttempts, decaySeconds });
+}
+
+/** Validate and freeze an application's `throttles` setting. */
+function validateThrottles(throttles: ApplicationThrottles): ApplicationThrottles {
 	if (typeof throttles !== 'object' || throttles === null || Array.isArray(throttles)) {
-		throw new TypeError('Named throttles must be an object of limits.');
+		throw new TypeError('"throttles" must be an object of limits.');
 	}
 
-	const defined: Record<string, NamedThrottle> = {};
-
-	for (const [name, limit] of Object.entries(throttles)) {
-		if (!THROTTLE_NAME.test(name)) {
-			throw new TypeError(
-				`Invalid throttle name ${JSON.stringify(name)}: use up to 48 lowercase letters, digits and hyphens, starting with a letter.`,
-			);
-		}
-
-		if (BUILT_IN_ROUTE_THROTTLES.has(name)) {
-			throw new TypeError(`The "${name}" throttle is built in and cannot be redefined.`);
-		}
-
-		// Untyped callers can pass anything; read the limits without trusting the shape.
-		const candidate: unknown = limit;
-
-		const field = (key: string): unknown =>
-			typeof candidate === 'object' && candidate !== null ? Reflect.get(candidate, key) : undefined;
-
-		const maxAttempts = field('maxAttempts');
-
-		const decaySeconds = field('decaySeconds');
-
-		if (
-			typeof maxAttempts !== 'number' ||
-			typeof decaySeconds !== 'number' ||
-			!Number.isSafeInteger(maxAttempts) ||
-			!Number.isSafeInteger(decaySeconds) ||
-			maxAttempts < 1 ||
-			decaySeconds < 1
-		) {
-			throw new TypeError(
-				`Throttle "${name}" needs positive whole numbers for maxAttempts and decaySeconds.`,
-			);
-		}
-
-		assertThrottlePolicy({ maxAttempts, decaySeconds });
-		defined[name] = Object.freeze({ maxAttempts, decaySeconds });
-	}
-
-	return Object.freeze(defined);
+	return Object.freeze(
+		Object.fromEntries(
+			Object.entries(throttles).map(([name, setting]) => [
+				name,
+				name === 'api' ? validateApiThrottle(setting) : validateNamedThrottle(name, setting),
+			]),
+		),
+	);
 }
 
 /** Every named throttle stores under its own prefix, disjoint from the built-in ones. */
@@ -416,8 +449,8 @@ function createThrottleMiddleware(options: ThrottleOptions): DisposableThrottle 
 export type {
 	CredentialAdmission,
 	DisposableThrottle,
+	ApplicationThrottles,
 	NamedThrottle,
-	NamedThrottles,
 	ThrottleAdmission,
 	ThrottleAttempt,
 	ThrottleDecision,
@@ -432,14 +465,13 @@ export {
 	admissionMiddleware,
 	assertThrottlePolicy,
 	attemptOrUnavailable,
-	BUILT_IN_ROUTE_THROTTLES,
 	createCredentialAdmission,
 	createThrottleAdmission,
 	createThrottleMiddleware,
-	defineThrottles,
 	redisThrottleKey,
 	resolveThrottleIdentity,
 	resolveThrottleQuota,
 	routeThrottleKeyPrefix,
 	throttleUnavailableResponse,
+	validateThrottles,
 };

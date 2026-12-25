@@ -7,7 +7,7 @@ import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootst
 import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_CACHE_BACKEND_TOKEN, CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '@getstrata/core/cache/tokens';
 import type { ExecutionOperations } from '@getstrata/core/contracts/executionOperations';
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -89,7 +89,7 @@ test('canonical cache binding declarations validate one immutable snapshot befor
 			'canonical cache declarations capture validated options before caller mutation',
 		);
 		assert.equal(
-			await app.run((scope) => scope.resolve(CORE_CACHE_TOKEN).remember('key', async () => 7)),
+			await app.run((scope) => scope.resolve(CACHE_TOKEN).remember('key', async () => 7)),
 			7,
 		);
 	} finally {
@@ -288,7 +288,7 @@ for (const method of ['get', 'clear', 'put', 'forever', 'tagged put', 'tagged fo
 
 		await app.start();
 		const run = app.run((scope) => {
-			const cache = scope.resolve(CORE_CACHE_TOKEN);
+			const cache = scope.resolve(CACHE_TOKEN);
 
 			if (method === 'get') {
 				void cache.get('key');
@@ -351,12 +351,12 @@ test('shared execution cache and tags use current child lease and reject stale o
 
 	const run = app.run((scope) => {
 		root = scope;
-		saved = scope.resolve(CORE_CACHE_TOKEN);
+		saved = scope.resolve(CACHE_TOKEN);
 		tags = saved.tags('tag');
 		void scope.spawn(async (child) => {
 			childEntered.resolve();
 			await childRelease.promise;
-			childSame = child.resolve(CORE_CACHE_TOKEN) === saved;
+			childSame = child.resolve(CACHE_TOKEN) === saved;
 			childValue = await tags.remember('key', async () => 7);
 		});
 
@@ -390,7 +390,7 @@ test('shared execution cache and tags use current child lease and reject stale o
 			},
 		);
 		assert.throws(
-			() => root.resolve(CORE_CACHE_TOKEN),
+			() => root.resolve(CACHE_TOKEN),
 			(error: unknown) => {
 				expired(error);
 
@@ -406,7 +406,7 @@ test('shared execution cache and tags use current child lease and reject stale o
 			'root-created tags remain usable by active child of the same execution',
 		);
 		const mismatched = await app.run(async (scope) => {
-			const fresh = scope.resolve(CORE_CACHE_TOKEN);
+			const fresh = scope.resolve(CACHE_TOKEN);
 
 			const errors = [await rejected(saved.get('key')), await rejected(tags.flush())];
 
@@ -480,7 +480,7 @@ test('array clear and successor fill retain actual loader owner and fence old pu
 	const first = app.run((scope) => {
 		oldScope = scope;
 		firstResource = scope.resolve(Resource);
-		const cache = scope.resolve(CORE_CACHE_TOKEN);
+		const cache = scope.resolve(CACHE_TOKEN);
 
 		oldWaiter = cache.remember('key', async () => {
 			oldLoads++;
@@ -507,7 +507,7 @@ test('array clear and successor fill retain actual loader owner and fence old pu
 		await bounded(oldEntered.promise);
 		second = app.run(async (scope) => {
 			secondResource = scope.resolve(Resource);
-			const cache = scope.resolve(CORE_CACHE_TOKEN);
+			const cache = scope.resolve(CACHE_TOKEN);
 
 			await cache.clear();
 			nextWaiter = cache.remember('key', async () => {
@@ -550,7 +550,7 @@ test('array clear and successor fill retain actual loader owner and fence old pu
 		assert.equal(firstResource.live, false);
 		assert.equal(secondResource.live, true);
 		third = app.run(async (scope) => {
-			const cache = scope.resolve(CORE_CACHE_TOKEN);
+			const cache = scope.resolve(CACHE_TOKEN);
 
 			visible = await cache.get('key');
 
@@ -576,7 +576,7 @@ test('array clear and successor fill retain actual loader owner and fence old pu
 		assert.equal(oldLoads, 1);
 		assert.equal(nextLoads, 1);
 		assert.equal(dedupLoads, 0);
-		assert.equal(await app.run((scope) => scope.resolve(CORE_CACHE_TOKEN).get('key')), 'new');
+		assert.equal(await app.run((scope) => scope.resolve(CACHE_TOKEN).get('key')), 'new');
 	} finally {
 		oldRelease.resolve();
 		nextRelease.resolve();
@@ -616,7 +616,7 @@ test('ignored CacheLike methods observe actual returned ordinary and stale rejec
     import { realpathSync } from "node:fs";
     import { createApplication } from ${JSON.stringify(sourcePaths[0])};
     import { createCacheBindings } from ${JSON.stringify(sourcePaths[1])};
-    import { CORE_CACHE_TOKEN } from ${JSON.stringify(sourcePaths[2])};
+    import { CACHE_TOKEN } from ${JSON.stringify(sourcePaths[2])};
     const sourcePaths = [
       import.meta.resolve(${JSON.stringify(sourcePaths[0])}),
       import.meta.resolve(${JSON.stringify(sourcePaths[1])}),
@@ -634,7 +634,7 @@ test('ignored CacheLike methods observe actual returned ordinary and stale rejec
     try {
       await app.start();
       result = await app.run((scope) => {
-        saved = scope.resolve(CORE_CACHE_TOKEN);
+        saved = scope.resolve(CACHE_TOKEN);
         void saved.remember("ignored", async () => { throw undefined; });
         return 7;
       });
@@ -769,7 +769,7 @@ test('controlled backend waiter deadline keeps actual loader owned after waiter 
 	const run = app.run(async (scope) => {
 		root = scope;
 		captured = scope.resolve(Resource);
-		const cache = scope.resolve(CORE_CACHE_TOKEN);
+		const cache = scope.resolve(CACHE_TOKEN);
 
 		await cache
 			.remember('controlled', async () => {

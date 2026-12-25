@@ -62,13 +62,13 @@ constructs it with the application's read-only services as its only constructor 
 classes with one `jobName` fail before any of them is registered.
 
 For in-process listeners use `defineModelListener` or `defineEventListener` from
-`@getstrata/bootstrap/listeners`, with
-[named service dependencies](application-providers.md#injecting-services-into-handlers);
-for durable ones `defineDurableListener` from `@getstrata/core/events/outbox`. On each model,
+`@getstrata/bootstrap/listeners`, and for durable ones `defineDurableListener` from the same
+module. Each handler receives
+[`services`](application-providers.md#injecting-services-into-handlers). On each model,
 repeated registrations of the same observer token run once.
 
-`defineEventListener(event, (payload, signal) => ...)` supplies an abort signal as the second
-argument; the declaration with named dependencies receives it in `context.signal`. It follows
+`defineEventListener(event, (payload, { signal }, services) => ...)` supplies an abort signal.
+It follows
 application shutdown and any signal passed to `dispatch(event, payload, signal)`. Shutdown
 unsubscribes and waits for admitted deliveries within the shutdown budget. Dispatch reports
 listener failures to its caller in an `AggregateError`.

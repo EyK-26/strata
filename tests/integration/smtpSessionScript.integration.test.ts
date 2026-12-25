@@ -115,9 +115,9 @@ const message = { to: 'recipient@example.test', subject: 'Synthetic', body: 'Ses
 
 test('the mailer subpath keeps its public exports', () => {
 	expect(Object.keys(mailer).sort()).toEqual([
-		'CORE_MAIL_TOKEN',
 		'LogMailDriver',
 		'MAIL_DRIVERS',
+		'MAIL_TOKEN',
 		'MailDeliveryUnavailableError',
 		'Mailer',
 		'SmtpMailDriver',

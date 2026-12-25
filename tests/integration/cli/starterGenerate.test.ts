@@ -79,7 +79,7 @@ function executeFixture(run: FixtureRun, text: string, params: readonly unknown[
 }
 
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -248,7 +248,11 @@ async function installPackedGeneratedApp(app: string): Promise<void> {
 	installGeneratedAppDependencies(app);
 	const installed = Object.fromEntries(
 		['core', 'bootstrap', 'cli'].map((part) => {
-			const path = createRequire(packagePath).resolve(`@getstrata/${part}`);
+			// The command line package exports nothing: an application runs its binary.
+			const path =
+				part === 'cli'
+					? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
+					: createRequire(packagePath).resolve(`@getstrata/${part}`);
 
 			expect(path.startsWith(join(app, 'node_modules/'))).toBe(true);
 

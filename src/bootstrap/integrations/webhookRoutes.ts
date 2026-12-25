@@ -3,7 +3,7 @@
  * durable listener that turns a published `webhook.publish` event into deliveries.
  */
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
-import { CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { BadRequestError } from '@getstrata/core/errors/http';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { jsonResponse } from '@getstrata/core/http/response';
@@ -33,7 +33,7 @@ export const webhookListener: DurableListener = {
 			.resolve(APPLICATION_WEBHOOKS)
 			.dispatch(
 				database,
-				services.resolve(CORE_QUEUE_TOKEN),
+				services.resolve(QUEUE_TOKEN),
 				payload.event,
 				'data' in payload ? payload.data : null,
 				{ id: event.id },

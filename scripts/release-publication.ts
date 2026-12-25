@@ -7,6 +7,7 @@ import { checkReleaseReadiness } from './release-readiness.ts';
 const releasePackages = [
 	'strata-core',
 	'strata-bootstrap',
+	'strata-framework',
 	'strata-cli',
 	'strata-starter',
 	'create-strata',

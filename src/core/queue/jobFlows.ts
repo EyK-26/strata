@@ -330,6 +330,7 @@ export class JobFlows {
 
 				await runJobHandler(
 					job,
+					String(step.name),
 					payload,
 					{
 						jobId: event.id,

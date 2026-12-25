@@ -17,6 +17,7 @@ const ROOT = join(import.meta.dir, '..');
 const PACKAGE_JSON_FILES = [
 	'packages/strata-core/package.json',
 	'packages/strata-bootstrap/package.json',
+	'packages/strata-framework/package.json',
 	'packages/strata-cli/package.json',
 	'packages/strata-starter/package.json',
 	'packages/create-strata/package.json',
@@ -25,6 +26,7 @@ const PACKAGE_JSON_FILES = [
 const PIN_FILES = [
 	'packages/strata-cli/package.json',
 	'packages/strata-bootstrap/package.json',
+	'packages/strata-framework/package.json',
 	'packages/strata-starter/src/renderProjectMetadata.ts',
 	'tests/integration/cli/starterGenerate.test.ts',
 	'tests/unit/cli/starterTemplate.test.ts',
@@ -35,6 +37,7 @@ const README_FILE = 'README.md';
 const CHANGELOGS = [
 	'packages/strata-core/CHANGELOG.md',
 	'packages/strata-bootstrap/CHANGELOG.md',
+	'packages/strata-framework/CHANGELOG.md',
 	'packages/strata-cli/CHANGELOG.md',
 	'packages/strata-starter/CHANGELOG.md',
 ];

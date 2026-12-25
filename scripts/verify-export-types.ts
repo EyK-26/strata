@@ -11,11 +11,7 @@ import { parseDeclaredValueExports } from './export-surface.ts';
 
 const ROOT = join(import.meta.dir, '..');
 
-const PACKAGES = [
-	'packages/strata-core/package.json',
-	'packages/strata-bootstrap/package.json',
-	'packages/strata-cli/package.json',
-];
+const PACKAGES = ['packages/strata-core/package.json', 'packages/strata-bootstrap/package.json'];
 
 type ExportEntry = {
 	types?: string;

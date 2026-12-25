@@ -3,8 +3,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runCli } from '@getstrata/cli';
-
 import {
 	migrateCommand,
 	migrateFreshCommand,
@@ -12,6 +10,7 @@ import {
 	migrateStatusCommand,
 	testDatabaseEnvironment,
 } from '../../../packages/strata-cli/src/commands/migrate.ts';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 
 /** An application module whose migrations come from `body`, an object literal's members. */
 import { writeFakeApplication } from './fakeApplication';

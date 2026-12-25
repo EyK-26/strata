@@ -1,8 +1,9 @@
-import { runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import {
 	resolveShutdownTimeoutMs,
 	resolveSupervisorPid,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
+
+import { runQueueWorkerCommand } from '../../../packages/strata-cli/src/queueWorker';
 
 import { bootQueueApplication } from './queueApplication';
 

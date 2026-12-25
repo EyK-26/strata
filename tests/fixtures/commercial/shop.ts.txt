@@ -9,7 +9,7 @@ import {
 	post,
 	view,
 } from '@getstrata/bootstrap/routes';
-import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { ConflictError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
@@ -24,12 +24,7 @@ import {
 	NotificationDispatcher,
 } from '@getstrata/core/notifications';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
-import {
-	maxLength,
-	positiveIntegerRule,
-	required,
-	stringRule,
-} from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import Catalog from '../../../resources/js/pages/shop/catalog.tsx';
 
@@ -59,12 +54,12 @@ export class Product extends defineModel({
 }
 
 const CheckoutRequest = FormRequest.rules({
-	product: [required(), positiveIntegerRule()],
-	reference: [required(), stringRule(), maxLength(80)],
+	product: [rule.required(), rule.integer({ minimum: 1 })],
+	reference: [rule.required(), rule.string(), rule.maxLength(80)],
 });
 
 const RenameCategoryRequest = FormRequest.rules({
-	name: [required(), stringRule(), maxLength(120)],
+	name: [rule.required(), rule.string(), rule.maxLength(120)],
 });
 
 export type CatalogProduct = ReturnType<typeof toCatalogProduct>;
@@ -232,7 +227,7 @@ export function registerReceipts(app: BootstrappedApp, environment: NodeJS.Proce
 		name: 'shop.receipt',
 		registry: app.registry,
 		resolve: ({ email, id, reference }, { services }) => ({
-			dispatcher: new NotificationDispatcher(services.resolve(CORE_MAIL_TOKEN)),
+			dispatcher: new NotificationDispatcher(services.resolve(MAIL_TOKEN)),
 			notifiable: { getNotificationKey: () => id, routeNotificationFor: () => revealEmail(email) },
 			notification: new OrderReceipt(reference),
 		}),

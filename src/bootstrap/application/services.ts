@@ -1,11 +1,7 @@
 import { hkdfSync } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import {
-	CORE_CACHE_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
-	CORE_QUEUE_TOKEN,
-} from '@getstrata/bootstrap/config';
+import { CACHE_TOKEN, EVENTS_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import { createEventBindings } from '@getstrata/bootstrap/events';
 import {
 	registerDefaultJobs,
@@ -24,8 +20,8 @@ import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
-	CORE_LOGGER_TOKEN,
-	CORE_STORAGE_TOKEN,
+	LOGGER_TOKEN,
+	STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
 	resourceService,
@@ -65,6 +61,7 @@ import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
+import { BILLING_TOKEN } from '../applicationTokens';
 import type { AccountCapabilityFlags } from '../auth/accounts';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
@@ -102,9 +99,6 @@ export const APPLICATION_QUEUE_SERVICES = createServiceToken<QueueServices>(
 export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>(
 	'application.auditExporter',
 );
-
-export const APPLICATION_BILLING =
-	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>('application.billing');
 
 /** The settings the application services are built from, resolved once per boot. */
 export type ApplicationServiceConfig = Readonly<{
@@ -286,7 +280,7 @@ export function createApplicationServices(
 			dependencies: [] as const,
 			create: () => new PrometheusRegistry(),
 		}),
-		resourceService(CORE_LOGGER_TOKEN, {
+		resourceService(LOGGER_TOKEN, {
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () => {
@@ -306,12 +300,12 @@ export function createApplicationServices(
 		}),
 		...createEventBindings(),
 		valueService(QUEUE_JOB_REGISTRY_TOKEN, new JobRegistry()),
-		service(CORE_QUEUE_TOKEN, {
+		service(QUEUE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
 			create: (queue) => queue.capabilities.dispatcher,
 		}),
-		service(CORE_STORAGE_TOKEN, {
+		service(STORAGE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [] as const,
 			create: () =>
@@ -320,7 +314,7 @@ export function createApplicationServices(
 				}),
 		}),
 		valueService(
-			APPLICATION_BILLING,
+			BILLING_TOKEN,
 			Object.freeze({
 				enabled: options.billing === true,
 				stripeSecret: env.STRIPE_WEBHOOK_SECRET?.trim() ?? '',
@@ -333,7 +327,7 @@ export function createApplicationServices(
 		}),
 		service(APPLICATION_QUEUE_SERVICES, {
 			lifetime: 'application',
-			dependencies: [CORE_CACHE_TOKEN, APPLICATION_AUDIT_EXPORT] as const,
+			dependencies: [CACHE_TOKEN, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
 				createApplicationQueueServices(invokeJob, {
 					operations,
@@ -343,7 +337,7 @@ export function createApplicationServices(
 				}),
 		}),
 		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env, options.webhooks === true)),
-		service(CORE_CACHE_TOKEN, {
+		service(CACHE_TOKEN, {
 			dependencies: [APPLICATION_CACHE] as const,
 			create: (cache) => cache,
 		}),
@@ -389,7 +383,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
 	cache: CacheLike;
-	/** The framework queue's capabilities; its dispatcher is bound to CORE_QUEUE_TOKEN. */
+	/** The framework queue's capabilities; its dispatcher is bound to QUEUE_TOKEN. */
 	queue: ApplicationQueue['capabilities'];
 	queueServices: QueueServices;
 	events: import('@getstrata/core/events').EventDispatcher;
@@ -427,14 +421,14 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		{
 			name: 'application.logging',
 			register({ container }) {
-				container.set(CORE_LOGGER_TOKEN, logger);
+				container.set(LOGGER_TOKEN, logger);
 			},
 		},
 		createApplicationConfigProvider(appConfig, env, publicTenancy),
 		{
 			name: 'application.billingConfig',
 			register({ container }) {
-				container.set(APPLICATION_BILLING, billing);
+				container.set(BILLING_TOKEN, billing);
 			},
 		},
 		{
@@ -447,7 +441,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		{
 			name: 'application.cache',
 			register({ container, dependencies }) {
-				container.set(CORE_CACHE_TOKEN, cache);
+				container.set(CACHE_TOKEN, cache);
 				dependencies.cache = cache;
 			},
 		},
@@ -460,7 +454,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		{
 			name: 'application.queue',
 			register({ container }) {
-				container.set(CORE_QUEUE_TOKEN, queue.dispatcher);
+				container.set(QUEUE_TOKEN, queue.dispatcher);
 				container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.failedJobs);
 				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
 				container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
@@ -509,7 +503,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		{
 			name: 'core.events',
 			register({ container }) {
-				container.set(CORE_EVENT_BUS_TOKEN, events);
+				container.set(EVENTS_TOKEN, events);
 			},
 		},
 	]);

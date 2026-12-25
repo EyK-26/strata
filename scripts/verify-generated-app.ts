@@ -556,10 +556,6 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			await readFile(join(ROOT, 'tests/types/schemaBigId.contract.ts'), 'utf8'),
 		);
 		await writeFile(
-			join(appDir, 'src/outbox-worker.contract.ts'),
-			await readFile(join(ROOT, 'tests/types/outboxWorker.contract.ts'), 'utf8'),
-		);
-		await writeFile(
 			join(appDir, 'src/default-subpath-exports.contract.ts'),
 			await readFile(join(ROOT, 'tests/types/defaultSubpathExports.contract.ts'), 'utf8'),
 		);
@@ -584,7 +580,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const { defineAuth } = await import("@getstrata/bootstrap/auth/accounts");
       const { testEnvironment } = await import("@getstrata/bootstrap/testDatabase");
       if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
-      for (const key of ["defineApplication", "bootApplication", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
+      for (const key of ["defineApplication", "bootApplication", "BILLING_TOKEN", "APPLICATION_WEBHOOKS"]) {
         if (!composition[key] || bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
       }
       const core = await import("@getstrata/core");
@@ -596,19 +592,23 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
       const { createApplication } = await import("@getstrata/core/runtime/application");
       const { defineEventListener } = await import("@getstrata/bootstrap/listeners");
-      const { createEventBindings, CORE_EVENT_BUS_TOKEN } = await import("@getstrata/bootstrap/events");
       const received = [];
-      const listener = defineEventListener("packed.probe", payload => received.push(payload));
+      const listenerRoot = await (await import("node:fs/promises")).mkdtemp((await import("node:os")).tmpdir() + "/strata-probe-");
+      const listenerApp = composition.defineApplication({ name: "probe", register: {
+        models: [], policies: [], jobs: [], providers: [], modules: [], schedule: [],
+        listeners: [defineEventListener("packed.probe", payload => received.push(payload))],
+      } });
+      const booted = await composition.bootApplication(listenerApp, { root: listenerRoot, environment: {
+        APP_ENV: "test", DATABASE_URL: process.env.PROBE_DATABASE_URL,
+      } });
+      const { EVENTS_TOKEN } = await import("@getstrata/core/contracts/serviceTokens");
       let eventBus;
-      const listenerApp = createApplication({
-        providers:[{name:"listener.probe",setup:scope=>{eventBus=scope.resolve(CORE_EVENT_BUS_TOKEN);}}],
-        services:[...createEventBindings(), ...listener.services],
-      });
+      await booted.application.run({ kind: "command", actor: { kind: "system", policy: "generated.listener-proof" } },
+        scope => { eventBus = scope.resolve(EVENTS_TOKEN); });
       try {
-        await listenerApp.start();
         await eventBus.dispatch("packed.probe", "active");
       } finally {
-        const listenerStop = await listenerApp.stop();
+        const listenerStop = await booted.application.stop();
         if (!listenerStop.successful) throw new Error("Packed listener cleanup failed");
       }
       await eventBus.dispatch("packed.probe", "stopped");

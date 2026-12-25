@@ -582,7 +582,9 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		guide: 'BUILDING-APPS.md',
 		mode: 'cli',
 		handler: (app) => async () => {
-			const { writePageBuild } = await import('@getstrata/bootstrap/react/build');
+			const { pageBuildOf } = await import('./loadApplication.ts');
+
+			const { writePageBuild } = await pageBuildOf(app.root);
 
 			return async () => {
 				const { files } = await writePageBuild(app.root);

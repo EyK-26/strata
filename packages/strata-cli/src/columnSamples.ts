@@ -68,7 +68,7 @@ function columnSamples(column: ColumnDescription, spec: FieldSpec): ColumnSample
 	if (column.base === 'smallint') {
 		return {
 			...(spec.unique ? each('Math.floor(Math.random() * 30_000)') : {}),
-			rules: ['integerRange(-32_768, 32_767)'],
+			rules: ['rule.integer({ minimum: -32_768, maximum: 32_767 })'],
 		};
 	}
 

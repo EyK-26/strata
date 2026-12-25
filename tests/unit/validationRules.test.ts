@@ -1,33 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { ValidationError } from '@getstrata/core/errors/http';
-import {
-	arrayRule,
-	bigintString,
-	booleanRule,
-	confirmed,
-	dateRule,
-	dateTimeRule,
-	emailRule,
-	enumRule,
-	integerRange,
-	integerRule,
-	maxLength,
-	message,
-	minLength,
-	nullable,
-	numberRule,
-	objectRule,
-	optional,
-	pattern,
-	positiveIntegerRule,
-	present,
-	required,
-	stringRule,
-	urlRule,
-	validateObject,
-	validationObjectSchema,
-} from '@getstrata/core/validation/rules';
+import { rule, validateObject, validationObjectSchema } from '@getstrata/core/validation/rules';
 
 import * as barrel from '../../src/core/validation';
 
@@ -36,8 +10,8 @@ describe('validateObject', () => {
 		const result = validateObject(
 			{ name: 'Acme Labs', slug: 'acme-labs' },
 			{
-				name: [required(), stringRule(), minLength(1), maxLength(120)],
-				slug: [required(), stringRule(), pattern(/^[a-z0-9-]+$/)],
+				name: [rule.required(), rule.string(), rule.minLength(1), rule.maxLength(120)],
+				slug: [rule.required(), rule.string(), rule.pattern(/^[a-z0-9-]+$/)],
 			},
 		);
 
@@ -52,8 +26,8 @@ describe('validateObject', () => {
 			validateObject(
 				{ name: '', slug: 'Bad Slug' },
 				{
-					name: [required(), stringRule(), minLength(1)],
-					slug: [required(), stringRule(), pattern(/^[a-z0-9-]+$/)],
+					name: [rule.required(), rule.string(), rule.minLength(1)],
+					slug: [rule.required(), rule.string(), rule.pattern(/^[a-z0-9-]+$/)],
 				},
 			);
 			throw new Error('Expected validateObject to throw.');
@@ -71,7 +45,7 @@ describe('validateObject', () => {
 			validateObject(
 				{ status: 'invalid' },
 				{
-					status: [required(), enumRule(['draft', 'active'])],
+					status: [rule.required(), rule.enum(['draft', 'active'])],
 				},
 			),
 		).toThrow(ValidationError);
@@ -82,8 +56,8 @@ describe('validateObject', () => {
 			validateObject(
 				{ priority: 'high', email: 'not-an-email' },
 				{
-					priority: [required(), integerRule()],
-					email: [required(), emailRule()],
+					priority: [rule.required(), rule.integer()],
+					email: [rule.required(), rule.email()],
 				},
 			),
 		).toThrow(ValidationError);
@@ -91,8 +65,8 @@ describe('validateObject', () => {
 		const result = validateObject(
 			{ priority: '3', email: 'ops@example.com' },
 			{
-				priority: [required(), integerRule()],
-				email: [required(), emailRule()],
+				priority: [rule.required(), rule.integer()],
+				email: [rule.required(), rule.email()],
 			},
 		);
 
@@ -107,7 +81,7 @@ describe('validateObject', () => {
 			validateObject(
 				{ password: 'secret', password_confirmation: 'different' },
 				{
-					password: [required(), stringRule(), confirmed('password')],
+					password: [rule.required(), rule.string(), rule.confirmed('password')],
 				},
 			),
 		).toThrow(ValidationError);
@@ -115,7 +89,7 @@ describe('validateObject', () => {
 		const result = validateObject(
 			{ password: 'secret', password_confirmation: 'secret' },
 			{
-				password: [required(), stringRule(), confirmed('password')],
+				password: [rule.required(), rule.string(), rule.confirmed('password')],
 			},
 		);
 
@@ -123,9 +97,13 @@ describe('validateObject', () => {
 	});
 
 	test('counts trimmed Unicode code points for JSON Schema string lengths', () => {
-		const one = { name: [required(), stringRule(), minLength(1), maxLength(1)] } as const;
+		const one = {
+			name: [rule.required(), rule.string(), rule.minLength(1), rule.maxLength(1)],
+		} as const;
 
-		const two = { name: [required(), stringRule(), minLength(2), maxLength(2)] } as const;
+		const two = {
+			name: [rule.required(), rule.string(), rule.minLength(2), rule.maxLength(2)],
+		} as const;
 
 		expect(validateObject({ name: ' 📦 ' }, one)).toEqual({ name: '📦' });
 		expect(() => validateObject({ name: ' 📦 ' }, two)).toThrow(ValidationError);
@@ -141,41 +119,45 @@ describe('validateObject', () => {
 			const length = Array.from(input.trim()).length;
 
 			for (const limit of [0, 1, 2, 3, 5, 120, 2048]) {
-				expect(minLength(limit)('field', input, {}) === undefined).toBe(length >= limit);
-				expect(maxLength(limit)('field', input, {}) === undefined).toBe(length <= limit);
+				expect(rule.minLength(limit)('field', input, {}) === undefined).toBe(length >= limit);
+				expect(rule.maxLength(limit)('field', input, {}) === undefined).toBe(length <= limit);
 			}
 		}
 	});
 
 	test('validates optional, string, length, integer range, and positive integer rules', () => {
-		expect(optional()('name', 'value', {})).toBeUndefined();
+		expect(rule.optional()('name', 'value', {})).toBeUndefined();
 
-		expect(stringRule()('name', 42, {})).toBe('"name" must be a string.');
+		expect(rule.string()('name', 42, {})).toBe('"name" must be a string.');
 		// PostgreSQL text cannot store U+0000: a 422 here instead of a 500 from the database.
-		expect(stringRule()('name', 'a\0b', {})).toBe('"name" must not contain a NUL character.');
+		expect(rule.string()('name', 'a\0b', {})).toBe('"name" must not contain a NUL character.');
 		expect(() =>
-			validateObject({ name: 'a\u0000b' }, { name: [required(), stringRule()] }),
+			validateObject({ name: 'a\u0000b' }, { name: [rule.required(), rule.string()] }),
 		).toThrow(ValidationError);
-		expect(maxLength(3)('name', 'abcd', {})).toContain('at most 3');
-		expect(maxLength(3)('name', 42, {})).toBeUndefined();
-		expect(minLength(3)('name', 42, {})).toBeUndefined();
-		expect(emailRule()('email', null, {})).toBeUndefined();
-		expect(positiveIntegerRule()('count', 0, {})).toContain('positive integer');
-		expect(positiveIntegerRule()('count', '', {})).toBeUndefined();
-		expect(integerRange(1, 5)('count', 9, {})).toContain('between 1 and 5');
-		expect(integerRange(1, 5)('count', '', {})).toBeUndefined();
-		expect(pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
+		expect(rule.maxLength(3)('name', 'abcd', {})).toContain('at most 3');
+		expect(rule.maxLength(3)('name', 42, {})).toBeUndefined();
+		expect(rule.minLength(3)('name', 42, {})).toBeUndefined();
+		expect(rule.email()('email', null, {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })('count', 0, {})).toContain('positive integer');
+		expect(rule.integer({ minimum: 1 })('count', '', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1, maximum: 5 })('count', 9, {})).toContain('between 1 and 5');
+		expect(rule.integer({ minimum: 1, maximum: 5 })('count', '', {})).toBeUndefined();
+		expect(rule.pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
 
 		expect(() =>
 			validateObject(null, {
-				name: [required()],
+				name: [rule.required()],
 			}),
 		).toThrow(ValidationError);
 	});
 });
 
 describe('complete safe integer validation', () => {
-	const rules = [integerRule(), positiveIntegerRule(), integerRange(1, 10)];
+	const rules = [
+		rule.integer(),
+		rule.integer({ minimum: 1 }),
+		rule.integer({ minimum: 1, maximum: 10 }),
+	];
 
 	test('rejects malformed retained values without coercing objects', () => {
 		const unsafe: unknown[] = [
@@ -201,47 +183,60 @@ describe('complete safe integer validation', () => {
 			},
 		];
 
-		for (const rule of rules) {
+		for (const check of rules) {
 			for (const value of unsafe) {
-				expect(() => validateObject({ quantity: value }, { quantity: [rule] })).toThrow(
+				expect(() => validateObject({ quantity: value }, { quantity: [check] })).toThrow(
 					ValidationError,
 				);
 			}
 		}
 	});
 	test('coerces valid form integers and preserves optional/required contracts', () => {
-		for (const rule of rules) {
+		for (const check of rules) {
 			for (const value of [2, '2', ' +02 ']) {
-				expect(validateObject({ quantity: value }, { quantity: [rule] })).toEqual({
+				expect(validateObject({ quantity: value }, { quantity: [check] })).toEqual({
 					quantity: 2,
 				});
 			}
 
 			for (const value of [undefined, null, '']) {
-				expect(rule('quantity', value, {})).toBeUndefined();
+				expect(check('quantity', value, {})).toBeUndefined();
 			}
 
-			expect(() => validateObject({ quantity: '' }, { quantity: [required(), rule] })).toThrow(
-				ValidationError,
-			);
+			expect(() =>
+				validateObject({ quantity: '' }, { quantity: [rule.required(), check] }),
+			).toThrow(ValidationError);
 		}
 
-		expect(integerRule()('n', Number.MAX_SAFE_INTEGER, {})).toBeUndefined();
-		expect(integerRule()('n', Number.MIN_SAFE_INTEGER, {})).toBeUndefined();
-		expect(integerRule()('n', '-02', {})).toBeUndefined();
-		expect(positiveIntegerRule()('n', '0', {})).toBe('"n" must be a positive integer.');
-		expect(integerRange(0, 10)('n', 0, {})).toBeUndefined();
-		expect(integerRange(0, 10)('n', 10, {})).toBeUndefined();
-		expect(integerRange(0, 10)('n', 11, {})).toBe('"n" must be an integer between 0 and 10.');
+		expect(rule.integer()('n', Number.MAX_SAFE_INTEGER, {})).toBeUndefined();
+		expect(rule.integer()('n', Number.MIN_SAFE_INTEGER, {})).toBeUndefined();
+		expect(rule.integer()('n', '-02', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })('n', '0', {})).toBe('"n" must be a positive integer.');
+		expect(rule.integer({ minimum: 0, maximum: 10 })('n', 0, {})).toBeUndefined();
+		expect(rule.integer({ minimum: 0, maximum: 10 })('n', 10, {})).toBeUndefined();
+		expect(rule.integer({ minimum: 0, maximum: 10 })('n', 11, {})).toBe(
+			'"n" must be an integer between 0 and 10.',
+		);
+	});
+	test('says which single bound an integer broke, and describes it', () => {
+		expect(rule.integer({ maximum: 5 })('n', 6, {})).toBe('"n" must be an integer of at most 5.');
+		expect(rule.integer({ minimum: -5 })('n', -6, {})).toBe(
+			'"n" must be an integer of at least -5.',
+		);
+		expect(rule.integer({ maximum: 5 }).schema).toEqual({
+			type: 'integer',
+			minimum: Number.MIN_SAFE_INTEGER,
+			maximum: 5,
+		});
 	});
 	test('offers opt-in JSON-number-only rules', () => {
-		for (const rule of [
-			integerRule({ allowNumericStrings: false }),
-			positiveIntegerRule({ allowNumericStrings: false }),
-			integerRange(0, 10, { allowNumericStrings: false }),
+		for (const check of [
+			rule.integer({ allowNumericStrings: false }),
+			rule.integer({ minimum: 1, allowNumericStrings: false }),
+			rule.integer({ minimum: 0, maximum: 10, allowNumericStrings: false }),
 		]) {
-			expect(validateObject({ n: 2 }, { n: [rule] })).toEqual({ n: 2 });
-			expect(() => validateObject({ n: '2' }, { n: [rule] })).toThrow(ValidationError);
+			expect(validateObject({ n: 2 }, { n: [check] })).toEqual({ n: 2 });
+			expect(() => validateObject({ n: '2' }, { n: [check] })).toThrow(ValidationError);
 		}
 	});
 	test('rejects invalid range configurations before validating requests', () => {
@@ -254,7 +249,7 @@ describe('complete safe integer validation', () => {
 		];
 
 		for (const [min, max] of configurations) {
-			expect(() => integerRange(min, max)).toThrow(TypeError);
+			expect(() => rule.integer({ minimum: min, maximum: max })).toThrow(TypeError);
 		}
 	});
 });
@@ -270,10 +265,10 @@ describe('typed normalization', () => {
 		};
 
 		const result = validateObject(input, {
-			name: [required(), stringRule()],
-			quantity: [required(), stringRule(), integerRule()],
-			status: [required(), stringRule(), enumRule(['draft', 'active'])],
-			numericFlag: [booleanRule(), numberRule()],
+			name: [rule.required(), rule.string()],
+			quantity: [rule.required(), rule.string(), rule.integer()],
+			status: [rule.required(), rule.string(), rule.enum(['draft', 'active'])],
+			numericFlag: [rule.boolean(), rule.number()],
 		});
 
 		expect(result).toEqual({ name: 'Relay', quantity: 2, status: 'active', numericFlag: true });
@@ -291,18 +286,21 @@ describe('typed normalization', () => {
 			validateObject(
 				{ n: '', name: null, status: null },
 				{
-					n: [integerRule()],
-					name: [stringRule()],
-					status: [enumRule(['active'])],
+					n: [rule.integer()],
+					name: [rule.string()],
+					status: [rule.enum(['active'])],
 				},
 			),
 		).toEqual({});
-		expect(validateObject({ n: null }, { n: [integerRule()] })).toEqual({});
+		expect(validateObject({ n: null }, { n: [rule.integer()] })).toEqual({});
 		expect(
 			validateObject(
 				{ custom: ' value ' },
 				{
-					custom: [required(), (_field, value) => (value === ' value ' ? undefined : 'invalid')],
+					custom: [
+						rule.required(),
+						(_field, value) => (value === ' value ' ? undefined : 'invalid'),
+					],
 				},
 			),
 		).toEqual({ custom: 'value' });
@@ -314,7 +312,7 @@ describe('typed normalization', () => {
 				validateObject(
 					{ email: value },
 					{
-						email: [required(), emailRule()],
+						email: [rule.required(), rule.email()],
 					},
 				),
 			).toThrow(ValidationError);
@@ -322,7 +320,7 @@ describe('typed normalization', () => {
 				validateObject(
 					{ status: value },
 					{
-						status: [required(), enumRule(['active'])],
+						status: [rule.required(), rule.enum(['active'])],
 					},
 				),
 			).toThrow(ValidationError);
@@ -332,14 +330,14 @@ describe('typed normalization', () => {
 			validateObject(
 				{ email: ' person@example.test ' },
 				{
-					email: [required(), emailRule()],
+					email: [rule.required(), rule.email()],
 				},
 			),
 		).toEqual({ email: 'person@example.test' });
 	});
 
 	test('retains field names safely in output and error details', () => {
-		const schema = Object.fromEntries([['__proto__', [required(), stringRule()]]]);
+		const schema = Object.fromEntries([['__proto__', [rule.required(), rule.string()]]]);
 
 		const payload = JSON.parse('{"__proto__":"text"}');
 
@@ -360,12 +358,12 @@ describe('typed normalization', () => {
 
 test('validation infers and normalizes nested form values, defaults and labels', () => {
 	const schema = {
-		published: { label: 'Published', rules: [booleanRule(), optional().default(false)] },
+		published: { label: 'Published', rules: [rule.boolean(), rule.optional().default(false)] },
 		content: [
-			required(),
-			objectRule({ url: [required(), urlRule()], date: [required(), dateRule()] }),
+			rule.required(),
+			rule.object({ url: [rule.required(), rule.url()], date: [rule.required(), rule.date()] }),
 		],
-		prices: [required(), arrayRule(numberRule())],
+		prices: [rule.required(), rule.array(rule.number())],
 	};
 
 	expect(
@@ -402,10 +400,10 @@ test('validation infers and normalizes nested form values, defaults and labels',
 		});
 	}
 
-	expect(message(minLength(1), 'Please enter a title.')('title', '', {})).toBe(
+	expect(rule.message(rule.minLength(1), 'Please enter a title.')('title', '', {})).toBe(
 		'Please enter a title.',
 	);
-	expect(stringRule()('title', '\ud800', {})).toBe('"title" must be well-formed Unicode.');
+	expect(rule.string()('title', '\ud800', {})).toBe('"title" must be well-formed Unicode.');
 });
 
 test('typed form inputs preserve normalization and reject malformed values', () => {
@@ -413,25 +411,25 @@ test('typed form inputs preserve normalization and reject malformed values', () 
 
 	const result = validateObject(
 		{ enabled: '1', tags },
-		{ enabled: [booleanRule()], tags: [arrayRule()] },
+		{ enabled: [rule.boolean()], tags: [rule.array()] },
 	);
 
 	expect(result).toEqual({ enabled: true, tags: ['one', 'two'] });
 	expect(result.tags).not.toBe(tags);
-	expect(enumRule(['active'])('status', null, {})).toBeUndefined();
-	expect(() => optional().default(null)).toThrow('An optional field default must be present.');
-	expect(pattern(/^post$/i)('slug', 'POST', {})).toBeUndefined();
-	expect(pattern(/^post$/i)).not.toHaveProperty('schema');
-	expect(urlRule()('address', 'https://example.test/\0', {})).toContain('absolute HTTP(S) URL');
-	expect(dateRule()('when', '2025-1-3', {})).toContain('valid ISO date');
-	expect(arrayRule()('items', 'one,two', {})).toContain('must be an array');
-	expect(numberRule({ allowNumericStrings: false })('amount', '2', {})).toContain('finite number');
+	expect(rule.enum(['active'])('status', null, {})).toBeUndefined();
+	expect(() => rule.optional().default(null)).toThrow('An optional field default must be present.');
+	expect(rule.pattern(/^post$/i)('slug', 'POST', {})).toBeUndefined();
+	expect(rule.pattern(/^post$/i)).not.toHaveProperty('schema');
+	expect(rule.url()('address', 'https://example.test/\0', {})).toContain('absolute HTTP(S) URL');
+	expect(rule.date()('when', '2025-1-3', {})).toContain('valid ISO date');
+	expect(rule.array()('items', 'one,two', {})).toContain('must be an array');
+	expect(rule.number({ allowNumericStrings: false })('amount', '2', {})).toContain('finite number');
 });
 
 test('nested fields propagate unexpected application rule failures', () => {
 	const failure = new Error('rule unavailable');
 
-	const nested = objectRule({
+	const nested = rule.object({
 		value: [
 			() => {
 				throw failure;
@@ -456,8 +454,8 @@ test('custom normalized rules and explicit error overrides keep their contracts'
 
 	const schema = {
 		item: [item],
-		items: [arrayRule(item)],
-		product: [message(objectRule({ sku: [required()] }), 'Select a product.')],
+		items: [rule.array(item)],
+		product: [rule.message(rule.object({ sku: [rule.required()] }), 'Select a product.')],
 	};
 
 	expect(validateObject({ item: ' a ', items: [' b '] }, schema)).toEqual({
@@ -472,10 +470,12 @@ test('custom normalized rules and explicit error overrides keep their contracts'
 			details: { 'items.0': ['wrong item'], product: ['Select a product.'] },
 		}),
 	);
-	expect(() => validateObject({ items: [null] }, { items: [arrayRule(integerRule())] })).toThrow(
+	expect(() => validateObject({ items: [null] }, { items: [rule.array(rule.integer())] })).toThrow(
 		expect.objectContaining({ details: { 'items.0': ['"items.0" must be a valid value.'] } }),
 	);
-	expect(() => validateObject({}, { quantity: [optional().default(''), integerRule()] })).toThrow(
+	expect(() =>
+		validateObject({}, { quantity: [rule.optional().default(''), rule.integer()] }),
+	).toThrow(
 		expect.objectContaining({
 			details: { quantity: ['"quantity" must have a valid default value.'] },
 		}),
@@ -486,7 +486,7 @@ test('custom normalized rules and explicit error overrides keep their contracts'
 	});
 
 	expect(() =>
-		validateObject({ quantity: 'valid input' }, { quantity: [required(), undefinedOutput] }),
+		validateObject({ quantity: 'valid input' }, { quantity: [rule.required(), undefinedOutput] }),
 	).toThrow(
 		expect.objectContaining({ details: { quantity: ['"quantity" must have a valid value.'] } }),
 	);
@@ -498,12 +498,12 @@ test('describes canonical JSON defaults and leaves application-only defaults out
 	cycle.self = cycle;
 
 	const schema = {
-		quantity: [required(), integerRule(), optional().default(2)],
-		regions: [arrayRule(), optional().default([{ code: 'ES', enabled: true }, null])],
-		createdAt: [optional().default(new Date(0))],
-		cycle: [optional().default(cycle)],
-		infinite: [optional().default(Infinity)],
-		method: [required(), stringRule(), enumRule(['pickup', 'delivery'])],
+		quantity: [rule.required(), rule.integer(), rule.optional().default(2)],
+		regions: [rule.array(), rule.optional().default([{ code: 'ES', enabled: true }, null])],
+		createdAt: [rule.optional().default(new Date(0))],
+		cycle: [rule.optional().default(cycle)],
+		infinite: [rule.optional().default(Infinity)],
+		method: [rule.required(), rule.string(), rule.enum(['pickup', 'delivery'])],
 	};
 
 	expect(validationObjectSchema(schema)).toEqual({
@@ -526,17 +526,17 @@ test('describes canonical JSON defaults and leaves application-only defaults out
 });
 
 test('dates refuse the year zero, which PostgreSQL does not have', () => {
-	for (const rules of [{ at: [dateRule()] }, { at: [dateTimeRule()] }]) {
+	for (const rules of [{ at: [rule.date()] }, { at: [rule.timestamp()] }]) {
 		for (const at of ['0000-01-01', '0000-01-01T00:00:00Z']) {
 			expect(() => validateObject({ at }, rules)).toThrow(ValidationError);
 		}
 	}
 
-	expect(validateObject({ at: '0001-01-01' }, { at: [dateRule()] })).toEqual({ at: '0001-01-01' });
+	expect(validateObject({ at: '0001-01-01' }, { at: [rule.date()] })).toEqual({ at: '0001-01-01' });
 });
 
 test('a date and time is held to the years 0001 to 9999 as an instant, whatever its offset', () => {
-	const rules = { at: [dateTimeRule()] };
+	const rules = { at: [rule.timestamp()] };
 
 	for (const at of ['9999-12-31T23:59:59-14:00', '0001-01-01T00:00:00+14:00']) {
 		expect(() => validateObject({ at }, rules)).toThrow(ValidationError);
@@ -547,8 +547,8 @@ test('a date and time is held to the years 0001 to 9999 as an instant, whatever 
 	}
 });
 
-test('present() refuses only an absent or null value', () => {
-	const rules = { data: [present()] } as const;
+test('rule.present() refuses only an absent or null value', () => {
+	const rules = { data: [rule.present()] } as const;
 
 	for (const data of [[], {}, '', 0, false]) {
 		expect(validateObject({ data }, rules)).toEqual({ data });
@@ -562,7 +562,10 @@ test('present() refuses only an absent or null value', () => {
 });
 
 describe('nullable and dateTimeRule', () => {
-	const rules = { due: [nullable(), dateRule()], at: [required(), dateTimeRule()] } as const;
+	const rules = {
+		due: [rule.nullable(), rule.date()],
+		at: [rule.required(), rule.timestamp()],
+	} as const;
 
 	test('keep an explicit null and describe it', () => {
 		expect(validateObject({ due: null, at: '2026-01-02T03:04:05Z' }, rules)).toEqual({
@@ -592,7 +595,7 @@ describe('nullable and dateTimeRule', () => {
 		[5, false],
 	] as const) {
 		test(`dateTimeRule ${accepted ? 'accepts' : 'rejects'} ${JSON.stringify(value)}`, () => {
-			const run = () => validateObject({ at: value }, { at: [required(), dateTimeRule()] });
+			const run = () => validateObject({ at: value }, { at: [rule.required(), rule.timestamp()] });
 
 			if (accepted) {
 				expect(run().at).toBe(String(value).trim());
@@ -604,15 +607,15 @@ describe('nullable and dateTimeRule', () => {
 });
 
 test('the validation entrypoint offers the rules themselves', () => {
-	expect(barrel.arrayRule).toBe(arrayRule);
+	expect(barrel.rule).toBe(rule);
 });
 
-test('bigintString takes a signed 64-bit integer as text, whole', () => {
-	const rule = bigintString();
+test('a bigint rule takes a signed 64-bit integer as text, whole', () => {
+	const bigint = rule.bigint();
 
 	for (const value of ['0', '-1', '9223372036854775807', '-9223372036854775808']) {
-		expect(rule('id', value, {})).toBeUndefined();
-		expect(rule.normalize(` ${value} `)).toBe(value);
+		expect(bigint('id', value, {})).toBeUndefined();
+		expect(bigint.normalize(` ${value} `)).toBe(value);
 	}
 
 	for (const value of [
@@ -625,10 +628,10 @@ test('bigintString takes a signed 64-bit integer as text, whole', () => {
 		'x',
 		5,
 	]) {
-		expect(rule('id', value, {})).toBe('"id" must be a 64-bit integer in a string.');
+		expect(bigint('id', value, {})).toBe('"id" must be a 64-bit integer in a string.');
 	}
 
 	// A key is positive.
-	expect(bigintString(1n)('id', '0', {})).toBeDefined();
-	expect(bigintString(1n)('id', '1', {})).toBeUndefined();
+	expect(rule.bigint(1n)('id', '0', {})).toBeDefined();
+	expect(rule.bigint(1n)('id', '1', {})).toBeUndefined();
 });

@@ -5,13 +5,7 @@ import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/cont
 import { DB } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { ForbiddenError, HttpError, ValidationError } from '@getstrata/core/errors/http';
-import {
-	emailRule,
-	maxLength,
-	required,
-	stringRule,
-	validateObject,
-} from '@getstrata/core/validation/rules';
+import { rule, validateObject } from '@getstrata/core/validation/rules';
 
 import type { MetadataPorts } from './persistenceContracts';
 
@@ -150,7 +144,9 @@ const userIdSchema = Object.freeze({
 	maximum: Number.MAX_SAFE_INTEGER,
 });
 
-const inviteeRules = { email: [required(), stringRule(), maxLength(254), emailRule()] } as const;
+const inviteeRules = {
+	email: [rule.required(), rule.string(), rule.maxLength(254), rule.email()],
+} as const;
 
 const invitationActions = ['invite', 'revoke'] as const;
 

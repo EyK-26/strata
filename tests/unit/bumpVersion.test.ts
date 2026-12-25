@@ -87,6 +87,12 @@ describe('retargetStrataPins', () => {
 		);
 	});
 
+	test('keeps an exact pin exact', () => {
+		expect(retargetStrataPins('"@getstrata/core": "1.0.6"', '1.0.7')).toBe(
+			'"@getstrata/core": "1.0.7"',
+		);
+	});
+
 	test('moves the create-strata pin', () => {
 		expect(retargetStrataPins('"create-strata": "^1.0.6"', '1.0.7')).toBe(
 			'"create-strata": "^1.0.7"',
@@ -109,12 +115,6 @@ expect(pkg.dependencies['@getstrata/core']).toBe('^2.0.0');`);
 
 	test('leaves a non-caret value untouched', () => {
 		const before = 'pkg.dependencies["@getstrata/core"] = localPackagePath;';
-
-		expect(retargetStrataPins(before, '1.0.7')).toBe(before);
-	});
-
-	test('leaves exact pins alone', () => {
-		const before = '"@getstrata/core": "1.0.6"';
 
 		expect(retargetStrataPins(before, '1.0.7')).toBe(before);
 	});
@@ -213,6 +213,7 @@ describe('bump workspace install contract', () => {
 		const names = [
 			'strata-core',
 			'strata-bootstrap',
+			'strata-framework',
 			'strata-cli',
 			'strata-starter',
 			'create-strata',
@@ -257,10 +258,10 @@ describe('bump workspace install contract', () => {
 					name === 'create-strata' ? name : `@getstrata/${name.replace('strata-', '')}`;
 
 				const peers =
-					name === 'strata-bootstrap'
-						? { '@getstrata/core': '^1.0.0' }
+					name === 'strata-bootstrap' || name === 'strata-framework'
+						? { '@getstrata/core': '1.0.0' }
 						: name === 'strata-cli'
-							? { '@getstrata/core': '^1.0.0', '@getstrata/bootstrap': '^1.0.0' }
+							? { '@getstrata/core': '1.0.0', '@getstrata/bootstrap': '1.0.0' }
 							: {};
 
 				await write(
@@ -295,8 +296,8 @@ describe('bump workspace install contract', () => {
 			const cli = await Bun.file(join(root, 'packages/strata-cli/package.json')).json();
 
 			expect(cli.peerDependencies).toEqual({
-				'@getstrata/core': '^2.0.0',
-				'@getstrata/bootstrap': '^2.0.0',
+				'@getstrata/core': '2.0.0',
+				'@getstrata/bootstrap': '2.0.0',
 			});
 			// Generated package pins have their own source owner; the official bump must
 			// update that owner as well as every existing template/assertion pin.

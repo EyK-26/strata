@@ -1,6 +1,6 @@
 import type { AccountCommands } from '@getstrata/bootstrap/application';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { emailRule, required, stringRule, validateObject } from '@getstrata/core/validation/rules';
+import { rule, validateObject } from '@getstrata/core/validation/rules';
 
 import { runInitialAdminCommand } from '../initialAdmin.ts';
 import { loadApplication } from '../loadApplication.ts';
@@ -80,7 +80,7 @@ async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<vo
 
 	const { email } = validateObject(
 		{ email: args[0] },
-		{ email: [required(), stringRule(), emailRule()] },
+		{ email: [rule.required(), rule.string(), rule.email()] },
 	);
 
 	const { resetMfa } = await applicationAccounts(app);

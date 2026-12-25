@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Application } from '@getstrata/core/contracts/application';
-import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN, STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 /**
  * A composeDefinition application gives its jobs and durable listeners its own container: discovered
  * job classes and manifest factories are constructed with it, and `context.services` resolves
@@ -78,8 +78,8 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 	 */
 	class DigestJob extends Job<{ to: string }> {
 		override async handle(payload: { to: string }, context?: JobContext) {
-			context?.services.resolve(CORE_MAIL_TOKEN);
-			context?.services.resolve(CORE_STORAGE_TOKEN);
+			context?.services.resolve(MAIL_TOKEN);
+			context?.services.resolve(STORAGE_TOKEN);
 			context?.services.resolve(MAILER).sent.push(`digest:${payload.to}`);
 		}
 	}
@@ -96,7 +96,7 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 					name: 'fixture.signup-mail',
 					event: 'fixture.signed-up',
 					async handle(event, { services }) {
-						services.resolve(CORE_MAIL_TOKEN);
+						services.resolve(MAIL_TOKEN);
 						services.resolve(MAILER).sent.push(`listener:${JSON.stringify(event.payload)}`);
 					},
 				},

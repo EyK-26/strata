@@ -12,7 +12,7 @@ const {
 	APPLICATION_WEBHOOKS: STARTER_WEBHOOK_OPTIONS_TOKEN,
 	DispatchOutboundWebhookJob: Dispatch,
 } = await import('@getstrata/bootstrap/application');
-const { CORE_QUEUE_TOKEN } = await import('@getstrata/core/contracts/serviceTokens');
+const { QUEUE_TOKEN } = await import('@getstrata/core/contracts/serviceTokens');
 const { default: definition } = await import(resolve('src/app.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 type Delivery = {
@@ -49,7 +49,7 @@ try {
 	console.log(JSON.stringify({ ownedRedisPattern: redis ? pattern : null, baselineEmpty: true }));
 	const worker = redisUrl ? app.worker : undefined;
 	if (redisUrl) assert.ok(worker, 'Redis fixture requires the app-owned worker transport');
-	const queue = await app.application.run((scope: CommandScope) => scope.resolve(CORE_QUEUE_TOKEN));
+	const queue = await app.application.run((scope: CommandScope) => scope.resolve(QUEUE_TOKEN));
 	const webhooks = await app.application.run((scope: CommandScope) =>
 		scope.resolve(STARTER_WEBHOOK_OPTIONS_TOKEN),
 	);

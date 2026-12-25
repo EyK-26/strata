@@ -2,17 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
 import { FormRequest, QueryFormRequest } from '@getstrata/core/http/formRequest';
-import {
-	arrayRule,
-	exists,
-	integerRule,
-	maxLength,
-	objectRule,
-	optional,
-	required,
-	stringRule,
-	unique,
-} from '@getstrata/core/validation/rules';
+import { exists, rule, unique } from '@getstrata/core/validation/rules';
 
 class CreateWidgetRequest extends FormRequest<{ name: string }> {
 	constructor(private readonly allowed: boolean = true) {
@@ -83,26 +73,26 @@ describe('FormRequest', () => {
 test('nested form validation evaluates each applicable leaf callback once per request', async () => {
 	const calls: unknown[] = [];
 
-	const option = objectRule({
+	const option = rule.object({
 		sku: [
-			required(),
-			stringRule(),
-			maxLength(20),
+			rule.required(),
+			rule.string(),
+			rule.maxLength(20),
 			(_field, value) => {
 				calls.push(value);
 
 				return value === 'UNKNOWN' ? 'Select an available SKU.' : undefined;
 			},
 		],
-		quantity: [integerRule(), optional().default(1)],
+		quantity: [rule.integer(), rule.optional().default(1)],
 	});
 
 	class StoreCheckout extends FormRequest.rules({
 		orders: [
-			required(),
-			arrayRule(
-				objectRule({
-					lines: [required(), arrayRule(objectRule({ options: [arrayRule(option)] }))],
+			rule.required(),
+			rule.array(
+				rule.object({
+					lines: [rule.required(), rule.array(rule.object({ options: [rule.array(option)] }))],
 				}),
 			),
 		],
@@ -157,8 +147,8 @@ test('schema-based form requests check only validated values against request-sco
 	const calls: unknown[] = [];
 
 	class CreatePost extends FormRequest.rules({
-		category: [required(), integerRule()],
-		slug: [required(), stringRule()],
+		category: [rule.required(), rule.integer()],
+		slug: [rule.required(), rule.string()],
 	}) {
 		protected override databaseRules() {
 			return {

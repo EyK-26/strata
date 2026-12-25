@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
 import { createServiceToken, resourceService, service } from '@getstrata/core';
 import type { CacheRepository } from '@getstrata/core/cache/repository';
-import { CORE_CACHE_BACKEND_TOKEN, CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '@getstrata/core/cache/tokens';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -148,7 +148,7 @@ redis('application-owned real Redis cache', () => {
 					const handle = scope.resolve(Handle);
 
 					scope.resolve(Watch);
-					const cache = scope.resolve(CORE_CACHE_TOKEN);
+					const cache = scope.resolve(CACHE_TOKEN);
 
 					void cache
 						.remember('slow', async (signal) => {
@@ -272,7 +272,7 @@ redis('application-owned real Redis cache', () => {
 
 			await clean.start();
 			try {
-				await clean.run((scope) => scope.resolve(CORE_CACHE_TOKEN).clear());
+				await clean.run((scope) => scope.resolve(CACHE_TOKEN).clear());
 			} finally {
 				await clean.stop();
 			}
@@ -312,22 +312,22 @@ redis('application-owned real Redis cache', () => {
 			await c.start();
 			const first = await a.run((s) =>
 				s
-					.resolve(CORE_CACHE_TOKEN)
+					.resolve(CACHE_TOKEN)
 					.tags('shared')
 					.remember('key', async () => 'original'),
 			);
 
-			const shared = await b.run((s) => s.resolve(CORE_CACHE_TOKEN).get('key'));
+			const shared = await b.run((s) => s.resolve(CACHE_TOKEN).get('key'));
 
-			const isolated = await c.run((s) => s.resolve(CORE_CACHE_TOKEN).get('key'));
+			const isolated = await c.run((s) => s.resolve(CACHE_TOKEN).get('key'));
 
 			assert.equal(first, 'original');
 			assert.equal(shared, 'original');
 			assert.equal(isolated, undefined);
-			await c.run((s) => s.resolve(CORE_CACHE_TOKEN).remember('key', async () => 'separate'));
-			await b.run((s) => s.resolve(CORE_CACHE_TOKEN).tags('shared').flush());
-			assert.equal(await a.run((s) => s.resolve(CORE_CACHE_TOKEN).get('key')), undefined);
-			assert.equal(await c.run((s) => s.resolve(CORE_CACHE_TOKEN).get('key')), 'separate');
+			await c.run((s) => s.resolve(CACHE_TOKEN).remember('key', async () => 'separate'));
+			await b.run((s) => s.resolve(CACHE_TOKEN).tags('shared').flush());
+			assert.equal(await a.run((s) => s.resolve(CACHE_TOKEN).get('key')), undefined);
+			assert.equal(await c.run((s) => s.resolve(CACHE_TOKEN).get('key')), 'separate');
 		} finally {
 			if (oldPrefix === undefined) {
 				delete process.env.APP_KEY_PREFIX;
@@ -337,7 +337,7 @@ redis('application-owned real Redis cache', () => {
 
 			for (const app of [a, b, c]) {
 				if (app.state.phase === 'ready') {
-					await app.run((s) => s.resolve(CORE_CACHE_TOKEN).clear());
+					await app.run((s) => s.resolve(CACHE_TOKEN).clear());
 				}
 
 				await app.stop();
@@ -402,7 +402,7 @@ redis('application-owned real Redis cache', () => {
 			await app.start();
 			original = app.run({ kind: 'command', externalId: 'elector' }, (s) => {
 				s.resolve(Handle);
-				const cache = s.resolve(CORE_CACHE_TOKEN);
+				const cache = s.resolve(CACHE_TOKEN);
 
 				void cache.remember('key', async () => {
 					oldCalls++;
@@ -416,7 +416,7 @@ redis('application-owned real Redis cache', () => {
 			waiter = app.run({ kind: 'command', externalId: 'dedup' }, (s) => {
 				s.resolve(Handle);
 
-				return s.resolve(CORE_CACHE_TOKEN).remember('key', async () => {
+				return s.resolve(CACHE_TOKEN).remember('key', async () => {
 					dedupCalls++;
 
 					return 'wrong';
@@ -433,9 +433,9 @@ redis('application-owned real Redis cache', () => {
 			assert.equal(await waiter, 'dedup-value');
 			assert.equal(dedupCalls, 0, 'dedup must never invoke the waiting execution loader');
 			// Clear the published dedup value before electing the independent stale fill.
-			await app.run((s) => s.resolve(CORE_CACHE_TOKEN).clear());
+			await app.run((s) => s.resolve(CACHE_TOKEN).clear());
 			original = app.run((s) => {
-				void s.resolve(CORE_CACHE_TOKEN).remember('key', async () => {
+				void s.resolve(CACHE_TOKEN).remember('key', async () => {
 					oldEntered.resolve();
 					await oldRelease.promise;
 
@@ -443,9 +443,9 @@ redis('application-owned real Redis cache', () => {
 				});
 			});
 			await oldEntered.promise;
-			await app.run((s) => s.resolve(CORE_CACHE_TOKEN).clear());
+			await app.run((s) => s.resolve(CACHE_TOKEN).clear());
 			successor = app.run((s) =>
-				s.resolve(CORE_CACHE_TOKEN).remember('key', async () => {
+				s.resolve(CACHE_TOKEN).remember('key', async () => {
 					nextCalls++;
 					nextEntered.resolve();
 					await nextRelease.promise;
@@ -457,12 +457,12 @@ redis('application-owned real Redis cache', () => {
 			oldRelease.resolve();
 			await original;
 			assert.equal(
-				await app.run((s) => s.resolve(CORE_CACHE_TOKEN).get('key')),
+				await app.run((s) => s.resolve(CACHE_TOKEN).get('key')),
 				undefined,
 				'old result fenced after clear',
 			);
 			follower = app.run((s) =>
-				s.resolve(CORE_CACHE_TOKEN).remember('key', async () => {
+				s.resolve(CACHE_TOKEN).remember('key', async () => {
 					dedupCalls++;
 
 					return 'wrong-follower';
@@ -477,7 +477,7 @@ redis('application-owned real Redis cache', () => {
 			assert.equal(nextCalls, 1);
 			assert.equal(dedupCalls, 0);
 			assert.ok(closed.includes('elector'));
-			assert.equal(await app.run((s) => s.resolve(CORE_CACHE_TOKEN).get('key')), 'new');
+			assert.equal(await app.run((s) => s.resolve(CACHE_TOKEN).get('key')), 'new');
 		} finally {
 			dedupRelease.resolve();
 			oldRelease.resolve();
@@ -487,7 +487,7 @@ redis('application-owned real Redis cache', () => {
 			);
 
 			if (app.state.phase === 'ready') {
-				await app.run((s) => s.resolve(CORE_CACHE_TOKEN).clear());
+				await app.run((s) => s.resolve(CACHE_TOKEN).clear());
 			}
 
 			await app.stop();

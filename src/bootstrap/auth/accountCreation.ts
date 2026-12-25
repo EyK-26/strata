@@ -83,7 +83,7 @@ async function insertAccount(
 	return row.id;
 }
 
-/** The accounts of a seed: created once, and left as they are when the address has one. */
+/** The accounts of a seed or a command: created once, and left as they are when the address has one. */
 function createSeedAccounts(
 	db: TransactionSession,
 	storage: AccountStorage,
@@ -119,5 +119,11 @@ function createSeedAccounts(
 
 export type SeedAccounts = ReturnType<typeof createSeedAccounts>;
 
+const NO_ACCOUNTS: SeedAccounts = Object.freeze({
+	create() {
+		throw new Error('This application has no auth, so it has no accounts to create.');
+	},
+});
+
 export type { NewAccount };
-export { createSeedAccounts, insertAccount };
+export { createSeedAccounts, insertAccount, NO_ACCOUNTS };

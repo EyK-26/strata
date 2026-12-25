@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { ModuleServices } from '@getstrata/bootstrap/contracts';
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import { handlerResolve } from '@getstrata/core/contracts/executionOwnership';
 import { valueService } from '@getstrata/core/contracts/services';
 /**
  * Jobs receive the application's services: job factories and discovered job classes are
@@ -12,7 +14,7 @@ import {
 	createServiceToken,
 	type ServiceResolver,
 } from '@getstrata/core/contracts/token';
-import { defineJob, Job, type JobContext } from '@getstrata/core/queue';
+import { Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -62,60 +64,42 @@ describe('deferred services', () => {
 	});
 });
 
-test('named dependency declarations are snapshotted without calling accessors', () => {
-	const dependencies = { greeting: GREETING };
-
-	const { resolve } = compileHandlerDependencies(dependencies);
-
-	dependencies.greeting = createServiceToken<string>('unregistered');
-	expect(resolve(undefined, container())).toEqual({ greeting: 'hello' });
-	expect(() => resolve(undefined)).toThrow('active application execution');
-	expect(() => compileHandlerDependencies({ [Symbol('unnamed')]: GREETING })).toThrow(
-		'named data fields',
-	);
-	expect(() =>
-		compileHandlerDependencies({
-			get greeting(): typeof GREETING {
-				throw new Error('accessed');
-			},
-		}),
-	).toThrow('named data fields');
-	// @ts-expect-error untyped consumers must supply a record
-	expect(() => compileHandlerDependencies(null)).toThrow('named record');
-	// @ts-expect-error an injected service must be an opaque token
-	expect(() => compileHandlerDependencies({ greeting: 'untyped' })).toThrow('opaque service token');
+test('a handler resolves from its fallback, and from nothing without one', () => {
+	expect(handlerResolve(undefined, container())(GREETING)).toBe('hello');
+	expect(() => handlerResolve(undefined)(GREETING)).toThrow('active application execution');
 });
 
 test('the execution resolver expires with the invocation and cannot be rebound', async () => {
 	const owner = createApplication({ providers: [], services: [valueService(GREETING, 'owned')] });
 
-	const { resolve } = compileHandlerDependencies({ greeting: GREETING });
-
 	await owner.start();
 	try {
 		const execution = await owner.run(({ context }) => {
-			expect(resolve(context, container())).toEqual({ greeting: 'owned' });
+			expect(handlerResolve(context, container())(GREETING)).toBe('owned');
 			expect(() => bindExecutionServices(context, container().resolve)).toThrow('already owns');
 
 			return context;
 		});
 
 		await owner.run(() => {
-			expect(() => resolve(execution, container())).toThrow('APPLICATION_SCOPE_EXPIRED');
+			expect(() => handlerResolve(execution, container())(GREETING)).toThrow(
+				'APPLICATION_SCOPE_EXPIRED',
+			);
 		});
 	} finally {
 		await owner.stop();
 	}
 });
 
-test('defined job validation and missing services fail before handler code', async () => {
-	const handle = () => {
+test('defined job validation and a missing service fails the attempt', async () => {
+	const handle = (_payload: object, _context: unknown, services: ModuleServices) => {
+		services.resolve(GREETING);
 		throw new Error('Unexpected handler.');
 	};
 
-	expect(() => defineJob({ name: ' ', dependencies: {}, handle })).toThrow('nonempty name');
+	expect(() => defineJob({ name: ' ', handle })).toThrow('nonempty name');
 
-	const Notify = defineJob({ name: 'notify', dependencies: { greeting: GREETING }, handle });
+	const Notify = defineJob({ name: 'notify', handle });
 
 	const registry = new JobRegistry();
 

@@ -118,7 +118,7 @@ export const settings = defineEnvSchema({
 ```
 
 Pass `environmentSchema: settings` to `defineApplication` in `src/app.ts`. In a
-service that depends on `APPLICATION_ENVIRONMENT`, read the typed settings with
+service that depends on `ENVIRONMENT_TOKEN`, read the typed settings with
 `resolveEnv(settings, environment)` from the same package.
 Record the new keys in `.env.example` and run `bun strata env:init` to add missing
 local entries. `bun strata secrets:check` checks the same schema as boot.
@@ -292,10 +292,10 @@ Edit `src/http/requests/StoreTaskRequest.ts`:
 
 ```ts
 import { FormRequest } from '@getstrata/core/http/formRequest';
-import { maxLength, required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 export default class StoreTaskRequest extends FormRequest.rules({
-	title: [required(), stringRule(), maxLength(120)],
+	title: [rule.required(), rule.string(), rule.maxLength(120)],
 }) {}
 ```
 
@@ -324,28 +324,28 @@ field from them.
 
 ### HTML forms
 
-- A field with `arrayRule()` receives every filled value as an array, including a
+- A field with `rule.array()` receives every filled value as an array, including a
   single one. The input may be named `tags` or `tags[]`. Blank entries are dropped,
-  and `required()` refuses an empty array.
-- A field with `booleanRule()` follows checkbox rules: absent means `false`, `on`,
+  and `rule.required()` refuses an empty array.
+- A field with `rule.boolean()` follows checkbox rules: absent means `false`, `on`,
   `1` and `true` mean `true`, `0`, `false` and `off` mean `false`, and the last
   submitted value wins.
-- A field with `jsonRule()` is read as JSON, and text that is none is refused. A blank one counts
+- A field with `rule.json()` is read as JSON, and text that is none is refused. A blank one counts
   as not filled in.
 - Any other field receives its single value. Submitting it twice is a validation
   error for that field.
 - A blank or whitespace-only input for a typed field, such as an email, enum or
-  number, or for one whose `pattern()` refuses empty text, counts as not filled in.
-  Any other blank `stringRule()` input stays an empty string.
-- An input that is not filled in is `null` when `nullable()`. Otherwise the field has no value:
-  `required()` refuses it, also beside `sometimes()`, and a default applies without it.
+  number, or for one whose `rule.pattern()` refuses empty text, counts as not filled in.
+  Any other blank `rule.string()` input stays an empty string.
+- An input that is not filled in is `null` when `rule.nullable()`. Otherwise the field has no value:
+  `rule.required()` refuses it, also beside `rule.sometimes()`, and a default applies without it.
 
 ```tsx
-{/* archived: [optional(), booleanRule()] */}
+{/* archived: [rule.optional(), rule.boolean()] */}
 <input type="hidden" name="archived" value="0" />
 <input type="checkbox" name="archived" value="1" /> Archived
 
-{/* tags: [optional(), arrayRule(stringRule())] */}
+{/* tags: [rule.optional(), rule.array(rule.string())] */}
 <select name="tags[]" multiple>
   <option value="urgent">Urgent</option>
   <option value="billing">Billing</option>
@@ -412,7 +412,7 @@ one-time, two-factor, SMS, verification, auth, recovery, backup or security code
 by word, so `secretary`, `tokens_used`, `max_tokens`, `map_pin` and a plain `code` are kept. Name any other field not to send back in `static sensitive` of the input class:
 
 ```ts
-class OpenAccount extends WebFormRequest.rules({ iban: [required(), stringRule()] }) {
+class OpenAccount extends WebFormRequest.rules({ iban: [rule.required(), rule.string()] }) {
 	static sensitive = ['iban'];
 }
 ```
@@ -607,6 +607,25 @@ export class TaskController {
 `input` validates the body before the handler, `output` serializes what it returns, and
 `pagination: true` sends a page as `{ data, meta }`. A web route returns `view(Page, data)`,
 `redirect(path)` or a `Response`.
+
+`query` validates the query of a read with the same rules, and the handler receives the result.
+Values are text, as in a form, and a field that was not sent stays absent:
+
+```ts
+import { QueryFormRequest } from '@getstrata/core/http/formRequest';
+import { rule } from '@getstrata/core/validation/rules';
+
+class SearchTasks extends QueryFormRequest.rules({
+	term: [rule.sometimes(), rule.string()],
+	page: [rule.sometimes(), rule.integer({ minimum: 1 })],
+}) {}
+
+export default defineRoutes({
+	search: get('/tasks/search', ({ query }: Context<{ query: typeof SearchTasks }>) => query, {
+		query: SearchTasks,
+	}),
+});
+```
 
 `resource` declares `index`, `store`, `show`, `update` and `destroy`, and `create` and `edit`
 when the controller has them. `only`, `actions` (options per action) and `routes` (extra
@@ -893,7 +912,7 @@ cookie. `actingAs({ bearer })` accepts a real issued bearer credential.
 ### Application events
 
 Each application owns one in-process event bus. Declare a listener with
-`defineEventListener` and publish through `CORE_EVENT_BUS_TOKEN` with
+`defineEventListener` and publish through `EVENTS_TOKEN` with
 `await events.dispatch(event, payload)`. Dispatch captures
 the current listeners and awaits each in registration order. A failure leaves
 later listeners eligible and dispatch then rejects with `AggregateError`.
@@ -908,11 +927,10 @@ Use a transactional model effect to reject a write before commit or
 Publish durable outbox events in the same transaction as the business writes.
 Register listeners before publishing and run `bun run outbox:work` separately.
 Handlers must tolerate at-least-once delivery; use stable identities for deduplication.
-A listener's `handle(event, { signal, database, services })` receives the application's
-container read-only as `services`, the same one jobs receive as `context.services`: resolve
-mail, cache, storage or the application's own tokens from it instead of reading
-`process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
-work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
+A durable listener's `handle(event, { signal, database }, services)` receives the same
+`services` as a controller or a job: take mail, cache, storage or the application's own tokens
+from it instead of reading `process.env`. It runs in the event's tenant context; database work
+stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
 
 A controller is constructed with the application's services, `services.outbox`
 among them. A generated event includes a typed publisher. For example,
@@ -926,7 +944,7 @@ await publishTaskCreated(services.outbox, transaction, { id: task.id });
 The transaction supplies tenant ownership. An explicit `tenantId` option on
 `outbox.publish` asserts that it matches the transaction. Register a listener for
 `tasks.created` and pass stable identifiers to the job it dispatches. Use
-`CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens` to resolve the
+`MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens` to resolve the
 application mail sender in a listener or job. See [testing](TESTING.md) to assert
 that the committed event delivered its effects.
 
@@ -1014,15 +1032,16 @@ database explicitly and always await application shutdown.
 
 ## Conditional input and live validation
 
-Import the following rules from `@getstrata/core/validation/rules`. Sibling checks use
+Every built-in rule is a member of `rule`, from `@getstrata/core/validation/rules`; a rule of your own is a function. Sibling checks use
 the original, explicitly supplied values and strict equality. Pair a condition with a
-type rule. `sometimes()` skips all checks and defaults only for an absent key.
-`present()` requires any value but an absent one or `null`: `[]`, `""`, `0` and `false` pass,
-which `required()` refuses as empty. It is the rule for a required JSON value.
-`nullable()` keeps an explicit `null`, so an update can clear a column. `dateTimeRule()` accepts
+type rule. `rule.sometimes()` skips all checks and defaults only for an absent key.
+`rule.present()` requires any value but an absent one or `null`: `[]`, `""`, `0` and `false` pass,
+which `rule.required()` refuses as empty. It is the rule for a required JSON value.
+`rule.nullable()` keeps an explicit `null`, so an update can clear a column. `rule.timestamp()` accepts
 an ISO 8601 date and time with a time zone, such as `2026-01-02T03:04:05Z`.
-`decimal(2)` preserves two decimal places as a string, and `bigintString()` a signed 64-bit
-integer with all its digits. `multipleOf(0.05)` works on decimal steps. `distinct('sku')` checks a scalar key across an array of objects.
+`rule.decimal(2)` preserves two decimal places as a string, and `rule.bigint()` a signed 64-bit
+integer with all its digits. `rule.multipleOf(0.05)` works on decimal steps. `rule.distinct('sku')`
+checks a scalar key across an array of objects.
 Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
 
 `databaseRules(request)` on a form request returns rules that query, run after the others:
@@ -1034,20 +1053,20 @@ member, an account of another workspace, no account and a malformed id all get t
 It locks no row, so a membership can end between the check and the write. Generators add it for `users` references, and omit it with `--tenancy=none`.
 
 Normalize inputs used by sibling checks in `prepareForValidation`. For example,
-`enumRule` trims a string for its own output. Without preparation, `"business "`
-would produce `"business"` but skip a strict `requiredIf('type', 'business')`
+`rule.enum` trims a string for its own output. Without preparation, `"business "`
+would produce `"business"` but skip a strict `rule.requiredIf('type', 'business')`
 condition. Both the write and live validation routes must call `validate(request)`
 to run the preparation hook. The lower-level `validatePayload` parser expects
 an already prepared object.
 
 ```ts
 class StoreOrder extends FormRequest.rules({
-	type: [required(), enumRule(['business', 'person', 'internal'])],
-	company: [requiredIf('type', 'business'), stringRule()],
-	region: [requiredUnless('type', 'business'), stringRule()],
-	vat: [requiredWith('company'), stringRule()],
-	coupon: [prohibitedIf('type', 'internal'), stringRule()],
-	price: [sometimes(), required(), decimal(2)],
+	type: [rule.required(), rule.enum(['business', 'person', 'internal'])],
+	company: [rule.requiredIf('type', 'business'), rule.string()],
+	region: [rule.requiredUnless('type', 'business'), rule.string()],
+	vat: [rule.requiredWith('company'), rule.string()],
+	coupon: [rule.prohibitedIf('type', 'internal'), rule.string()],
+	price: [rule.sometimes(), rule.required(), rule.decimal(2)],
 }) {
 	protected override prepareForValidation(payload: unknown) {
 		if (
@@ -1075,7 +1094,7 @@ side-effect free. The actual write must still validate and enforce database cons
 
 Use `createTranslator({ en, fr }, 'en')` with application-owned translation files
 containing flat message dictionaries. Select a locale for each request and pass
-`message(required(), translate(locale)('required', { field: 'name' }))` to the rule
+`rule.message(rule.required(), translate(locale)('required', { field: 'name' }))` to the rule
 set. The translator replaces `:field`, tries the region, language and fallback
 catalogs in order and returns the key for an unknown message. Escape output in HTML.
 For uploads, use `validateUploadFile` with a bounded policy, then

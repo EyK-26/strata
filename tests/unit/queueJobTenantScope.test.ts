@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import { CACHE_TOKEN, type CacheLike } from '@getstrata/core/cache/tokens';
 import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
+import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import {
-	defineJob,
+	JOB_THROTTLE_TOKEN,
 	type JobMiddleware,
 	rateLimited,
 	withoutOverlapping,
@@ -18,6 +21,8 @@ import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import { createQueueServices, type QueueInvocation } from '@getstrata/core/queue/queueServices';
 import type { FailedJobRecord } from '@getstrata/core/queue/types';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 const root = { name: 'root' } as unknown as DatabaseSession;
 
@@ -91,9 +96,25 @@ class PlainReport extends Job<{ value: string }> {
 	}
 }
 
-function registryWith(job: Job<{ value: string }>) {
+const withCache = (cache: CacheLike) => (services: ServiceContainer) =>
+	services.set(CACHE_TOKEN, cache);
+
+const withThrottle = (store: ThrottleStore) => (services: ServiceContainer) =>
+	services.set(JOB_THROTTLE_TOKEN, store);
+
+function registryWith(
+	job: Job<{ value: string }>,
+	...bound: readonly ((s: ServiceContainer) => void)[]
+) {
 	const registry = new JobRegistry();
 
+	const services = new ServiceContainer();
+
+	for (const bind of bound) {
+		bind(services);
+	}
+
+	registry.attachServices(services);
 	registry.register('report', () => job);
 
 	return registry;
@@ -167,12 +188,11 @@ describe('job middleware', () => {
 
 		const Report = defineJob({
 			name: 'report',
-			dependencies: {},
 			maxAttempts: 1,
 			tenantScope: 'database',
 			middleware: [
-				withoutOverlapping(cache, ({ payload }) => String(payload.value), 5000),
-				rateLimited(store, 'reports', { key: 'import', maxAttempts: 1, decaySeconds: 60 }),
+				withoutOverlapping(({ payload }) => String(payload.value), 5000),
+				rateLimited({ key: 'import', maxAttempts: 1, decaySeconds: 60 }),
 				async ({ context }, next) => {
 					order.push('enter');
 					expect(context.tenantDatabase).toBeUndefined();
@@ -186,7 +206,7 @@ describe('job middleware', () => {
 			},
 		});
 
-		const registry = registryWith(new Report());
+		const registry = registryWith(new Report(), withCache(cache), withThrottle(store));
 
 		const one = harness({ id: 1 });
 
@@ -210,10 +230,10 @@ describe('job middleware', () => {
 		const release = Promise.withResolvers<void>();
 
 		class Edit extends ScopedReport {
-			override readonly middleware = [withoutOverlapping(cache, 'settle', 5000)];
+			override readonly middleware = [withoutOverlapping('settle', 5000)];
 		}
 
-		const registry = registryWith(new Edit());
+		const registry = registryWith(new Edit(), withCache(cache));
 
 		const owner = harness({ id: 1 }, true, async () => {
 			entered.resolve();
@@ -248,7 +268,7 @@ describe('job middleware', () => {
 		const release = Promise.withResolvers<void>();
 
 		class Imported extends PlainReport {
-			override readonly middleware = [withoutOverlapping(cache, 'orders', 5000)];
+			override readonly middleware = [withoutOverlapping('orders', 5000)];
 			override async handle(_payload: { value: string }, context?: JobContext) {
 				if (context?.tenant?.id === 1) {
 					entered.resolve();
@@ -257,7 +277,7 @@ describe('job middleware', () => {
 			}
 		}
 
-		const registry = registryWith(new Imported());
+		const registry = registryWith(new Imported(), withCache(cache));
 
 		const holder = runQueueJob(envelope, harness({ id: 1 }).failedJobs, registry);
 
@@ -274,16 +294,49 @@ describe('job middleware', () => {
 		}
 	});
 
+	test('two jobs that lock on one key do not block each other', async () => {
+		const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 1000 }));
+
+		const entered = Promise.withResolvers<void>();
+
+		const release = Promise.withResolvers<void>();
+
+		class Held extends PlainReport {
+			override readonly middleware = [withoutOverlapping('orders', 5000)];
+			override async handle() {
+				entered.resolve();
+				await release.promise;
+			}
+		}
+
+		class Other extends PlainReport {
+			override readonly middleware = [withoutOverlapping('orders', 5000)];
+		}
+
+		const other = new Other();
+
+		const registry = registryWith(new Held(), withCache(cache));
+
+		registry.register('other', () => other);
+
+		const holder = runQueueJob(envelope, harness().failedJobs, registry);
+
+		await entered.promise;
+		try {
+			await runQueueJob({ ...envelope, name: 'other' }, harness().failedJobs, registry);
+			expect(other.seen).toBeDefined();
+		} finally {
+			release.resolve();
+			await holder;
+			await cache.close();
+		}
+	});
+
 	test('a broken middleware cannot silently drop, duplicate, or swallow failed job attempts', async () => {
 		const store = createMemoryThrottleStore();
 
 		try {
-			expect(() =>
-				rateLimited(store, 'reports', { key: '', maxAttempts: 0, decaySeconds: 60 }),
-			).toThrow();
-			expect(() =>
-				rateLimited(store, '', { key: 'order', maxAttempts: 1, decaySeconds: 60 }),
-			).toThrow();
+			expect(() => rateLimited({ key: '', maxAttempts: 0, decaySeconds: 60 })).toThrow();
 			const bad: JobMiddleware[] = [
 				async () => {},
 				async (_input, next) => {
@@ -293,7 +346,7 @@ describe('job middleware', () => {
 				async (_input, next) => {
 					await next().catch(() => {});
 				},
-				rateLimited(store, 'reports', { key: '', maxAttempts: 2, decaySeconds: 60 }),
+				rateLimited({ key: '', maxAttempts: 2, decaySeconds: 60 }),
 			];
 
 			Reflect.set(bad, bad.length, undefined);
@@ -303,7 +356,6 @@ describe('job middleware', () => {
 
 				const Bad = defineJob({
 					name: 'bad',
-					dependencies: {},
 					maxAttempts: 1,
 					middleware: [middleware],
 					handle() {
@@ -318,7 +370,7 @@ describe('job middleware', () => {
 				const one = harness();
 
 				await expect(
-					runQueueJob(envelope, one.failedJobs, registryWith(new Bad())),
+					runQueueJob(envelope, one.failedJobs, registryWith(new Bad(), withThrottle(store))),
 				).rejects.toThrow();
 				expect(calls).toBe(index === 1 || index === 2 ? 1 : 0);
 				expect(one.failures).toHaveLength(1);

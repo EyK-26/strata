@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { PayloadTooLargeError, ValidationError } from '@getstrata/core/errors/http';
 import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { required } from '@getstrata/core/validation/rules';
-import { fileReader, fileRule, imageReader } from '@getstrata/core/validation/uploads';
+import { rule } from '@getstrata/core/validation/rules';
+import { fileReader, imageReader } from '@getstrata/core/validation/uploads';
 
 test('async upload rules enforce parser bounds and a narrower type list for one part', async () => {
 	expect(() => fileReader({ types: ['text/html'] })).toThrow();
@@ -63,8 +63,11 @@ test('byte limits leave room for multipart framing and also bound normalized out
 });
 
 class Attach extends WebFormRequest.rules({
-	cover: [fileRule({ types: ['text/plain'], maxBytes: 8 })],
-	scan: { label: 'Signed scan', rules: [required(), fileRule({ types: ['application/pdf'] })] },
+	cover: [rule.file({ types: ['text/plain'], maxBytes: 8 })],
+	scan: {
+		label: 'Signed scan',
+		rules: [rule.required(), rule.file({ types: ['application/pdf'] })],
+	},
 }) {}
 
 const attach = (fields: Record<string, File | string>) => {
@@ -133,5 +136,5 @@ test('a failure to read the file is not reported as a refused field', async () =
 
 	const file = new Unreadable(['x'], 'a.txt', { type: 'text/plain' });
 
-	await expect(fileRule({ types: ['text/plain'] }).verify(file, 'cover')).rejects.toThrow('gone');
+	await expect(rule.file({ types: ['text/plain'] }).verify(file, 'cover')).rejects.toThrow('gone');
 });

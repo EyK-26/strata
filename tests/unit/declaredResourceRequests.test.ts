@@ -15,7 +15,7 @@ import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { noContentResponse } from '@getstrata/core/http/response';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
@@ -46,7 +46,7 @@ const project = defineJsonResource<Task>()({
 	title: { schema: { type: 'string' }, read: (task) => task.get('title') },
 });
 
-const StoreTask = FormRequest.rules({ title: [required(), stringRule()] });
+const StoreTask = FormRequest.rules({ title: [rule.required(), rule.string()] });
 
 test('declared resources share authorization, query and controller scope across tenant requests', async () => {
 	const decisions: string[] = [];

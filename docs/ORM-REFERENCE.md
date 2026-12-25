@@ -200,7 +200,7 @@ double, and PostgreSQL keeps 15 significant digits when it stores a double in a
 **Text cannot contain U+0000.** PostgreSQL text rejects the NUL character, so a
 bound string that holds one throws `QueryInputError` before SQL execution. The
 same checks reject ill-formed Unicode. HTTP maps query input errors to 400 and
-reports field errors from `stringRule()` and `readRequiredString` as 422.
+reports field errors from `rule.string()` and `readRequiredString` as 422.
 Supported PostgreSQL value errors, such as a VARCHAR length violation or an
 invalid date, retain their driver cause and map to a neutral 400 response.
 `limit` and `offset` accept non-negative safe integers. `limit(0)` selects zero rows, including single-record reads, projections,

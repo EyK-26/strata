@@ -147,7 +147,7 @@ export default service(${name}Token, {
 		'Command',
 		'src/commands',
 		(_name, key, _depth, _unit, rls) =>
-			`import type { NamedCommand } from "@getstrata/cli";
+			`import type { NamedCommand } from "@getstrata/bootstrap/contracts";
 
 export default {
   name: "${key}",

@@ -43,13 +43,15 @@ distinguish an unusable tenant from a resolver failure subject to retry.
 
 ## Job middleware
 
-A job class or `defineJob` can declare an ordered list of middleware from `@getstrata/core/queue/job`.
-For example, construct these gates using your application cache and throttle store.
+A `defineJob` can declare an ordered list of middleware from `@getstrata/core/queue/job`.
+`withoutOverlapping` locks in the application cache and `rateLimited` counts in the application's
+throttle store, the one its routes use. A lock belongs to one job and one workspace: two jobs that
+use the same overlap key do not block each other.
 
 ```ts
 const middleware = [
-	withoutOverlapping(cache, ({ payload }) => `invoice:${payload.invoiceId}`, 30_000),
-	rateLimited(throttle, 'billing', { key: 'exports', maxAttempts: 20, decaySeconds: 60 }),
+	withoutOverlapping(({ payload }) => `invoice:${payload.invoiceId}`, 30_000),
+	rateLimited({ key: 'exports', maxAttempts: 20, decaySeconds: 60 }),
 ];
 ```
 
@@ -73,37 +75,37 @@ Streams workers renew ownership immediately before recording a terminal failure,
 
 Successful handling or a persisted terminal `failed_job` record permits `XACK` and `XDEL` in the same Lua operation. If SQL cannot record a terminal outcome, the entry stays pending until its fifth delivery. If that delivery also fails to record the outcome, the worker moves it to `:stream:invalid` while it still owns the lease. A failed handler can therefore run up to five times during the outage; see [recovering after a failure-storage outage](#recovering-after-a-failure-storage-outage). Redis counts deliveries per physical entry, including reclaims across worker restarts. Heartbeats preserve the count, and a scheduled retry starts a new entry. A bad quarantine destination retains the source. Monitor and review the quarantine and avoid trimming live stream entries. Acknowledged entries are deleted. Additional consumer groups are unsupported.
 
-Delivery is **at least once**. A process can complete an external effect and die before acknowledgement; handlers must make business effects idempotent. An optional second handler argument exposes the transport identity and cooperative ownership-loss signal:
+Delivery is **at least once**. A process can complete an external effect and die before acknowledgement; handlers must make business effects idempotent. The second handler argument exposes the transport identity and cooperative ownership-loss signal:
 
 ```ts
-import { Job, type JobContext } from '@getstrata/core/queue';
+import { defineJob } from '@getstrata/bootstrap/jobs';
 
-class Deliver extends Job<{ businessId: string }> {
-	static override jobName = 'application.deliver';
-	async handle(payload: { businessId: string }, context: JobContext) {
+export default defineJob({
+	name: 'application.deliver',
+	handle(payload: { businessId: string }, context) {
 		context.signal.throwIfAborted();
 		// Use payload.businessId for durable business deduplication.
 		// Pass context.signal to supported cancellable I/O.
-	}
-}
+	},
+});
 ```
 
 ### Application services in jobs
 
-Use `defineJob` to declare the services a worker supplies to `handle`. Export
+A job of `defineJob` receives `services` in `handle`, the same object a controller,
+a command and a seed have: its members, and `services.resolve(token)`. Export
 its return value from `src/jobs` and dispatch an instance. Register `NEWSLETTER`
 as a binding in your [application service graph](application-providers.md#injecting-services-into-handlers).
 
 ```ts
-import { defineJob } from '@getstrata/core/queue';
+import { defineJob } from '@getstrata/bootstrap/jobs';
 
 import { NEWSLETTER } from '../services/tokens.ts';
 
 const SendWelcome = defineJob({
 	name: 'application.send-welcome',
-	dependencies: { newsletter: NEWSLETTER },
-	async handle(payload: { email: string }, { signal }, { newsletter }) {
-		await newsletter.welcome(payload.email, signal);
+	async handle(payload: { email: string }, { signal }, services) {
+		await services.resolve(NEWSLETTER).welcome(payload.email, signal);
 	},
 });
 
@@ -114,20 +116,13 @@ export default SendWelcome;
 await queue.dispatch(new SendWelcome(), { email: user.email });
 ```
 
-Both drivers resolve dependencies inside each attempt, after verifying the
+Both drivers resolve services inside each attempt, after verifying the
 job's identity and establishing its tenant. Application-lifetime services are
 shared within that application. Execution-lifetime services belong to the
-attempt and their owned resources close at settlement. Missing dependencies
-fail the attempt under its configured retry policy. Keep database work on
+attempt and their owned resources close at settlement. A service that is missing
+fails the attempt under its configured retry policy. Keep database work on
 `context.database`, `context.withTenantDatabase` or `context.tenantDatabase`
 so the attempt's database policy applies.
-
-Jobs declared with `class extends Job` can continue to use `context.services`
-for the read-only application container, with the framework services and the
-ones declared in `providers`.
-A discovered class constructor or an explicit job factory also receives that
-container. A factory that throws fails permanently and the worker records the
-failure once. Construct producer instances without resolving worker services.
 
 `context.jobId` combines the queue namespace and a generated identity. Both inline and Streams producers use this format. Inline jobs need no Redis connection. The ID survives reclamation, automatic retries and manual replay. Ownership loss or forced close aborts the signal. Handlers must cooperate with cancellation. Graceful stop drains the admitted handler before closing.
 
@@ -164,7 +159,7 @@ try {
 
 `timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. `queueCapabilities` lists what the configured queue can do, and a capability it lacks is `undefined` rather than a member that rejects: `dispatcher` (every queue; the same object as `app.queue`), `controller` (`enqueue` and `cancel`: only the Streams queue, `QUEUE_DRIVER=redis`, so it is `undefined` with the sync driver) and `failedJobs` (the replay `queue:retry` uses; both framework drivers have it). Code that wires its own queue can call `enqueue` and `cancel` on a `RedisStreamsQueue` constructed with the application's queue keys (`resolveQueueRuntimeConfig(env).queueKeys`); without them it uses the `strata:queue:*` keys.
 
-Admission reads Redis server time and persists one absolute `deadlineAtMs` in the envelope. The lifetime starts at that clock read, includes admission latency, queue waiting, every handler attempt, and retry backoff, and never resets after recovery. Retry schedules are capped at the deadline so a long backoff cannot postpone expiry processing. The optional `JobContext.deadlineAtMs` exposes the same timestamp to handlers.
+Admission reads Redis server time and persists one absolute `deadlineAtMs` in the envelope. The lifetime starts at that clock read, includes admission latency, queue waiting, every handler attempt, and retry backoff, and never resets after recovery. Retry schedules are capped at the deadline so a long backoff cannot postpone expiry processing. The optional `context.deadlineAtMs` exposes the same timestamp to handlers.
 
 After a job transaction commits, its registered post-commit callbacks get a separate cooperative deadline (`POST_COMMIT_TIMEOUT_MS`). They can continue after Streams lease loss, job cancellation or the job deadline. Pass the execution context signal to I/O and stop promptly when it aborts. The worker keeps awaiting admitted callbacks and their effects until they settle.
 
@@ -269,7 +264,7 @@ range through `9223372036854775807`. Do not convert a BIGINT identity with `Numb
 
 Inline and Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. When switching from inline to Streams, keep the same `APP_KEY_PREFIX` so Streams can replay these jobs. Streams rejects unscoped IDs and IDs from other namespaces and leaves the record in SQL.
 
-`queue:retry` replays through the queue's `failedJobs` capability, `retryFailedJob(job, record)`. On Streams it admits the job again under the stored ID, resets attempts to zero and clears deadlines and cancellation settings; priority may change within a namespace, and a row with a null ID is dispatched with a new one. The sync driver runs the job inline under the stored ID and keeps the row, refreshed, when it fails again. An application that binds its own queue to `CORE_QUEUE_TOKEN` has this capability only if it also binds a replayer to `CORE_FAILED_JOB_REPLAYER_TOKEN`; without one, `queue:retry` says so and leaves the record in SQL, and never replays through the framework queue instead.
+`queue:retry` replays through the queue's `failedJobs` capability, `retryFailedJob(job, record)`. On Streams it admits the job again under the stored ID, resets attempts to zero and clears deadlines and cancellation settings; priority may change within a namespace, and a row with a null ID is dispatched with a new one. The sync driver runs the job inline under the stored ID and keeps the row, refreshed, when it fails again. An application that binds its own queue to `QUEUE_TOKEN` has this capability only if it also binds a replayer to `CORE_FAILED_JOB_REPLAYER_TOKEN`; without one, `queue:retry` says so and leaves the record in SQL, and never replays through the framework queue instead.
 
 Direct callers of `FailedJobService.retry(id, callback)` receive the record and should pass it to `queueCapabilities.failedJobs.retryFailedJob(job, record)`, which keeps `record.job_id` and the signed handoff. Admission must succeed before the SQL recovery row is deleted. Redis admission and SQL deletion remain separate: lost replies, deletion failures, and concurrent operators can admit duplicate copies with the same logical ID. This ID is a deduplication key for handlers, not an exactly-once guarantee or an admission lock. Authorize manual replay of cancelled jobs explicitly and make business effects replay-safe.
 
@@ -336,18 +331,18 @@ For short database jobs, use the [SQL outbox](#recovering-failed-outbox-deliveri
 `SELECT, INSERT, UPDATE` on `strata_job_flow`. Strata requires PostgreSQL 19 or later.
 Import `JobFlows` and the migration factory from `@getstrata/core/queue/publicQueue`.
 
-Register **only** job classes intended for this system listener. Use `defineJob` or
-zero-argument `Job` subclasses with a stable static `jobName`. Register the listener
+Register **only** job classes intended for this system listener. Use `defineJob`
+with a stable `name`. Register the listener
 on both producer and worker, then run `outbox:work`. Define the job registry once
 per application. Use that same declaration to bind the publisher. An unrelated
 declaration with the same listener name is rejected. Each boot resolves its own
 publish-only service.
 
 ```ts
-import { APPLICATION_OUTBOX } from '@getstrata/bootstrap/application';
+import { OUTBOX_TOKEN } from '@getstrata/bootstrap/application';
 import { JobFlows } from '@getstrata/core/queue/publicQueue';
 
-const invoices = JobFlows.define(APPLICATION_OUTBOX, [ImportInvoice, RecalculateTotals]);
+const invoices = JobFlows.define(OUTBOX_TOKEN, [ImportInvoice, RecalculateTotals]);
 // src/listeners/invoices.ts exports it: export default invoices.listener;
 
 // In a controller, use the application's services.

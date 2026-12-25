@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { BootMode } from '@getstrata/bootstrap/application';
 import { withMigrationDatabase } from '@getstrata/bootstrap/databaseCommands';
 import type { Application } from '@getstrata/core/contracts/application';
-import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN, STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 
@@ -144,7 +144,7 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 		try {
 			const { container, dependencies } = boot.context;
 
-			const mail: MailSender = container.resolve(CORE_MAIL_TOKEN);
+			const mail: MailSender = container.resolve(MAIL_TOKEN);
 
 			// Account services and every other sender share the one application sender.
 			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
@@ -155,7 +155,7 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 			expect(send).toHaveBeenCalledWith(message);
 			expect(sent).toEqual([message]);
 
-			const files = container.resolve(CORE_STORAGE_TOKEN);
+			const files = container.resolve(STORAGE_TOKEN);
 
 			expect(dependencies.storage).toBe(files);
 			await files.put('notes/a.txt', 'stored');
@@ -198,11 +198,11 @@ test('without application drivers the tokens resolve to the configured log mail 
 
 			const message = { to: 'member@example.test', subject: 'Reset', body: 'link' };
 
-			const send = spyOn(container.resolve(CORE_MAIL_TOKEN), 'send');
+			const send = spyOn(container.resolve(MAIL_TOKEN), 'send');
 
 			await received.auth?.mail.send(message);
 			expect(send).toHaveBeenCalledWith(message);
-			expect(dependencies.storage).toBe(container.resolve(CORE_STORAGE_TOKEN));
+			expect(dependencies.storage).toBe(container.resolve(STORAGE_TOKEN));
 		} finally {
 			ok(application);
 			await application.stop({ reason: 'TEST_DONE' });

@@ -27,11 +27,7 @@ import {
 	view,
 } from '@getstrata/bootstrap/routes';
 import { Policy, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
-import {
-	CORE_EVENT_BUS_TOKEN,
-	CORE_LOGGER_TOKEN,
-	CORE_MAIL_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
+import { EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 
@@ -809,19 +805,19 @@ describe('route definitions', () => {
 	test('gives controllers the application services', () => {
 		const shared = dependencies();
 
-		const stubs = [CORE_EVENT_BUS_TOKEN, CORE_LOGGER_TOKEN, CORE_MAIL_TOKEN];
+		const stubs = [EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN];
 
 		for (const token of stubs) {
-			shared.container.set(any<typeof CORE_MAIL_TOKEN>(token), any({ token }));
+			shared.container.set(any<typeof MAIL_TOKEN>(token), any({ token }));
 		}
 
 		const services = createModuleServices(shared);
 
 		expect(services.cache).toBe(shared.cache);
 		expect(services.storage).toBe(shared.storage);
-		expect<unknown>(services.events).toBe(shared.container.resolve(CORE_EVENT_BUS_TOKEN));
-		expect<unknown>(services.logger).toBe(shared.container.resolve(CORE_LOGGER_TOKEN));
-		expect<unknown>(services.mail).toBe(shared.container.resolve(CORE_MAIL_TOKEN));
+		expect<unknown>(services.events).toBe(shared.container.resolve(EVENTS_TOKEN));
+		expect<unknown>(services.logger).toBe(shared.container.resolve(LOGGER_TOKEN));
+		expect<unknown>(services.mail).toBe(shared.container.resolve(MAIL_TOKEN));
 	});
 
 	test.each<[string, () => unknown, string]>([

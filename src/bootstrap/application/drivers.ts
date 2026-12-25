@@ -1,4 +1,4 @@
-import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN, STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	createMailDriver,
 	type MailDriver,
@@ -25,7 +25,7 @@ export interface ApplicationDriverFactories {
 }
 
 export interface ApplicationDrivers {
-	/** The one sender of the boot: auth mail and `CORE_MAIL_TOKEN` share it. */
+	/** The one sender of the boot: auth mail and `MAIL_TOKEN` share it. */
 	readonly mail: MailSender;
 	/** The application's storage driver, or undefined to build the configured one. */
 	readonly storage: StorageDriver | undefined;
@@ -72,8 +72,8 @@ export function createApplicationDriverProvider(drivers: {
 	return {
 		name: 'application.drivers',
 		register({ container }) {
-			container.set(CORE_MAIL_TOKEN, drivers.mail);
-			container.set(CORE_STORAGE_TOKEN, drivers.storage);
+			container.set(MAIL_TOKEN, drivers.mail);
+			container.set(STORAGE_TOKEN, drivers.storage);
 		},
 	};
 }

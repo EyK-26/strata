@@ -26,10 +26,10 @@ function renderModuleFormRequest(moduleName: string, action: 'Store' | 'Update')
 	const store = action === 'Store';
 
 	return `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, required, ${store ? '' : 'sometimes, '}stringRule } from "@getstrata/core/validation/rules";
+import { rule } from "@getstrata/core/validation/rules";
 
 export class ${action}${moduleName}Request extends FormRequest.rules({
-  name: [${store ? '' : 'sometimes(), '}required(), stringRule(), maxLength(255)],
+  name: [${store ? '' : 'rule.sometimes(), '}rule.required(), rule.string(), rule.maxLength(255)],
 }) {}
 `;
 }

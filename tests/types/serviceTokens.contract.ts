@@ -1,5 +1,7 @@
 import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
-import { defineEventListener } from '@getstrata/bootstrap/listeners';
+import { defineJob } from '@getstrata/bootstrap/jobs';
+import { defineDurableListener, defineEventListener } from '@getstrata/bootstrap/listeners';
+import type { UrlFor } from '@getstrata/bootstrap/routes';
 import { createServiceToken as rootToken } from '@getstrata/core';
 /** Compiled by check; intentionally not executed. */
 import { type AppDependencies, resolveService } from '@getstrata/core/contracts/di';
@@ -9,8 +11,8 @@ import {
 	type ServiceResolver,
 	type ServiceToken,
 } from '@getstrata/core/contracts/token';
-import { defineDurableListener } from '@getstrata/core/events/outbox';
-import { defineJob, type QueueDispatcher } from '@getstrata/core/queue';
+import { createNotificationDispatcher } from '@getstrata/core/notifications';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 
 export function serviceTokenContracts(
 	dependencies: AppDependencies,
@@ -51,22 +53,26 @@ export function serviceTokenContracts(
 	resolveService(dependencies, 'app.role');
 }
 
-export function namedHandlerServices(queue: QueueDispatcher) {
+export function handlerServicesContracts(queue: QueueDispatcher) {
 	const role = createServiceToken<{ name: string }>('app.role');
 
 	const Notify = defineJob({
 		name: 'notify',
-		dependencies: { role },
 		handle(payload: { address: string }, context, services) {
-			const label: string = services.role.name;
+			const label: string = services.resolve(role).name;
+
+			// The names it takes are those of the application that compiles this.
+			const url: UrlFor = services.url;
 
 			const address: string = payload.address;
 
 			context.signal.throwIfAborted();
-			void [label, address];
-			// @ts-expect-error The handler receives its named set of services.
+			// The queued form of a notification: a job that sends it through the services.
+			void createNotificationDispatcher(services.mail);
+			void [label, url, address];
+			// @ts-expect-error `services` has the members of a controller's, and no others.
 			void services.other;
-			// @ts-expect-error The handler does not receive a service locator.
+			// @ts-expect-error The attempt context does not repeat the services.
 			void context.services;
 		},
 	});
@@ -75,24 +81,20 @@ export function namedHandlerServices(queue: QueueDispatcher) {
 	// @ts-expect-error Payloads are checked at the dispatch site.
 	void queue.dispatch(new Notify(), { address: 123 });
 
-	defineEventListener('order.paid', {
-		dependencies: { role },
-		handle(payload, { signal }, { role }) {
-			const label: string = role.name;
+	defineEventListener('order.paid', (payload, { signal }, services) => {
+		const label: string = services.resolve(role).name;
 
-			signal.throwIfAborted();
-			// @ts-expect-error Application event payloads require runtime validation.
-			void payload.id;
-			void label;
-		},
+		signal.throwIfAborted();
+		// @ts-expect-error Application event payloads require runtime validation.
+		void payload.id;
+		void label;
 	});
 
 	defineDurableListener({
 		name: 'notify-role',
 		event: 'order.paid',
-		dependencies: { role },
-		handle(event, context, { role }) {
-			const label: string = role.name;
+		handle(event, context, services) {
+			const label: string = services.resolve(role).name;
 
 			context.signal.throwIfAborted();
 			void [label, event.id];

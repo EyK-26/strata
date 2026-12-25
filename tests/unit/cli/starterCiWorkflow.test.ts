@@ -138,5 +138,5 @@ test('GitHub CI provides a disposable Redis service when a Redis driver is gener
 	expect(workflow).toContain('timeout-minutes: 10');
 	expect(workflow).toContain('cancel-in-progress: true');
 	expect(example).toContain('worker.worker.processNext()');
-	expect(example).toContain('CORE_CACHE_TOKEN');
+	expect(example).toContain('CACHE_TOKEN');
 });

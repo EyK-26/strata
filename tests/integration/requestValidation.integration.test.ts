@@ -5,22 +5,14 @@ import { parseFormBody } from '@getstrata/core/http/parseFormBody';
 import { withErrorHandling } from '@getstrata/core/http/response';
 import { readRequiredPositiveInt } from '@getstrata/core/http/validation';
 import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import {
-	enumRule,
-	integerRange,
-	minLength,
-	positiveIntegerRule,
-	required,
-	stringRule,
-	validateObject,
-} from '@getstrata/core/validation/rules';
+import { rule, validateObject } from '@getstrata/core/validation/rules';
 
 function parseWidget(payload: unknown) {
 	return validateObject(payload, {
-		name: [required(), stringRule(), minLength(2)],
-		quantity: [required(), positiveIntegerRule()],
-		status: [required(), enumRule(['draft', 'active'])],
-		page: [integerRange(1, 10)],
+		name: [rule.required(), rule.string(), rule.minLength(2)],
+		quantity: [rule.required(), rule.integer({ minimum: 1 })],
+		status: [rule.required(), rule.enum(['draft', 'active'])],
+		page: [rule.integer({ minimum: 1, maximum: 10 })],
 	});
 }
 

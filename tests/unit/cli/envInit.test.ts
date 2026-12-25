@@ -3,12 +3,11 @@ import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runCli } from '@getstrata/cli';
-
 import {
 	initEnvironmentFile,
 	withFreshSecrets,
 } from '../../../packages/strata-cli/src/environmentFile';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 
 import { captureConsole } from './helpers';
 

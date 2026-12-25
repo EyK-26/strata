@@ -1,9 +1,11 @@
-import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
-import type { HandlerDependencies, HandlerServices } from '@getstrata/core/contracts/services';
-
 import type { JobMiddleware } from './jobMiddleware';
 
-export { type JobMiddleware, rateLimited, withoutOverlapping } from './jobMiddleware';
+export {
+	JOB_THROTTLE_TOKEN,
+	type JobMiddleware,
+	rateLimited,
+	withoutOverlapping,
+} from './jobMiddleware';
 import type { ExecutionContext } from '../contracts/application';
 
 /**
@@ -95,65 +97,5 @@ abstract class Job<TPayload extends object = object> {
 	): Promise<void>;
 }
 
-interface JobDefinition<P extends object, D extends HandlerDependencies> {
-	readonly name: string;
-	readonly dependencies: D;
-	readonly maxAttempts?: number;
-	readonly backoffMs?: number;
-	readonly priority?: QueuePriority;
-	readonly tenantScope?: JobTenantScope;
-	readonly middleware?: readonly JobMiddleware[];
-	readonly handle: (
-		payload: P,
-		context: JobAttemptContext,
-		services: HandlerServices<D>,
-	) => void | Promise<void>;
-}
-
-type DefinedJob<P extends object> = (new () => Job<P>) & { readonly jobName: string };
-
-/** Construct a dispatchable job class whose dependencies are resolved by the worker. */
-function defineJob<P extends object, const D extends HandlerDependencies>(
-	definition: JobDefinition<P, D>,
-): DefinedJob<P> {
-	const { name, handle, maxAttempts, backoffMs, priority, tenantScope } = definition;
-
-	if (typeof name !== 'string' || !name.trim() || typeof handle !== 'function') {
-		throw new TypeError('Job definitions require a nonempty name and a handler.');
-	}
-
-	const middleware = definition.middleware && Object.freeze([...definition.middleware]);
-
-	const { resolve } = compileHandlerDependencies(definition.dependencies);
-
-	return class extends Job<P> {
-		static override readonly jobName = name;
-		override readonly maxAttempts = maxAttempts;
-		override readonly backoffMs = backoffMs;
-		override readonly priority = priority;
-		override readonly tenantScope = tenantScope;
-		override readonly middleware = middleware;
-
-		override async handle(payload: P, context?: JobContext, execution?: ExecutionContext) {
-			if (!context) {
-				throw new Error(`Job "${name}" requires a queue attempt context.`);
-			}
-
-			const { services, ...attempt } = context;
-
-			attempt.signal.throwIfAborted();
-			await handle(payload, attempt, resolve(execution, services));
-		}
-	};
-}
-
-export type {
-	DefinedJob,
-	JobAttemptContext,
-	JobContext,
-	JobDefinition,
-	JobFactory,
-	JobTenantScope,
-	QueuePriority,
-};
-export { defineJob, Job };
+export type { JobAttemptContext, JobContext, JobFactory, JobTenantScope, QueuePriority };
+export { Job };

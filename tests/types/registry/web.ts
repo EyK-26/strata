@@ -1,5 +1,5 @@
 /** A routes file that registers its names while its controller uses them. */
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
+import { defineRoutes, get } from '@getstrata/framework/routes';
 
 import { LinkController } from './controller';
 
@@ -7,7 +7,7 @@ const routes = defineRoutes({
 	link: get('/links/:id', [LinkController, 'show']),
 });
 
-declare module '@getstrata/bootstrap/routes' {
+declare module '@getstrata/framework/routes' {
 	interface RouteRegistry {
 		web: typeof routes;
 	}

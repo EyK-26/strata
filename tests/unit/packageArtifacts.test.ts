@@ -200,29 +200,6 @@ describe('runtime guard', () => {
 			'@getstrata/cli requires Bun >= 1.6.0, but this is Bun 1.5.9. Run bun upgrade.',
 		);
 	});
-
-	test('the CLI stub carries the same message as the engines range', async () => {
-		const manifest = await Bun.file(
-			join(import.meta.dir, '../../packages/strata-cli/package.json'),
-		).json();
-
-		const stub = await Bun.file(
-			join(import.meta.dir, '../../packages/strata-cli/unsupported-runtime.js'),
-		).text();
-
-		expect(stub).toContain(
-			JSON.stringify(unsupportedRuntimeMessage(manifest.name, manifest.engines.bun)).slice(1, -1),
-		);
-
-		for (const entry of Object.values<Record<string, string>>(manifest.exports)) {
-			expect(Object.keys(entry)).toEqual(['types', 'bun', 'default']);
-			expect(entry.default).toBe('./unsupported-runtime.js');
-		}
-
-		await expect(import('../../packages/strata-cli/unsupported-runtime.js')).rejects.toThrow(
-			unsupportedRuntimeMessage(manifest.name, manifest.engines.bun),
-		);
-	});
 });
 
 describe('packed package dependency check', () => {

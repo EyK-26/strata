@@ -1,9 +1,9 @@
-import { createScheduleRunCommand } from '@getstrata/cli/schedule';
 import {
 	resolveShutdownTimeoutMs,
 	resolveSupervisorPid,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
+import { createScheduleRunCommand } from '../../../packages/strata-cli/src/schedule';
 import { createAppSchedule, createScheduleRunOptions } from '../../bootstrap/schedule';
 
 import { bootQueueApplication } from './queueApplication';

@@ -6,9 +6,9 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import {
+	CACHE_TOKEN,
 	type CacheLike,
 	CORE_CACHE_BACKEND_TOKEN,
-	CORE_CACHE_TOKEN,
 } from '@getstrata/core/cache/tokens';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 import {
@@ -121,11 +121,11 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 			sourceScope = scope;
 			sourceHandle = scope.resolve(Resource);
 			sourceOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-			sourceCache = scope.resolve(CORE_CACHE_TOKEN);
+			sourceCache = scope.resolve(CACHE_TOKEN);
 			job = app.run({ kind: 'job', actor: chosenActor, tenant: chosenTenant }, async (target) => {
 				targetHandle = target.resolve(Resource);
 				targetOperations = target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-				targetCache = target.resolve(CORE_CACHE_TOKEN);
+				targetCache = target.resolve(CACHE_TOKEN);
 				try {
 					sourceOperations.assertActive();
 				} catch (error) {

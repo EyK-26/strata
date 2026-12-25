@@ -13,8 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { scaffoldCommands } from '@getstrata/cli/scaffold';
-
+import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
 
 async function workspace(

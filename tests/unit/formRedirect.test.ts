@@ -32,7 +32,7 @@ import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
 import { appLogger } from '@getstrata/core/logging/logger';
 import { purposeKey } from '@getstrata/core/security/purposeKey';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { maxLength, required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 import { ViewRenderer } from '@getstrata/core/view';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
 
@@ -42,20 +42,20 @@ import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
 const flash = flashSessionOptionsFromEnvironment(process.env);
 
-const text = [required(), stringRule()] as const;
+const text = [rule.required(), rule.string()] as const;
 
 class Profile extends WebFormRequest.rules({
 	name: text,
-	bio: [stringRule(), maxLength(4500)],
-	Password: [stringRule()],
-	api_token: [stringRule()],
-	client_secret: [stringRule()],
-	OTP: [stringRule()],
-	pin: [stringRule()],
-	cvc: [stringRule()],
-	cvv: [stringRule()],
-	card: [stringRule()],
-	code: [stringRule()],
+	bio: [rule.string(), rule.maxLength(4500)],
+	Password: [rule.string()],
+	api_token: [rule.string()],
+	client_secret: [rule.string()],
+	OTP: [rule.string()],
+	pin: [rule.string()],
+	cvc: [rule.string()],
+	cvv: [rule.string()],
+	card: [rule.string()],
+	code: [rule.string()],
 	photo: [],
 }) {
 	static sensitive = ['Card'];
@@ -145,7 +145,7 @@ const ORDINARY_NAMES = [
 class Secrets extends WebFormRequest.rules({
 	name: text,
 	...Object.fromEntries(
-		[...SECRET_NAMES, ...ORDINARY_NAMES].map((field) => [field, [stringRule()]]),
+		[...SECRET_NAMES, ...ORDINARY_NAMES].map((field) => [field, [rule.string()]]),
 	),
 }) {}
 

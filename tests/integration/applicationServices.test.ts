@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
-	CORE_CACHE_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
+	CACHE_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	CORE_QUEUE_TOKEN,
-	CORE_STORAGE_TOKEN,
+	EVENTS_TOKEN,
+	QUEUE_TOKEN,
+	STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
 import { Job } from '@getstrata/core/queue';
@@ -27,7 +27,6 @@ import type {
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import {
 	APPLICATION_AUDIT_EXPORT,
-	APPLICATION_BILLING,
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_WEBHOOKS,
@@ -35,6 +34,7 @@ import {
 	createApplicationProviders,
 	createApplicationServices,
 } from '../../src/bootstrap/application/services';
+import { BILLING_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
@@ -69,7 +69,7 @@ for (const storagePath of [undefined, 'files', 'absolute'] as const) {
 				defineProvider({
 					name: 'fixture.storage',
 					async setup(scope) {
-						await scope.resolve(CORE_STORAGE_TOKEN).put('example.txt', 'owned');
+						await scope.resolve(STORAGE_TOKEN).put('example.txt', 'owned');
 					},
 				}),
 			],
@@ -130,7 +130,7 @@ test('application dispatch facade keeps captured retries and remains closed afte
 				name: 'fixture.queue',
 				setup(scope) {
 					scope.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(Retry.jobName, () => new Retry());
-					const consumer = scope.resolve(CORE_QUEUE_TOKEN);
+					const consumer = scope.resolve(QUEUE_TOKEN);
 
 					expect(Object.keys(consumer)).toEqual(['dispatch']);
 					expect(Object.isFrozen(consumer)).toBe(true);
@@ -230,13 +230,13 @@ test('application providers use captured frontend, config and dispatch capabilit
 				serving: false,
 				env,
 				auth,
-				cache: scope.resolve(CORE_CACHE_TOKEN),
+				cache: scope.resolve(CACHE_TOKEN),
 				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-				events: scope.resolve(CORE_EVENT_BUS_TOKEN),
-				billing: scope.resolve(APPLICATION_BILLING),
+				events: scope.resolve(EVENTS_TOKEN),
+				billing: scope.resolve(BILLING_TOKEN),
 				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-				storage: scope.resolve(CORE_STORAGE_TOKEN),
+				storage: scope.resolve(STORAGE_TOKEN),
 				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 				appConfig,
 			});
@@ -255,7 +255,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 
 		expect(context.container.resolve(APPLICATION_SETTINGS).appUrl).toBe('https://fixture.example');
 		expect(context.container.has(CORE_VIEW_TOKEN)).toBe(true);
-		expect(Object.keys(context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
+		expect(Object.keys(context.container.resolve(QUEUE_TOKEN))).toEqual(['dispatch']);
 		const rendered = context.container.resolve(CORE_VIEW_TOKEN);
 
 		expect(rendered).toBeDefined();
@@ -317,7 +317,7 @@ test('sync queue resource drains admitted jobs before its application finishes s
 				name: 'fixture.sync.queue',
 				setup(scope) {
 					scope.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(Pending.jobName, () => new Pending());
-					const queue = scope.resolve(CORE_QUEUE_TOKEN);
+					const queue = scope.resolve(QUEUE_TOKEN);
 
 					dispatch = () => queue.dispatch(new Pending(), {});
 				},
@@ -571,13 +571,13 @@ test('application view data renders established users and leaves provider select
 				serving: false,
 				env,
 				auth,
-				cache: scope.resolve(CORE_CACHE_TOKEN),
+				cache: scope.resolve(CACHE_TOKEN),
 				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-				events: scope.resolve(CORE_EVENT_BUS_TOKEN),
-				billing: scope.resolve(APPLICATION_BILLING),
+				events: scope.resolve(EVENTS_TOKEN),
+				billing: scope.resolve(BILLING_TOKEN),
 				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-				storage: scope.resolve(CORE_STORAGE_TOKEN),
+				storage: scope.resolve(STORAGE_TOKEN),
 				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 			});
 

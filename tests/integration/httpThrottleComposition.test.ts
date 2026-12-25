@@ -1,11 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import {
-	CORE_AUTH_TOKEN,
-	CORE_POLICY_GATE_TOKEN,
-	CORE_QUEUE_TOKEN,
-} from '@getstrata/bootstrap/config';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
@@ -66,7 +62,7 @@ function throttledDependencies(container = new ServiceContainer(), phases: Phase
 	container.set(APPLICATION_SETTINGS, config);
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	container.set(CORE_QUEUE_TOKEN, inlineQueue());
+	container.set(QUEUE_TOKEN, inlineQueue());
 	container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

@@ -1,15 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import {
-	CORE_AUTH_TOKEN,
-	CORE_POLICY_GATE_TOKEN,
-	CORE_QUEUE_TOKEN,
-} from '@getstrata/bootstrap/config';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -22,6 +17,7 @@ import {
 } from '@getstrata/core/http/csrfToken';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
+import { registerAppOpenApiRoutes } from '../../packages/strata-cli/src/openapi';
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { defineTestApplication } from '../helpers/definedApplication';
@@ -46,7 +42,7 @@ function createTestDependencies() {
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	dependencies.container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	dependencies.container.set(CORE_QUEUE_TOKEN, inlineQueue());
+	dependencies.container.set(QUEUE_TOKEN, inlineQueue());
 	dependencies.container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

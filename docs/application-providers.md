@@ -41,15 +41,15 @@ Each hook receives a fresh leased `ProviderScope`. Its `resolve` and `acquire` a
 A file in `src/providers` exports by default one service declaration, or an array of them: `service`, `resourceService`, `valueService` or `aliasService`. A service is a token and a `create`; `dependencies` lists the tokens `create` receives, and the lifetime is the application's, the only one `providers` accepts. Use `resourceService` when the service must be opened or shut down: the application calls its `stop`, `drain`, `flush` and `close`, each service before those it depends on.
 
 ```ts
-import { APPLICATION_ENVIRONMENT } from '@getstrata/bootstrap/application';
-import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { ENVIRONMENT_TOKEN } from '@getstrata/bootstrap/application';
+import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
 export const WELCOME = createServiceToken<(to: string) => Promise<void>>('shop.welcome');
 
 const welcome = service(WELCOME, {
-	dependencies: [CORE_MAIL_TOKEN, APPLICATION_ENVIRONMENT],
+	dependencies: [MAIL_TOKEN, ENVIRONMENT_TOKEN],
 	create: (mail, environment) => (to) =>
 		mail.send({ to, subject: `Welcome to ${environment.APP_NAME}`, body: 'Hello' }),
 });
@@ -57,26 +57,26 @@ const welcome = service(WELCOME, {
 export default welcome;
 ```
 
-A token has one owner: a boot refuses a declaration for a token that the framework or another provider already provides. Every boot mode registers these declarations, and their tokens resolve wherever the application runs code: job and listener `dependencies`, `context.services` in jobs and durable listeners, and `services.resolve(token)` in controllers, commands and module schedules.
+A token has one owner: a boot refuses a declaration for a token that the framework or another provider already provides. Every boot mode registers these declarations, and their tokens resolve wherever the application runs code: `services.resolve(token)` in controllers, jobs, listeners, commands, seeds and module schedules.
 
 ### Framework services
 
-| Token                     | Service                                                            | Import from                               |
-| ------------------------- | ------------------------------------------------------------------ | ----------------------------------------- |
-| `CORE_MAIL_TOKEN`         | `MailSender`, also used for account mail                           | `@getstrata/core/contracts/serviceTokens` |
-| `CORE_CACHE_TOKEN`        | The application cache                                              | `@getstrata/core/contracts/serviceTokens` |
-| `CORE_STORAGE_TOKEN`      | `Storage`                                                          | `@getstrata/core/contracts/serviceTokens` |
-| `CORE_QUEUE_TOKEN`        | `QueueDispatcher`                                                  | `@getstrata/core/contracts/serviceTokens` |
-| `CORE_EVENT_BUS_TOKEN`    | `EventDispatcher` for in-process events                            | `@getstrata/core/contracts/serviceTokens` |
-| `CORE_LOGGER_TOKEN`       | `LogWriter`                                                        | `@getstrata/core/contracts/serviceTokens` |
-| `APPLICATION_OUTBOX`      | `publish` durable events                                           | `@getstrata/bootstrap/application`        |
-| `APPLICATION_INVOKE`      | Run one unit of database work under the application's access rules | `@getstrata/bootstrap/application`        |
-| `APPLICATION_ENVIRONMENT` | The frozen environment of this boot                                | `@getstrata/bootstrap/application`        |
-| `APPLICATION_URL`         | The URL of a named route, outside a request                        | `@getstrata/bootstrap/application`        |
+| Token                | Service                                                            | Import from                               |
+| -------------------- | ------------------------------------------------------------------ | ----------------------------------------- |
+| `MAIL_TOKEN`         | `MailSender`, also used for account mail                           | `@getstrata/core/contracts/serviceTokens` |
+| `CACHE_TOKEN`        | The application cache                                              | `@getstrata/core/contracts/serviceTokens` |
+| `STORAGE_TOKEN`      | `Storage`                                                          | `@getstrata/core/contracts/serviceTokens` |
+| `QUEUE_TOKEN`        | `QueueDispatcher`                                                  | `@getstrata/core/contracts/serviceTokens` |
+| `EVENTS_TOKEN`       | `EventDispatcher` for in-process events                            | `@getstrata/core/contracts/serviceTokens` |
+| `LOGGER_TOKEN`       | `LogWriter`                                                        | `@getstrata/core/contracts/serviceTokens` |
+| `OUTBOX_TOKEN`       | `publish` durable events                                           | `@getstrata/bootstrap/application`        |
+| `APPLICATION_INVOKE` | Run one unit of database work under the application's access rules | `@getstrata/bootstrap/application`        |
+| `ENVIRONMENT_TOKEN`  | The frozen environment of this boot                                | `@getstrata/bootstrap/application`        |
+| `URL_TOKEN`          | The URL of a named route, outside a request                        | `@getstrata/bootstrap/application`        |
 
 A service may keep `APPLICATION_INVOKE` and call it while the application serves, but not in its `open`, `stop`, `drain`, `flush` or `close`.
 
-A test replaces any registered service by its token: `useApplication({ services: [valueService(TOKEN, fake)] })`. A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `CORE_LOGGER_TOKEN`, so capture them with `logging.sink` in `defineApplication`.
+A test replaces any registered service by its token: `useApplication({ services: [valueService(TOKEN, fake)] })`. A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `LOGGER_TOKEN`, so capture them with `logging.sink` in `defineApplication`.
 
 A module in `src/modules` declares the services of its feature the same way, in its
 `providers`:
@@ -112,9 +112,9 @@ acquired so far are closed.
 ## Injecting services into handlers
 
 Declare each service once, in `src/providers` or in a module. A controller resolves
-its tokens in its constructor. `defineJob`, `defineModelListener`,
-`defineEventListener` and `defineDurableListener` declare the tokens their handler
-needs as a named `dependencies` record, and TypeScript infers the injected values.
+its tokens in its constructor. The handlers of `defineJob`, `defineModelListener`,
+`defineEventListener` and `defineDurableListener` receive `services` as their last
+argument and resolve a token with `services.resolve(token)`, typed by the token.
 
 ```ts
 import { type Context, defineRoutes, get, type ModuleServices } from '@getstrata/bootstrap/routes';
@@ -144,7 +144,7 @@ export const receiptRoutes = defineRoutes({
 });
 ```
 
-Business routes and workers resolve dependencies in their admitted execution.
+Business routes and workers resolve services in their admitted execution.
 Model listeners resolve them in the post-commit callback and use
 `context.execution.signal` for its cancellation budget. Use the context's
 selected database capability for persistence. The application owns the lifetime
@@ -153,9 +153,9 @@ request, attempt or delivery settles. Execution-scoped services belong to
 `createApplication` compositions.
 
 In-process listeners declared with `defineEventListener` subscribe during
-application startup and accept application-lifetime dependencies. They run in
+application startup and resolve application-lifetime services. They run in
 the call to `dispatch(event, payload, signal?)`. Their context signal follows
 application shutdown and the optional publisher signal. Use
 `defineDurableListener` with the SQL outbox for deliveries that need their own
 execution, cancellation and retries. Its handler receives the durable event,
-delivery context and typed services.
+delivery context and `services`.

@@ -226,6 +226,7 @@ const CORE_SUBPATHS = [
 
 const BOOTSTRAP_SUBPATHS = [
 	'application',
+	'applicationTokens',
 	'auth/accountApiController',
 	'auth/accountModels',
 	'auth/accountSchema',
@@ -244,6 +245,7 @@ const BOOTSTRAP_SUBPATHS = [
 	'contracts',
 	'createWebRoutes',
 	'listeners',
+	'jobs',
 	'discovery',
 	'events',
 	'health',

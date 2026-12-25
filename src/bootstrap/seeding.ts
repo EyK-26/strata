@@ -9,8 +9,10 @@ import {
 	type LivePostgresRole,
 	POSTGRES_RUNTIME_ROLE_SQL,
 } from '@getstrata/core/tenant/enableTenantRls';
+import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
-import { createSeedAccounts } from './auth/accountCreation';
+import { createSeedAccounts, NO_ACCOUNTS } from './auth/accountCreation';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import type { ModuleServices, SeedContext } from './contracts';
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
@@ -25,14 +27,8 @@ interface SeedRunnerOptions {
 	 * The lookup requests resolve a workspace with, outside any tenant scope: the runtime role
 	 * cannot read the workspaces. Present in an RLS application.
 	 */
-	readonly resolveTenant: ((id: number) => Promise<unknown>) | undefined;
+	readonly resolveTenant: ((id: number) => Promise<TenantContext | null>) | undefined;
 }
-
-const NO_ACCOUNTS: SeedContext['accounts'] = Object.freeze({
-	create() {
-		throw new Error('This application has no auth, so it has no accounts to seed.');
-	},
-});
 
 /**
  * A seed that reaches past its workspace is refused by PostgreSQL, whose message reads like a
@@ -52,6 +48,22 @@ function workspaceRefusal(error: unknown, tenantId: number): Error | undefined {
 	}
 
 	return undefined;
+}
+
+/** The workspace a seed or a command writes in, which code it calls reads as the current one. */
+async function requireWorkspace(
+	resolve: (id: number) => Promise<TenantContext | null>,
+	id: number,
+): Promise<TenantContext> {
+	const tenant = await resolve(id);
+
+	if (!tenant) {
+		throw new Error(
+			`Workspace ${id} does not exist or is suspended. Create one with \`bun strata workspace:create <slug>\`.`,
+		);
+	}
+
+	return tenant;
 }
 
 function createSeedRunner(options: SeedRunnerOptions) {
@@ -88,11 +100,7 @@ function createSeedRunner(options: SeedRunnerOptions) {
 			);
 		}
 
-		if (resolveTenant && !(await resolveTenant(tenantId))) {
-			throw new Error(
-				`Workspace ${tenantId} does not exist or is suspended. Create one with \`bun strata workspace:create <slug>\`.`,
-			);
-		}
+		const tenant = resolveTenant ? await requireWorkspace(resolveTenant, tenantId) : undefined;
 
 		const reports: string[] = [];
 
@@ -121,12 +129,12 @@ function createSeedRunner(options: SeedRunnerOptions) {
 				...(rls ? { tenant: { id: tenantId } } : {}),
 			},
 			async ({ database, policy }) => {
-				if (!rls) {
+				if (!tenant) {
 					return database.transaction(seed);
 				}
 
 				try {
-					return await policy.run(database, { kind: 'tenant', tenantId }, seed);
+					return await runWithTenantDatabase(database, policy, tenant, seed);
 				} catch (error) {
 					throw workspaceRefusal(error, tenantId) ?? error;
 				}
@@ -140,4 +148,4 @@ function createSeedRunner(options: SeedRunnerOptions) {
 	};
 }
 
-export { createSeedRunner };
+export { createSeedRunner, requireWorkspace };

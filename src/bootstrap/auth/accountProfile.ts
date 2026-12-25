@@ -5,7 +5,7 @@ import { isUniqueConstraintError } from '@getstrata/core/database/errors';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
 import { appLogger } from '@getstrata/core/logging/logger';
 import { transportErrorCodes } from '@getstrata/core/mail/mailer';
-import { emailRule, required, stringRule, validateObject } from '@getstrata/core/validation/rules';
+import { rule, validateObject } from '@getstrata/core/validation/rules';
 
 import {
 	acceptWorkspaceInvite,
@@ -305,7 +305,10 @@ export function createAccountProfile(
 		) {
 			const newEmail = input.newEmail.trim().toLowerCase();
 
-			validateObject({ email: newEmail }, { email: [required(), stringRule(), emailRule()] });
+			validateObject(
+				{ email: newEmail },
+				{ email: [rule.required(), rule.string(), rule.email()] },
+			);
 
 			try {
 				return await confirmCurrentAccount(

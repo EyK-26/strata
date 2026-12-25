@@ -10,7 +10,8 @@ import {
 
 import type { OpenApiSchema } from '../openapi/registeredRoute';
 
-import { parseJsonBody } from './validation';
+import { shapeFormValues } from './formValues';
+import { getQueryParams, parseJsonBody } from './validation';
 
 interface FormRequestClass<T extends FormRequest<unknown> = FormRequest<unknown>> {
 	new (): T;
@@ -147,6 +148,20 @@ class SchemaFormRequest<TSchema extends ValidationSchema> extends FormRequest<
 }
 
 abstract class QueryFormRequest<TOutput> {
+	/**
+	 * A query class over `schema`. Query values are text, like those of a form; a field that was
+	 * not sent stays absent.
+	 */
+	static rules<const TSchema extends ValidationSchema>(
+		schema: TSchema,
+	): new () => SchemaQueryRequest<TSchema> {
+		return class extends SchemaQueryRequest<TSchema> {
+			constructor() {
+				super(schema);
+			}
+		};
+	}
+
 	validate(request?: Request): TOutput {
 		return this.parseQuery(request);
 	}
@@ -154,7 +169,25 @@ abstract class QueryFormRequest<TOutput> {
 	protected abstract parseQuery(request?: Request): TOutput;
 }
 
-export type { FormRequestClass, SchemaFormRequest };
+class SchemaQueryRequest<TSchema extends ValidationSchema> extends QueryFormRequest<
+	ValidatedObject<TSchema>
+> {
+	constructor(private readonly schema: TSchema) {
+		super();
+	}
+
+	protected override parseQuery(request?: Request): ValidatedObject<TSchema> {
+		const params = getQueryParams(request);
+
+		const values = Object.fromEntries(
+			[...new Set(params.keys())].map((name) => [name, params.getAll(name)]),
+		);
+
+		return validateObject(shapeFormValues(values, this.schema, { checkboxes: false }), this.schema);
+	}
+}
+
+export type { FormRequestClass, SchemaFormRequest, SchemaQueryRequest };
 export { FormRequest, QueryFormRequest };
 
 /** Register as a separate authenticated, throttled POST action. Never invokes a write handler. */

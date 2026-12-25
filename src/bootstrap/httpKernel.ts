@@ -25,17 +25,17 @@ import {
 } from '@getstrata/core/http/securedRouteModelBinding';
 import {
 	admissionMiddleware,
+	type ApplicationThrottles,
 	assertThrottlePolicy,
 	createCredentialAdmission,
 	createThrottleAdmission,
 	createThrottleMiddleware,
 	type CredentialAdmission,
-	defineThrottles,
-	type NamedThrottles,
 	routeThrottleKeyPrefix,
 	type ThrottleAdmission,
 	type ThrottleStore,
 	throttleUnavailableResponse,
+	validateThrottles,
 } from '@getstrata/core/http/throttleMiddleware';
 
 import type { ComposedRouteHandler } from '#strata-http-route';
@@ -56,7 +56,6 @@ import {
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
-	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
 } from './config';
 import type { AppDependencies } from './contracts';
 import { createHttpPersistence, HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
@@ -81,6 +80,18 @@ import type {
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 import { withRouteRequestPolicy } from './requestPolicy';
 import { recordModelRouteContract, recordRouteContract } from './routeContract';
+
+/** How the application's throttle store is opened: in Redis when the settings name one. */
+export function throttleStoreFactory(
+	container: AppDependencies['container'],
+	memory: Parameters<typeof createMemoryThrottleStore>[0],
+): () => ThrottleStore {
+	const redisUrl = container.has(APPLICATION_SETTINGS)
+		? container.resolve(APPLICATION_SETTINGS).redisUrl.trim()
+		: '';
+
+	return () => selectThrottleStore({ redisUrl }, () => createMemoryThrottleStore(memory)).store;
+}
 
 /** Custom throttles may expose a `dispose` method; only a callable one is owned. */
 function isDisposable<T extends Middleware>(throttle: T): throttle is T & { dispose(): void } {
@@ -107,7 +118,7 @@ class HttpKernel {
 	private store: ThrottleStore | undefined;
 	private apiAdmission: ThrottleAdmission | undefined;
 	private credentialAdmission: CredentialAdmission | undefined;
-	private namedThrottles: NamedThrottles | undefined;
+	private throttleSettings: ApplicationThrottles | undefined;
 	private readonly etagEnabled: boolean;
 	private readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
 	private readonly responses: Readonly<Record<'json' | 'web', readonly Middleware[]>>;
@@ -356,14 +367,7 @@ class HttpKernel {
 
 		const { container } = this.dependencies;
 
-		const redisUrl = container.has(APPLICATION_SETTINGS)
-			? container.resolve(APPLICATION_SETTINGS).redisUrl.trim()
-			: '';
-
-		const create = () =>
-			selectThrottleStore({ redisUrl }, () =>
-				createMemoryThrottleStore(this.responsePolicy.memoryThrottle),
-			).store;
+		const create = throttleStoreFactory(container, this.responsePolicy.memoryThrottle);
 
 		if (container.has(CORE_HTTP_THROTTLE_STORE_TOKEN)) {
 			this.store = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN).resolve(create);
@@ -406,9 +410,7 @@ class HttpKernel {
 				maxAttempts: this.apiRateLimit(),
 				decaySeconds: 60,
 				overflow: true,
-				quotaPolicy: container.has(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
-					? container.resolve(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
-					: undefined,
+				quotaPolicy: this.throttles().api?.quota,
 			});
 
 			this.apiAdmission = (request) =>
@@ -615,22 +617,30 @@ class HttpKernel {
 		return ownedPublicHttpRoute(handler, async (request, work) => serve(request, work));
 	}
 
+	/** One validated, frozen snapshot of the application's settings serves every route. */
+	private throttles(): ApplicationThrottles {
+		const { container } = this.dependencies;
+
+		this.throttleSettings ??= container.has(CORE_HTTP_THROTTLES_TOKEN)
+			? validateThrottles(container.resolve(CORE_HTTP_THROTTLES_TOKEN))
+			: Object.freeze({});
+
+		return this.throttleSettings;
+	}
+
 	/** A route's named throttle, resolved when the route is declared. */
 	private routeThrottle(name: string): Middleware {
 		if (name === 'login' || name === 'register') {
 			return this.credentialThrottle(name);
 		}
 
-		// One validated, frozen snapshot of the application's names serves every route.
-		this.namedThrottles ??= this.dependencies.container.has(CORE_HTTP_THROTTLES_TOKEN)
-			? defineThrottles(this.dependencies.container.resolve(CORE_HTTP_THROTTLES_TOKEN))
-			: Object.freeze({});
+		const throttles = this.throttles();
 
-		const limit = Object.hasOwn(this.namedThrottles, name) ? this.namedThrottles[name] : undefined;
+		const limit = Object.hasOwn(throttles, name) ? throttles[name] : undefined;
 
-		if (!limit) {
+		if (!limit || !('maxAttempts' in limit)) {
 			throw new TypeError(
-				`Unknown route throttle "${name}". Register it with defineThrottles under CORE_HTTP_THROTTLES_TOKEN.`,
+				`Unknown route throttle "${name}". Declare it in the throttles of defineApplication.`,
 			);
 		}
 

@@ -2,7 +2,7 @@ import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { S3Client } from 'bun';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
@@ -786,7 +786,7 @@ export {
 	STORAGE_DRIVERS,
 	storageEnvSchema,
 	assertStorageDriver,
-	CORE_STORAGE_TOKEN,
+	STORAGE_TOKEN,
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,

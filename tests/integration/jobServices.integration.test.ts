@@ -1,5 +1,6 @@
 import { afterEach, expect } from 'bun:test';
 
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import {
 	aliasService,
 	resourceService,
@@ -12,7 +13,7 @@ import {
  */
 import { createServiceToken, type ServiceResolver } from '@getstrata/core/contracts/token';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { defineJob, Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
+import { Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
 import {
 	createIdentityQueue,
 	createProductionQueue,
@@ -185,8 +186,9 @@ for (const kind of drivers) {
 
 			const notify = defineJob({
 				name: 'services.scoped',
-				dependencies: { mailer: token },
-				async handle({ to }: { to: string }, context, { mailer }) {
+				async handle({ to }: { to: string }, context, services) {
+					const mailer = services.resolve(token);
+
 					expect(currentTenant()?.id).toBe(context.tenant?.id);
 					expect('services' in context).toBe(false);
 					expect(context.database === undefined).toBe(context.tenant !== undefined);
@@ -197,8 +199,8 @@ for (const kind of drivers) {
 
 			const invalid = defineJob({
 				name: 'services.invalid-authority',
-				dependencies: { database: databaseAlias },
-				handle() {
+				handle(_payload: object, _context, services) {
+					services.resolve(databaseAlias);
 					throw new Error('Framework authority reached a handler.');
 				},
 			});

@@ -208,20 +208,16 @@ function addedChecklist(
 			const own = columnSamples(column, spec).rules;
 
 			// The leading rules say whether the field may be absent or null.
-			const kept = list.findIndex((rule) => /^(required|nullable|present)\(/.test(rule)) + 1;
+			const kept = list.findIndex((rule) => /^rule\.(required|nullable|present)\(/.test(rule)) + 1;
 
 			return { name: spec.name, list: own ? [...list.slice(0, kept), ...own] : list };
 		});
-
-		const imports = [
-			...new Set(rules.flatMap(({ list }) => list.map((rule) => rule.slice(0, rule.indexOf('('))))),
-		].sort();
 
 		section(
 			file,
 			'in the rules',
 			rules.map(({ name, list }) => `${name}: [${list.join(', ')}],`),
-			{ names: imports, from: '@getstrata/core/validation/rules' },
+			{ names: ['rule'], from: '@getstrata/core/validation/rules' },
 		);
 
 		const members = rls

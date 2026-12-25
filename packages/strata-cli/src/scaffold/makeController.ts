@@ -68,11 +68,11 @@ function renderModelController(className: string, segments: string[], model: Res
 	return `import type { Context } from "@getstrata/bootstrap/routes";
 import { FormRequest } from "@getstrata/core/http/formRequest";
 import { defineJsonResource } from "@getstrata/core/http/resources";
-import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
+import { rule } from "@getstrata/core/validation/rules";
 import ${imported} from ${JSON.stringify(modelImport)};
 
 export class ${request} extends FormRequest.rules({
-  ${propertyName(field)}: [required(), stringRule(), minLength(1), maxLength(255)],
+  ${propertyName(field)}: [rule.required(), rule.string(), rule.minLength(1), rule.maxLength(255)],
 }) {}
 
 export const ${present} = defineJsonResource<${record}>()({

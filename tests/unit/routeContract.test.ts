@@ -4,7 +4,7 @@ import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
@@ -16,7 +16,7 @@ const resource = defineJsonResource<{ title: string }>()({
 	title: { schema: { type: 'string' }, read: ({ title }) => title },
 });
 
-const Input = FormRequest.rules({ title: [required(), stringRule()] });
+const Input = FormRequest.rules({ title: [rule.required(), rule.string()] });
 
 const respond = () => Response.json({ title: 'Order' });
 

@@ -4,12 +4,13 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { defineDurableListener } from '@getstrata/bootstrap/listeners';
 import {
-	CORE_CACHE_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
-	CORE_MAIL_TOKEN,
-	CORE_QUEUE_TOKEN,
-	CORE_STORAGE_TOKEN,
+	CACHE_TOKEN,
+	EVENTS_TOKEN,
+	MAIL_TOKEN,
+	QUEUE_TOKEN,
+	STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
 	resourceService,
@@ -18,7 +19,6 @@ import {
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineAccountModel, defineModel, field } from '@getstrata/core/database/model';
-import { defineDurableListener } from '@getstrata/core/events/outbox';
 import { Job } from '@getstrata/core/queue';
 import { safeFetch } from '@getstrata/core/security/safeFetch';
 import { RedisClient, SQL } from 'bun';
@@ -215,7 +215,6 @@ function definition(rls: boolean) {
 				defineDurableListener({
 					name: 'harness.stored',
 					event: 'harness.stored',
-					dependencies: {},
 					handle: () => void handled.push('stored'),
 				}),
 			],
@@ -232,8 +231,15 @@ function definition(rls: boolean) {
 				},
 			],
 		},
+		throttles: {
+			api: {
+				quota: ({ request, maxAttempts }) => (request.headers.has('x-exhausted') ? 0 : maxAttempts),
+			},
+			pings: { maxAttempts: 2, decaySeconds: 60 },
+		},
 		routes: {
 			api: defineRoutes({
+				ping: get('/ping', () => Response.json({}), { throttle: 'pings' }),
 				boom: get(
 					'/boom',
 					() => {
@@ -427,17 +433,17 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 
 		await app.run(async () => {
 			await container
-				.resolve(CORE_MAIL_TOKEN)
+				.resolve(MAIL_TOKEN)
 				.send({ to: 'a@example.test', subject: 'Hi', body: 'Hello' });
-			await container.resolve(CORE_QUEUE_TOKEN).dispatch(new Greet(), { name: 'run' });
+			await container.resolve(QUEUE_TOKEN).dispatch(new Greet(), { name: 'run' });
 			app.queue.fake();
-			await container.resolve(CORE_QUEUE_TOKEN).dispatch(new Greet(), { name: 'held' });
-			const bus = container.resolve(CORE_EVENT_BUS_TOKEN);
+			await container.resolve(QUEUE_TOKEN).dispatch(new Greet(), { name: 'held' });
+			const bus = container.resolve(EVENTS_TOKEN);
 
 			await bus.dispatch('harness.said', 'once');
 			app.events.fake();
 			await bus.dispatch('harness.said', 'twice');
-			await container.resolve(CORE_STORAGE_TOKEN).put('reports/a.txt', 'a');
+			await container.resolve(STORAGE_TOKEN).put('reports/a.txt', 'a');
 		});
 
 		app.mail.assertSent((message) => message.to === 'a@example.test');
@@ -494,15 +500,23 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 
 		expect(() => response.assertOk()).toThrow(/server: Error: the wiring is loose\n {4}at /);
 		expect(app.environment.APP_ENV).toBe('test');
-		await app.app.context.container.resolve(CORE_CACHE_TOKEN).put('kept', 1, 1000);
+		await app.app.context.container.resolve(CACHE_TOKEN).put('kept', 1, 1000);
 		app.travelTo(new Date(2040, 0, 1));
 	});
 
 	test('the cache and the clock of the test before are gone', async () => {
-		const cache = app.app.context.container.resolve(CORE_CACHE_TOKEN);
+		const cache = app.app.context.container.resolve(CACHE_TOKEN);
 
 		expect(await cache.get('kept')).toBeUndefined();
 		expect(new Date().getFullYear()).not.toBe(2040);
+	});
+
+	test('the throttles of the definition limit its own route and the API quota', async () => {
+		for (const expected of [200, 200, 429]) {
+			expect((await app.get('/api/v1/ping')).status).toBe(expected);
+		}
+
+		(await app.get('/api/v1/auth/me', { headers: { 'x-exhausted': '1' } })).assertStatus(429);
 	});
 
 	test('a test is not throttled, however many requests it sends', async () => {
@@ -1272,8 +1286,8 @@ export default defineMigration({
 			const { container } = started.booted.context;
 
 			const dispatch = async () => {
-				await container.resolve(CORE_QUEUE_TOKEN).dispatch(new Greet(), { name: 'later' });
-				await container.resolve(CORE_CACHE_TOKEN).put('kept', 1, 60);
+				await container.resolve(QUEUE_TOKEN).dispatch(new Greet(), { name: 'later' });
+				await container.resolve(CACHE_TOKEN).put('kept', 1, 60);
 				expect(await keys()).not.toHaveLength(0);
 			};
 

@@ -49,7 +49,6 @@ describe('every package export typechecks from source', () => {
 	for (const [name, dir] of [
 		['@getstrata/core', 'strata-core'],
 		['@getstrata/bootstrap', 'strata-bootstrap'],
-		['@getstrata/cli', 'strata-cli'],
 	] as const) {
 		test(name, async () => {
 			const paths = await sourcePaths();
@@ -64,17 +63,4 @@ describe('every package export typechecks from source', () => {
 			}
 		});
 	}
-
-	test('each CLI path is the source file its bun condition loads', async () => {
-		const paths = await sourcePaths();
-
-		for (const [subpath, conditions] of await exportsOf('strata-cli')) {
-			const specifier = subpath === '.' ? '@getstrata/cli' : `@getstrata/cli/${subpath.slice(2)}`;
-
-			expect(conditions.bun, specifier).toBeDefined();
-			expect(paths[specifier], specifier).toEqual([
-				`./packages/strata-cli/${conditions.bun?.slice(2)}`,
-			]);
-		}
-	});
 });

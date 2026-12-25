@@ -1,4 +1,4 @@
-import { printRoutes } from '@getstrata/cli/openapi';
+import { printRoutes } from '../../../packages/strata-cli/src/openapi';
 
 import { registerOpenApiRoutes } from './registerOpenApiRoutes';
 

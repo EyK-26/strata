@@ -53,4 +53,4 @@ export { CORE_EXECUTION_OWNERSHIP_TOKEN };
 
 // Bootstrap is a separate package. Its adapters share Core's read-only binding plan.
 // Only Core may attach execution resolvers or mark framework capabilities.
-export { compileHandlerDependencies } from './handlerScope';
+export { handlerResolve } from './handlerScope';

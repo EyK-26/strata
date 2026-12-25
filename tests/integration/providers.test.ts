@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { CORE_CACHE_TOKEN } from '@getstrata/bootstrap/config';
+import { CACHE_TOKEN } from '@getstrata/bootstrap/config';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -47,7 +47,7 @@ describe('defineApplication context', () => {
 			try {
 				const { context } = booted;
 
-				expect(context.dependencies.cache).toBe(context.container.resolve(CORE_CACHE_TOKEN));
+				expect(context.dependencies.cache).toBe(context.container.resolve(CACHE_TOKEN));
 				// An unset QUEUE_DRIVER selects, and publishes, the sync driver.
 				expect(context.container.resolve(APPLICATION_SETTINGS).redisUrl).toBe(
 					environment.REDIS_URL ?? '',

@@ -1,6 +1,9 @@
 {
 	"extends": "../../tsconfig.types.base.json",
 	"compilerOptions": {
+		"emitDeclarationOnly": false,
+		"verbatimModuleSyntax": true,
+		"allowImportingTsExtensions": false,
 		"outDir": "dist",
 		"rootDir": "src"
 	},

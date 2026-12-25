@@ -16,11 +16,10 @@ const checkedPackages = [
 	),
 ].map((match) => match[1] ?? '');
 
-test('the export check reads at least the core, bootstrap and CLI packages', () => {
+test('the export check reads at least the core and bootstrap packages', () => {
 	expect(checkedPackages).toEqual([
 		'packages/strata-core/package.json',
 		'packages/strata-bootstrap/package.json',
-		'packages/strata-cli/package.json',
 	]);
 });
 

@@ -11,7 +11,7 @@ import {
 	csrfTokenOptionsFromEnvironment,
 } from '@getstrata/core/http/csrfToken';
 import { QueryFormRequest } from '@getstrata/core/http/formRequest';
-import { defineThrottles } from '@getstrata/core/http/throttleMiddleware';
+import { validateThrottles } from '@getstrata/core/http/throttleMiddleware';
 import { runWithLogger } from '@getstrata/core/logging/logger';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -60,7 +60,7 @@ function application() {
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate({}));
 	container.set(
 		CORE_HTTP_THROTTLES_TOKEN,
-		defineThrottles({ once: { maxAttempts: 1, decaySeconds: 60 } }),
+		validateThrottles({ once: { maxAttempts: 1, decaySeconds: 60 } }),
 	);
 
 	const routes = buildModuleRoutes(dependencies, {

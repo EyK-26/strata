@@ -35,15 +35,17 @@ import type { Application, ProviderDefinition } from '@getstrata/core/contracts/
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
-	CORE_CACHE_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
+	CACHE_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
-	CORE_LOGGER_TOKEN,
-	CORE_MAIL_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-	CORE_QUEUE_TOKEN,
-	CORE_STORAGE_TOKEN,
+	EVENTS_TOKEN,
+	LOGGER_TOKEN,
+	MAIL_TOKEN,
+	QUEUE_TOKEN,
+	STORAGE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { service, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import {
@@ -67,6 +69,7 @@ import {
 } from '@getstrata/core/events/outbox';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import type { ApplicationThrottles, ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 import { runWithLogger } from '@getstrata/core/logging/logger';
 import type { MailDriver, MailSender } from '@getstrata/core/mail/mailer';
 import type {
@@ -76,6 +79,7 @@ import type {
 	QueueDispatcher,
 } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
+import { JOB_THROTTLE_TOKEN } from '@getstrata/core/queue/job';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
@@ -95,6 +99,7 @@ import {
 	rotateAccountEncryption,
 } from '../accountCommands';
 import type { InitialAdminInput } from '../accountCommands';
+import { BILLING_TOKEN, ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type {
 	AccountCapabilityFlags,
@@ -110,7 +115,8 @@ import {
 import type { MetadataAuthOptions } from '../auth/metadataAuthManager';
 import { bootRefusal, redacted } from '../bootRefusal';
 import { buildModuleRoutes } from '../buildModuleRoutes';
-import type { AppModule, ModuleServices, SeedContext } from '../contracts';
+import { type CommandScope, createCommandScope } from '../commandScope';
+import type { AppDependencies, AppModule, ModuleServices, SeedContext } from '../contracts';
 import type { JobManifestEntry } from '../discovery';
 import {
 	discover,
@@ -122,6 +128,8 @@ import {
 	snapshotRegistered,
 } from '../discovery';
 import { frameworkEnvSchema } from '../env';
+import { LISTENER_SERVICES_TOKEN } from '../eventBusToken';
+import { throttleStoreFactory } from '../httpKernel';
 import type { IntegrationSelection } from '../integrations/compose';
 import { composeIntegrations } from '../integrations/compose';
 import type { ListenerDeclarations } from '../listeners';
@@ -132,13 +140,7 @@ import {
 	assertNoSignInRoutes,
 	composeModuleModels,
 } from '../moduleComposition';
-import {
-	APPLICATION_ENVIRONMENT,
-	APPLICATION_INVOKE,
-	APPLICATION_OUTBOX,
-	APPLICATION_URL,
-	createModuleServices,
-} from '../moduleServices';
+import { APPLICATION_INVOKE, createModuleServices, servicesOver } from '../moduleServices';
 import { assertOperationsDatabase, OPERATIONS_TENANT_ACCESS_SQL } from '../operationsDatabase';
 import type {
 	ApplicationHttpExtensions,
@@ -181,7 +183,6 @@ import { type ApplicationLoggingOptions, createApplicationLogging } from './logg
 import { bootProfile } from './profiles';
 import {
 	APPLICATION_AUDIT_EXPORT,
-	APPLICATION_BILLING,
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_WEBHOOKS,
@@ -306,7 +307,7 @@ export interface BootstrappedAppFields {
 	 * `queue`. `controller` (job IDs, deadlines and cancellation) works on the application's own
 	 * queue keys, the ones `queue:work` consumes, and exists only with QUEUE_DRIVER=redis.
 	 * `failedJobs` replays recorded failures through `queue`: a replacement bound to
-	 * CORE_QUEUE_TOKEN has it only if it also binds CORE_FAILED_JOB_REPLAYER_TOKEN.
+	 * QUEUE_TOKEN has it only if it also binds CORE_FAILED_JOB_REPLAYER_TOKEN.
 	 */
 	readonly queueCapabilities: QueueCapabilities;
 	queueServices: import('@getstrata/core/queue/createAppQueue').QueueServices;
@@ -343,6 +344,8 @@ export interface CommandBootstrappedApp
 		run: (context: SeedContext) => unknown,
 		options?: { readonly workspaceId?: number },
 	): Promise<void>;
+	/** The database access a command or the tinker prompt is given. */
+	readonly commandScope: CommandScope;
 	/** Failed delivery inspection and replay. */
 	readonly outboxOperations: OutboxCommandOperations;
 	/** The separately validated operations authority; present only with one (RLS). */
@@ -407,7 +410,7 @@ export type ApplicationAuthOptions = Omit<
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
 	/** Runs account work in a workspace once the request's transaction has ended. */
 	readonly runInTenant: TenantRunner;
-	/** The application's mail sender, also bound to `CORE_MAIL_TOKEN`. */
+	/** The application's mail sender, also bound to `MAIL_TOKEN`. */
 	readonly mail: MailSender;
 	/**
 	 * The workspace grants the application's modules declare. `createAccountServices` adds them
@@ -455,6 +458,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> extends Applic
 	readonly root: string;
 	/** Opt into signed principal jobs. Only explicitly named system jobs may omit the signature. */
 	readonly queueIdentity?: ApplicationQueueIdentity;
+	/** The validated `throttles` setting of the application. */
+	readonly throttles?: ApplicationThrottles;
 	/**
 	 * The runtime connection. Omitted, DATABASE_URL (or APP_DATABASE_URL) names it and the
 	 * framework provisions its local roles.
@@ -786,6 +791,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 	} = composeMigrationCommands({
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
 		allowMissingDirectory: definition.migrations?.directory === undefined,
+		root: definition.root,
 		tenancy: definition.tenancy,
 		scim: definition.auth.scimSchema === true,
 		database: definition.database,
@@ -863,7 +869,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		}
 
 		// The framework's own lines go to the logging buffer, whatever this token holds.
-		if (options.testing?.services?.some(({ token }) => token === CORE_LOGGER_TOKEN)) {
+		if (options.testing?.services?.some(({ token }) => token === LOGGER_TOKEN)) {
 			throw new TypeError(
 				'testing.services cannot replace the logger. Capture log output with the logging.sink boot option.',
 			);
@@ -896,7 +902,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		let invoke: PersistenceInvocation | undefined;
 
-		// Account mail goes through whatever CORE_MAIL_TOKEN holds once services exist.
+		// Account mail goes through whatever MAIL_TOKEN holds once services exist.
 		let mail = drivers.mail;
 
 		const run: PersistenceInvocation = (...args) => {
@@ -1087,7 +1093,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				: [
 						createModelCacheInvalidationEffects(
 							modules,
-							{ cache: CORE_CACHE_TOKEN, queue: CORE_QUEUE_TOKEN },
+							{ cache: CACHE_TOKEN, queue: QUEUE_TOKEN },
 							models,
 							'inline',
 						),
@@ -1142,7 +1148,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		const url = routeUrls(() => routeOwner);
 
-		// What APPLICATION_URL holds once services exist: `url`, unless a test replaces it.
+		// What URL_TOKEN holds once services exist: `url`, unless a test replaces it.
 		let resolvedUrl = url;
 
 		const modeAssembly = assembleMode({
@@ -1219,7 +1225,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				return undefined;
 			},
 			providersFromScope: (scope) => {
-				scope.resolve(CORE_LOGGER_TOKEN);
+				scope.resolve(LOGGER_TOKEN);
 				healthProbes = scope.resolve(HEALTH_PROBES_TOKEN);
 
 				if (definition.metrics) {
@@ -1234,11 +1240,17 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 				coordinator = scope.resolve(outbox.token);
 
-				publisher = scope.resolve(APPLICATION_OUTBOX);
-				resolvedUrl = scope.resolve(APPLICATION_URL);
-				mail = scope.resolve(CORE_MAIL_TOKEN);
+				publisher = scope.resolve(OUTBOX_TOKEN);
+				resolvedUrl = scope.resolve(URL_TOKEN);
+				mail = scope.resolve(MAIL_TOKEN);
 
 				return [
+					{
+						name: 'app.job-throttle',
+						register({ container }) {
+							container.set(JOB_THROTTLE_TOKEN, jobThrottle(container, responsePolicy));
+						},
+					},
 					{
 						name: 'app.listener-services',
 						register({ container }) {
@@ -1252,24 +1264,24 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						jobs: declared.jobs,
 						env,
 						auth,
-						cache: scope.resolve(CORE_CACHE_TOKEN),
+						cache: scope.resolve(CACHE_TOKEN),
 						queue: {
 							...frameworkQueue.capabilities,
-							dispatcher: scope.resolve(CORE_QUEUE_TOKEN),
+							dispatcher: scope.resolve(QUEUE_TOKEN),
 						},
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-						events: scope.resolve(CORE_EVENT_BUS_TOKEN),
-						billing: scope.resolve(APPLICATION_BILLING),
+						events: scope.resolve(EVENTS_TOKEN),
+						billing: scope.resolve(BILLING_TOKEN),
 						webhooks: scope.resolve(APPLICATION_WEBHOOKS),
-						storage: scope.resolve(CORE_STORAGE_TOKEN),
+						storage: scope.resolve(STORAGE_TOKEN),
 						registry: readyRegistry,
 						appConfig: config,
 						publicTenancy: tenantHosts,
-						logger: scope.resolve(CORE_LOGGER_TOKEN),
+						logger: scope.resolve(LOGGER_TOKEN),
 					}),
 					createApplicationDriverProvider({
 						mail,
-						storage: scope.resolve(CORE_STORAGE_TOKEN),
+						storage: scope.resolve(STORAGE_TOKEN),
 					}),
 					{
 						name: 'application.http-metrics',
@@ -1281,8 +1293,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						name: 'app.outbox',
 						register({ container }) {
 							routeOwner = container;
-							container.set(APPLICATION_URL, resolvedUrl);
-							container.set(APPLICATION_OUTBOX, publisher);
+							container.set(URL_TOKEN, resolvedUrl);
+							container.set(OUTBOX_TOKEN, publisher);
 						},
 					},
 					{
@@ -1339,7 +1351,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						name: 'app.services',
 						register({ container }) {
 							for (const token of [
-								APPLICATION_ENVIRONMENT,
+								ENVIRONMENT_TOKEN,
 								APPLICATION_INVOKE,
 								...serviceDeclarations.map((declaration) => declaration.token),
 							]) {
@@ -1352,6 +1364,10 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								}
 
 								container.set(selected, scope.resolve(selected));
+							}
+
+							if (definition.throttles) {
+								container.set(CORE_HTTP_THROTTLES_TOKEN, definition.throttles);
 							}
 						},
 					},
@@ -1374,17 +1390,20 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							...outbox.services,
 							// One public token per framework service, so application services can depend
 							// on them. The queue, event bus and logger declare theirs below.
-							service(APPLICATION_ENVIRONMENT, { create: () => env }),
-							service(APPLICATION_URL, { create: () => url }),
+							service(ENVIRONMENT_TOKEN, { create: () => env }),
+							service(URL_TOKEN, { create: () => url }),
+							service(LISTENER_SERVICES_TOKEN, {
+								create: () => servicesOver(listenerServices.services.resolve),
+							}),
 							service(APPLICATION_INVOKE, {
 								create: (): PersistenceInvocation => (envelope, work, invocation) =>
 									handle.invoke(envelope, work, invocation),
 							}),
-							service(APPLICATION_OUTBOX, {
+							service(OUTBOX_TOKEN, {
 								dependencies: [outbox.token],
 								create: (outbox) => outbox.asPublisher(),
 							}),
-							service(CORE_MAIL_TOKEN, { create: () => drivers.mail }),
+							service(MAIL_TOKEN, { create: () => drivers.mail }),
 							...createApplicationServices(env, run, definition.root, {
 								queueIdentity: definition.queueIdentity,
 								operations: isolated && operations,
@@ -1474,7 +1493,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {
-			const queue = context.container.resolve(CORE_QUEUE_TOKEN);
+			const queue = context.container.resolve(QUEUE_TOKEN);
 
 			// The framework binds its replayer; a provider that replaces the queue may rebind it.
 			const queueCapabilities = effectiveQueueCapabilities(
@@ -1522,6 +1541,12 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							models: registeredModels,
 							unmetCapabilities: unconfigured,
 							services,
+							commandScope: createCommandScope({
+								environment: env,
+								invoke: context.invoke,
+								accounts: definition.auth.accounts,
+								resolveTenant: requestTenantResolver,
+							}),
 							seed: createSeedRunner({
 								environment: env,
 								invoke: context.invoke,
@@ -1722,7 +1747,7 @@ export type { MigrationCommands };
 export { initialAdminRefusalMessage } from '../accountCommands';
 
 /**
- * The capabilities of the queue bound to CORE_QUEUE_TOKEN. Job control stays on the framework
+ * The capabilities of the queue bound to QUEUE_TOKEN. Job control stays on the framework
  * queue, whose keys `queue:work` consumes. Failed jobs replay through the bound queue only: a
  * replacement that left the framework's replayer in place gets none rather than a replay that
  * bypasses it.
@@ -1767,6 +1792,20 @@ export function applicationRoutes({
 
 /** What `defineApplication` reads from an `applicationRoutes` factory before any route is built. */
 const routeFactoryAbilities = new WeakMap<object, readonly string[]>();
+
+/** `rateLimited` counts in the throttle store of the HTTP kernels, under the same namespace. */
+function jobThrottle(
+	container: AppDependencies['container'],
+	{ namespace, memoryThrottle }: NonNullable<HttpPersistenceOptions['responsePolicy']>,
+): Pick<ThrottleStore, 'attempt'> {
+	return Object.freeze({
+		attempt: (key, attempt) =>
+			container
+				.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN)
+				.resolve(throttleStoreFactory(container, memoryThrottle))
+				.attempt(`${namespace}:${key}`, { ...attempt, scope: `${namespace}:${attempt.scope}` }),
+	} satisfies Pick<ThrottleStore, 'attempt'>);
+}
 
 /** The declaration an inspection registers: its token, without ever constructing the service. */
 function describedOnly(declaration: ServiceDeclaration): ServiceDeclaration {

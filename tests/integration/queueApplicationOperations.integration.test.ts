@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CORE_CACHE_TOKEN } from '@getstrata/bootstrap/config';
+import { CACHE_TOKEN } from '@getstrata/bootstrap/config';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
@@ -188,7 +188,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 				queueIdentity: { handoff },
 				operations,
 				jobContext: {
-					cache: app.context.container.resolve(CORE_CACHE_TOKEN),
+					cache: app.context.container.resolve(CACHE_TOKEN),
 					auditExport: app.auditExport,
 				},
 				resolveTenant: async (selected, id) => {

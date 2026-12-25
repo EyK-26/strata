@@ -1,4 +1,4 @@
-import type { ApplicationCommand } from '@getstrata/cli';
+import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
 
 export default {
 	name: 'catalog-stock',

@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import { defineModelListener } from '@getstrata/bootstrap/listeners';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
@@ -17,7 +18,7 @@ import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/execut
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	CORE_QUEUE_TOKEN,
+	QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
 	aliasService,
@@ -38,7 +39,6 @@ import {
 	type QueueDispatcher,
 } from '@getstrata/core/queue';
 import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
-import { defineJob } from '@getstrata/core/queue/job';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
@@ -62,6 +62,7 @@ import {
 } from '../../src/bootstrap/application/compose';
 import type { ApplicationAuthOptions } from '../../src/bootstrap/application/compose';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
+import { ENVIRONMENT_TOKEN, OUTBOX_TOKEN } from '../../src/bootstrap/applicationTokens';
 import {
 	createAccountServices,
 	createGuestServices,
@@ -70,7 +71,6 @@ import {
 } from '../../src/bootstrap/auth/accounts';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { APPLICATION_ENVIRONMENT, APPLICATION_OUTBOX } from '../../src/bootstrap/moduleServices';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
@@ -450,7 +450,7 @@ test.each([false, true])(
 			routes: (dependencies) => ({
 				'/dispatch': createHttpKernel(dependencies).route(
 					async () => {
-						await dependencies.container.resolve(CORE_QUEUE_TOKEN).dispatch(new RetryJob(), {});
+						await dependencies.container.resolve(QUEUE_TOKEN).dispatch(new RetryJob(), {});
 
 						return new Response('accepted');
 					},
@@ -513,7 +513,7 @@ test.each([false, true])(
 			exception: 'fixture failure',
 		});
 
-		expect(Object.keys(boot.context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
+		expect(Object.keys(boot.context.container.resolve(QUEUE_TOKEN))).toEqual(['dispatch']);
 		await queueRetryCommand(String(failed.id), () => boot);
 		expect(received).toEqual(['original-identity']);
 
@@ -562,7 +562,7 @@ test.each(['replay', 'dispatch-only'] as const)(
 				{
 					name: 'fixture.replacement-queue',
 					register({ container }) {
-						container.set(CORE_QUEUE_TOKEN, replacement);
+						container.set(QUEUE_TOKEN, replacement);
 
 						if (replacementKind === 'replay') {
 							container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, { retryFailedJob: replay });
@@ -1132,7 +1132,7 @@ test('per-boot context providers register after framework bindings and boot befo
 				{
 					name: 'fixture.owner',
 					register({ container, onCleanup }) {
-						expect(typeof container.resolve(APPLICATION_OUTBOX).publish).toBe('function');
+						expect(typeof container.resolve(OUTBOX_TOKEN).publish).toBe('function');
 						container.set(label, name);
 						onCleanup(() => {
 							closed.push(name);
@@ -1254,7 +1254,7 @@ test('context providers share application services and their owner lifecycle', a
 		register: {
 			providers: [
 				resourceService(token, {
-					dependencies: [APPLICATION_ENVIRONMENT],
+					dependencies: [ENVIRONMENT_TOKEN],
 					create: (environment) => ({
 						name: 'fixture.resource',
 						open() {
@@ -1386,7 +1386,7 @@ export default {name:"probe",policies:[ProbePolicy],providers:[]};`,
 		},
 	});
 
-	expect(boot.context.container.resolve(APPLICATION_OUTBOX)).toBe(boot.outbox);
+	expect(boot.context.container.resolve(OUTBOX_TOKEN)).toBe(boot.outbox);
 	const url = defined(boot.server).url;
 
 	const healthyResponse = await fetch(new URL('/health', url));
@@ -1678,13 +1678,12 @@ test('starter flow jobs bind each boot to its own publish-only outbox', async ()
 
 	const Task = defineJob({
 		name: 'fixture.flow.task',
-		dependencies: {},
 		handle({ message }: { message: string }) {
 			entered.resolve(message);
 		},
 	});
 
-	const flows = JobFlows.define(APPLICATION_OUTBOX, [Task]);
+	const flows = JobFlows.define(OUTBOX_TOKEN, [Task]);
 
 	const { app, database } = await fixture({ register: { listeners: [flows.listener] } });
 
@@ -1708,7 +1707,7 @@ test('starter flow jobs bind each boot to its own publish-only outbox', async ()
 
 	expect(flows.using(producer.outbox)).toBe(work);
 	expect(flows.using(worker.outbox)).not.toBe(work);
-	const other = JobFlows.define(APPLICATION_OUTBOX, [Task]).using(producer.outbox);
+	const other = JobFlows.define(OUTBOX_TOKEN, [Task]).using(producer.outbox);
 
 	await expect(
 		producer.invoke(envelope, ({ database }) =>
@@ -1786,7 +1785,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 		'replay',
 	]);
 	expect(Object.isFrozen(operations)).toBe(true);
-	expect(command.context.container.resolve(APPLICATION_OUTBOX)).toBe(command.outbox);
+	expect(command.context.container.resolve(OUTBOX_TOKEN)).toBe(command.outbox);
 	expect(Object.keys(command.outbox)).toEqual(['publish']);
 	const envelope = { kind: 'command', actor: { kind: 'system', policy: 'fixture' } } as const;
 
@@ -1820,7 +1819,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 
 	for (const other of [http, worker]) {
 		expect(other.outboxOperations).toBeUndefined();
-		expect(other.context.container.resolve(APPLICATION_OUTBOX)).toBe(other.outbox);
+		expect(other.context.container.resolve(OUTBOX_TOKEN)).toBe(other.outbox);
 		expect(Object.keys(other.outbox)).toEqual(['publish']);
 	}
 
@@ -3453,7 +3452,7 @@ test.each(['default', 'replacement'] as const)(
 							.register(ControllerJob.jobName, () => new ControllerJob());
 
 						if (selection === 'replacement') {
-							container.set(CORE_QUEUE_TOKEN, replacement);
+							container.set(QUEUE_TOKEN, replacement);
 						}
 					},
 				},
@@ -3531,7 +3530,7 @@ test('an externally owned queue replacement stays caller-managed after provider 
 			{
 				name: 'fixture.queue-replacement-failure',
 				register({ container }) {
-					container.set(CORE_QUEUE_TOKEN, replacement);
+					container.set(QUEUE_TOKEN, replacement);
 					throw failure;
 				},
 			},
@@ -3561,7 +3560,7 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 				name: 'fixture.select-managed-queue',
 				register({ container }) {
 					ok(queue);
-					container.set(CORE_QUEUE_TOKEN, queue);
+					container.set(QUEUE_TOKEN, queue);
 				},
 			},
 		],

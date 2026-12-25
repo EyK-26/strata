@@ -212,6 +212,51 @@ test('a definition passes its hosts, logging, cache and metrics on to the boot',
 	}
 });
 
+test('the throttles of a definition are checked, frozen and name the throttles of routes', async () => {
+	const api = defineRoutes({
+		exports: get('/exports', () => Response.json({}), { throttle: 'exports' }),
+	});
+
+	expect(() =>
+		defineApplication({ name: 'shop', throttles: { login: { maxAttempts: 1, decaySeconds: 1 } } }),
+	).toThrow('The "login" throttle is built in and cannot be redefined.');
+
+	const limit = { maxAttempts: 1, decaySeconds: 1 };
+
+	expect(() =>
+		defineApplication({
+			name: 'shop',
+			throttles: { uploads: { ...limit, quota: () => 1 } as typeof limit },
+		}),
+	).toThrow('Throttle "uploads" takes only maxAttempts and decaySeconds.');
+
+	for (const throttles of [false, null, '']) {
+		expect(() => defineApplication({ name: 'shop', throttles: throttles as never })).toThrow(
+			'"throttles" must be an object of limits.',
+		);
+	}
+
+	const declared = defineApplication({
+		name: 'shop',
+		routes: { api },
+		throttles: { exports: { maxAttempts: 2, decaySeconds: 60 } },
+	});
+
+	expect(Object.isFrozen(declared.throttles?.exports)).toBe(true);
+
+	const composed = await buildApplication(declared, { root });
+
+	await expect(composed.inspectRoutes(environment)).resolves.toBeDefined();
+
+	const undeclared = await buildApplication(defineApplication({ name: 'shop', routes: { api } }), {
+		root,
+	});
+
+	await expect(undeclared.inspectRoutes(environment)).rejects.toThrow(
+		'Unknown route throttle "exports". Declare it in the throttles of defineApplication.',
+	);
+});
+
 test('row-level security needs accounts', () => {
 	expect(() => defineApplication({ name: 'shop', tenancy: 'rls' })).toThrow(
 		'"tenancy" needs "auth".',

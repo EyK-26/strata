@@ -168,18 +168,18 @@ end-to-end throughput/memory performance claim is implied by the contract tests.
 
 ## File and image validation
 
-In a request class, `fileRule` declares a file field. The validated input holds
+In a request class, `rule.file` declares a file field. The validated input holds
 the `File`. The declared type and size are checked with the other rules, and the
 content before the request is accepted. An input nothing was chosen for is
 treated as absent.
 
 ```ts
 class UpdateProject extends WebFormRequest.rules({
-	cover: [fileRule({ types: ['image/png'], maxBytes: 500_000 })],
+	cover: [rule.file({ types: ['image/png'], maxBytes: 500_000 })],
 }) {}
 ```
 
-Import `fileRule`, `fileReader` and `imageReader` from
+Import `fileReader` and `imageReader` from
 `@getstrata/core/validation/uploads`. The two readers are async validators that accept a multipart Request or a File. Run them after
 authorization, outside the synchronous JSON rules. The multipart parser reads
 one file and enforces the byte limit before decoding. The type list narrows the

@@ -1,13 +1,21 @@
 import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { EventBus, type EventListener } from '@getstrata/core/events';
+import { EventBus } from '@getstrata/core/events';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-import { LISTENABLE_EVENT_BUS_TOKEN } from '../../src/bootstrap/eventBusToken';
+import {
+	LISTENABLE_EVENT_BUS_TOKEN,
+	LISTENER_SERVICES_TOKEN,
+} from '../../src/bootstrap/eventBusToken';
+import { servicesOver } from '../../src/bootstrap/moduleServices';
 import { bounded, pending } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+/** These listeners resolve nothing. */
+const NO_SERVICES = servicesOver(() => {
+	throw new Error('No service is registered.');
+});
 
 test('event helper subscribes only during application lifetime and releases on stop', async () => {
 	const { defineEventListener } = await import('../../src/bootstrap/listeners');
@@ -22,7 +30,11 @@ test('event helper subscribes only during application lifetime and releases on s
 
 	const app = createApplication({
 		providers: [],
-		services: [valueService(LISTENABLE_EVENT_BUS_TOKEN, bus), ...declarations.services],
+		services: [
+			valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),
+			valueService(LISTENER_SERVICES_TOKEN, NO_SERVICES),
+			...declarations.services,
+		],
 	});
 
 	await bus.dispatch('order.paid', 1);
@@ -35,24 +47,24 @@ test('event helper subscribes only during application lifetime and releases on s
 	expect(seen).toEqual([2]);
 });
 
-async function startEventListener(form: 'shorthand' | 'named', handle: EventListener) {
+async function startEventListener(
+	handle: (payload: unknown, signal: AbortSignal) => void | Promise<void>,
+) {
 	const { defineEventListener } = await import('../../src/bootstrap/listeners');
 
 	const bus = new EventBus();
 
-	const listener = defineEventListener(
-		'order.paid',
-		form === 'shorthand'
-			? handle
-			: {
-					dependencies: {},
-					handle: (payload, { signal }) => handle(payload, signal),
-				},
+	const listener = defineEventListener('order.paid', (payload, { signal }) =>
+		handle(payload, signal),
 	);
 
 	const owner = createApplication({
 		providers: [],
-		services: [valueService(LISTENABLE_EVENT_BUS_TOKEN, bus), ...listener.services],
+		services: [
+			valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),
+			valueService(LISTENER_SERVICES_TOKEN, NO_SERVICES),
+			...listener.services,
+		],
 	});
 
 	await owner.start();
@@ -60,147 +72,137 @@ async function startEventListener(form: 'shorthand' | 'named', handle: EventList
 	return { bus, owner };
 }
 
-for (const form of ['shorthand', 'named'] as const) {
-	test(`event ${form} owns all admitted deliveries until they settle at shutdown`, async () => {
-		const makeDelivery = (status: string) => ({
-			status,
-			entered: Promise.withResolvers<AbortSignal | undefined>(),
-			release: Promise.withResolvers<void>(),
-		});
+test(`an event listener owns all admitted deliveries until they settle at shutdown`, async () => {
+	const makeDelivery = (status: string) => ({
+		status,
+		entered: Promise.withResolvers<AbortSignal | undefined>(),
+		release: Promise.withResolvers<void>(),
+	});
 
-		const sent = makeDelivery('sent');
+	const sent = makeDelivery('sent');
 
-		const failed = makeDelivery('failed');
+	const failed = makeDelivery('failed');
 
-		const deliveries = [sent, failed];
+	const deliveries = [sent, failed];
 
-		const failure = new Error('Rejected during drain');
+	const failure = new Error('Rejected during drain');
 
-		const { bus, owner } = await startEventListener(form, async (payload, signal) => {
-			const delivery = deliveries.find(({ status }) => status === payload);
+	const { bus, owner } = await startEventListener(async (payload, signal) => {
+		const delivery = deliveries.find(({ status }) => status === payload);
 
-			if (!delivery) {
-				throw new Error('Unexpected delivery');
-			}
+		if (!delivery) {
+			throw new Error('Unexpected delivery');
+		}
 
-			delivery.entered.resolve(signal);
-			await delivery.release.promise;
+		delivery.entered.resolve(signal);
+		await delivery.release.promise;
 
-			if (payload === 'failed') {
-				throw failure;
-			}
-		});
+		if (payload === 'failed') {
+			throw failure;
+		}
+	});
 
-		const publisher = new AbortController();
+	const publisher = new AbortController();
 
-		const successful = bus.dispatch('order.paid', sent.status);
+	const successful = bus.dispatch('order.paid', sent.status);
 
-		const rejected = expect(
-			bus.dispatch('order.paid', failed.status, publisher.signal),
+	const rejected = expect(
+		bus.dispatch('order.paid', failed.status, publisher.signal),
+	).rejects.toMatchObject({
+		errors: [failure],
+	});
+
+	try {
+		const signals = await bounded(Promise.all(deliveries.map(({ entered }) => entered.promise)));
+
+		const stopping = owner.stop();
+
+		expect(owner.stop()).toBe(stopping);
+		await pending(stopping);
+		expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+		expect(publisher.signal.aborted).toBe(false);
+
+		sent.release.resolve();
+		await successful;
+		await pending(stopping);
+		await expect(bus.dispatch('order.paid', 'unsubscribed')).resolves.toBeUndefined();
+
+		failed.release.resolve();
+		await rejected;
+		expect((await bounded(stopping)).successful).toBe(true);
+		expect(owner.stop()).toBe(stopping);
+		await expect(bus.dispatch('order.paid', 'unsubscribed')).resolves.toBeUndefined();
+	} finally {
+		for (const { release } of deliveries) {
+			release.resolve();
+		}
+
+		await Promise.all([successful, rejected, owner.stop()]);
+	}
+});
+
+test(`an event listener observes publisher cancellation before and during delivery`, async () => {
+	const entered = Promise.withResolvers<AbortSignal | undefined>();
+
+	const release = Promise.withResolvers<void>();
+
+	const handled: unknown[] = [];
+
+	const { bus, owner } = await startEventListener(async (payload, signal) => {
+		handled.push(payload);
+		entered.resolve(signal);
+		await release.promise;
+		signal?.throwIfAborted();
+	});
+
+	const reason = new Error('Publisher cancelled');
+
+	const publisher = new AbortController();
+
+	try {
+		await expect(
+			bus.dispatch('order.paid', 'aborted', AbortSignal.abort(reason)),
 		).rejects.toMatchObject({
-			errors: [failure],
+			errors: [reason],
 		});
+		expect(handled).toEqual([]);
 
-		try {
-			const signals = await bounded(Promise.all(deliveries.map(({ entered }) => entered.promise)));
+		const delivery = bus.dispatch('order.paid', 'running', publisher.signal);
 
-			const stopping = owner.stop();
+		const rejected = expect(delivery).rejects.toMatchObject({ errors: [reason] });
 
-			expect(owner.stop()).toBe(stopping);
-			await pending(stopping);
-			expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
-			expect(publisher.signal.aborted).toBe(false);
+		const signal = await bounded(entered.promise);
 
-			sent.release.resolve();
-			await successful;
-			await pending(stopping);
-			await expect(bus.dispatch('order.paid', 'unsubscribed')).resolves.toBeUndefined();
+		expect(signal?.aborted).toBe(false);
+		publisher.abort(reason);
+		expect(signal?.reason).toBe(reason);
+		await pending(delivery);
+		release.resolve();
+		await rejected;
+		expect(owner.state.phase).toBe('ready');
+		expect(handled).toEqual(['running']);
+	} finally {
+		release.resolve();
+		await owner.stop();
+	}
+});
 
-			failed.release.resolve();
-			await rejected;
-			expect((await bounded(stopping)).successful).toBe(true);
-			expect(owner.stop()).toBe(stopping);
-			await expect(bus.dispatch('order.paid', 'unsubscribed')).resolves.toBeUndefined();
-		} finally {
-			for (const { release } of deliveries) {
-				release.resolve();
-			}
-
-			await Promise.all([successful, rejected, owner.stop()]);
-		}
-	});
-
-	test(`event ${form} observes publisher cancellation before and during delivery`, async () => {
-		const entered = Promise.withResolvers<AbortSignal | undefined>();
-
-		const release = Promise.withResolvers<void>();
-
-		const handled: unknown[] = [];
-
-		const { bus, owner } = await startEventListener(form, async (payload, signal) => {
-			handled.push(payload);
-			entered.resolve(signal);
-			await release.promise;
-			signal?.throwIfAborted();
-		});
-
-		const reason = new Error('Publisher cancelled');
-
-		const publisher = new AbortController();
-
-		try {
-			await expect(
-				bus.dispatch('order.paid', 'aborted', AbortSignal.abort(reason)),
-			).rejects.toMatchObject({
-				errors: [reason],
-			});
-			expect(handled).toEqual([]);
-
-			const delivery = bus.dispatch('order.paid', 'running', publisher.signal);
-
-			const rejected = expect(delivery).rejects.toMatchObject({ errors: [reason] });
-
-			const signal = await bounded(entered.promise);
-
-			expect(signal?.aborted).toBe(false);
-			publisher.abort(reason);
-			expect(signal?.reason).toBe(reason);
-			await pending(delivery);
-			release.resolve();
-			await rejected;
-			expect(owner.state.phase).toBe('ready');
-			expect(handled).toEqual(['running']);
-		} finally {
-			release.resolve();
-			await owner.stop();
-		}
-	});
-}
-
-test('named event listeners use the registered dependency snapshot', async () => {
+test('an event listener receives the services registered for listeners', async () => {
 	const { defineEventListener } = await import('../../src/bootstrap/listeners');
 
 	const bus = new EventBus();
 
-	const label = createServiceToken<string>('fixture.event.label');
+	const seen: unknown[] = [];
 
-	const fixture = { label };
-
-	const seen: Array<{ label: string; payload: unknown }> = [];
-
-	const listener = defineEventListener('order.paid', {
-		dependencies: fixture,
-		handle(payload, _context, { label }) {
-			seen.push({ label, payload });
-		},
+	const listener = defineEventListener('order.paid', (payload, _context, services) => {
+		seen.push(services, payload);
 	});
 
-	fixture.label = createServiceToken('mutated');
 	const owner = createApplication({
 		providers: [],
 		services: [
 			valueService(LISTENABLE_EVENT_BUS_TOKEN, bus),
-			valueService(label, 'owned'),
+			valueService(LISTENER_SERVICES_TOKEN, NO_SERVICES),
 			...listener.services,
 		],
 	});
@@ -208,7 +210,7 @@ test('named event listeners use the registered dependency snapshot', async () =>
 	await owner.start();
 	try {
 		await bus.dispatch('order.paid', 1);
-		expect(seen).toEqual([{ label: 'owned', payload: 1 }]);
+		expect(seen).toEqual([NO_SERVICES, 1]);
 	} finally {
 		await owner.stop();
 	}
@@ -266,13 +268,10 @@ test('model listeners attach to class and explicit definition writes after commi
 		defineModelListener(Contact, 'created', (row) => {
 			classRows.push(row.name);
 		}),
-		defineModelListener(explicit, 'created', {
-			dependencies: { executionId },
-			handle(row, context, services) {
-				expect(services.executionId).toBe(context.execution.executionId);
-				observerSignals.push(context.execution.signal);
-				definitionRows.push(row.name);
-			},
+		defineModelListener(explicit, 'created', (row, context, services) => {
+			expect(services.resolve(executionId)).toBe(context.execution.executionId);
+			observerSignals.push(context.execution.signal);
+			definitionRows.push(row.name);
 		}),
 		// Force-deleted listeners receive only the deleted key, typed as such.
 		defineModelListener(Contact, 'force-deleted', (row) => {

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { realpathSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -72,7 +73,10 @@ async function exercise(
 		const installed = Object.fromEntries(
 			['core', 'bootstrap', 'cli'].map((part) => [
 				part,
-				createRequire(join(app, 'package.json')).resolve(`@getstrata/${part}`),
+				// The command line package exports nothing: an application runs its binary.
+				part === 'cli'
+					? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
+					: createRequire(join(app, 'package.json')).resolve(`@getstrata/${part}`),
 			]),
 		);
 
@@ -113,7 +117,7 @@ async function exercise(
 	// other runs go through the published CLI itself.
 	await Bun.write(
 		join(app, 'observe.ts'),
-		`import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
+		`import { runInitialAdminCommand } from ${JSON.stringify(join(import.meta.dir, '../../packages/strata-cli/src/initialAdmin.ts'))};
 import { buildApplication } from "@getstrata/bootstrap/application";
 import definition from "./src/app.ts";
 const { accountCommands } = await buildApplication(definition, { root: import.meta.dir });

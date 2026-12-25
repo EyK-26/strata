@@ -15,9 +15,9 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		...(redisQueue ? ['import { bootApplication } from "@getstrata/bootstrap/application";'] : []),
 		'import { useApplication } from "@getstrata/bootstrap/testing";',
 		...(redisCache
-			? ['import { CORE_CACHE_TOKEN } from "@getstrata/core/contracts/serviceTokens";']
+			? ['import { CACHE_TOKEN } from "@getstrata/core/contracts/serviceTokens";']
 			: []),
-		...(redisQueue ? ['import { Job } from "@getstrata/core/queue";'] : []),
+		...(redisQueue ? ['import { defineJob } from "@getstrata/bootstrap/jobs";'] : []),
 		...(redisQueue ? ['import application from "../src/app.ts";'] : []),
 		'',
 		redis
@@ -51,7 +51,7 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 			? [
 					'',
 					'test("the cache keeps a value", async () => {',
-					'  const cache = app.app.context.container.resolve(CORE_CACHE_TOKEN);',
+					'  const cache = app.app.context.container.resolve(CACHE_TOKEN);',
 					'',
 					'  await cache.put("http-smoke-test", 42, 1000);',
 					'  expect(await cache.get("http-smoke-test")).toBe(42);',
@@ -70,12 +70,12 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 					'  try {',
 					'    let handled = false;',
 					'',
-					'    class SmokeJob extends Job<Record<string, never>> {',
-					'      static override readonly jobName = "tests.redis-smoke";',
-					'      override async handle(): Promise<void> {',
+					'    const SmokeJob = defineJob({',
+					'      name: "tests.redis-smoke",',
+					'      handle: () => {',
 					'        handled = true;',
-					'      }',
-					'    }',
+					'      },',
+					'    });',
 					'',
 					'    worker.registry.register(SmokeJob.jobName, () => new SmokeJob());',
 					'    await worker.queue.dispatch(new SmokeJob(), {});',

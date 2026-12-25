@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
-import { APPLICATION_OUTBOX, createModuleServices } from '../../src/bootstrap/moduleServices';
+import { OUTBOX_TOKEN } from '../../src/bootstrap/applicationTokens';
+import { createModuleServices } from '../../src/bootstrap/moduleServices';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { inlineQueue } from '../helpers/inlineQueue';
 
@@ -18,9 +19,9 @@ test('module capabilities resolve lazily to the services owned by their applicat
 	const outbox = { publish: async () => 'fixture-event-id' };
 
 	expect(Object.isFrozen(services)).toBeTrue();
-	container.set(CORE_QUEUE_TOKEN, queue);
+	container.set(QUEUE_TOKEN, queue);
 	expect(services.queue).toBe(queue);
 	expect(() => services.outbox).toThrow('application.outbox');
-	container.set(APPLICATION_OUTBOX, outbox);
+	container.set(OUTBOX_TOKEN, outbox);
 	expect(services.outbox).toBe(outbox);
 });

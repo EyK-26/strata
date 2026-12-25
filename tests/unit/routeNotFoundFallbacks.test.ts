@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import {
-	CORE_AUTH_TOKEN,
-	CORE_POLICY_GATE_TOKEN,
-	CORE_QUEUE_TOKEN,
-} from '@getstrata/bootstrap/config';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -34,7 +30,7 @@ function createTestDependencies(errorView?: (input: WebErrorViewInput) => string
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	dependencies.container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	dependencies.container.set(CORE_QUEUE_TOKEN, inlineQueue());
+	dependencies.container.set(QUEUE_TOKEN, inlineQueue());
 	dependencies.container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

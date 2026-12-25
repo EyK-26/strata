@@ -3,9 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runCli } from '@getstrata/cli';
-
 import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { renderReadme } from '../../../packages/strata-starter/src/renderDocumentation';

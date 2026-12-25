@@ -30,12 +30,8 @@ export {
 	type ComposedApplication,
 } from './application/definition';
 export { serveApplication, type ServeApplicationOptions } from './application/serve';
-export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
+export { APPLICATION_WEBHOOKS } from './application/services';
 export type { BillingOptions, StripeWebhookEvent } from './integrations/billing';
-export {
-	APPLICATION_ENVIRONMENT,
-	APPLICATION_INVOKE,
-	APPLICATION_OUTBOX,
-	APPLICATION_URL,
-} from './moduleServices';
+export { BILLING_TOKEN, ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from './applicationTokens';
+export { APPLICATION_INVOKE } from './moduleServices';
 export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';

@@ -17,6 +17,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 
 - `@getstrata/bootstrap` — root barrel
 - `@getstrata/bootstrap/application`
+- `@getstrata/bootstrap/applicationTokens`
 - `@getstrata/bootstrap/auth/accountApiController`
 - `@getstrata/bootstrap/auth/accountModels`
 - `@getstrata/bootstrap/auth/accountSchema`
@@ -37,6 +38,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/events`
 - `@getstrata/bootstrap/health`
 - `@getstrata/bootstrap/integrations/schema`
+- `@getstrata/bootstrap/jobs`
 - `@getstrata/bootstrap/listeners`
 - `@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite`
 - `@getstrata/bootstrap/membershipService`
@@ -58,18 +60,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/web/server`
 - `@getstrata/bootstrap/web/session`
 - `@getstrata/bootstrap/web/slug`
-
-## @getstrata/cli
-
-- `@getstrata/cli` — root barrel
-- `@getstrata/cli/initialAdmin`
-- `@getstrata/cli/openapi`
-- `@getstrata/cli/outboxWorker`
-- `@getstrata/cli/queueFailed`
-- `@getstrata/cli/queueQuarantine`
-- `@getstrata/cli/queueWorker`
-- `@getstrata/cli/scaffold`
-- `@getstrata/cli/schedule`
 
 ## @getstrata/core
 

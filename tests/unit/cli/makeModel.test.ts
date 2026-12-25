@@ -18,8 +18,7 @@ import {
 	makeMigrationCommand,
 	makeModuleCommand,
 	scaffoldCommands,
-} from '@getstrata/cli/scaffold';
-
+} from '../../../packages/strata-cli/src/scaffold';
 import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
 
 async function workspace(

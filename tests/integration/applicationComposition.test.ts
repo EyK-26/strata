@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
+import { QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
@@ -68,7 +68,7 @@ async function compose(
 					registerDefaultJobs(scope.resolve(QUEUE_JOB_REGISTRY_TOKEN));
 					composed = {
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
-						queue: scope.resolve(CORE_QUEUE_TOKEN),
+						queue: scope.resolve(QUEUE_TOKEN),
 					};
 				},
 			}),

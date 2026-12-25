@@ -131,7 +131,7 @@ describe('rules', () => {
 	test.each([
 		['src/module.ts', '../../src/core/http/response', true],
 		['src/http/controllers/Home.ts', '../../../../src/bootstrap/application', true],
-		['resources/js/pages/home.tsx', '../../../../packages/strata-cli/src/index', true],
+		['resources/js/pages/home.tsx', '../../../../packages/strata-cli/src/runCli', true],
 		['src/module.ts', '../package.json', false],
 		['tests/http.test.ts', '../src/bootstrap/application.ts', false],
 		['src/http/controllers/Home.ts', '../../bootstrap/application', false],

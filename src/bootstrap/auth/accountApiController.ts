@@ -9,7 +9,7 @@ import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formReq
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { privateJsonResponse, refusalResponse } from '@getstrata/core/http/response';
 import { parseJsonBody } from '@getstrata/core/http/validation';
-import { emailRule, required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { parseWorkspaceChange, workspaceChangeSchema } from '../membershipService';
 import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceContracts';
@@ -82,7 +82,7 @@ export const accountOkResponse = defineJsonResource<true>()({
 
 const passwordProof = [passwordProofRule] as const;
 
-const requiredText = [required(), stringRule()] as const;
+const requiredText = [rule.required(), rule.string()] as const;
 
 const ConfirmPasswordRequest = FormRequest.rules({ password: passwordProof });
 
@@ -93,7 +93,9 @@ const ChangeEmailBody = FormRequest.rules({
 
 class ChangeEmailRequest extends ChangeEmailBody {
 	static override get schema() {
-		return { allOf: [ChangeEmailBody.schema ?? {}, { properties: { email: emailRule().schema } }] };
+		return {
+			allOf: [ChangeEmailBody.schema ?? {}, { properties: { email: rule.email().schema } }],
+		};
 	}
 }
 

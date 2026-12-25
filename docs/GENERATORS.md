@@ -101,27 +101,27 @@ method for the child model too, since that model already exists. After pasting, 
 the files pasted into, because formatting a whole project can rewrite an applied migration. The inverse of a self-reference
 named `parent` is `children`; any other is named after the relation.
 
-| Type        | PostgreSQL column     | Model field         | Request rule                  |
-| ----------- | --------------------- | ------------------- | ----------------------------- |
-| `string`    | `VARCHAR(255)`        | `field.string()`    | `stringRule()`, `maxLength()` |
-| `text`      | `TEXT`                | `field.string()`    | `stringRule()`                |
-| `integer`   | `INTEGER`             | `field.number()`    | `integerRange()`              |
-| `bigint`    | `BIGINT`              | `field.string()`    | `bigintString()`              |
-| `float`     | `DOUBLE PRECISION`    | `field.number()`    | `numberRule()`                |
-| `decimal`   | `NUMERIC(20, 6)`      | `field.string()`    | `decimal()`, `pattern()`      |
-| `enum(a,b)` | `TEXT` with a `CHECK` | `field.string()`    | `enumRule()`                  |
-| `boolean`   | `BOOLEAN`             | `field.boolean()`   | `booleanRule()`               |
-| `uuid`      | `UUID`                | `field.string()`    | `pattern()`                   |
-| `date`      | `DATE`                | `field.date()`      | `dateRule()`                  |
-| `timestamp` | `TIMESTAMPTZ`         | `field.timestamp()` | `dateTimeRule()`              |
-| `json`      | `JSONB`               | `field.json()`      | `jsonRule()`: any JSON value  |
-| `binary`    | `BYTEA`               | `field.binary()`    | not accepted from requests    |
+| Type        | PostgreSQL column     | Model field         | Request rule                       |
+| ----------- | --------------------- | ------------------- | ---------------------------------- |
+| `string`    | `VARCHAR(255)`        | `field.string()`    | `rule.string()`, `.maxLength()`    |
+| `text`      | `TEXT`                | `field.string()`    | `rule.string()`                    |
+| `integer`   | `INTEGER`             | `field.number()`    | `rule.integer()`                   |
+| `bigint`    | `BIGINT`              | `field.string()`    | `rule.bigint()`                    |
+| `float`     | `DOUBLE PRECISION`    | `field.number()`    | `rule.number()`                    |
+| `decimal`   | `NUMERIC(20, 6)`      | `field.string()`    | `rule.decimal(0, 6)`, `.pattern()` |
+| `enum(a,b)` | `TEXT` with a `CHECK` | `field.string()`    | `rule.enum()`                      |
+| `boolean`   | `BOOLEAN`             | `field.boolean()`   | `rule.boolean()`                   |
+| `uuid`      | `UUID`                | `field.string()`    | `rule.pattern()`                   |
+| `date`      | `DATE`                | `field.date()`      | `rule.date()`                      |
+| `timestamp` | `TIMESTAMPTZ`         | `field.timestamp()` | `rule.timestamp()`                 |
+| `json`      | `JSONB`               | `field.json()`      | `rule.json()`: any JSON value      |
+| `binary`    | `BYTEA`               | `field.binary()`    | not accepted from requests         |
 
 `decimal(10,2)` is `NUMERIC(10, 2)`: a precision from 1 to 1000 and a scale no larger than it.
 The values of an `enum` are letters, digits, `_` and `-`, each listed once; a `--web` form offers
 them in a select. Quote a `--fields` value with parentheses for your shell.
 
-A required `json` field is validated with `present()`, so `{}`, `[]`, `""`, `0` and `false` are
+A required `json` field is validated with `rule.present()`, so `{}`, `[]`, `""`, `0` and `false` are
 accepted; only an absent or `null` value is refused.
 
 A name is a lowercase identifier. `id`, `tenant_id`, `created_at`, `updated_at` and `deleted_at`
@@ -361,7 +361,7 @@ allow. Every command, argument and option needs a description; a command without
 refused by name.
 
 ```ts
-import type { NamedCommand } from '@getstrata/cli';
+import type { NamedCommand } from '@getstrata/bootstrap/contracts';
 
 export default {
 	name: 'catalog:refresh',
@@ -391,7 +391,8 @@ A command with a PostgreSQL RLS scaffold uses the supplied workspace ID to enter
 tenant-scoped transaction. Use `await withWorkspace(args["workspace-id"], work)`
 in a command. The CLI checks the positive decimal ID, enters the workspace
 and passes its transaction to `work`. Use `withDatabase(work)` for application
-work outside a tenant. `services` gives a command the queue, outbox, views and,
+work outside a tenant. Both pass `work` a second value, the `accounts` helper that seeds have,
+which creates an account once per email. `services` gives a command the queue, outbox, views and,
 through `services.resolve(token)`, any framework or application service. The CLI
 owns startup and cleanup in all cases.
 

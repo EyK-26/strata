@@ -39,7 +39,7 @@ import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
 import { runWithLogger } from '@getstrata/core/logging/logger';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 import { ViewRenderer } from '@getstrata/core/view';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
 
@@ -71,7 +71,7 @@ class Board extends defineModel({
 
 const journal: string[] = [];
 
-class StoreTask extends FormRequest.rules({ title: [required(), stringRule()] }) {
+class StoreTask extends FormRequest.rules({ title: [rule.required(), rule.string()] }) {
 	override authorize() {
 		journal.push('validate');
 
@@ -822,7 +822,7 @@ describe('declared routes at runtime', () => {
 			return null;
 		}
 
-		class Form extends WebFormRequest.rules({ title: [required(), stringRule()] }) {}
+		class Form extends WebFormRequest.rules({ title: [rule.required(), rule.string()] }) {}
 
 		const web = defineRoutes({
 			store: post(

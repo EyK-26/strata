@@ -1,6 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { defineDurableListener } from '@getstrata/bootstrap/listeners';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -15,7 +16,6 @@ import { defineTable } from '@getstrata/core/database/table';
 import {
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
-	defineDurableListener,
 	type SqlOutbox,
 } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -82,9 +82,8 @@ test(
 					defineDurableListener({
 						name: 'audit',
 						event: 'notes.created',
-						dependencies: { ownerKind },
 						async handle(event, { database, signal }, services) {
-							assert.equal(services.ownerKind, 'job');
+							assert.equal(services.resolve(ownerKind), 'job');
 
 							if (event.id === 'qa-event-2') {
 								signal.addEventListener('abort', () => listenerAborted.resolve(), { once: true });

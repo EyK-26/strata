@@ -59,7 +59,7 @@ describe('@getstrata/bootstrap published subpaths', () => {
 	test('events exports the bindings an application publishes on its bus', async () => {
 		const events = await import(join(BOOTSTRAP_DIST, 'entries/events.js'));
 
-		expect(events.CORE_EVENT_BUS_TOKEN).toBeDefined();
+		expect(events.EVENTS_TOKEN).toBeDefined();
 		expect(typeof events.createEventBindings).toBe('function');
 	});
 

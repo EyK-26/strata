@@ -28,19 +28,7 @@ import { guestCanViewResource, isPublicReadsEnabled } from '@getstrata/core/secu
 import { assertSafeOutboundUrl, isBlockedHostname } from '@getstrata/core/security/safeUrl';
 import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
 import { verifyStripeWebhookSignature } from '@getstrata/core/security/stripeWebhook';
-import {
-	emailRule,
-	enumRule,
-	integerRange,
-	integerRule,
-	maxLength,
-	minLength,
-	optional,
-	pattern,
-	positiveIntegerRule,
-	stringRule,
-	validateObject,
-} from '@getstrata/core/validation/rules';
+import { rule, validateObject } from '@getstrata/core/validation/rules';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
@@ -165,13 +153,13 @@ describe('coverage gap helpers', () => {
 	});
 
 	test('covers validation rule branches and query null equality', () => {
-		expect(stringRule()('name', 1, {})).toContain('must be a string');
-		expect(maxLength(2)('name', 'abc', {})).toContain('at most 2');
-		expect(integerRule()('count', 'x', {})).toContain('must be an integer');
-		expect(integerRange(1, 3)('count', 9, {})).toContain('between 1 and 3');
-		expect(integerRange(1, 3)('count', '', {})).toBeUndefined();
-		expect(positiveIntegerRule()('count', '', {})).toBeUndefined();
-		expect(pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
+		expect(rule.string()('name', 1, {})).toContain('must be a string');
+		expect(rule.maxLength(2)('name', 'abc', {})).toContain('at most 2');
+		expect(rule.integer()('count', 'x', {})).toContain('must be an integer');
+		expect(rule.integer({ minimum: 1, maximum: 3 })('count', 9, {})).toContain('between 1 and 3');
+		expect(rule.integer({ minimum: 1, maximum: 3 })('count', '', {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })('count', '', {})).toBeUndefined();
+		expect(rule.pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
 
 		const { clause: nullClause } = buildWhereClause(postgresDialect, 'task', {
 			status: op({ eq: null }),
@@ -283,18 +271,18 @@ describe('coverage gap helpers', () => {
 		expect(new DefaultPolicy().view(null, {})).toBe(false);
 		expect(new DefaultPolicy().update(null, {})).toBe(false);
 
-		expect(enumRule(['a'])('field', 1, {})).toContain('must be one of');
-		expect(enumRule(['a'])('field', 'a', {})).toBeUndefined();
-		expect(emailRule()('field', 1, {})).toContain('valid email');
-		expect(emailRule()('field', undefined, {})).toBeUndefined();
-		expect(integerRule()('field', '', {})).toBeUndefined();
-		expect(stringRule()('name', null, {})).toBeUndefined();
-		expect(minLength(2)('name', 1, {})).toBeUndefined();
-		expect(maxLength(2)('name', 1, {})).toBeUndefined();
-		expect(integerRange(1, 3)('count', 2, {})).toBeUndefined();
-		expect(positiveIntegerRule()('count', 3, {})).toBeUndefined();
+		expect(rule.enum(['a'])('field', 1, {})).toContain('must be one of');
+		expect(rule.enum(['a'])('field', 'a', {})).toBeUndefined();
+		expect(rule.email()('field', 1, {})).toContain('valid email');
+		expect(rule.email()('field', undefined, {})).toBeUndefined();
+		expect(rule.integer()('field', '', {})).toBeUndefined();
+		expect(rule.string()('name', null, {})).toBeUndefined();
+		expect(rule.minLength(2)('name', 1, {})).toBeUndefined();
+		expect(rule.maxLength(2)('name', 1, {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1, maximum: 3 })('count', 2, {})).toBeUndefined();
+		expect(rule.integer({ minimum: 1 })('count', 3, {})).toBeUndefined();
 
-		expect(validateObject({ amount: 42, other: 1 }, { amount: [optional()] })).toEqual({
+		expect(validateObject({ amount: 42, other: 1 }, { amount: [rule.optional()] })).toEqual({
 			amount: 42,
 		});
 		expect(isPublicReadsEnabled()).toBeTypeOf('boolean');

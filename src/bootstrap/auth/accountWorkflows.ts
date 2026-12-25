@@ -20,14 +20,7 @@ import {
 	type MailSender,
 	transportErrorCodes,
 } from '@getstrata/core/mail/mailer';
-import {
-	emailRule,
-	maxLength,
-	minLength,
-	pattern,
-	required,
-	stringRule,
-} from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { deliverAccountMail } from './accountDelivery';
 import { newPasswordRule, optionalPasswordProofRule, passwordProofRule } from './accountPassword';
@@ -40,16 +33,16 @@ export {
 } from './accountPassword';
 export { recordAuthEventAfterCommit } from './authEvents';
 
-const emailField = [required(), stringRule(), maxLength(254), emailRule()] as const;
+const emailField = [rule.required(), rule.string(), rule.maxLength(254), rule.email()] as const;
 
 const loginRules = {
 	email: emailField,
 	password: [passwordProofRule],
-	mfa_code: [stringRule(), maxLength(128)],
+	mfa_code: [rule.string(), rule.maxLength(128)],
 } as const;
 
 const tokenRules = {
-	token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
+	token_name: [rule.string(), rule.minLength(1), rule.maxLength(80), rule.pattern(/^[^\p{Cc}]+$/u)],
 	abilities: [],
 	expires_in_days: [],
 } as const;
@@ -63,7 +56,7 @@ const LoginCredentialsRequest = FormRequest.rules(loginRules);
 const newPasswordFields = { password: [newPasswordRule] } as const;
 
 const RegisterCredentialsRequest = FormRequest.rules({
-	name: [required(), stringRule(), maxLength(200)],
+	name: [rule.required(), rule.string(), rule.maxLength(200)],
 	email: emailField,
 	...newPasswordFields,
 });
@@ -95,8 +88,8 @@ class TokenCredentialsRequest extends TokenRequestBase {
 }
 
 const revokeField = [
-	stringRule(),
-	pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/),
+	rule.string(),
+	rule.pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/),
 ] as const;
 
 const CookieCredentialRequest = FormRequest.rules({

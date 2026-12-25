@@ -4,19 +4,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-	CORE_MAIL_TOKEN,
 	createMailDriver,
+	MAIL_TOKEN,
 	Mailer,
 	resolveSmtpConfig,
 	SmtpMailDriver,
 } from '@getstrata/core/mail/mailer';
 import { createApplication } from '@getstrata/core/runtime/application';
 import {
-	CORE_STORAGE_TOKEN,
 	createStorageDriver,
 	LocalStorageDriver,
 	resolveStorageConfig,
 	snapshotStorageConfig,
+	STORAGE_TOKEN,
 } from '@getstrata/core/storage/storage';
 
 import { createMailBindings } from '../../src/bootstrap/bindings/mail';
@@ -50,8 +50,8 @@ test('two applications keep storage roots captured before cwd, environment and c
 		process.chdir(directory);
 		await one.start();
 		await two.start();
-		await one.run((scope) => scope.resolve(CORE_STORAGE_TOKEN).put('same.txt', 'one'));
-		await two.run((scope) => scope.resolve(CORE_STORAGE_TOKEN).put('same.txt', 'two'));
+		await one.run((scope) => scope.resolve(STORAGE_TOKEN).put('same.txt', 'one'));
+		await two.run((scope) => scope.resolve(STORAGE_TOKEN).put('same.txt', 'two'));
 		expect(await readFile(join(directory, 'one/same.txt'), 'utf8')).toBe('one');
 		expect(await readFile(join(directory, 'two/same.txt'), 'utf8')).toBe('two');
 		expect(await Bun.file(join(directory, 'redirected/same.txt')).exists()).toBe(false);
@@ -199,8 +199,8 @@ test('custom mail and storage capabilities initialize independently of unused in
 	try {
 		await app.start();
 		await app.run(async (scope) => {
-			await scope.resolve(CORE_MAIL_TOKEN).send(message);
-			const storage = scope.resolve(CORE_STORAGE_TOKEN);
+			await scope.resolve(MAIL_TOKEN).send(message);
+			const storage = scope.resolve(STORAGE_TOKEN);
 
 			await storage.put('fixture', 'value');
 			expect(new TextDecoder().decode((await storage.get('fixture')) ?? new Uint8Array())).toBe(
@@ -264,7 +264,7 @@ test('S3 application assembly snapshots endpoint, region and credentials against
 		process.env.AWS_ENDPOINT = 'http://127.0.0.1:1';
 		process.env.AWS_REGION = 'redirected-region';
 		await app.start();
-		await app.run((scope) => scope.resolve(CORE_STORAGE_TOKEN).put('fixture.txt', 'data'));
+		await app.run((scope) => scope.resolve(STORAGE_TOKEN).put('fixture.txt', 'data'));
 		expect(requests).toHaveLength(1);
 		expect(requests[0]?.headers.get('authorization')).toContain('Credential=original-key/');
 		expect(requests[0]?.headers.get('authorization')).toContain('/us-east-1/s3/');

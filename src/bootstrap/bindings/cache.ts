@@ -4,7 +4,7 @@ import {
 	snapshotCacheStoreOptions,
 } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
-import { CORE_CACHE_BACKEND_TOKEN, CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '@getstrata/core/cache/tokens';
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
 import {
 	type FactoryServiceDeclaration,
@@ -34,7 +34,7 @@ function createCacheBindings(
 				close: (backend) => backend.close(),
 			}),
 		}),
-		service(CORE_CACHE_TOKEN, {
+		service(CACHE_TOKEN, {
 			lifetime: 'execution',
 			dependencies: [CORE_CACHE_BACKEND_TOKEN, CORE_EXECUTION_OPERATIONS_TOKEN] as const,
 			create: (backend, operations) => createGuardedCache(backend, operations),

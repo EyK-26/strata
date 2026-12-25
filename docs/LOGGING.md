@@ -16,7 +16,7 @@ Inside framework HTTP handlers, application persistence invocations, scheduled t
 queue/outbox workers, `appLogger` forwards to that application's logger. Separate applications
 keep separate filters and buffers. Outside an installed application logging scope it uses a
 synchronous console fallback. Direct application execution consumers can inject
-`CORE_LOGGER_TOKEN` from `@getstrata/core/contracts/serviceTokens`, or install an explicitly
+`LOGGER_TOKEN` from `@getstrata/core/contracts/serviceTokens`, or install an explicitly
 owned logger with `runWithLogger(logger, work)`. The logger context carries diagnostics only;
 it grants no application or database authority.
 

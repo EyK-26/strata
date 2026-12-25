@@ -369,20 +369,20 @@ Anonymous tenant selection is independent of public-read admission. `FEATURE_PUB
 
 Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. Execution envelopes name a tenant by id only (`tenant: { id }`, a `TenantRef`); a `slug` or any other field is rejected at admission. A job whose verified envelope carries a tenant id has that tenant resolved through the application's `tenants.resolve` before the attempt starts, and runs inside the resolved `TenantContext`, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be established, the attempt fails before the job is constructed. A missing or mismatched tenant, or an answer that cannot be copied (a throwing property getter, or metadata `structuredClone` rejects), is recorded as a failed job at once. A resolver that throws is retried within the queue retry policy, then recorded. `context.tenant` is a frozen copy of the resolved `TenantContext`, so later changes to the resolver's object (a cached one, for example) cannot move the running job to another tenant. Outbox listeners get the same copy. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant-signed jobs receive no unscoped session. With a configured policy, use `await context.withTenantDatabase(work)` for a short transaction restricted to that verified tenant. Keep external calls outside the callback. A retry resolves the tenant again and opens fresh transactions. System jobs without a tenant get the application session and run outside the caller's tenant cache partition, including inline dispatch.
 
-To have the framework do that for a whole job, set `tenantScope = 'database'`:
+To have the framework do that for a whole job, set `tenantScope: 'database'`:
 
 ```ts
-class RebuildReport extends Job<{ reportId: number }> {
-	override readonly tenantScope = 'database';
-
-	override async handle(payload: { reportId: number }, context?: JobContext) {
-		const tx = context!.tenantDatabase!; // scoped to the job's verified tenant
+const RebuildReport = defineJob({
+	name: 'reports.rebuild',
+	tenantScope: 'database',
+	async handle(payload: { reportId: number }, context) {
+		const tx = context.tenantDatabase!; // scoped to the job's verified tenant
 		await tx.execute({
 			text: 'UPDATE reports SET stale = false WHERE id = $1',
 			params: [payload.reportId],
 		});
-	}
-}
+	},
+});
 ```
 
 - Each attempt runs inside `runWithTenantDatabase` for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
@@ -469,21 +469,25 @@ Core tenant context requires only `id` and `slug`. Optional `metadata` is truste
 
 With tenancy enabled, supply an asynchronous application resolver as `tenants.resolve` (see [shared tenant lookups](#shared-tenant-lookups-across-adapters)). It must return the ID it was asked for. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers use the same `tenants.resolve`.
 
-Declare a synchronous `ThrottleQuotaPolicy` under `CORE_THROTTLE_QUOTA_POLICY_TOKEN` for the kernel's throttled API routes, or pass `quotaPolicy` directly to `createThrottleMiddleware` / `createMemoryThrottleMiddleware`:
+Set a synchronous quota function as `throttles.api.quota` in `defineApplication` for the throttled API routes, or pass `quotaPolicy` directly to `createThrottleMiddleware` / `createMemoryThrottleMiddleware`:
 
 ```ts
-import { CORE_THROTTLE_QUOTA_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { valueService } from '@getstrata/core/contracts/services';
+import { defineApplication } from '@getstrata/bootstrap/application';
 
-// src/providers/throttleQuota.ts
-export default valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, ({ tenant, maxAttempts }) => {
-	return tenant?.metadata?.entitlement === 'education' ? 240 : maxAttempts;
+export default defineApplication({
+	name: 'campus',
+	throttles: {
+		api: {
+			quota: ({ tenant, maxAttempts }) =>
+				tenant?.metadata?.entitlement === 'education' ? 240 : maxAttempts,
+		},
+	},
 });
 ```
 
 The policy receives the request, current tenant, framework-resolved user/token/client identity, registered route template (or `__unmatched__`) and configured base limit. It returns a non-negative safe integer: zero denies every request. Missing/unknown metadata should use an application-defined conservative limit. The policy runs before store consumption; invalid results or exceptions produce a secret-safe 503. Keep it fast and synchronous: load metadata in the trusted tenant resolver, rather than making provider calls in the policy. The fixed window (`decaySeconds`) and bucket namespace/tenant/method/route/identity remain framework mechanisms. Changing a quota does not reset its current counter. Redis increment and expiry stay atomic; Redis failures still produce 503 without a local fallback. All replicas must deploy the same policy and window configuration.
 
-Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota token does not loosen them. Explicit local throttles can use the same policy; their counters stay in one process (see [below](#bounded-process-local-throttles)).
+Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota does not loosen them. Explicit local throttles can use the same policy; their counters stay in one process (see [below](#bounded-process-local-throttles)).
 
 Without a quota policy, tenant metadata never changes a limit: plan-based limits come from an application policy and metadata resolver. Generated tenant seeds insert only the slug.
 
@@ -499,7 +503,7 @@ Local and Redis throttles group attempts by application namespace, tenant, metho
 
 An application's routes share one throttle store. The application opens it on first use and closes it at shutdown. Set `REDIS_URL` to share limits across replicas. Without Redis the application uses one bounded memory store. API, login, registration and SCIM limits have separate scopes within the store.
 
-A throttled route counts each request once. A request whose bearer token, Basic credential or session cookie is not accepted counts against the client address, like an anonymous request, and answers 401 until that limit is spent, then 429. The framework applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. Every API route is under the request limit, shown as `throttle:api` in the route inventory, unless it names a throttle of its own; a web route takes it with `throttle: "api"`, as the framework's single sign-on routes do. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. An application names its own limits with `defineThrottles({ uploads: { maxAttempts: 10, decaySeconds: 60 } })` (from `@getstrata/core/http/throttleMiddleware`), registered under `CORE_HTTP_THROTTLES_TOKEN` (from `@getstrata/core/contracts/serviceTokens`), and selects one with `throttle: "uploads"`. A named throttle replaces the API quota on its route and counts per route, tenant and caller under its own `route-throttle:<name>` key prefix, so it never shares counters with the API, credential or SCIM limits. The registered limits are read once, on the first route that names one; an unregistered name fails when the route is declared. `api`, `login` and `register` are reserved: they keep their limits and storage keys. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
+A throttled route counts each request once. A request whose bearer token, Basic credential or session cookie is not accepted counts against the client address, like an anonymous request, and answers 401 until that limit is spent, then 429. The framework applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. Every API route is under the request limit, shown as `throttle:api` in the route inventory, unless it names a throttle of its own; a web route takes it with `throttle: "api"`, as the framework's single sign-on routes do. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. An application names its own limits in the same setting, `throttles: { uploads: { maxAttempts: 10, decaySeconds: 60 } }` of `defineApplication`, and selects one with `throttle: "uploads"`. A named throttle replaces the API quota on its route and counts per route, tenant and caller under its own `route-throttle:<name>` key prefix, so it never shares counters with the API, credential or SCIM limits. An undeclared name fails when the route is declared. `api` takes only `quota`, and `login` and `register` cannot be set. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
 
 The application disposes its throttles after HTTP drain and telemetry flush. Direct middleware users call `dispose()` themselves.
 

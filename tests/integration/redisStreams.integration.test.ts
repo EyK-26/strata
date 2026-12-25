@@ -1,12 +1,16 @@
 import { describe, expect, jest, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { type QueueCommandApplication, queueRetryCommand } from '@getstrata/cli/queueFailed';
-import { createQueueQuarantineCommands } from '@getstrata/cli/queueQuarantine';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { createProductionQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
+
+import {
+	type QueueCommandApplication,
+	queueRetryCommand,
+} from '../../packages/strata-cli/src/queueFailed';
+import { createQueueQuarantineCommands } from '../../packages/strata-cli/src/queueQuarantine';
 
 const jobRegistry = new JobRegistry();
 

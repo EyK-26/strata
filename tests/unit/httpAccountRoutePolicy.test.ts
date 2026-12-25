@@ -9,7 +9,7 @@ import { FormRequest } from '@getstrata/core/http/formRequest';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { integerRange, required } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
@@ -192,7 +192,9 @@ test('documents a bearer credential unless the application turned API tokens off
 });
 
 test('describes the request, response and actual credentials together at the route', async () => {
-	const Input = FormRequest.rules({ value: [required(), integerRange(1, 10)] });
+	const Input = FormRequest.rules({
+		value: [rule.required(), rule.integer({ minimum: 1, maximum: 10 })],
+	});
 
 	const resource = defineJsonResource<{ value: number }>()({
 		value: { schema: { type: 'integer' }, read: ({ value }) => value },

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	createOutboxWorkerTransport,
@@ -10,6 +9,7 @@ import {
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { runOutboxWorkerCommand } from '../../../packages/strata-cli/src/outboxWorker';
 import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 import { bounded, deferred, pending } from '../../fixtures/applicationOwnershipSupport';
 import {

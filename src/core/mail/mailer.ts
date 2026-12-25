@@ -1,5 +1,5 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
 import { isProductionEnv } from '../runtime/appEnv';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
@@ -139,7 +139,7 @@ export {
 	assertSafeSmtpAddress,
 	assertSafeSmtpField,
 	buildSmtpPayload,
-	CORE_MAIL_TOKEN,
+	MAIL_TOKEN,
 	createMailDriver,
 	defaultSmtpTransport,
 	LogMailDriver,

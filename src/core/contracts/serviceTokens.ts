@@ -4,11 +4,7 @@ import type { AbilityChecker } from '../auth/abilityChecker';
 import type { AuthReader } from '../auth/authReader';
 import type { PolicyAuthorizer, PolicyRegistry } from '../auth/policy';
 import type { EventDispatcher } from '../events/eventBusClass';
-import type {
-	NamedThrottles,
-	ThrottleQuotaPolicy,
-	ThrottleStore,
-} from '../http/throttleMiddleware';
+import type { ApplicationThrottles, ThrottleStore } from '../http/throttleMiddleware';
 import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
 import type { PrometheusRegistry } from '../metrics/prometheus';
@@ -21,11 +17,7 @@ import type { TracingRuntime } from '../tracing/otel';
 import type { AuthAccountLookup } from './authUserDirectory';
 import type { ServiceResolver } from './token';
 
-export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
-
-const CORE_THROTTLE_QUOTA_POLICY_TOKEN = createServiceToken<ThrottleQuotaPolicy>(
-	'core.throttleQuotaPolicy',
-);
+export { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 
 const CORE_PUBLIC_TENANCY_TOKEN = createServiceToken<PublicTenancyOptions>('core.publicTenancy');
 
@@ -40,35 +32,35 @@ interface SharedThrottleStore {
 const CORE_HTTP_THROTTLE_STORE_TOKEN =
 	createServiceToken<SharedThrottleStore>('core.httpThrottleStore');
 
-/** The application's named route throttles; bind the result of `defineThrottles`. */
-const CORE_HTTP_THROTTLES_TOKEN = createServiceToken<NamedThrottles>('core.httpThrottles');
+/** The validated `throttles` setting of the application. */
+const CORE_HTTP_THROTTLES_TOKEN = createServiceToken<ApplicationThrottles>('core.httpThrottles');
 
 const CORE_TRACING_RUNTIME_TOKEN = createServiceToken<TracingRuntime>('core.tracingRuntime');
 
 const CORE_HTTP_METRICS_TOKEN = createServiceToken<PrometheusRegistry>('core.httpMetrics');
 
-const CORE_LOGGER_TOKEN = createServiceToken<LogWriter>('core.logger');
+const LOGGER_TOKEN = createServiceToken<LogWriter>('core.logger');
 
-const CORE_MAIL_TOKEN = createServiceToken<MailSender>('core.mail');
+const MAIL_TOKEN = createServiceToken<MailSender>('core.mail');
 
-const CORE_STORAGE_TOKEN = createServiceToken<Storage>('core.storage');
+const STORAGE_TOKEN = createServiceToken<Storage>('core.storage');
 
 const CORE_JSON_RESPONSE_POLICY_TOKEN =
 	createServiceToken<Readonly<{ etagEnabled: boolean }>>('core.jsonResponsePolicy');
 
 const FAILED_JOB_SERVICE_TOKEN = createServiceToken<QueueServices>('core.failedJobs');
 
-const CORE_QUEUE_TOKEN = createServiceToken<QueueDispatcher>('core.queue');
+const QUEUE_TOKEN = createServiceToken<QueueDispatcher>('core.queue');
 
 /**
- * Failed-job replay for the queue bound to CORE_QUEUE_TOKEN. A provider that replaces that queue
+ * Failed-job replay for the queue bound to QUEUE_TOKEN. A provider that replaces that queue
  * binds its replayer here too; without one, replay through the replacement is unavailable.
  */
 const CORE_FAILED_JOB_REPLAYER_TOKEN = createServiceToken<FailedJobReplayer>(
 	'core.queue.failedJobReplayer',
 );
 
-const CORE_EVENT_BUS_TOKEN = createServiceToken<EventDispatcher>('core.eventBus');
+const EVENTS_TOKEN = createServiceToken<EventDispatcher>('core.eventBus');
 
 const CORE_POLICY_GATE_TOKEN = createServiceToken<PolicyAuthorizer>('core.policyGate');
 
@@ -125,21 +117,20 @@ export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
+	EVENTS_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
-	CORE_LOGGER_TOKEN,
-	CORE_MAIL_TOKEN,
+	LOGGER_TOKEN,
+	MAIL_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	CORE_QUEUE_TOKEN,
-	CORE_STORAGE_TOKEN,
-	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
+	QUEUE_TOKEN,
+	STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 	FAILED_JOB_SERVICE_TOKEN,
 	isAbilityChecker,

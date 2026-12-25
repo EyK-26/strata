@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test';
 
 import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
 import {
-	CORE_EVENT_BUS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-	CORE_QUEUE_TOKEN,
+	EVENTS_TOKEN,
+	QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { Job } from '@getstrata/core/queue';
 
@@ -15,11 +15,11 @@ import { ServiceContainer } from '../../src/core/contracts/container';
 // registration stubs. Compile-time assertions remain inside an uncalled body.
 function assertConsumerSurface(container: ServiceContainer) {
 	// @ts-expect-error Event publishers do not own listener registration.
-	container.resolve(CORE_EVENT_BUS_TOKEN).listen('example', () => {});
+	container.resolve(EVENTS_TOKEN).listen('example', () => {});
 	// @ts-expect-error Dispatch consumers do not own queue shutdown.
-	container.resolve(CORE_QUEUE_TOKEN).close();
+	container.resolve(QUEUE_TOKEN).close();
 	// @ts-expect-error Dispatch consumers do not own failed-job replay.
-	container.resolve(CORE_QUEUE_TOKEN).replay(new ExampleJob(), {}, 'id');
+	container.resolve(QUEUE_TOKEN).replay(new ExampleJob(), {}, 'id');
 	// @ts-expect-error Policy consumers do not own policy registration.
 	container.resolve(CORE_POLICY_GATE_TOKEN).register('example', new Policy());
 }
@@ -37,12 +37,12 @@ test('consumer tokens accept dispatch-only event and queue adapters', async () =
 
 	const jobs: Job[] = [];
 
-	container.set(CORE_EVENT_BUS_TOKEN, {
+	container.set(EVENTS_TOKEN, {
 		async dispatch(event) {
 			events.push(event);
 		},
 	});
-	container.set(CORE_QUEUE_TOKEN, {
+	container.set(QUEUE_TOKEN, {
 		async dispatch(job) {
 			jobs.push(job);
 		},
@@ -56,8 +56,8 @@ test('consumer tokens accept dispatch-only event and queue adapters', async () =
 	});
 	const job = new ExampleJob();
 
-	await container.resolve(CORE_EVENT_BUS_TOKEN).dispatch('example', {});
-	await container.resolve(CORE_QUEUE_TOKEN).dispatch(job, {});
+	await container.resolve(EVENTS_TOKEN).dispatch('example', {});
+	await container.resolve(QUEUE_TOKEN).dispatch(job, {});
 	expect(
 		await container.resolve(CORE_POLICY_GATE_TOKEN).allows('example', 'viewAny', undefined),
 	).toBe(true);

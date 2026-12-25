@@ -229,11 +229,11 @@ A schema-based request infers its output from the same rules used by `validateOb
 
 ```ts
 import { FormRequest } from '@getstrata/core/http/formRequest';
-import { booleanRule, optional, required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 class SaveNote extends FormRequest.rules({
-	title: { label: 'Title', rules: [required(), stringRule()] },
-	pinned: [booleanRule(), optional().default(false)],
+	title: { label: 'Title', rules: [rule.required(), rule.string()] },
+	pinned: [rule.boolean(), rule.optional().default(false)],
 }) {}
 
 const values = await new SaveNote().validate(request);

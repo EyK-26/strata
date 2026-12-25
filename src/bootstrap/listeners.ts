@@ -1,7 +1,5 @@
-import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import { handlerResolve } from '@getstrata/core/contracts/executionOwnership';
 import {
-	type HandlerDependencies,
-	type HandlerServices,
 	resourceService,
 	service,
 	type ServiceDeclaration,
@@ -10,6 +8,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import type {
 	AfterCommitModelContext,
 	AfterCommitModelListener,
+	AfterCommitModelRegistration,
 	ForceDeletedRow,
 	ModelDefinition,
 	ModelEffectsDeclaration,
@@ -27,8 +26,16 @@ import type {
 	ModelAttributes,
 } from '@getstrata/core/database/model';
 import type { EventListener } from '@getstrata/core/events';
+import type {
+	DurableEvent,
+	DurableListener,
+	DurableListenerContext,
+} from '@getstrata/core/events/outbox';
+import { currentTenant, runWithTenant, tenantContext } from '@getstrata/core/tenant/tenantContext';
 
-import { LISTENABLE_EVENT_BUS_TOKEN } from './eventBusToken';
+import type { ModuleServices } from './contracts';
+import { LISTENABLE_EVENT_BUS_TOKEN, LISTENER_SERVICES_TOKEN } from './eventBusToken';
+import { servicesOver } from './moduleServices';
 
 /** Inert graph declarations, collected before application construction and pool effects. */
 export interface ListenerDeclarations {
@@ -45,29 +52,35 @@ type ModelListenerRow<C extends AnyModelClass, A extends MutationAction> = A ext
 	? ForceDeletedRow<ClassModelRow<C>, ClassModelKey<C>>
 	: ModelAttributes<C['prototype']>;
 
-interface ListenerHandler<P, C, D extends HandlerDependencies> {
-	readonly dependencies: D;
-	readonly handle: (payload: P, context: C, services: HandlerServices<D>) => void | Promise<void>;
-}
+type ModelListener<R extends object> = (
+	row: Readonly<R>,
+	context: AfterCommitModelContext,
+	services: ModuleServices,
+) => ReturnType<AfterCommitModelListener<R>>;
 
-type ModelListener<R extends object, D extends HandlerDependencies> =
-	AfterCommitModelListener<R> | ListenerHandler<Readonly<R>, AfterCommitModelContext, D>;
+/**
+ * Registered with the change rather than called with the commit, to take the workspace of the
+ * change: its scope has ended by the time of the commit.
+ */
+function modelHandler<R extends object>(
+	listener: ModelListener<R>,
+): AfterCommitModelRegistration<R> {
+	return {
+		register(row, schedule, context) {
+			const tenant = currentTenant();
 
-function modelHandler<R extends object, const D extends HandlerDependencies>(
-	listener: ModelListener<R, D>,
-): AfterCommitModelListener<R> {
-	if (typeof listener === 'function') {
-		return listener;
-	}
+			const notify = () => {
+				const committed = context();
 
-	const { handle, dependencies } = listener;
+				committed.execution.signal.throwIfAborted();
 
-	const { resolve } = compileHandlerDependencies(dependencies);
+				return listener(row, committed, servicesOver(handlerResolve(committed.execution)));
+			};
 
-	return (row, context) => {
-		context.execution.signal.throwIfAborted();
-
-		return handle(row, context, resolve(context.execution));
+			return schedule(async () => {
+				await (tenant ? runWithTenant(tenant, notify) : tenantContext.exit(notify));
+			});
+		},
 	};
 }
 
@@ -75,34 +88,31 @@ function modelHandler<R extends object, const D extends HandlerDependencies>(
  * Declare an after-commit listener; its lifetime belongs to the application graph. A
  * `force-deleted` listener receives only `{ id }`: the record is gone and is not re-read.
  */
-export function defineModelListener<
-	C extends AnyModelClass,
-	A extends MutationAction,
-	const D extends HandlerDependencies,
->(model: C, action: A, handler: ModelListener<ModelListenerRow<C, A>, D>): ListenerDeclarations;
-
-export function defineModelListener<
-	R extends object,
-	K extends keyof R & string,
-	T extends Model<R, K>,
-	A extends MutationAction,
-	const D extends HandlerDependencies,
->(
-	model: ModelDefinition<R, K, T>,
+export function defineModelListener<C extends AnyModelClass, A extends MutationAction>(
+	model: C,
 	action: A,
-	handler: ModelListener<MutationRow<R, K, A>, D>,
+	handler: ModelListener<ModelListenerRow<C, A>>,
 ): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
 	T extends Model<R, K>,
-	const D extends HandlerDependencies,
+	A extends MutationAction,
+>(
+	model: ModelDefinition<R, K, T>,
+	action: A,
+	handler: ModelListener<MutationRow<R, K, A>>,
+): ListenerDeclarations;
+
+export function defineModelListener<
+	R extends object,
+	K extends keyof R & string,
+	T extends Model<R, K>,
 >(
 	model: AnyModelClass | ModelDefinition<R, K, T>,
 	...[action, listener]:
-		| [RowMutationAction, ModelListener<R, D>]
-		| ['force-deleted', ModelListener<ForceDeletedRow<R, K>, D>]
+		[RowMutationAction, ModelListener<R>] | ['force-deleted', ModelListener<ForceDeletedRow<R, K>>]
 ): ListenerDeclarations {
 	const name = `${isListenerModel(model) ? 'model' : model.name}.${action}.listener`;
 
@@ -147,52 +157,26 @@ export function defineModelListener<
 	});
 }
 
-type EventListenerContext = Readonly<{ signal: AbortSignal }>;
-
 type ApplicationEventListener = (
 	payload: unknown,
-	signal: AbortSignal,
+	context: Readonly<{ signal: AbortSignal }>,
+	services: ModuleServices,
 ) => ReturnType<EventListener>;
 
-function prepareEventListener<const D extends HandlerDependencies>(
-	listener: ApplicationEventListener | ListenerHandler<unknown, EventListenerContext, D>,
-) {
-	if (typeof listener === 'function') {
-		return { tokens: [], prepare: () => listener };
-	}
-
-	const { handle, dependencies } = listener;
-
-	const { tokens, fromValues } = compileHandlerDependencies(dependencies);
-
-	return {
-		tokens,
-		prepare: (values: readonly unknown[]) => {
-			const services = fromValues(values);
-
-			return (payload: unknown, signal: AbortSignal) => handle(payload, { signal }, services);
-		},
-	};
-}
-
 /** Subscribe when the application opens and unsubscribe when it stops. */
-export function defineEventListener<const D extends HandlerDependencies>(
+export function defineEventListener(
 	event: string,
-	listener: ApplicationEventListener | ListenerHandler<unknown, EventListenerContext, D>,
+	listener: ApplicationEventListener,
 ): ListenerDeclarations {
 	const token = createServiceToken<() => void>(`${event}.listener`);
-
-	const { tokens, prepare } = prepareEventListener(listener);
 
 	return Object.freeze({
 		modelEffects: Object.freeze([]),
 		services: Object.freeze([
 			resourceService(token, {
 				lifetime: 'application',
-				dependencies: [LISTENABLE_EVENT_BUS_TOKEN, ...tokens] as const,
-				create: (bus, ...values) => {
-					const handle = prepare(values);
-
+				dependencies: [LISTENABLE_EVENT_BUS_TOKEN, LISTENER_SERVICES_TOKEN] as const,
+				create: (bus, services) => {
 					const active = new Set<Promise<void>>();
 
 					return {
@@ -209,7 +193,7 @@ export function defineEventListener<const D extends HandlerDependencies>(
 
 									signal.throwIfAborted();
 
-									return handle(payload, signal);
+									return listener(payload, { signal }, services);
 								});
 
 								active.add(delivery);
@@ -231,3 +215,29 @@ export function defineEventListener<const D extends HandlerDependencies>(
 		]),
 	});
 }
+
+interface DurableListenerDefinition {
+	readonly name: string;
+	readonly event: string;
+	readonly handle: (
+		event: DurableEvent,
+		context: Omit<DurableListenerContext, 'services'>,
+		services: ModuleServices,
+	) => void | Promise<void>;
+}
+
+/** Deliver a durable event from the outbox, retried until the listener succeeds. */
+export function defineDurableListener(definition: DurableListenerDefinition): DurableListener {
+	const { name, event, handle } = definition;
+
+	return Object.freeze<DurableListener>({
+		name,
+		event,
+		async handle(event, { services, ...context }, execution) {
+			context.signal.throwIfAborted();
+			await handle(event, context, servicesOver(handlerResolve(execution, services)));
+		},
+	});
+}
+
+export type { DurableListenerDefinition };

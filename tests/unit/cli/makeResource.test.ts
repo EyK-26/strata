@@ -68,7 +68,7 @@ test('grouped resource files agree on model, validation, projection and policy',
 		expect(controller).toContain('return record.update(input)');
 		const request = await readFile('src/http/requests/Shop/StoreProductRequest.ts', 'utf8');
 
-		expect(request).toContain('name: [required(), stringRule(), maxLength(255)]');
+		expect(request).toContain('name: [rule.required(), rule.string(), rule.maxLength(255)]');
 		const policy = await readFile('src/policies/Shop/ProductPolicy.ts', 'utf8');
 
 		expect(

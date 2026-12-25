@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
-import { loadAppCommands, resolveApp, runCli } from '@getstrata/cli';
 
 import {
 	parseApplicationCommand,
 	validateProjectCommand,
 } from '../../../packages/strata-cli/src/projectCommands.ts';
+import { loadAppCommands, resolveApp } from '../../../packages/strata-cli/src/resolveApp';
 import { discoverCommands } from '../../../packages/strata-cli/src/resolveApp.ts';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers.ts';

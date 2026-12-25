@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runCli } from '@getstrata/cli';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 import {
 	queueFailedCommand,
 	queueFlushFailedCommand,

@@ -15,70 +15,18 @@
 	"files": [
 		"cli.ts",
 		"src",
-		"dist",
-		"unsupported-runtime.js",
 		"LICENSE",
 		"README.md",
 		"CHANGELOG.md"
 	],
 	"type": "module",
-	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"bun": "./src/index.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./queueWorker": {
-			"types": "./dist/queueWorker.d.ts",
-			"bun": "./src/queueWorker.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./outboxWorker": {
-			"types": "./dist/outboxWorker.d.ts",
-			"bun": "./src/outboxWorker.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./queueFailed": {
-			"types": "./dist/queueFailed.d.ts",
-			"bun": "./src/queueFailed.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./queueQuarantine": {
-			"types": "./dist/queueQuarantine.d.ts",
-			"bun": "./src/queueQuarantine.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./scaffold": {
-			"types": "./dist/scaffold/index.d.ts",
-			"bun": "./src/scaffold/index.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./openapi": {
-			"types": "./dist/openapi.d.ts",
-			"bun": "./src/openapi.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./schedule": {
-			"types": "./dist/schedule.d.ts",
-			"bun": "./src/schedule.ts",
-			"default": "./unsupported-runtime.js"
-		},
-		"./initialAdmin": {
-			"types": "./dist/initialAdmin.d.ts",
-			"bun": "./src/initialAdmin.ts",
-			"default": "./unsupported-runtime.js"
-		}
-	},
+	"exports": {},
 	"publishConfig": {
 		"access": "public"
 	},
-	"scripts": {
-		"build": "rm -rf dist && tsc -p tsconfig.types.json && bun ../../scripts/rewrite-declaration-specifiers.ts dist",
-		"prepublishOnly": "bun run build"
-	},
 	"peerDependencies": {
-		"@getstrata/bootstrap": "^17.0.0",
-		"@getstrata/core": "^17.0.0"
+		"@getstrata/bootstrap": "17.0.0",
+		"@getstrata/core": "17.0.0"
 	},
 	"engines": {
 		"bun": ">=1.5.0"

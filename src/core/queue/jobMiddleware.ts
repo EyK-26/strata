@@ -1,9 +1,13 @@
-import type { CacheLike } from '../../types/services';
+import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+
 import type { ThrottleStore } from '../http/throttleMiddleware';
 
 import type { Job, JobContext } from './job';
 
 interface JobInvocation {
+	/** The registered name of the job. */
+	readonly name: string;
 	readonly context: JobContext;
 	readonly payload: Readonly<Record<string, unknown>>;
 }
@@ -15,24 +19,32 @@ export type JobMiddleware = (
 
 type JobKey = string | ((invocation: JobInvocation) => string);
 
-function identity(key: JobKey, input: JobInvocation) {
+function identity(key: JobKey, input: JobInvocation, ...within: readonly string[]) {
 	const name = typeof key === 'function' ? key(input) : key;
 
 	if (typeof name !== 'string' || !name.trim() || name.length > 512 || !name.isWellFormed()) {
 		throw new TypeError('Expected a bounded job middleware key.');
 	}
 
-	return Bun.SHA256.hash(JSON.stringify([input.context.tenant?.id ?? null, name]), 'hex');
+	return Bun.SHA256.hash(
+		JSON.stringify([input.context.tenant?.id ?? null, ...within, name]),
+		'hex',
+	);
 }
 
-/** Use the application cache. The verified job identity also scopes unpartitioned stores. */
-export function withoutOverlapping(
-	cache: Pick<CacheLike, 'lock'>,
-	key: JobKey,
-	leaseMs: number,
-): JobMiddleware {
+/** Where `rateLimited` counts: the application binds its own throttle store. */
+export const JOB_THROTTLE_TOKEN =
+	createServiceToken<Pick<ThrottleStore, 'attempt'>>('core.jobThrottle');
+
+/**
+ * One attempt of a job at a time for each key. Locks in the application cache; the job name and
+ * the verified workspace are part of the lock, also in an unpartitioned store.
+ */
+export function withoutOverlapping(key: JobKey, leaseMs: number): JobMiddleware {
 	return async (input, next) => {
-		const lockKey = `jobs:${identity(key, input)}`;
+		const cache = input.context.services.resolve(CACHE_TOKEN);
+
+		const lockKey = `jobs:${identity(key, input, input.name)}`;
 
 		const flow = input.context.flow;
 
@@ -57,30 +69,28 @@ export function withoutOverlapping(
 }
 
 /** A quota rejection consumes an ordinary attempt and observes the configured backoff. */
-export function rateLimited(
-	store: Pick<ThrottleStore, 'attempt'>,
-	namespace: string,
-	options: { key: JobKey; maxAttempts: number; decaySeconds: number },
-): JobMiddleware {
+export function rateLimited(options: {
+	key: JobKey;
+	maxAttempts: number;
+	decaySeconds: number;
+}): JobMiddleware {
 	const { key, maxAttempts, decaySeconds } = options;
 
 	if (
-		typeof namespace !== 'string' ||
-		!/^[a-zA-Z0-9._-]{1,128}$/.test(namespace) ||
 		!Number.isSafeInteger(maxAttempts) ||
 		maxAttempts < 1 ||
 		!Number.isSafeInteger(decaySeconds) ||
 		decaySeconds < 1 ||
 		decaySeconds > 2147483
 	) {
-		throw new RangeError('Invalid job rate limit or application namespace.');
+		throw new RangeError('Invalid job rate limit.');
 	}
 
-	const scope = namespace + ':jobs';
-
 	return async (input, next) => {
-		const decision = await store.attempt(scope + ':' + identity(key, input), {
-			scope,
+		const store = input.context.services.resolve(JOB_THROTTLE_TOKEN);
+
+		const decision = await store.attempt(`jobs:${decaySeconds}:${identity(key, input)}`, {
+			scope: 'jobs',
 			maxAttempts,
 			decaySeconds,
 		});
@@ -96,6 +106,7 @@ export function rateLimited(
 /** Every entered continuation stays owned, even if a middleware forgets to await it. */
 export function runJobHandler(
 	job: Job,
+	name: string,
 	payload: Record<string, unknown>,
 	context: JobContext,
 	handle: (scope: JobContext) => Promise<void>,
@@ -126,7 +137,7 @@ export function runJobHandler(
 		let active = true;
 
 		try {
-			await step({ payload, context: scope }, (signal) => {
+			await step({ name, payload, context: scope }, (signal) => {
 				if (!active || child) {
 					throw new Error('Job middleware must invoke next exactly once.');
 				}

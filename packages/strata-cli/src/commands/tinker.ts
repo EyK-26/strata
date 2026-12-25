@@ -386,13 +386,12 @@ async function runTinker(
 
 			// Models work inside withDatabase too, not only at the top level of a statement.
 			const withDatabase: typeof context.withDatabase = (work) =>
-				context.app.invoke(
-					{ kind: 'command', signal: current?.controller.signal },
-					({ database }) => DB.run(database, () => abortable(work(database))),
+				context.withDatabase((database, accounts) =>
+					DB.run(database, () => abortable(work(database, accounts))),
 				);
 
 			const withWorkspace: typeof context.withWorkspace = (id, work) =>
-				context.withWorkspace(id, (session) => abortable(work(session)));
+				context.withWorkspace(id, (session, accounts) => abortable(work(session, accounts)));
 
 			const bindings = sessionBindings(
 				sessionScope(application.models, { app: context.app, withDatabase, withWorkspace }, output),

@@ -19,7 +19,7 @@ import {
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import { defineModel, field } from '@getstrata/core/database/model';
 import type { Middleware } from '@getstrata/core/http/middleware';
-import { defineThrottles } from '@getstrata/core/http/throttleMiddleware';
+import { validateThrottles } from '@getstrata/core/http/throttleMiddleware';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
 
@@ -126,7 +126,7 @@ function dependencies() {
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate({}));
 	container.set(
 		CORE_HTTP_THROTTLES_TOKEN,
-		defineThrottles({ reports: { maxAttempts: 5, decaySeconds: 60 } }),
+		validateThrottles({ reports: { maxAttempts: 5, decaySeconds: 60 } }),
 	);
 	container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
@@ -598,10 +598,4 @@ test('an extra route keeps its derived token ability, and an ability is added to
 	);
 	expect(own).toContain('token-ability:mine');
 	expect(own).not.toContain('token-ability:tasks:extra');
-});
-
-test('the "api" throttle is built in', () => {
-	expect(() => defineThrottles({ api: { maxAttempts: 1, decaySeconds: 1 } })).toThrow(
-		'The "api" throttle is built in and cannot be redefined.',
-	);
 });

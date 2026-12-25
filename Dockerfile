@@ -7,6 +7,7 @@ COPY package.json bun.lock ./
 COPY packages/strata-core/package.json packages/strata-core/
 COPY packages/strata-bootstrap/package.json packages/strata-bootstrap/
 COPY packages/strata-cli/package.json packages/strata-cli/
+COPY packages/strata-framework/package.json packages/strata-framework/
 COPY packages/strata-starter/package.json packages/strata-starter/
 COPY packages/create-strata/package.json packages/create-strata/
 RUN --mount=type=cache,target=/root/.bun/install/cache \

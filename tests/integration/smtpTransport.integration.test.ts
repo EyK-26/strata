@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 
 import type { SmtpConfig } from '@getstrata/core/mail/mailer';
 import {
-	CORE_MAIL_TOKEN,
 	defaultSmtpTransport,
+	MAIL_TOKEN,
 	resolveSmtpConfig,
 	transportErrorCodes,
 } from '@getstrata/core/mail/mailer';
@@ -479,12 +479,8 @@ test('two application SMTP bindings retain independent transports and EHLO after
 		process.env.MAIL_EHLO = 'ambient-redirect.local';
 		await one.start();
 		await two.start();
-		await one.run((scope) =>
-			scope.resolve(CORE_MAIL_TOKEN).send({ ...message, body: 'first body' }),
-		);
-		await two.run((scope) =>
-			scope.resolve(CORE_MAIL_TOKEN).send({ ...message, body: 'second body' }),
-		);
+		await one.run((scope) => scope.resolve(MAIL_TOKEN).send({ ...message, body: 'first body' }));
+		await two.run((scope) => scope.resolve(MAIL_TOKEN).send({ ...message, body: 'second body' }));
 		expect(first.messages).toHaveLength(1);
 		expect(second.messages).toHaveLength(1);
 		expect(first.messages[0]).toContain('first body');

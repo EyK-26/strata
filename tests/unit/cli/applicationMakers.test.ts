@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveApp } from '@getstrata/cli';
 import { isServiceDeclaration } from '@getstrata/core/contracts/services';
 import { EventBus } from '@getstrata/core/events';
 
 import { runApplicationCommand } from '../../../packages/strata-cli/src/projectCommands';
+import { resolveApp } from '../../../packages/strata-cli/src/resolveApp';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
@@ -207,6 +207,7 @@ test('a generated RLS command validates workspace identity and uses the selected
 		await writeFile(
 			join(root, 'app.ts'),
 			`
+import { createCommandScope } from ${JSON.stringify(join(import.meta.dir, '../../../src/bootstrap/commandScope.ts'))};
 export const calls=[];
 const selected={execute(query){calls.push(query)}};
 const database={execute(){throw new Error('expected a selected tenant database')}};
@@ -217,7 +218,9 @@ return work(selected);
 }};
 export const services={};
 export async function boot(){
-return {services,context:{async dispose(){calls.push('disposed')}},invoke(selection,work){calls.push(selection);return work({database,policy})}};
+const invoke=(selection,work)=>{calls.push(selection);return work({database,policy})};
+const commandScope=createCommandScope({environment:{},invoke,resolveTenant:undefined});
+return {services,commandScope,context:{async dispose(){calls.push('disposed')}},invoke};
 }
 `,
 		);
@@ -259,7 +262,7 @@ return {services,context:{async dispose(){calls.push('disposed')}},invoke(select
 			async run({ withDatabase }) {
 				await withDatabase(async (database) => database.execute({ text: 'SELECT 1', params: [] }));
 			},
-		} satisfies import('@getstrata/cli').ApplicationCommand;
+		} satisfies import('../../../packages/strata-cli/src/types').ApplicationCommand;
 
 		await expect(
 			runApplicationCommand(configuration, plain, { args: {}, options: {} }),
@@ -314,8 +317,9 @@ test('generated event listeners bind the declared event and validate its payload
 		const localSource = await Bun.file(localFile).text();
 
 		expect(localSource).toContain('from "../../events/Shop/OrderPlaced.ts";');
-		expect(localSource).toContain('defineEventListener(OrderPlaced, {');
-		expect(localSource).toContain('async handle(payload, { signal })');
+		expect(localSource).toContain(
+			'defineEventListener(OrderPlaced, async (payload, { signal }) => {',
+		);
 		expect(localSource).toContain('if (!isOrderPlacedPayload(payload))');
 
 		const { default: linked } = await import(join(root, 'src/listeners/Shop/RetryReceipt.ts'));
@@ -360,8 +364,8 @@ test('listener discovery reports ambiguous events and missing lifecycle models b
 test('listener scaffolds distinguish absent discovery roots from filesystem errors', () =>
 	inApp(async (root) => {
 		await make('listener', 'ReadStock', '--event', 'external.stock');
-		expect(await Bun.file(join(root, 'src/listeners/ReadStock.ts')).text()).toContain(
-			'defineEventListener("external.stock",',
+		expect(await Bun.file(join(root, 'src/listeners/ReadStock.ts')).text()).toMatch(
+			/defineEventListener\(\s*"external\.stock",/,
 		);
 
 		await mkdir(join(root, 'src'), { recursive: true });

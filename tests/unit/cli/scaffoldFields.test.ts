@@ -193,10 +193,10 @@ test('one --fields list drives the model, migration, requests, presenter, factor
 		);
 		const update = await read('src/http/requests/UpdateProductRequest.ts');
 
-		expect(update).toContain('decimal(0, 6)');
-		expect(update).toContain('pattern(/^[+-]?[0-9]{1,14}(?:[.]|$)/)');
+		expect(update).toContain('rule.decimal(0, 6)');
+		expect(update).toContain('rule.pattern(/^[+-]?[0-9]{1,14}(?:[.]|$)/)');
 		expect(await migration('_create_products.ts')).toContain('table.decimal("price", 20, 6);');
-		expect(update).toContain('on_sale: [sometimes(), nullable(), booleanRule()],');
+		expect(update).toContain('on_sale: [rule.sometimes(), rule.nullable(), rule.boolean()],');
 		expect(await read('src/http/resources/ProductResource.ts')).not.toContain('photo');
 		const factory = await read('src/db/factories/ProductFactory.ts');
 
@@ -224,7 +224,7 @@ test('a parent without a factory is created from its required columns', () =>
 
 test('a request has no rule for bytes beyond their presence', () => {
 	expect(parseFields('data:binary').map((spec) => requestRules(spec, false))).toEqual([
-		['required()'],
+		['rule.required()'],
 	]);
 });
 
@@ -273,13 +273,13 @@ test('without --fields an update is partial too, and a string is as long', () =>
 		await makeResourceCommand('Widget', '--crud');
 		await makeModuleCommand('Gadget');
 		expect(await read('src/http/requests/UpdateWidgetRequest.ts')).toContain(
-			'name: [sometimes(), required(), stringRule(), maxLength(255)],',
+			'name: [rule.sometimes(), rule.required(), rule.string(), rule.maxLength(255)],',
 		);
 		expect(await read('src/modules/gadget/http/requests/UpdateGadgetRequest.ts')).toContain(
-			'name: [sometimes(), required(), stringRule(), maxLength(255)],',
+			'name: [rule.sometimes(), rule.required(), rule.string(), rule.maxLength(255)],',
 		);
 		expect(await read('src/http/requests/StoreWidgetRequest.ts')).toContain(
-			'name: [required(), stringRule(), maxLength(255)],',
+			'name: [rule.required(), rule.string(), rule.maxLength(255)],',
 		);
 	}, false));
 
@@ -349,7 +349,7 @@ export class ${name} extends defineModel({
 		}
 
 		expect(await read('src/http/requests/StoreItemRequest.ts')).toContain(
-			'ledger_id: [required(), bigintString(1n)]',
+			'ledger_id: [rule.required(), rule.bigint(1n)]',
 		);
 		const feature = await read('tests/feature/ItemResource.test.ts');
 
@@ -490,8 +490,10 @@ test('a default reaches the column, the factory, the requests and the test', () 
 
 		const store = await read('src/http/requests/StoreItemRequest.ts');
 
-		expect(store).toContain('stock: [sometimes(), required(), integerRange');
-		expect(store).toContain('note: [sometimes(), nullable(), stringRule()],');
+		expect(store).toContain(
+			'stock: [\n    rule.sometimes(),\n    rule.required(),\n    rule.integer(',
+		);
+		expect(store).toContain('note: [rule.sometimes(), rule.nullable(), rule.string()],');
 	}, false));
 
 test('a default is read as the value of its type', () => {
@@ -1224,9 +1226,11 @@ describe('decimal, enum and bigint fields', () => {
 			expect(await read('src/models/Offer.ts')).toContain('state: field.string(),');
 			const request = await read('src/http/requests/StoreOfferRequest.ts');
 
-			expect(request).toContain('state: [required(), enumRule(["draft", "live"])],');
-			expect(request).toContain('decimal(0, 2), pattern(/^[+-]?[0-9]{1,3}(?:[.]|$)/)');
-			expect(request).toContain('views: [required(), bigintString()],');
+			expect(request).toContain('state: [rule.required(), rule.enum(["draft", "live"])],');
+			expect(request).toMatch(
+				/rule\.decimal\(0, 2\),\s+rule\.pattern\(\/\^\[\+-\]\?\[0-9\]\{1,3\}\(\?:\[\.\]\|\$\)\/\)/,
+			);
+			expect(request).toContain('views: [rule.required(), rule.bigint()],');
 			expect(await read('src/http/resources/OfferResource.ts')).toContain(
 				'schema: { type: "string", enum: ["draft", "live"] }',
 			);

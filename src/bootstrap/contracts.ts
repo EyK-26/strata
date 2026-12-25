@@ -95,6 +95,8 @@ interface ApplicationCommand {
 		withDatabase<T>(
 			work: (
 				database: import('@getstrata/core/database/session').DatabaseSession,
+				/** As a seed's. Under row-level security, use the one of withWorkspace. */
+				accounts: import('./auth/accountCreation').SeedAccounts,
 			) => T | Promise<T>,
 		): Promise<T>;
 		/** Validate the command argument and select a workspace transaction before invoking work. */
@@ -102,6 +104,8 @@ interface ApplicationCommand {
 			workspaceId: string | undefined,
 			work: (
 				database: import('@getstrata/core/database/session').TransactionSession,
+				/** As a seed's: accounts of this workspace. */
+				accounts: import('./auth/accountCreation').SeedAccounts,
 			) => T | Promise<T>,
 		): Promise<T>;
 		readonly app: Pick<

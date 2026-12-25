@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveApp, runCli } from '@getstrata/cli';
+import { resolveApp } from '../../../packages/strata-cli/src/resolveApp';
+import { runCli } from '../../../packages/strata-cli/src/runCli';
 
 import { writeFakeApplication } from './fakeApplication';
 

@@ -20,7 +20,7 @@ async function makeJobCommand(...args: string[]): Promise<void> {
 
 	const payloadType = `${baseName}Payload`;
 
-	const content = `import { defineJob } from "@getstrata/core/queue";
+	const content = `import { defineJob } from "@getstrata/bootstrap/jobs";
 
 interface ${payloadType} {
   readonly id: number;
@@ -28,7 +28,6 @@ interface ${payloadType} {
 
 const ${jobClass} = defineJob({
   name: "${jobSlug}",
-  dependencies: {},
   async handle(payload: ${payloadType}, { signal }) {
     signal.throwIfAborted();
 

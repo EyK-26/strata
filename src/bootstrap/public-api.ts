@@ -1,6 +1,6 @@
 export {
-	APPLICATION_BILLING,
-	APPLICATION_OUTBOX,
+	BILLING_TOKEN,
+	OUTBOX_TOKEN,
 	APPLICATION_WEBHOOKS,
 	type BootMode,
 	type BootstrappedApp,
@@ -44,8 +44,8 @@ export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
-	CORE_CACHE_TOKEN,
-	CORE_EVENT_BUS_TOKEN,
+	CACHE_TOKEN,
+	EVENTS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	APPLICATION_SETTINGS,
@@ -54,9 +54,9 @@ export {
 export { FRAMEWORK_FLAGS, frameworkEnvSchema } from './env.ts';
 export type { InitializedAppContext } from './application/context.ts';
 export { type CacheBindingOptions, createCacheBindings } from './bindings/cache.ts';
-export { CORE_MAIL_TOKEN, createMailBindings, type MailBindingOptions } from './bindings/mail.ts';
+export { MAIL_TOKEN, createMailBindings, type MailBindingOptions } from './bindings/mail.ts';
 export {
-	CORE_STORAGE_TOKEN,
+	STORAGE_TOKEN,
 	createStorageBindings,
 	type StorageBindingOptions,
 } from './bindings/storage.ts';

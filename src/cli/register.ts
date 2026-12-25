@@ -3,7 +3,7 @@ import type {
 	CommandContracts,
 	StrataCommandLoader,
 	StrataCommandMap,
-} from '@getstrata/cli';
+} from '../../packages/strata-cli/src/types';
 
 /** A command of this repository's CLI; a contract replaces the published one of the same name. */
 interface RepositoryCommand {

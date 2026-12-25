@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 
 import { bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
-import { CORE_CACHE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { CACHE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import { defineDurableListener } from '@getstrata/core/events/outbox';
-import { defineJob, Job, type JobContext } from '@getstrata/core/queue';
+import { defineDurableListener } from '@getstrata/bootstrap/listeners';
+import { Job, type JobContext } from '@getstrata/core/queue';
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import { streamQueueKey, streamRetryKey } from '@getstrata/core/queue/redisQueue';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
@@ -42,7 +43,6 @@ export const workerBenchListeners = ['stock', 'catalog'].map((name) =>
 	defineDurableListener({
 		name: 'bench-worker-' + name,
 		event: outboxEvent,
-		dependencies: { cache: CORE_CACHE_TOKEN },
 		async handle(event, { database, signal }, { cache }) {
 			const start = performance.now();
 			peakListeners = Math.max(peakListeners, ++activeListeners);
@@ -408,7 +408,6 @@ export async function measureQueue(
 	const handlerDelayMs = 350;
 	const TenantReceipt = defineJob({
 		name: 'bench.tenant.receipt',
-		dependencies: { cache: CORE_CACHE_TOKEN },
 		maxAttempts: 2,
 		backoffMs: 25,
 		async handle({ id, tenantId, mode }: TenantJob, context, { cache }) {

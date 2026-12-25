@@ -161,7 +161,12 @@ type AfterCommitModelScheduler = (
  * Batch metadata is honored by a transaction journal, and collected immediately otherwise.
  */
 interface AfterCommitModelRegistration<R extends object> {
-	register(row: Readonly<R>, schedule: AfterCommitModelScheduler): void | Promise<void>;
+	/** Called with the change; `context` is read by the scheduled work, after the commit. */
+	register(
+		row: Readonly<R>,
+		schedule: AfterCommitModelScheduler,
+		context: () => AfterCommitModelContext,
+	): void | Promise<void>;
 	/** Opt in only when the affected count is sufficient without individual records. */
 	registerBulk?(affected: number, schedule: AfterCommitModelScheduler): void | Promise<void>;
 }

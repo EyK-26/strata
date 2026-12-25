@@ -6,17 +6,17 @@ import { expect, test } from 'bun:test';
 import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
+import { defineJob } from '@getstrata/bootstrap/jobs';
 import { Policy } from '@getstrata/core/auth/policy';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
-import { required, stringRule } from '@getstrata/core/validation/rules';
+import { rule } from '@getstrata/core/validation/rules';
 
 import { applicationRoutes, composeDefinition } from '../../src/bootstrap/application/compose';
+import { URL_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
-import { APPLICATION_URL } from '../../src/bootstrap/moduleServices';
 import { type Context, defineRoutes, get, post, resource, view } from '../../src/bootstrap/routes';
-import { defineJob } from '../../src/core/queue/job';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { CORE_VIEW_RENDERER_TOKEN } from '../../src/core/view/tokens';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -69,7 +69,7 @@ class Task extends defineModel({
 	static $timestamps = false;
 }
 
-class StoreTask extends FormRequest.rules({ title: [required(), stringRule()] }) {}
+class StoreTask extends FormRequest.rules({ title: [rule.required(), rule.string()] }) {}
 
 const projectResource = defineJsonResource<Project>()({
 	name: { schema: { type: 'string' }, read: (project) => project.get('name') },
@@ -190,7 +190,6 @@ export default function Page({ name }: { name: string }) {
 
 const LinkJob = defineJob({
 	name: 'declared-routes.link',
-	dependencies: { url: APPLICATION_URL },
 	handle: (_payload: object, _context, { url }) => {
 		linked.push(url('dashboard'));
 	},
@@ -627,9 +626,7 @@ test(
 							const link = booted.url('api.projects.show', { id: 1 });
 
 							expect(link).toBe('/api/v1/projects/1');
-							expect(booted.context.container.resolve(APPLICATION_URL)('dashboard')).toBe(
-								'/dashboard',
-							);
+							expect(booted.context.container.resolve(URL_TOKEN)('dashboard')).toBe('/dashboard');
 							linked.length = 0;
 							await booted.queue.dispatch(new LinkJob(), {});
 							expect(linked).toEqual(['/dashboard']);

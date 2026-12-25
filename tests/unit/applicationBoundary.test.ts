@@ -194,7 +194,7 @@ describe('M2.3 cache and operation boundaries', () => {
 		],
 		[
 			'src/bootstrap/bindings/cache.ts',
-			'import { resourceService, service } from "@getstrata/core/contracts/services"; import { CORE_CACHE_TOKEN } from "@getstrata/core/cache/tokens";',
+			'import { resourceService, service } from "@getstrata/core/contracts/services"; import { CACHE_TOKEN } from "@getstrata/core/cache/tokens";',
 		],
 	])('accepts the explicit ownership edge in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
@@ -270,7 +270,7 @@ describe('M2.1 neutral value graph', () => {
 		],
 		[
 			'src/core/cache/tokens.ts',
-			'import type { CacheLike } from "../../types/services"; import { createServiceToken } from "@getstrata/core/contracts/token"; export const CORE_CACHE_TOKEN = createServiceToken<CacheLike>("core.cache");',
+			'import type { CacheLike } from "../../types/services"; import { createServiceToken } from "@getstrata/core/contracts/token"; export const CACHE_TOKEN = createServiceToken<CacheLike>("core.cache");',
 		],
 		[
 			'src/core/config/configSnapshot.ts',
@@ -290,7 +290,7 @@ describe('M2.1 neutral value graph', () => {
 		],
 		[
 			'src/core/contracts/serviceTokens.ts',
-			'export { CORE_CACHE_TOKEN } from "@getstrata/core/cache/tokens";',
+			'export { CACHE_TOKEN } from "@getstrata/core/cache/tokens";',
 		],
 	])('accepts explicit neutral edges in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
