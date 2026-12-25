@@ -98,14 +98,14 @@ test('strata install switches every capability on in an edited application', asy
 
 		const routes = await read('src/routes/web.ts');
 
-		const home = 'home: get("/", () => view("home", { layout })),';
+		const home = 'home: get("/", ';
 
 		expect(routes).toContain(home);
 		await writeFile(
 			join(app, 'src/routes/web.ts'),
 			routes.replace(home, `mine: get("/mine", () => new Response("mine")),\n  ${home}`),
 		);
-		for (const file of ['README.md', 'resources/js/Pages/Home.tsx', 'src/app.ts']) {
+		for (const file of ['README.md', 'resources/js/pages/home.tsx', 'src/app.ts']) {
 			await appendFile(join(app, file), '\n// Edited.\n');
 		}
 
@@ -115,7 +115,7 @@ test('strata install switches every capability on in an edited application', asy
 			'src/routes/api.ts',
 			'src/routes/web.ts',
 			'README.md',
-			'resources/js/Pages/Home.tsx',
+			'resources/js/pages/home.tsx',
 			'src/models/Note.ts',
 		];
 
@@ -132,6 +132,20 @@ test('strata install switches every capability on in an edited application', asy
 		config.compilerOptions.noEmit = true;
 		await writeFile(tsconfig, JSON.stringify(config));
 
+		// The application lists its own routes, so a name no route has does not compile.
+		await writeFile(
+			join(app, 'src/routeNames.ts'),
+			`import type { UrlFor } from "@getstrata/bootstrap/routes";
+
+export function names(url: UrlFor) {
+  // @ts-expect-error No route has this name.
+  url("missing");
+
+  return url("home");
+}
+`,
+		);
+
 		const expectTypes = async () => {
 			const checked = await run(repository, [
 				process.execPath,
@@ -142,8 +156,8 @@ test('strata install switches every capability on in an edited application', asy
 				tsconfig,
 			]);
 
-			// Nothing under src/ imports the pages, so this repository, which has no React types,
-			// checks all of it: every error left would be the application's.
+			// The routes import the pages, so this checks them too: every error left would be the
+			// application's.
 			expect(
 				checked.output
 					.split('\n')

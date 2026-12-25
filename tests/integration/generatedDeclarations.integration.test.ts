@@ -27,6 +27,7 @@ const commands: readonly (readonly string[])[] = [
 	['make:provider', 'Clock'],
 	['make:request', 'StoreProduct'],
 	['make:resource', 'Order'],
+	['make:resource', 'Gadget', '--crud', '--web'],
 	['make:rule', 'Sku'],
 	['make:seeder', 'Catalog'],
 	['make:task', 'PruneCarts'],
@@ -41,23 +42,29 @@ test('an application holding a file from every generator boots', async () => {
 
 	try {
 		await mkdir(join(root, 'resources/js'), { recursive: true });
-		await mkdir(join(root, 'src'), { recursive: true });
+		await mkdir(join(root, 'src/routes'), { recursive: true });
+		for (const surface of ['api', 'web']) {
+			await writeFile(
+				join(root, `src/routes/${surface}.ts`),
+				'import { defineRoutes } from "@getstrata/bootstrap/routes";\n\nexport default defineRoutes({});\n',
+			);
+		}
+
 		await writeSourceTsconfig(join(root, 'tsconfig.json'));
 		await writeFile(join(root, 'package.json'), '{"name":"every-make","type":"module"}');
-		await writeFile(
-			join(root, 'resources/js/render.tsx'),
-			'export function renderPage() { return ""; }',
-		);
 		await writeFile(
 			join(root, 'src/app.ts'),
 			// Signed-in routes, which a generated module has, need accounts.
 			`import { defineApplication } from '@getstrata/bootstrap/application';
 import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
+import api from './routes/api.ts';
+import web from './routes/web.ts';
 import { User } from ${JSON.stringify(join(repository, 'tests/helpers/definedUser.ts'))};
 export default defineApplication({
 	name: 'every-make',
 	frontend: 'react',
 	auth: defineAuth({ model: User, guards: ['api'] } as never),
+	routes: { api, web },
 });
 `,
 		);

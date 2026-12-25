@@ -123,7 +123,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(targetDir, CI_WORKFLOW));
 	}
 
-	writeText(join(targetDir, 'Dockerfile'), renderDockerfile());
+	writeText(join(targetDir, 'Dockerfile'), renderDockerfile(plan.decisions.serverViews));
 	writeText(join(targetDir, '.dockerignore'), renderDockerignore());
 
 	const compose = renderDockerCompose(projectName, plan);

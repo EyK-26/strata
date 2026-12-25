@@ -1,3 +1,5 @@
+import { FIELD_COMPONENT } from '../../strata-cli/src/scaffold/fieldComponent.ts';
+
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { passkeyPanel } from './renderPasskeys.ts';
 
@@ -144,116 +146,92 @@ code { font-size: 0.9em; }
 `;
 }
 
-function renderReactPages(
-	plan: StarterFeaturePlan,
-	projectName: string,
-): Readonly<Record<string, string>> {
-	const files: Record<string, string> = {};
+const ERROR_PAGE = `interface Props {
+  title: string;
+  message: string;
+  errors: Record<string, string[]>;
+  membershipRequired: boolean;
+}
 
-	const auth = plan.decisions.htmlAuth;
-
-	const project = JSON.stringify(projectName);
-
-	const addPage = (name: string, component: string, body: string) => {
-		const path =
-			name === 'home' ? 'Home' : `${name.startsWith('errors/') ? 'Errors' : 'Auth'}/${component}`;
-
-		files[`resources/js/Pages/${path}.tsx`] = body;
-	};
-
-	addPage(
-		'errors/error',
-		'Error',
-		`import { pageRecord, pageText, type PageProps } from "../../Layouts/App";
-
-export default function ErrorPage({ data }: PageProps) {
+export default function ErrorPage({ title, message, errors, membershipRequired }: Props) {
   return (
     <section className="page-header">
-      <h1>{pageText(data.title)}</h1>
-      <p>{pageText(data.message)}</p>
-      {Object.entries(pageRecord(data.errors)).map(([field, messages]) => (
-        <p key={field}>{field}: {pageText(messages)}</p>
+      <h1>{title}</h1>
+      <p>{message}</p>
+      {Object.entries(errors).map(([field, messages]) => (
+        <p key={field}>{field}: {messages.join(" ")}</p>
       ))}
-      {data.membershipRequired !== true && <p><a href="/">Return home</a></p>}
+      {!membershipRequired && <p><a href="/">Return home</a></p>}
     </section>
   );
 }
-`,
-	);
-	addPage('errors/not-found', 'NotFound', 'export { default } from "./Error";\n');
-	addPage('errors/forbidden', 'Forbidden', 'export { default } from "./Error";\n');
+`;
 
-	files['resources/js/Layouts/App.tsx'] = `import type { ReactNode } from "react";
+/** The layout alone is given what the request knows; no page is. */
+function renderLayout(project: string, auth: boolean): string {
+	return `import ${auth ? '{ Form, useForm } from "@getstrata/bootstrap/react";\nimport ' : ''}type { ReactNode } from "react";
 
-export interface PageProps {
-  readonly data: Record<string, unknown>;
+interface LayoutProps {
+  title?: string;
+  description?: string;
+  flash: { level: string; message: string } | null;
+${
+	auth
+		? `  currentUser: { email: string } | null;
+  mfaAvailable: boolean;
+  registrationEnabled: boolean;
+`
+		: ''
+}  children: ReactNode;
 }
+${
+	auth
+		? `
+function Account({ currentUser, mfaAvailable, registrationEnabled }: LayoutProps) {
+  const logout = useForm("auth.logout", {});
 
-export function pageRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-export function pageText(value: unknown): string {
-  if (typeof value === "string" || typeof value === "number") {
-    return String(value);
+  if (!currentUser) {
+    return (
+      <>
+        <a href="/login">Sign in</a>
+        {registrationEnabled && <a href="/register">Create account</a>}
+      </>
+    );
   }
 
-  if (Array.isArray(value)) {
-    return value.filter(item => typeof item === "string").join(" ");
-  }
-
-  return "";
+  return (
+    <>
+      <span className="muted">{currentUser.email}</span>
+      {mfaAvailable && <a href="/account/mfa">MFA</a>}
+      <Form form={logout}>
+        <button className="button-secondary" type="submit">Sign out</button>
+      </Form>
+    </>
+  );
 }
-
-export default function App({ data, children }: PageProps & { children: ReactNode }) {
-  const layout = pageRecord(data.layout);
-
-  const flash = pageRecord(data.flash);
-
-${auth ? '  const currentUser = pageRecord(data.currentUser);\n\n' : ''}  const title = pageText(layout.title) || "Welcome";
-
-  const description = pageText(layout.description);
+`
+		: ''
+}
+export default function Layout(props: LayoutProps) {
+  const { title = "Welcome", description, flash, children } = props;
 
   return (
     <html lang="en">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>{title + " · " + ${project}}</title>
+        <title>{title + " · ${project}"}</title>
         {description && <meta name="description" content={description} />}
         <link rel="stylesheet" href="/assets/site.css" />
       </head>
       <body>
         <header className="site-header">
-          <a className="brand" href="/">{${project}}</a>
-${
-	auth
-		? `          <nav aria-label="Account">
-            {data.currentUser ? (
-              <>
-                <span className="muted">{pageText(currentUser.email)}</span>
-                {Boolean(data.mfaAvailable) && <a href="/account/mfa">MFA</a>}
-                <form method="post" action="/logout">
-                  <CsrfToken data={data} />
-                  <button className="button-secondary" type="submit">Sign out</button>
-                </form>
-              </>
-            ) : (
-              <>
-                <a href="/login">Sign in</a>
-                {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
-              </>
-            )}
-          </nav>
-`
-		: ''
-}        </header>
+          <a className="brand" href="/">${project}</a>
+${auth ? '          <nav aria-label="Account">\n            <Account {...props} />\n          </nav>\n' : ''}        </header>
         <main>
-          {pageText(flash.message) && (
-            <p className={"flash flash-" + pageText(flash.level)} role="status">
-              {pageText(flash.message)}
+          {flash && (
+            <p className={"flash flash-" + flash.level} role="status">
+              {flash.message}
             </p>
           )}
           <div id="page-content">{children}</div>
@@ -262,154 +240,118 @@ ${
     </html>
   );
 }
-${
-	auth
-		? `
-export function CsrfToken({ data }: PageProps) {
-  return <input type="hidden" name="_token" value={pageText(data.csrfToken)} />;
+`;
 }
 
-export function AuthForm({
-  data, title, action, submit, children, links,
-}: PageProps & {
-  title: string;
-  action?: string;
-  submit: string;
-  children: ReactNode;
-  links?: ReactNode;
-}) {
-  const errors = pageRecord(data.errors);
+function renderHomePage(plan: StarterFeaturePlan, project: string): string {
+	const auth = plan.decisions.htmlAuth;
 
-  return (
-    <section className="auth-card">
-      <h1>{title}</h1>
-      {pageText(data.status) && <p className="ok" role="status">{pageText(data.status)}</p>}
-      {pageText(errors.form) && <p className="error" role="alert">{pageText(errors.form)}</p>}
-      <form method="post" action={action}>
-        <CsrfToken data={data} />
-        {children}
-        <div className="actions"><button type="submit">{submit}</button></div>
-      </form>
-      {links && <div className="auth-links">{links}</div>}
-    </section>
-  );
-}
+	const restyle =
+		'Edit <code>resources/js/pages/home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.';
 
-export function Field({
-  data, name, label, type = "text", autoComplete, hint,
-}: PageProps & {
-  name: string;
-  label: string;
-  type?: "text" | "email" | "password";
-  autoComplete?: string;
-  hint?: string;
-}) {
-  const error = pageText(pageRecord(data.errors)[name]);
-
-  const errorId = name + "-error";
-
-  const hintId = name + "-hint";
-
-  const showHint = hint && hint !== error;
-
-  const describedBy = [error ? errorId : "", showHint ? hintId : ""].filter(Boolean).join(" ");
-
-  return (
-    <div className="auth-field">
-      <label htmlFor={name}>{label}</label>
-      {showHint && <span id={hintId} className="muted">{hint}</span>}
-      {error && <span id={errorId} className="error" role="alert">{error}</span>}
-      <input
-        id={name}
-        name={name}
-        type={type}
-        required
-        autoComplete={autoComplete}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy || undefined}
-        {...(type === "password" ? {} : { defaultValue: pageText(data[name]) })}
-      />
-    </div>
-  );
-}
-`
-		: ''
-}`;
-	addPage(
-		'home',
-		'Home',
-		`${auth ? 'import { pageRecord, pageText, type PageProps } from "../Layouts/App";\n\n' : ''}export default function Home(${auth ? '{ data }: PageProps' : ''}) {
-${auth ? '  const currentUser = pageRecord(data.currentUser);\n\n' : ''}  return (
-    <section className="section hero">
-      <h1>Welcome to {${project}}</h1>
-      <p><a href="/">Refresh this page</a></p>
-${
-	auth
-		? `      {!data.currentUser ? (
+	const signedOut = `      {!signedIn ? (
         <>
-          <p className="lede">Sign in to continue. Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
+          <p className="lede">Sign in to continue. ${restyle}</p>
           <div className="actions">
-            {Boolean(data.registrationEnabled) && <a className="button" href="/register">Create account</a>}
             <a className="button button-secondary" href="/login">Sign in</a>
           </div>
         </>
       ) : (
         <>
-          <p className="lede">You are signed in as <strong>{pageText(currentUser.email)}</strong>.</p>
-          {Boolean(data.passkeysEnabled) && (
-            <>
-              ${passkeyPanel(true)}
-            </>
-          )}
-          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
+          <p className="lede">You are signed in.</p>
+${
+	plan.layers.passkeys ? `          ${passkeyPanel(true)}\n` : ''
+}          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
         </>
       )}
-`
-		: `      <p className="lede">Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
-      <p className="muted">Auth stack: <code>{${JSON.stringify(plan.layers.auth)}}</code>.</p>
-`
-}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
+`;
+
+	const anonymous = `      <p className="lede">${restyle}</p>
+      <p className="muted">Auth stack: <code>${plan.layers.auth}</code>.</p>
+`;
+
+	const props = auth
+		? 'export default function Home({ signedIn }: { signedIn: boolean }) {'
+		: 'export default function Home() {';
+
+	return `${props}
+  return (
+    <section className="section hero">
+      <h1>Welcome to ${project}</h1>
+      <p><a href="/">Refresh this page</a></p>
+${auth ? signedOut : anonymous}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
 ${plan.decisions.token && !auth ? `      <p className="muted">API token: <code>POST ${plan.decisions.tokenLoginPath}</code> with email and password.</p>\n` : ''}    </section>
   );
 }
-`,
-	);
+`;
+}
 
-	if (auth) {
-		addPage(
-			'auth/login',
-			'Login',
-			`import { AuthForm, Field, pageRecord, pageText, type PageProps } from "../../Layouts/App";
+const AUTH_FORM = `import type { ReactNode } from "react";
 
-export default function Login({ data }: PageProps) {
-  if (data.enterpriseSsoRequired) {
-    const error = pageText(pageRecord(data.errors).form);
+/** The card around an account form, with what went wrong with the form as a whole. */
+export function AuthCard({ title, error, links, children }: {
+  title: string;
+  error?: string;
+  links?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="auth-card">
+      <h1>{title}</h1>
+      {error && <p className="error" role="alert">{error}</p>}
+      {children}
+      {links && <div className="auth-links">{links}</div>}
+    </section>
+  );
+}
+`;
 
+const PROVIDER_LINKS = `{providers.map(({ label, href }) => <a key={href} href={href}>{label}</a>)}`;
+
+const PROVIDER_PROP = `providers: readonly { label: string; href: string }[];`;
+
+function renderAccountPages(plan: StarterFeaturePlan): Record<string, string> {
+	const files: Record<string, string> = {
+		'resources/js/components/auth-form.tsx': AUTH_FORM,
+		'resources/js/components/field.tsx': FIELD_COMPONENT,
+		'resources/js/pages/auth/login.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
+
+interface Props {
+  enterpriseSsoRequired: boolean;
+  registrationEnabled: boolean;
+  passkeys: boolean;
+  ${PROVIDER_PROP}
+}
+
+export default function Login({ enterpriseSsoRequired, registrationEnabled, passkeys, providers }: Props) {
+  const form = useForm("auth.login", { email: "", password: "" });
+
+  if (enterpriseSsoRequired) {
     return (
-      <section className="auth-card">
-        <h1>Sign in</h1>
-        {error && <p className="error" role="alert">{error}</p>}
-        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}
-        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}
-      </section>
+      <AuthCard title="Sign in" error={form.errors.form}>
+        <div className="auth-links">${PROVIDER_LINKS}</div>
+      </AuthCard>
     );
   }
 
   return (
     <>
-      <AuthForm data={data} title="Sign in" submit="Sign in" links={
+      <AuthCard title="Sign in" error={form.errors.form} links={
         <>
-          {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
+          {registrationEnabled && <a href="/register">Create account</a>}
           <a href="/forgot-password">Forgot password</a>
-          {Boolean(data.githubLogin) && <a href="/auth/github">Sign in with GitHub</a>}
-          {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}
-          {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}
+          ${PROVIDER_LINKS}
         </>
       }>
-        <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
-        <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />
-      </AuthForm>
-      {Boolean(data.passkeysEnabled) && (
+        <Form form={form}>
+          <Field form={form} name="email" label="Email" type="email" autoComplete="username" required />
+          <Field form={form} name="password" label="Password" type="password" autoComplete="current-password" required />
+          <div className="actions"><button type="submit">Sign in</button></div>
+        </Form>
+      </AuthCard>
+      {passkeys && (
         <>
           ${passkeyPanel(false)}
         </>
@@ -418,212 +360,214 @@ export default function Login({ data }: PageProps) {
   );
 }
 `,
-		);
-		addPage(
-			'auth/register',
-			'Register',
-			`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+		'resources/js/pages/auth/register.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
 
-export default function Register({ data }: PageProps) {
+export default function Register({ passwordHelp }: { passwordHelp: string }) {
+  const form = useForm("auth.register", { name: "", email: "", password: "" });
+
   return (
-    <AuthForm data={data} title="Create account" action="/register" submit="Create account"
-      links={<a href="/login">Already have an account</a>}>
-      <Field data={data} name="name" label="Name" autoComplete="name" />
-      <Field data={data} name="email" label="Email" type="email" autoComplete="email" />
-      <Field data={data} name="password" label="Password" type="password" hint={pageText(data.passwordHelp)} autoComplete="new-password" />
-    </AuthForm>
+    <AuthCard title="Create account" error={form.errors.form} links={<a href="/login">Already have an account</a>}>
+      <Form form={form}>
+        <Field form={form} name="name" label="Name" autoComplete="name" required />
+        <Field form={form} name="email" label="Email" type="email" autoComplete="email" required />
+        <Field form={form} name="password" label="Password" type="password" hint={passwordHelp} autoComplete="new-password" required />
+        <div className="actions"><button type="submit">Create account</button></div>
+      </Form>
+    </AuthCard>
   );
 }
 `,
-		);
-		addPage(
-			'auth/forgot-password',
-			'ForgotPassword',
-			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+		'resources/js/pages/auth/forgot-password.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
 
-export default function ForgotPassword({ data }: PageProps) {
+export default function ForgotPassword() {
+  const form = useForm("auth.forgotPassword", { email: "" });
+
   return (
-    <AuthForm data={data} title="Forgot password" action="/forgot-password" submit="Send reset link"
-      links={<a href="/login">Back to sign in</a>}>
-      <Field data={data} name="email" label="Email" type="email" autoComplete="email" />
-    </AuthForm>
+    <AuthCard title="Forgot password" error={form.errors.form} links={<a href="/login">Back to sign in</a>}>
+      <Form form={form}>
+        <Field form={form} name="email" label="Email" type="email" autoComplete="email" required />
+        <div className="actions"><button type="submit">Send reset link</button></div>
+      </Form>
+    </AuthCard>
   );
 }
 `,
-		);
-		addPage(
-			'auth/reset-password',
-			'ResetPassword',
-			`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+		'resources/js/pages/auth/reset-password.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
 
-export default function ResetPassword({ data }: PageProps) {
+export default function ResetPassword({ passwordHelp }: { passwordHelp: string }) {
+  const form = useForm("auth.resetPassword", { password: "" });
+
   return (
-    <AuthForm data={data} title="Set a new password" action={pageText(data.action)} submit="Update password"
-      links={<a href="/login">Back to sign in</a>}>
-      <Field data={data} name="password" label="New password" type="password" hint={pageText(data.passwordHelp)} autoComplete="new-password" />
-      <input type="hidden" name="email" value={pageText(data.email)} />
-    </AuthForm>
+    <AuthCard title="Set a new password" error={form.errors.form} links={<a href="/login">Back to sign in</a>}>
+      <Form form={form}>
+        <Field form={form} name="password" label="New password" type="password" hint={passwordHelp} autoComplete="new-password" required />
+        <div className="actions"><button type="submit">Update password</button></div>
+      </Form>
+    </AuthCard>
   );
 }
 `,
-		);
+	};
 
-		addPage(
-			'auth/verify-email',
-			'VerifyEmail',
-			`import { AuthForm, type PageProps } from "../../Layouts/App";
+	if (plan.decisions.pendingMfa) {
+		files['resources/js/pages/auth/mfa-challenge.tsx'] =
+			`import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
 
-export default function VerifyEmail({ data }: PageProps) {
+export default function MfaChallenge() {
+  const form = useForm("auth.mfaChallenge", { code: "" });
+
   return (
-    <AuthForm data={data} title="Verify your email" action="/email/verification-notification" submit="Resend link">
-      <p>Check your inbox for a verification link. If you need a new link, request one below.</p>
-    </AuthForm>
+    <AuthCard title="Two-factor code" error={form.errors.form} links={<a href="/login">Cancel</a>}>
+      <Form form={form}>
+        <Field form={form} name="code" label="Authenticator or recovery code" autoComplete="one-time-code" required />
+        <div className="actions"><button type="submit">Continue</button></div>
+      </Form>
+    </AuthCard>
   );
 }
-`,
-		);
-		addPage(
-			'auth/mfa-challenge',
-			'MfaChallenge',
-			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+`;
+		files['resources/js/pages/auth/confirm-password.tsx'] =
+			`import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
 
-export default function MfaChallenge({ data }: PageProps) {
-  return (
-    <AuthForm data={data} title="Two-factor code" submit="Continue"
-      links={<a href="/login">Cancel</a>}>
-      <Field data={data} name="code" label="Authenticator or recovery code" autoComplete="one-time-code" />
-    </AuthForm>
-  );
+interface Props {
+  passwordless?: boolean;
+  providers?: readonly { label: string; href: string }[];
 }
-`,
-		);
-		addPage(
-			'auth/confirm-password',
-			'ConfirmPassword',
-			`import { AuthForm, CsrfToken, Field, type PageProps } from "../../Layouts/App";
 
-export default function ConfirmPassword({ data }: PageProps) {
-  if (data.passwordless) {
+export default function ConfirmPassword({ passwordless, providers = [] }: Props) {
+  const form = useForm("auth.confirmPassword", { password: "" });
+
+  const logout = useForm("auth.logout", {});
+
+  if (passwordless) {
     return (
-      <section className="auth-card">
-        <h1>Confirm it is you</h1>
+      <AuthCard title="Confirm it is you">
         <p>This account has no password. Sign out, then sign in again with your identity provider.</p>
-        <form method="post" action="/logout">
-          <CsrfToken data={data} />
+        <Form form={logout}>
           <button type="submit">Sign out</button>
-        </form>
-        {Boolean(data.githubLogin) && <p><a href="/auth/github">Sign in with GitHub</a></p>}
-        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}
-        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}
-      </section>
+        </Form>
+        ${PROVIDER_LINKS}
+      </AuthCard>
     );
   }
 
   return (
-    <AuthForm data={data} title="Confirm your password" action="" submit="Confirm"
-      links={<a href="/">Cancel</a>}>
-      <Field data={data} name="password" label="Current password" type="password" autoComplete="current-password" />
-    </AuthForm>
+    <AuthCard title="Confirm your password" error={form.errors.form} links={<a href="/">Cancel</a>}>
+      <Form form={form}>
+        <Field form={form} name="password" label="Current password" type="password" autoComplete="current-password" required />
+        <div className="actions"><button type="submit">Confirm</button></div>
+      </Form>
+    </AuthCard>
   );
 }
-`,
-		);
-		addPage(
-			'auth/mfa-setup',
-			'MfaSetup',
-			`import { QRCodeSVG } from "qrcode.react";
-import { AuthForm, CsrfToken, Field, pageText, type PageProps } from "../../Layouts/App";
+`;
+		files['resources/js/pages/auth/mfa-setup.tsx'] =
+			`import { Form, useForm } from "@getstrata/bootstrap/react";
+import { QRCodeSVG } from "qrcode.react";
+import { AuthCard } from "../../components/auth-form";
+import { Field } from "../../components/field";
 
-export default function MfaSetup({ data }: PageProps) {
-  const otpauth = pageText(data.otpauth);
+interface Props {
+  mfaEnabled?: boolean;
+  recoveryCodesRemaining?: number;
+  recoveryCodes?: readonly string[];
+  secret?: string;
+  otpauth?: string;
+  setupToken?: string;
+}
 
-  const secret = pageText(data.secret);
+export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryCodes = [], secret, otpauth = "", setupToken = "" }: Props) {
+  const form = useForm("auth.mfa", { setupToken, code: "", cancel: "" });
 
   // The setup URI is ASCII. Level L can encode up to 2,953 bytes.
   const canScan = otpauth.length > 0 && otpauth.length <= 2953;
 
-  const recoveryCodes = Array.isArray(data.recoveryCodes)
-    ? data.recoveryCodes.filter((code): code is string => typeof code === "string")
-    : [];
-
   return (
     <>
-      {data.mfaEnabled === true ? (
+      {mfaEnabled ? (
         <section className="section">
           <h2>Authenticator enabled</h2>
-          <p>Recovery codes remaining: {pageText(data.recoveryCodesRemaining)}</p>
+          <p>Recovery codes remaining: {recoveryCodesRemaining}</p>
         </section>
       ) : (
-        <AuthForm data={data} title="Authenticator app" action="/account/mfa" submit="Enable MFA">
-          <p className="muted">{canScan ? "Scan this code with your authenticator app, open the setup link, or enter the setup key manually." : "Open the setup link in your authenticator or enter the setup key manually."}</p>
-          {canScan && (
-            <p><QRCodeSVG value={otpauth} title="Authenticator setup QR code" size={224} level="L" marginSize={4} /></p>
-          )}
-          <p><a href={otpauth}>Open authenticator</a></p>
-          <p>Setup key: <code>{secret}</code></p>
-          <input type="hidden" name="setupToken" value={pageText(data.setupToken)} />
-          <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
-        </AuthForm>
-      )}
-      {data.mfaEnabled !== true && (
-        <form className="actions" method="post" action="/account/mfa">
-          <CsrfToken data={data} />
-          <input type="hidden" name="cancel" value="1" />
-          <button className="button-secondary" type="submit">Cancel setup</button>
-        </form>
+        <>
+          <AuthCard title="Authenticator app" error={form.errors.form}>
+            <p className="muted">{canScan ? "Scan this code with your authenticator app, open the setup link, or enter the setup key manually." : "Open the setup link in your authenticator or enter the setup key manually."}</p>
+            {canScan && (
+              <p><QRCodeSVG value={otpauth} title="Authenticator setup QR code" size={224} level="L" marginSize={4} /></p>
+            )}
+            <p><a href={otpauth}>Open authenticator</a></p>
+            <p>Setup key: <code>{secret}</code></p>
+            <Form form={form}>
+              <input type="hidden" name="setupToken" value={setupToken} />
+              <Field form={form} name="code" label="Confirmation code" autoComplete="one-time-code" required />
+              <div className="actions"><button type="submit">Enable MFA</button></div>
+            </Form>
+          </AuthCard>
+          <Form form={form} className="actions">
+            <input type="hidden" name="cancel" value="1" />
+            <button className="button-secondary" type="submit">Cancel setup</button>
+          </Form>
+        </>
       )}
       {recoveryCodes.length > 0 && (
         <section className="section">
           <h2>Recovery codes</h2>
           <p>Store these once. They will not be shown again.</p>
-          <ul>{recoveryCodes.map((code, index) => <li key={index}><code>{code}</code></li>)}</ul>
+          <ul>{recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}</ul>
         </section>
       )}
     </>
   );
 }
-`,
-		);
+`;
 	}
 
-	files['resources/js/render.tsx'] = `import type { ComponentType } from "react";
-import { renderToString } from "react-dom/server";
-import App, { type PageProps } from "./Layouts/App";
+	if (plan.layers.extras.emailVerification) {
+		files['resources/js/pages/auth/verify-email.tsx'] =
+			`import { Form, useForm } from "@getstrata/bootstrap/react";
+import { AuthCard } from "../../components/auth-form";
 
-// Load each page once. Controllers use names like "orders/show" for Pages/Orders/Show.tsx.
-const pages = new Map<string, ComponentType<PageProps>>();
+export default function VerifyEmail() {
+  const form = useForm("auth.verification", {});
 
-const files = new Bun.Glob("Pages/**/*.tsx").scanSync({ cwd: import.meta.dir, onlyFiles: true });
-
-for (const path of files) {
-  const name = path.slice("Pages/".length, -4)
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
-    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-    .toLowerCase();
-
-  if (pages.has(name)) {
-    throw new Error("Duplicate page: " + name);
-  }
-
-  const page = await import("./" + path);
-
-  pages.set(name, page.default);
-}
-
-export function renderPage(name: string, data: Record<string, unknown>): string {
-  const Page = pages.get(name);
-
-  if (!Page) {
-    throw new Error("Unknown page: " + name);
-  }
-
-  return "<!DOCTYPE html>" + renderToString(
-    <App data={data}><Page data={data} /></App>,
+  return (
+    <AuthCard title="Verify your email" error={form.errors.form}>
+      <p>Check your inbox for a verification link. If you need a new link, request one below.</p>
+      <Form form={form}>
+        <div className="actions"><button type="submit">Resend link</button></div>
+      </Form>
+    </AuthCard>
   );
 }
 `;
+	}
 
-	return Object.freeze(files);
+	return files;
+}
+
+function renderReactPages(
+	plan: StarterFeaturePlan,
+	projectName: string,
+): Readonly<Record<string, string>> {
+	const auth = plan.decisions.htmlAuth;
+
+	return Object.freeze({
+		'resources/js/layout.tsx': renderLayout(projectName, auth),
+		'resources/js/pages/home.tsx': renderHomePage(plan, projectName),
+		'resources/js/pages/errors/error.tsx': ERROR_PAGE,
+		...(auth ? renderAccountPages(plan) : {}),
+	});
 }
 
 export { renderReactPages, renderSiteCss };

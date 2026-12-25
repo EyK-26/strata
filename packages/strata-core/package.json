@@ -569,6 +569,11 @@
 			"import": "./dist/entries/http/flashSession.js",
 			"default": "./dist/entries/http/flashSession.js"
 		},
+		"./http/formState": {
+			"types": "./dist/core/http/formState.d.ts",
+			"import": "./dist/entries/http/formState.js",
+			"default": "./dist/entries/http/formState.js"
+		},
 		"./http/flashMiddleware": {
 			"types": "./dist/core/http/flashMiddleware.d.ts",
 			"import": "./dist/entries/http/flashMiddleware.js",
@@ -1078,12 +1083,6 @@
 			"types": "./dist/core/view/index.d.ts",
 			"import": "./dist/entries/view.js",
 			"default": "./dist/entries/view.js"
-		},
-		"./view/navigation": {
-			"types": "./dist/core/view/navigation.d.ts",
-			"browser": "./dist/browser/navigation.js",
-			"import": "./dist/entries/view/navigation.js",
-			"default": "./dist/entries/view/navigation.js"
 		},
 		"./view/tokens": {
 			"types": "./dist/core/view/tokens.d.ts",

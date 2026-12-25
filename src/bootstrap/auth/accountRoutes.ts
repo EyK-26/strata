@@ -3,7 +3,7 @@
  * registered by `defineApplication`. Applications declare only their own routes.
  */
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
@@ -15,6 +15,7 @@ import { composeRouteMaps } from '../routeCompiler';
 
 import { accountApiRoutes, scimRoutes } from './accountApiRoutes';
 import { accountBrowserRoutes, accountPages } from './accountBrowserRoutes';
+import type { AccountViews } from './accountWebController';
 import type { AccountConfig, AccountServices } from './accounts';
 import { passkeyRoutes, passkeyScriptRoutes } from './passkeyRoutes';
 
@@ -43,20 +44,15 @@ export interface AccountRouteOptions {
 
 /** Pages are application-owned: a missing one fails the boot rather than the request. */
 function assertAccountPages(root: string, features: AccountRouteFeatures): void {
-	const pages = join(root, 'resources/js/Pages');
+	const directory = join(root, 'resources/js/pages/auth');
 
-	// An application with its own page registry keeps no page files here.
-	if (!existsSync(pages)) {
-		return;
-	}
+	const files = accountPages(features).map((page) => join(directory, `${page}.tsx`));
 
-	const missing = accountPages(features).filter(
-		(page) => !existsSync(join(pages, 'Auth', `${page}.tsx`)),
-	);
+	const missing = files.filter((file) => !existsSync(file));
 
 	if (missing.length) {
 		throw bootRefusal(
-			`Create ${missing.map((page) => `resources/js/Pages/Auth/${page}.tsx`).join(', ')}: the account routes render these pages.`,
+			`Create ${missing.map((file) => relative(root, file)).join(', ')}: the account routes render these pages.`,
 		);
 	}
 }
@@ -84,9 +80,15 @@ export function buildAccountRoutes(
 	];
 
 	if (pages) {
-		const views = dependencies.container
-			.resolve(CORE_VIEW_RENDERER_TOKEN)
-			.namespace('auth', { headers: { 'Cache-Control': 'private, no-store' } });
+		const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
+
+		const views: AccountViews = {
+			render: (name, data, options) =>
+				renderer.render(`auth/${name}`, data, {
+					...options,
+					headers: { 'Cache-Control': 'private, no-store' },
+				}),
+		};
 
 		maps.push({
 			name: 'account pages',

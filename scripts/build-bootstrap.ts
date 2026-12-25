@@ -17,7 +17,7 @@ import { packageRuntime, runtimeGuardBanner } from './runtime-guard';
 import { renderSubpathEntry } from './subpath-entry';
 
 interface BootstrapManifest {
-	exports: Record<string, { types: string; import: string; default: string }>;
+	exports: Record<string, { types: string; browser?: string; import: string; default: string }>;
 	imports: Record<string, { types: string; default: string }>;
 }
 
@@ -72,6 +72,36 @@ export function assertBootstrapImport(
 		`${relative(repository, importer)} imports ${relative(repository, resolved)} by a relative path. ` +
 			'Bootstrap must import framework code through a public @getstrata/core subpath so it is not inlined twice.',
 	);
+}
+
+/**
+ * The entries a browser bundles, in one graph of their own: a browser has no Bun for the runtime
+ * guard to find, and never loads these together with the server's copy.
+ */
+async function buildBrowserEntries(
+	repository: string,
+	destination: string,
+	manifest: BootstrapManifest,
+): Promise<void> {
+	const entrypoints = Object.entries(manifest.exports)
+		.filter(([, entry]) => entry.browser)
+		.map(([key]) => join(repository, 'src/bootstrap', `${key.slice(2)}.ts`));
+
+	const result = await Bun.build({
+		entrypoints,
+		root: join(repository, 'src/bootstrap'),
+		outdir: join(destination, 'browser'),
+		target: 'browser',
+		format: 'esm',
+		splitting: true,
+		packages: 'external',
+		naming: { entry: '[dir]/[name].[ext]', chunk: 'chunks/[name]-[hash].[ext]' },
+		throw: false,
+	});
+
+	if (!result.success) {
+		throw new AggregateError(result.logs, 'Bootstrap browser build failed.');
+	}
 }
 
 export async function buildBootstrapPackage(
@@ -190,6 +220,8 @@ export async function buildBootstrapPackage(
 		if (!result.success) {
 			throw new AggregateError(result.logs, 'Bootstrap package build failed.');
 		}
+
+		await buildBrowserEntries(repository, destination, manifest);
 
 		console.log(
 			`Built bootstrap in one graph: ${entrypoints.length} entries, ${

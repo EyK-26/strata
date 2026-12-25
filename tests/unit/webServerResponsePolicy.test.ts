@@ -4,7 +4,11 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import { createHttpAssembly } from '../../src/bootstrap/application/http';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { PAGE_ASSETS_TOKEN } from '../../src/bootstrap/viewProvider';
 import { createWebServer } from '../../src/bootstrap/web/server';
+import { ServiceContainer } from '../../src/core/contracts/container';
+
+import { createMockDependencies } from './testHelpers';
 
 const stops: (() => Promise<void> | void)[] = [];
 
@@ -150,4 +154,34 @@ test('a malformed supplied policy is rejected before the server listens', () => 
 			createWebServer({ port: 0, responsePolicy: { ...policy, cors: cors as never } }),
 		).toThrow(TypeError);
 	}
+});
+
+test("a page's script carries the document response policy", async () => {
+	const http = createHttpAssembly({
+		env: { APP_ENV: 'test' },
+		config: { port: 0, hostname: '127.0.0.1' } as never,
+		production: false,
+		root: '/nonexistent-strata-root',
+		logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
+		responsePolicy: resolveHttpResponsePolicy({ APP_ENV: 'test' }),
+		serverOptions: undefined,
+		healthProbes: () => ({}) as never,
+		buildRoutes: () => ({}),
+	});
+
+	const container = new ServiceContainer();
+
+	container.set(PAGE_ASSETS_TOKEN, () => new Response('script'));
+	await http.assembly.boot?.({
+		dependencies: createMockDependencies(container),
+		onCleanup: () => {},
+	} as never);
+	const route = http.routes['/_strata/pages/:file'] as {
+		GET(request: Request): Promise<Response>;
+	};
+
+	const response = await route.GET(new Request('http://app.test/_strata/pages/show.js'));
+
+	expect(await response.text()).toBe('script');
+	expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
 });

@@ -9,6 +9,7 @@ import {
 	createCsrfMiddleware,
 	createCsrfResponsePolicy,
 } from '@getstrata/core/http/csrfMiddleware';
+import type { FormRequestOptions } from '@getstrata/core/http/formState';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import { currentRequestMeta, resolveRequestId } from '@getstrata/core/http/requestMetaContext';
@@ -51,6 +52,23 @@ function productionAppOrigin(appUrl: string | undefined): string | undefined {
 	}
 
 	return origin;
+}
+
+/** A page of this application, as the CSRF origin check reads one. */
+function formOptions(
+	flash: HttpPersistenceOptions['flash'],
+	{ targetOrigin, appOrigin }: { targetOrigin?: string; appOrigin?: string },
+): FormRequestOptions | undefined {
+	return (
+		flash &&
+		Object.freeze({
+			flash,
+			acceptsOrigin: (request: Request, origin: string) =>
+				targetOrigin === undefined
+					? origin === new URL(request.url).origin || origin === appOrigin
+					: origin === new URL(targetOrigin).origin,
+		})
+	);
 }
 
 /** Snapshot response configuration once, independently of route wrapping and persistence. */
@@ -124,6 +142,7 @@ function resolveHttpResponseSettings(
 		publicReadsEnabled,
 		etagEnabled,
 		responsePolicy,
+		forms: formOptions(http?.flash, csrf),
 		configuredCsrfMiddleware,
 		exemptCsrfMiddleware: createCsrfMiddleware({ ...csrf, exempt: true }),
 		csrfResponse: createCsrfResponsePolicy(csrf),
@@ -180,6 +199,7 @@ function createHttpResponseMiddleware(
 			: createWebErrorMiddleware({
 					enabled: settings.viewsEnabled,
 					production: settings.production,
+					forms: settings.forms,
 					render: dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
 						? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
 						: undefined,

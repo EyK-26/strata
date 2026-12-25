@@ -167,6 +167,7 @@ function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middle
 				errorFormat: 'web',
 				webErrorView: captured.render,
 				viewsEnabled: captured.enabled ?? false,
+				forms: captured.enabled ? captured.forms : undefined,
 				webErrorsProduction: captured.production ?? true,
 			},
 			() => withErrorHandling(async (_request: Request) => next(), captured)(request),

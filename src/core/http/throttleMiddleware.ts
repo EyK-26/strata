@@ -4,7 +4,7 @@ import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenant
 import { readClientIp, throttleAddressIdentity } from './clientIp';
 import type { Middleware } from './middleware';
 import { type RedisThrottleStoreOptions, selectThrottleStore } from './redisThrottleStore';
-import { currentRequestMeta } from './requestMetaContext';
+import { currentRequestMeta, requestMethod } from './requestMetaContext';
 import { tooManyRequestsResponse } from './throttleResponse';
 
 interface ThrottleQuotaContext {
@@ -99,7 +99,7 @@ function redisThrottleKey(
 ): string {
 	const bucket = JSON.stringify([
 		tenantId,
-		request.method,
+		requestMethod(request),
 		currentRequestMeta().routeTemplate ?? '__unmatched__',
 		identity,
 	]);

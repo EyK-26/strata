@@ -137,7 +137,12 @@ if (import.meta.main) {
 			process.exit(1);
 		}
 
-		built.push(...(await readTree('**/*.js', directory)));
+		const files = await readTree('**/*.js', directory);
+
+		// Bootstrap's browser entries are a graph of their own, which no server process loads.
+		const browser = join(repository, 'packages/strata-bootstrap/dist/browser', '/');
+
+		built.push(...files.filter((file) => !file.path.startsWith(browser)));
 	}
 
 	const modules = duplicatedModules(built);

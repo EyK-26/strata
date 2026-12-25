@@ -88,8 +88,8 @@ try {
 	assert.match(await run([cli, 'help']), /make:view/);
 	await run([cli, 'make:view', 'reports/Summary']);
 	await run([cli, 'make:view', 'partials/_card.tsx']);
-	await run([cli, 'make:view', 'errors/404']);
-	const template = join(fixture.app, 'resources/js/Pages/Reports/Summary.tsx');
+	await run([cli, 'make:view', 'errors/not-found']);
+	const template = join(fixture.app, 'resources/js/pages/reports/summary.tsx');
 
 	const source = await readFile(template, 'utf8');
 
@@ -107,16 +107,16 @@ try {
 		join(fixture.app, 'view-contract.tsx'),
 		`import assert from "node:assert/strict";
 import { renderToString } from "react-dom/server";
-import Summary from "./resources/js/Pages/Reports/Summary.tsx";
-import Card from "./resources/js/Pages/Partials/Card.tsx";
-import NotFound from "./resources/js/Pages/Errors/404.tsx";
+import Summary from "./resources/js/pages/reports/summary.tsx";
+import Card from "./resources/js/pages/partials/card.tsx";
+import NotFound from "./resources/js/pages/errors/not-found.tsx";
 
-const html = renderToString(<Summary data={{ title: "Příliš žluťoučký", message: "<script>alert(1)</script>" }} />);
+const html = renderToString(<Summary title={"Příliš žluťoučký <script>alert(1)</script>"} />);
 assert.ok(html.includes("Příliš žluťoučký"));
 assert.ok(html.includes("&lt;script&gt;"));
 assert.ok(!html.includes("<script>"));
 for (const [Page, title] of [[Card, "Partials / Card"], [NotFound, "Errors / 404"]] as const) {
-  const page = renderToString(<Page data={{}} />);
+  const page = renderToString(<Page title={title} />);
   assert.match(page, /^<section(?:\\s|>)/);
   assert.ok(page.includes("<h1>" + title + "</h1>"));
 }
@@ -125,14 +125,14 @@ console.log(JSON.stringify({ installedView: true, escaped: true, accented: true 
 	);
 	assert.match(await run(['view-contract.tsx']), /"installedView":true/);
 	await run(['run', 'check']);
-	const views = join(fixture.app, 'resources/js/Pages'),
-		kept = join(fixture.app, 'resources/js/Pages-kept');
+	const views = join(fixture.app, 'resources/js/pages'),
+		kept = join(fixture.app, 'resources/js/pages-kept');
 
 	await rename(views, kept);
 	try {
 		await symlink(kept, views);
 		assert.match(await run([cli, 'make:view', 'refused'], 1), /symbolic link/);
-		assert.equal(await Bun.file(join(kept, 'Refused.tsx')).exists(), false);
+		assert.equal(await Bun.file(join(kept, 'refused.tsx')).exists(), false);
 	} finally {
 		await rm(views);
 		await rename(kept, views);

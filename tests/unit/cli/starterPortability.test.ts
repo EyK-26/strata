@@ -220,10 +220,8 @@ describe('server-rendered React wiring', () => {
 		expect(manifest.scripts['frontend:install']).toBeUndefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);
 		expect(existsSync(join(app, 'views'))).toBe(false);
-		const renderer = await readFile(join(app, 'resources/js/render.tsx'), 'utf8');
-
-		expect(renderer).toContain('from "react-dom/server"');
-		expect(renderer).toContain('renderToString(');
+		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('frontend: "react",');
+		expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(true);
 		expect(await readFile(join(app, 'README.md'), 'utf8')).not.toContain('bun run frontend:build');
 	});
 
@@ -237,7 +235,7 @@ describe('server-rendered React wiring', () => {
 		expect(manifest.scripts['frontend:build']).toBeUndefined();
 		expect(manifest.scripts['frontend:install']).toBeUndefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);
-		expect(existsSync(join(app, 'resources/js/render.tsx'))).toBe(false);
+		expect(existsSync(join(app, 'resources'))).toBe(false);
 	});
 
 	test('React pages only link to routes the generated backend serves', async () => {
@@ -250,22 +248,22 @@ describe('server-rendered React wiring', () => {
 			'--yes',
 		]);
 
-		const pages = join(app, 'resources/js/Pages');
+		const pages = join(app, 'resources/js/pages');
 
-		for (const stale of ['Organizations.tsx', 'Projects.tsx', 'Tasks.tsx']) {
+		for (const stale of ['organizations', 'projects', 'tasks']) {
 			expect(existsSync(join(pages, stale))).toBe(false);
 		}
 
-		const shell = await readFile(join(app, 'resources/js/Layouts/App.tsx'), 'utf8');
+		const shell = await readFile(join(app, 'resources/js/layout.tsx'), 'utf8');
 
 		expect(shell).not.toContain('organizations');
 		expect(shell).not.toContain('projects');
 		expect(shell).not.toContain('tasks');
-		const home = await readFile(join(pages, 'Home.tsx'), 'utf8');
+		const home = await readFile(join(pages, 'home.tsx'), 'utf8');
 
 		expect(home).toContain('/api/v1/auth/login');
 		expect(home).not.toContain('href="/login"');
-		expect(existsSync(join(pages, 'Auth/Login.tsx'))).toBe(false);
+		expect(existsSync(join(pages, 'auth/login.tsx'))).toBe(false);
 	});
 });
 
@@ -286,19 +284,20 @@ describe('generated login defaults', () => {
 			]);
 
 			const publicPages = [
-				await readFile(join(app, 'resources/js/Pages/Home.tsx'), 'utf8'),
-				await readFile(join(app, 'resources/js/Layouts/App.tsx'), 'utf8'),
+				await readFile(join(app, 'resources/js/pages/home.tsx'), 'utf8'),
+				await readFile(join(app, 'resources/js/layout.tsx'), 'utf8'),
 			];
 
 			if (auth.includes('cookie')) {
-				const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
+				const login = await readFile(join(app, 'resources/js/pages/auth/login.tsx'), 'utf8');
 
 				publicPages.push(login);
 				expect(login).toContain('autoComplete="username"');
 				expect(login).toContain('autoComplete="current-password"');
+				expect(login).not.toContain('export const hydrate');
 				expect(login).not.toContain('defaultValue=');
 			} else {
-				expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
+				expect(existsSync(join(app, 'resources/js/pages/auth/Login.tsx'))).toBe(false);
 			}
 
 			for (const page of publicPages) {
@@ -506,7 +505,7 @@ describe('generated API docs', () => {
 				expect(paths).toContain(`/api/v1/auth/${path}`);
 			}
 
-			expect(readme.includes('resources/js/Pages/Auth')).toBe(frontend === 'react');
+			expect(readme.includes('resources/js/pages/auth')).toBe(frontend === 'react');
 
 			for (const path of ['/login', '/register', '/account/mfa']) {
 				expect(paths.has(path)).toBe(frontend === 'react');
@@ -747,9 +746,7 @@ describe('generated deploy files', () => {
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);
-		const renderer = await readFile(join(app, 'resources/js/render.tsx'), 'utf8');
-
-		expect(renderer).toContain('from "react-dom/server"');
+		expect(dockerfile).toContain('RUN bun ./node_modules/.bin/strata build');
 		const ignore = await readFile(join(app, '.dockerignore'), 'utf8');
 
 		expect(ignore).toContain('node_modules');
@@ -757,7 +754,7 @@ describe('generated deploy files', () => {
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('resources/js/Pages/Home.tsx');
+		expect(readme).toContain('resources/js/pages/home.tsx');
 		expect(readme).not.toContain('mount a volume');
 	});
 
@@ -811,7 +808,7 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 
 		const docs = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(docs).toContain('resources/js/Pages/Auth');
+		expect(docs).toContain('resources/js/pages/auth');
 	}
 }, 60_000);
 

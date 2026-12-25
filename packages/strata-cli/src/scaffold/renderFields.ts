@@ -274,8 +274,9 @@ function renderRequest(
 	{
 		partial = false,
 		named = false,
+		web = false,
 		tenant,
-	}: { partial?: boolean; named?: boolean; tenant: boolean },
+	}: { partial?: boolean; named?: boolean; web?: boolean; tenant: boolean },
 ): string {
 	const rules = fields.filter(isRequestField).map((spec) => ({
 		name: spec.name,
@@ -292,10 +293,13 @@ function renderRequest(
 		? fields.filter((spec) => spec.relation?.related.accountDirectory).map((spec) => spec.name)
 		: [];
 
-	return `import { FormRequest } from "@getstrata/core/http/formRequest";
+	// A web request also takes the fields of an HTML form.
+	const base = web ? 'WebFormRequest' : 'FormRequest';
+
+	return `import { ${base} } from "@getstrata/core/http/${web ? 'webFormRequest' : 'formRequest'}";
 ${members.length ? 'import { activeWorkspaceMember } from "@getstrata/bootstrap/membershipService";\n' : ''}import { ${imports.join(', ')} } from "@getstrata/core/validation/rules";
 
-${named ? 'export ' : ''}class ${className} extends FormRequest.rules({
+${named ? 'export ' : ''}class ${className} extends ${base}.rules({
 ${rules.map(({ name, list }) => `  ${name}: [${list.join(', ')}],`).join('\n')}
 }) {${members.length ? `\n${memberRules(members)}\n` : ''}}
 ${

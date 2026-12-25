@@ -3,8 +3,7 @@
  * browser sessions and API tokens.
  */
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { Policy } from '@getstrata/core/auth/policy';
@@ -21,6 +20,7 @@ import { defineJob } from '../../src/core/queue/job';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { CORE_VIEW_RENDERER_TOKEN } from '../../src/core/view/tokens';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 class User extends defineModel({
@@ -180,6 +180,14 @@ let loads = 0;
 
 const linked: string[] = [];
 
+/** Each page names the route it links to, as a page of an application does. */
+const pageSource = (name: string) =>
+	`import { route } from '@getstrata/bootstrap/react';
+export default function Page({ name }: { name: string }) {
+	return <p>{'${name}|' + name + '|' + route('dashboard')}</p>;
+}
+`;
+
 const LinkJob = defineJob({
 	name: 'declared-routes.link',
 	dependencies: { url: APPLICATION_URL },
@@ -224,19 +232,29 @@ const api = defineRoutes({
 	}),
 });
 
-const web = defineRoutes({
-	dashboard: get('/dashboard', ({ user }) => view('dashboard', { name: user.name ?? '' }), {
-		auth: 'required',
-	}),
-});
-
 const password = 'Correct-Horse-Battery-9!';
 
 test(
 	'declared routes guard, bind, cache and link over a real server',
 	() =>
 		withPostgresProvisioningFixture(async (fixture) => {
-			const root = await mkdtemp(join(tmpdir(), 'strata-declared-routes-'));
+			const root = await pageRoot({
+				...ACCOUNT_PAGE_FILES,
+				'pages/dashboard.tsx': pageSource('dashboard'),
+				'pages/mail.tsx': pageSource('mail'),
+			});
+
+			const { default: Dashboard } = (await import(
+				join(root, 'resources/js/pages/dashboard.tsx')
+			)) as {
+				default: (props: { name: string }) => null;
+			};
+
+			const web = defineRoutes({
+				dashboard: get('/dashboard', ({ user }) => view(Dashboard, { name: user.name ?? '' }), {
+					auth: 'required',
+				}),
+			});
 
 			const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_routes_ops_');
 
@@ -310,8 +328,6 @@ test(
 				register: {
 					models: [User, Project, Task],
 					policies: [ProjectPolicy, TaskPolicy],
-					renderPage: (name: string, data: Record<string, unknown>) =>
-						`${name}|${String(data.name)}|${typeof data.url === 'function' ? data.url('dashboard') : ''}`,
 					modules: [
 						{
 							name: 'abilities',
@@ -448,9 +464,9 @@ test(
 
 					expect(page.status).toBe(302);
 					expect(page.headers.get('location')).toContain('/login');
-					expect(await (await call('/dashboard', { headers: { cookie: session } })).text()).toBe(
-						'dashboard|ada|/dashboard',
-					);
+					expect(
+						await (await call('/dashboard', { headers: { cookie: session } })).text(),
+					).toContain('<p>dashboard|ada|/dashboard</p>');
 					expect(await (await call(`${api1}/whoami`, { headers: bearer(full) })).json()).toEqual({
 						id: expect.anything(),
 						role: 'member',
@@ -622,7 +638,7 @@ test(
 								.resolve(CORE_VIEW_RENDERER_TOKEN)
 								.render('mail', { name: 'ada' });
 
-							expect(await mail.text()).toBe('mail|ada|/dashboard');
+							expect(await mail.text()).toContain('<p>mail|ada|/dashboard</p>');
 						} finally {
 							await booted.application.stop({ reason: 'TEST' });
 						}

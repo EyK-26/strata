@@ -5,21 +5,20 @@ import {
 	csrfTokenOptionsFromEnvironment,
 } from '@getstrata/core/http/csrfToken';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { CORE_VIEW_RENDERER_TOKEN, ViewRenderer } from '@getstrata/core/view';
+import { CORE_VIEW_RENDERER_TOKEN, type PageReference, ViewRenderer } from '@getstrata/core/view';
 
 import { CORE_VIEW_TOKEN, createViewProvider } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { fakePageRenderer } from '../helpers/fakePageRenderer';
 
 function engine() {
 	return {
-		async render(name: string, data: Record<string, unknown> = {}) {
-			if (!['page', 'orders/show', 'products/show'].includes(name)) {
+		async render(name: PageReference, data: object = {}) {
+			if (name !== 'page') {
 				throw new Error('Unknown page');
 			}
 
-			const prefix = name.includes('/') ? `${name.split('/')[0]}:` : '';
-
-			return `<p>${prefix}${String(data.title ?? '')}</p>`;
+			return `<p>${String((data as { title?: string }).title ?? '')}</p>`;
 		},
 	};
 }
@@ -63,34 +62,6 @@ test('template failures propagate instead of producing a successful blank page',
 	await expect(renderer.render('missing')).rejects.toThrow();
 });
 
-test('a typed page map keeps the engine, layout and data of the renderer it came from', async () => {
-	const calls: unknown[] = [];
-
-	const renderer = new ViewRenderer(
-		{
-			async render(name, data, options) {
-				calls.push([name, data, options?.layout]);
-
-				return '<p>typed</p>';
-			},
-		},
-		'admin',
-	);
-
-	const data = { title: 'Order 7' };
-
-	const typed = renderer.withPages<{ 'orders/show': { title: string } }>();
-
-	expect(typed).toBeInstanceOf(ViewRenderer);
-	expect(await (await typed.render('orders/show', data)).text()).toBe('<p>typed</p>');
-	await typed.namespace('orders').render('show', data);
-	expect(calls).toEqual([
-		['orders/show', data, 'admin'],
-		['orders/show', data, 'admin'],
-	]);
-	expect(calls[0]).toContain(data);
-});
-
 test('two app providers and interleaved requests retain isolated shared data', async () => {
 	const env = { APP_ENV: 'test', FRONTEND_MODE: 'react' };
 
@@ -103,13 +74,13 @@ test('two app providers and interleaved requests retain isolated shared data', a
 		for (const [index, container] of containers.entries()) {
 			const provider = createViewProvider({
 				env,
-				renderPage: (_name, props) => {
-					const user = props.currentUser as { email: string };
+				createRenderer: fakePageRenderer((_name, _data, { layoutData, csrfToken }) => {
+					const user = layoutData?.currentUser as { email: string };
 
-					const flash = props.flash as { message: string };
+					const flash = layoutData?.flash as { message: string };
 
-					return `<p>${user.email}:${props.app}:${props.cspNonce}:${props.csrfToken}:${flash.message}</p>`;
-				},
+					return `<p>${user.email}:${layoutData?.app}:${layoutData?.cspNonce}:${csrfToken}:${flash.message}</p>`;
+				}),
 				data: {
 					userKey: 'currentUser',
 					extra: { app: `app${index}` },
@@ -192,98 +163,6 @@ test('two app providers and interleaved requests retain isolated shared data', a
 			process.env.FRONTEND_MODE = previousMode;
 		}
 	}
-});
-
-test('explicit namespaces preserve native responses and independent page prefixes', async () => {
-	const renderer = new ViewRenderer(engine());
-
-	const orders = renderer.namespace('orders');
-
-	const products = renderer.namespace('products');
-
-	const responses = await Promise.all([
-		orders.render(
-			'show',
-			{ title: 'Order' },
-			{ status: 202, statusText: 'Accepted', headers: { 'X-Page': 'orders' } },
-		),
-		products.render('show', { title: 'Product' }),
-		renderer.render('page', { title: 'Root' }),
-	]);
-
-	expect(responses[0]?.status).toBe(202);
-	expect(responses[0]?.statusText).toBe('Accepted');
-	expect(responses[0]?.headers.get('X-Page')).toBe('orders');
-	expect(responses[0]?.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
-	expect(await responses[0]?.text()).toBe('<p>orders:Order</p>');
-	expect(await responses[1]?.text()).toBe('<p>products:Product</p>');
-	expect(await responses[2]?.text()).toBe('<p>Root</p>');
-	await expect(orders.render('missing')).rejects.toThrow('Unknown page');
-});
-
-test('namespaces reject ambiguous template paths and never derive names from request input', async () => {
-	const renderer = new ViewRenderer(engine());
-
-	for (const invalid of [
-		'',
-		'/orders',
-		'orders/',
-		'../orders',
-		'orders/./show',
-		'orders?x',
-		'orders\\show',
-	]) {
-		expect(() => renderer.namespace(invalid)).toThrow(TypeError);
-	}
-
-	const orders = renderer.namespace('orders');
-
-	for (const invalid of ['', '../page', '/page', './show']) {
-		await expect(orders.render(invalid)).rejects.toThrow(TypeError);
-	}
-});
-
-test('namespace defaults are copied, overridable and isolated across concurrent native responses', async () => {
-	const renderer = new ViewRenderer(engine());
-
-	const defaults = new Headers({
-		'Cache-Control': 'private, no-store',
-		Vary: 'Accept',
-		'X-Default': 'yes',
-	});
-
-	defaults.append('Set-Cookie', 'first=1; HttpOnly');
-	defaults.append('Set-Cookie', 'second=2; HttpOnly');
-	const views = renderer.namespace('orders', { headers: defaults });
-
-	defaults.set('Cache-Control', 'public');
-	const overrides = new Headers({ 'Cache-Control': 'no-store', 'X-Call': 'one' });
-
-	overrides.append('Set-Cookie', 'replacement=1; HttpOnly');
-	overrides.append('Set-Cookie', 'another=2; HttpOnly');
-	const [plain, custom, publicResponse] = await Promise.all([
-		views.render('show', { title: 'Plain' }),
-		views.render(
-			'show',
-			{ title: 'Custom' },
-			{ headers: overrides, status: 202, statusText: 'Accepted' },
-		),
-		renderer.namespace('products').render('show', { title: 'Public' }),
-	]);
-
-	expect(plain.headers.get('cache-control')).toBe('private, no-store');
-	expect(plain.headers.getSetCookie()).toEqual(['first=1; HttpOnly', 'second=2; HttpOnly']);
-	expect(plain.headers.get('x-call')).toBeNull();
-	expect(custom.headers.get('cache-control')).toBe('no-store');
-	expect(custom.headers.get('x-default')).toBe('yes');
-	expect(custom.headers.get('x-call')).toBe('one');
-	expect(custom.headers.getSetCookie()).toEqual(overrides.getSetCookie());
-	expect(custom.status).toBe(202);
-	expect(custom.statusText).toBe('Accepted');
-	expect(await custom.text()).toBe('<p>orders:Custom</p>');
-	expect(publicResponse.headers.get('cache-control')).toBeNull();
-	expect(overrides.get('x-default')).toBeNull();
-	expect((await views.render('show')).headers.get('cache-control')).toBe('private, no-store');
 });
 
 test('native rendering forwards the selected page, props and explicit request to its engine', async () => {

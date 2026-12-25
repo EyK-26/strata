@@ -1,7 +1,5 @@
-import { join, relative, sep } from 'node:path';
-
 import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
-import { scaffoldChoices, toKebabCase, toPascalCase, webViewsDirectory } from './utils';
+import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 async function makeViewCommand(...args: string[]): Promise<void> {
 	if (args.some((arg) => arg.startsWith('-'))) {
@@ -20,41 +18,34 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 		throw new Error('make:view requires a React page renderer. This app disabled views.');
 	}
 
-	const base = relative(process.cwd(), webViewsDirectory('')).split(sep);
+	const file = parts.map(toKebabCase);
 
-	const title = JSON.stringify(parts.join(' / '));
+	const component = parts.at(-1) ?? '';
 
-	const starterLayout = await Bun.file(
-		join(process.cwd(), 'resources/js/Layouts/App.tsx'),
-	).exists();
+	if (/^\d/.test(component)) {
+		throw new Error(
+			'make:view names the component after the file: start the name with a letter. The framework shows errors/not-found, errors/forbidden and errors/error.',
+		);
+	}
 
-	const layoutImport = `import { pageText, type PageProps } from "${'../'.repeat(parts.length)}Layouts/App.tsx";\n\n`;
-
-	const content = `${starterLayout ? layoutImport : ''}export default function Page({ data }: ${starterLayout ? 'PageProps' : '{ data: Record<string, unknown> }'}) {
-  const title = ${starterLayout ? `pageText(data.title) || ${title}` : `typeof data.title === "string" ? data.title : ${title}`};
-
-  const message = ${starterLayout ? 'pageText(data.message)' : 'typeof data.message === "string" ? data.message : ""'};
-
+	const content = `export default function ${component}({ title }: { title: string }) {
   return (
     <section className="section">
       <h1>{title}</h1>
-      {message && <p>{message}</p>}
     </section>
   );
 }
 `;
 
 	const path = await writeScaffoldFile(
-		[...base, ...parts.slice(0, -1), `${parts.at(-1)}.tsx`],
+		['resources', 'js', 'pages', ...file.slice(0, -1), `${file.at(-1)}.tsx`],
 		content,
 		'View',
 	);
 
 	console.log(`Created view: ${appRelativePath(path)}`);
-	const page = parts.map(toKebabCase).join('/');
-
 	console.log(
-		`Return view("${page}", { title: "Title", message: "Message" }) from a route in src/routes/web.ts.`,
+		`Import it in src/routes/web.ts and return view(${component}, { title: "Title" }) from a route.`,
 	);
 }
 

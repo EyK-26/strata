@@ -32,6 +32,7 @@ import { dispatchOwnedRoute, readOwnedRouteDispatch, scimMiddleware } from '#str
 
 import type { AppNativeRouteValue } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
+import { readHttpRoutePolicy } from '../httpRoutePolicy';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { compileRouteMap } from '../routeCompiler';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
@@ -238,6 +239,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 	work: () => Promise<Result>,
 	path?: string,
 	scim?: boolean,
+	formMethod?: string,
 ): Promise<Response | Result> {
 	const receipt: NonNullable<RequestMeta['transport']> = {};
 
@@ -265,6 +267,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 			transport: receipt,
 			logCorrelation: {},
 			routeTemplate: path,
+			formMethod,
 			scim,
 			transportBodyLimitEnforced: server !== undefined,
 			userAgent: request.headers.get('user-agent'),
@@ -328,7 +331,7 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 					receipt.log(receipt.status ?? status, durationMs, phase);
 				} else {
 					(transport.logger ?? appLogger).info('HTTP request completed', {
-						method: request.method,
+						method: formMethod ?? request.method,
 						status: receipt.status ?? status,
 						durationMs,
 						...(phase ? { phase } : {}),
@@ -348,6 +351,7 @@ function wrapRouteHandler<T>(
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
 	scim = scimMiddleware(handler) !== undefined,
+	formMethod?: string,
 ): BunRouteHandler<T> {
 	const dispatch = readOwnedRouteDispatch(handler);
 
@@ -366,6 +370,7 @@ function wrapRouteHandler<T>(
 					),
 				path,
 				scim,
+				formMethod,
 			);
 	}
 
@@ -397,7 +402,25 @@ function wrapRouteHandler<T>(
 			},
 			path,
 			scim,
+			formMethod,
 		);
+}
+
+/** The verbs an HTML form cannot send, which it names in the query of its action. */
+const FORM_VERBS = new Set(['PUT', 'PATCH', 'DELETE']);
+
+/** A form may name only a web route that verifies the CSRF token. */
+function takesFormPost(handler: unknown): boolean {
+	const policy = readHttpRoutePolicy(handler);
+
+	return policy?.[1] === 'web' && policy[2] === 'csrf';
+}
+
+/** Read from the URL alone, so the named route is chosen before any body is read. */
+function namedVerb(url: string): string | null {
+	const query = url.indexOf('?');
+
+	return query < 0 ? null : new URLSearchParams(url.slice(query)).get('_method');
 }
 
 /**
@@ -517,13 +540,17 @@ function convertRoutes<T>(
 
 		const methods = new Map<string, BunRouteHandler<T>>();
 
+		/** The routes of this path that a form reaches with `?_method=`. */
+		const formRoutes = new Map<string, BunRouteHandler<T>>();
+
 		const addMethod = (method: string, methodHandler: unknown) => {
 			const callback =
 				methodHandler instanceof Response ? () => methodHandler.clone() : methodHandler;
 
 			if (typeof callback === 'function') {
-				methods.set(
-					method.toUpperCase(),
+				const verb = method.toUpperCase();
+
+				const wrap = (formMethod?: string) =>
 					wrapRouteHandler(
 						callback as NativeRouteCallback<T>,
 						path,
@@ -532,8 +559,15 @@ function convertRoutes<T>(
 						track,
 						enter,
 						transport,
-					),
-				);
+						undefined,
+						formMethod,
+					);
+
+				methods.set(verb, wrap());
+
+				if (FORM_VERBS.has(verb) && takesFormPost(callback)) {
+					formRoutes.set(verb, wrap(verb));
+				}
 			}
 		};
 
@@ -552,6 +586,16 @@ function convertRoutes<T>(
 
 		if (!methods.size) {
 			continue;
+		}
+
+		if (formRoutes.size) {
+			const post = methods.get('POST');
+
+			methods.set('POST', (request, server) => {
+				const verb = namedVerb(request.url);
+
+				return ((verb === null ? post : formRoutes.get(verb)) ?? rejected)(request, server);
+			});
 		}
 
 		const get = methods.get('GET');

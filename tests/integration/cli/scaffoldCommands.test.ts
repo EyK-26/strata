@@ -98,13 +98,13 @@ describe('makeModuleCommand', () => {
 
 			expect(await Bun.file(join(moduleDirectory, 'webRoutes.ts')).exists()).toBe(true);
 			expect(
-				await Bun.file(join(workspace, 'resources/js/Pages/ReleaseNotes/Index.tsx')).exists(),
+				await Bun.file(join(workspace, 'resources/js/pages/release-notes/index.tsx')).exists(),
 			).toBe(true);
 			expect(output.logs.some((line) => line.includes('Created web view scaffold'))).toBe(true);
 		});
 	});
 
-	test('writes React pages under resources/js/Pages even when views/ exists', async () => {
+	test('writes React pages under resources/js/pages even when views/ exists', async () => {
 		await withTempWorkspace(async (workspace) => {
 			await ensureDirectory(join(workspace, 'views'));
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
@@ -118,7 +118,7 @@ describe('makeModuleCommand', () => {
 			}
 
 			expect(
-				await Bun.file(join(workspace, 'resources/js/Pages/CatalogItems/Index.tsx')).exists(),
+				await Bun.file(join(workspace, 'resources/js/pages/catalog-items/index.tsx')).exists(),
 			).toBe(true);
 		});
 	});
@@ -237,7 +237,7 @@ describe('makeModuleCommand', () => {
 
 			expect(routes).toContain('ability: "tickets:list"');
 			expect(routes).toContain('policy: { resource: "tickets", action: "viewAny" }');
-			expect(await Bun.file(join(workspace, 'resources/js/Pages/Tickets/Index.tsx')).exists()).toBe(
+			expect(await Bun.file(join(workspace, 'resources/js/pages/tickets/index.tsx')).exists()).toBe(
 				true,
 			);
 		});
@@ -673,7 +673,7 @@ test('module compatibility checks selected app choices before writes or boot', a
 					'abilities: { member: resourceAbilities("products") },',
 				);
 				expect(
-					await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists(),
+					await Bun.file(join(workspace, 'resources/js/pages/products/index.tsx')).exists(),
 				).toBe(true);
 
 				return;
@@ -684,7 +684,7 @@ test('module compatibility checks selected app choices before writes or boot', a
 			);
 			expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(false);
 			expect(
-				await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists(),
+				await Bun.file(join(workspace, 'resources/js/pages/products/index.tsx')).exists(),
 			).toBe(false);
 
 			if (choices.tenancy !== 'none') {

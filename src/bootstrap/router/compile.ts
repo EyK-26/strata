@@ -27,6 +27,8 @@ import {
 	conditionalJsonResponse,
 	snapshotJsonResponsePolicy,
 } from '@getstrata/core/http/conditionalResponse';
+import { recordFormFailure } from '@getstrata/core/http/formState';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import type { RouteModelAuthorization } from '@getstrata/core/http/securedRouteModelBinding';
 import { buildRequestCacheKey, parsePositiveIntParam } from '@getstrata/core/http/validation';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
@@ -176,6 +178,25 @@ function routeCache({ cache, container }: AppDependencies) {
 	};
 }
 
+/** `?_method=` names the route of a form post; the query class sees the rest of the query. */
+function withoutFormVerb(request: Request): Request {
+	if (!currentRequestMeta().formMethod) {
+		return request;
+	}
+
+	const url = new URL(request.url);
+
+	url.searchParams.delete('_method');
+	const params: unknown = Reflect.get(request, 'params');
+
+	return Object.assign(
+		new Request(url.href, { method: request.method, headers: request.headers }),
+		{
+			params,
+		},
+	);
+}
+
 /**
  * The handler of one route, run after admission, authorization and record binding: validate,
  * call, serialize, all inside the request's database scope.
@@ -209,10 +230,10 @@ function endpoint(
 
 	const shape = cache ? JSON.stringify(outputShape(plan)) : '';
 
-	return async (request, ports, record, parent) => {
+	const handle: Endpoint = async (request, ports, record, parent) => {
 		const input = Input ? await new Input().validate(request) : undefined;
 
-		const query = Query ? await new Query().validate(request) : undefined;
+		const query = Query ? await new Query().validate(withoutFormVerb(request)) : undefined;
 
 		const context = new RouteContext(request, ports, services, {
 			input,
@@ -248,6 +269,43 @@ function endpoint(
 			request,
 		);
 	};
+
+	if (plan.surface !== 'web') {
+		return handle;
+	}
+
+	return async (request, ports, record, parent) => {
+		try {
+			return forEnhancedForm(request, await handle(request, ports, record, parent));
+		} catch (error) {
+			recordFormFailure(error, request, Input);
+			throw error;
+		}
+	};
+}
+
+/**
+ * A `<Form>` with JavaScript follows a redirect itself: `XMLHttpRequest` would follow it unseen
+ * and fetch the page only to throw it away.
+ */
+function forEnhancedForm(request: Request, response: Response): Response {
+	const location = response.headers.get('location');
+
+	if (
+		request.headers.get('strata-form') !== '1' ||
+		location === null ||
+		response.status < 300 ||
+		response.status > 399
+	) {
+		return response;
+	}
+
+	const headers = new Headers(response.headers);
+
+	headers.delete('location');
+	headers.set('strata-location', location);
+
+	return new Response(null, { status: 204, headers });
 }
 
 const RECORD_ACTIONS = ['view', 'update', 'delete'] as const;
@@ -579,6 +637,7 @@ function registerRouteSet(routes: RouteSet, compile: RouteSetOptions): void {
 	for (const entry of servedEntries(routes, surface)) {
 		registerRoute(dependencies.container, routeName(compile, entry.name), {
 			path: joinRoutePath(mount, entry.path),
+			methods: entry.kind === 'route' ? entry.methods : [],
 			routes,
 			source: `${surface === 'api' ? 'API' : 'web'} routes of ${describeSource(module)}`,
 		});
@@ -591,6 +650,10 @@ function compileRouteSet(routes: RouteSet, compile: CompileOptions): RouteSource
 		const name = routeName(compile, entry.name);
 
 		try {
+			if (/^\/_strata(?:\/|$)/i.test(joinRoutePath(compile.prefix, entry.path))) {
+				throw new TypeError('Paths under /_strata/ belong to the framework.');
+			}
+
 			if (entry.kind === 'asset') {
 				return source(compile, name, joinRoutePath(compile.prefix, entry.path), entry.value);
 			}

@@ -1,12 +1,18 @@
-/** Controller props plus the layout data resolved for this request. */
-type PageRenderer = (name: string, data: Record<string, unknown>) => string | Promise<string>;
+import type { FormState } from '../http/formState';
 
-interface ViewEngine {
-	render(
-		name: string,
-		data?: object,
-		options?: { layout?: string | false; request?: Request },
-	): Promise<string>;
+/** A page component, or the file name of a page the framework shows. */
+type PageReference = string | ((props: never) => unknown);
+
+interface ViewEngineOptions {
+	/** What the layout is given, or `false` for the page alone. */
+	layout?: false | Readonly<Record<string, unknown>>;
+	request?: Request;
+	/** What a refused form post from this page left, beside the data and never in it. */
+	form?: FormState;
 }
 
-export type { PageRenderer, ViewEngine };
+interface ViewEngine {
+	render(page: PageReference, data?: object, options?: ViewEngineOptions): Promise<string>;
+}
+
+export type { PageReference, ViewEngine, ViewEngineOptions };

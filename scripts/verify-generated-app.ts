@@ -320,7 +320,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		const frontend = /frontend:\s*"react"/.test(settings) ? 'react' : 'api';
 
 		if (command === 'make:view' && frontend === 'api') {
-			const page = join(appDir, 'resources/js/Pages/AuthoringProbe/Index.tsx');
+			const page = join(appDir, 'resources/js/pages/authoring-probe/index.tsx');
 
 			if (
 				scaffold.exitCode === 0 ||

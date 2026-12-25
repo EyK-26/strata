@@ -29,7 +29,7 @@ import { User } from "../models/User.ts";
 
 /**
  * What this application's accounts can do. A change here adds or removes the routes; pages
- * under resources/js/Pages/Auth stay yours. Provider settings come from the environment.
+ * under resources/js/pages/auth stay yours. Provider settings come from the environment.
  */
 export default defineAuth({
   ${settings.join('\n  ')}

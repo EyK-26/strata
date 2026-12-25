@@ -1,5 +1,7 @@
 import { BadRequestError, HttpError } from '@getstrata/core/errors/http';
 
+import { recordSubmittedForm } from './formState';
+
 interface FormDataLike<T = unknown> {
 	entries(): Iterable<[string, T]>;
 }
@@ -37,7 +39,11 @@ async function parseFormBody(
 	}
 
 	try {
-		return formDataToRecord(await request.formData(), options);
+		const form = await request.formData();
+
+		recordSubmittedForm(request, form.entries());
+
+		return formDataToRecord(form, options);
 	} catch (error) {
 		if (error instanceof HttpError) {
 			throw error;

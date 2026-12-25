@@ -120,11 +120,11 @@ test('a migration write failure rolls back the module and web views and allows r
 			'// Existing migration\n',
 		);
 		expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(true);
-		expect(await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists()).toBe(
+		expect(await Bun.file(join(workspace, 'resources/js/pages/products/index.tsx')).exists()).toBe(
 			true,
 		);
 		expect(output.logs).toContain('Created module scaffold in: src/modules/product/');
-		expect(output.logs).toContain('Created web view scaffold in: resources/js/Pages/Products/');
+		expect(output.logs).toContain('Created web view scaffold in: resources/js/pages/products/');
 		expect(output.logs).toContain(
 			'Created migration: src/db/migrations/29900102030406_create_products.ts',
 		);

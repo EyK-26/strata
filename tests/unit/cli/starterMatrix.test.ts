@@ -117,10 +117,10 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										// The token model is the framework's.
 										expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
 										expect(existsSync(join(app, 'frontend'))).toBe(false);
-										expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(
+										expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(
 											frontend === 'react',
 										);
-										expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
+										expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(
 											frontend === 'react' && cookie,
 										);
 										// The framework enforces both unless the auth config turns them off.

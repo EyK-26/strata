@@ -1,0 +1,301 @@
+/** The pages, web controller and field component `make:resource --web` writes. */
+import type { FieldSpec } from './fields.ts';
+import { tsString } from './literals.ts';
+
+/** `due_on` and `dueOn` both read "Due on". */
+function label(name: string): string {
+	const words = name
+		.replace(/_id$/, '')
+		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+		.replaceAll('_', ' ')
+		.toLowerCase();
+
+	return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+type Kind = 'checkbox' | 'number' | 'textarea' | 'date' | 'text';
+
+function kind({ type }: FieldSpec): Kind {
+	if (type === 'boolean') {
+		return 'checkbox';
+	}
+
+	if (type === 'integer' || type === 'float') {
+		return 'number';
+	}
+
+	if (type === 'text') {
+		return 'textarea';
+	}
+
+	return type === 'date' ? 'date' : 'text';
+}
+
+/** A form holds neither bytes nor a JSON document. */
+function formFields(fields: readonly FieldSpec[]): readonly FieldSpec[] {
+	const refused = fields.find(
+		({ type, nullable, default: value }) => type === 'json' && !nullable && value === undefined,
+	);
+
+	if (refused) {
+		throw new Error(
+			`--web cannot write a form for the json field "${refused.name}": make it nullable or give it a default.`,
+		);
+	}
+
+	return fields.filter(({ type }) => type !== 'json' && type !== 'binary');
+}
+
+/** What the create form starts with. */
+function startValue(spec: FieldSpec): string {
+	const { type, default: value } = spec;
+
+	if (type === 'boolean') {
+		return String(value ?? false);
+	}
+
+	if (typeof value === 'number' && kind(spec) === 'number') {
+		return String(value);
+	}
+
+	return value === undefined ? '""' : tsString(String(value));
+}
+
+/** What the edit form starts with, from the record the page is given. */
+function recordValue(record: string, spec: FieldSpec): string {
+	const value = `${record}.${spec.name}`;
+
+	if (!spec.nullable) {
+		return value;
+	}
+
+	return `${value} ?? ${spec.type === 'boolean' ? 'false' : '""'}`;
+}
+
+function fieldBlock(spec: FieldSpec): string {
+	const { name } = spec;
+
+	const type = kind(spec);
+
+	const attributes = [
+		type === 'text' ? '' : ` type="${type}"`,
+		spec.type === 'float' ? ' step="any"' : '',
+		type === 'checkbox' || spec.nullable || spec.default !== undefined ? '' : ' required',
+	].join('');
+
+	return `      <Field form={form} name="${name}" label="${label(name)}"${attributes} />`;
+}
+
+interface WebNames {
+	/** The model and class prefix, such as `Project`. */
+	readonly leaf: string;
+	/** The route name and path segment, such as `projects`. */
+	readonly route: string;
+	/** The prop the pages are given: `project`. */
+	readonly record: string;
+	/** `toProjectResource`. */
+	readonly presenter: string;
+	/** Imports from each page and component to the presenter. */
+	readonly presenterFrom: { readonly page: string; readonly component: string };
+	/** The component file, from a page. */
+	readonly componentFrom: string;
+}
+
+function renderFieldsComponent(names: WebNames, fields: readonly FieldSpec[]): string {
+	return `import type { FormFields, FormHandle } from "@getstrata/bootstrap/react";
+import { Field } from "./field";
+
+/** The inputs the create and edit pages of ${names.route} share. */
+export function ${names.leaf}Fields({ form }: { form: FormHandle<FormFields<"${names.route}.store">> }) {
+  return (
+    <>
+${fields.map(fieldBlock).join('\n')}
+    </>
+  );
+}
+`;
+}
+
+function renderCreatePage(names: WebNames, fields: readonly FieldSpec[]): string {
+	const { leaf, route } = names;
+
+	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
+import { ${leaf}Fields } from "${names.componentFrom}";
+
+// Runs in the browser, so that nothing typed is lost when a post is refused.
+export const hydrate = true;
+
+export default function Create${leaf}() {
+  const form = useForm("${route}.store", {
+${fields.map((spec) => `    ${spec.name}: ${startValue(spec)},`).join('\n')}
+  });
+
+  return (
+    <section className="section">
+      <h1>New ${label(leaf).toLowerCase()}</h1>
+      <Form form={form}>
+        <${leaf}Fields form={form} />
+        <button type="submit">Create</button>
+      </Form>
+      <p><a href={route("${route}.index")}>Back</a></p>
+    </section>
+  );
+}
+`;
+}
+
+function renderEditPage(names: WebNames, fields: readonly FieldSpec[]): string {
+	const { leaf, route, record, presenter } = names;
+
+	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
+import type { ${presenter} } from "${names.presenterFrom.page}";
+import { ${leaf}Fields } from "${names.componentFrom}";
+
+// Runs in the browser, so that nothing typed is lost when a post is refused.
+export const hydrate = true;
+
+export default function Edit${leaf}({ ${record} }: { ${record}: ReturnType<typeof ${presenter}> }) {
+  const form = useForm(
+    "${route}.update",
+    {
+${fields.map((spec) => `      ${spec.name}: ${recordValue(record, spec)},`).join('\n')}
+    },
+    { params: { id: ${record}.id } },
+  );
+
+  return (
+    <section className="section">
+      <h1>Edit ${label(leaf).toLowerCase()}</h1>
+      <Form form={form}>
+        <${leaf}Fields form={form} />
+        <button type="submit">Save</button>
+      </Form>
+      <p><a href={route("${route}.index")}>Back</a></p>
+    </section>
+  );
+}
+`;
+}
+
+function renderIndexPage(names: WebNames, fields: readonly FieldSpec[]): string {
+	const { leaf, route, record, presenter } = names;
+
+	const shown = fields[0]?.name ?? 'id';
+
+	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
+import type { ${presenter} } from "${names.presenterFrom.page}";
+
+function Delete({ id }: { id: number }) {
+  const form = useForm("${route}.destroy", {}, { params: { id } });
+
+  return (
+    <Form form={form}>
+      <button type="submit">Delete</button>
+    </Form>
+  );
+}
+
+export default function ${leaf}Index({ records, previous, next }: {
+  records: readonly ReturnType<typeof ${presenter}>[];
+  previous: string | null;
+  next: string | null;
+}) {
+  return (
+    <section className="section">
+      <h1>${label(route)}</h1>
+      <p><a href={route("${route}.create")}>New ${label(leaf).toLowerCase()}</a></p>
+      <ul>
+        {records.map((${record}) => (
+          <li key={${record}.id}>
+            <a href={route("${route}.edit", { id: ${record}.id })}>{String(${record}.${shown})}</a>
+            <Delete id={${record}.id} />
+          </li>
+        ))}
+      </ul>
+      {records.length === 0 && <p>Nothing yet.</p>}
+      <p>
+        {previous && <a href={previous}>Previous</a>} {next && <a href={next}>Next</a>}
+      </p>
+    </section>
+  );
+}
+`;
+}
+
+interface ControllerImports {
+	/** `import` lines the controller starts with. */
+	readonly lines: readonly string[];
+	readonly controller: string;
+	readonly store: string;
+}
+
+function renderWebController(
+	{ leaf, record, presenter }: WebNames,
+	{ lines, controller, store }: ControllerImports,
+	route: string,
+): string {
+	return `import { type Context, redirect, view } from "@getstrata/bootstrap/routes";
+${lines.join('\n')}
+
+export class ${controller} {
+  async index({ request, page }: Context) {
+    const { data, meta } = await ResourceModel.query().orderBy({ id: "asc" }).paginate(page);
+
+    // The links keep the rest of the query.
+    const link = (number: number) => {
+      const url = new URL(request.url);
+
+      url.searchParams.set("page", String(number));
+
+      return url.pathname + url.search;
+    };
+
+    return view(
+      Index,
+      {
+        records: data.map(${presenter}),
+        previous: meta.page > 1 ? link(meta.page - 1) : null,
+        next: meta.page < meta.last_page ? link(meta.page + 1) : null,
+      },
+      { layout: { title: "${label(route)}" } },
+    );
+  }
+
+  create() {
+    return view(Create, {}, { layout: { title: "New ${label(leaf).toLowerCase()}" } });
+  }
+
+  async store({ input }: Context<{ input: typeof ${store} }>) {
+    await ResourceModel.create(input);
+
+    return redirect("/${route}");
+  }
+
+  edit({ record }: Context<{ record: ResourceModel }>) {
+    return view(Edit, { ${record}: ${presenter}(record) }, { layout: { title: "Edit ${label(leaf).toLowerCase()}" } });
+  }
+
+  async update({ record, input }: Context<{ record: ResourceModel; input: typeof ${store} }>) {
+    await record.update(input);
+
+    return redirect("/${route}");
+  }
+
+  async destroy({ record }: Context<{ record: ResourceModel }>) {
+    await record.delete();
+
+    return redirect("/${route}");
+  }
+}
+`;
+}
+
+export type { WebNames };
+export {
+	formFields,
+	renderCreatePage,
+	renderEditPage,
+	renderFieldsComponent,
+	renderIndexPage,
+	renderWebController,
+};

@@ -300,7 +300,7 @@ function renderAccountsReadme(plan: StarterFeaturePlan): string {
 		: '';
 
 	const pages = decisions.htmlCookieAccounts
-		? 'The account pages are in `resources/js/Pages/Auth`: `/login`, `/register`, `/forgot-password`, `/login/mfa` and `/account/mfa`.'
+		? 'The account pages are in `resources/js/pages/auth`: `/login`, `/register`, `/forgot-password`, `/login/mfa` and `/account/mfa`.'
 		: '';
 
 	return `## Accounts and sign-in
@@ -309,7 +309,7 @@ function renderAccountsReadme(plan: StarterFeaturePlan): string {
 
 ${renderFirstAdmin(plan)}
 
-Run \`bun run db:seed\` to create the local member \`demo@example.com\` with password \`StrataDemo!ChangeMe\`. \`MAIL_DRIVER=log\` redacts signed links: to test verification and password reset locally, run Mailpit and set \`MAIL_DRIVER=smtp\`, \`MAIL_HOST=127.0.0.1\`, \`MAIL_PORT=1025\`, \`MAIL_SECURE=false\` and \`MAIL_ALLOW_INSECURE_LOCAL=true\`.
+Run \`bun run db:seed\` to create the local member \`demo@example.com\` with password \`StrataDemo!ChangeMe\`. \`MAIL_DRIVER=log\` redacts signed links: to test verification and password reset locally, run Mailpit and set \`MAIL_DRIVER=smtp\`, \`MAIL_HOST=127.0.0.1\`, \`MAIL_PORT=1025\`, \`MAIL_FROM=noreply@example.test\`, \`MAIL_SECURE=false\` and \`MAIL_ALLOW_INSECURE_LOCAL=true\`.
 
 ${renderInstallers(plan)}
 
@@ -442,7 +442,7 @@ After a migration changes a table, \`bun strata model:check\` reports what diffe
 - \`src/db/migrations/\`: schema changes, applied in file-name order (\`db:fresh\` resets development).
 - \`src/config/auth.ts\`: accounts and sign-in.
 - \`src/app.ts\`: the application definition.
-${decisions.serverViews ? '- `resources/js/`: React pages rendered on the server, such as `resources/js/Pages/Home.tsx`.\n' : ''}
+${decisions.serverViews ? '- `resources/js/`: React pages rendered on the server, in `pages/` (such as `resources/js/pages/home.tsx`), with `layout.tsx` around them. A page runs in the browser only when it exports `hydrate = true`.\n' : ''}
 \`dev\` and \`start\` run HTTP only. ${decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`). ' : ''}Durable events need \`bun run outbox:work\`; apps that publish no durable events do not need it. Schedule tasks in \`src/schedule.ts\` and run \`bun strata schedule:run\` every minute. \`bun strata help\` lists commands and \`bun strata doctor\` checks your services.
 
 ${renderAccountsReadme(plan)}

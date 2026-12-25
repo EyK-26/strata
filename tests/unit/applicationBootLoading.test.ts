@@ -31,7 +31,6 @@ export default defineApplication({ name: 'loading', frontend: 'react' });
 
 	for (const [name, content] of Object.entries({
 		'src/app.ts': entry,
-		'resources/js/render.tsx': 'export function renderPage() { return ""; }',
 		...files,
 	})) {
 		await mkdir(dirname(join(root, name)), { recursive: true });

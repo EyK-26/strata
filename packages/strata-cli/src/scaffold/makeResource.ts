@@ -4,6 +4,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { pluralize } from '@getstrata/core/database/inflection';
 
 import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
+import { FIELD_COMPONENT } from './fieldComponent.ts';
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
 import { templateMaker } from './makeApplication';
@@ -21,6 +22,14 @@ import { parentFixtures } from './relations.ts';
 import { presenterFields, renderRequest } from './renderFields.ts';
 import { importPath as sourcePath } from './renderModel.ts';
 import { renderResourceTest } from './renderResourceTest';
+import {
+	formFields,
+	renderCreatePage,
+	renderEditPage,
+	renderFieldsComponent,
+	renderIndexPage,
+	renderWebController,
+} from './renderWebPages.ts';
 import { addRoute } from './routeFile.ts';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
@@ -35,6 +44,8 @@ import {
 const command = 'make:resource';
 
 const crud = '--crud';
+
+const web = '--web';
 
 function importPath(from: string[], to: string[]): string {
 	const path = relative(dirname(join(...from)), join(...to))
@@ -110,15 +121,18 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const { value: parentName, rest: args } = takeOption(withoutFields, '--parent');
 
-	const parsed = scaffoldArguments(command, args, [crud]);
+	const parsed = scaffoldArguments(command, args, [crud, web]);
 
 	const [name] = parsed;
 
 	if (new Set(args).size !== args.length) {
-		throw new Error('Specify --crud only once.');
+		throw new Error('Specify --crud and --web only once.');
 	}
 
-	if (!args.includes(crud)) {
+	// Pages need the whole resource behind them, so `--web` asks for it.
+	const withWeb = args.includes(web);
+
+	if (!withWeb && !args.includes(crud)) {
 		const option =
 			fieldList !== undefined ? '--fields' : parentName !== undefined ? '--parent' : undefined;
 
@@ -142,6 +156,14 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const choices = await scaffoldChoices();
 
 	const tenancy = choices?.tenancy;
+
+	if (withWeb && choices?.views === false) {
+		throw new Error(`${command} ${web} needs an application with pages: frontend "react".`);
+	}
+
+	if (withWeb && parentName !== undefined) {
+		throw new Error(`${command} ${web} does not write nested pages: leave out --parent or --web.`);
+	}
 
 	const rls = tenancy === 'rls';
 
@@ -172,6 +194,8 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	assertRequestable(requested, `${command} ${crud}`);
 
+	const inForm = withWeb ? formFields(requested) : [];
+
 	const leaf = classParts.at(-1);
 
 	const model = modelScaffold(classParts, table, 'id', 'number', {
@@ -196,13 +220,13 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const requestFile = {
 		label: 'Request',
 		segments: ['src', 'http', 'requests', ...groups, `${requestName}.ts`],
-		content: renderRequest(requestName, requested, { tenant: rls }),
+		content: renderRequest(requestName, requested, { tenant: rls, web: withWeb }),
 	};
 
 	const update = {
 		label: 'Request',
 		segments: ['src', 'http', 'requests', ...groups, `${updateName}.ts`],
-		content: renderRequest(updateName, requested, { partial: true, tenant: rls }),
+		content: renderRequest(updateName, requested, { partial: true, tenant: rls, web: withWeb }),
 	};
 
 	const route = toKebabCase(table);
@@ -320,9 +344,86 @@ ${
 		},
 	];
 
-	await writeScaffoldFiles(files, migration.validate);
+	// Files of one group share their names with other groups; the routes file binds each apart.
+	const prefix = groups.join('');
 
-	for (const file of files) {
+	const pages = withWeb ? webScaffold() : undefined;
+
+	function webScaffold() {
+		const controllerName = `${leaf}WebController`;
+
+		const directory = ['resources', 'js', 'pages', route];
+
+		const page = (name: string) => [...directory, `${name}.tsx`];
+
+		const component = [
+			'resources',
+			'js',
+			'components',
+			`${toKebabCase(`${prefix}${leaf}`)}-fields.tsx`,
+		];
+
+		const controller = ['src', 'http', 'controllers', ...groups, `${controllerName}.ts`];
+
+		const field = ['resources', 'js', 'components', 'field.tsx'];
+
+		const unquoted = (from: string[], to: string[]) => importPath(from, to).slice(1, -1);
+
+		const names = {
+			leaf: leaf ?? '',
+			route,
+			record: toCamelCase(leaf ?? ''),
+			presenter: presenterName,
+			presenterFrom: {
+				page: unquoted(page('index'), presenter),
+				component: unquoted(component, presenter),
+			},
+			componentFrom: unquoted(page('create'), component),
+		};
+
+		const view = (label: string, segments: string[], content: string) => ({
+			label,
+			segments,
+			content,
+		});
+
+		return {
+			controllerName,
+			controller,
+			files: [
+				// Shared by every form of the application, which may have changed it.
+				...(existsSync(field.join('/')) ? [] : [view('Component', field, FIELD_COMPONENT)]),
+				view('Fields', component, renderFieldsComponent(names, inForm)),
+				view('Page', page('index'), renderIndexPage(names, inForm)),
+				view('Page', page('create'), renderCreatePage(names, inForm)),
+				view('Page', page('edit'), renderEditPage(names, inForm)),
+				view(
+					'Web controller',
+					controller,
+					renderWebController(
+						names,
+						{
+							controller: controllerName,
+							store: requestName,
+							lines: [
+								`import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};`,
+								`import type ${requestName} from ${importPath(controller, requestFile.segments)};`,
+								`import { ${presenterName} } from ${importPath(controller, presenter)};`,
+								`import Create from ${importPath(controller, page('create'))};`,
+								`import Edit from ${importPath(controller, page('edit'))};`,
+								`import Index from ${importPath(controller, page('index'))};`,
+							],
+						},
+						route,
+					),
+				),
+			],
+		};
+	}
+
+	await writeScaffoldFiles([...files, ...(pages?.files ?? [])], migration.validate);
+
+	for (const file of [...files, ...(pages?.files ?? [])]) {
 		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
 	}
 
@@ -330,9 +431,6 @@ ${
 		`${policyName} denies every action until you implement it. Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
 	);
 	printInverseRelations(model.name, model.segments, declared);
-
-	// Files of one group share their names with other groups; the routes file binds each apart.
-	const prefix = groups.join('');
 
 	const from = (segments: string[]) => sourcePath(join(...routes), join(...segments)).slice(1, -1);
 
@@ -363,6 +461,28 @@ ${
 	console.log(
 		`Added ${nesting ? `/${nesting.route}/:${nesting.param}` : ''}/${route} to ${routes.join('/')}`,
 	);
+
+	if (pages) {
+		const webRoutes = ['src', 'routes', 'web.ts'];
+
+		const webFrom = (segments: string[]) =>
+			sourcePath(join(...webRoutes), join(...segments)).slice(1, -1);
+
+		const webController = `${prefix}${pages.controllerName}`;
+
+		await addRoute(join(...webRoutes), {
+			key: toCamelCase(route),
+			builder: 'resource',
+			declaration: `resource("/${route}", ${webController}, { model: ${bound.model}, input: { store: ${bound.store}, update: ${bound.store} }, only: ["index", "create", "store", "edit", "update", "destroy"] })`,
+			imports: [
+				{ name: pages.controllerName, local: webController, from: webFrom(pages.controller) },
+				{ name: model.name, local: bound.model, from: webFrom(model.segments) },
+				{ local: bound.store, from: webFrom(requestFile.segments) },
+			],
+		});
+		console.log(`Added /${route} to ${webRoutes.join('/')}`);
+	}
+
 	console.log('Review the generated schema before bun strata migrate.');
 }
 

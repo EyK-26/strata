@@ -65,19 +65,12 @@ function applyModuleFields(
 			: resources,
 	);
 
-	const view = viewFiles.get('Index.tsx');
+	const view = viewFiles.get('index.tsx');
 
 	if (view !== undefined && !fields.some((spec) => spec.name === 'name')) {
 		const label = requested[0]?.name ?? 'id';
 
-		viewFiles.set(
-			'Index.tsx',
-			view
-				.replace('const name =', 'const label =')
-				.replace('"name" in record', `"${label}" in record`)
-				.replace('record.name ??', `record.${label} ??`)
-				.replace('{name}</li>', '{label}</li>'),
-		);
+		viewFiles.set('index.tsx', view.replace('record.name', `record.${label}`));
 	}
 }
 

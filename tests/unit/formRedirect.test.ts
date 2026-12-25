@@ -1,0 +1,673 @@
+import { describe, expect, spyOn, test } from 'bun:test';
+import { createDecipheriv } from 'node:crypto';
+
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import {
+	type Context,
+	defineRoutes,
+	get,
+	post,
+	put,
+	redirect,
+	view,
+} from '@getstrata/bootstrap/routes';
+import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
+import { runWithAuthUser } from '@getstrata/core/auth/authContext';
+import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
+import { ValidationError } from '@getstrata/core/errors/http';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '@getstrata/core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
+import {
+	formFailureResponse,
+	type FormRequestOptions,
+	readFormState,
+	recordFormFailure,
+	recordSubmittedForm,
+} from '@getstrata/core/http/formState';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
+import { appLogger } from '@getstrata/core/logging/logger';
+import { purposeKey } from '@getstrata/core/security/purposeKey';
+import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { maxLength, required, stringRule } from '@getstrata/core/validation/rules';
+import { ViewRenderer } from '@getstrata/core/view';
+import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
+
+import { createMockDependencies, defaultTestTenant } from './testHelpers';
+
+const flash = flashSessionOptionsFromEnvironment(process.env);
+
+const text = [required(), stringRule()] as const;
+
+class Profile extends WebFormRequest.rules({
+	name: text,
+	bio: [stringRule(), maxLength(4500)],
+	Password: [stringRule()],
+	api_token: [stringRule()],
+	client_secret: [stringRule()],
+	OTP: [stringRule()],
+	pin: [stringRule()],
+	cvc: [stringRule()],
+	cvv: [stringRule()],
+	card: [stringRule()],
+	code: [stringRule()],
+	photo: [],
+}) {
+	static sensitive = ['Card'];
+}
+
+const SECRET_NAMES = [
+	'mfa_code',
+	'mfaCode',
+	'otp_code',
+	'totp',
+	'one_time_code',
+	'two_factor_code',
+	'recovery_code',
+	'backupCode',
+	'passcode',
+	'passphrase',
+	'api_key',
+	'apiKey',
+	'access_key',
+	'private-key',
+	'card_number',
+	'cardNumber',
+	'card_cvc',
+	'cvc2',
+	'security_code',
+	'webhook_secret',
+	'refresh_token',
+];
+
+const ORDINARY_NAMES = ['code', 'discount_code', 'zip_code', 'pinned', 'keyboard', 'card_holder'];
+
+class Secrets extends WebFormRequest.rules({
+	name: text,
+	...Object.fromEntries(
+		[...SECRET_NAMES, ...ORDINARY_NAMES].map((field) => [field, [stringRule()]]),
+	),
+}) {}
+
+class Shared extends WebFormRequest.rules({ bio: text }) {}
+
+/** One refusal object for every request, as a module-level constant is. */
+const refusedForAll = new ValidationError('Closed for today.');
+
+const waiting: (() => void)[] = [];
+
+/** Resolves for two requests at once, so that their refusals overlap. */
+const met = () =>
+	new Promise<void>((resolve) => {
+		waiting.push(resolve);
+
+		if (waiting.length === 2) {
+			for (const release of waiting.splice(0)) {
+				release();
+			}
+		}
+	});
+
+const posted = {
+	bio: 'kept',
+	Password: 'hunter2',
+	api_token: 't0ken',
+	client_secret: 's3cret',
+	OTP: '123456',
+	pin: '9999',
+	cvc: '111',
+	cvv: '222',
+	card: '4242',
+	code: 'SW1A',
+	undeclared: 'smuggled',
+};
+
+/** Stands in for a page file: the engine here only reports what it was given. */
+function ProfilePage(_props: { title?: string }) {
+	return null;
+}
+
+const web = defineRoutes({
+	form: get('/profile', () => view(ProfilePage, { title: 'Profile' })),
+	save: post('/profile', ({ input }: Context<{ input: typeof Profile }>) => redirect(input.name), {
+		input: Profile,
+	}),
+	replace: put(
+		'/profile',
+		({ input }: Context<{ input: typeof Profile }>) => redirect(input.name),
+		{
+			input: Profile,
+		},
+	),
+	secrets: post('/secrets', () => redirect('/'), { input: Secrets }),
+	danger: post('/danger', () => redirect('/'), { auth: 'required', passwordConfirm: true }),
+	// Says it may be stored; a page showing a refused post may not.
+	stored: get('/stored', () =>
+		view(ProfilePage, {}, { headers: { 'cache-control': 'public, max-age=60' } }),
+	),
+	shown: post('/shown', () => view(ProfilePage, {})),
+	taken: post('/taken', () => {
+		throw new ValidationError('The name is taken.');
+	}),
+	shared: post(
+		'/shared',
+		async (_context: Context<{ input: typeof Shared }>) => {
+			await met();
+			throw refusedForAll;
+		},
+		{ input: Shared },
+	),
+});
+
+const api = defineRoutes({
+	move: post('/move', () => redirect('/elsewhere')),
+	save: post('/profile', () => ({}), { input: Profile }),
+});
+
+function application(signedIn = false) {
+	const container = new ServiceContainer();
+
+	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
+		features: {
+			emailVerificationRequired: false,
+			viewsEnabled: true,
+			publicReadsEnabled: false,
+			etagEnabled: true,
+		},
+		flash,
+		metadata: () => ({
+			authenticate: async (request) => {
+				const id = Number(request.headers.get('x-test-user'));
+
+				return signedIn && id
+					? authenticatedAuth(
+							{ id, role: 'member', authVersion: 0, isActive: true, abilities: [] },
+							'session',
+						)
+					: absentAuth;
+			},
+			memberships: async () => [],
+			userTenantId: async () => defaultTestTenant.id,
+			tenant: async () => defaultTestTenant,
+		}),
+	});
+
+	container.set(
+		CORE_VIEW_RENDERER_TOKEN,
+		new ViewRenderer({
+			render: async (_name, data, options) => JSON.stringify({ ...data, ...options?.form }),
+		}),
+	);
+
+	const handle = createInProcessHandler({
+		routes: buildModuleRoutes(dependencies, {
+			surfaces: ['api', 'web'],
+			modules: [{ name: 'application', routes: api, webRoutes: web }],
+		}),
+		environment: { FRONTEND_MODE: 'react' },
+	});
+
+	const { token, cookie } = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
+
+	const csrf = cookie.split(';')[0] as string;
+
+	const submit = (
+		fields: Record<string, string> | FormData,
+		headers: Record<string, string> = {},
+		path = '/profile',
+	) => {
+		const body = fields instanceof FormData ? fields : new URLSearchParams(fields);
+
+		body.set('_token', token);
+
+		return handle(
+			new Request(`https://example.test${path}`, {
+				method: 'POST',
+				headers: {
+					cookie: csrf,
+					origin: 'https://example.test',
+					referer: 'https://example.test/profile',
+					accept: 'text/html,application/xhtml+xml',
+					...headers,
+				},
+				body,
+			}),
+		);
+	};
+
+	const read = (path: string, setCookie: string, headers: Record<string, string> = {}) =>
+		handle(
+			new Request(`https://example.test${path}`, {
+				headers: { cookie: setCookie.split(';')[0] as string, accept: 'text/html', ...headers },
+			}),
+		);
+
+	return { handle, submit, read };
+}
+
+/** The JSON the stub renderer and the error responses send. */
+const parsed = async (response: Response) => JSON.parse(await response.text());
+
+const formCookieOf = (response: Response) =>
+	response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${flash.cookieName}_form=`));
+
+describe('a form that follows redirects itself', () => {
+	test('is told where to go instead of being redirected', async () => {
+		const { submit } = application();
+
+		const enhanced = await submit({ name: '/done' }, { 'strata-form': '1' });
+
+		expect(enhanced.status).toBe(204);
+		expect(enhanced.headers.get('location')).toBeNull();
+		expect(enhanced.headers.get('strata-location')).toBe('/done');
+
+		expect((await submit({ name: '/done' })).status).toBe(303);
+	});
+});
+
+test('a page as the answer to a form with JavaScript is refused, not shown as a failure', async () => {
+	const { submit } = application();
+
+	const logged = spyOn(appLogger, 'error').mockImplementation(() => {});
+
+	try {
+		expect((await submit({}, { 'strata-form': '1' }, '/shown')).status).toBe(500);
+		expect(String(logged.mock.calls[0]?.[1]?.error)).toContain(
+			'returned a page to a form with JavaScript: redirect(), or post from a page without hydrate.',
+		);
+		expect((await submit({}, {}, '/shown')).status).toBe(200);
+	} finally {
+		logged.mockRestore();
+	}
+});
+
+test('an API route keeps its redirect whatever a client claims to be', async () => {
+	const { submit } = application();
+
+	const response = await submit({}, { 'strata-form': '1' }, '/api/v1/move');
+
+	expect(response.headers.get('location')).toBe('/elsewhere');
+});
+
+describe('a refused form post', () => {
+	test('returns to the page it came from with errors and old input, once', async () => {
+		const { submit, read } = application();
+
+		const refused = await submit(posted);
+
+		expect(refused.status).toBe(303);
+		expect(refused.headers.get('location')).toBe('/profile');
+
+		const cookie = formCookieOf(refused) as string;
+
+		expect(cookie).toContain('; Path=/; HttpOnly; SameSite=Lax; Max-Age=60');
+		expect(cookie).not.toContain('kept');
+
+		const page = await read('/profile', cookie);
+
+		expect(page.headers.get('cache-control')).toBe('private, no-store');
+		expect(formCookieOf(page)).toContain('Max-Age=0');
+		expect(await parsed(page)).toEqual({
+			title: 'Profile',
+			posted: { verb: 'POST', action: '/profile' },
+			errors: { name: ['"name" is required.'] },
+			old: { name: [], bio: 'kept', code: 'SW1A', photo: [] },
+		});
+	});
+
+	test('is shown by a response nothing may store, whatever the page says', async () => {
+		const { submit, read } = application();
+
+		const referer = { referer: 'https://example.test/stored' };
+
+		const cookie = formCookieOf(await submit(posted, referer)) as string;
+
+		expect((await read('/stored', cookie)).headers.get('cache-control')).toBe('private, no-store');
+	});
+
+	test('records the verb the form declared and the path it posted to', async () => {
+		const { submit, read } = application();
+
+		const refused = await submit(posted, {}, '/profile?_method=PUT');
+
+		const page = await read('/profile', formCookieOf(refused) as string);
+
+		expect((await parsed(page)).posted).toEqual({ verb: 'PUT', action: '/profile' });
+	});
+
+	test('sends a password confirmation back to the page of the form', async () => {
+		const { submit } = application(true);
+
+		const response = await submit({}, { 'x-test-user': '1' }, '/danger');
+
+		expect(response.headers.get('location')).toBe('/confirm-password?redirect=%2Fprofile');
+	});
+
+	test('keeps a list field as a list and never a file', async () => {
+		const { submit, read } = application();
+
+		const body = new FormData();
+
+		body.append('bio[]', 'a');
+		body.append('photo', new File(['x'], 'x.txt'));
+
+		const page = await read('/profile', formCookieOf(await submit(body)) as string);
+
+		// A file is never kept, and an empty list stands for a field that posted nothing.
+		expect((await parsed(page)).old).toEqual({ name: [], bio: ['a'], code: [] });
+	});
+
+	test('carries a refusal the handler throws, under "form"', async () => {
+		const { submit, read } = application();
+
+		const refused = await submit({}, {}, '/taken');
+
+		const page = await read('/profile', formCookieOf(refused) as string);
+
+		expect(await parsed(page)).toMatchObject({
+			posted: { verb: 'POST', action: '/taken' },
+			errors: { form: ['The name is taken.'] },
+			old: {},
+		});
+	});
+
+	test('keeps each visitor\u2019s input apart when two requests throw the same object', async () => {
+		const { submit, read } = application();
+
+		const answers = await Promise.all(
+			['alice', 'bob'].map((bio) => submit({ bio }, {}, '/shared')),
+		);
+
+		const kept = await Promise.all(
+			answers.map(async (answer) => parsed(await read('/profile', formCookieOf(answer) as string))),
+		);
+
+		expect(kept.map((state) => state.old.bio)).toEqual(['alice', 'bob']);
+	});
+
+	test('leaves the cookie for its page: another page, a JSON read and an altered cookie see nothing', async () => {
+		const { submit, read } = application();
+
+		const cookie = formCookieOf(await submit(posted)) as string;
+
+		for (const response of [
+			await read('/profile?tab=2', cookie),
+			await read('/profile', cookie, { accept: 'application/json' }),
+			await read(
+				'/profile',
+				cookie.replace(/=(.)/, (_, first) => `=${first === 'A' ? 'B' : 'A'}`),
+			),
+			await read('/profile', `${flash.cookieName}_form=short`),
+		]) {
+			expect(await response.text()).not.toContain('kept');
+			expect(formCookieOf(response)).toBeUndefined();
+		}
+	});
+
+	test('is shown only to the visitor who posted it', async () => {
+		const { submit, read } = application(true);
+
+		const cookie = formCookieOf(await submit(posted, { 'x-test-user': '1' })) as string;
+
+		const others: Record<string, string>[] = [{ 'x-test-user': '2' }, {}];
+
+		for (const headers of others) {
+			expect(await (await read('/profile', cookie, headers)).text()).not.toContain('kept');
+		}
+
+		expect(await (await read('/profile', cookie, { 'x-test-user': '1' })).text()).toContain('kept');
+	});
+
+	test.each<[string, Record<string, string>]>([
+		['no Referer', { referer: '' }],
+		['a Referer of another origin', { referer: 'https://evil.test/profile' }],
+		['a Referer of another scheme', { referer: 'http://example.test/profile' }],
+		[
+			'a Referer the browser would read as another host',
+			{ referer: 'https://example.test//evil.test' },
+		],
+		['a Referer that is not a URL', { referer: 'profile' }],
+	])('with %s is answered by the 422 page, never a redirect', async (_case, headers) => {
+		const { submit } = application();
+
+		const response = await submit(posted, headers);
+
+		expect(response.status).toBe(422);
+		expect(response.headers.get('location')).toBeNull();
+		expect(formCookieOf(response)).toBeUndefined();
+	});
+
+	test('returns to a page whose query holds a URL', async () => {
+		const { submit } = application();
+
+		const response = await submit(posted, {
+			referer: 'https://example.test/profile?from=https://other.test/a#top',
+		});
+
+		expect(response.headers.get('location')).toBe('/profile?from=https://other.test/a');
+	});
+
+	test('never sends an obviously secret field back, and keeps an ordinary code', async () => {
+		const { submit, read } = application();
+
+		const typed = Object.fromEntries(
+			[...SECRET_NAMES, ...ORDINARY_NAMES].map((name) => [name, `typed ${name}`]),
+		);
+
+		const refused = await submit(typed, {}, '/secrets');
+
+		const state = await parsed(await read('/profile', formCookieOf(refused) as string));
+
+		expect(Object.keys(state.old).sort()).toEqual([...ORDINARY_NAMES, 'name'].sort());
+	});
+
+	test('keeps the whole Set-Cookie within 3000 bytes, dropping the longest values first', async () => {
+		const { submit, read } = application();
+
+		const noise = (length: number) =>
+			Buffer.from(crypto.getRandomValues(new Uint8Array(length))).toString('base64');
+
+		const refused = await submit({ bio: noise(2400), code: noise(30) });
+
+		const cookie = formCookieOf(refused) as string;
+
+		expect(Buffer.byteLength(cookie)).toBeLessThanOrEqual(3000);
+
+		const state = await parsed(await read('/profile', cookie));
+
+		expect(state.old.bio).toBeUndefined();
+		expect(state.old.code).toBeString();
+		expect(state.errors.bio).toEqual(['This was too long to keep. Please enter it again.']);
+		expect(state.errors.name).toBeDefined();
+	});
+
+	test('never seals a value too long to fit, however well it compresses', async () => {
+		const { submit, read } = application();
+
+		const refused = await submit({ bio: 'a'.repeat(5000), code: 'b'.repeat(4000) });
+
+		const state = await parsed(await read('/profile', formCookieOf(refused) as string));
+
+		expect(state.old.bio).toBeUndefined();
+		expect(state.old.code).toHaveLength(4000);
+		// What the rules said stays first: a page that shows one message shows that one.
+		expect(state.errors.bio).toEqual([
+			expect.stringContaining('4500'),
+			'This was too long to keep. Please enter it again.',
+		]);
+	});
+
+	test('answers JSON and API requests with the errors', async () => {
+		const { submit, handle } = application();
+
+		const json = await submit(posted, { accept: 'application/json' });
+
+		expect(json.status).toBe(422);
+		expect((await parsed(json)).details.name).toBeDefined();
+
+		const response = await handle(
+			new Request('https://example.test/api/v1/profile', {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/json',
+					referer: 'https://example.test/profile',
+					origin: 'https://example.test',
+				},
+				body: '{}',
+			}),
+		);
+
+		expect(response.status).not.toBe(303);
+	});
+});
+
+describe('the form cookie', () => {
+	const options: FormRequestOptions = { flash, acceptsOrigin: () => true };
+
+	const inContext = <T extends object | string | null | undefined>(
+		workspace: number,
+		user: number,
+		work: () => T,
+	) =>
+		runWithTenant({ id: workspace, slug: 'w' }, () =>
+			runWithAuthUser(
+				{ id: user, role: 'member', authVersion: 0, isActive: true, abilities: [] },
+				() =>
+					runWithRequestMeta(
+						{ ipAddress: null, userAgent: null, forms: options, transport: {} },
+						work,
+					),
+			),
+		);
+
+	function sealed(errors: Record<string, string[]> = { name: ['taken'] }) {
+		const request = new Request('https://a.test/x', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/x-www-form-urlencoded',
+				referer: 'https://a.test/x',
+			},
+		});
+
+		const error = new ValidationError('no', errors);
+
+		recordSubmittedForm(request, []);
+		recordFormFailure(error, request);
+
+		return formFailureResponse(error, request);
+	}
+
+	const stateFor = (cookie: string) =>
+		readFormState(
+			new Request('https://a.test/x', { headers: { cookie: cookie.split(';')[0] as string } }),
+		);
+
+	test('is sealed under a key of its own, in a redirect nothing may store', async () => {
+		const response = await inContext(1, 1, () => sealed() as Response);
+
+		const [, value = ''] = /=([^;]*)/.exec(response.headers.get('set-cookie') ?? '') ?? [];
+
+		const bytes = Buffer.from(value, 'base64url');
+
+		const decipher = createDecipheriv(
+			'aes-256-gcm',
+			purposeKey(flash.secret, 'form'),
+			bytes.subarray(0, 12),
+		);
+
+		decipher.setAuthTag(bytes.subarray(-16));
+
+		const body = Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
+
+		expect(Buffer.from(Bun.inflateSync(body)).toString()).toContain('"page":"/x"');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+	});
+
+	test('notes nothing where no request has a receipt', () => {
+		const request = new Request('https://a.test/x', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/x-www-form-urlencoded',
+				referer: 'https://a.test/x',
+			},
+		});
+
+		const error = new ValidationError('no');
+
+		const answered = runWithRequestMeta(
+			{ ipAddress: null, userAgent: null, forms: options },
+			() => {
+				recordFormFailure(error, request);
+
+				return formFailureResponse(error, request);
+			},
+		);
+
+		expect(answered).toBeUndefined();
+	});
+
+	test('answers only the refusal it was noted for', () => {
+		const request = new Request('https://a.test/x', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/x-www-form-urlencoded',
+				referer: 'https://a.test/x',
+			},
+		});
+
+		const answered = inContext(1, 1, () => {
+			recordFormFailure(new ValidationError('first'), request);
+
+			return formFailureResponse(new ValidationError('second'), request);
+		});
+
+		expect(answered).toBeUndefined();
+	});
+
+	test('is read by the visit of its page and by nothing that posts to it', async () => {
+		const cookie = (await inContext(1, 1, () => sealed()?.headers.get('set-cookie'))) as string;
+
+		const post = new Request('https://a.test/x', {
+			method: 'POST',
+			headers: { cookie: cookie.split(';')[0] as string },
+		});
+
+		expect(inContext(1, 1, () => readFormState(post))).toBeUndefined();
+	});
+
+	test('is not read in another workspace or by another visitor', async () => {
+		const cookie = (await inContext(1, 1, () => sealed()?.headers.get('set-cookie'))) as string;
+
+		expect((await inContext(1, 1, () => stateFor(cookie)))?.state.errors).toEqual({
+			name: ['taken'],
+		});
+		expect(inContext(2, 1, () => stateFor(cookie))).toBeUndefined();
+		expect(inContext(1, 2, () => stateFor(cookie))).toBeUndefined();
+	});
+
+	test('expires, whatever the browser keeps', async () => {
+		const cookie = (await inContext(1, 1, () => sealed()?.headers.get('set-cookie'))) as string;
+
+		const now = Date.now;
+
+		try {
+			Date.now = () => now() + 61_000;
+			expect(inContext(1, 1, () => stateFor(cookie))).toBeUndefined();
+		} finally {
+			Date.now = now;
+		}
+	});
+
+	test('is not sent when the errors alone are too large', () => {
+		const many = Object.fromEntries(
+			Array.from({ length: 200 }, (_, index) => [`field${index}`, [crypto.randomUUID()]]),
+		);
+
+		expect(inContext(1, 1, () => sealed(many))).toBeUndefined();
+	});
+});

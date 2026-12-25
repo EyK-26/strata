@@ -47,7 +47,7 @@ boot refuses older servers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 - src/db/seed.ts: development data; accounts.create adds an account once per email.
 - src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.
-${decisions.serverViews ? '- resources/js/Pages/ contains the React pages rendered by Bun. Use the existing layout and pass props from a controller.\n' : ''}
+${decisions.serverViews ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/bootstrap/react.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
@@ -128,7 +128,7 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
 - Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}
 - Start a feature test with bun strata make:test ProductTest. Follow tests/http.test.ts
   for request setup and teardown. Check the actual status, payload and stored state.
-${decisions.serverViews ? '- Use bun strata make:view products/index, return view("products/index", { title: "Products", message: "Our catalog" }) from the handler, and declare the GET in src/routes/web.ts. Pass explicit page props.\n' : ''}
+${decisions.serverViews ? '- Use bun strata make:resource Product --crud --web for pages with create, edit and delete forms. For one page use bun strata make:view products/summary, import it in src/routes/web.ts, return view(Summary, { title: "Products" }) from the handler and declare the GET there.\n' : ''}
 ## Commands and validation
 
 Use the Bun version in .bun-version. Follow README.md for environment setup and

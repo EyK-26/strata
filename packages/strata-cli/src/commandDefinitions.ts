@@ -574,6 +574,24 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		handler: (runtime) => runtime.queueRecoverQuarantined,
 	},
 	{
+		name: 'build',
+		capability: 'views',
+		description: 'Build the browser scripts of the pages that hydrate into dist/pages',
+		examples: ['bun strata build'],
+		notes: 'Run it in the production build step. It needs no environment or database.',
+		guide: 'BUILDING-APPS.md',
+		mode: 'cli',
+		handler: (app) => async () => {
+			const { writePageBuild } = await import('@getstrata/bootstrap/react/build');
+
+			return async () => {
+				const { files } = await writePageBuild(app.root);
+
+				console.log(`Wrote ${files.size} files to dist/pages.`);
+			};
+		},
+	},
+	{
 		name: 'openapi:generate',
 		description: 'Generate the OpenAPI contract',
 		options: { sdk: { type: 'boolean', description: 'Also write the TypeScript SDK.' } },

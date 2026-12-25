@@ -1,7 +1,7 @@
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
 import type { Middleware } from './middleware';
-import { currentRequestMeta } from './requestMetaContext';
+import { currentRequestMeta, requestMethod } from './requestMetaContext';
 
 function createMetricsMiddleware(
 	registry: PrometheusRegistry = new PrometheusRegistry(),
@@ -11,7 +11,7 @@ function createMetricsMiddleware(
 
 		const observe = (status: number, durationMs: number) => {
 			const labels = {
-				method: request.method,
+				method: requestMethod(request),
 				path: meta.routeTemplate ?? '__unmatched__',
 				status: String(status),
 			};

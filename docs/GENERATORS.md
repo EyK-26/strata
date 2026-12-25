@@ -62,6 +62,14 @@ presenter.
 to that product and fills `product_id` from the URL in `store`, never from the
 body. See [nested resources](BUILDING-APPS.md#nested-resources).
 
+`--web` implies `--crud` and also writes pages for a browser, in an application with
+`frontend: 'react'`: a paged list, a create and an edit page under
+`resources/js/pages/products`, the fields they share in `resources/js/components`,
+`ProductWebController`, and one `resource(...)` declaration in `src/routes/web.ts`. Each form
+uses `Field` of `resources/js/components/field.tsx`, written once, and the create and edit
+pages hydrate. The pages are yours to edit; they write their forms with
+[`useForm` and `<Form>`](BUILDING-APPS.md#forms-in-pages). It does not nest under `--parent`.
+
 ## Declare the fields
 
 `make:model`, `make:resource --crud`, `make:module` and `make:migration` accept one list of
@@ -298,7 +306,7 @@ Prefix each example with `bun strata`. The application generators accept relativ
 | `make:exception InvalidProduct`                  | `src/exceptions`             | Choose an HTTP status and client-safe message.                                                                                                                                  |
 | `make:resource Product`                          | `src/http/resources`         | Return the selected response fields from your API.                                                                                                                              |
 | `make:policy Product`                            | `src/policies`               | Implement its actions; boot registers it.                                                                                                                                       |
-| `make:view products/index`                       | `resources/js/Pages`         | Render a React page in an application with server views.                                                                                                                        |
+| `make:view products/index`                       | `resources/js/pages`         | Render a React page in an application with server views. The name starts with a letter.                                                                                         |
 | `make:event OrderPlaced`                         | `src/events`                 | Call `await dispatchOrderPlaced(events, { id })` with the application dispatcher. The event is named `order.placed`.                                                            |
 | `make:listener SendReceipt --event=order.placed` | `src/listeners`              | For model events, use the table and action, for example `categories.created`. Add `--durable` to scaffold an outbox listener.                                                   |
 | `make:mail Receipt`                              | `src/mail`                   | Customize the subject and Markdown, then pass `ReceiptMail(to, appName)` to your mail sender.                                                                                   |

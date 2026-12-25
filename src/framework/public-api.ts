@@ -867,16 +867,8 @@ export {
 	ViewRenderer,
 	xmlResponse,
 } from '../core/view/index.ts';
-export type { PageRenderer, ViewEngine } from '../core/view/viewEngine.ts';
-export type {
-	NamespacedViewPages,
-	NamespacedViewRenderer,
-	ViewNamespaceOptions,
-	ViewPageName,
-	ViewPages,
-	ViewRenderArgs,
-	ViewResponseOptions,
-} from '../core/view/viewRenderer.ts';
+export type { PageReference, ViewEngine, ViewEngineOptions } from '../core/view/viewEngine.ts';
+export type { ViewResponseOptions } from '../core/view/viewRenderer.ts';
 export type {
 	WebErrorView,
 	WebErrorViewInput,

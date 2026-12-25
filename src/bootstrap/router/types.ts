@@ -189,13 +189,19 @@ type Validated<Source> = Source extends abstract new () => {
 	: Source;
 
 /**
- * Where a routes file adds its names, so that `url()` checks them. The key is the prefix of the
- * names: `web` (none), `api`, a module's name or `<module>.api`.
+ * Where route sets are listed, so that `url()`, `route()` and `useForm` check the names. The key
+ * is the prefix of the names: `web` (none), `api`, a module's name or `<module>.api`. A module
+ * whose keys already start with its name, as generated ones do, is listed as `web:<module>` and
+ * `api:<module>`, which add no module name.
  */
 // biome-ignore lint/suspicious/noEmptyInterface: applications add to it by declaration merging.
 interface RouteRegistry {}
 
-type KeyPrefix<Key extends string> = Key extends 'web' ? '' : `${Key}.`;
+type KeyPrefix<Key extends string> = Key extends 'web' | `web:${string}`
+	? ''
+	: Key extends `api:${string}`
+		? 'api.'
+		: `${Key}.`;
 
 type RegisteredEntries<Registry> = {
 	[Key in keyof Registry & string]: Registry[Key] extends Routes<infer Tree>
@@ -212,7 +218,10 @@ type UrlOf<Registry> = [keyof Registry] extends [never]
 	? (name: string, params?: Readonly<Record<string, RouteValue>>) => string
 	: <Name extends keyof RegisteredPaths<Registry> & string>(
 			name: Name,
-			...args: UrlArguments<RegisteredPaths<Registry>[Name] & string>
+			// Conditional, so that an unknown name is reported as such and not as a missing argument.
+			...args: Name extends keyof RegisteredPaths<Registry>
+				? UrlArguments<RegisteredPaths<Registry>[Name] & string>
+				: []
 		) => string;
 
 type UrlFor = UrlOf<RouteRegistry>;
@@ -396,7 +405,10 @@ interface RouteDeclaration<
 	Path extends string = string,
 	Method extends string = string,
 	Options = unknown,
+	Verbs extends string = string,
 > {
+	/** The HTTP verbs, for the form types; `methods` holds them at run time. */
+	readonly verbs?: Verbs;
 	readonly method?: Method;
 	readonly declared?: Options;
 	readonly kind: 'route';
@@ -411,7 +423,10 @@ interface ResourceDeclaration<
 	Path extends string = string,
 	Actions extends string = string,
 	Extra = object,
+	Declared = unknown,
 > {
+	/** The `input` and `routes` options, which form types are derived from. */
+	readonly declared?: Declared;
 	readonly extra?: Extra;
 	readonly kind: 'resource';
 	readonly path: Path;
@@ -484,9 +499,10 @@ interface Routes<Tree> extends RouteSet {
 }
 
 /** A page to render with the request at hand. */
-interface ViewOptions extends Omit<ViewResponseOptions, 'request'> {}
+interface ViewOptions extends Omit<ViewResponseOptions, 'request' | 'form'> {}
 
 export type {
+	ParamNames,
 	AccessOptions,
 	ActionOptions,
 	AssetDeclaration,

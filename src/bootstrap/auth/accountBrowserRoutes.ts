@@ -8,13 +8,12 @@ import type {
 	OpenApiResponse,
 	OpenApiSchema,
 } from '@getstrata/core/openapi/registeredRoute';
-import type { NamespacedViewRenderer } from '@getstrata/core/view';
 
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
 import type { AccountRouteFeatures } from './accountRoutes';
-import { AccountWebController } from './accountWebController';
+import { type AccountViews, AccountWebController } from './accountWebController';
 import type { AccountConfig, AccountServices } from './accounts';
 import { SingleSignOnController } from './enterpriseHttp';
 
@@ -23,12 +22,12 @@ type Kernel = ReturnType<typeof createHttpKernel>;
 /** The page names the browser account routes render, for the features that are on. */
 export function accountPages({ mfa, emailVerification }: AccountRouteFeatures): readonly string[] {
 	return [
-		'Login',
-		'Register',
-		'ForgotPassword',
-		'ResetPassword',
-		...(emailVerification ? ['VerifyEmail'] : []),
-		...(mfa ? ['MfaChallenge', 'MfaSetup', 'ConfirmPassword'] : []),
+		'login',
+		'register',
+		'forgot-password',
+		'reset-password',
+		...(emailVerification ? ['verify-email'] : []),
+		...(mfa ? ['mfa-challenge', 'mfa-setup', 'confirm-password'] : []),
 	];
 }
 
@@ -36,7 +35,7 @@ export function accountBrowserRoutes(
 	kernel: Kernel,
 	services: AccountServices<AccountConfig>,
 	features: AccountRouteFeatures,
-	views: NamespacedViewRenderer,
+	views: AccountViews,
 ): AppRouteDeclarations {
 	const { flash } = services;
 
@@ -44,10 +43,11 @@ export function accountBrowserRoutes(
 		throw new TypeError('Browser account routes need flash messages.');
 	}
 
-	const { mfa, emailVerification, github, oidc, saml } = features;
+	const { mfa, emailVerification, passkeys, github, oidc, saml } = features;
 
 	const controller = new AccountWebController({ ...services, flash }, views, {
 		emailVerification,
+		passkeys,
 		github,
 		oidc,
 		saml,

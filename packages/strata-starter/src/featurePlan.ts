@@ -295,35 +295,34 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 	if (decisions.serverViews) {
 		artifacts.push(
 			'src/routes/web.ts',
-			'resources/js/Pages/Home.tsx',
-			'resources/js/Pages/Errors/Error.tsx',
-			'resources/js/Pages/Errors/Forbidden.tsx',
-			'resources/js/Pages/Errors/NotFound.tsx',
-			'resources/js/Layouts/App.tsx',
-			'resources/js/render.tsx',
+			'resources/js/layout.tsx',
+			'resources/js/pages/home.tsx',
+			'resources/js/pages/errors/error.tsx',
 			'public/assets/site.css',
 		);
 	}
 
 	if (decisions.htmlAuth) {
 		artifacts.push(
-			'resources/js/Pages/Auth/Login.tsx',
-			'resources/js/Pages/Auth/Register.tsx',
-			'resources/js/Pages/Auth/ForgotPassword.tsx',
-			'resources/js/Pages/Auth/ResetPassword.tsx',
+			'resources/js/components/auth-form.tsx',
+			'resources/js/components/field.tsx',
+			'resources/js/pages/auth/login.tsx',
+			'resources/js/pages/auth/register.tsx',
+			'resources/js/pages/auth/forgot-password.tsx',
+			'resources/js/pages/auth/reset-password.tsx',
 		);
 	}
 
 	if (decisions.pendingMfa && decisions.htmlAuth) {
 		artifacts.push(
-			'resources/js/Pages/Auth/MfaChallenge.tsx',
-			'resources/js/Pages/Auth/MfaSetup.tsx',
-			'resources/js/Pages/Auth/ConfirmPassword.tsx',
+			'resources/js/pages/auth/mfa-challenge.tsx',
+			'resources/js/pages/auth/mfa-setup.tsx',
+			'resources/js/pages/auth/confirm-password.tsx',
 		);
 	}
 
 	if (decisions.htmlAuth && layers.extras.emailVerification) {
-		artifacts.push('resources/js/Pages/Auth/VerifyEmail.tsx');
+		artifacts.push('resources/js/pages/auth/verify-email.tsx');
 	}
 
 	return Object.freeze({

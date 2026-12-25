@@ -3,12 +3,32 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { cliCommands } from '../../../packages/strata-cli/src/commandDefinitions.ts';
 import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
 import { runCommand } from '../../../packages/strata-cli/src/commands/run.ts';
 import { startCommand } from '../../../packages/strata-cli/src/commands/start.ts';
 import * as loader from '../../../packages/strata-cli/src/loadApplication';
 import type { StrataAppConfig } from '../../../packages/strata-cli/src/types.ts';
 import type { ComposedApplication } from '../../../src/bootstrap/application';
+
+test('build writes the page scripts of the application it is run for', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-command-'));
+
+	const log = spyOn(console, 'log').mockImplementation(() => {});
+
+	try {
+		const command = await cliCommands({ root }).build?.();
+
+		await command?.();
+		expect(log).toHaveBeenCalledWith('Wrote 0 files to dist/pages.');
+		expect(await Bun.file(join(root, 'dist/pages/manifest.json')).json()).toMatchObject({
+			pages: {},
+		});
+	} finally {
+		log.mockRestore();
+		await rm(root, { recursive: true, force: true });
+	}
+});
 
 test('run requires a path and forwards arguments and the child exit status', async () => {
 	const root = process.cwd();

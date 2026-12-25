@@ -19,8 +19,11 @@ import {
 	createWebLayoutDataResolver,
 	ViewRenderer,
 } from '@getstrata/core/view';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 
-import { renderPage } from './resources/js/render.tsx';
+import Layout from './resources/js/layout.tsx';
+import Catalog from './resources/js/pages/shop/catalog.tsx';
 import type { BootstrappedApp } from './src/composition.ts';
 import { type CatalogProduct, Product, toCatalogProduct } from './src/modules/shop/index.ts';
 
@@ -156,8 +159,14 @@ async function measureSsr(ctx: Context) {
 		const products = Array.from({ length: size }, (_, i) => catalogProduct(i + 1));
 		const props = { products };
 		const layout = await inViewScope(() => loadLayout(renderRequest));
-		const data = { ...props, ...layout };
-		const html = renderPage(name, data);
+		const renderPage = () =>
+			renderToString(
+				createElement(Layout, {
+					...(layout as Parameters<typeof Layout>[0]),
+					children: createElement(Catalog, props),
+				}),
+			);
+		const html = renderPage();
 		const responseOnly = new ViewRenderer({
 			async render() {
 				return html;
@@ -168,7 +177,7 @@ async function measureSsr(ctx: Context) {
 		await measure(
 			`ssr-react-${size}`,
 			async () => {
-				assert.equal(renderPage(name, data).length, html.length);
+				assert.equal(renderPage().length, html.length);
 			},
 			1,
 			n,

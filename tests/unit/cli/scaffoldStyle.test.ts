@@ -168,14 +168,14 @@ test('a view collision rolls back the ordinary module and permits retry', async 
 
 	try {
 		process.chdir(directory);
-		await mkdir('resources/js/Pages/Tickets', { recursive: true });
-		const view = 'resources/js/Pages/Tickets/Index.tsx';
+		await mkdir('resources/js/pages/tickets', { recursive: true });
+		const view = 'resources/js/pages/tickets/index.tsx';
 
 		await writeFile(view, 'original');
 		await expect(makeModuleCommand('Ticket', '--web')).rejects.toThrow('overwrite refused');
 		expect(output.logs).toEqual([]);
 		expect(await readdir(directory)).toEqual(['resources']);
-		expect(await readdir('resources/js/Pages/Tickets')).toEqual(['Index.tsx']);
+		expect(await readdir('resources/js/pages/tickets')).toEqual(['index.tsx']);
 		expect(await readFile(view, 'utf8')).toBe('original');
 		await rm(view);
 		await makeModuleCommand('Ticket', '--web');

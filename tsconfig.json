@@ -42,5 +42,5 @@
 		}
 	},
 	"include": ["src", "tests", "scripts"],
-	"exclude": ["templates", "frontend", "tests/types/registry"]
+	"exclude": ["templates", "frontend", "tests/types/registry", "tests/fixtures/reactPages"]
 }

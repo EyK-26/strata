@@ -4,6 +4,8 @@ import type { HttpError } from '../errors/http';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import type { WebErrorView } from '../view/webErrorView';
 
+import type { FormRequestOptions, RefusedPost } from './formState';
+
 /** Return the JSON body for a framework error; response status and headers remain owned. */
 type JsonErrorRenderer = (
 	error: Readonly<Pick<HttpError, 'status' | 'message' | 'details' | 'code'>>,
@@ -27,11 +29,15 @@ type RequestMeta = {
 		phase?: 'handler' | 'metadata' | 'business' | 'identity-operation';
 		log?: (status: number, durationMs: number, phase?: string) => void;
 		observe?: (status: number, durationMs: number) => void;
+		/** What a refused form post leaves for the response that redirects back to its page. */
+		refusedPost?: RefusedPost;
 	};
 	/** Canonical correlation identity shared by response policies and logging. */
 	requestId?: string;
 	/** Registered route template; never a URL supplied by the client. */
 	routeTemplate?: string;
+	/** The declared verb a form post runs as (`?_method=PUT`); absent on every other request. */
+	formMethod?: string;
 	/** Request-local diagnostic receipt; preserved through metadata copies, never authority. */
 	logCorrelation?: { tenantId?: number };
 	/** Display snapshot and deferred browser cookie cleanup. Never an authorization source. */
@@ -61,6 +67,8 @@ type RequestMeta = {
 	/** Set only for a local or development application: unexpected failures are described. */
 	developmentErrors?: { readonly root: string };
 	flash?: { level: string; message: string } | null;
+	/** How this application answers a refused form post; absent where it renders no pages. */
+	forms?: FormRequestOptions;
 	csrfToken?: string;
 	/** Request-owned demand accessor; only a form or token response consumes it. */
 	resolveCsrfToken?: () => string;
@@ -83,6 +91,11 @@ function currentRequestMeta(): RequestMeta {
 			userAgent: null,
 		}
 	);
+}
+
+/** The declared verb of the route that runs: the one throttles, metrics and logs record. */
+function requestMethod(request: Request): string {
+	return currentRequestMeta().formMethod ?? request.method;
 }
 
 /** Resolve the current HTML policy nonce only when a renderer needs one. */
@@ -115,4 +128,10 @@ function resolveRequestId(request: Request): string {
 }
 
 export type { JsonErrorRenderer, RequestMeta };
-export { currentRequestMeta, requestMetaContext, resolveRequestId, runWithRequestMeta };
+export {
+	currentRequestMeta,
+	requestMetaContext,
+	requestMethod,
+	resolveRequestId,
+	runWithRequestMeta,
+};

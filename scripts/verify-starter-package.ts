@@ -103,7 +103,7 @@ try {
 		assert.ok(!agents.includes('validate:host'));
 		assert.ok(!agents.includes('bun run frontend:build'));
 
-		assert.equal(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx')), frontend === 'react');
+		assert.equal(existsSync(join(app, 'resources/js/pages/auth/login.tsx')), frontend === 'react');
 		assert.equal(Boolean(generated.dependencies.react), frontend === 'react');
 	}
 

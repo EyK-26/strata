@@ -39,8 +39,10 @@ async function pages(args: string[], name: string) {
 		const resources = join(directory, 'resources/js');
 
 		const paths = [
-			'Layouts/App.tsx',
-			...(await readdir(join(resources, 'Pages/Auth'))).map((file) => `Pages/Auth/${file}`),
+			'layout.tsx',
+			'components/auth-form.tsx',
+			'components/field.tsx',
+			...(await readdir(join(resources, 'pages/auth'))).map((file) => `pages/auth/${file}`),
 		].sort();
 
 		return Object.fromEntries(
@@ -62,19 +64,13 @@ test('every configuration gets the same account pages and layout', async () => {
 	const everything = await pages(EVERYTHING, 'full-app');
 
 	expect(everything).toEqual(plain);
-	expect(Object.keys(plain)).toHaveLength(9);
+	expect(Object.keys(plain)).toHaveLength(11);
 
-	const login = plain['Pages/Auth/Login.tsx'] ?? '';
+	const login = plain['pages/auth/login.tsx'] ?? '';
 
-	for (const flag of [
-		'registrationEnabled',
-		'passkeysEnabled',
-		'githubLogin',
-		'oidcLogin',
-		'samlLogin',
-		'enterpriseSsoRequired',
-	]) {
-		expect(login).toContain(`data.${flag}`);
+	// What differs between the configurations arrives as the data of the page.
+	for (const flag of ['registrationEnabled', 'passkeys', 'providers', 'enterpriseSsoRequired']) {
+		expect(login).toMatch(new RegExp(`\\b${flag}\\b`));
 	}
 
 	expect(login).toContain('<script defer src="/_strata/passkeys.js"></script>');

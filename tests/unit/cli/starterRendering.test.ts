@@ -97,7 +97,7 @@ for (const baseline of baselines) {
 			}
 
 			expect(agents).not.toContain('bun run frontend:build');
-			expect(agents.includes('resources/js/Pages/')).toBe(layers.frontend === 'react');
+			expect(agents.includes('resources/js/pages/')).toBe(layers.frontend === 'react');
 			expect(agents.includes('PostgreSQL RLS is selected')).toBe(layers.tenancy === 'rls');
 			expect(agents.includes('No tenancy is selected')).toBe(layers.tenancy === 'none');
 			expect(agents).not.toContain('Development header auth is selected');

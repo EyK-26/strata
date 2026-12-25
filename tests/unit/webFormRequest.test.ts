@@ -8,6 +8,7 @@ import {
 	emailRule,
 	enumRule,
 	integerRule,
+	nullable,
 	optional,
 	required,
 	sometimes,
@@ -226,6 +227,19 @@ describe('schema-based web form requests', () => {
 					encode([...fields, ['seats', ''], ['billing', ''], ['priority', ''], ['notes', '']]),
 				),
 			).resolves.toEqual({ name: 'Website', status: 'open', archived: false, notes: '' });
+		});
+
+		test(`${encoding}: emptying a nullable number clears it`, async () => {
+			const Task = WebFormRequest.rules({ hours: [nullable(), integerRule()] });
+
+			await expect(
+				new Task().validate(
+					new Request('http://example.test/', {
+						method: 'POST',
+						body: encode([['hours', ' ']]),
+					}),
+				),
+			).resolves.toEqual({ hours: null });
 		});
 
 		test(`${encoding}: a blank required input is reported as required`, async () => {

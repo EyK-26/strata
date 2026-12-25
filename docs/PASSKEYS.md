@@ -33,6 +33,15 @@ Rotating `TOKEN_HASH_PEPPER` changes the opaque WebAuthn user handle and
 invalidates previously registered passkeys and MFA recovery codes. Plan for
 re-enrollment and verify the recovery path before rotation.
 
+## The panel in your pages
+
+The login and home pages hold `<div data-passkeys="login">` and `<div data-passkeys="manage">`,
+in which `/_strata/passkeys.js` builds a form where the browser supports passkeys. Style it
+with your CSS. Replace a word with a data attribute of the element: `data-title`, `data-email`,
+`data-code`, `data-login`, `data-device`, `data-password`, `data-add`, `data-rename`,
+`data-remove`, `data-note`, `data-saved`, `data-empty`, `data-verify`, `data-waiting` or
+`data-failed`.
+
 ## API contract
 
 Send JSON with the real browser Origin, CSRF cookie and `X-CSRF-Token`

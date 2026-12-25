@@ -77,7 +77,11 @@ function sanitizeInternalPath(raw: string, fallback = '/'): string {
 	const search =
 		queryIndex >= 0 ? trimmed.slice(queryIndex, hashIndex >= 0 ? hashIndex : undefined) : '';
 
-	return `${pathname}${sanitizeNestedQuery(search)}`;
+	// A browser scrolls to the fragment and sends it nowhere; the parser encodes what a header
+	// cannot carry.
+	const fragment = hashIndex >= 0 ? new URL(trimmed.slice(hashIndex), 'http://fragment').hash : '';
+
+	return `${pathname}${sanitizeNestedQuery(search)}${fragment}`;
 }
 
 function safeInternalRedirectPath(request: Request, fallback = '/'): string {

@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import {
 	currentRequestMeta,
+	requestMethod,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
@@ -43,6 +44,8 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 	return (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
 
+		const method = requestMethod(request);
+
 		const requestId = resolveRequestId(request);
 
 		const logCorrelation = meta.request === request ? (meta.logCorrelation ?? {}) : {};
@@ -52,7 +55,7 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 
 			const log = (status: number, durationMs: number, phase?: string) =>
 				logger.info('HTTP request completed', {
-					method: methods.has(request.method) ? request.method : '_OTHER',
+					method: methods.has(method) ? method : '_OTHER',
 					status,
 					durationMs,
 					...(phase ? { phase } : {}),

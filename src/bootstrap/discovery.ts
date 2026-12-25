@@ -15,7 +15,6 @@ import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { isModelClass } from '@getstrata/core/database/model';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { Job, type JobFactory } from '@getstrata/core/queue';
-import type { PageRenderer } from '@getstrata/core/view';
 
 import { bootRefusal, redacted } from './bootRefusal';
 import type { AppModule, NamedCommand } from './contracts';
@@ -50,7 +49,6 @@ interface RegisteredDeclarations {
 	readonly modules?: readonly AppModule[];
 	readonly providers?: readonly ServiceDeclaration[];
 	readonly schedule?: ScheduleDefinition;
-	readonly renderPage?: PageRenderer;
 }
 
 /** A copy whose lists no later change to the definition can reach. */
@@ -74,7 +72,6 @@ interface Declared {
 	readonly modules: AppModule;
 	readonly providers: ServiceDeclaration;
 	readonly schedule: ScheduleDefinition;
-	readonly renderPage: PageRenderer;
 }
 
 type Kind = keyof Declared;
@@ -348,16 +345,6 @@ const KINDS: { readonly [K in Kind]: Source<Declared[K]> } = {
 		entry: (value) =>
 			accepted<ScheduleDefinition>(value, isFunction, '"schedule" must be a function.'),
 	},
-	renderPage: {
-		at: 'resources/js/render.tsx',
-		read: (exports) => [exports.renderPage],
-		entry: (value) =>
-			accepted<PageRenderer>(
-				value,
-				isFunction,
-				'has no renderPage export (frontend is "react"); write "export function renderPage".',
-			),
-	},
 };
 
 /** The word a duplicate is reported with. */
@@ -491,15 +478,7 @@ async function filesOf(kind: Kind, root: string): Promise<string[]> {
 		return filesBelow(root, at);
 	}
 
-	const files = await singleFile(root, at);
-
-	if (kind === 'renderPage' && files.length === 0) {
-		throw bootRefusal(
-			`${at} is missing (frontend is "react"); write "export function renderPage".`,
-		);
-	}
-
-	return files;
+	return singleFile(root, at);
 }
 
 /** The position Bun reports and its own reason, as an author needs them. */

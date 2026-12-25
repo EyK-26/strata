@@ -83,6 +83,7 @@ import {
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { pageRoot } from '../helpers/pageRoot';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { captureConsole } from '../unit/cli/helpers';
 
@@ -330,7 +331,6 @@ export default {
 	const { boot: bootstrapApp } = composeDefinition({
 		...definition,
 		frontend: 'react',
-		register: { renderPage: (page) => `<main>${page}</main>` },
 		ensureDatabase: async (options) => {
 			snapshot = options.environment;
 			process.env.FRONTEND_MODE = 'api';
@@ -358,6 +358,7 @@ export default {
 	expect(boot.config.databaseUrl).toBe(database.url);
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual([
+		'/_strata/pages/:file',
 		'/api/v1/probe',
 		'/document',
 		'/health',
@@ -1029,25 +1030,21 @@ test('canonical provider boot completes before application route factories', asy
 	await boot.application.stop({ reason: 'TEST_DONE' });
 });
 
-test('each boot renders pages and errors with the application renderPage and its own settings', async () => {
-	const { definition } = await fixture();
+test('each boot renders pages and errors of the application with its own settings', async () => {
+	const root = await pageRoot({
+		'layout.tsx':
+			'export default function Layout({ appName, children }: any) { return <html><body>{appName}{children}</body></html>; }\n',
+		'pages/home.tsx': 'export default function Home() { return <main>Welcome</main>; }\n',
+		'pages/errors/not-found.tsx':
+			'export default function NotFound({ message }: { message: string }) { return <main>{message}</main>; }\n',
+	});
+
+	roots.push(root);
+	const { definition } = await fixture({ root });
 
 	const app = composeDefinition({
 		...definition,
 		frontend: 'react',
-		register: {
-			renderPage(page, data) {
-				if (page === 'home') {
-					return `<main>Welcome to ${data.appName}</main>`;
-				}
-
-				if (page === 'errors/not-found') {
-					return `<main>${data.appName}: ${data.message}</main>`;
-				}
-
-				throw new Error(`Unexpected page: ${page}`);
-			},
-		},
 		routes(dependencies) {
 			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
@@ -1090,15 +1087,17 @@ test('each boot renders pages and errors with the application renderPage and its
 
 		expect(page.status).toBe(200);
 		expect(page.headers.get('content-type')).toContain('text/html');
-		expect(await page.text()).toBe(`<main>Welcome to ${name}</main>`);
+		expect(await page.text()).toContain(
+			`<body>${name}<div id="strata-page"><main>Welcome</main></div>`,
+		);
 
 		const missing = await fetch(new URL('/missing', boot.server.url));
 
 		expect(missing.status).toBe(404);
 		expect(missing.headers.get('content-type')).toContain('text/html');
 		expect(missing.headers.get('cache-control')).toBe('no-store');
-		expect(await missing.text()).toBe(
-			`<main>${name}: The page you requested was not found.</main>`,
+		expect(await missing.text()).toContain(
+			`<body>${name}<div id="strata-page"><main>The page you requested was not found.</main></div>`,
 		);
 
 		// A browser with cookies gets the same page inside its identity scope.
@@ -1107,8 +1106,8 @@ test('each boot renders pages and errors with the application renderPage and its
 		});
 
 		expect(visited.status).toBe(404);
-		expect(await visited.text()).toBe(
-			`<main>${name}: The page you requested was not found.</main>`,
+		expect(await visited.text()).toContain(
+			`<body>${name}<div id="strata-page"><main>The page you requested was not found.</main></div>`,
 		);
 	}
 });
@@ -3429,7 +3428,6 @@ test.each(['default', 'replacement'] as const)(
 
 		const { app } = await fixture({
 			frontend: 'react',
-			register: { renderPage: () => '<main>fixture</main>' },
 			routes: (dependencies) =>
 				buildApplicationRoutes(dependencies, [module], { frontend: 'react' }),
 			createContextProviders: () => [

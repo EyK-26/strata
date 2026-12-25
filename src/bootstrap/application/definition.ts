@@ -299,11 +299,7 @@ async function assertRoot(app: ApplicationDefinition, root: string): Promise<voi
 		return;
 	}
 
-	const kinds: readonly (keyof RegisteredDeclarations)[] = app.frontend
-		? [...DISCOVERED_AT_BOOT, 'renderPage']
-		: DISCOVERED_AT_BOOT;
-
-	const unlisted = kinds.filter((kind) => app.register?.[kind] === undefined);
+	const unlisted = DISCOVERED_AT_BOOT.filter((kind) => app.register?.[kind] === undefined);
 
 	if (unlisted.length > 0) {
 		throw bootRefusal(

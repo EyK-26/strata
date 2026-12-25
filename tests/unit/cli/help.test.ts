@@ -55,7 +55,7 @@ const sentinel = 'throw new Error("describing a command must not import applicat
 const application = {
 	'package.json': '{"name":"acme"}',
 	'src/app.ts': `${sentinel}\nexport default { frontend: "react" };`,
-	'resources/js/render.tsx': sentinel,
+	'resources/js/pages/home.tsx': sentinel,
 	'src/db/seed.ts': sentinel,
 };
 

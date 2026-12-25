@@ -9,11 +9,12 @@ async function render(
 	views: ModuleServices['views'],
 	name: string,
 	data: Record<string, unknown>,
+	title: string,
 	request: Request,
 	start: number,
 ) {
 	const rendering = performance.now();
-	const response = await views.render(name, data, { request });
+	const response = await views.render(name, data, { request, layout: { title } });
 	response.headers.set(
 		'server-timing',
 		`page;dur=${rendering - start}, view;dur=${performance.now() - rendering}`,
@@ -32,7 +33,8 @@ class BenchOrmController {
 		return render(
 			this.views,
 			'home',
-			{ layout: { title: 'Workspace dashboard' } },
+			{},
+			'Workspace dashboard',
 			request,
 			performance.now(),
 		);
@@ -46,7 +48,8 @@ class BenchOrmController {
 		return render(
 			this.views,
 			'shop/catalog',
-			{ layout: { title: 'Product details' }, products: [toCatalogProduct(item)] },
+			{ products: [toCatalogProduct(item)] },
+			'Product details',
 			request,
 			start,
 		);
@@ -63,10 +66,8 @@ class BenchOrmController {
 		return render(
 			this.views,
 			'shop/catalog',
-			{
-				layout: { title: `Catalog page ${meta.page} of ${meta.last_page}` },
-				products: data.map(toCatalogProduct),
-			},
+			{ products: data.map(toCatalogProduct) },
+			`Catalog page ${meta.page} of ${meta.last_page}`,
 			request,
 			start,
 		);
@@ -79,7 +80,8 @@ class BenchOrmController {
 		return render(
 			this.views,
 			'shop/catalog',
-			{ layout: { title: 'Full catalog' }, products: products.map(toCatalogProduct) },
+			{ products: products.map(toCatalogProduct) },
+			'Full catalog',
 			request,
 			start,
 		);

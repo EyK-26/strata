@@ -731,7 +731,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 	 */
 	async function loadDeclarations(
 		environment: Readonly<Record<string, string | undefined>>,
-		views: boolean,
 		warn: (message: string) => void,
 		integrationJobs: readonly JobManifestEntry[],
 	) {
@@ -770,13 +769,11 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		const [schedule] = values(await discover('schedule', root, options));
 
-		const [renderPage] = views ? values(await discover('renderPage', root, options)) : [];
-
 		for (const message of await misplacedDirectories(root)) {
 			warn(message);
 		}
 
-		return { models, policies, providers, modules, listeners, jobs, schedule, renderPage };
+		return { models, policies, providers, modules, listeners, jobs, schedule };
 	}
 
 	const {
@@ -1007,12 +1004,11 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		// with, and every model is composed before any connection, provisioning or migration.
 		const declared = await loadDeclarations(
 			env,
-			isViewsMode(frontendMode),
 			(message) => logger.warn(message),
 			integrations.jobs,
 		);
 
-		const { modules, renderPage } = declared;
+		const { modules } = declared;
 
 		// A module's services are declared like the application's.
 		const serviceDeclarations = [
@@ -1240,7 +1236,8 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 					},
 					...createApplicationProviders({
 						definition,
-						renderPage,
+						root: definition.root,
+						serving: profile.mode === 'http',
 						jobs: declared.jobs,
 						env,
 						auth,

@@ -60,8 +60,31 @@ describe('redirect parsing boundaries', () => {
 });
 
 describe('fragment handling', () => {
-	test('drops the fragment whether it follows or precedes the query string', () => {
-		expect(sanitizeInternalPath('/orders?page=2#summary')).toBe('/orders?page=2');
-		expect(sanitizeInternalPath('/orders#summary?page=2')).toBe('/orders');
+	test('keeps the fragment, which a browser scrolls to and sends nowhere', () => {
+		expect(sanitizeInternalPath('/orders?page=2#summary')).toBe('/orders?page=2#summary');
+		expect(sanitizeInternalPath('/orders#summary?page=2')).toBe('/orders#summary?page=2');
+		expect(redirectResponse('/posts/7#comment-5').headers.get('location')).toBe(
+			'/posts/7#comment-5',
+		);
+		expect(sanitizeInternalPath('/orders#')).toBe('/orders');
+		expect(sanitizeInternalPath('/orders#café crème')).toBe('/orders#caf%C3%A9%20cr%C3%A8me');
+	});
+
+	test.each([
+		['a tab', '/a#x\ty'],
+		['a line feed', '/a#x\ny'],
+		['a carriage return', '/a#x\r\nSet-Cookie: a=b'],
+		['a relative path', 'a#x'],
+		['a protocol-relative target', '//evil.test#x'],
+		['a backslash', '/a#\\evil.test'],
+		['a scheme separator', '/a#https://evil.test'],
+		['a colon and slash', '/a#x:/evil.test'],
+		['a colon and backslash', '/a#x:\\evil.test'],
+		['an encoded protocol-relative target', '/%2Fevil.test#x'],
+		['an encoded backslash', '/a#%5Cevil.test'],
+		['an encoded scheme', '/a#http%3Aevil.test'],
+		['an encoding that does not decode', '/a#%E0%A4%A'],
+	])('still rejects %s beside a fragment', (_case, target) => {
+		expect(sanitizeInternalPath(target, '/fallback')).toBe('/fallback');
 	});
 });

@@ -694,22 +694,30 @@ describe('declared routes at runtime', () => {
 		container.set(
 			CORE_VIEW_RENDERER_TOKEN,
 			new ViewRenderer({
-				render: async (name, data) => {
-					if (name === 'broken') {
+				render: async (page, data) => {
+					if (page === Broken) {
 						throw new Error('template failed');
 					}
 
-					return `${name} ${JSON.stringify(data)}`;
+					return `${(page as { name: string }).name} ${JSON.stringify(data)}`;
 				},
 			}),
 		);
 
+		function Home(_props: { name: string }) {
+			return null;
+		}
+
+		function Broken() {
+			return null;
+		}
+
 		class Pages {
 			home({ visitor }: Context) {
-				return view('home', { name: visitor?.name ?? 'guest' }, { layout: false, status: 201 });
+				return view(Home, { name: visitor?.name ?? 'guest' }, { layout: false, status: 201 });
 			}
 			broken() {
-				return view('broken');
+				return view(Broken, {});
 			}
 			data() {
 				return { plain: true };
@@ -741,7 +749,7 @@ describe('declared routes at runtime', () => {
 		const home = await request('/');
 
 		expect(home.status).toBe(201);
-		expect(await home.text()).toBe('home {"name":"guest"}');
+		expect(await home.text()).toBe('Home {"name":"guest"}');
 		expect((await request('/done')).headers.get('location')).toBe('/');
 		expect((await request('/nothing')).status).toBe(500);
 		expect((await request('/broken')).status).toBe(500);
@@ -756,8 +764,14 @@ describe('declared routes at runtime', () => {
 
 		container.set(
 			CORE_VIEW_RENDERER_TOKEN,
-			new ViewRenderer({ render: async (name, data) => `${name} ${JSON.stringify(data)}` }),
+			new ViewRenderer({
+				render: async (page, data) => `${(page as { name: string }).name} ${JSON.stringify(data)}`,
+			}),
 		);
+
+		function Create(_props: { values: Record<string, unknown>; errors: unknown }) {
+			return null;
+		}
 
 		class Form extends WebFormRequest.rules({ title: [required(), stringRule()] }) {}
 
@@ -776,11 +790,7 @@ describe('declared routes at runtime', () => {
 							throw error;
 						}
 
-						return view(
-							'tasks/create',
-							{ values, errors: error.details },
-							{ layout: false, status: 422 },
-						);
+						return view(Create, { values, errors: error.details }, { layout: false, status: 422 });
 					}
 				},
 				{ csrf: 'exempt' },

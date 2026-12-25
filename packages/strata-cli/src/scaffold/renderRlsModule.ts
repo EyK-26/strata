@@ -69,7 +69,7 @@ export default class ${moduleName}Policy extends Policy {}
 		files,
 		table,
 		migration,
-		...renderModuleWebScaffold(moduleName, collection, withWeb),
+		...renderModuleWebScaffold(moduleName, moduleSlug, collection, withWeb),
 		collection,
 	};
 }

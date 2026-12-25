@@ -9,24 +9,26 @@ import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view';
 import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import type { PageRendererOptions, RenderContext } from '../../src/bootstrap/react/renderer';
 import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { fakePageRenderer } from '../helpers/fakePageRenderer';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
-function renderPage(_name: string, data: Record<string, unknown>): string {
-	const organizations = data.organizations as unknown[];
+const shell = fakePageRenderer((_name, _data, { layoutData, csrfToken }) => {
+	const organizations = layoutData?.organizations as unknown[];
 
-	const flash = data.flash as { message: string } | null;
+	const flash = layoutData?.flash as { message: string } | null;
 
 	return [
-		data.appName,
-		data.section,
+		layoutData?.appName,
+		layoutData?.section,
 		organizations.length,
-		data.csrfToken,
+		csrfToken,
 		flash?.message ?? 'none',
 	].join('|');
-}
+});
 
 async function register(provider: ReturnType<typeof createViewProvider>) {
 	const container = new ServiceContainer();
@@ -55,39 +57,6 @@ async function renderShell(
 }
 
 describe('view provider layout data', () => {
-	test('pages and error pages link to routes by name', async () => {
-		const links: unknown[] = [];
-
-		const container = await register(
-			createViewProvider({
-				enabled: true,
-				env: { APP_ENV: 'test' },
-				renderPage: (_name, data) => {
-					links.push(data.url);
-
-					return '';
-				},
-				data: { loadUser: async () => null },
-			}),
-		);
-
-		const request = new Request('https://app.example.test/');
-
-		await container.resolve(CORE_VIEW_RENDERER_TOKEN).render('shell', {}, { request });
-		await container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)({
-			request,
-			status: 404,
-			title: 'Not found',
-			message: 'Missing',
-		});
-
-		expect(links).toHaveLength(2);
-		for (const url of links) {
-			// Nothing is registered, so the name is unknown to the application's routes.
-			expect(() => (url as (name: string) => string)('nowhere')).toThrow('Unknown route');
-		}
-	});
-
 	test('explicit csrf and flash options are captured at construction and used for each request', async () => {
 		const csrf: CsrfTokenOptions = {
 			secret: 'explicit-view-csrf-secret-at-least-32-chars',
@@ -104,7 +73,7 @@ describe('view provider layout data', () => {
 		const options: ViewProviderOptions = {
 			enabled: true,
 			env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-			renderPage,
+			createRenderer: shell,
 			data: {
 				csrf: { ...csrf },
 				flash: { ...flash },
@@ -143,7 +112,7 @@ describe('view provider layout data', () => {
 			createViewProvider({
 				enabled: true,
 				env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-				renderPage,
+				createRenderer: shell,
 				data: {
 					csrf: {
 						secret: 'explicit-view-csrf-secret-at-least-32-chars',
@@ -167,10 +136,32 @@ describe('view provider layout data', () => {
 	});
 });
 
-test('shared request props override page props without changing the caller data', async () => {
+test.each([
+	['test', true],
+	['development', false],
+	['production', false],
+])('records rendered pages for assertPage under APP_ENV=%s: %p', async (APP_ENV, recording) => {
+	let seen: boolean | undefined;
+
+	await register(
+		createViewProvider({
+			enabled: true,
+			env: { APP_ENV, SESSION_SECRET: 's'.repeat(48) },
+			createRenderer: async (options) => {
+				seen = options.recording;
+
+				return shell();
+			},
+		}),
+	);
+
+	expect(seen).toBe(recording);
+});
+
+test('a page gets exactly its data, and the shared request data goes to the layout', async () => {
 	const seen: Array<Request | undefined> = [];
 
-	const calls: Array<{ name: string; data: Record<string, unknown> }> = [];
+	const calls: Array<{ data: object; context: RenderContext }> = [];
 
 	const container = await register(
 		createViewProvider({
@@ -184,11 +175,11 @@ test('shared request props override page props without changing the caller data'
 				},
 				extra: { source: 'shared' },
 			},
-			renderPage: async (name, data) => {
-				calls.push({ name, data });
+			createRenderer: fakePageRenderer((_name, data, context) => {
+				calls.push({ data, context });
 
 				return 'rendered';
-			},
+			}),
 		}),
 	);
 
@@ -196,7 +187,7 @@ test('shared request props override page props without changing the caller data'
 
 	const explicit = new Request('https://app.test/explicit');
 
-	const props = { source: 'page', appName: 'spoofed', unique: 42, csrfToken: 'spoofed' };
+	const props = { source: 'page', appName: 'page app', csrfToken: 'page token' };
 
 	await runWithRequestMeta({ request: ambient, ipAddress: null, userAgent: null }, async () => {
 		const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
@@ -207,36 +198,49 @@ test('shared request props override page props without changing the caller data'
 		);
 	});
 	expect(seen).toEqual([ambient, explicit]);
-	expect(calls.map((call) => call.name)).toEqual(['account', 'account']);
-	for (const call of calls) {
-		expect(call.data).toMatchObject({ source: 'shared', appName: 'Owned app', unique: 42 });
-		expect(call.data.csrfToken).not.toBe('spoofed');
+	for (const { data, context } of calls) {
+		expect(data).toEqual(props);
+		expect(context.layoutData).toMatchObject({ source: 'shared', appName: 'Owned app' });
+		expect(context.csrfToken).not.toBe('page token');
 	}
-
-	expect(props).toEqual({ source: 'page', appName: 'spoofed', unique: 42, csrfToken: 'spoofed' });
 });
 
-test('React pages require an app renderer while API mode can omit it', async () => {
-	for (const options of [
-		{ env: { FRONTEND_MODE: 'react', APP_ENV: 'test' } },
-		{ enabled: true, env: { FRONTEND_MODE: 'api', APP_ENV: 'test' } },
-	]) {
-		await expect(register(createViewProvider(options))).rejects.toThrow(
-			'React pages require a renderPage function: export one from resources/js/render.tsx.',
+test('a renderer is made only for pages, with the settings of its boot', async () => {
+	const made: PageRendererOptions[] = [];
+
+	const createRenderer = async (options: PageRendererOptions) => {
+		made.push(options);
+
+		return fakePageRenderer(() => '')();
+	};
+
+	for (const env of [{ FRONTEND_MODE: 'api' }, { FRONTEND_MODE: 'react' }]) {
+		await register(createViewProvider({ env, enabled: false, createRenderer }));
+	}
+
+	const api = await register(createViewProvider({ env: { FRONTEND_MODE: 'api' }, createRenderer }));
+
+	expect(() => api.resolve(CORE_VIEW_TOKEN)).toThrow();
+	expect(made).toEqual([]);
+
+	for (const APP_ENV of ['production', 'test']) {
+		await register(
+			createViewProvider({
+				enabled: true,
+				env: { APP_ENV, SESSION_SECRET: 'a-session-secret-of-at-least-32-characters' },
+				root: '/srv/app',
+				serving: true,
+				createRenderer,
+			}),
 		);
 	}
 
-	const api = await register(createViewProvider({ env: { FRONTEND_MODE: 'api' } }));
-
-	expect(() => api.resolve(CORE_VIEW_TOKEN)).toThrow();
-	const disabled = await register(
-		createViewProvider({
-			enabled: false,
-			env: { FRONTEND_MODE: 'react' },
-		}),
-	);
-
-	expect(() => disabled.resolve(CORE_VIEW_TOKEN)).toThrow();
+	expect(
+		made.map(({ root, serving, production, recording }) => [root, serving, production, recording]),
+	).toEqual([
+		['/srv/app', true, true, false],
+		['/srv/app', true, false, true],
+	]);
 });
 
 test('page callback rejection propagates and can be retried', async () => {
@@ -248,7 +252,7 @@ test('page callback rejection propagates and can be retried', async () => {
 		createViewProvider({
 			enabled: true,
 			env: { APP_ENV: 'test' },
-			renderPage: () => {
+			createRenderer: fakePageRenderer(() => {
 				calls++;
 
 				if (calls === 1) {
@@ -256,7 +260,7 @@ test('page callback rejection propagates and can be retried', async () => {
 				}
 
 				return 'recovered';
-			},
+			}),
 		}),
 	);
 
@@ -268,7 +272,7 @@ test('page callback rejection propagates and can be retried', async () => {
 });
 
 test('error pages render with a guest layout or the request’s established display user', async () => {
-	const calls: Array<{ name: string; data: Record<string, unknown> }> = [];
+	const calls: Array<{ name: string; data: object; context: RenderContext }> = [];
 
 	const container = await register(
 		createViewProvider({
@@ -280,11 +284,11 @@ test('error pages render with a guest layout or the request’s established disp
 					throw new Error('Persistence is unavailable');
 				},
 			},
-			renderPage(name, data) {
-				calls.push({ name, data });
+			createRenderer: fakePageRenderer((name, data, context) => {
+				calls.push({ name, data, context });
 
 				return '<title>Custom error page</title>';
-			},
+			}),
 		}),
 	);
 
@@ -311,9 +315,12 @@ test('error pages render with a guest layout or the request’s established disp
 	).toBe('<title>Custom error page</title>');
 	expect(calls[0]).toMatchObject({
 		name: 'errors/not-found',
-		data: { layout: { title: 'Not Found' }, status: 404, currentUser: null },
+		data: { status: 404 },
+		context: { layout: { title: 'Not Found' }, layoutData: { currentUser: null } },
 	});
-	expect(calls[1]?.data.currentUser).toMatchObject({ id: 8, name: 'Owner' });
+	expect(calls[1]?.context.layoutData?.currentUser).toMatchObject({ id: 8, name: 'Owner' });
+	// A signed-in layout posts to the account routes on an error page too.
+	expect(calls[1]?.context.route?.('auth.logout')).toEqual(['POST', '/logout']);
 });
 
 test('web requests clear stale session cookies and default authenticated HTML to private no-store', async () => {

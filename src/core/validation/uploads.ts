@@ -1,20 +1,25 @@
-import { ValidationError } from '../errors/http';
+import { HttpError, ValidationError } from '../errors/http';
 import { parseMultipartUpload, validateUploadFile } from '../http/parseMultipartUpload';
 import { assertUploadLimit } from '../http/uploadLimit';
 import { DEFAULT_MAX_UPLOAD_BYTES, isAllowedMimeType } from '../http/uploads';
 import { transformImageContents } from '../media/imageTransform';
 
+import type { ValidationRule, ValueValidationRule } from './rules';
+
 type Limits = { maxBytes?: number };
+
+type FileValidationRule = ValueValidationRule<File, 'file'> & {
+	verify(file: File, field: string): Promise<void>;
+};
 
 function invalid(field: string, message: string) {
 	return new ValidationError('The given data was invalid.', { [field]: [message] });
 }
 
-/** An asynchronous rule for one multipart part or a bounded File, after authorization. */
-export function fileRule({
-	types,
-	maxBytes = DEFAULT_MAX_UPLOAD_BYTES,
-}: Limits & { types: readonly string[] }) {
+type FilePolicy = Limits & { types: readonly string[] };
+
+/** Read and check one multipart part or a bounded File, after authorization. */
+export function fileReader({ types, maxBytes = DEFAULT_MAX_UPLOAD_BYTES }: FilePolicy) {
 	const allowed = new Set(types);
 
 	if (
@@ -45,8 +50,53 @@ export function fileRule({
 	};
 }
 
+/**
+ * A file field of a request class; the validated input holds the `File`. Its declared type and
+ * size are checked with the other rules, and its content before the request is accepted.
+ */
+export function fileRule(policy: FilePolicy): FileValidationRule {
+	const read = fileReader(policy);
+
+	const { types, maxBytes = DEFAULT_MAX_UPLOAD_BYTES } = policy;
+
+	const rule: ValidationRule = (field, value) => {
+		if (value === undefined || value === null) {
+			return undefined;
+		}
+
+		if (!(value instanceof File) || value.size === 0) {
+			return `"${field}" must be a file that is not empty.`;
+		}
+
+		if (value.size > maxBytes) {
+			return `"${field}" must be at most ${maxBytes} bytes.`;
+		}
+
+		return types.includes(value.type.split(';', 1)[0] ?? '')
+			? undefined
+			: `"${field}" has a file type that is not accepted.`;
+	};
+
+	return Object.assign(rule, {
+		valueKind: 'file' as const,
+		normalize: (value: unknown) => (value instanceof File ? value : undefined),
+		schema: { type: 'string', format: 'binary' } as const,
+		async verify(file: File, field: string): Promise<void> {
+			try {
+				await read(file, field);
+			} catch (error) {
+				if (error instanceof HttpError && error.status < 500) {
+					throw invalid(field, error.message);
+				}
+
+				throw error;
+			}
+		},
+	});
+}
+
 /** Decode the image under Bun's pixel ceiling. Return fresh encoded bytes, never the original container. */
-export function imageRule({
+export function imageReader({
 	maxBytes = DEFAULT_MAX_UPLOAD_BYTES,
 	maxWidth = 4096,
 	maxHeight = 4096,
@@ -55,7 +105,7 @@ export function imageRule({
 		throw new RangeError('Expected image dimensions from 1 to 4096.');
 	}
 
-	const read = fileRule({
+	const read = fileReader({
 		types: ['image/jpeg', 'image/webp', 'image/gif', 'image/png'],
 		maxBytes,
 	});

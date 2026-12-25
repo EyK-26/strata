@@ -405,6 +405,10 @@ describe('generated dependency ranges', () => {
 			'@node-saml/node-saml',
 			'@simplewebauthn/server',
 			'@types/bun',
+			'@types/react',
+			'@types/react-dom',
+			'react',
+			'react-dom',
 			'typescript',
 		]);
 

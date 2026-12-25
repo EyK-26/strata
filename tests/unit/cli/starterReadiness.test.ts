@@ -55,7 +55,7 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 		expect(services[name]?.healthcheck).toBeUndefined();
 	}
 
-	expect(renderDockerfile()).not.toContain('HEALTHCHECK');
+	expect(renderDockerfile(true)).not.toContain('HEALTHCHECK');
 
 	// Redis 8 images no longer declare VOLUME /data; a named volume keeps it across `down`.
 	expect(services.redis?.volumes).toEqual(['redisdata:/data']);

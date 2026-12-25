@@ -6,6 +6,7 @@ import { buildRouteUrl, parsePathTemplate, type PathTemplate, type RouteValue } 
 
 interface NamedRoute {
 	readonly path: string;
+	readonly methods: readonly string[];
 	/** The route set and module that declared the name. */
 	readonly routes: object;
 	readonly source: string;
@@ -52,4 +53,13 @@ function routeUrls(application: () => object): UrlFor {
 	};
 }
 
-export { registerRoute, routeUrls };
+/** The declared verb and path of a named route, for the forms and links of a page. */
+function namedRoute(application: object, name: string): [method: string, path: string] | undefined {
+	const route = registries.get(application)?.get(name);
+
+	const [method] = route?.methods ?? [];
+
+	return route && method ? [method, route.path] : undefined;
+}
+
+export { namedRoute, registerRoute, routeUrls };

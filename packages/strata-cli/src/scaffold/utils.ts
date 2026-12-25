@@ -175,7 +175,7 @@ function assertUnreservedTableName(table: string, command: string): void {
 }
 
 function webViewsDirectory(pluralSlug: string): string {
-	return join(process.cwd(), 'resources', 'js', 'Pages', toPascalCase(pluralSlug));
+	return join(process.cwd(), 'resources', 'js', 'pages', pluralSlug);
 }
 
 export {

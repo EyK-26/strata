@@ -168,7 +168,7 @@ describe('createOpenApiGenerateCommand', () => {
 });
 
 describe('registerAppOpenApiRoutes', () => {
-	test('excludes only HTML and catch-all routes from immutable metadata', async () => {
+	test('excludes only HTML, catch-all and framework routes from immutable metadata', async () => {
 		const inventory = await registerAppOpenApiRoutes(async () => ({
 			routes: composeRouteMaps(
 				compileRouteMap(
@@ -181,6 +181,7 @@ describe('registerAppOpenApiRoutes', () => {
 				),
 				{
 					'/app': () => new Response(),
+					'/_strata/pages/:file': () => new Response(),
 					'/*': () => new Response(),
 					'/api/*': () => new Response(),
 					'/health': () => new Response(),

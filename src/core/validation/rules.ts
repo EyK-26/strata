@@ -63,7 +63,7 @@ type RulesFor<TField extends FieldRules> = TField extends {
 
 type RequiredValidationRule = ValidationRule & { readonly required: true };
 
-type ValueKind = 'string' | 'integer' | 'enum' | 'boolean' | 'number' | 'array' | 'object';
+type ValueKind = 'string' | 'integer' | 'enum' | 'boolean' | 'number' | 'array' | 'object' | 'file';
 
 type DefaultedValidationRule<T> = ValidationRule & { readonly defaultValue: T };
 
@@ -928,6 +928,7 @@ export type {
 	ValidatedObject,
 	ValidationRule,
 	ValidationSchema,
+	ValueValidationRule,
 };
 export {
 	arrayRule,

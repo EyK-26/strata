@@ -119,6 +119,7 @@ const CORE_SUBPATHS = [
 	'http/csrfToken',
 	'http/etag',
 	'http/flashSession',
+	'http/formState',
 	'http/flashMiddleware',
 	'http/formRequest',
 	'http/middleware',
@@ -222,7 +223,6 @@ const CORE_SUBPATHS = [
 	'validation/rules',
 	'validation/uploads',
 	'view',
-	'view/navigation',
 	'view/tokens',
 ] as const;
 
@@ -256,6 +256,10 @@ const BOOTSTRAP_SUBPATHS = [
 	'membershipService',
 	'metricsRoutes',
 	'queue/defaultJobs',
+	'react',
+	'react/build',
+	'react/hydrate',
+	'react/renderer',
 	'routePlan',
 	'routes',
 	'schedule',
@@ -334,8 +338,8 @@ function buildExports(
 		exports[`./${subpath}`] = {
 			types:
 				packageName === 'core' ? resolveCoreTypesPath(subpath) : resolveBootstrapTypesPath(subpath),
-			...(packageName === 'core' && subpath === 'view/navigation'
-				? { browser: './dist/browser/navigation.js' }
+			...(packageName === 'bootstrap' && (subpath === 'react' || subpath === 'react/hydrate')
+				? { browser: `./dist/browser/${subpath}.js` }
 				: {}),
 			import: `./dist/entries/${subpath}.js`,
 			default: `./dist/entries/${subpath}.js`,

@@ -144,8 +144,8 @@ src/
   jobs/                   Queue jobs
   listeners/              Event listeners
   schedule.ts             Scheduled tasks
-resources/js/Pages/       Server-rendered React pages
-resources/js/Layouts/     Shared React layouts
+resources/js/pages/       React pages, one component per file
+resources/js/layout.tsx   The layout around every page
 ```
 
 A new application holds only the files it uses; a directory appears with its first file.
@@ -344,27 +344,77 @@ field from them.
 
 The hidden input is optional, since an unchecked box already means `false`.
 
-A route's `input` answers an invalid post with the 422 error page. To show the form again,
-leave `input` off a web route and validate in the handler:
+### Forms in pages
 
-```ts
-async store({ request }: Context) {
-	const values = Object.fromEntries(await request.clone().formData());
+A page writes a form with `useForm` and `<Form>`, naming the route that receives it:
 
-	try {
-		await Task.create(await new StoreTaskForm().validate(request));
+```tsx
+import { Form, useForm } from '@getstrata/bootstrap/react';
 
-		return redirect('/tasks');
-	} catch (error) {
-		if (!(error instanceof ValidationError)) throw error;
+export default function CreateTask() {
+	const form = useForm('tasks.store', { title: '', done: false });
 
-		return view('tasks/create', { values, errors: error.details }, { status: 422 });
-	}
+	return (
+		<Form form={form}>
+			<label htmlFor={form.field('title').id}>Title</label>
+			<input {...form.field('title')} />
+			{form.errors.title && <p id={form.errorId('title')}>{form.errors.title}</p>}
+			<input type='checkbox' {...form.field('done')} /> Done
+			<button type='submit' disabled={form.processing}>
+				Create
+			</button>
+		</Form>
+	);
 }
 ```
 
-`StoreTaskForm` extends `WebFormRequest.rules({ ... })`; `ValidationError` is from
-`@getstrata/core/errors/http`.
+```ts
+// src/routes/web.ts
+tasks: resource('/tasks', TaskWebController, {
+	model: Task,
+	input: { store: StoreTaskRequest, update: StoreTaskRequest },
+	only: ['create', 'store'],
+}),
+
+// The controller
+create() {
+	return view(CreateTask, {});
+}
+
+async store({ input }: Context<{ input: typeof StoreTaskRequest }>) {
+	await Task.create(input);
+
+	return redirect('/tasks');
+}
+```
+
+The route's `input` class validates the post; `StoreTaskRequest` here extends
+`WebFormRequest.rules({ ... })`. The route names and the field names are checked against the
+routes and input classes. `<Form>` adds the CSRF token, sends `PUT`, `PATCH` and `DELETE`
+routes as `?_method=`, and posts multipart when a field starts as `null` or a `File`. A route
+with parameters takes them as `useForm(name, fields, { params: { task: task.id } })`.
+
+A refused post shows the form again with `errors` and what was typed, but never a file, nor a
+field whose name says it is secret: a password, passcode, passphrase, token, secret, API,
+access or private key, card number or CVC, PIN or one-time, two-factor or recovery code. A plain
+`code` is kept. Name any other field not to send back in `static sensitive` of the input class:
+
+```ts
+class OpenAccount extends WebFormRequest.rules({ iban: [required(), stringRule()] }) {
+	static sensitive = ['iban'];
+}
+```
+
+`errors.form` is the message about the form as a
+whole. A handler may refuse a post itself, for a check the input class cannot make, by throwing
+`ValidationError` from `@getstrata/core/errors/http` with messages by field.
+
+Without JavaScript in the page the post is an ordinary one: the framework redirects back to the
+page with the errors in a short-lived encrypted cookie. In a page with `export const hydrate =
+true` the form is sent in the background: errors appear in place, and `processing` and
+`progress` follow the request. A route that such a form posts to answers with `redirect()`,
+whose target may end in a fragment such as `#comment-5`. The forms of the account pages are
+posted by the browser even when their page hydrates.
 
 A `WebFormRequest` subclass with its own `parse` method receives the last value of a
 repeated field and no files. Pass `{ preserveRepeated: true }` to the constructor to
@@ -477,7 +527,10 @@ the operation, on other query shapes, on a `$ref` it cannot resolve, on a `defau
 `defineRoutes({...})` values. A key names its route (`api.tasks.show`, or `home` in `web.ts`;
 in a module `billing.api.invoices.show`, or `api.tickets.show` where the key already names the
 module `ticket`),
-for `url()` and `route:show`. API paths are served under the configured prefix.
+for `url()`, a page's `route()` and `useForm`, and `route:show`. API paths are served under the
+configured prefix. The names are checked at compile time through `RouteRegistry`, which a
+generated application declares in `src/app.ts` for its route files, and each module in its
+`index.ts`.
 
 ```ts
 import { defineRoutes, get, group, resource } from '@getstrata/bootstrap/routes';
@@ -537,7 +590,7 @@ export class TaskController {
 ```
 
 `input` validates the body before the handler, `output` serializes what it returns, and
-`pagination: true` sends a page as `{ data, meta }`. A web route returns `view(name, data)`,
+`pagination: true` sends a page as `{ data, meta }`. A web route returns `view(Page, data)`,
 `redirect(path)` or a `Response`.
 
 `resource` declares `index`, `store`, `show`, `update` and `destroy`, and `create` and `edit`
@@ -671,43 +724,50 @@ Use transactions for multi-write workflows. See [databases](DATABASE.md).
 
 ## Views and errors
 
-In a React app, run `bun strata make:view tasks/index` to create
-`resources/js/Pages/Tasks/Index.tsx`. Add a web route that returns the view.
+In a React app, a page is the default export of a file under `resources/js/pages`; `bun strata
+make:view tasks/index` writes one. A route or controller imports it and returns it with its
+data:
 
 ```ts
-return view('tasks/index', { tasks });
+import TaskIndex from '../../../resources/js/pages/tasks/index.tsx';
+
+return view(TaskIndex, { tasks }, { layout: { title: 'Tasks' } });
 ```
 
-To check page names and props, give the renderer your page map once, where you
-resolve it: `views.withPages<AppPages>()` with
-`type AppPages = { 'tasks/index': { tasks: TaskRecord[] } }`. A typed renderer
-rejects unlisted page names and wrong props, and makes props required when a page
-has required fields; `namespace('tasks')` narrows it to the pages under `tasks/`.
-The default renderer accepts any name with optional props. Types only; rendering
-is unchanged.
+The page receives exactly that data as its props, and `view()` checks it against the
+component's prop types. The options also take `status`, `headers` and `layout: false`.
 
-Your page receives the controller data in its `data` prop. The shared layout also
-receives the current user, flash messages and CSRF token. Use JSX expressions for
-user-supplied values. The renderer discovers pages once when the app loads.
-Restart the server after adding a new page.
+`resources/js/layout.tsx`, when present, wraps every page. It receives `children`, the
+`layout` options of `view()` and the request's shared data: `currentUser`, `flash`,
+`csrfToken`, `cspNonce` and `appName`. No page sees them; pass a page what it shows.
+`route(name, params)` from `@getstrata/bootstrap/react` gives the URL of a named route to a
+page or the layout.
 
-Pages render to HTML on the server. Use native links, forms and CSS for browser
-interaction. React event handlers and hooks such as `useState` do not run in the
-browser unless you add your own client entry point and hydration. The starter
-serves CSS and browser scripts under `/assets/`. The default CSP permits external
-same-origin scripts and stylesheets, and a `<script nonce={data.cspNonce}>` or
-`<style nonce={data.cspNonce}>` when `data.cspNonce` is narrowed to a string. JSX
-`style={{ ... }}` attributes need an explicit CSP change. Prefer stylesheet classes.
+Pages render to HTML on the server, so links, forms and CSS work as they are. React event
+handlers and hooks such as `useState` need the page to hydrate: add `export const hydrate =
+true` to its file. Its props must then be plain JSON data, and it is given no part of the
+layout's data. In the browser, `route()` and `useForm` know the route names written as string
+literals in the page and the files under `resources/js` it imports. The layout is never
+hydrated.
+
+`strata build` writes the browser scripts to `dist/pages`, which a production server requires
+to be current; other environments build in memory. The framework serves them under
+`/_strata/`, compressed for a browser that accepts gzip, where an application may declare no
+route. Run the build again after changing a page, as the generated Dockerfile does.
+
+The starter serves CSS and your own scripts under `/assets/`. The default CSP permits external
+same-origin scripts and stylesheets, and a `<script nonce={cspNonce}>` or
+`<style nonce={cspNonce}>` in the layout. JSX `style={{ ... }}` attributes need an explicit CSP
+change. Prefer stylesheet classes.
 
 Custom HTML renderers call `currentRequestMeta().resolveCspNonce?.()` while
 rendering the request. The first call creates the nonce. Later calls and the response policy share it.
-Never cache a nonce between requests. Generated views still receive `data.cspNonce`.
-Ordinary JSON responses do not need a nonce.
+Never cache a nonce between requests. Ordinary JSON responses do not need a nonce.
 
-The framework uses `errors/not-found` for 404, `errors/forbidden` for 403 and
-`errors/error` for other statuses. The corresponding starter pages are under
-`resources/js/Pages/Errors`. Each receives `status`, `title`, `message`, `errors`
-and the shared layout data. A route that established a user's identity can use
+The framework renders `pages/errors/not-found` for 404, `pages/errors/forbidden` for 403 and
+`pages/errors/error` for other statuses, or `errors/error` for a status whose page is missing.
+Each receives `status`, `title`, `message`, `errors` and `membershipRequired` as its props,
+inside the layout. A route that established a user's identity can use
 that snapshot in its error layout. If a custom renderer fails, the framework logs
 the rendering failure and supplies a built-in error page.
 

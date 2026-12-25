@@ -586,6 +586,18 @@ describe('route definitions', () => {
 		]);
 	});
 
+	test('keeps the paths under /_strata/ to the framework', () => {
+		for (const path of ['/_strata', '/_strata/mine', '/_STRATA/mine']) {
+			const routes = defineRoutes({ mine: get(path, run) });
+
+			expect(() =>
+				buildApplicationRoutes(dependencies(), [{ name: 'shop', webRoutes: routes }], {
+					frontend: 'react',
+				}),
+			).toThrow('Paths under /_strata/ belong to the framework.');
+		}
+	});
+
 	test('serves the conventional actions of each surface, narrowed by only', () => {
 		const routes = () =>
 			defineRoutes({ tasks: resource('/tasks', Tasks, { model: Task, key: 'slug' }) });
@@ -777,7 +789,9 @@ describe('route definitions', () => {
 		expect(Object.isFrozen(declaration)).toBe(true);
 		expect(Object.isFrozen(declaration.options)).toBe(true);
 		expect(Object.isFrozen(defineRoutes({ a: declaration }))).toBe(true);
-		expect(view('home')).toMatchObject({ name: 'home' });
+		const Home = () => null;
+
+		expect(view(Home, {})).toMatchObject({ page: Home });
 		expect(redirect('/').status).toBe(303);
 	});
 
@@ -1005,12 +1019,6 @@ describe('route definitions', () => {
 		buildApplicationRoutes(dependencies(), modules, { frontend: 'react' });
 
 		expect(seen).toEqual(['/later', '/api/v1/reports', '/api/v1/first']);
-	});
-
-	test('refuses view data under a name every page is given', () => {
-		expect(() => view('home', { url: 'https://example.test' })).toThrow(
-			'every page is given "url"',
-		);
 	});
 
 	test('fails the boot on a policy action that no method decides', async () => {

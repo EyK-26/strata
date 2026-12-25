@@ -40,6 +40,7 @@ import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { pageRoot } from '../helpers/pageRoot';
 import { providerContext as adapterContext } from '../helpers/providerContext';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
@@ -173,6 +174,20 @@ const auth: ApplicationAuthServices = {
 	},
 };
 
+/** Pages that show nothing, in a layout that reports what every request is given. */
+const LAYOUT_PAGES = {
+	'pages/probe.tsx': 'export default function Probe() { return null; }\n',
+	'pages/user.tsx': 'export default function User() { return null; }\n',
+	'layout.tsx': `export default function Layout({ currentUser, appName, oidcLogin }: any) {
+	const data = JSON.stringify({ user: currentUser, app: appName, oidc: oidcLogin });
+	return <script type="application/json" dangerouslySetInnerHTML={{ __html: data }} />;
+}
+`,
+};
+
+const layoutData = (html: string) =>
+	JSON.parse(/<script type="application\/json">(.*?)<\/script>/.exec(html)?.[1] ?? '');
+
 function definition(root: string): AppDefinition<ApplicationAuthServices> {
 	return {
 		root,
@@ -183,15 +198,11 @@ function definition(root: string): AppDefinition<ApplicationAuthServices> {
 		routes: () => ({}),
 		tenancy: 'none',
 		frontend: 'api',
-		register: {
-			renderPage: (_page, data) =>
-				JSON.stringify({ user: data.currentUser, app: data.appName, oidc: data.oidcLogin }),
-		},
 	};
 }
 
 test('application providers use captured frontend, config and dispatch capabilities', async () => {
-	const root = await mkdtemp(join(tmpdir(), 'strata-provider-services-'));
+	const root = await pageRoot(LAYOUT_PAGES);
 
 	const env: Record<string, string | undefined> = {
 		CACHE_DRIVER: 'array',
@@ -215,7 +226,8 @@ test('application providers use captured frontend, config and dispatch capabilit
 		providersFromScope(scope) {
 			const providers = createApplicationProviders({
 				definition: definition(root),
-				renderPage: definition(root).register?.renderPage,
+				root,
+				serving: false,
 				env,
 				auth,
 				cache: scope.resolve(CORE_CACHE_TOKEN),
@@ -255,7 +267,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 			() => rendered.render('probe', {}, { request }),
 		);
 
-		expect(JSON.parse(html).app).toBe('Captured');
+		expect(layoutData(html).app).toBe('Captured');
 	} finally {
 		expect((await handle.application.stop()).successful).toBe(true);
 		await rm(root, { recursive: true, force: true });
@@ -536,7 +548,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 }
 
 test('application view data renders established users and leaves provider selection to workspace login', async () => {
-	const root = await mkdtemp(join(tmpdir(), 'strata-user-view-'));
+	const root = await pageRoot(LAYOUT_PAGES);
 
 	const env: Record<string, string | undefined> = {
 		DATABASE_URL: 'postgres://fixture/app',
@@ -555,7 +567,8 @@ test('application view data renders established users and leaves provider select
 		providersFromScope(scope) {
 			const providers = createApplicationProviders({
 				definition: definition(root),
-				renderPage: definition(root).register?.renderPage,
+				root,
+				serving: false,
 				env,
 				auth,
 				cache: scope.resolve(CORE_CACHE_TOKEN),
@@ -597,10 +610,10 @@ test('application view data renders established users and leaves provider select
 			const rendered = await runWithEstablishedAuth(
 				request,
 				{ user, credentialSource: user ? 'session' : 'guest' },
-				() => engine.render('user', {}, { request, layout: false }),
+				() => engine.render('user', {}, { request }),
 			);
 
-			const data = JSON.parse(rendered);
+			const data = layoutData(rendered);
 
 			expect(data.app).toBe('Captured app');
 			// A global OIDC flag would advertise the provider on disallowed workspace hosts.

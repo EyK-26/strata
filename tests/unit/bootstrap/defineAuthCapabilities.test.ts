@@ -1,8 +1,8 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { tmpdir } from 'node:os';
 
 import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
+import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
@@ -12,11 +12,10 @@ const refused = (selection: object) => () => defineAuth(selection as never);
 
 function application(auth: object, frontend: 'react' | 'api' = 'react') {
 	return composeDefinition({
-		root: tmpdir(),
+		root: ACCOUNT_PAGES_ROOT,
 		frontend,
 		tenancy: 'none',
 		database: () => ({ url: 'postgresql://runtime:secret@127.0.0.1:1/x' }),
-		register: { renderPage: () => '' },
 		auth,
 	} as never);
 }

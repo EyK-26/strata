@@ -145,7 +145,7 @@ try {
 		'shop.ts.txt': 'src/modules/shop/index.ts',
 		'0010_shop.ts.txt': 'src/db/migrations/0010_shop.ts',
 		'shop.test.ts.txt': 'tests/shop.test.ts',
-		'CatalogPage.tsx.txt': 'resources/js/Pages/Shop/Catalog.tsx',
+		'CatalogPage.tsx.txt': 'resources/js/pages/shop/catalog.tsx',
 		'PrepareReceipt.ts.txt': 'src/listeners/Shop/PrepareReceipt.ts',
 	};
 

@@ -4,7 +4,7 @@ import { parseFormBody } from '@getstrata/core/http/parseFormBody';
 import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
 import { assertValidSignature } from '@getstrata/core/http/signedUrl';
 import { normalizeFieldErrors } from '@getstrata/core/http/webErrorResponse';
-import type { NamespacedViewRenderer } from '@getstrata/core/view';
+import type { ViewRenderer } from '@getstrata/core/view';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 
@@ -39,6 +39,8 @@ function validateFields<T>(
 export interface AccountWebControllerOptions {
 	/** Send verification links when registering an account. */
 	readonly emailVerification?: boolean;
+	/** Offer passkeys on the sign-in page. */
+	readonly passkeys?: boolean;
 	/** Display configured, enabled login providers. */
 	readonly github?: boolean;
 	readonly oidc?: boolean;
@@ -55,15 +57,56 @@ type AccountWebServices = Required<
 	};
 };
 
+/** The application's pages under `resources/js/pages/auth`, by file name. */
+export interface AccountViews {
+	render(
+		name: string,
+		data: object,
+		options: Parameters<ViewRenderer['render']>[2],
+	): Promise<Response>;
+}
+
+/** What a shown page says, besides its data. */
+interface Shown {
+	readonly request: Request;
+	readonly title: string;
+	readonly status?: number;
+	/** What `useForm` shows: the messages of each field, `form` for the form as a whole. */
+	readonly errors?: Readonly<Record<string, string | readonly string[]>>;
+	/** What was typed, never a password or a code. */
+	readonly old?: Readonly<Record<string, string>>;
+}
+
 /** Browser account actions rendered by the application's auth views. */
 export class AccountWebController {
 	constructor(
 		protected readonly authServices: AccountWebServices,
-		protected readonly views: NamespacedViewRenderer,
+		protected readonly views: AccountViews,
 		private readonly options: AccountWebControllerOptions = {},
 	) {}
 
-	private loginErrors(request: Request) {
+	/** Errors and old input reach the page's form as a refused post's do, never as page data. */
+	protected show(name: string, data: object, { request, title, status, errors, old }: Shown) {
+		const url = new URL(request.url);
+
+		return this.views.render(name, data, {
+			request,
+			status,
+			layout: { title },
+			form:
+				errors && Object.keys(errors).length
+					? {
+							posted: { verb: 'POST', action: `${url.pathname}${url.search}` },
+							errors: Object.fromEntries(
+								Object.entries(errors).map(([field, messages]) => [field, [messages].flat()]),
+							),
+							old: old ?? {},
+						}
+					: undefined,
+		});
+	}
+
+	private loginErrors(request: Request): Record<string, string> {
 		return (this.options.oidc || this.options.saml) &&
 			new URL(request.url).searchParams.get('sso_error') === '1'
 			? { form: 'Enterprise sign-in did not complete. Try again or contact your administrator.' }
@@ -75,29 +118,31 @@ export class AccountWebController {
 
 		const enterpriseSsoRequired = config.enterpriseSsoRequired(tenantId);
 
-		return {
-			enterpriseSsoRequired,
-			...(this.options.github
-				? {
-						githubLogin: Boolean(
-							!enterpriseSsoRequired &&
-							config.oauthEnabled &&
-							config.github.clientId &&
-							config.github.clientSecret,
-						),
-					}
-				: {}),
-			...(this.options.oidc
-				? { oidcLogin: config.enterpriseLoginAllowed(request, tenantId, 'oidc') }
-				: {}),
-			...(this.options.saml
-				? { samlLogin: config.enterpriseLoginAllowed(request, tenantId, 'saml') }
-				: {}),
-		};
+		const providers: { label: string; href: string }[] = [];
+
+		if (
+			this.options.github &&
+			!enterpriseSsoRequired &&
+			config.oauthEnabled &&
+			config.github.clientId &&
+			config.github.clientSecret
+		) {
+			providers.push({ label: 'Sign in with GitHub', href: '/auth/github' });
+		}
+
+		if (this.options.oidc && config.enterpriseLoginAllowed(request, tenantId, 'oidc')) {
+			providers.push({ label: 'Sign in with OIDC', href: '/auth/oidc' });
+		}
+
+		if (this.options.saml && config.enterpriseLoginAllowed(request, tenantId, 'saml')) {
+			providers.push({ label: 'Sign in with SAML', href: '/auth/saml' });
+		}
+
+		return { enterpriseSsoRequired, providers };
 	}
 
 	readonly verifyEmail: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const url = new URL(request.url);
 
@@ -123,7 +168,7 @@ export class AccountWebController {
 			);
 		}
 
-		return views.render('verify-email', { layout: { title: 'Verify email' } }, { request });
+		return this.show('verify-email', {}, { request, title: 'Verify email' });
 	};
 
 	readonly sendVerification: BusinessRouteHandler = async (request, ports) => {
@@ -149,38 +194,38 @@ export class AccountWebController {
 	private renderLogin(
 		request: Request,
 		tenantId: number,
-		fields: Record<string, unknown>,
-		status?: number,
+		refusal: Pick<Shown, 'status' | 'errors' | 'old'> = {},
 	) {
 		const providers = this.loginProviders(request, tenantId);
 
-		const missingProvider =
-			providers.enterpriseSsoRequired && !providers.oidcLogin && !providers.samlLogin;
+		// Where SSO is required, the enterprise providers are all there is.
+		const missingProvider = providers.enterpriseSsoRequired && !providers.providers.length;
 
-		return this.views.render(
+		return this.show(
 			'login',
 			{
-				layout: { title: 'Sign in' },
-				...fields,
 				...providers,
+				registrationEnabled: this.authServices.config.registrationEnabled,
+				passkeys: this.options.passkeys === true,
+			},
+			{
+				request,
+				title: 'Sign in',
+				...refusal,
 				...(missingProvider
 					? {
+							status: 403,
 							errors: {
 								form: 'Enterprise sign-in is unavailable at this address. Use your workspace sign-in URL or contact your administrator.',
 							},
 						}
 					: {}),
 			},
-			{ request, status: missingProvider ? 403 : status },
 		);
 	}
 
 	readonly showLogin: BusinessRouteHandler = (request, ports) =>
-		this.renderLogin(request, ports.established.tenant.id, {
-			errors: this.loginErrors(request),
-			email: '',
-			password: '',
-		});
+		this.renderLogin(request, ports.established.tenant.id, { errors: this.loginErrors(request) });
 
 	readonly login: BusinessRouteHandler = async (request, ports) => {
 		const fields = await parseFormBody(request);
@@ -192,25 +237,35 @@ export class AccountWebController {
 		const { id } = ports.established.tenant;
 
 		if (!input.valid) {
-			return this.renderLogin(request, id, { errors: input.errors, email }, 422);
+			return this.renderLogin(request, id, { errors: input.errors, old: { email }, status: 422 });
 		}
 
 		const outcome = await this.authServices.workflows.signInBrowser(ports, request, input.data);
 
 		if (outcome.status === 'denied') {
-			return this.renderLogin(
-				request,
-				id,
-				{ errors: { email: 'These credentials do not match our records.' }, email },
-				422,
-			);
+			return this.renderLogin(request, id, {
+				errors: { email: 'These credentials do not match our records.' },
+				old: { email },
+				status: 422,
+			});
 		}
 
 		return outcome.response;
 	};
 
+	private renderRegistration(
+		request: Request,
+		refusal: Pick<Shown, 'status' | 'errors' | 'old'> = {},
+	) {
+		return this.show(
+			'register',
+			{ passwordHelp: newPasswordHelp },
+			{ request, title: 'Create account', ...refusal },
+		);
+	}
+
 	readonly showRegistration: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		if (
 			!authServices.config.registrationEnabled ||
@@ -219,22 +274,11 @@ export class AccountWebController {
 			return new Response('Not found', { status: 404 });
 		}
 
-		return views.render(
-			'register',
-			{
-				layout: { title: 'Create account' },
-				errors: {},
-				name: '',
-				email: '',
-				password: '',
-				passwordHelp: newPasswordHelp,
-			},
-			{ request },
-		);
+		return this.renderRegistration(request);
 	};
 
 	readonly register: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		if (
 			!authServices.config.registrationEnabled ||
@@ -248,17 +292,14 @@ export class AccountWebController {
 		const input = validateFields(fields, parseRegisterCredentials);
 
 		if (!input.valid) {
-			return views.render(
-				'register',
-				{
-					layout: { title: 'Create account' },
-					errors: input.errors,
+			return this.renderRegistration(request, {
+				errors: input.errors,
+				old: {
 					name: fields.name?.slice(0, 200) ?? '',
 					email: fields.email?.slice(0, 254) ?? '',
-					passwordHelp: newPasswordHelp,
 				},
-				{ request, status: 422 },
-			);
+				status: 422,
+			});
 		}
 
 		// The response is the same whether or not the email was taken.
@@ -275,50 +316,35 @@ export class AccountWebController {
 		);
 	};
 
-	readonly registrationThrottled: BusinessRouteHandler = async (request) => {
-		const { views } = this;
+	readonly registrationThrottled: BusinessRouteHandler = async (request) =>
+		this.renderRegistration(request, {
+			errors: { form: 'Too many registration attempts. Try again shortly.' },
+			status: 429,
+		});
 
-		return views.render(
-			'register',
-			{
-				layout: { title: 'Create account' },
-				errors: { form: 'Too many registration attempts. Try again shortly.' },
-				name: '',
-				email: '',
-				password: '',
-				passwordHelp: newPasswordHelp,
-			},
-			{ request, status: 429 },
-		);
-	};
+	private renderForgotPassword(
+		request: Request,
+		refusal: Pick<Shown, 'status' | 'errors' | 'old'> = {},
+	) {
+		return this.show('forgot-password', {}, { request, title: 'Forgot password', ...refusal });
+	}
 
-	readonly showForgotPassword: BusinessRouteHandler = async (request) => {
-		const { views } = this;
-
-		return views.render(
-			'forgot-password',
-			{ layout: { title: 'Forgot password' }, errors: {}, email: '' },
-			{ request },
-		);
-	};
+	readonly showForgotPassword: BusinessRouteHandler = async (request) =>
+		this.renderForgotPassword(request);
 
 	readonly forgotPassword: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const fields = await parseFormBody(request);
 
 		const input = validateFields(fields, parseForgotPasswordEmail);
 
 		if (!input.valid) {
-			return views.render(
-				'forgot-password',
-				{
-					layout: { title: 'Forgot password' },
-					errors: input.errors,
-					email: fields.email?.slice(0, 254) ?? '',
-				},
-				{ request, status: 422 },
-			);
+			return this.renderForgotPassword(request, {
+				errors: input.errors,
+				old: { email: fields.email?.slice(0, 254) ?? '' },
+				status: 422,
+			});
 		}
 
 		const outcome = await authServices.workflows.requestPasswordReset(ports, request, input.data, {
@@ -339,41 +365,23 @@ export class AccountWebController {
 		);
 	};
 
-	private renderResetPassword(
-		request: Request,
-		url: URL,
-		email: string,
-		errors: Record<string, string> = {},
-		status = 200,
-	) {
-		return this.views.render(
+	private renderResetPassword(request: Request, refusal: Pick<Shown, 'status' | 'errors'> = {}) {
+		return this.show(
 			'reset-password',
-			{
-				layout: { title: 'Reset password' },
-				errors,
-				password: '',
-				passwordHelp: newPasswordHelp,
-				email,
-				action: url.pathname + url.search,
-			},
-			{ request, status },
+			{ passwordHelp: newPasswordHelp },
+			{ request, title: 'Reset password', ...refusal },
 		);
 	}
 
-	readonly showResetPassword: BusinessRouteHandler = (request) => {
-		const url = new URL(request.url);
-
-		return this.renderResetPassword(request, url, url.searchParams.get('email') ?? '');
-	};
+	readonly showResetPassword: BusinessRouteHandler = (request) => this.renderResetPassword(request);
 
 	readonly resetPassword: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
 		const fields = await parseFormBody(request);
 
-		const url = new URL(request.url);
-
-		const email = url.searchParams.get('email') ?? fields.email ?? '';
+		// The signed link names the account, and the form posts to it with its query.
+		const email = new URL(request.url).searchParams.get('email') ?? '';
 
 		const outcome = await authServices.workflows.resetPassword(ports, request, {
 			email,
@@ -385,17 +393,17 @@ export class AccountWebController {
 		}
 
 		if (outcome.status === 'invalid') {
-			return this.renderResetPassword(
-				request,
-				url,
-				email,
-				{ form: 'Invalid or expired reset link.' },
-				403,
-			);
+			return this.renderResetPassword(request, {
+				errors: { form: 'Invalid or expired reset link.' },
+				status: 403,
+			});
 		}
 
 		if (outcome.status === 'invalid-password') {
-			return this.renderResetPassword(request, url, email, { password: newPasswordHelp }, 422);
+			return this.renderResetPassword(request, {
+				errors: { password: newPasswordHelp },
+				status: 422,
+			});
 		}
 
 		return flashResponse(
@@ -418,21 +426,15 @@ export class AccountWebController {
 	};
 
 	readonly showMfaChallenge: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
-
-		if (!(await authServices.workflows.hasPendingMfa(ports, request))) {
+		if (!(await this.authServices.workflows.hasPendingMfa(ports, request))) {
 			return redirectTo('/login');
 		}
 
-		return views.render(
-			'mfa-challenge',
-			{ layout: { title: 'MFA' }, errors: {}, code: '' },
-			{ request },
-		);
+		return this.show('mfa-challenge', {}, { request, title: 'MFA' });
 	};
 
 	readonly completeMfaChallenge: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const fields = await parseFormBody(request);
 
@@ -443,10 +445,10 @@ export class AccountWebController {
 		);
 
 		if (outcome.status === 'invalid-code') {
-			return views.render(
+			return this.show(
 				'mfa-challenge',
-				{ layout: { title: 'MFA' }, errors: { code: 'That code is not valid.' }, code: '' },
-				{ request, status: 422 },
+				{},
+				{ request, title: 'MFA', errors: { code: 'That code is not valid.' }, status: 422 },
 			);
 		}
 
@@ -460,23 +462,18 @@ export class AccountWebController {
 		errors: Record<string, string> = {},
 		status?: number,
 	) {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const user = await ports.auth.requireUser(request);
 
 		const record = await authServices.accounts.directory(ports).findByIdOrThrow(Number(user.id));
 
-		return views.render(
+		return this.show(
 			'confirm-password',
-			{
-				layout: { title: 'Confirm password' },
-				errors,
-				password: '',
-				...(record.password
-					? {}
-					: { passwordless: true, ...this.loginProviders(request, ports.established.tenant.id) }),
-			},
-			{ request, status },
+			record.password
+				? {}
+				: { passwordless: true, ...this.loginProviders(request, ports.established.tenant.id) },
+			{ request, title: 'Confirm password', errors, status },
 		);
 	}
 
@@ -534,7 +531,7 @@ export class AccountWebController {
 		ports: Parameters<BusinessRouteHandler>[1],
 		error?: string,
 	) {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const { setCookie, ...proposal } = await authServices.workflows.beginMfaEnrollment(
 			ports,
@@ -542,13 +539,11 @@ export class AccountWebController {
 			request,
 		);
 
-		const errors: Record<string, string> = error === undefined ? {} : { code: error };
-
-		const response = await views.render(
-			'mfa-setup',
-			{ layout: { title: 'MFA' }, errors, ...proposal },
-			{ request, status: error === undefined ? undefined : 422 },
-		);
+		const response = await this.show('mfa-setup', proposal, {
+			request,
+			title: 'MFA',
+			...(error === undefined ? {} : { errors: { code: error }, status: 422 }),
+		});
 
 		if (setCookie) {
 			response.headers.append('set-cookie', setCookie);
@@ -561,7 +556,7 @@ export class AccountWebController {
 		this.renderMfaSetup(request, ports);
 
 	readonly enrollMfa: BusinessRouteHandler = async (request, ports) => {
-		const { authServices, views } = this;
+		const { authServices } = this;
 
 		const user = await ports.auth.user(request);
 
@@ -605,16 +600,14 @@ export class AccountWebController {
 				);
 			case 'enrolled': {
 				const render = async () => {
-					const response = await views.render(
+					const response = await this.show(
 						'mfa-setup',
 						{
-							layout: { title: 'MFA' },
-							errors: {},
 							mfaEnabled: true,
 							recoveryCodes: outcome.recoveryCodes,
 							recoveryCodesRemaining: outcome.recoveryCodes.length,
 						},
-						{ request },
+						{ request, title: 'MFA' },
 					);
 
 					response.headers.append('set-cookie', authServices.workflows.discardMfaProposal());

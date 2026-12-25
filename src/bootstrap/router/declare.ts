@@ -39,7 +39,7 @@ function callerOf(boundary: (...args: never[]) => unknown): string | undefined {
 }
 
 /** `Lead` is what comes before the path: the methods of `match`, nothing for a verb. */
-type Verb<Lead extends unknown[] = []> = <
+type Verb<Lead extends unknown[] = [], Verbs extends string = string> = <
 	const Path extends string,
 	Name extends string,
 	const Options extends RouteOptions = Record<never, never>,
@@ -50,15 +50,15 @@ type Verb<Lead extends unknown[] = []> = <
 		handler: Handler<RouteContext<Path, NoInfer<Options>>, Name>,
 		options?: Options & Exact<Options, RouteOptions> & RouteOptions & OutputFits<NoInfer<Options>>,
 	]
-) => RouteDeclaration<Path, NoInfer<Name>, Options>;
+) => RouteDeclaration<Path, NoInfer<Name>, Options, Verbs>;
 
-function route<Path extends string, Name extends string, Options>(
+function route<Path extends string, Name extends string, Options, Verbs extends string>(
 	methods: readonly Method[],
 	path: Path,
 	handler: unknown,
 	options: RouteOptions = {},
 	source: string | undefined,
-): RouteDeclaration<Path, Name, Options> {
+): RouteDeclaration<Path, Name, Options, Verbs> {
 	return Object.freeze({
 		kind: 'route' as const,
 		methods: snapshot(methods),
@@ -70,11 +70,11 @@ function route<Path extends string, Name extends string, Options>(
 }
 
 /** One handler for several methods. */
-const match: Verb<[methods: readonly Method[]]> = (methods, path, handler, options) =>
+const match: Verb<[methods: readonly Method[]], Method> = (methods, path, handler, options) =>
 	route(methods, path, handler, options, callerOf(match));
 
-function verb(method: Method): Verb {
-	const declare: Verb = (path, handler, options) =>
+function verb<const Name extends Method>(method: Name): Verb<[], Name> {
+	const declare: Verb<[], Name> = (path, handler, options) =>
 		route([method], path, handler, options, callerOf(declare));
 
 	return declare;
@@ -96,7 +96,12 @@ function resource<const Path extends string, Instance extends object, const Opti
 	controller: ControllerClass<Instance> &
 		ControllerClass<NoInfer<ResourceController<Options, Path>>>,
 	options: Options & ExactResource<Options> & ResourceOptions & OutputFits<NoInfer<Options>>,
-): ResourceDeclaration<Path, ResourceActionNames<Instance, Options>, ExtraPaths<Options>> {
+): ResourceDeclaration<
+	Path,
+	ResourceActionNames<Instance, Options>,
+	ExtraPaths<Options>,
+	Pick<Options, ('input' | 'routes') & keyof Options>
+> {
 	return Object.freeze({
 		kind: 'resource' as const,
 		path,

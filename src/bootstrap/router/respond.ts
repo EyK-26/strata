@@ -1,4 +1,5 @@
 /** Turns what a handler returned into the response of its surface. */
+import { readFormState } from '@getstrata/core/http/formState';
 import { redirectResponse } from '@getstrata/core/view';
 
 import { isPlain } from './snapshot';
@@ -165,6 +166,28 @@ function outputShape({ output, pagination }: ResponsePlan): unknown {
 	return [pagination, typeof output, ...resources.map((resource) => resource.schema)];
 }
 
+/** A page shows what a refused post from it left behind, once. */
+async function page(
+	{ page: component, data, options }: ViewResult,
+	request: Request,
+	views: import('@getstrata/core/view').ViewRenderer,
+): Promise<Response> {
+	const form = readFormState(request);
+
+	const response = await views.render(component, data, {
+		...options,
+		request,
+		form: form?.state,
+	});
+
+	if (form) {
+		response.headers.append('set-cookie', form.consume);
+		response.headers.set('cache-control', 'private, no-store');
+	}
+
+	return response;
+}
+
 function respond(
 	plan: ResponsePlan,
 	value: unknown,
@@ -176,7 +199,15 @@ function respond(
 	}
 
 	if (value instanceof ViewResult) {
-		return views().render(value.name, { ...value.data }, { ...value.options, request });
+		// Only a redirect tells `<Form>` what to show next; the write is taken back with this.
+		if (request.headers.get('strata-form') === '1') {
+			throw refusal(
+				plan,
+				'returned a page to a form with JavaScript: redirect(), or post from a page without hydrate.',
+			);
+		}
+
+		return page(value, request, views());
 	}
 
 	if (value instanceof RedirectResult) {

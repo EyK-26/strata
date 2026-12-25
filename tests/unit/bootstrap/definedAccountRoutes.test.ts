@@ -13,6 +13,7 @@ import { scimRoutes } from '../../../src/bootstrap/auth/accountApiRoutes';
 import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowserRoutes';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { PASSKEY_SCRIPT_PATH } from '../../../src/bootstrap/auth/passkeyRoutes';
+import { ACCOUNT_PAGES_ROOT } from '../../helpers/accountPagesRoot';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
@@ -36,14 +37,13 @@ const environment = {
 
 async function paths(selection: Record<string, unknown>, tenancy: 'none' | 'rls') {
 	const app = composeDefinition({
-		root: tmpdir(),
+		root: ACCOUNT_PAGES_ROOT,
 		frontend: 'react',
 		tenancy,
 		database: (env: Readonly<Record<string, string | undefined>>) => ({
 			url: env.APP_DATABASE_URL ?? '',
 		}),
 		ensureDatabase: async () => {},
-		register: { renderPage: () => '' },
 		auth: defineAuth({ model: User, ...selection } as never),
 	} as never);
 
@@ -138,9 +138,8 @@ test('each sign-in provider is selected on its own', async () => {
 
 test('command boots leave a provider without settings unconnected', async () => {
 	const app = composeDefinition({
-		root: tmpdir(),
+		root: ACCOUNT_PAGES_ROOT,
 		frontend: 'react',
-		register: { renderPage: () => '' },
 		tenancy: 'none',
 		database: (env: Readonly<Record<string, string | undefined>>) => ({
 			url: env.APP_DATABASE_URL ?? '',
@@ -180,7 +179,7 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 		guards?: readonly string[];
 	}) =>
 		composeDefinition({
-			root: tmpdir(),
+			root: ACCOUNT_PAGES_ROOT,
 			frontend: 'react',
 			tenancy: 'none',
 			database: () => ({ url: environment.APP_DATABASE_URL }),
@@ -191,7 +190,6 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 				...(options.roleAbilities ? { roleAbilities: options.roleAbilities } : {}),
 			} as never),
 			register: {
-				renderPage: () => '',
 				modules: [
 					{
 						name: 'products',
@@ -235,14 +233,14 @@ test('a resource() route of the application grants members its token abilities',
 
 	const boot = (api: NonNullable<AppModule['routes']>) =>
 		composeDefinition({
-			root: tmpdir(),
+			root: ACCOUNT_PAGES_ROOT,
 			frontend: 'react',
 			tenancy: 'none',
 			database: () => ({ url: environment.APP_DATABASE_URL }),
 			ensureDatabase: async () => {},
 			auth: defineAuth({ model: User, guards: ['session', 'api'] } as never),
 			routes: applicationRoutes({ api, web: defineRoutes({}) }),
-			register: { renderPage: () => '', policies: [ProductPolicy], modules: [] },
+			register: { policies: [ProductPolicy], modules: [] },
 		} as never).inspectRoutes(environment);
 
 	await boot(
@@ -297,14 +295,13 @@ function inspectAbility(
 	const { tenancy = 'none' } = options;
 
 	return composeDefinition({
-		root: tmpdir(),
+		root: ACCOUNT_PAGES_ROOT,
 		frontend: 'react',
 		tenancy,
 		database: () => ({ url: environment.APP_DATABASE_URL }),
 		ensureDatabase: async () => {},
 		auth: defineAuth({ model: User, guards: ['api'], ...options.selection } as never),
 		register: {
-			renderPage: () => '',
 			listeners: [],
 			modules: [
 				{

@@ -179,6 +179,28 @@
 			"import": "./dist/entries/queue/defaultJobs.js",
 			"default": "./dist/entries/queue/defaultJobs.js"
 		},
+		"./react": {
+			"types": "./dist/bootstrap/react.d.ts",
+			"browser": "./dist/browser/react.js",
+			"import": "./dist/entries/react.js",
+			"default": "./dist/entries/react.js"
+		},
+		"./react/build": {
+			"types": "./dist/bootstrap/react/build.d.ts",
+			"import": "./dist/entries/react/build.js",
+			"default": "./dist/entries/react/build.js"
+		},
+		"./react/hydrate": {
+			"types": "./dist/bootstrap/react/hydrate.d.ts",
+			"browser": "./dist/browser/react/hydrate.js",
+			"import": "./dist/entries/react/hydrate.js",
+			"default": "./dist/entries/react/hydrate.js"
+		},
+		"./react/renderer": {
+			"types": "./dist/bootstrap/react/renderer.d.ts",
+			"import": "./dist/entries/react/renderer.js",
+			"default": "./dist/entries/react/renderer.js"
+		},
 		"./routePlan": {
 			"types": "./dist/bootstrap/routePlan.d.ts",
 			"import": "./dist/entries/routePlan.js",
@@ -231,10 +253,18 @@
 	},
 	"peerDependencies": {
 		"@getstrata/core": "^17.0.0",
-		"@simplewebauthn/server": "^14.2.1"
+		"@simplewebauthn/server": "^14.2.1",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
 	},
 	"peerDependenciesMeta": {
 		"@simplewebauthn/server": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		},
+		"react-dom": {
 			"optional": true
 		}
 	},

@@ -382,8 +382,10 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	definition: AppDefinition<A>;
 	/** Every job the application, its modules and its integrations declare. */
 	jobs?: readonly import('../discovery').JobManifestEntry[];
-	/** Set when the frontend renders pages. */
-	renderPage?: import('@getstrata/core/view').PageRenderer;
+	/** The application's directory, which holds the pages. */
+	root: string;
+	/** Whether this boot answers HTTP. */
+	serving: boolean;
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
 	cache: CacheLike;
@@ -403,7 +405,8 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 export function createApplicationProviders<A extends ApplicationAuthServices>({
 	definition,
 	jobs = [],
-	renderPage,
+	root,
+	serving,
 	env,
 	auth,
 	cache,
@@ -479,7 +482,8 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		createViewProvider({
 			env,
 			enabled: isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
-			renderPage,
+			root,
+			serving,
 			data: {
 				userKey: 'currentUser',
 				loadUser: async (_container, request) => {

@@ -1,7 +1,10 @@
 import { expect, spyOn, test } from 'bun:test';
 
 import { AccountApiController } from '@getstrata/bootstrap/auth/accountApiController';
-import { AccountWebController } from '@getstrata/bootstrap/auth/accountWebController';
+import {
+	type AccountViews,
+	AccountWebController,
+} from '@getstrata/bootstrap/auth/accountWebController';
 import * as parsers from '@getstrata/bootstrap/auth/accountWorkflows';
 import type { AccountFlows } from '@getstrata/bootstrap/auth/accounts';
 import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
@@ -13,7 +16,6 @@ import type { AuthUser, CredentialSource } from '@getstrata/core/auth/authContex
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import { ConflictError, UnauthorizedError } from '@getstrata/core/errors/http';
 import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
-import type { NamespacedViewRenderer } from '@getstrata/core/view';
 
 import { authControllerPorts } from '../../helpers/authControllerPorts.ts';
 
@@ -69,9 +71,22 @@ function form(fields: Record<string, string> = credentials, path = '/login') {
 	return new Request(page(path), { method: 'POST', body: new URLSearchParams(fields) });
 }
 
-const view: NamespacedViewRenderer = {
-	async render(name, ...[data, options]) {
-		return Response.json({ name, data }, { status: options?.status ?? 200 });
+/** What a page is given, and what its `useForm` shows. */
+const view: AccountViews = {
+	async render(name, data, options) {
+		const { errors = {}, old = {}, posted } = options?.form ?? {};
+
+		return Response.json(
+			{
+				name,
+				data,
+				errors,
+				old,
+				posted,
+				title: (options?.layout as { title: string } | undefined)?.title,
+			},
+			{ status: options?.status ?? 200 },
+		);
 	},
 };
 
@@ -740,11 +755,9 @@ test('required SSO on a host without a matching provider gives guidance and no l
 		name: 'login',
 		data: {
 			enterpriseSsoRequired: true,
-			oidcLogin: false,
-			samlLogin: false,
-			githubLogin: false,
-			errors: { form: expect.stringContaining('workspace sign-in URL') },
+			providers: [],
 		},
+		errors: { form: [expect.stringContaining('workspace sign-in URL')] },
 	});
 
 	const optional = fixture({}, { cookie: true, providerAvailable: false });
@@ -752,7 +765,10 @@ test('required SSO on a host without a matching provider gives guidance and no l
 	const local = await invoke(optional.web.showLogin, page('/login'), 'guest', null);
 
 	expect(local.status).toBe(200);
-	expect(await local.json()).toMatchObject({ data: { enterpriseSsoRequired: false, errors: {} } });
+	expect(await local.json()).toMatchObject({
+		data: { enterpriseSsoRequired: false },
+		errors: {},
+	});
 });
 
 test('browser login presents the selected providers and preserves denied, throttled and challenge outcomes', async () => {
@@ -765,7 +781,15 @@ test('browser login presents the selected providers and preserves denied, thrott
 
 	expect(await anonymous.json()).toMatchObject({
 		name: 'login',
-		data: { enterpriseSsoRequired: false, githubLogin: true, errors: {} },
+		data: {
+			enterpriseSsoRequired: false,
+			providers: [
+				{ label: 'Sign in with GitHub', href: '/auth/github' },
+				{ label: 'Sign in with OIDC', href: '/auth/oidc' },
+				{ label: 'Sign in with SAML', href: '/auth/saml' },
+			],
+		},
+		errors: {},
 	});
 
 	const challenge = new Response(null, { status: 302, headers: { location: '/login/mfa' } });
@@ -781,11 +805,12 @@ test('browser login presents the selected providers and preserves denied, thrott
 		name: 'login',
 		data: {
 			enterpriseSsoRequired: true,
-			githubLogin: false,
-			oidcLogin: true,
-			samlLogin: true,
-			errors: { form: expect.any(String) },
+			providers: [
+				{ label: 'Sign in with OIDC', href: '/auth/oidc' },
+				{ label: 'Sign in with SAML', href: '/auth/saml' },
+			],
 		},
+		errors: { form: [expect.any(String)] },
 	});
 	expect((await invoke(web.login, form({ email: 'invalid' }))).status).toBe(422);
 	expect(await invoke(web.login, form())).toBe(challenge);
@@ -797,10 +822,15 @@ test('browser login presents the selected providers and preserves denied, thrott
 		form(),
 	);
 
-	expect(await denied.json()).toMatchObject({
+	const refusedLogin = (await denied.json()) as { old: unknown };
+
+	expect(refusedLogin).toMatchObject({
 		name: 'login',
-		data: { email: credentials.email, errors: { email: expect.any(String) } },
+		errors: { email: [expect.any(String)] },
+		posted: { verb: 'POST', action: '/login' },
 	});
+	// Never the password that was typed.
+	expect(refusedLogin.old).toEqual({ email: credentials.email });
 });
 
 test('browser forms propagate implementation errors to the application error handler', async () => {
@@ -872,11 +902,7 @@ test('browser enrollment registration and password reset use neutral flash messa
 
 	expect(await (await invoke(web.showResetPassword, page(action))).json()).toMatchObject({
 		name: 'reset-password',
-		data: {
-			action,
-			email: credentials.email,
-			passwordHelp: expect.stringContaining('256 UTF-8 bytes'),
-		},
+		data: { passwordHelp: expect.stringContaining('256 UTF-8 bytes') },
 	});
 	for (const [result, status] of [
 		[refused, 429],
@@ -897,7 +923,7 @@ test('browser enrollment registration and password reset use neutral flash messa
 		if (status === 403 || status === 422) {
 			expect(await answer.json()).toMatchObject({
 				name: 'reset-password',
-				data: { action, password: '' },
+				posted: { verb: 'POST', action },
 			});
 		}
 	}
@@ -971,7 +997,7 @@ test('browser MFA views follow the active challenge, password confirmation, and 
 				request(),
 			)
 		).json(),
-	).toMatchObject({ name: 'mfa-challenge', data: { errors: { code: expect.any(String) } } });
+	).toMatchObject({ name: 'mfa-challenge', errors: { code: [expect.any(String)] } });
 	expect(
 		await invoke(
 			fixture({ completeMfaChallenge: outcome<'completeMfaChallenge'>(refused) }).web
@@ -1094,10 +1120,8 @@ test('browser MFA pages keep their proposal cookie and answer refused input with
 	expect(wrong.status).toBe(422);
 	expect(await wrong.json()).toMatchObject({
 		name: 'mfa-setup',
-		data: {
-			secret: 'fixture',
-			errors: { code: 'Could not confirm that code. Check the current code and try again.' },
-		},
+		data: { secret: 'fixture' },
+		errors: { code: ['Could not confirm that code. Check the current code and try again.'] },
 	});
 
 	// A lapsed setup says that a new code must be scanned.
@@ -1108,8 +1132,8 @@ test('browser MFA pages keep their proposal cookie and answer refused input with
 
 	expect(lapsed.status).toBe(422);
 	expect(await lapsed.json()).toMatchObject({
-		data: {
-			errors: { code: 'This setup expired. Scan the new code below and enter the code it shows.' },
+		errors: {
+			code: ['This setup expired. Scan the new code below and enter the code it shows.'],
 		},
 	});
 
@@ -1144,7 +1168,15 @@ test('password confirmation offers an account without a password its provider, n
 			const { data } = (await response.json()) as { data: Record<string, unknown> };
 
 			expect(data.passwordless).toBe(passwordless ? true : undefined);
-			expect(data.oidcLogin).toBe(passwordless ? true : undefined);
+			expect(data.providers).toEqual(
+				passwordless
+					? [
+							{ label: 'Sign in with GitHub', href: '/auth/github' },
+							{ label: 'Sign in with OIDC', href: '/auth/oidc' },
+							{ label: 'Sign in with SAML', href: '/auth/saml' },
+						]
+					: undefined,
+			);
 		}
 	}
 });
@@ -1160,6 +1192,6 @@ test('a refused web sign-in re-renders the form with 422', async () => {
 	expect(response.status).toBe(422);
 	expect(await response.json()).toMatchObject({
 		name: 'login',
-		data: { errors: { email: 'These credentials do not match our records.' } },
+		errors: { email: ['These credentials do not match our records.'] },
 	});
 });

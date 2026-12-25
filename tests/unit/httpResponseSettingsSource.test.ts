@@ -65,3 +65,38 @@ test('explicit HTTP options supply the features and response policy', () => {
 	expect(settings.etagEnabled).toBe(false);
 	expect(settings.responsePolicy.maxBodyBytes).toBe(2048);
 });
+
+test('a form redirects only to a page of the configured public origin', () => {
+	const dependencies = createMockDependencies(new ServiceContainer());
+
+	const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
+
+	const settings = resolveHttpResponseSettings(dependencies, {
+		...http,
+		flash: { secret: 'a-secret-of-sufficient-length', cookieName: 'flash', production: true },
+		csrf: { ...http.csrf, targetOrigin: 'https://public.test/' },
+	});
+
+	const request = new Request('http://internal.test/profile');
+
+	expect(settings.forms?.acceptsOrigin(request, 'https://public.test')).toBe(true);
+	expect(settings.forms?.acceptsOrigin(request, 'http://internal.test')).toBe(false);
+});
+
+test('a page of the public origin of production is a page of this application', () => {
+	const dependencies = createMockDependencies(new ServiceContainer());
+
+	const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
+
+	const settings = resolveHttpResponseSettings(dependencies, {
+		...http,
+		flash: { secret: 'a-secret-of-sufficient-length', cookieName: 'flash', production: true },
+		csrf: { ...http.csrf, appOrigin: 'https://public.test' },
+	});
+
+	const request = new Request('http://internal.test/profile');
+
+	expect(settings.forms?.acceptsOrigin(request, 'https://public.test')).toBe(true);
+	expect(settings.forms?.acceptsOrigin(request, 'http://internal.test')).toBe(true);
+	expect(settings.forms?.acceptsOrigin(request, 'https://evil.test')).toBe(false);
+});

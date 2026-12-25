@@ -86,7 +86,6 @@ async function fixture(
 				throw new Error('HTTP acceptance must not run implicit migrations.');
 			},
 			register: {
-				renderPage: (page) => `<!doctype html><html><body>${page}</body></html>`,
 				jobs: [],
 				listeners: [],
 				modules: [

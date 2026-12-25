@@ -118,9 +118,13 @@ class ProjectPolicy extends Policy {
 	}
 }
 
+function Home(_props: { name: string | undefined }) {
+	return null;
+}
+
 class Pages {
 	home({ visitor }: Context) {
-		return view('home', { name: visitor?.name });
+		return view(Home, { name: visitor?.name });
 	}
 	account({ user }: Context) {
 		return user.id;

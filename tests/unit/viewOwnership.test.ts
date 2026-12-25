@@ -7,6 +7,7 @@ import * as view from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import * as providers from '../../src/bootstrap/viewProvider';
+import { fakePageRenderer } from '../helpers/fakePageRenderer';
 import { inMemoryDependencies, startProviderContext } from '../helpers/providerContext';
 
 /** A JavaScript route handler that resolves null, which the route map type rejects. */
@@ -24,15 +25,17 @@ async function owner(name: string) {
 	const options = {
 		enabled: true,
 		env: { APP_ENV: 'test', APP_NAME: name },
-		renderPage: (page: string, props: Record<string, unknown>) =>
-			`<main>${name}:${props.app}:<h1>${name}:${page.split('/').at(-1)}:${props.message}</h1></main>`,
+		createRenderer: fakePageRenderer(
+			(page, props, { layoutData }) =>
+				`<main>${name}:${layoutData?.app}:<h1>${name}:${page.split('/').at(-1)}:${(props as { message: string }).message}</h1></main>`,
+		),
 		data,
 	};
 
 	const provider = providers.createViewProvider(options);
 
 	// Neither caller mutation nor later environment changes can retarget this owner.
-	options.renderPage = () => 'retargeted';
+	options.createRenderer = fakePageRenderer(() => 'retargeted');
 	options.enabled = false;
 	data.extra.app = 'mutated';
 	const app = await startProviderContext([inMemoryDependencies(), provider], {

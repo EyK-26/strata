@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { defineModel, field } from '@getstrata/core/database/model';
@@ -11,6 +10,7 @@ import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ownTestApp } from '../../src/bootstrap/testing/httpClient';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { ACCOUNT_PAGE_FILES, pageRoot } from '../helpers/pageRoot';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 class User extends defineModel({
@@ -47,7 +47,14 @@ test(
 	'the auth configuration decides registration, verification and the SCIM workspace over HTTP',
 	() =>
 		withPostgresProvisioningFixture(async (fixture) => {
-			const root = await mkdtemp(join(tmpdir(), 'strata-defined-accounts-'));
+			// The pages and their layout report what they are given, as the browser would read it.
+			const root = await pageRoot({
+				...ACCOUNT_PAGE_FILES,
+				'pages/auth/login.tsx':
+					'export default function Page(props: object) { return <script type="application/json">{JSON.stringify(props)}</script>; }\n',
+				'layout.tsx':
+					'export default function Layout({ csrfToken, children }: any) { return <body data-csrf={csrfToken}>{children}</body>; }\n',
+			});
 
 			const operationsRole = fixture.ownerRole.replace(
 				'strata_perm_owner_',
@@ -82,8 +89,6 @@ test(
 				SCIM_TENANT_TOKENS: `2:${SCIM_TOKEN}`,
 			};
 
-			const page: Record<string, unknown> = {};
-
 			const define = (selection: Record<string, unknown>) =>
 				composeDefinition({
 					root,
@@ -91,13 +96,6 @@ test(
 					tenancy: 'rls',
 					database: () => ({ url: environment.APP_DATABASE_URL }),
 					migrations: { directory: '.' },
-					register: {
-						renderPage: (name: string, data: Record<string, unknown>) => {
-							Object.assign(page, data);
-
-							return name;
-						},
-					},
 					// SCIM provisions into the second workspace, so its account signs in there.
 					publicTenancy: { resolveTenantId: async () => (selection.registration ? 1 : 2) },
 					routes: (dependencies: Parameters<typeof createHttpKernel>[0]) => ({
@@ -150,15 +148,24 @@ test(
 						const login = await fetch(url('/login'));
 
 						expect(login.status).toBe(200);
-						expect(page.registrationEnabled).toBe(registration);
-						expect(page.passkeysEnabled).toBe(!registration);
+						const html = await login.text();
+
+						const props = JSON.parse(
+							(/<script type="application\/json">(.*?)<\/script>/.exec(html)?.[1] ?? '').replaceAll(
+								'&quot;',
+								'"',
+							),
+						);
+
+						expect(props.registrationEnabled).toBe(registration);
+						expect(props.passkeys).toBe(!registration);
 
 						const cookie = login.headers
 							.getSetCookie()
 							.map((value) => value.split(';')[0])
 							.join('; ');
 
-						const csrf = String(page.csrfToken);
+						const csrf = /data-csrf="([^"]+)"/.exec(html)?.[1] ?? '';
 
 						const browser = {
 							cookie,

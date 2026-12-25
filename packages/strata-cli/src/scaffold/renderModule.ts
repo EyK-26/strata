@@ -134,6 +134,13 @@ ${extra}  // Members may be issued API tokens with these abilities; ${moduleName
 };
 
 export default module;
+
+// url(), route() and useForm check these names.
+declare module "@getstrata/bootstrap/routes" {
+  interface RouteRegistry {
+    "api:${moduleSlug}": typeof routes;${withWeb ? `\n    "web:${moduleSlug}": typeof webRoutes;` : ''}
+  }
+}
 `;
 }
 
@@ -203,39 +210,43 @@ export default class ${moduleName}Policy extends Policy {
 		],
 	]);
 
-	const { webFiles, viewFiles } = renderModuleWebScaffold(moduleName, pluralSlug, withWeb);
+	const { webFiles, viewFiles } = renderModuleWebScaffold(
+		moduleName,
+		options.moduleSlug,
+		pluralSlug,
+		withWeb,
+	);
 
 	return { files, webFiles, viewFiles, pluralSlug, tableName };
 }
 
-function renderModuleWebScaffold(moduleName: string, pluralSlug: string, withWeb: boolean) {
+function renderModuleWebScaffold(
+	moduleName: string,
+	moduleSlug: string,
+	pluralSlug: string,
+	withWeb: boolean,
+) {
 	const webFiles = new Map<string, string>();
 
 	const viewFiles = new Map<string, string>();
 
 	if (withWeb) {
-		const model = moduleModelImport(moduleName, [
-			'Context',
-			'ModuleServices',
-			'NamespacedViewRenderer',
-		]);
+		const model = moduleModelImport(moduleName, ['Context', 'view', 'Index']);
+
+		const resources = `../../../../src/modules/${moduleSlug}/resources.ts`;
 
 		viewFiles.set(
-			'Index.tsx',
-			`export default function Index({ data }: { data: Record<string, unknown> }) {
-  const records: unknown[] = Array.isArray(data.records) ? data.records : [];
+			'index.tsx',
+			`import type { to${moduleName}Resource } from "${resources}";
 
+export default function ${moduleName}Index({ records }: { records: readonly ReturnType<typeof to${moduleName}Resource>[] }) {
   return (
     <section className="section">
       <h1>${moduleName}s</h1>
       <ul>
-        {records.map((record, index) => {
-          const name = record !== null && typeof record === "object" && "name" in record
-            ? String(record.name ?? "")
-            : "";
-
-          return <li key={index}>{name}</li>;
-        })}
+        {records.map((record) => (
+          <li key={record.id}>{String(record.name)}</li>
+        ))}
       </ul>
       {records.length === 0 && <p>No ${pluralSlug} yet.</p>}
     </section>
@@ -246,26 +257,16 @@ function renderModuleWebScaffold(moduleName: string, pluralSlug: string, withWeb
 
 		webFiles.set(
 			`http/controllers/${moduleName}WebController.ts`,
-			`import type { Context, ModuleServices } from "@getstrata/bootstrap/routes";
-import type { NamespacedViewRenderer } from "@getstrata/core/view";
+			`import { type Context, view } from "@getstrata/bootstrap/routes";
+import Index from "../../../../../resources/js/pages/${pluralSlug}/index.tsx";
 import { ${model.imported} } from "../../models/${moduleName}.ts";
 import { to${moduleName}Resource } from "../../resources.ts";
 
 export class ${moduleName}WebController {
-  private readonly views: NamespacedViewRenderer;
-
-  constructor(services: ModuleServices) {
-    this.views = services.views.namespace("${pluralSlug}");
-  }
-
-  async index({ request, page }: Context) {
+  async index({ page }: Context) {
     const result = await ${model.local}.query().paginate(page);
 
-    return this.views.render(
-      "index",
-      { layout: { title: "${moduleName}s" }, records: result.data.map(to${moduleName}Resource), meta: result.meta },
-      { request },
-    );
+    return view(Index, { records: result.data.map(to${moduleName}Resource) }, { layout: { title: "${moduleName}s" } });
   }
 }
 `,

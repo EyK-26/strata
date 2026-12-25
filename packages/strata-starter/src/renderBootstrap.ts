@@ -35,6 +35,13 @@ ${decisions.serverViews ? 'import webRoutes from "./routes/web.ts";\n' : ''}
 export default defineApplication({
 ${entries.map((entry) => `  ${entry}`).join('\n')}
 });
+
+// url(), route() and useForm check these names; a module lists its own in its index.ts.
+declare module "@getstrata/bootstrap/routes" {
+  interface RouteRegistry {
+    api: typeof apiRoutes;
+${decisions.serverViews ? '    web: typeof webRoutes;\n' : ''}  }
+}
 `;
 }
 

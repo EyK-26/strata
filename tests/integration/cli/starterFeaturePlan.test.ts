@@ -189,17 +189,16 @@ describe('starter feature compilation', () => {
 
 		const brokenTemplate = join(options.targetDir, '..', 'broken-template');
 
-		mkdirSync(join(brokenTemplate, 'resources/js/render.tsx'), { recursive: true });
+		mkdirSync(join(brokenTemplate, 'resources/js/layout.tsx'), { recursive: true });
 		writeFileSync(join(brokenTemplate, 'partial.txt'), 'partially copied');
 		options.layers.frontend = 'react';
 		expect(() => generateProject({ ...options, templateRoot: brokenTemplate })).toThrow();
 		expect(existsSync(options.targetDir)).toBe(false);
 		generateProject(options);
-		expect(existsSync(join(options.targetDir, 'resources/js/Pages/Auth/Login.tsx'))).toBe(true);
-		const renderer = readFileSync(join(options.targetDir, 'resources/js/render.tsx'), 'utf8');
+		expect(existsSync(join(options.targetDir, 'resources/js/pages/auth/login.tsx'))).toBe(true);
+		const layout = readFileSync(join(options.targetDir, 'resources/js/layout.tsx'), 'utf8');
 
-		expect(renderer).toContain('from "react-dom/server"');
-		expect(renderer).not.toContain('featurePlan.ts');
+		expect(layout).toContain('export default function Layout');
 		expect(existsSync(join(options.targetDir, 'frontend'))).toBe(false);
 	});
 
@@ -246,7 +245,7 @@ describe('compiled decision consumption', () => {
 			expect(manifest.scripts['frontend:build']).toBeUndefined();
 			expect(plan.decisions.pendingMfa).toBe(true);
 			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');
-			expect(plan.artifacts.includes('resources/js/Pages/Auth/MfaSetup.tsx')).toBe(
+			expect(plan.artifacts.includes('resources/js/pages/auth/mfa-setup.tsx')).toBe(
 				frontend === 'react',
 			);
 		},

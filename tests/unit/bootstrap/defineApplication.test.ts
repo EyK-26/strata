@@ -361,7 +361,6 @@ test.each([
 			jobs: [],
 			modules: [],
 			schedule: () => {},
-			renderPage: () => '',
 		},
 	});
 
@@ -383,12 +382,6 @@ test('an application without auth has no accounts, and its visitors stay anonymo
 	expect(await metadata.memberships({} as never)).toEqual([]);
 	expect(await metadata.userTenantId({} as never)).toBe(1);
 	expect(await metadata.tenant({} as never)).toBeNull();
-});
-
-test('a React application built outside its root lists its page renderer too', async () => {
-	const app = defineApplication({ name: 'pages', frontend: 'react', auth });
-
-	await expect(buildApplication(app, { root: tmpdir() })).rejects.toThrow('renderPage');
 });
 
 test('inspection describes a value service without replacing it', async () => {

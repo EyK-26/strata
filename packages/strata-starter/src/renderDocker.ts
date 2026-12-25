@@ -158,7 +158,7 @@ ${services.join('\n\n')}
 ${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
 }
 
-function renderDockerfile(): string {
+function renderDockerfile(serverViews: boolean): string {
 	const lines = [
 		'# Production image. Build once, run with env from your platform; see README "Deploy".',
 		`FROM oven/bun:${SUPPORTED_BUN_VERSION} AS deps`,
@@ -175,6 +175,8 @@ function renderDockerfile(): string {
 		'ENV PORT=3000',
 		'COPY --from=deps /app/node_modules ./node_modules',
 		'COPY . .',
+		// Production serves the scripts of the pages that hydrate from this build.
+		...(serverViews ? ['RUN bun ./node_modules/.bin/strata build'] : []),
 	);
 
 	lines.push(
@@ -202,6 +204,7 @@ function renderDockerignore(): string {
 		'tests',
 		'docker',
 		'.strata',
+		'dist',
 		'docker-compose.yml',
 	];
 

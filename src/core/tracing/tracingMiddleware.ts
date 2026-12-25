@@ -1,6 +1,6 @@
 import type { Middleware } from '@getstrata/core/http/middleware';
 
-import { currentRequestMeta } from '../http/requestMetaContext';
+import { currentRequestMeta, requestMethod } from '../http/requestMetaContext';
 
 import type { TracingRuntime } from './otel';
 import { requireTelemetry } from './packages';
@@ -40,7 +40,9 @@ function createTracingMiddleware(
 
 		const telemetry = runtime;
 
-		const method = methods.has(request.method) ? request.method : '_OTHER';
+		const declared = requestMethod(request);
+
+		const method = methods.has(declared) ? declared : '_OTHER';
 
 		const route = meta.routeTemplate ?? '__unmatched__';
 

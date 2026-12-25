@@ -5,7 +5,6 @@ import {
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
 
 import type { AppDependencies, ModuleServices } from './contracts';
 import { routeUrls } from './router/registry';
@@ -59,9 +58,6 @@ export function createModuleServices(dependencies: AppDependencies): ModuleServi
 		},
 		get url() {
 			return applicationUrl(dependencies.container);
-		},
-		get views() {
-			return dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 		},
 	});
 }

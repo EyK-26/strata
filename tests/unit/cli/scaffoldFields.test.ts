@@ -1051,8 +1051,8 @@ test('a module shows another column when it has no name', () =>
 		);
 		expect(await read(`${directory}/resources.ts`)).toContain('serializeDate');
 		const [view] = (await readdir('.', { recursive: true })).filter((path) =>
-			path.endsWith('Index.tsx'),
+			path.endsWith('index.tsx'),
 		);
 
-		expect(await read(view ?? '')).toContain('record.title ??');
+		expect(await read(view ?? '')).toContain('String(record.title)');
 	}));

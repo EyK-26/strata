@@ -54,6 +54,11 @@ abstract class FormRequest<TOutput> {
 
 	protected abstract parse(payload: unknown): TOutput;
 
+	/** Nothing to wait for unless the request has files. */
+	protected verifyFiles(_values: TOutput): Promise<void> | undefined {
+		return undefined;
+	}
+
 	protected databaseRules(_request: Request): DatabaseRules<TOutput> | undefined {
 		return undefined;
 	}
@@ -79,6 +84,12 @@ abstract class FormRequest<TOutput> {
 			await this.prepareForValidation(await this.readPayload(request), request),
 		);
 
+		const files = this.verifyFiles(payload);
+
+		if (files) {
+			await files;
+		}
+
 		const rules = this.databaseRules(request);
 
 		if (rules) {
@@ -88,6 +99,12 @@ abstract class FormRequest<TOutput> {
 		await this.afterValidation(payload, request);
 
 		return payload;
+	}
+}
+
+async function inOrder(checks: readonly (() => Promise<void>)[]): Promise<void> {
+	for (const check of checks) {
+		await check();
 	}
 }
 
@@ -107,6 +124,25 @@ class SchemaFormRequest<TSchema extends ValidationSchema> extends FormRequest<
 
 	protected override parse(payload: unknown): ValidatedObject<TSchema> {
 		return validateObject(payload, this.schema);
+	}
+
+	/** File contents are read asynchronously, so they are checked after the other rules. */
+	protected override verifyFiles(values: ValidatedObject<TSchema>): Promise<void> | undefined {
+		const checks: (() => Promise<void>)[] = [];
+
+		for (const [field, definition] of Object.entries(this.schema)) {
+			const value: unknown = Reflect.get(values, field);
+
+			for (const rule of 'rules' in definition ? definition.rules : definition) {
+				if (value instanceof File && 'verify' in rule && typeof rule.verify === 'function') {
+					const { verify } = rule;
+
+					checks.push(() => verify(value, field));
+				}
+			}
+		}
+
+		return checks.length ? inOrder(checks) : undefined;
 	}
 }
 

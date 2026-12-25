@@ -249,10 +249,128 @@ test('the generated HTTP test signs in the way the application authenticates', (
 		expect(cookie).not.toContain('resourceAbilities');
 	}));
 
+test('--web writes the pages, a controller for them and the routes its forms need', () =>
+	workspace(async () => {
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		// `--web` implies `--crud`.
+		await makeResourceCommand('Product', '--web');
+
+		for (const file of [
+			'src/models/Product.ts',
+			'resources/js/components/field.tsx',
+			'resources/js/components/product-fields.tsx',
+			'resources/js/pages/products/index.tsx',
+			'resources/js/pages/products/create.tsx',
+			'resources/js/pages/products/edit.tsx',
+			'src/http/controllers/ProductWebController.ts',
+		]) {
+			expect(await Bun.file(file).exists()).toBe(true);
+		}
+
+		const create = await readFile('resources/js/pages/products/create.tsx', 'utf8');
+
+		expect(create).toContain('useForm("products.store"');
+		expect(create).toContain('<Form ');
+
+		// Hydrating, so that a refused post keeps text too long to travel back.
+		for (const name of ['create', 'edit']) {
+			expect(await readFile(`resources/js/pages/products/${name}.tsx`, 'utf8')).toContain(
+				'export const hydrate = true;',
+			);
+		}
+
+		const index = await readFile('resources/js/pages/products/index.tsx', 'utf8');
+
+		expect(index).not.toContain('hydrate');
+		expect(index).toContain('{previous && <a href={previous}>Previous</a>}');
+		expect(index).toContain('{next && <a href={next}>Next</a>}');
+		const controller = await readFile('src/http/controllers/ProductWebController.ts', 'utf8');
+
+		expect(controller).toContain('const url = new URL(request.url);');
+		expect(controller).toContain('meta.page < meta.last_page ? link(meta.page + 1) : null');
+		expect(await readFile('src/routes/web.ts', 'utf8')).toContain(
+			'only: ["index", "create", "store", "edit", "update", "destroy"]',
+		);
+	}));
+
+test('--web keeps the field component the application has', () =>
+	workspace(async () => {
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		await mkdir('resources/js/components', { recursive: true });
+		await writeFile('resources/js/components/field.tsx', '// mine\n');
+		await makeResourceCommand('Product', '--web');
+		expect(await readFile('resources/js/components/field.tsx', 'utf8')).toBe('// mine\n');
+	}));
+
+test('--web writes a control for each kind of field, starting from its value', () =>
+	workspace(async () => {
+		await writeFile('src/routes/web.ts', EMPTY_ROUTES);
+		await makeResourceCommand(
+			'Task',
+			'--crud',
+			'--web',
+			'--fields',
+			'title:string,done:boolean,flagged:boolean?,hours:integer=2,cost:float?,due_on:date?,notes:text,meta:json?',
+		);
+		const fields = await readFile('resources/js/components/task-fields.tsx', 'utf8');
+
+		for (const control of [
+			'name="title" label="Title" required />',
+			'name="done" label="Done" type="checkbox" />',
+			'name="hours" label="Hours" type="number" />',
+			'name="cost" label="Cost" type="number" step="any" />',
+			'name="due_on" label="Due on" type="date" />',
+			'name="notes" label="Notes" type="textarea" required />',
+		]) {
+			expect(fields).toContain(`<Field form={form} ${control}`);
+		}
+
+		expect(fields).not.toContain('meta');
+		const create = await readFile('resources/js/pages/tasks/create.tsx', 'utf8');
+
+		expect(create).toContain('done: false,');
+		expect(create).toContain('hours: 2,');
+		expect(create).toContain('title: "",');
+		const edit = await readFile('resources/js/pages/tasks/edit.tsx', 'utf8');
+
+		expect(edit).toContain('flagged: task.flagged ?? false,');
+		expect(edit).toContain('due_on: task.due_on ?? "",');
+		expect(edit).toContain('title: task.title,');
+	}));
+
+test('--web is refused for a json field a form could not fill, and other flags need --crud', () =>
+	workspace(async () => {
+		await expect(
+			makeResourceCommand('Task', '--crud', '--web', '--fields', 'meta:json,title:string'),
+		).rejects.toThrow('cannot write a form for the json field "meta"');
+		await expect(makeResourceCommand('Task', '--fields', 'name:string')).rejects.toThrow(
+			'--fields requires --crud',
+		);
+		await expect(makeResourceCommand('Task', '--parent=Store')).rejects.toThrow(
+			'--parent requires --crud',
+		);
+		expect(await Bun.file('src/models/Task.ts').exists()).toBe(false);
+	}));
+
+test('--web is refused beside --parent, and in an application without pages', () =>
+	workspace(async () => {
+		await withParent();
+		await expect(
+			makeResourceCommand('Review', '--crud', '--web', '--parent=Store'),
+		).rejects.toThrow('does not write nested pages');
+
+		await writeFile('src/app.ts', 'export default { auth: {}, frontend: "api" };');
+		await expect(makeResourceCommand('Product', '--crud', '--web')).rejects.toThrow(
+			'needs an application with pages',
+		);
+		expect(await Bun.file('src/models/Product.ts').exists()).toBe(false);
+		expect(await Bun.file('src/models/Review.ts').exists()).toBe(false);
+	}));
+
 test('repeated CRUD flags fail before creating files', () =>
 	workspace(async () => {
 		await expect(makeResourceCommand('Product', '--crud', '--crud')).rejects.toThrow(
-			'Specify --crud only once',
+			'Specify --crud and --web only once',
 		);
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(['routes', 'routes/api.ts']);
 	}));

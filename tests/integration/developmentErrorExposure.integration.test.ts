@@ -63,7 +63,6 @@ async function serve(environment: Record<string, string | undefined>) {
 	const fixture = await defineTestApplication(
 		{
 			frontend: 'react',
-			register: { renderPage: () => 'page' },
 			// A web route: a page for a browser, JSON for a client that asks for it.
 			routes: (dependencies) =>
 				createHttpKernel(dependencies).routes({ '/boom': () => fail() }, { surface: 'web' }),

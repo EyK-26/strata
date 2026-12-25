@@ -364,22 +364,16 @@ assert.equal(json.headers.get('x-custom'),'retained');
 assert.deepEqual(json.headers.getSetCookie(),headers.getSetCookie());
 assert.equal(headers.get('cache-control'),'public');
 assert.equal(jsonResponse({id:7}).headers.get('cache-control'),null);
-const renderer=new ViewRenderer({async render(name,data,options){return name+':'+String(options?.layout);}},'layouts/app');
-const defaults=new Headers({'Cache-Control':'private, no-store',Vary:'Accept'});
-defaults.append('Set-Cookie','first=1');defaults.append('Set-Cookie','second=2');
-const views=renderer.namespace('auth',{headers:defaults});defaults.set('Cache-Control','public');
+const renderer=new ViewRenderer({async render(page,data,options){return String(page)+':'+String(options?.layout);}});
 const overrides=new Headers({'Cache-Control':'no-store'});overrides.append('Set-Cookie','override=1');overrides.append('Set-Cookie','another=2');
-const [normal,custom,publicResponse]=await Promise.all([
-views.render('login'),views.render('login',{}, {headers:overrides,status:202,statusText:'Accepted'}),
-renderer.namespace('catalog').render('index')]);
-assert.equal(normal.headers.get('cache-control'),'private, no-store');
-assert.deepEqual(normal.headers.getSetCookie(),['first=1','second=2']);
-assert.equal(await normal.text(),'auth/login:layouts/app');
+const [normal,custom]=await Promise.all([
+renderer.render('login'),renderer.render('login',{}, {headers:overrides,status:202,statusText:'Accepted',layout:false})]);
+assert.equal(await normal.text(),'login:undefined');
+assert.equal(await custom.text(),'login:false');
 assert.equal(custom.status,202);assert.equal(custom.statusText,'Accepted');
 assert.equal(custom.headers.get('cache-control'),'no-store');
 assert.deepEqual(custom.headers.getSetCookie(),overrides.getSetCookie());
-assert.equal(publicResponse.headers.get('cache-control'),null);
-console.log('Packed explicit private JSON and namespaced HTML defaults preserve response contracts.');
+console.log('Packed explicit private JSON and HTML responses preserve their headers.');
 `,
 	);
 	await run([privateResponseProbe]);
@@ -840,7 +834,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await run([cli, 'openapi:check', '--sdk'], { env: contractEnv });
 
 		const htmlPath =
-			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
+			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/|\/_strata\/|\/auth\/(?:github|oidc|saml)(?:\/|$))/;
 
 		const documentedOperations = Object.entries(spec.paths).flatMap(([path, operations]) => {
 			assert.ok(!htmlPath.test(path), `HTML path leaked into OpenAPI: ${path}`);

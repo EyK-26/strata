@@ -26,6 +26,7 @@ import { createHttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { composeRouteMaps } from '../routeCompiler';
 import { recordRouteContract } from '../routeContract';
+import { PAGE_ASSETS_TOKEN } from '../viewProvider';
 
 import type { AssemblyStep } from './assembly';
 import type { BootstrapOptions } from './compose';
@@ -96,6 +97,14 @@ function documentRoutes(
 	);
 }
 
+/** The scripts of the pages that hydrate. */
+function pageAssetRoutes(
+	kernel: ReturnType<typeof createHttpKernel>,
+	asset: (request: Request) => Response,
+): AppRouteDeclarations {
+	return { '/_strata/pages/:file': { GET: kernel.document(asset) } };
+}
+
 /** Assemble handlers during provider boot. Acquire the listener only in HTTP mode. */
 export function createHttpAssembly({
 	env,
@@ -148,6 +157,9 @@ export function createHttpAssembly({
 					probeContracts,
 				),
 				buildRoutes(dependencies),
+				...(dependencies.container.has(PAGE_ASSETS_TOKEN)
+					? [pageAssetRoutes(kernel, dependencies.container.resolve(PAGE_ASSETS_TOKEN))]
+					: []),
 				...(metrics
 					? [
 							documentRoutes(

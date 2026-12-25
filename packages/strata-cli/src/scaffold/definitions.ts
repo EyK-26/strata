@@ -73,6 +73,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 				description: 'Create the model, migration, controller, policy, routes and tests too.',
 			},
 			fields: FIELDS,
+			web: { type: 'boolean', description: 'Write web routes and pages too; implies --crud.' },
 			parent: {
 				type: 'string',
 				description: 'With --crud, nest the resource under this existing model.',
@@ -81,7 +82,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 		examples: [
 			'bun strata make:resource Product',
 			'bun strata make:resource Product --crud --fields name:string,price:decimal',
-			'bun strata make:resource Review --crud --parent=Product',
+			'bun strata make:resource Project --web',
 		],
 		handler: async () => makeResourceCommand,
 	}),
@@ -176,7 +177,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 		description: 'Create a server-rendered React page',
 		arguments: [{ name: 'name', description: 'Page name; group/name[.tsx] nests it' }],
 		examples: ['bun strata make:view reports/summary'],
-		notes: 'Writes only the page, in resources/js/Pages. Add the route yourself.',
+		notes: 'Writes only the page, in resources/js/pages. Add the route yourself.',
 		handler: async () => makeViewCommand,
 	}),
 	generator({

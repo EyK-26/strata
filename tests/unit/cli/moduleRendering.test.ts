@@ -72,7 +72,7 @@ for (const { profile } of baselines) {
 
 			if (profile.withWeb) {
 				const page = await readFile(
-					join(directory, 'resources/js/Pages', `${className}s`, 'Index.tsx'),
+					join(directory, 'resources/js/pages', collection, 'index.tsx'),
 					'utf8',
 				);
 
@@ -103,7 +103,7 @@ test('rendering produces independent in-memory manifests without writing to disk
 
 	expect(next.files.get('http/controllers/ItemController.ts')).toBe(originalController);
 	expect(next.webFiles.has('http/controllers/ItemWebController.ts')).toBe(true);
-	expect(next.viewFiles.has('Index.tsx')).toBe(true);
+	expect(next.viewFiles.has('index.tsx')).toBe(true);
 });
 
 test('canonical module inventory retains the three existing profiles', () => {
@@ -111,9 +111,10 @@ test('canonical module inventory retains the three existing profiles', () => {
 });
 
 test('emitted module declaration typechecks and carries its genuine typed policy', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-module-provider-'));
-
 	const repository = join(import.meta.dir, '../../..');
+
+	// Beside the React fixtures, so that the pages resolve React.
+	const directory = await mkdtemp(join(repository, 'tests/fixtures/reactPages-'));
 
 	try {
 		const rendered = renderModuleScaffold({
@@ -123,10 +124,15 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			withWeb: true,
 		});
 
-		for (const [name, source] of [...rendered.files, ...rendered.webFiles]) {
-			await mkdir(dirname(join(directory, name)), { recursive: true });
-			await writeFile(join(directory, name), source);
-		}
+		const write = async (under: string, files: Iterable<[string, string]>) => {
+			for (const [name, source] of files) {
+				await mkdir(dirname(join(directory, under, name)), { recursive: true });
+				await writeFile(join(directory, under, name), source);
+			}
+		};
+
+		await write('src/modules/request', [...rendered.files, ...rendered.webFiles]);
+		await write('resources/js/pages/requests', rendered.viewFiles);
 
 		const rls = renderRlsModuleScaffold(
 			{
@@ -138,20 +144,18 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			'0001_create_http_kernel',
 		);
 
-		for (const [name, source] of [...rls.files, ...rls.webFiles]) {
-			await mkdir(dirname(join(directory, 'rls', name)), { recursive: true });
-			await writeFile(join(directory, 'rls', name), source);
-		}
+		await write('src/modules/http-kernel', [...rls.files, ...rls.webFiles]);
+		await write('resources/js/pages/http-kernels', rls.viewFiles);
 
-		const consumer = `import module from "./index";
-import rlsModule from "./rls/index";
-import { Request } from "./models/Request";
-import { HttpKernel } from "./rls/models/HttpKernel";
+		const consumer = `import module from "./src/modules/request/index";
+import rlsModule from "./src/modules/http-kernel/index";
+import { Request } from "./src/modules/request/models/Request";
+import { HttpKernel } from "./src/modules/http-kernel/models/HttpKernel";
 if (!module.routes || !module.webRoutes || !rlsModule.routes || !rlsModule.webRoutes) throw new Error("Generated module lost its routes.");
 if (rlsModule.name !== "http-kernel") throw new Error("Generated RLS module lost its name.");
 if (module.models?.[0] !== Request || rlsModule.models?.[0] !== HttpKernel) throw new Error("Generated module lost its model.");
 if (module.abilities?.member?.length !== 5 || rlsModule.abilities?.member?.length !== 5) throw new Error("Generated module lost its abilities.");
-import RequestPolicy from "./policies/RequestPolicy";
+import RequestPolicy from "./src/modules/request/policies/RequestPolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
 if (module.policies?.[0] !== RequestPolicy) throw new Error("Generated module lost its policy class.");

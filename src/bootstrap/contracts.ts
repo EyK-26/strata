@@ -33,7 +33,6 @@ interface ModuleServices {
 	readonly outbox: Readonly<Pick<import('@getstrata/core/events/outbox').SqlOutbox, 'publish'>>;
 	/** The URL of a named route of this application. */
 	readonly url: import('./router/types').UrlFor;
-	readonly views: import('@getstrata/core/view').ViewRenderer;
 	/** A framework service, or one the application declares in `providers`. */
 	resolve<T>(token: import('@getstrata/core/contracts/token').ServiceToken<T>): T;
 }

@@ -364,6 +364,8 @@ async function main(): Promise<void> {
 					devDependencies: {
 						typescript: await installedVersion('typescript'),
 						'@types/bun': await installedVersion('@types/bun'),
+						'@types/react': await installedVersion('@types/react'),
+						'@types/react-dom': await installedVersion('@types/react-dom'),
 					},
 				},
 				null,

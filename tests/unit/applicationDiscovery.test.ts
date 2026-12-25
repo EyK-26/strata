@@ -213,13 +213,6 @@ test.each<[string, Kind, Record<string, string>, string]>([
 		'src/schedule.ts exports the wrong thing by default; write "export default (schedule) => { ... }"',
 	],
 	[
-		'a render file without renderPage',
-		'renderPage',
-		{ 'resources/js/render.tsx': 'export const other = 1;' },
-		'resources/js/render.tsx: has no renderPage export (frontend is "react")',
-	],
-	['no render file', 'renderPage', {}, 'resources/js/render.tsx is missing (frontend is "react")'],
-	[
 		'a provider that is no service declaration',
 		'providers',
 		{ 'src/providers/a.ts': 'export default [{}];' },
@@ -377,14 +370,12 @@ test('a registered list replaces the files, even when empty, and is checked the 
 	).rejects.toThrow('Duplicate job "same" in the framework and register.jobs[0].');
 });
 
-test('the schedule and renderPage come from their conventional files', async () => {
+test('the schedule comes from its conventional file', async () => {
 	const root = await application({
 		'src/schedule.ts': 'export default function schedule() {}',
-		'resources/js/render.tsx': 'export function renderPage() { return ""; }',
 	});
 
 	expect((await values('schedule', root))[0]?.name).toBe('schedule');
-	expect((await values('renderPage', root))[0]?.name).toBe('renderPage');
 	expect(await values('schedule', await application({}))).toEqual([]);
 });
 

@@ -15,7 +15,7 @@
 		"#strata-http-route": "./src/bootstrap/ownedHttpRoute.ts"
 	},
 	"scripts": {
-		"check": "tsc --noEmit && tsc -p tests/types/registry",
+		"check": "tsc --noEmit && tsc -p tests/types/registry && tsc -p tests/fixtures/reactPages",
 		"lint:ci": "biome lint --error-on-warnings . && bun run lint:spacing",
 		"lint:spacing": "eslint .",
 		"format": "bun fmt",
@@ -76,14 +76,19 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": ">=2.6.11",
+		"@happy-dom/global-registrator": ">=21.0.4",
 		"@node-saml/node-saml": ">=5.2.0",
 		"@simplewebauthn/server": ">=14.2.1",
 		"@stylistic/eslint-plugin": ">=6.1.0",
 		"@types/bun": ">=1.5.0",
+		"@types/react": ">=19.3.4",
+		"@types/react-dom": ">=19.3.0",
 		"eslint": ">=10.17.0",
 		"eslint-parser-oxc": ">=0.1.1",
 		"lefthook": ">=2.3.3",
 		"playwright": ">=1.66.1",
+		"react": ">=19.3.1",
+		"react-dom": ">=19.3.1",
 		"typescript": ">=7.1.2",
 		"xml-crypto": ">=6.4.0"
 	},

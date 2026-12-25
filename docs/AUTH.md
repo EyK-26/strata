@@ -187,7 +187,7 @@ naming every missing variable and `bun add` command per capability. Command boot
 check the provider settings that are present and do not require the absent ones;
 the other production secret rules apply to every boot.
 
-Browser routes render the pages under `resources/js/Pages/Auth`, and the boot
+Browser routes render the pages under `resources/js/pages/auth`, and the boot
 stops with the list of missing page files when a selected capability has none.
 
 `accountsOf(app)` from `@getstrata/bootstrap/application` returns `accounts` (the account
@@ -226,8 +226,8 @@ the account lock, transactions, one-time tokens, security events and mail after 
 The framework owns request parsing, response mapping and the account route
 tables.
 
-- Change a form in `resources/js/Pages/Auth`. Browser routes supply the
-  namespaced renderer and private cache policy.
+- Change a form in `resources/js/pages/auth`. The page is rendered
+  with the props its route gives it, privately cached.
 - Select capabilities in `src/config/auth.ts`. Account routes keep their
   account scope, validation, throttling and CSRF or signed-link requirements.
 - Add an app-specific action in your own controller and register it in
@@ -611,7 +611,7 @@ through the application's account recovery procedure and runs
 recovery codes and passkeys, and revokes existing credentials. RLS deployments
 use the separately configured operations authority for this command.
 
-React apps with cookie authentication also include forms and redirects for browser users. The framework serves these routes and calls the account workflows; the application owns the React pages in `resources/js/Pages/Auth`.
+React apps with cookie authentication also include forms and redirects for browser users. The framework serves these routes and calls the account workflows; the application owns the React pages in `resources/js/pages/auth`.
 
 ### Explicit development header identities
 

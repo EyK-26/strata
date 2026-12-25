@@ -26,8 +26,12 @@ function rejectsBlank(rule: ValidationRule): boolean {
 	);
 }
 
+/** An empty text input, or a file input nothing was chosen for. */
 function isBlank(entry: unknown): boolean {
-	return typeof entry === 'string' && entry.trim() === '';
+	return entry instanceof File
+		? // Bun leaves the name of a part with no file name undefined.
+			entry.size === 0 && !entry.name
+		: typeof entry === 'string' && entry.trim() === '';
 }
 
 function rulesOf(definition: ValidationSchema[string]) {
@@ -97,6 +101,9 @@ function shapeFormValues(
 			payload.push([field, entries[0]]);
 		} else if (!rules.some(rejectsBlank)) {
 			payload.push([field, '']);
+		} else if (rules.some((rule) => 'nullable' in rule)) {
+			// Emptying the input of a nullable number or date clears it.
+			payload.push([field, null]);
 		}
 	}
 

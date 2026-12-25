@@ -58,18 +58,13 @@ describe('frontend toolchain', () => {
 				if (mode === 'react') {
 					expect(dependencies.react).toBeString();
 					expect(dependencies['react-dom']).toBeString();
-					const renderer = await readFile(join(directory, 'resources/js/render.tsx'), 'utf8');
-
-					expect(renderer).toContain('react-dom/server');
-					expect(renderer).toContain('renderToString');
 					const tsconfig = JSON.parse(await readFile(join(directory, 'tsconfig.json'), 'utf8'));
 
 					expect(tsconfig.compilerOptions.jsx).toBe('react-jsx');
 					for (const path of [
-						'resources/js/render.tsx',
-						'resources/js/Layouts/App.tsx',
-						'resources/js/Pages/Home.tsx',
-						'resources/js/Pages/Auth/Login.tsx',
+						'resources/js/layout.tsx',
+						'resources/js/pages/home.tsx',
+						'resources/js/pages/auth/login.tsx',
 					]) {
 						await access(join(directory, path));
 						expect(

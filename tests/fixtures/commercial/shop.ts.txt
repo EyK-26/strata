@@ -6,6 +6,7 @@ import {
 	type ModuleServices,
 	patch,
 	post,
+	view,
 } from '@getstrata/bootstrap/routes';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
@@ -28,6 +29,8 @@ import {
 	required,
 	stringRule,
 } from '@getstrata/core/validation/rules';
+
+import Catalog from '../../../resources/js/pages/shop/catalog.tsx';
 
 import type { BootstrappedApp } from '../../composition.ts';
 import { publishOrderPlaced } from '../../events/OrderPlaced.ts';
@@ -102,11 +105,9 @@ async function catalogPage({ request, database }: Context) {
 
 class ShopController {
 	private readonly outbox: ModuleServices['outbox'];
-	private readonly views;
 
-	constructor({ outbox, views }: ModuleServices) {
+	constructor({ outbox }: ModuleServices) {
 		this.outbox = outbox;
-		this.views = views.withPages<{ 'shop/catalog': { products: CatalogProduct[] } }>();
 	}
 
 	async catalog(context: Context) {
@@ -116,7 +117,7 @@ class ShopController {
 
 	async page(context: Context) {
 		const { products } = await catalogPage(context);
-		return this.views.render('shop/catalog', { products }, { request: context.request });
+		return view(Catalog, { products });
 	}
 
 	async upload({ request, database }: Context) {

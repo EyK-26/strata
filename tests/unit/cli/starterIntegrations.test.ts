@@ -101,9 +101,9 @@ describe('create-strata integration extras', () => {
 			options: { identity: true },
 			openApi: { summary: 'Complete GitHub sign-in' },
 		});
-		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
+		const login = await readFile(join(app, 'resources/js/pages/auth/login.tsx'), 'utf8');
 
-		expect(login).toContain('/auth/github');
+		expect(login).toContain('providers.map(');
 	});
 
 	test('--oidc writes PKCE cookie routes that start through createAuthorization', async () => {
@@ -168,10 +168,9 @@ describe('create-strata integration extras', () => {
 			options: { identity: true },
 			openApi: { summary: 'Complete OIDC sign-in' },
 		});
-		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
+		const login = await readFile(join(app, 'resources/js/pages/auth/login.tsx'), 'utf8');
 
-		expect(login).toContain('data.oidcLogin');
-		expect(login).toContain('href="/auth/oidc"');
+		expect(login).toContain('providers.map(');
 		const definition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		expect(definition).toContain('frontend: "react",');

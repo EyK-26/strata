@@ -11,9 +11,12 @@ import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
 import { developmentErrorPage } from './developmentError';
+import { formFailureResponse } from './formState';
+import type { FormRequestOptions } from './formState';
 import { MailDeliveryHttpError, mapRequestError } from './requestError';
 import { currentRequestMeta } from './requestMetaContext';
 import { loginRedirectLocation } from './safeInternalPath';
+import { type FieldErrors, normalizeFieldErrors } from './validationFields';
 
 interface WebErrorResponseOptions {
 	enabled?: boolean;
@@ -21,31 +24,8 @@ interface WebErrorResponseOptions {
 	render?: WebErrorView;
 	/** A known HTTP edge outcome already has its own diagnostic record. */
 	logServerError?: boolean;
-}
-
-type FieldErrors = Record<string, string[]>;
-
-function normalizeFieldErrors(details: unknown): FieldErrors {
-	if (!details || typeof details !== 'object' || Array.isArray(details)) {
-		return {};
-	}
-
-	const errors: FieldErrors = {};
-
-	const entries: [string, unknown][] = Object.entries(details);
-
-	for (const [field, messages] of entries) {
-		if (Array.isArray(messages)) {
-			errors[field] = messages.map(String);
-			continue;
-		}
-
-		if (typeof messages === 'string') {
-			errors[field] = [messages];
-		}
-	}
-
-	return errors;
+	/** Answer a refused form post with a redirect to the page it came from. */
+	forms?: FormRequestOptions;
 }
 
 function errorPageTitle(status: number, message: string): string {
@@ -120,6 +100,12 @@ async function webErrorResponse(
 		requestPrefersJson(request)
 	) {
 		return null;
+	}
+
+	const redirect = formFailureResponse(error, request);
+
+	if (redirect) {
+		return redirect;
 	}
 
 	const mappedError = mapRequestError(error);

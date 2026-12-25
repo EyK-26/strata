@@ -1,17 +1,14 @@
+import { createServiceToken } from '@getstrata/core/contracts/token';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import type {
-	PageRenderer,
-	ViewEngine,
-	WebErrorViewOptions,
-	WebLayoutDataOptions,
-} from '@getstrata/core/view';
+import type { ViewEngine, WebErrorViewOptions, WebLayoutDataOptions } from '@getstrata/core/view';
 import {
 	createWebErrorView,
 	createWebLayoutDataResolver,
 	errorTemplateName,
+	renderKernelErrorChrome,
 	ViewRenderer,
 } from '@getstrata/core/view';
 import {
@@ -21,12 +18,28 @@ import {
 } from '@getstrata/core/view/tokens';
 
 import type { AssemblyStep } from './application/assembly';
-import { routeUrls } from './router/registry';
+import { accountFormRoute } from './auth/accountFormRoutes';
+import type { PageRenderer, PageRendererOptions } from './react/renderer';
+import { namedRoute } from './router/registry';
+
+/** Loaded with the first application that has pages: it needs React, which an API does not. */
+async function pageRenderer(options: PageRendererOptions): Promise<PageRenderer> {
+	const { createPageRenderer } = await import('./react/renderer');
+
+	return createPageRenderer(options);
+}
+
+/** What serves the scripts of the pages that hydrate. */
+const PAGE_ASSETS_TOKEN = createServiceToken<PageRenderer['asset']>('strata.pageAssets');
 
 interface ViewProviderOptions {
 	env?: Readonly<Record<string, string | undefined>>;
 	enabled?: boolean;
-	renderPage?: PageRenderer;
+	/** The application's directory, which holds `resources/js`. */
+	root?: string;
+	/** Whether this boot answers HTTP, where a missing page build must be refused at once. */
+	serving?: boolean;
+	createRenderer?: (options: PageRendererOptions) => Promise<PageRenderer>;
 	data?: WebLayoutDataOptions;
 	error?: WebErrorViewOptions;
 }
@@ -37,7 +50,7 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 
 	const enabled = options.enabled ?? isViewsMode(parseFrontendMode(env.FRONTEND_MODE));
 
-	const renderPage = options.renderPage;
+	const { root = process.cwd(), serving = false, createRenderer = pageRenderer } = options;
 
 	const appName = env.APP_NAME?.trim() || 'Strata';
 
@@ -67,30 +80,37 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 
 	return {
 		name: 'view',
-		register({ container }) {
+		async register({ container }) {
 			if (!enabled) {
 				return;
 			}
 
-			if (!renderPage) {
-				throw new Error(
-					'React pages require a renderPage function: export one from resources/js/render.tsx.',
-				);
-			}
+			const renderer = await createRenderer({
+				root,
+				serving,
+				production: env.APP_ENV === 'production',
+				recording: env.APP_ENV === 'test',
+				route: (name) => namedRoute(container, name),
+			});
+
+			container.set(PAGE_ASSETS_TOKEN, renderer.asset);
 
 			const shared = createWebLayoutDataResolver(container, data);
 
 			const engine: ViewEngine = {
-				async render(name, props, options) {
+				async render(page, props = {}, options) {
 					const request = options?.request ?? currentRequestMeta().request;
 
-					// Pages link to routes by name.
-					const url = routeUrls(() => container);
-
 					// Outside a request, such as in a mail body, there is no visitor to show.
-					const layout = await shared(request, request ? undefined : null);
+					const layoutData = await shared(request, request ? undefined : null);
 
-					return renderPage(name, { ...props, ...layout, url });
+					return renderer.render(page, props, {
+						csrfToken: String(layoutData.csrfToken),
+						form: options?.form,
+						layoutData,
+						layout: options?.layout,
+						route: (name) => accountFormRoute(request, name),
+					});
 				},
 			};
 
@@ -102,13 +122,21 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 					render:
 						customErrorRender ??
 						(async (input) => {
+							const specific = errorTemplateName(input.status);
+
+							const name = renderer.has(specific) ? specific : 'errors/error';
+
+							if (!renderer.has(name)) {
+								return renderKernelErrorChrome(input);
+							}
+
 							const meta = currentRequestMeta();
 
 							const presentation = input.request === meta.request ? meta.presentation : undefined;
 
 							const user = presentation?.user;
 
-							const layout = await shared(
+							const layoutData = await shared(
 								input.request,
 								user
 									? {
@@ -121,16 +149,23 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 									: null,
 							);
 
-							return renderPage(errorTemplateName(input.status), {
-								...layout,
-								url: routeUrls(() => container),
-								layout: { title: input.title },
-								status: input.status,
-								title: input.title,
-								message: input.message,
-								errors: input.errors ?? {},
-								membershipRequired: presentation?.membershipRequired === true,
-							});
+							return renderer.render(
+								name,
+								{
+									status: input.status,
+									title: input.title,
+									message: input.message,
+									errors: input.errors ?? {},
+									membershipRequired: presentation?.membershipRequired === true,
+								},
+								{
+									csrfToken: String(layoutData.csrfToken),
+									layoutData,
+									layout: { title: input.title },
+									// The layout may post to an account route here too, such as sign out.
+									route: (name) => accountFormRoute(input.request, name),
+								},
+							);
 						}),
 				}),
 			);
@@ -139,4 +174,4 @@ function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 }
 
 export type { ViewProviderOptions };
-export { CORE_VIEW_TOKEN, createViewProvider };
+export { CORE_VIEW_TOKEN, createViewProvider, PAGE_ASSETS_TOKEN };

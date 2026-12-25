@@ -14,7 +14,6 @@ root. Every boot imports them, so keep import-time business effects out of these
 | `src/providers`              | default: a `service` or `resourceService` declaration, or an array               | the token                                      |
 | `src/schedule.ts`            | default: a function that takes the schedule and the services                     | the task names                                 |
 | `src/db/seed.ts`             | default: a function that takes the seed context (`strata db:seed`)               |                                                |
-| `resources/js/render.tsx`    | `renderPage`, in a `frontend: 'react'` application                               |                                                |
 
 A missing directory is empty. Scanning is recursive (a module directory is not), imports run
 in parallel and register in lexical order, and an export reached twice (through an `index.ts`,
@@ -50,8 +49,8 @@ export default defineApplication({
 });
 ```
 
-The kinds are `models`, `policies`, `jobs`, `listeners`, `commands`, `modules`, `providers`,
-`schedule` and `renderPage`. Statically import the entries so that a bundler includes them.
+The kinds are `models`, `policies`, `jobs`, `listeners`, `commands`, `modules`, `providers`
+and `schedule`. Statically import the entries so that a bundler includes them.
 Framework default jobs are always registered. The arrays are copied when the application is
 built.
 

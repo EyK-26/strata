@@ -8,6 +8,7 @@ import { HttpError, UnauthorizedError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
 import { requestPrefersJson } from './contentNegotiation';
+import { sourcePage } from './formState';
 import type { Middleware } from './middleware';
 import { currentRequestMeta } from './requestMetaContext';
 import { sanitizeInternalPath } from './safeInternalPath';
@@ -44,7 +45,11 @@ function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOpti
 
 		const fallbackPath = sanitizeInternalPath(options.fallbackPath ?? '/');
 
-		const intended = request.method === 'GET' ? `${url.pathname}${url.search}` : fallbackPath;
+		// A form post cannot be replayed: confirm, then return to the page it came from.
+		const intended =
+			request.method === 'GET'
+				? `${url.pathname}${url.search}`
+				: (sourcePage(request) ?? fallbackPath);
 
 		const redirect = sanitizeInternalPath(intended, fallbackPath);
 

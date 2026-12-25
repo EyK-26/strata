@@ -776,8 +776,8 @@ describe('create-strata generate', () => {
 			expect(config.includes('"api"')).toBe(auth.includes('token'));
 			// The account and token models are the framework's.
 			expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
-			expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(true);
-			expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
+			expect(existsSync(join(app, 'resources/js/pages/home.tsx'))).toBe(true);
+			expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(
 				auth.includes('cookie'),
 			);
 			const environment = await readFile(join(app, '.env.example'), 'utf8');
@@ -802,10 +802,9 @@ describe('create-strata generate', () => {
 		}
 
 		for (const path of [
-			'resources/js/Pages/Home.tsx',
-			'resources/js/Pages/Auth/Login.tsx',
-			'resources/js/Layouts/App.tsx',
-			'resources/js/render.tsx',
+			'resources/js/pages/home.tsx',
+			'resources/js/pages/auth/login.tsx',
+			'resources/js/layout.tsx',
 			'src/models/User.ts',
 		]) {
 			expect(existsSync(join(app, path))).toBe(true);
@@ -974,9 +973,9 @@ describe('create-strata generate', () => {
 			'postgresql://strata_app:dev-strata-app-change-me@localhost:5432/ent_app',
 		);
 
-		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(true);
-		expect(existsSync(join(app, 'resources/js/Pages/Auth/Register.tsx'))).toBe(true);
-		expect(existsSync(join(app, 'resources/js/Pages/Auth/ForgotPassword.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/pages/auth/register.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/pages/auth/forgot-password.tsx'))).toBe(true);
 		const css = await readFile(join(app, 'public/assets/site.css'), 'utf8');
 
 		expect(css).toContain('--accent');
@@ -1225,8 +1224,8 @@ describe('create-strata generate', () => {
 
 		expect(schema).toContain('mfa_secret');
 		expect(schema).toContain('mfa_enabled');
-		expect(existsSync(join(app, 'resources/js/Pages/Auth/MfaChallenge.tsx'))).toBe(true);
-		expect(existsSync(join(app, 'resources/js/Pages/Auth/VerifyEmail.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/pages/auth/mfa-challenge.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/pages/auth/verify-email.tsx'))).toBe(true);
 		const routes = await generatedRouteInventory([
 			'--auth=cookie',
 			'--mfa',
@@ -1321,7 +1320,7 @@ describe('create-strata generate', () => {
 			options: { identity: true },
 			openApi: { summary: 'Complete a password reset' },
 		});
-		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
+		expect(existsSync(join(app, 'resources/js/pages/auth/login.tsx'))).toBe(false);
 	});
 
 	test('refuses an existing directory without --force', async () => {
@@ -2084,7 +2083,7 @@ export default probeModule;
 			expect(existsSync(join(app, 'src/bootstrap/providers/view.ts'))).toBe(false);
 			const webRoutes = await readFile(join(app, 'src/routes/web.ts'), 'utf8');
 
-			expect(webRoutes).toContain('home: get("/", () => view("home"');
+			expect(webRoutes).toContain('view(Home, { signedIn: visitor !== null }');
 			expect(webRoutes).not.toContain('renderHtmx');
 		}
 

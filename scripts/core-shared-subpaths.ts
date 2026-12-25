@@ -51,6 +51,7 @@ export const CORE_SHARED_SUBPATHS = [
 	'http/contentSecurityPolicy',
 	'http/loginThrottleMiddleware',
 	'http/middleware',
+	'http/formState',
 	'http/requestMetaContext',
 	'http/resources',
 	'http/webErrorResponse',

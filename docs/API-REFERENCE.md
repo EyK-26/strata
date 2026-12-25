@@ -44,6 +44,10 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/persistenceContracts`
 - `@getstrata/bootstrap/persistenceInvocation`
 - `@getstrata/bootstrap/queue/defaultJobs`
+- `@getstrata/bootstrap/react`
+- `@getstrata/bootstrap/react/build`
+- `@getstrata/bootstrap/react/hydrate`
+- `@getstrata/bootstrap/react/renderer`
 - `@getstrata/bootstrap/routePlan`
 - `@getstrata/bootstrap/routes`
 - `@getstrata/bootstrap/schedule`
@@ -178,6 +182,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/http/flashMiddleware`
 - `@getstrata/core/http/flashSession`
 - `@getstrata/core/http/formRequest`
+- `@getstrata/core/http/formState`
 - `@getstrata/core/http/loginThrottleMiddleware`
 - `@getstrata/core/http/memoryThrottleMiddleware`
 - `@getstrata/core/http/metricsMiddleware`
@@ -278,5 +283,4 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/validation/rules`
 - `@getstrata/core/validation/uploads`
 - `@getstrata/core/view`
-- `@getstrata/core/view/navigation`
 - `@getstrata/core/view/tokens`

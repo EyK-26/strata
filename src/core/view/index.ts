@@ -6,16 +6,8 @@ export {
 	textResponse,
 	xmlResponse,
 } from './htmlResponse';
-export type { PageRenderer, ViewEngine } from './viewEngine';
-export type {
-	NamespacedViewPages,
-	NamespacedViewRenderer,
-	ViewNamespaceOptions,
-	ViewPageName,
-	ViewPages,
-	ViewRenderArgs,
-	ViewResponseOptions,
-} from './viewRenderer';
+export type { PageReference, ViewEngine, ViewEngineOptions } from './viewEngine';
+export type { ViewResponseOptions } from './viewRenderer';
 export { ViewRenderer } from './viewRenderer';
 export type { WebErrorView, WebErrorViewInput, WebErrorViewOptions } from './webErrorView';
 export {

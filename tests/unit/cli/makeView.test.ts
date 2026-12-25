@@ -53,15 +53,13 @@ test('make:view respects an API-only app before creating directories', () =>
 		expect(existsSync(join(root, 'resources'))).toBe(false);
 	}));
 
-test('make:view creates a real React page under resources/js/Pages', () =>
+test('make:view creates a real React page under resources/js/pages', () =>
 	workspace(async (root, command) => {
 		await command('reports/Summary');
-		const source = await readFile(join(root, 'resources/js/Pages/Reports/Summary.tsx'), 'utf8');
+		const source = await readFile(join(root, 'resources/js/pages/reports/summary.tsx'), 'utf8');
 
-		expect(source).toContain('export default function Page');
-		expect(source).toContain('data: Record<string, unknown>');
+		expect(source).toContain('export default function Summary({ title }: { title: string })');
 		expect(source).toContain('<h1>{title}</h1>');
-		expect(source).toContain('<p>{message}</p>');
 		expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(source)).not.toThrow();
 		expect(source).not.toContain('dangerouslySetInnerHTML');
 		expect(existsSync(join(root, 'src'))).toBe(false);
@@ -73,25 +71,28 @@ test('make:view accepts .tsx, normalizes path segments and ignores legacy view r
 		await mkdir(join(root, 'resources/views'), { recursive: true });
 		await command('emails/welcome.tsx');
 		await command('partials/_card');
-		await command('errors/404');
+		await command('errors/not-found');
+		await expect(command('errors/404')).rejects.toThrow(
+			'start the name with a letter. The framework shows errors/not-found,',
+		);
 		await command('invoices/monthly-summary');
 		for (const name of [
-			'Emails/Welcome',
-			'Partials/Card',
-			'Errors/404',
-			'Invoices/MonthlySummary',
+			'emails/welcome',
+			'partials/card',
+			'errors/not-found',
+			'invoices/monthly-summary',
 		]) {
-			expect(existsSync(join(root, 'resources/js/Pages', `${name}.tsx`))).toBe(true);
+			expect(existsSync(join(root, 'resources/js/pages', `${name}.tsx`))).toBe(true);
 		}
 
-		expect(existsSync(join(root, 'views/Emails'))).toBe(false);
-		expect(existsSync(join(root, 'resources/views/Emails'))).toBe(false);
+		expect(existsSync(join(root, 'views/emails'))).toBe(false);
+		expect(existsSync(join(root, 'resources/views/emails'))).toBe(false);
 	}));
 
 test('make:view refuses duplicate output and keeps existing bytes', () =>
 	workspace(async (root, command) => {
 		await command('welcome');
-		const path = join(root, 'resources/js/Pages/Welcome.tsx');
+		const path = join(root, 'resources/js/pages/welcome.tsx');
 
 		await writeFile(path, '<p>Handwritten</p>');
 		await expect(command('welcome.tsx')).rejects.toThrow(/already exists/i);
@@ -101,8 +102,8 @@ test('make:view refuses duplicate output and keeps existing bytes', () =>
 for (const parent of [
 	'resources',
 	'resources/js',
-	'resources/js/Pages',
-	'resources/js/Pages/Reports',
+	'resources/js/pages',
+	'resources/js/pages/reports',
 ]) {
 	test(`make:view refuses live and dangling output symlinks at ${parent}`, () =>
 		workspace(async (root, command) => {
@@ -146,7 +147,7 @@ test('make:view refuses unknown options', () =>
 		expect(existsSync(join(root, 'resources'))).toBe(false);
 	}));
 
-test('web modules render an extensionless namespaced React index page', () => {
+test('web modules render a typed index page and return it by component', () => {
 	const { viewFiles, webFiles } = renderModuleScaffold({
 		moduleSlug: 'invoice',
 		moduleName: 'Invoice',
@@ -154,14 +155,12 @@ test('web modules render an extensionless namespaced React index page', () => {
 		withWeb: true,
 	});
 
-	const source = viewFiles.get('Index.tsx');
+	const source = viewFiles.get('index.tsx');
 
 	expect(source).toBeDefined();
 	expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(source ?? '')).not.toThrow();
-	expect(source).toContain('<li key={index}>{name}</li>');
+	expect(source).toContain('toInvoiceResource');
 	expect(source).not.toContain('dangerouslySetInnerHTML');
-	expect(webFiles.get('http/controllers/InvoiceWebController.ts')).toContain(
-		'this.views.render(\n      "index",',
-	);
+	expect(webFiles.get('http/controllers/InvoiceWebController.ts')).toMatch(/view\(\s*Index,/);
 	expect(webFiles.get('webRoutes.ts')).toContain('[InvoiceWebController, "index"]');
 });

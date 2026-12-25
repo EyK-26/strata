@@ -473,7 +473,7 @@ import {Product} from './src/models/Product.ts';
 import {htmlResponse} from '@getstrata/core/view';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
-import Show from './resources/js/Pages/Contacts/Show.tsx';
+import Show from './resources/js/pages/contacts/show.tsx';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 // The generated model seeders read nothing from their context.
 const seeding=undefined as never;
@@ -614,9 +614,9 @@ try{
   assert.equal((await contacts.find(person.toObject().id))?.toObject().name,'Příliš žluťoučký');
   await person.update({name:'Updated <contact>'});
   const stored=await contacts.find(person.toObject().id);assert.equal(stored?.toObject().name,'Updated <contact>');
-  const html=renderToString(createElement(Show,{data:{title:stored?.toObject().name,message:'Příliš žluťoučký'}}));
+  const html=renderToString(createElement(Show,{title:stored?.toObject().name??''}));
   assert.equal(htmlResponse(html).headers.get('content-type'),'text/html; charset=utf-8');
-  assert.ok(html.includes('Updated &lt;contact&gt;'));assert.ok(html.includes('Příliš žluťoučký'));
+  assert.ok(html.includes('Updated &lt;contact&gt;'));
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Generated model contract complete'});if(!stopped.successful)throw new Error('Generated model owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
