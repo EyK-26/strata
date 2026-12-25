@@ -4,7 +4,6 @@ import {
 	type AppDependencies,
 	type AppRouteMap,
 	assertAppDependenciesComplete,
-	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
 import { createHealthRoutes, type HealthProbeRuntime } from '@getstrata/bootstrap/health';
 import { createMetricsRoutes, type MetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
@@ -23,12 +22,13 @@ import type { WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
-import type { BootstrapOptions } from '../application';
 import { createHttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { composeRouteMaps } from '../routeCompiler';
 import { recordRouteContract } from '../routeContract';
 
+import type { AssemblyStep } from './assembly';
+import type { BootstrapOptions } from './compose';
 import type { ApplicationConfig } from './config';
 import { maintenanceResource } from './maintenance';
 
@@ -121,7 +121,7 @@ export function createHttpAssembly({
 
 	let errorView: WebErrorView | undefined;
 
-	const assembly: ServiceProvider = {
+	const assembly: AssemblyStep = {
 		name: 'application.routes',
 		async boot({ dependencies, onCleanup }) {
 			assertAppDependenciesComplete(dependencies);

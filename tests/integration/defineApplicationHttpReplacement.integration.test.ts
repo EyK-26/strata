@@ -4,18 +4,18 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	type ApplicationAuthServices,
-	type BootstrappedApp,
-	buildApplicationRoutes,
-	defineApp,
-} from '@getstrata/bootstrap/application';
 import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { absentAuth } from '@getstrata/core/auth/guard';
 import type { Application } from '@getstrata/core/contracts/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
+import {
+	type ApplicationAuthServices,
+	type BootstrappedApp,
+	buildApplicationRoutes,
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { composeRouteMaps } from '../../src/bootstrap/routeCompiler';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -53,7 +53,7 @@ async function fixture(
 			},
 		};
 
-		const definition = defineApp({
+		const definition = composeDefinition({
 			root,
 			frontend: 'react',
 			tenancy: 'none',
@@ -82,13 +82,11 @@ async function fixture(
 					},
 				}),
 			},
-			models: [],
 			migrate: async () => {
 				throw new Error('HTTP acceptance must not run implicit migrations.');
 			},
-			outbox: { listeners: [] },
-			renderPage: (page) => `<!doctype html><html><body>${page}</body></html>`,
-			discovery: {
+			register: {
+				renderPage: (page) => `<!doctype html><html><body>${page}</body></html>`,
 				jobs: [],
 				listeners: [],
 				modules: [
@@ -113,7 +111,8 @@ async function fixture(
 			await mkdir(join(root, 'public/assets'), { recursive: true });
 			await writeFile(join(root, 'public/assets/fixture.txt'), assetContents);
 
-			const app = await definition.createAppServer({
+			const app = await definition.boot({
+				mode: 'http',
 				migrate: false,
 				environment: {
 					APP_ENV: 'test',
@@ -164,7 +163,7 @@ function assertResponsePolicy(response: Response, requestId: string): void {
 	expect(response.headers.getSetCookie()).toEqual([]);
 }
 
-test('defineApp protects plain application and unwrapped web-module POSTs before handler effects', () =>
+test('composeDefinition protects plain application and unwrapped web-module POSTs before handler effects', () =>
 	fixture(async (app, counters) => {
 		ok(app.server);
 
@@ -222,7 +221,7 @@ test('defineApp protects plain application and unwrapped web-module POSTs before
 		}
 	}));
 
-test('defineApp native assets retain security policy and request identity on GET, HEAD and 304', () =>
+test('composeDefinition native assets retain security policy and request identity on GET, HEAD and 304', () =>
 	fixture(async (app, counters) => {
 		ok(app.server);
 

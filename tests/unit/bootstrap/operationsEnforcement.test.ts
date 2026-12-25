@@ -1,13 +1,16 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
-import { defineApp } from '../../../src/bootstrap/application.ts';
+import type {
+	AppDefinition,
+	ApplicationAuthServices,
+} from '../../../src/bootstrap/application/compose';
+import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import {
 	createApplicationServices,
 	workspaceQueueIdentity,
@@ -23,18 +26,15 @@ const operationsUrl =
 
 function fixture(
 	tenancy: 'none' | 'rls',
-	defaults: Readonly<Record<string, string | undefined>> = {},
 	queueIdentity?: AppDefinition<ApplicationAuthServices>['queueIdentity'],
 ) {
 	const effects = { auth: 0, provision: 0, migration: 0, construction: 0 };
 
-	const app = defineApp({
+	const app = composeDefinition({
 		root: tmpdir(),
 		queueIdentity,
-		defaults,
 		frontend: 'api',
 		tenancy,
-		models: [],
 
 		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
 		ensureDatabase: async () => {
@@ -43,7 +43,6 @@ function fixture(
 		migrate: async () => {
 			effects.migration++;
 		},
-		outbox: { listeners: [] },
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('operations.enforcement'),
 			create: () => {
@@ -63,6 +62,7 @@ function environment(APP_ENV: string) {
 		APP_DATABASE_URL: runtimeUrl,
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
+		STORAGE_DRIVER: 'local',
 		MAIL_DRIVER: 'smtp',
 		MAIL_HOST: 'smtp.example.test',
 		MAIL_FROM: 'noreply@example.test',
@@ -85,12 +85,11 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 
 			const { app, effects } = fixture(
 				'rls',
-				{},
 				mode === 'worker' ? { handoff, systemJobs: ['maintenance'] } : undefined,
 			);
 
 			await expect(
-				app.bootstrapApp({
+				app.boot({
 					mode,
 					migrate: true,
 					environment: {
@@ -104,7 +103,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 				}),
 			).rejects.toThrow(
 				APP_ENV === 'production' || APP_ENV === 'staging'
-					? 'set OPERATIONS_DATABASE_URL for RLS tenancy'
+					? 'Missing required settings: OPERATIONS_DATABASE_URL'
 					: 'require an explicit OPERATIONS_DATABASE_URL',
 			);
 			expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
@@ -112,24 +111,12 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	});
 }
 
-test('overriding runtime credentials never retains an inherited operations login', async () => {
-	const { app, effects } = fixture('rls', {
-		DATABASE_URL: runtimeUrl,
-		OPERATIONS_DATABASE_URL: operationsUrl,
-	});
-
-	await expect(app.bootstrapApp({ environment: environment('test') })).rejects.toThrow(
-		'require an explicit OPERATIONS_DATABASE_URL',
-	);
-	expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
-});
-
 for (const tenancy of ['none'] as const) {
 	test(`${tenancy} boot refuses an operations URL before opening any privileged connection`, async () => {
 		const { app, effects } = fixture(tenancy);
 
 		await expect(
-			app.bootstrapApp({
+			app.boot({
 				environment: { ...environment('test'), OPERATIONS_DATABASE_URL: operationsUrl },
 				migrate: true,
 			}),
@@ -223,7 +210,7 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 });
 
 test('malformed queue identity must not silently enable unsigned system work', () => {
-	expect(() => fixture('rls', {}, JSON.parse('{"systemJobs":["maintenance"]}'))).toThrow(
+	expect(() => fixture('rls', JSON.parse('{"systemJobs":["maintenance"]}'))).toThrow(
 		'signed handoff',
 	);
 });
@@ -234,7 +221,7 @@ test('queue configuration rejects a string in place of a system job allowlist', 
 		audience: 'operations',
 	});
 
-	expect(() => fixture('rls', {}, { handoff, systemJobs: JSON.parse('"maintenance"') })).toThrow(
+	expect(() => fixture('rls', { handoff, systemJobs: JSON.parse('"maintenance"') })).toThrow(
 		'allowlist',
 	);
 });

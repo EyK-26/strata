@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { resolveApp, runCli } from '@getstrata/cli';
+
+import { writeFakeApplication } from './fakeApplication';
 
 const tempDirectories: string[] = [];
 
@@ -17,44 +19,30 @@ afterEach(async () => {
 	}
 });
 
-/** What defineApp returns, reduced to the schema commands the CLI calls. */
+/** A composed application, reduced to the schema commands the CLI calls. */
 const APPLICATION = `export const migrations = {
   async migrate() { console.log("migrated"); },
   async rollback() { return 0; },
   async status() { return []; },
   async fresh() { console.log("fresh"); },
 };
+export async function createApp() { return { context: { async dispose() {} } }; }
 `;
 
 async function createTempApp(): Promise<string> {
 	const workspace = await mkdtemp(join(tmpdir(), 'strata-cli-app-'));
 
 	tempDirectories.push(workspace);
-	await mkdir(join(workspace, 'src/bootstrap'), { recursive: true });
+	await writeFile(join(workspace, 'application.ts'), APPLICATION);
+	await writeFakeApplication(workspace, 'application.ts');
 	await mkdir(join(workspace, 'src/db'), { recursive: true });
 	await mkdir(join(workspace, 'src/scripts'), { recursive: true });
-
-	await writeFile(
-		join(workspace, 'src/bootstrap/preload.ts'),
-		`process.env.STRATA_PRELOAD = "1";\n`,
-	);
-	await writeFile(join(workspace, 'src/bootstrap/server.ts'), `console.log("server-ok");\n`);
-	await writeFile(
-		join(workspace, 'strata.config.ts'),
-		`export default { application: "./src/bootstrap/createApp.ts" };\n`,
-	);
-	await writeFile(join(workspace, 'src/bootstrap/createApp.ts'), APPLICATION);
 	await writeFile(
 		join(workspace, 'src/db/seed.ts'),
-		`export async function seed() { console.log("seeded"); }
+		`export default async function seed() { console.log("seeded"); }
 `,
 	);
-	await writeFile(
-		join(workspace, 'src/scripts/echo.ts'),
-		`console.log("preload=" + (process.env.STRATA_PRELOAD ?? "0"));
-console.log("script-ok");
-`,
-	);
+	await writeFile(join(workspace, 'src/scripts/echo.ts'), `console.log("script-ok");\n`);
 
 	return workspace;
 }
@@ -70,32 +58,17 @@ describe('published strata CLI', () => {
 		expect(source).not.toContain('../../src/cli');
 	});
 
-	test('resolveApp uses conventions from cwd', async () => {
+	test('resolveApp finds the application at or above the working directory', async () => {
 		const workspace = await createTempApp();
 
-		const app = await resolveApp(workspace);
+		for (const from of [workspace, join(workspace, 'src/db')]) {
+			const app = await resolveApp(from);
 
-		expect(app.root).toBe(workspace);
-		expect(app.preload).toBe(join(workspace, 'src/bootstrap/preload.ts'));
-		expect(app.server).toBe(join(workspace, 'src/bootstrap/server.ts'));
-		expect(app.application).toBe(join(workspace, 'src/bootstrap/createApp.ts'));
-		expect(app.seed).toBe(join(workspace, 'src/db/seed.ts'));
-	});
-
-	test('resolveApp honors strata.config.ts', async () => {
-		const workspace = await createTempApp();
-
-		await mkdir(join(workspace, 'app'), { recursive: true });
-		await writeFile(join(workspace, 'app/server.ts'), `console.log("custom-server");\n`);
-		await writeFile(
-			join(workspace, 'strata.config.ts'),
-			`export default { server: "./app/server.ts", seed: "./app/seed.ts" };\n`,
-		);
-
-		const app = await resolveApp(workspace);
-
-		expect(app.server).toBe(join(workspace, 'app/server.ts'));
-		expect(app.seed).toBe(join(workspace, 'app/seed.ts'));
+			expect(app.root).toBe(await realpath(workspace));
+			expect(app.application).toBe(join(app.root, 'src/app.ts'));
+			expect(app.server).toEndWith('packages/strata-cli/src/serveEntry.ts');
+			expect(app.seed).toBe(join(app.root, 'src/db/seed.ts'));
+		}
 	});
 
 	test('help lists framework commands without a product app', async () => {
@@ -215,7 +188,7 @@ describe('published strata CLI', () => {
 			const workspace = await createTempApp();
 
 			await writeFile(
-				join(workspace, 'src/bootstrap/createApp.ts'),
+				join(workspace, 'application.ts'),
 				`console.log("must-not-import"); ${APPLICATION}`,
 			);
 			const proc = Bun.spawn(
@@ -248,7 +221,7 @@ describe('published strata CLI', () => {
 		const workspace = await createTempApp();
 
 		await writeFile(
-			join(workspace, 'src/bootstrap/createApp.ts'),
+			join(workspace, 'application.ts'),
 			`console.log("must-not-import"); ${APPLICATION}`,
 		);
 		const proc = Bun.spawn(
@@ -307,7 +280,7 @@ describe('published strata CLI', () => {
 
 		expect(exitCode).not.toBe(0);
 		expect(stdout).not.toContain('migrated');
-		expect(stderr).toContain('--seed needs a seed entry that exports seed()');
+		expect(stderr).toContain('Seeding needs src/db/seed.ts with a default export');
 	});
 
 	test.each([['--help'], ['-h'], ['help']])('%s prints the command list', async (flag) => {
@@ -346,7 +319,7 @@ describe('published strata CLI', () => {
 		expect(errors.join('\n')).not.toContain('Unknown command');
 	});
 
-	test('run executes a file with the app preload', async () => {
+	test('run executes a file in the application', async () => {
 		const workspace = await createTempApp();
 
 		const proc = Bun.spawn(
@@ -366,7 +339,6 @@ describe('published strata CLI', () => {
 		const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
 
 		expect(exitCode).toBe(0);
-		expect(stdout).toContain('preload=1');
 		expect(stdout).toContain('script-ok');
 	});
 });

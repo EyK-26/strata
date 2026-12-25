@@ -11,7 +11,7 @@ import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupe
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, mergeCookies } from '../tests/helpers/jsonCsrf';
 
-import { APPLICATION_ENTRY, applicationSpecifier } from './generated-app.ts';
+import { applicationSpecifier } from './generated-app.ts';
 
 const profiles = [
 	{ frontend: 'react', auth: 'cookie' },
@@ -45,12 +45,6 @@ async function edit(app: string, file: string, update: (source: string) => strin
 }
 
 async function registerWidgetResource(app: string) {
-	await edit(
-		app,
-		'src/models/register.ts',
-		(source) =>
-			`import { SeededNote } from './SeededNote.ts';\n${replaceOnce(source, 'modelDefinitions = Object.freeze([', 'modelDefinitions = Object.freeze([SeededNote, ')}`,
-	);
 	await writeFile(
 		join(app, 'src/policies/WidgetPolicy.ts'),
 		`import type { AuthUser } from '@getstrata/core/auth/authContext';
@@ -536,33 +530,29 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 
 		const branch = { id, host: 'localhost', email: 'branch@example.com' };
 
-		await edit(fixture.app, APPLICATION_ENTRY, (source) => {
-			const singleHost = `    if (!isProductionEnv(environment)) {
-      return undefined; // Outside production every guest uses workspace 1.
-    }
-
-    const approved = new Map([[new URL(String(environment.APP_URL)).hostname, 1]]);`;
-
-			const twoHosts = `    const approved = new Map([[new URL(String(environment.APP_URL)).hostname, ${primary.id}], [${JSON.stringify(branch.host)}, ${branch.id}]]);`;
-
-			return replaceOnce(
-				replaceOnce(source, singleHost, twoHosts),
-				'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n',
-				'',
-			);
-		});
-		await run(['run', 'db:seed:demo'], operations);
-		const seed = await readFile(join(fixture.app, 'src/db/seed.ts'), 'utf8');
-
-		await writeFile(
-			join(fixture.app, 'src/db/seed-branch.ts'),
+		await edit(fixture.app, 'src/app.ts', (source) =>
 			replaceOnce(
-				replaceOnce(seed, 'WHERE id = 1', `WHERE id = ${id}`),
-				`const email = "${primary.email}";`,
-				`const email = "${branch.email}";`,
+				source,
+				'export default defineApplication({\n',
+				`export default defineApplication({\n  tenants: { publicHost: async (host, { environment }) => new Map([[new URL(String(environment.APP_URL)).hostname, ${primary.id}], [${JSON.stringify(branch.host)}, ${branch.id}]]).get(host) ?? null },\n`,
 			),
 		);
-		await run(['src/db/seed-branch.ts'], operations);
+		await run(['run', 'db:seed'], operations);
+		await writeFile(
+			join(fixture.app, 'src/seed-branch.ts'),
+			`import assert from 'node:assert/strict';
+import { bootstrapApp } from '${applicationSpecifier('src')}';
+
+const app = await bootstrapApp({ migrate: false, mode: 'command' });
+try {
+  await app.seed(({ accounts }) => accounts.create({ email: '${branch.email}', password: 'StrataDemo!ChangeMe', verified: true }), { workspaceId: ${branch.id} });
+} finally {
+  const stopped = await app.application.stop();
+  assert.ok(stopped.successful);
+}
+`,
+		);
+		await run(['src/seed-branch.ts'], operations);
 		await run([cli, 'db:seed', 'SeededNote', '--tenant', String(branch.id)], operations);
 		await writeFile(
 			join(fixture.app, 'src/scoped-fixtures.ts'),
@@ -571,7 +561,7 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { DB } from '@getstrata/core/database/model';
 import { bootstrapApp } from '${applicationSpecifier('src')}';
 import { createSeededNoteFactory } from './db/factories/SeededNoteFactory.ts';
-import { SeededNoteSeeder } from './db/seeders/SeededNoteSeeder.ts';
+import SeededNoteSeeder from './db/seeders/SeededNoteSeeder.ts';
 import { SeededNote } from './models/SeededNote.ts';
 
 const app = await bootstrapApp({ migrate: false, mode: 'command' });
@@ -582,8 +572,8 @@ try {
   const tenants = [${primary.id}, ${branch.id}];
   await Promise.all(tenants.map((tenantId) => inWorkspace(tenantId, async (selected) => {
     assert.equal(await SeededNote.count(), tenantId === ${branch.id} ? 1 : 0);
-    await SeededNoteSeeder(selected);
-    await SeededNoteSeeder(selected);
+    await DB.run(selected, () => SeededNoteSeeder(undefined as never));
+    await DB.run(selected, () => SeededNoteSeeder(undefined as never));
     const made = await createSeededNoteFactory(tenantId).create({ name: 'Workspace ' + tenantId });
     assert.equal(made.get('tenant_id'), tenantId);
     assert.match(made.id, /^[0-9a-f-]{36}$/);

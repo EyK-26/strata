@@ -23,10 +23,6 @@
 			"types": "./dist/bootstrap/ownedHttpRoute.d.ts",
 			"default": "./dist/internal/ownedHttpRoute.js"
 		},
-		"#strata-job-discovery": {
-			"types": "./dist/bootstrap/jobDiscoveryState.d.ts",
-			"default": "./dist/internal/jobDiscoveryState.js"
-		},
 		"#strata-http-kernel": {
 			"types": "./dist/bootstrap/httpKernel.d.ts",
 			"default": "./dist/internal/httpKernel.js"
@@ -123,25 +119,15 @@
 			"import": "./dist/entries/createWebRoutes.js",
 			"default": "./dist/entries/createWebRoutes.js"
 		},
-		"./discoverModules": {
-			"types": "./dist/bootstrap/discoverModules.d.ts",
-			"import": "./dist/entries/discoverModules.js",
-			"default": "./dist/entries/discoverModules.js"
+		"./listeners": {
+			"types": "./dist/bootstrap/listeners.d.ts",
+			"import": "./dist/entries/listeners.js",
+			"default": "./dist/entries/listeners.js"
 		},
-		"./discoverListeners": {
-			"types": "./dist/bootstrap/discoverListeners.d.ts",
-			"import": "./dist/entries/discoverListeners.js",
-			"default": "./dist/entries/discoverListeners.js"
-		},
-		"./discoverModels": {
-			"types": "./dist/bootstrap/discoverModels.d.ts",
-			"import": "./dist/entries/discoverModels.js",
-			"default": "./dist/entries/discoverModels.js"
-		},
-		"./discoverJobs": {
-			"types": "./dist/bootstrap/discoverJobs.d.ts",
-			"import": "./dist/entries/discoverJobs.js",
-			"default": "./dist/entries/discoverJobs.js"
+		"./discovery": {
+			"types": "./dist/bootstrap/discovery.d.ts",
+			"import": "./dist/entries/discovery.js",
+			"default": "./dist/entries/discovery.js"
 		},
 		"./events": {
 			"types": "./dist/bootstrap/events.d.ts",
@@ -212,11 +198,6 @@
 			"types": "./dist/bootstrap/secretsGuard.d.ts",
 			"import": "./dist/entries/secretsGuard.js",
 			"default": "./dist/entries/secretsGuard.js"
-		},
-		"./viewProvider": {
-			"types": "./dist/bootstrap/viewProvider.d.ts",
-			"import": "./dist/entries/viewProvider.js",
-			"default": "./dist/entries/viewProvider.js"
 		},
 		"./web/routing": {
 			"types": "./dist/bootstrap/web/routing.d.ts",

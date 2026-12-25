@@ -15,11 +15,14 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { writeComposition } from '../../../scripts/generated-app';
+import type { SeedContext } from '../../../src/bootstrap/contracts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
+import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
 import { appTest, installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
@@ -103,6 +106,7 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
+	writeComposition(join(directory, name));
 
 	return join(directory, name);
 }
@@ -165,7 +169,7 @@ describe('starter security flows', () => {
 		expect(auth).toContain('model: User');
 		expect(auth).toContain('scim: true');
 		expect(auth).toContain('registration: false');
-		expect(await readFile(join(app, 'src/db/migrations/0001_account_schema.ts'), 'utf8')).toContain(
+		expect(await readFile(join(app, 'src/db/migrations/0002_account_schema.ts'), 'utf8')).toContain(
 			'createAccountSchemaMigration',
 		);
 		expect(await readFile(join(app, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
@@ -222,7 +226,7 @@ describe('starter security flows', () => {
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
 		process.env.APP_KEY_PREFIX = 'secboot';
 
-		const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
+		const { bootstrapApp } = await import(`${join(app, 'src/composition.ts')}`);
 
 		async function startHttp() {
 			const { value } = await bootOnFreePort(async (port) =>
@@ -250,7 +254,7 @@ describe('starter security flows', () => {
 
 		try {
 			expect(boot.operations).toBeUndefined();
-			await (await import(join(app, 'src/db/seed.ts'))).seed();
+			await seedGeneratedApp(app);
 			command = await bootstrapApp({ mode: 'command', migrate: false });
 
 			if (!command.operations) {
@@ -259,41 +263,26 @@ describe('starter security flows', () => {
 
 			const invokeFixture = command.operations;
 
-			const { createUserFactory } = await import(join(app, 'src/db/factories/UserFactory.ts'));
-
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { verifyPassword } = await import('@getstrata/core/auth/password');
 
+			await command.seed(async ({ accounts, database }: SeedContext) => {
+				const account = { email: 'seeded-twice@example.test', password: 'FactoryPassword!123' };
+
+				const first = await accounts.create(account);
+
+				expect(await accounts.create(account)).toEqual({ id: first.id, created: false });
+
+				const stored = await database.model(User).where({ id: first.id }).first();
+
+				expect(stored?.get('tenant_id')).toBe(1);
+				expect(await verifyPassword('FactoryPassword!123', stored?.get('password'))).toBe(true);
+				expect(stored?.toArray()).not.toHaveProperty('password');
+			});
 			await invokeFixture(
-				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.user-factory' } },
+				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.second-workspace' } },
 				async ({ database }: ExecutionPersistence) => {
-					const users = database.model(User);
-
-					const factory = await createUserFactory(
-						'FactoryPassword!123',
-						1,
-						(values: Record<string, unknown>) => users.create({}, values),
-					);
-
-					const made = factory.make({ email: 'factory-made@example.test' });
-
-					expect(made.tenant_id).toBe(1);
-					expect(made.password).not.toBe('FactoryPassword!123');
-					expect(await verifyPassword('FactoryPassword!123', made.password)).toBe(true);
-					expect(await users.query().where({ email: made.email }).first()).toBeNull();
-					const created = await factory.create({ email: 'factory-created@example.test' });
-
-					expect(created).toBeInstanceOf(User);
-					expect(created.get('tenant_id')).toBe(1);
-					expect(await verifyPassword('FactoryPassword!123', created.get('password'))).toBe(true);
-					expect(created.toArray()).not.toHaveProperty('password');
-					expect(
-						await users
-							.query()
-							.where({ email: created.get('email') })
-							.value('id'),
-					).toBe(created.id);
 					await database.execute({
 						text: "INSERT INTO tenant(id,slug) VALUES(2,'other')",
 						params: [],

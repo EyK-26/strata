@@ -4,7 +4,7 @@
  * part of the published generator; this helper writes its files and wires them into the
  * generated composition files.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
@@ -14,6 +14,7 @@ import {
 	type GenerateOptions,
 	usesTenantTable,
 } from '../../../packages/strata-starter/src/types.ts';
+import { writeComposition } from '../../../scripts/generated-app.ts';
 
 import {
 	renderWorkTrackerDomain,
@@ -30,6 +31,7 @@ const WORK_TRACKER_ARTIFACTS = Object.freeze([
 	'src/models/workTracker.ts',
 	'src/http/controllers/WorkTrackerController.ts',
 	'src/http/requests/WorkRequest.ts',
+	'src/listeners/workTracker.ts',
 	'src/db/migrations/0007_work_tracker.ts',
 ]);
 
@@ -79,6 +81,8 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 		'docs/WORK_TRACKER.md': renderWorkTrackerGuide(),
 		'src/domain/workTracker.ts': renderWorkTrackerDomain(),
 		'src/models/workTracker.ts': renderWorkTrackerModels(),
+		'src/listeners/workTracker.ts':
+			'export { workTrackerListener as default } from "../domain/workTracker.ts";\n',
 		'src/db/migrations/0007_work_tracker.ts': renderWorkTrackerMigration(plan),
 		...Object.fromEntries(
 			Object.entries(http.files).map(([path, source]) => [`src/${path}`, source]),
@@ -94,28 +98,12 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 	// independently decide which records and mutations the principal may access.
 	patch(join(src, 'config/auth.ts'), 'member: [],', 'member: ["work:access"],');
 
-	const registry = join(src, 'outbox/registry.ts');
+	// Only an application with pages has web routes.
+	const kinds = existsSync(join(src, 'routes/web.ts'))
+		? (['api', 'web'] as const)
+		: (['api'] as const);
 
-	patch(
-		registry,
-		'import type { DurableListener } from "@getstrata/core/events/outbox";\n',
-		'import type { DurableListener } from "@getstrata/core/events/outbox";\nimport { workTrackerListener } from "../domain/workTracker.ts";\n',
-	);
-	patch(
-		registry,
-		'const listeners: readonly DurableListener[] = [];',
-		'const listeners: readonly DurableListener[] = [workTrackerListener];',
-	);
-
-	const models = join(src, 'models/register.ts');
-
-	patch(
-		models,
-		'export const modelDefinitions = Object.freeze([',
-		'import { WorkProject, WorkTask } from "./workTracker.ts";\n\nexport const modelDefinitions = Object.freeze([WorkProject, WorkTask, ',
-	);
-
-	for (const kind of ['api', 'web'] as const) {
+	for (const kind of kinds) {
 		const routes = join(src, `routes/${kind}.ts`);
 
 		patch(
@@ -149,6 +137,7 @@ function generateWorkTrackerProject(options: GenerateOptions): StarterFeaturePla
 	const plan = workTrackerPlan(options);
 
 	generateProject(options);
+	writeComposition(options.targetDir);
 	addWorkTrackerReference(options.targetDir, plan);
 
 	return plan;

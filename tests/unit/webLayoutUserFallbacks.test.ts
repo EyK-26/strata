@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+
+import type { ServiceContainer } from '../../src/core/contracts/container';
 
 function containerWithDirectory(findByIdOrThrow: (id: number) => Promise<unknown>) {
 	let lookups = 0;

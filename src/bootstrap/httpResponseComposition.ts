@@ -18,7 +18,7 @@ import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestL
 import { createTracingMiddleware } from '@getstrata/core/tracing/tracingMiddleware';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
-import { CORE_CONFIG_TOKEN, CSRF_TARGET_ORIGIN_CONFIG_KEY } from './config';
+import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies } from './contracts';
 import { inspectionMiddleware } from './localInspector';
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -58,8 +58,8 @@ function resolveHttpResponseSettings(
 	dependencies: AppDependencies,
 	http: HttpPersistenceOptions | undefined,
 ) {
-	const config = dependencies.container.has(CORE_CONFIG_TOKEN)
-		? dependencies.container.resolve(CORE_CONFIG_TOKEN)
+	const config = dependencies.container.has(APPLICATION_SETTINGS)
+		? dependencies.container.resolve(APPLICATION_SETTINGS)
 		: undefined;
 
 	// Features and the response policy come only from the caller's HTTP options.
@@ -100,14 +100,14 @@ function resolveHttpResponseSettings(
 		}),
 	});
 
-	const targetOrigin = config?.get<string>(CSRF_TARGET_ORIGIN_CONFIG_KEY);
+	const targetOrigin = config?.csrfTargetOrigin;
 
 	const production = http?.production ?? true;
 
 	const csrf = {
 		targetOrigin,
 		...(production && targetOrigin === undefined
-			? { appOrigin: productionAppOrigin(config?.get<string>('app.url')) }
+			? { appOrigin: productionAppOrigin(config?.appUrl) }
 			: {}),
 		...http?.csrf,
 		exempt: false,

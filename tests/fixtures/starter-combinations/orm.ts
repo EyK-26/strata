@@ -12,7 +12,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 import type { FailedJobRecord } from '@getstrata/core/queue/types';
 
-const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
+const { bootstrapApp } = await import(resolve('src/composition.ts'));
 type OrderRow = { id: number; reference: string; status: string };
 type LineRow = {
 	id: number;

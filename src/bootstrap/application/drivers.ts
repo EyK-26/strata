@@ -1,4 +1,3 @@
-import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	createMailDriver,
@@ -12,6 +11,8 @@ import {
 	type Storage,
 	type StorageDriver,
 } from '@getstrata/core/storage/storage';
+
+import type { AssemblyStep } from './assembly';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -67,7 +68,7 @@ export function resolveApplicationDrivers(
 export function createApplicationDriverProvider(drivers: {
 	readonly mail: MailSender;
 	readonly storage: Storage;
-}): ServiceProvider {
+}): AssemblyStep {
 	return {
 		name: 'application.drivers',
 		register({ container }) {

@@ -5,8 +5,6 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-import { APPLICATION_ENTRY } from './generated-app.ts';
-
 const fixture = await createGeneratedSecurityApp('none', [
 	'--frontend=react',
 	'--auth=cookie',
@@ -56,12 +54,7 @@ try {
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 	async function routeSources(): Promise<readonly (readonly [string, string])[]> {
-		const paths = [
-			APPLICATION_ENTRY,
-			'src/config/app.ts',
-			'strata.config.ts',
-			'src/cli/register.ts',
-		];
+		const paths = ['src/app.ts'];
 
 		async function sources(directory: string): Promise<void> {
 			for (const entry of await readdir(join(fixture.app, directory), { withFileTypes: true })) {

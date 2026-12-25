@@ -1,20 +1,16 @@
-/**
- * The contract for application services in jobs, run over every queue driver: a job's factory
- * and its `context.services` read the application container inside the attempt's tenant
- * context, and a factory whose service is missing ends as a recorded failed job.
- */
 import { afterEach, expect } from 'bun:test';
 
-import {
-	createServiceToken,
-	ServiceContainer,
-	type ServiceContainerLike,
-} from '@getstrata/core/contracts/container';
 import {
 	aliasService,
 	resourceService,
 	type ServiceDeclaration,
 } from '@getstrata/core/contracts/services';
+/**
+ * The contract for application services in jobs, run over every queue driver: a job's factory
+ * and its `context.services` read the application container inside the attempt's tenant
+ * context, and a factory whose service is missing ends as a recorded failed job.
+ */
+import { createServiceToken, type ServiceResolver } from '@getstrata/core/contracts/token';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { defineJob, Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
 import {
@@ -29,6 +25,7 @@ import { RedisStreamsWorker, streamQueueKey } from '@getstrata/core/queue/redisS
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { redisTest } from '../helpers/infrastructure';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
@@ -240,7 +237,7 @@ for (const kind of drivers) {
 			/** The tenant its factory ran in; -1 for the instance a dispatcher built. */
 			readonly constructedFor: number | null;
 
-			constructor(services?: ServiceContainerLike) {
+			constructor(services?: ServiceResolver) {
 				super();
 				this.constructedFor = services ? services.resolve(TENANT_PROBE).tenant() : -1;
 			}
@@ -325,7 +322,7 @@ for (const kind of drivers) {
 			static override readonly jobName = 'services.missing';
 			override readonly maxAttempts = 3;
 
-			constructor(services?: ServiceContainerLike) {
+			constructor(services?: ServiceResolver) {
 				super();
 				services?.resolve(MISSING);
 			}

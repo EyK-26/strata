@@ -38,8 +38,7 @@
 			"#strata-orm-internal": ["./src/core/database/ormInternal.ts"],
 			"#strata-orm-runtime": ["./src/core/database/ormRuntime.ts"],
 			"#strata-http-kernel": ["./src/bootstrap/httpKernel.ts"],
-			"#strata-http-route": ["./src/bootstrap/ownedHttpRoute.ts"],
-			"#strata-job-discovery": ["./src/bootstrap/jobDiscoveryState.ts"]
+			"#strata-http-route": ["./src/bootstrap/ownedHttpRoute.ts"]
 		}
 	},
 	"include": ["src", "tests", "scripts"],

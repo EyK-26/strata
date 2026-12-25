@@ -9,8 +9,10 @@ import { EventBus } from '@getstrata/core/events';
 
 import { runApplicationCommand } from '../../../packages/strata-cli/src/projectCommands';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
+import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
-import { captureConsole, repoRoot } from './helpers';
+import { writeFakeApplication } from './fakeApplication';
+import { captureConsole } from './helpers';
 
 async function make(kind: string, ...args: string[]) {
 	const loader = scaffoldCommands[`make:${kind}`];
@@ -32,10 +34,7 @@ async function inApp(check: (root: string) => Promise<void>) {
 	const output = captureConsole();
 
 	try {
-		await writeFile(
-			join(root, 'tsconfig.json'),
-			JSON.stringify({ extends: join(repoRoot, 'tsconfig.json') }),
-		);
+		await writeSourceTsconfig(join(root, 'tsconfig.json'));
 		process.chdir(root);
 		await check(root);
 	} finally {
@@ -61,7 +60,7 @@ test('feature and unit tests can share a name and explicit suffixes are preserve
 		await make('seeder', 'Shop/ProductSeeder');
 		await expect(make('seeder', 'Shop/Product')).rejects.toThrow('overwrite refused');
 		expect(await readFile('src/db/seeders/Shop/ProductSeeder.ts', 'utf8')).toContain(
-			'function ProductSeeder(',
+			'export default async function ProductSeeder(',
 		);
 	});
 });
@@ -154,12 +153,12 @@ test('generated observer has one explicit token and provider and command exports
 			join(root, 'src/observers/StockObserver.ts')
 		);
 
-		const { CatalogProvider, CatalogProviderToken } = await import(
+		const { default: CatalogProvider, CatalogProviderToken } = await import(
 			join(root, 'src/providers/CatalogProvider.ts')
 		);
 
 		const { default: RefreshCatalogCommand } = await import(
-			join(root, 'src/cli/commands/RefreshCatalogCommand.ts')
+			join(root, 'src/commands/RefreshCatalogCommand.ts')
 		);
 
 		expect(StockObserverService.token).toBe(StockObserver);
@@ -174,7 +173,7 @@ test('generated observer has one explicit token and provider and command exports
 
 test('the task scaffold runs with an invocation-scoped scheduler session in an RLS app', () =>
 	inApp(async (root) => {
-		await Bun.write(join(root, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
+		await Bun.write(join(root, 'src/app.ts'), 'export default { tenancy: "rls" };');
 		await make('task', 'Reports/DailyReport');
 
 		const { registerDailyReport } = await import(join(root, 'src/schedule/Reports/DailyReport.ts'));
@@ -205,17 +204,6 @@ test('the task scaffold runs with an invocation-scoped scheduler session in an R
 
 test('a generated RLS command validates workspace identity and uses the selected database', () =>
 	inApp(async (root) => {
-		await Bun.write(join(root, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
-		await make('command', 'Reports/RefreshCatalog');
-
-		const { default: command } = await import(
-			join(root, 'src/cli/commands/Reports/RefreshCatalogCommand.ts')
-		);
-
-		expect(command.arguments).toEqual([
-			{ name: 'workspace-id', description: 'Workspace for this command' },
-		]);
-		await writeFile(join(root, 'strata.config.ts'), 'export default {application:"./app.ts"};');
 		await writeFile(
 			join(root, 'app.ts'),
 			`
@@ -233,6 +221,17 @@ return {services,context:{async dispose(){calls.push('disposed')}},invoke(select
 }
 `,
 		);
+		// Before anything is imported from this root: Bun reads its tsconfig once.
+		await writeFakeApplication(root, 'app.ts', 'tenancy: "rls"');
+		await make('command', 'Reports/RefreshCatalog');
+
+		const { default: command } = await import(
+			join(root, 'src/commands/Reports/RefreshCatalogCommand.ts')
+		);
+
+		expect(command.arguments).toEqual([
+			{ name: 'workspace-id', description: 'Workspace for this command' },
+		]);
 		const { calls, services } = await import(join(root, 'app.ts'));
 
 		const configuration = await resolveApp(root);
@@ -319,47 +318,29 @@ test('generated event listeners bind the declared event and validate its payload
 		expect(localSource).toContain('async handle(payload, { signal })');
 		expect(localSource).toContain('if (!isOrderPlacedPayload(payload))');
 
-		const { createListener: connectReceipt } = await import(
-			join(root, 'src/outbox/listeners/Shop/RetryReceipt.ts')
-		);
+		const { default: linked } = await import(join(root, 'src/listeners/Shop/RetryReceipt.ts'));
 
-		const { createListener: connectStock } = await import(
-			join(root, 'src/outbox/listeners/ExternalStock.ts')
-		);
+		const { default: external } = await import(join(root, 'src/listeners/ExternalStock.ts'));
 
+		expect(linked).toMatchObject({ name: 'shop-retry-receipt', event: 'shop.order.placed' });
+		expect(external).toMatchObject({ name: 'external-stock', event: 'external.stock' });
 		const ports = { signal: new AbortController().signal, database: {} };
 
-		const received: unknown[] = [];
-
-		const record = async (...args: unknown[]) => {
-			received.push(args);
-		};
-
-		expect(() => connectReceipt()).toThrow('requires a handler');
-		const linked = connectReceipt(record);
-
-		const external = connectStock(record);
-
-		expect(linked.event).toBe('shop.order.placed');
 		await expect(linked.handle({ payload: { id: 'invalid' } }, ports)).rejects.toThrow(
 			'Invalid shop.order.placed payload.',
 		);
 		const event = { id: 'delivery-1', payload: { id: 17 } };
 
-		await expect(linked.handle(event, { ...ports, signal: AbortSignal.abort() })).rejects.toThrow();
-		expect(received).toEqual([]);
-		await expect(linked.handle(event, ports)).resolves.toBeUndefined();
-		expect(received).toEqual([[event.payload, ports, event]]);
-		const failed = connectReceipt(async () => {
-			throw new Error('receipt unavailable');
-		});
-
-		await expect(failed.handle(event, ports)).rejects.toThrow('receipt unavailable');
-		expect(external.event).toBe('external.stock');
-		const stock = { payload: { sku: 'A-17' } };
-
-		await expect(external.handle(stock, ports)).resolves.toBeUndefined();
-		expect(received.at(-1)).toEqual([stock.payload, ports, stock]);
+		await expect(linked.handle(event, { ...ports, signal: AbortSignal.abort() })).rejects.toThrow(
+			'aborted',
+		);
+		// Until the effect is written, a delivery fails and is retried.
+		await expect(linked.handle(event, ports)).rejects.toThrow(
+			'Listener shop-retry-receipt is not implemented.',
+		);
+		await expect(external.handle({ payload: {} }, ports)).rejects.toThrow(
+			'Listener external-stock is not implemented.',
+		);
 	}));
 
 test('listener discovery reports ambiguous events and missing lifecycle models before writing', () =>
@@ -392,4 +373,19 @@ test('listener scaffolds distinguish absent discovery roots from filesystem erro
 			path: join(root, 'src/events'),
 		});
 		expect(await Bun.file(join(root, 'src/listeners/MissingStock.ts')).exists()).toBe(false);
+	}));
+
+test('the CRUD generators refuse an application without accounts, naming defineAuth', () =>
+	inApp(async (root) => {
+		await writeFile(join(root, 'app.ts'), 'export {};');
+		await writeFakeApplication(root, 'app.ts');
+
+		for (const [kind, ...args] of [
+			['module', 'Orders'],
+			['resource', 'Order', '--crud'],
+		] as const) {
+			await expect(make(kind, ...args)).rejects.toThrow(
+				'give defineApplication an "auth" made by defineAuth first.',
+			);
+		}
 	}));

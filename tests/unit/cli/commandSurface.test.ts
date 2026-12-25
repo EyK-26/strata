@@ -1,11 +1,11 @@
 /**
- * Pins what each CLI command shows and accepts: the command list per strata.config.ts entry,
+ * Pins what each CLI command shows and accepts: the command list per application file,
  * every command's --help, and which arguments reach the handler or are refused with which message.
  * It runs the published CLI and the repository's reference CLI through runCli with recording
  * handlers, so nothing boots. Regenerate the fixture with UPDATE_CLI_SURFACE=1 and review the diff.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,8 +17,6 @@ import { commands as repositoryCommands, contracts } from '../../../src/cli/regi
 import { captureConsole } from './helpers';
 
 const fixturePath = join(import.meta.dir, '../../fixtures/cli-command-surface.json');
-
-const ENTRIES = ['application', 'schedule', 'seed'];
 
 /** Argument lists that exercise every rule of the argument parser. */
 const ARGUMENTS: readonly (readonly string[])[] = [
@@ -41,8 +39,8 @@ const ARGUMENTS: readonly (readonly string[])[] = [
 /** Applications configured with no entry, only an application, and every entry. */
 const configurations: Record<string, readonly string[]> = {
 	bare: [],
-	'application only': ['application'],
-	'every entry': ENTRIES,
+	'application only': ['src/app.ts'],
+	'every entry': ['src/app.ts', 'src/db/seed.ts'],
 };
 
 const roots: Record<string, string> = {};
@@ -54,11 +52,16 @@ beforeAll(async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-command-surface-'));
 
 		roots[label] = directory;
-		await writeFile(
-			join(directory, 'strata.config.ts'),
-			`export default ${JSON.stringify(Object.fromEntries(entries.map((key) => [key, './sentinel.ts'])))};`,
-		);
-		await writeFile(join(directory, 'sentinel.ts'), 'throw new Error("must not import entries");');
+		await mkdir(join(directory, 'src/db'), { recursive: true });
+
+		for (const entry of entries) {
+			await writeFile(join(directory, entry), 'throw new Error("must not import entries");');
+		}
+
+		// What the CLI reads of an application with pages, without running it.
+		if (entries.length > 0) {
+			await mkdir(join(directory, 'resources/js'), { recursive: true });
+		}
 	}
 
 	root = roots['every entry'] ?? '';
@@ -112,7 +115,10 @@ function names(listing: string): string[] {
 async function surface() {
 	const previous = process.env.APP_ENV;
 
+	const driver = process.env.QUEUE_DRIVER;
+
 	process.env.APP_ENV = 'local';
+	process.env.QUEUE_DRIVER = 'redis';
 	try {
 		const listings: Record<string, string[]> = {};
 
@@ -206,6 +212,12 @@ async function surface() {
 			delete process.env.APP_ENV;
 		} else {
 			process.env.APP_ENV = previous;
+		}
+
+		if (driver === undefined) {
+			delete process.env.QUEUE_DRIVER;
+		} else {
+			process.env.QUEUE_DRIVER = driver;
 		}
 	}
 }

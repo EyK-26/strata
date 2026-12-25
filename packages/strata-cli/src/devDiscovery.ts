@@ -1,5 +1,5 @@
 import { lstat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import type { StrataAppConfig } from './types.ts';
 
@@ -104,15 +104,9 @@ async function watchDevDiscovery(
 	const watchEdits = app.server !== undefined;
 
 	const entries = watchEdits
-		? [
-				app.server,
-				app.application,
-				app.preload,
-				join(app.root, 'strata.config.ts'),
-				join(app.root, 'strata.config.js'),
-				join(app.root, '.env'),
-				join(app.root, '.env.local'),
-			].filter((path): path is string => path !== undefined)
+		? [app.server, app.application, join(app.root, '.env'), join(app.root, '.env.local')].filter(
+				(path): path is string => path !== undefined,
+			)
 		: [];
 
 	const defaults = watchEdits
@@ -120,12 +114,13 @@ async function watchDevDiscovery(
 		: [
 				join(app.root, 'src/jobs'),
 				join(app.root, 'src/listeners'),
+				join(app.root, 'src/models'),
+				join(app.root, 'src/policies'),
+				join(app.root, 'src/providers'),
 				join(app.root, 'src/db/migrations'),
 			];
 
-	const roots = [
-		...new Set([...defaults, resolve(app.root, app.modulesDirectory ?? 'src/modules')]),
-	];
+	const roots = [...new Set([...defaults, join(app.root, 'src/modules')])];
 
 	const controller = new AbortController();
 

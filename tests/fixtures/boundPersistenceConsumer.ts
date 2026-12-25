@@ -4,21 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-	type ApplicationAuthServices,
+	bootApplication,
 	type BootstrappedApp,
-	defineApp,
+	defineApplication,
 } from '@getstrata/bootstrap/application';
+import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
 import * as Core from '@getstrata/core';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
 import {
 	defineModel,
 	type ModelBinding,
 	type ModelState,
 } from '@getstrata/core/database/definitions';
 import * as Models from '@getstrata/core/database/model';
-import { Model } from '@getstrata/core/database/model';
+import { defineModel as defineAccountModel, field, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { TableQuery } from '@getstrata/core/database/tableQuery';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
@@ -58,7 +57,17 @@ const { createHttpKernel } = (await import(
 )) as { createHttpKernel(dependencies: BootstrappedApp['context']['dependencies']): Kernel };
 
 type Row = { id: number; title: string };
-const Label = createServiceToken<string>('installed.bound.label');
+/** The account model the auth definition needs; no request here signs in. */
+class User extends defineAccountModel({
+	table: 'users',
+	fields: {
+		id: field.number(),
+		email: field.string(),
+		name: field.string(),
+		tenant_id: field.number(),
+	},
+	defaultOrderBy: { column: 'id', direction: 'ASC' },
+}) {}
 class Note extends Model<Row, 'id'> {
 	#memo: string;
 	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, source?: Note) {
@@ -120,7 +129,7 @@ for (const specifier of [
 }
 // Each application owns one database: the same table names exist once per application. The
 // consumer creates the databases, roles and tables itself because it is copied out of the
-// repository; each application boots through defineApp with row-level security.
+// repository; each application boots through bootApplication with row-level security.
 const adminUrl = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
 assert.ok(adminUrl, 'The installed fixture requires a PostgreSQL administrator URL.');
 const redisUrl = process.env.REDIS_URL;
@@ -191,43 +200,29 @@ try {
 		}
 	}
 	for (const { label, runtime, operations } of databases) {
-		const app = defineApp({
-			root,
-			database: () => ({ url: runtime, max: 2 }),
-			models: [note],
-			migrate: async () => {},
-			outbox: { listeners: [] },
+		const app = defineApplication({
+			name: `installed-${label}`,
 			tenancy: 'rls',
-			frontend: 'api',
-			discovery: { modules: [], jobs: [], listeners: [] },
-			auth: {
-				token: createServiceToken<ApplicationAuthServices>(`installed.bound.auth.${label}`),
-				create: () => ({
-					metadata: () => ({
-						authenticate: async () => ({
-							status: 'authenticated',
-							user: { isActive: true, authVersion: 0, id: label === 'one' ? 1 : 2, role: 'member' },
-							credentialSource: 'session',
-						}),
-						memberships: async () => [],
-						userTenantId: async () => (label === 'one' ? 1 : 2),
-						tenant: async (id) => ({ id, slug: label }),
-					}),
-					config: {
-						signatureSecret: signingSecret(label),
-						sessionCookie: { cookieName: `installed_${label}_session`, production: true },
-						passwordConfirmation: {
-							secret: `installed-${label}-confirmation-secret`,
-							cookieName: `installed_${label}_confirm`,
-							ttlSeconds: 60,
-						},
-					},
-				}),
+			register: {
+				models: [note],
+				policies: [],
+				jobs: [],
+				listeners: [],
+				providers: [],
+				modules: [],
+				schedule: () => {},
+			},
+			auth: defineAuth({ model: User as never, guards: ['session', 'api'] }),
+			// Guests of each application run in its own workspace.
+			tenants: {
+				publicHost: async () => (label === 'one' ? 1 : 2),
+				resolve: async (_database, id) => ({ id, slug: label }),
 			},
 		});
 		booted.push(
-			await app.createApp({
-				services: [valueService(Label, label)],
+			await bootApplication(app, {
+				root,
+				mode: 'http',
 				environment: {
 					APP_ENV: 'production',
 					// These two platform relations belong to the isolated application database.
@@ -237,8 +232,17 @@ try {
 					OPERATIONS_DATABASE_URL: operations,
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
+					STORAGE_DRIVER: 'local',
 					SCHEDULER_DRIVER: 'disabled',
 					SESSION_SECRET: `installed-${label}-session-secret-${'s'.repeat(32)}`,
+					API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
+					PORT: '0',
+					KMS_ENCRYPTION_KEYRING: JSON.stringify({
+						version: 2,
+						activeKeyId: 'test',
+						encryptionKeys: { test: '11'.repeat(32) },
+						lookupKey: 'f1'.repeat(32),
+					}),
 					SIGNED_URL_SECRET: signingSecret(label),
 					AUTH_DEV_HEADERS: 'false',
 					TOKEN_HASH_PEPPER: 'p'.repeat(32),
@@ -251,9 +255,7 @@ try {
 		);
 	}
 	const kernels = booted.map((app) => createHttpKernel(app.context.dependencies));
-	const labels = await Promise.all(
-		booted.map((app) => app.application.run((scope) => scope.resolve(Label))),
-	);
+	const labels = databases.map(({ label }) => label);
 	try {
 		const sources = await Promise.all(
 			booted.map((context, index) =>
@@ -292,15 +294,14 @@ try {
 			});
 			const kernel = kernels[index];
 			assert.ok(kernel);
-			const response = await kernel.route(
-				async (_request, ports) => {
-					assert.ok(currentRequestMeta().resolveCsrfToken?.());
-					const label = labels[index];
-					const entity = await ports.database.model(note).create({ title: `${label}:http` });
-					return Response.json({ label, memo: entity.memo() });
-				},
-				{ auth: 'required' },
-			)(new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }));
+			const response = await kernel.route(async (_request, ports) => {
+				assert.ok(currentRequestMeta().resolveCsrfToken?.());
+				const label = labels[index];
+				const entity = await ports.database.model(note).create({ title: `${label}:http` });
+				return Response.json({ label, memo: entity.memo() });
+			}, {})(
+				new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }),
+			);
 			assert.equal(response.status, 200);
 			assert.ok(
 				response.headers
@@ -336,7 +337,7 @@ try {
 				);
 				return kernel.route(
 					async (_request, ports) => {
-						assert.equal((await ports.auth.requireUser()).id, index + 1);
+						assert.equal(ports.established.tenant?.id, index + 1);
 						assert.equal(ports.established.tenant?.slug, label);
 						const own = entered[index];
 						const other = entered[1 - index];

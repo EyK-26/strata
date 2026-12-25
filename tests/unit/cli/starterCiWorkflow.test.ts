@@ -137,6 +137,6 @@ test('GitHub CI provides a disposable Redis service when a Redis driver is gener
 	expect(workflow).toContain('TEST_REDIS_URL: redis://127.0.0.1:6380');
 	expect(workflow).toContain('timeout-minutes: 10');
 	expect(workflow).toContain('cancel-in-progress: true');
-	expect(example).toContain('app.worker.processNext()');
+	expect(example).toContain('worker.worker.processNext()');
 	expect(example).toContain('CORE_CACHE_TOKEN');
 });

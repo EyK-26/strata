@@ -51,13 +51,12 @@ import {
 } from '#strata-http-route';
 
 import {
-	CORE_CONFIG_TOKEN,
+	APPLICATION_SETTINGS,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
-	REDIS_URL_CONFIG_KEY,
 } from './config';
 import type { AppDependencies } from './contracts';
 import { createHttpPersistence, HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
@@ -159,7 +158,7 @@ class HttpKernel {
 		});
 
 		// A throttle misconfiguration fails here, at boot, not on the first API request.
-		if (dependencies.container.has(CORE_CONFIG_TOKEN)) {
+		if (dependencies.container.has(APPLICATION_SETTINGS)) {
 			assertThrottlePolicy({ maxAttempts: this.apiRateLimit(), decaySeconds: 60 });
 			assertMemoryThrottleStoreOptions(this.responsePolicy.memoryThrottle);
 		}
@@ -357,8 +356,8 @@ class HttpKernel {
 
 		const { container } = this.dependencies;
 
-		const redisUrl = container.has(CORE_CONFIG_TOKEN)
-			? (container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY)?.trim() ?? '')
+		const redisUrl = container.has(APPLICATION_SETTINGS)
+			? container.resolve(APPLICATION_SETTINGS).redisUrl.trim()
 			: '';
 
 		const create = () =>
@@ -383,7 +382,7 @@ class HttpKernel {
 	private admission(): ThrottleAdmission | null {
 		const { container } = this.dependencies;
 
-		if (!container.has(CORE_CONFIG_TOKEN)) {
+		if (!container.has(APPLICATION_SETTINGS)) {
 			return null;
 		}
 

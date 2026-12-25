@@ -4,7 +4,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { type ApplicationAuthServices, defineApp } from '@getstrata/bootstrap/application';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
@@ -13,6 +12,10 @@ import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTen
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { SQL } from 'bun';
 
+import {
+	type ApplicationAuthServices,
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -67,15 +70,12 @@ test(
 					['closed.example.test', 2],
 				]);
 
-				const open = (activeTenantsOnly: boolean) =>
-					defineApp({
+				const open = () =>
+					composeDefinition({
 						root,
 						frontend: 'api',
 						tenancy: 'rls',
-						activeTenantsOnly,
-						models: [],
 						database: () => ({ url: runtimeUrl }),
-						outbox: { listeners: [] },
 						publicTenancy: {
 							resolveTenantId: async (host) => hosts.get(host) ?? null,
 						},
@@ -94,7 +94,8 @@ test(
 									tenantTable: true,
 								}),
 						},
-					}).createAppServer({
+					}).boot({
+						mode: 'http',
 						migrate: false,
 						environment: {
 							APP_ENV: 'test',
@@ -118,22 +119,13 @@ test(
 				const workspace = (origin: URL, host: string) =>
 					fetch(new URL('/workspace', origin), { headers: { host } });
 
-				// Id and slug alone suffice for applications that do not use the active-only resolver.
-				const compatible = await open(false);
-
-				await (await waitForHealthStatus(new URL('/health', compatible.server.url), 200)).text();
-				expect(
-					await (await workspace(compatible.server.url, 'closed.example.test')).json(),
-				).toEqual({ id: 2, slug: 'closed' });
-				expect((await compatible.application.stop()).successful).toBe(true);
-
-				await expect(open(true)).rejects.toThrow(
+				await expect(open()).rejects.toThrow(
 					'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
 				);
-				expect(owners).toHaveLength(1);
+				expect(owners).toHaveLength(0);
 
 				await fixture.admin.unsafe(`GRANT SELECT (status) ON public.tenant TO ${quotedOperations}`);
-				const active = await open(true);
+				const active = await open();
 
 				await (await waitForHealthStatus(new URL('/health', active.server.url), 200)).text();
 				expect(await (await workspace(active.server.url, 'active.example.test')).json()).toEqual({
@@ -291,11 +283,10 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		await admin.unsafe('INSERT INTO failed_job VALUES (1),(2)');
 		await admin.unsafe(`GRANT SELECT ON failed_job TO ${operationsRole}`);
 
-		const application = defineApp({
+		const application = composeDefinition({
 			root,
 			frontend: 'api',
 			tenancy: 'rls',
-			models: [],
 
 			database: (environment) => {
 				ok(environment.APP_DATABASE_URL);
@@ -305,7 +296,6 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			migrate: async () => {
 				throw new Error('The fixture schema is prepared explicitly');
 			},
-			outbox: { listeners: [] },
 			metrics: true,
 			createPublicTenancy({ invoke }) {
 				publicTenancy = {
@@ -397,7 +387,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		let rejectedConstructed = false;
 
 		await expect(
-			application.createApp({
+			application.boot({
 				environment: { ...environment, OPERATIONS_DATABASE_URL: database.url },
 				onConstructed() {
 					rejectedConstructed = true;
@@ -406,7 +396,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		).rejects.toThrow('validation failed');
 		expect(rejectedConstructed).toBe(false);
 
-		const boot = await application.createApp({
+		const boot = await application.boot({
 			environment,
 			runtimeMetrics: { failedJobs: {} },
 			onConstructed(application) {

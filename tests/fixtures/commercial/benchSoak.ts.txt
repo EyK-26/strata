@@ -7,7 +7,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
 import { RedisClient } from 'bun';
 
-import { bootstrapApp, type BootstrappedApp } from './src/bootstrap/createApp.ts';
+import { bootstrapApp, type BootstrappedApp } from './src/composition.ts';
 import { fills } from './src/modules/benchmark/index.ts';
 
 type SoakContext = {

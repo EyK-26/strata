@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createDeferredServices } from '@getstrata/core/contracts/container';
+import { createDeferredServices } from '@getstrata/core/contracts/token';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import type { JobContext } from '@getstrata/core/queue';

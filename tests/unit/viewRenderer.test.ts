@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
@@ -9,6 +8,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { CORE_VIEW_RENDERER_TOKEN, ViewRenderer } from '@getstrata/core/view';
 
 import { CORE_VIEW_TOKEN, createViewProvider } from '../../src/bootstrap/viewProvider';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 function engine() {
 	return {
@@ -131,7 +131,6 @@ test('two app providers and interleaved requests retain isolated shared data', a
 
 			await provider.register({
 				container,
-				config: new ConfigStore(),
 				dependencies: { container },
 				invoke: () => {
 					throw new Error('This structural provider test must not invoke persistence.');

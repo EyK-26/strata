@@ -1,5 +1,5 @@
 /**
- * The tables of the integrations `defineApp` can switch on. A migration file of the application
+ * The tables of the integrations `defineApplication` can switch on. A migration file of the application
  * calls a factory: `bun strata install billing|webhooks` writes it.
  */
 import type { Migration } from '@getstrata/core/database/migrations/types';

@@ -5,10 +5,8 @@ import {
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
-	definePolicies,
 	isCheckedRoutePolicy,
 	Policy,
 	PolicyGate,
@@ -20,6 +18,7 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
@@ -44,6 +43,8 @@ class RecordGrantingPolicy extends Policy {
 }
 
 class ListingPolicy extends Policy {
+	static resource = 'notes';
+
 	override viewAny(user: { role?: string } | null): boolean {
 		return user?.role === 'member';
 	}
@@ -132,11 +133,9 @@ describe('route policies decide without a record', () => {
 	});
 
 	test('an application action declared through routePolicy is checked on the route', async () => {
-		const policies = definePolicies({ notes: new ListingPolicy() });
+		const kernel = kernelWith({ notes: new ListingPolicy() });
 
-		const kernel = kernelWith(policies);
-
-		const checked = routePolicy(policies, 'notes', 'exportAll');
+		const checked = routePolicy(ListingPolicy, 'exportAll');
 
 		expect(Object.isFrozen(checked)).toBe(true);
 		expect(isCheckedRoutePolicy(checked)).toBe(true);
@@ -172,36 +171,28 @@ describe('route policies decide without a record', () => {
 		}
 	});
 
-	test('routePolicy rejects unknown resources, unknown actions and non-actions', () => {
-		const policies = definePolicies({ notes: new ListingPolicy() });
+	test('routePolicy rejects unknown actions and non-actions', () => {
+		const check = (action: unknown) => () =>
+			Reflect.apply(routePolicy, undefined, [ListingPolicy, action]);
 
-		const check = (resource: string, action: string) => () =>
-			Reflect.apply(routePolicy, undefined, [policies, resource, action]);
-
-		expect(check('missing', 'viewAny')).toThrow('Unknown policy resource "missing".');
 		for (const action of ['archive', 'label', 'constructor', 'toString', '__proto__']) {
-			expect(check('notes', action)).toThrow(`Unknown policy action "${action}" for "notes".`);
+			expect(check(action)).toThrow(`Unknown policy action "${action}" for "notes".`);
 		}
 
-		expect(() =>
-			Reflect.apply(routePolicy, undefined, [{ notes: null }, 'notes', 'viewAny']),
-		).toThrow('Unknown policy action "viewAny" for "notes".');
-		expect(() =>
-			Reflect.apply(routePolicy, undefined, [policies, 'notes', Symbol('viewAny')]),
-		).toThrow('Unknown policy action "Symbol(viewAny)" for "notes".');
+		expect(check(Symbol('viewAny'))).toThrow(
+			'Unknown policy action "Symbol(viewAny)" for "notes".',
+		);
 	});
 
 	test('checked policies reject native actions declared for the wrong subject', () => {
-		const policies = definePolicies({ notes: new RecordGrantingPolicy() });
-
 		for (const action of ['view', 'update', 'delete']) {
-			expect(() => Reflect.apply(routePolicy, undefined, [policies, 'notes', action])).toThrow(
+			expect(() => Reflect.apply(routePolicy, undefined, [RecordGrantingPolicy, action])).toThrow(
 				`Policy action "${action}" requires a record.`,
 			);
 		}
 
 		for (const action of ['viewAny', 'create']) {
-			expect(() => Reflect.apply(recordPolicy, undefined, [policies, 'notes', action])).toThrow(
+			expect(() => Reflect.apply(recordPolicy, undefined, [RecordGrantingPolicy, action])).toThrow(
 				`Policy action "${action}" applies to a collection.`,
 			);
 		}

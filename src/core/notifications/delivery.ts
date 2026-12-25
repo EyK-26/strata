@@ -14,7 +14,7 @@ interface NotificationDeliveryTarget {
 }
 
 interface NotificationDelivery<TPayload extends object> {
-	/** Application-owned job factory; also accepted by discoverJobs' explicit manifest. */
+	/** Application-owned job factory; also accepted as a registered job. */
 	readonly job: Readonly<{ name: string; create: () => Job }>;
 	readonly enqueue: (
 		queue: QueueDispatcher,

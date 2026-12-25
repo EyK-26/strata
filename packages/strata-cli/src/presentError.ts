@@ -1,5 +1,5 @@
 import { classifyPostgresFailure, isPostgresError } from '@getstrata/core/database/errors';
-import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
+import { type EnvRecord, withoutSecrets } from '@getstrata/core/runtime/appEnv';
 
 import { escapeTerminal } from './scaffold/literals.ts';
 
@@ -258,12 +258,15 @@ function presentError(error: unknown, context: FailureContext): string {
 
 	const diagnosis = isBootRefusal(error) ? undefined : diagnoseFailure(error, context);
 
+	// A failure may quote what a module of the application threw.
+	const message = withoutSecrets(error.message, context.env);
+
 	// A diagnosis may be the message itself: then only what to do about it is new.
 	const said = diagnosis?.reason === escapeTerminal(error.message);
 
 	return escapeTerminal(
 		[
-			error.message,
+			message,
 			diagnosis && (said ? diagnosis.fix : `${diagnosis.reason} ${diagnosis.fix}`),
 			diagnosis || error.cause !== undefined || error instanceof AggregateError
 				? VERBOSE_HINT
@@ -274,9 +277,10 @@ function presentError(error: unknown, context: FailureContext): string {
 	);
 }
 
-/** What --verbose prints: the error with its causes, properties and stack. */
-function presentVerbose(error: unknown): string {
-	return escapeTerminal(Bun.inspect(error, { colors: false }));
+/** What --verbose prints: the error with its causes, properties and stack, without secrets. */
+function presentVerbose(error: unknown, env: EnvRecord): string {
+	// The text is redacted, not the error: a frozen one or an extra property would keep them.
+	return escapeTerminal(withoutSecrets(Bun.inspect(error, { colors: false }), env));
 }
 
 export type { FailureContext, FailureDiagnosis, Login };

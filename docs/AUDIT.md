@@ -1,7 +1,8 @@
 # Audit events and SIEM delivery
 
-New starter applications include PostgreSQL `audit_log` storage, its pending-export
-index, and tenant RLS when selected. The log is append-only for the runtime role:
+Every application creates PostgreSQL `audit_log` storage, its pending-export
+index, and tenant RLS when selected, in `src/db/migrations/0001_framework.ts`
+(see [the framework schema](STARTER.md#the-framework-schema)). The log is append-only for the runtime role:
 migration provisioning grants it `SELECT` and `INSERT` on `audit_log` and the
 sequence access inserts need, never `DELETE` or an `UPDATE` of recorded columns.
 Without tenant RLS the runtime role may also update `exported_at` alone, because
@@ -9,17 +10,7 @@ the exporter acknowledges delivery on that connection; with RLS the exporter run
 on the operations connection, which keeps its separate DML grants. The grant step
 reapplies this after every migration. HTTP continues to use the restricted runtime
 connection.
-An application that does not use the starter schema creates the table with a migration:
-
-```ts
-import { createAuditLogMigration } from '@getstrata/core/audit/exportAuditLogs';
-
-export default createAuditLogMigration('0008_audit_log', { rls: true });
-```
-
-Use `rls: false` for an application without tenant RLS. Run this through the normal
-migration command with migration credentials so its role-grant step follows the
-schema changes. Production operators must ensure externally managed roles and
+Production operators must ensure externally managed roles and
 default privileges cover this table and its sequence. Ordinary rollback refuses to remove a populated audit table;
 an explicit development fresh reset follows the normal destructive-reset policy.
 Audit row, actor and subject columns use 64-bit PostgreSQL identifiers. The writer

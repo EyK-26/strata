@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +7,8 @@ import { runCli } from '@getstrata/cli';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';
 
 import { secretsCheckCommand } from '../../../packages/strata-cli/src/commands/secretsCheck';
+import * as loader from '../../../packages/strata-cli/src/loadApplication';
+import type { ComposedApplication } from '../../../src/bootstrap/application';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 import { captureConsole } from './helpers';
@@ -24,6 +26,7 @@ const production = Object.freeze({
 	MAIL_FROM: 'noreply@example.com',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
+	STORAGE_DRIVER: 'local',
 	REDIS_URL: 'redis://cache.example:6379',
 	TOKEN_HASH_PEPPER: 'token-pepper-0123456789abcdefghij',
 	DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
@@ -107,32 +110,28 @@ describe('published secrets:check', () => {
 		);
 	});
 
-	test("resolves the environment through the application's checkEnvironment, with its defaults", async () => {
-		const root = await mkdtemp(join(tmpdir(), 'strata-secrets-check-app-'));
+	test("resolves the environment through the application's own check, with its defaults", async () => {
+		const seen: Readonly<Record<string, string | undefined>>[] = [];
 
-		const application = join(root, 'createApp.ts');
+		const loaded = spyOn(loader, 'loadApplication').mockResolvedValue({
+			checkEnvironment(environment: Readonly<Record<string, string | undefined>>) {
+				seen.push(environment);
 
-		const seen: Record<string, string | undefined>[] = [];
+				if (environment.REFUSE) {
+					throw new Error('Production startup blocked: refused by the application.');
+				}
+			},
+		} as unknown as ComposedApplication);
 
-		const key = `secretsCheck${crypto.randomUUID().replaceAll('-', '')}`;
-
-		Object.assign(globalThis, { [key]: seen });
-		await writeFile(
-			application,
-			`export function checkEnvironment(environment) {
-	globalThis.${key}.push(environment);
-	if (environment.REFUSE) throw new Error("Production startup blocked: refused by the application.");
-}
-`,
-		);
+		const application = { root: '/app', application: '/app/src/app.ts' };
 
 		const output = captureConsole();
 
 		const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
 		try {
-			// The raw environment lacks MAIL_DRIVER=smtp, which only the application's default
-			// supplies: the framework-only check would refuse it.
+			// The raw environment lacks MAIL_DRIVER=smtp, which only the application supplies:
+			// the framework-only check would refuse it.
 			const { MAIL_DRIVER: _mail, ...withoutMail } = production;
 
 			await secretsCheckCommand(withoutMail, application);
@@ -141,10 +140,9 @@ describe('published secrets:check', () => {
 			).rejects.toThrow('refused by the application');
 			await expect(secretsCheckCommand(withoutMail)).rejects.toThrow('MAIL_DRIVER');
 		} finally {
+			loaded.mockRestore();
 			warn.mockRestore();
 			output.restore();
-			Reflect.deleteProperty(globalThis, key);
-			await rm(root, { force: true, recursive: true });
 		}
 
 		expect(seen).toHaveLength(2);
@@ -155,13 +153,7 @@ describe('published secrets:check', () => {
 		]);
 	});
 
-	test('says when the application entry cannot apply its defaults, then checks the environment alone', async () => {
-		const root = await mkdtemp(join(tmpdir(), 'strata-secrets-check-old-app-'));
-
-		const application = join(root, 'createApp.ts');
-
-		await writeFile(application, 'export function bootstrapApp() {}\n');
-
+	test('says when there is no application, then checks the environment alone', async () => {
 		const output = captureConsole();
 
 		const warnings: string[] = [];
@@ -171,19 +163,14 @@ describe('published secrets:check', () => {
 		});
 
 		try {
-			await secretsCheckCommand(production, application);
-			await secretsCheckCommand(production);
+			await secretsCheckCommand(production, { root: '/nowhere' });
 		} finally {
 			warn.mockRestore();
 			output.restore();
-			await rm(root, { force: true, recursive: true });
 		}
 
 		expect(warnings).toContain(
-			`${application} does not export checkEnvironment from defineApp, so the application's defaults are not applied. Export it next to bootstrapApp.`,
-		);
-		expect(warnings).toContain(
-			'No application entry in strata.config.ts, so only the environment is checked, without application defaults.',
+			'No src/app.ts here, so only the environment is checked, without application defaults.',
 		);
 	});
 

@@ -23,11 +23,7 @@ import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
 import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
 import { resolveOperationsDatabase } from './operationsDatabase';
-import {
-	assertRuntimeConnection,
-	migrationEnvironmentDefaults,
-	resolveDatabaseEnvironment,
-} from './resolvedDatabase';
+import { assertRuntimeConnection, suppliedEnvironment } from './resolvedDatabase';
 import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -40,8 +36,6 @@ interface MigrationCommandOptions {
 	readonly tenancy: 'none' | 'rls';
 	/** The auth configuration selects SCIM, whose tables the migrations have to write. */
 	readonly scim?: boolean;
-	/** The application's environment defaults and development database URLs. */
-	readonly defaults: Environment;
 	readonly database: (environment: Environment) => DatabaseConnectionOptions;
 	readonly ensureDatabase?: (options: {
 		provision: boolean;
@@ -94,7 +88,7 @@ interface MigrationCommands {
  * does, owns one migration connection and closes it. Boot can reuse its resolved configuration.
  */
 function composeMigrationCommands(options: MigrationCommandOptions) {
-	const { directory, tenancy, defaults, database, runtimeGrants } = options;
+	const { directory, tenancy, database, runtimeGrants } = options;
 
 	const provisioning = options.ensureDatabase;
 
@@ -103,13 +97,9 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		((selected: Parameters<typeof provisioning>[0]) =>
 			provisioning(runtimeGrants ? { ...selected, runtimeGrants } : selected));
 
-	const commandDefaults = migrationEnvironmentDefaults(defaults);
-
-	/** Outside production, a missing runtime URL takes the application's development URLs. */
+	/** A blank variable is an unset one. */
 	function resolveEnvironment(input: Environment): Environment {
-		const { defaults, supplied } = resolveDatabaseEnvironment(input, commandDefaults);
-
-		return Object.freeze({ ...defaults, ...supplied, TENANCY_DRIVER: tenancy });
+		return Object.freeze({ ...suppliedEnvironment(input), TENANCY_DRIVER: tenancy });
 	}
 
 	function resolvedConnection(
@@ -119,7 +109,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		const testUrl = selectedTestDatabase(environment);
 
 		if (testUrl) {
-			assertResolvedTestDatabase(testUrl, connection.url, defaults, environment);
+			assertResolvedTestDatabase(testUrl, connection.url, environment);
 		}
 
 		const production = isProductionEnv(environment);

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
-import { type AppDependencies, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
@@ -12,6 +12,7 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { createMockDependencies } from '../unit/testHelpers';
 
 function dependencies(root: string): AppDependencies {

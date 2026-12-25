@@ -2,22 +2,21 @@
 
 Choose `QUEUE_DRIVER=sync` for inline work during development and tests. Use `QUEUE_DRIVER=redis` and `REDIS_URL` for durable background jobs. Generated providers and CLI commands use `createProductionQueue` and `createQueueWorker` with Redis Streams.
 
-Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(registry)` and `await discoverJobs(registry, options)`, and supply it as the registry option to `createProductionQueue(driver, { redisUrl, failedJobs, registry })`. `RedisStreamsQueue(redisUrl, registry)` also requires this explicit registry. `createQueueWorker(redisUrl, failedJobs, registry, options)` receives the registry as its third argument; use matching registrations for producers and workers.
+Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(registry)`, register your own jobs with `registry.register(name, factory)`, and supply it as the registry option to `createProductionQueue(driver, { redisUrl, failedJobs, registry })`. `RedisStreamsQueue(redisUrl, registry)` also requires this explicit registry. `createQueueWorker(redisUrl, failedJobs, registry, options)` receives the registry as its third argument; use matching registrations for producers and workers.
 
 Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can implement `handle(payload)` or accept a second argument for the execution context.
 
 For custom queue wiring, `createSystemQueueServices(invoke, options)` takes
 `jobContext`, `handoff`, a `systemJobs` allowlist, and `resolveTenant(id)`.
 `createQueueServices` takes the same tenant resolver option.
-Applications composed via `defineApp` get this wiring at boot, from the
-definition's `queueIdentity` and `resolveTenant` (which receives the selected
-database and tenant ID). With RLS, the boot uses an operations invocation
-separate from the request invocation for privileged tenant lookup, recovery and
-audit export; without RLS, it uses none, and a boot that sets
-`OPERATIONS_DATABASE_URL` without RLS is refused with a `TypeError`. Audit
-exports are cancelled with the job and, with a handoff, unsigned work is
-admitted only for the framework's own jobs (`SYSTEM_JOB_NAMES`) plus
-`queueIdentity.systemJobs`.
+An application defined with `defineApplication` gets this wiring at boot, from its
+`queue.identity` and `tenants.resolve` (which receives the selected database and tenant
+ID). With RLS, the boot uses an operations invocation separate from the request
+invocation for privileged tenant lookup, recovery and audit export; without RLS, it uses
+none, and a boot that sets `OPERATIONS_DATABASE_URL` without RLS is refused with a
+`TypeError`. Audit exports are cancelled with the job and, with a handoff, unsigned work
+is admitted only for the framework's own jobs (`SYSTEM_JOB_NAMES`) plus
+`queue.identity.systemJobs`.
 
 ## Dispatch and transactions
 
@@ -143,12 +142,14 @@ A crash during handler execution still replays the admitted attempt. Terminal SQ
 A booted application's `queueCapabilities.controller` admits a job with a returned ID, a deadline or a cancellation request on the application's own queue keys (`APP_KEY_PREFIX`), the ones `queue:work` consumes. In a generated app, run this with `bun strata run scripts/deliver.ts` (the job class lives in `src/jobs`):
 
 ```ts
-import { bootstrapApp } from '../src/bootstrap/createApp.ts';
+import { bootApplication } from '@getstrata/bootstrap/application';
+
+import app from '../src/app.ts';
 import Deliver from '../src/jobs/Deliver.ts';
 
-const app = await bootstrapApp({ mode: 'command' });
+const boot = await bootApplication(app);
 try {
-	const control = app.queueCapabilities.controller;
+	const control = boot.queueCapabilities.controller;
 	if (!control) throw new Error('Job deadlines need QUEUE_DRIVER=redis.');
 	const jobId = await control.enqueue(
 		new Deliver(),
@@ -157,7 +158,7 @@ try {
 	);
 	// Store jobId with application-owned tracking if needed.
 } finally {
-	await app.application.stop({ reason: 'SCRIPT_DONE' });
+	await boot.application.stop({ reason: 'SCRIPT_DONE' });
 }
 ```
 
@@ -256,7 +257,7 @@ through `REDIS_URL`; rows without a delivery key, such as inline failures, need 
 
 ## Failed-job identity and replay
 
-Migrate the `failed_job` table before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The starter's `0001_account_schema` creates the unique delivery key and the `failed_at` listing index.
+Migrate the `failed_job` table before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The generated `0001_framework` migration creates the table with its unique delivery key and the `failed_at` listing index.
 
 Run `bun strata queue:flush-failed --force` to delete every failed job.
 
@@ -276,7 +277,7 @@ Direct callers of `FailedJobService.retry(id, callback)` receive the record and 
 
 Each retried failure logs `Queue job attempt failed` at info level, so the default `LOG_LEVEL=info` shows it, and a terminal failure logs `Queue job failed` at error level. A job therefore writes at most one line per attempt. Both include `jobName`, `jobId`, the one-based `attempt` and `nextDelayMs`; terminal attempts have a null delay. These lines, `Queue failure storage unavailable` and `Queue reservation could not settle` also carry `errorName`, the class name of what was thrown (`NonError` for a thrown non-Error, `QueueJobCancelledError` or `QueueJobDeadlineError` for a Streams cancellation or expiry), and `codes`, the recognised transport codes found on the error and its causes (for example `ERR_POSTGRES_CONNECTION_REFUSED` during a database outage, or `ERR_POSTGRES_AUTHENTICATION_FAILED` when the server rejects the login with an SQLSTATE of class 28). Queue failure logs omit payloads, messages and stacks.
 
-Workers warn when a Redis connection is lost and when polling resumes. Warnings are limited to one outage and recovery pair per 30 seconds. `connectionMetrics()` reports the worker-local outage count and current availability: `{ outages, unavailable }`. The worker transport that `queue:work` boots exposes the same snapshot as `worker.connectionMetrics()` on the booted application (`app.bootstrapApp({ mode: 'worker' })`, which `queue:work` calls); it is `undefined` until the application has acquired the worker. A process that boots the worker itself can read it on each scrape and publish it with its own metrics registry, or pass the transport to `createMetricsRoutes({ queueWorker })`; the counter counts every outage, including those inside a suppressed warning window. The warning records also include the cumulative `strata_queue_worker_redis_outages_total` counter for log-based monitoring.
+Workers warn when a Redis connection is lost and when polling resumes. Warnings are limited to one outage and recovery pair per 30 seconds. `connectionMetrics()` reports the worker-local outage count and current availability: `{ outages, unavailable }`. The worker transport that `queue:work` boots exposes the same snapshot as `worker.connectionMetrics()` on the booted application (`bootApplication(app, { mode: 'worker' })`, which `queue:work` does); it is `undefined` until the application has acquired the worker. A process that boots the worker itself can read it on each scrape and publish it with its own metrics registry, or pass the transport to `createMetricsRoutes({ queueWorker })`; the counter counts every outage, including those inside a suppressed warning window. The warning records also include the cumulative `strata_queue_worker_redis_outages_total` counter for log-based monitoring.
 
 `queue:work` serves no HTTP unless you set `QUEUE_METRICS_PORT` (an integer from 0 to 65535; 0 picks a free port). It then serves `GET /metrics` on that port, on `127.0.0.1` unless `QUEUE_METRICS_HOST` names another address, and logs `[queue:work] Serving metrics at <url>` once the application has booted. The listener follows the HTTP application's `METRICS_TOKEN` rule: when the token is set, a scrape must send `Authorization: Bearer <METRICS_TOKEN>`; production requires the token, and `queue:work` refuses to start without it. A refused scrape gets 401, any other path 404. An invalid port or host stops the command before it boots. The listener stays up while the worker drains and closes after the application. It exposes `strata_queue_worker_redis_outages_total` (counter) and `strata_queue_worker_redis_unavailable` (gauge, 1 while the worker's Redis connection is lost), and, when `REDIS_URL` is set, the shared queue gauges described in [runtime metrics](RUNTIME-METRICS.md). The HTTP metrics endpoint separately measures Redis availability through `strata_queue_collector_success`.
 
@@ -286,7 +287,7 @@ See [runtime metrics](RUNTIME-METRICS.md) for opt-in bounded Redis queue snapsho
 
 ## Recovering failed outbox deliveries
 
-The default retry budget is five attempts. A retryable failure schedules the next attempt after 1, 2, 4 and 8 seconds respectively, plus processing and polling time. A dependency outage can exhaust this budget in about 15 seconds. Set `outbox.maxAttempts` and `outbox.retryDelayMs` in `defineApp` to fit the recovery window. The delay doubles after each failure up to five minutes. Existing deliveries keep the attempt limit recorded at publication.
+The default retry budget is five attempts. A retryable failure schedules the next attempt after 1, 2, 4 and 8 seconds respectively, plus processing and polling time. A dependency outage can exhaust this budget in about 15 seconds. Set `outbox.maxAttempts` and `outbox.retryDelayMs` in `defineApplication` to fit the recovery window. The delay doubles after each failure up to five minutes. Existing deliveries keep the attempt limit recorded at publication.
 
 Check the worker log for `Outbox delivery will retry` and `Outbox delivery failed`. Use the event ID, listener, attempt, next delay and bounded reason code to correlate a failure with application logs. Include safe diagnostic codes at the point where a listener calls a dependency. Keep credentials and event payloads out of logs.
 
@@ -302,7 +303,7 @@ Pending, processing and failed deliveries keep their event available. After an
 event is pruned, the same event ID can be published again. Set retention to
 cover the period during which a producer may retry publication.
 
-With tracing enabled, a Streams message or outbox event can carry the publishing trace identity across retries. The outbox migration includes a nullable `traceparent VARCHAR(55)` column on `strata_outbox_event`. Add that column in an application migration before starting these workers against an existing table.
+With tracing enabled, a Streams message or outbox event can carry the publishing trace identity across retries. `strata_outbox_event` has a nullable `traceparent VARCHAR(55)` column for it.
 
 ## Diagnosing delivery failures
 
@@ -331,7 +332,7 @@ and `outbox:failed` for individual failures.
 ## Durable chains, batches and unique jobs
 
 For short database jobs, use the [SQL outbox](#recovering-failed-outbox-deliveries). Add
-`createJobFlowMigration('job_flows')` after the outbox migration and grant the runtime role
+`createJobFlowMigration('job_flows')` after the framework schema migration and grant the runtime role
 `SELECT, INSERT, UPDATE` on `strata_job_flow`. Strata requires PostgreSQL 19 or later.
 Import `JobFlows` and the migration factory from `@getstrata/core/queue/publicQueue`.
 
@@ -347,7 +348,7 @@ import { APPLICATION_OUTBOX } from '@getstrata/bootstrap/application';
 import { JobFlows } from '@getstrata/core/queue/publicQueue';
 
 const invoices = JobFlows.define(APPLICATION_OUTBOX, [ImportInvoice, RecalculateTotals]);
-// In defineApp, include invoices.listener in outbox.listeners.
+// src/listeners/invoices.ts exports it: export default invoices.listener;
 
 // In a controller, use the application's services.
 const flows = invoices.using(services.outbox);

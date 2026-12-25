@@ -58,6 +58,8 @@ for (const profile of PROFILES) {
 			testEnvironment = {
 				TEST_DATABASE_URL: login(app.env.DATABASE_URL),
 				TEST_MIGRATION_DATABASE_URL: testDatabase.url,
+				// A redis queue would need a second Redis, on TEST_REDIS_URL.
+				QUEUE_DRIVER: 'sync',
 				...(profile.tenancy === 'rls'
 					? { TEST_OPERATIONS_DATABASE_URL: login(app.env.OPERATIONS_DATABASE_URL) }
 					: {}),
@@ -519,21 +521,6 @@ export default defineMigration({
 			await handWritten('Token', 'UUID DEFAULT gen_random_uuid()');
 			await handWritten('Ledger', 'BIGSERIAL');
 			await succeed('make:model', 'Country', '--primary-key=code', '--key-type=string', '-m', '-f');
-			const register = join(app.directory, 'src/models/register.ts');
-
-			await writeFile(
-				register,
-				(await readFile(register, 'utf8'))
-					.replace(
-						'export const',
-						`import { Country } from "./Country.ts";
-import { Ledger } from "./Ledger.ts";
-import { Token } from "./Token.ts";
-
-export const`,
-					)
-					.replace('freeze([', 'freeze([Country, Ledger, Token, '),
-			);
 
 			if (rls) {
 				const grants = join(app.directory, 'src/db/runtimeGrants.ts');

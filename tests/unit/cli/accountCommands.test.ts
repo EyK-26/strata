@@ -7,6 +7,7 @@ import { runCli } from '@getstrata/cli';
 
 import { provisionAdminCommand } from '../../../packages/strata-cli/src/commands/accounts';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 async function withinApplication(
@@ -16,11 +17,8 @@ async function withinApplication(
 	const root = await mkdtemp(join(tmpdir(), 'strata-cli-account-'));
 
 	try {
-		const application = join(root, 'app.ts');
-
-		await writeFile(join(root, 'strata.config.ts'), 'export default { application: "./app.ts" };');
-		await writeFile(application, source);
-		await run(root, application);
+		await writeFile(join(root, 'app.ts'), source);
+		await run(root, await writeFakeApplication(root, 'app.ts'));
 	} finally {
 		await rm(root, { force: true, recursive: true });
 	}

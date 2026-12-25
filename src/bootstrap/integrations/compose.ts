@@ -1,8 +1,7 @@
-import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import { CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 /**
- * What `billing` and `webhooks` in `defineApp` add to an application: routes, the durable
+ * What `billing` and `webhooks` in `defineApplication` add to an application: routes, the durable
  * listener, the delivery job and the runtime grants of their tables.
  */
 import type { DurableListener } from '@getstrata/core/events/outbox';
@@ -10,6 +9,7 @@ import type { DurableListener } from '@getstrata/core/events/outbox';
 import { APPLICATION_BILLING } from '../application/services';
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies } from '../contracts';
+import type { JobManifestEntry } from '../discovery';
 import { createHttpKernel } from '../httpKernel';
 import { composeRouteMaps } from '../routeCompiler';
 import { APPLICATION_WEBHOOKS, DispatchOutboundWebhookJob } from '../webhooks';
@@ -36,11 +36,11 @@ export function composeIntegrations(
 			Object.keys(billing).some((key) => key !== 'onEvent') ||
 			(billing.onEvent !== undefined && typeof billing.onEvent !== 'function'))
 	) {
-		throw bootRefusal('defineApp: "billing" must be true, false or { onEvent }.');
+		throw bootRefusal('defineApplication: "billing" must be true, false or { onEvent }.');
 	}
 
 	if (typeof webhooks !== 'boolean') {
-		throw bootRefusal('defineApp: "webhooks" must be true or false.');
+		throw bootRefusal('defineApplication: "webhooks" must be true or false.');
 	}
 
 	const rls = tenancy === 'rls';

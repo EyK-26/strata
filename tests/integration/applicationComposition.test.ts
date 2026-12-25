@@ -24,7 +24,7 @@ import {
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 /**
- * `defineApp`'s services build the queue, its failed-job services and the audit exporter from
+ * `defineApplication`'s services build the queue, its failed-job services and the audit exporter from
  * one root. Each case here once differed between composition paths.
  */
 interface Composed {
@@ -152,7 +152,7 @@ function recordingInvoke() {
 
 const base = { APP_ENV: 'test', QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array' };
 
-const name = 'defineApp services';
+const name = 'defineApplication services';
 
 describe(name, () => {
 	test('checks operations authority once, with one message per refusal', async () => {

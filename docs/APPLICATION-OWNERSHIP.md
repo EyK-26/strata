@@ -1,6 +1,6 @@
 # Application and execution ownership
 
-Generated applications normally use `defineApp` from
+Generated applications use `defineApplication` from
 `@getstrata/bootstrap/application`. Lower-level integrations can use
 `createApplication` directly:
 

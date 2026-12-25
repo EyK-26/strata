@@ -19,9 +19,7 @@ async function devCommand(
 	}
 
 	if (!app.server) {
-		throw new Error(
-			'No server entry found. Add src/bootstrap/server.ts or set server in strata.config.ts.',
-		);
+		throw new Error('No src/app.ts here. Run this inside a Strata application.');
 	}
 
 	if (options.includes('--migrate')) {
@@ -30,7 +28,7 @@ async function devCommand(
 
 	// STRATA_SUPERVISOR_PID lets the server notice this wrapper's death, even by SIGKILL, and
 	// stop through its graceful shutdown. Bun's --no-orphans would kill it before it drains.
-	const args = [...(app.preload ? ['--preload', app.preload] : []), app.server];
+	const args = [app.server];
 
 	// The compiler competes with the server's start, so it waits until the server listens.
 	let pending = !options.includes('--no-typecheck');

@@ -7,7 +7,6 @@ export const CORE_STANDALONE_SUBPATHS = [
 	'auth/policy',
 	'contracts/authUserDirectory',
 	'contracts/token',
-	'contracts/container',
 	'contracts/serviceTokens',
 	'contracts/services',
 	'contracts/executionContext',

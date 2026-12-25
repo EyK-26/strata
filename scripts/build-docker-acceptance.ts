@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../packages/strata-starter/src/presets.ts';
 
+import { writeComposition } from './generated-app.ts';
+
 // Build input for the framework's acceptance image, never a deployable product demo.
 const app = resolve(process.argv[2] ?? '/opt/strata-acceptance');
 
@@ -16,6 +18,7 @@ generateProject({
 	layers: exampleAppLayers('strata-enterprise'),
 	templateRoot: resolveTemplateRoot(),
 });
+writeComposition(app);
 const manifestPath = join(app, 'package.json');
 
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));

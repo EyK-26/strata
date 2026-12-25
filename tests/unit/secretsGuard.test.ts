@@ -794,9 +794,13 @@ describe('assertProductionSecrets APP_URL', () => {
 	};
 
 	test('blocks a missing, local, or malformed APP_URL', () => {
+		for (const APP_URL of [undefined, '']) {
+			expect(() => assertProductionSecrets({ ...base, APP_URL })).toThrow(
+				'Missing required settings: APP_URL.',
+			);
+		}
+
 		for (const APP_URL of [
-			undefined,
-			'',
 			'http://localhost:3000',
 			'http://127.0.0.1',
 			'not a url',
@@ -1001,7 +1005,7 @@ describe('production feature and token checks', () => {
 			assertProductionSecrets({ ...base, API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined }),
 		).not.toThrow();
 		expect(() => assertProductionSecrets({ ...tokenAuth, TOKEN_HASH_PEPPER: '   ' })).toThrow(
-			/set TOKEN_HASH_PEPPER/,
+			/Missing required settings: TOKEN_HASH_PEPPER\./,
 		);
 	});
 
@@ -1100,10 +1104,10 @@ describe('production feature and token checks', () => {
 		}
 	});
 
-	test('blocks header-only authentication', () => {
-		expect(() =>
-			assertProductionSecrets({ ...base, FRONTEND_MODE: 'api', AUTH_DEV_HEADERS: 'true' }),
-		).toThrow(/header-only authentication is not allowed/);
+	test('refuses AUTH_DEV_HEADERS only when it turns the headers on', () => {
+		for (const AUTH_DEV_HEADERS of [undefined, '', 'false']) {
+			expect(() => assertProductionSecrets({ ...base, AUTH_DEV_HEADERS })).not.toThrow();
+		}
 	});
 
 	test('rls tenancy accepts a non-PostgreSQL runtime URL without a role check', () => {
@@ -1213,7 +1217,7 @@ describe('production key strength, pepper and mail', () => {
 
 	test('requires TOKEN_HASH_PEPPER for a cookie app without API tokens', () => {
 		expect(() => assertProductionSecrets({ ...valid, TOKEN_HASH_PEPPER: undefined })).toThrow(
-			/set TOKEN_HASH_PEPPER/,
+			/Missing required settings: TOKEN_HASH_PEPPER\./,
 		);
 	});
 
@@ -1271,7 +1275,13 @@ describe('production key strength, pepper and mail', () => {
 	});
 
 	test('accepts only smtp, or log with the explicit opt-in', () => {
-		for (const MAIL_DRIVER of [undefined, '  ', 'log', 'smpt', 'ses']) {
+		for (const MAIL_DRIVER of [undefined, '  ']) {
+			expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER })).toThrow(
+				'Missing required settings: MAIL_DRIVER.',
+			);
+		}
+
+		for (const MAIL_DRIVER of ['log', 'smpt', 'ses']) {
 			expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER })).toThrow(
 				/Set MAIL_DRIVER=smtp/,
 			);
@@ -1310,16 +1320,29 @@ describe('production key strength, pepper and mail', () => {
 		}
 	});
 
-	test('warns about the default and explicit local storage only in production', () => {
+	test('warns that a log mail driver let into production delivers nothing', () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		try {
-			for (const STORAGE_DRIVER of [undefined, 'local']) {
-				expect(() => assertProductionSecrets({ ...valid, STORAGE_DRIVER })).not.toThrow();
-				expect(warn).toHaveBeenCalledTimes(1);
-				expect(String(warn.mock.calls[0]?.[0])).toContain('STORAGE_DRIVER is local');
-				warn.mockClear();
-			}
+			assertProductionSecrets({
+				...valid,
+				MAIL_DRIVER: 'log',
+				MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
+			});
+			expect(warn.mock.calls.map(([line]) => String(line)).join()).toContain('MAIL_DRIVER is log');
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('warns about local storage only in production', () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			expect(() => assertProductionSecrets({ ...valid, STORAGE_DRIVER: 'local' })).not.toThrow();
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toContain('STORAGE_DRIVER is local');
+			warn.mockClear();
 
 			assertProductionSecrets({ ...valid, STORAGE_DRIVER: 's3' });
 			assertProductionSecrets({ ...valid, APP_ENV: 'local', STORAGE_DRIVER: 'local' });
@@ -1334,15 +1357,39 @@ describe('one production error for every problem', () => {
 	test('a production boot with no settings names every missing variable at once', () => {
 		expect(() => assertProductionSecrets({ APP_ENV: 'production' }, { mfa: true })).toThrow(
 			[
-				'Production startup blocked by 7 problems; fix them all before restarting:',
+				'Production startup blocked by 2 problems; fix them all before restarting:',
+				'  - Missing required settings: DATABASE_URL, TOKEN_HASH_PEPPER, CSRF_SECRET, QUEUE_DRIVER, CACHE_DRIVER, MAIL_DRIVER, STORAGE_DRIVER, APP_URL. Set them in .env (see .env.example) or the environment.',
 				'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
-				'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
-				'  - set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
-				'  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',
-				'  - MAIL_DRIVER is not set. Set MAIL_DRIVER=smtp. The log driver writes mail to stdout: keep MAIL_DRIVER=log with MAIL_ALLOW_LOG_IN_PRODUCTION=true only when the app sends no mail or sends it through an injected Mailer.',
-				'  - set AUTH_DEV_HEADERS=false to disable development auth headers.',
-				'  - set APP_URL to the public origin of this app (for example https://app.example.com). Signed links and redirects are built from it.',
 			].join('\n'),
+		);
+	});
+
+	test('a factory waives its driver, and an application without auth needs no pepper', () => {
+		const ready = {
+			APP_ENV: 'production',
+			...PRODUCTION_BASELINE,
+			APP_URL: 'https://app.example',
+			FRONTEND_MODE: 'api',
+		};
+
+		const without = {
+			...ready,
+			MAIL_DRIVER: undefined,
+			STORAGE_DRIVER: undefined,
+			TOKEN_HASH_PEPPER: undefined,
+			CSRF_SECRET: undefined,
+		};
+
+		expect(() =>
+			assertSecrets(without, {
+				customMail: true,
+				customStorage: true,
+				auth: false,
+				csrf: false,
+			}),
+		).not.toThrow();
+		expect(() => assertSecrets(without, { auth: false, csrf: false })).toThrow(
+			'Missing required settings: MAIL_DRIVER, STORAGE_DRIVER.',
 		);
 	});
 
@@ -1357,10 +1404,10 @@ describe('one production error for every problem', () => {
 		const { CSRF_SECRET: _csrf, ...withoutCsrf } = ready;
 
 		expect(() => assertSecrets({ ...withoutCsrf, FRONTEND_MODE: 'api' })).toThrow(
-			'Production startup blocked: set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',
+			'Missing required settings: CSRF_SECRET.',
 		);
 		expect(() => assertSecrets({ ...withoutCsrf, FRONTEND_MODE: 'react' })).toThrow(
-			'Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=react (32+ characters).',
+			'Missing required settings: SESSION_SECRET.',
 		);
 		expect(() => assertSecrets({ ...ready, FRONTEND_MODE: 'api' })).not.toThrow();
 		expect(() =>

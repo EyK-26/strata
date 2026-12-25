@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import {
 	CORE_EVENT_BUS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
@@ -9,6 +8,8 @@ import {
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { Job } from '@getstrata/core/queue';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 // These consumer tokens accept structural adapters, with no lifecycle or
 // registration stubs. Compile-time assertions remain inside an uncalled body.

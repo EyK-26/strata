@@ -28,8 +28,8 @@ import type {
 	StrataCommandMap,
 } from './types.ts';
 
-/** A strata.config.ts entry whose presence registers a command; the handler receives its path. */
-type CommandEntry = 'application' | 'schedule';
+/** An application file whose presence registers a command; the handler receives its path. */
+type CommandEntry = 'application';
 
 /**
  * One command of the published CLI: its name, help text and argument contract, how it runs and
@@ -40,21 +40,20 @@ type CommandDefinition = CommandContract & {
 	readonly capability?: 'redisQueue' | 'views';
 } & (
 		| {
-				/** Describes this invocation's commands, without the preload; applications cannot replace it. */
+				/** Describes this invocation's commands; applications cannot replace it. */
 				readonly mode: 'help';
 		  }
 		| {
-				/** The CLI's own command; it runs after the application preload. */
+				/** The CLI's own command. */
 				readonly mode: 'cli';
-				readonly entry?: Exclude<CommandEntry, 'schedule'>;
+				readonly entry?: CommandEntry;
 				readonly handler: (app: StrataAppConfig, entry: string) => StrataCommandLoader;
 		  }
 		| ScaffoldDefinition
 		| {
-				/** Boots the application that strata.config.ts names in `application`. */
+				/** Boots the application of src/app.ts. */
 				readonly mode: 'application';
-				readonly entry?: 'schedule';
-				readonly handler: (runtime: ApplicationRuntime, entry: string) => StrataCommandLoader;
+				readonly handler: (runtime: ApplicationRuntime) => StrataCommandLoader;
 		  }
 	);
 
@@ -339,7 +338,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'run',
-		description: 'Run a TypeScript file with the application preload',
+		description: 'Run a TypeScript file in the application',
 		arguments: [{ name: 'file', description: 'The script; it receives every argument after it' }],
 		passThrough: true,
 		examples: ['bun strata run scripts/backfill.ts --limit 10'],
@@ -598,8 +597,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata schedule:list'],
 		guide: 'SCHEDULER.md',
 		mode: 'application',
-		entry: 'schedule',
-		handler: (runtime, path) => runtime.scheduleRun(path, true),
+		handler: (runtime) => runtime.scheduleRun(true),
 	},
 	{
 		name: 'schedule:run',
@@ -607,8 +605,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		examples: ['bun strata schedule:run'],
 		guide: 'SCHEDULER.md',
 		mode: 'application',
-		entry: 'schedule',
-		handler: (runtime, path) => runtime.scheduleRun(path),
+		handler: (runtime) => runtime.scheduleRun(),
 	},
 	{
 		name: 'secrets:check',
@@ -619,7 +616,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		guide: 'PRODUCTION.md',
 		mode: 'cli',
 		handler: (app) => async () => async () => {
-			await secretsCheckCommand(Object.freeze({ ...process.env }), app.application);
+			await secretsCheckCommand(Object.freeze({ ...process.env }), app);
 		},
 	},
 	{
@@ -750,7 +747,7 @@ function commandDefinition(name: string): CommandDefinition | undefined {
 	return byName.get(name);
 }
 
-/** The configured path of a command's entry; undefined when strata.config.ts leaves it out. */
+/** The path of a command's entry; undefined outside an application. */
 function entryPath(entry: CommandEntry | undefined, app: StrataAppConfig): string | undefined {
 	return entry ? app[entry] || undefined : '';
 }
@@ -781,11 +778,7 @@ function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime):
 			definition.mode === 'application' &&
 			(!definition.capability || app.capabilities?.[definition.capability] !== false)
 		) {
-			const path = entryPath(definition.entry, app);
-
-			if (path !== undefined) {
-				commands[definition.name] = definition.handler(runtime, path);
-			}
+			commands[definition.name] = definition.handler(runtime);
 		}
 	}
 

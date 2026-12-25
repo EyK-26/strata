@@ -9,8 +9,8 @@ import { SQL } from 'bun';
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 
 type Definition = AppDefinition<ApplicationAuthServices>;
@@ -28,9 +28,7 @@ function withReadinessApp(
 		const definition: Definition = {
 			root,
 			database: () => ({ url: runtimeUrl, max: 2 }),
-			models: [],
 
-			outbox: { listeners: [] },
 			tenancy: 'none',
 			frontend: 'api',
 			auth: {
@@ -100,7 +98,7 @@ test('HTTP readiness uses the conventional inventory for omitted and empty setti
 		const calls: boolean[] = [];
 
 		const makeApp = (migrations?: typeof definition.migrations) =>
-			defineApp({
+			composeDefinition({
 				...definition,
 				...(migrations ? { migrations } : {}),
 				async ensureDatabase({ provision }) {
@@ -120,7 +118,8 @@ test('HTTP readiness uses the conventional inventory for omitted and empty setti
 		};
 
 		async function verify(app: ReturnType<typeof makeApp>, status: number, migrate = false) {
-			const boot = await app.createAppServer({
+			const boot = await app.boot({
+				mode: 'http',
 				environment: migrate ? owner : runtimeOnly,
 				migrate,
 				server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -162,27 +161,28 @@ test('only HTTP inventory and explicit file operations require an explicit migra
 	withReadinessApp(async (input, environment, migrationUrl) => {
 		const definition = { ...input, migrations: { directory: 'custom/migrations' } };
 
-		const app = defineApp(definition);
+		const app = composeDefinition(definition);
 
 		expect((await app.inspectRoutes(environment)).inventory).toBeDefined();
-		const command = await app.createApp({ mode: 'command', environment });
+		const command = await app.boot({ mode: 'command', environment });
 
 		expect((await command.application.stop()).successful).toBe(true);
-		await expect(app.createAppServer({ environment })).rejects.toThrow('custom/migrations');
+		await expect(app.boot({ mode: 'http', environment })).rejects.toThrow('custom/migrations');
 		await expect(app.migrations.status(environment)).rejects.toThrow('custom/migrations');
 
 		await mkdir(join(definition.root, 'custom/migrations'), { recursive: true });
 		const file = join(definition.root, 'custom/migrations/001_witness.ts');
 
 		await writeFile(file, migrationSource(file, false));
-		const owned = defineApp({
+		const owned = composeDefinition({
 			...definition,
 			async migrate(input) {
 				return (await app.migrations.migrate(input ?? environment)) ?? 0;
 			},
 		});
 
-		const boot = await owned.createAppServer({
+		const boot = await owned.boot({
+			mode: 'http',
 			environment: { ...environment, MIGRATION_DATABASE_URL: migrationUrl },
 			migrate: true,
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -199,7 +199,7 @@ test('readModels hands over the registered models and a connection it closes, bo
 	withReadinessApp(async (definition, environment) => {
 		let ran = 0;
 
-		const app = defineApp({
+		const app = composeDefinition({
 			...definition,
 			createContextProviders: () => [{ name: 'witness', register: () => void ran++ }],
 		});

@@ -5,17 +5,7 @@
 		"expectedFactoryCalls": 1
 	},
 	{
-		"mode": "register-failure",
-		"classification": "contract-control",
-		"expectedFactoryCalls": 0
-	},
-	{
-		"mode": "boot-failure",
-		"classification": "contract-control",
-		"expectedFactoryCalls": 0
-	},
-	{
-		"mode": "dependency-missing",
+		"mode": "open-failure",
 		"classification": "contract-control",
 		"expectedFactoryCalls": 0
 	},

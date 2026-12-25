@@ -19,8 +19,6 @@ import {
 import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
-import { renderConfigTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
-import { renderDatabaseTs } from '../../../packages/strata-starter/src/renderDatabase.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const owned: string[] = [];
@@ -64,7 +62,7 @@ test('default generation omits unused integration settings, providers, routes an
 
 	const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
-	const config = readFileSync(join(directory, 'src/config/app.ts'), 'utf8');
+	const config = readFileSync(join(directory, 'src/app.ts'), 'utf8');
 
 	// Generation-time features are application defaults, not .env lines a container never sees.
 	expect(config).not.toMatch(/FEATURE_(MFA|EMAIL_VERIFICATION|REGISTRATION)/);
@@ -171,42 +169,6 @@ test('generation is deterministic, starts no formatter processes and pins native
 	}
 	expect(() => parseFixtureArgs(['app', '--force'])).toThrow();
 	expect(usage()).not.toContain('--force');
-});
-
-test('database modules reuse app defaults and preserve caller-owned explicit URLs', async () => {
-	const { directory, plan } = generate(['--tenancy=rls']);
-
-	const modulePath = join(directory, 'database-probe.ts');
-
-	// Replace only the imported framework resolver, exercising the real generated environment logic.
-	const source = renderDatabaseTs('app', plan)
-		.replace(
-			'import { resolveDatabaseOptions } from "@getstrata/bootstrap/databaseCommands";',
-			'const resolveDatabaseOptions = (environment: object) => environment;',
-		)
-		.replace(
-			'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";',
-			'const isProductionEnv = (environment: Record<string,string|undefined>) => environment.APP_ENV === "production";',
-		)
-		.replace('../config/app.ts', './src/config/app.ts');
-
-	writeFileSync(modulePath, source);
-	const probe = await import(modulePath);
-
-	const config = await import(join(directory, 'src/config/app.ts'));
-
-	const defaults = probe.databaseEnvironment({ APP_ENV: 'local' });
-
-	expect(defaults.DATABASE_URL).toBe(config.default.defaults.DATABASE_URL);
-	expect(defaults.MIGRATION_DATABASE_URL).toBe(config.default.defaults.MIGRATION_DATABASE_URL);
-	expect(defaults.OPERATIONS_DATABASE_URL).toBe(config.default.defaults.OPERATIONS_DATABASE_URL);
-	expect(Object.isFrozen(defaults)).toBe(true);
-	const explicit = { APP_ENV: 'local', DATABASE_URL: 'postgres://runtime:private@db.test/app' };
-
-	expect(probe.databaseEnvironment(explicit)).toEqual(explicit);
-	expect(probe.databaseEnvironment({ APP_ENV: 'production' })).toEqual({ APP_ENV: 'production' });
-	expect(renderDatabaseTs('app', plan)).not.toContain('postgresql://');
-	expect(renderConfigTs(plan, 'app')).not.toContain('"TENANCY_DRIVER"');
 });
 
 test('the template root of a published package is its dist directory', () => {

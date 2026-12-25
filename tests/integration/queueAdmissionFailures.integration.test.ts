@@ -6,7 +6,8 @@ import { RedisClient } from 'bun';
 
 import { createCacheStore } from '../../src/core/cache/createCacheStore';
 import { CacheRepository } from '../../src/core/cache/repository';
-import { createServiceToken, ServiceContainer } from '../../src/core/contracts/container';
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { createServiceToken } from '../../src/core/contracts/token';
 import { InvalidateCacheTagsJob } from '../../src/core/jobs/invalidateCacheTagsJob';
 import type { QueueIdentity } from '../../src/core/queue/createAppQueue';
 import { Job } from '../../src/core/queue/index';

@@ -3,35 +3,18 @@ import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { emailRule, required, stringRule, validateObject } from '@getstrata/core/validation/rules';
 
 import { runInitialAdminCommand } from '../initialAdmin.ts';
+import { loadApplication } from '../loadApplication.ts';
 import type { StrataAppConfig } from '../types.ts';
 
-import { importApplication } from './migrate.ts';
-
-function isAccountCommands(value: unknown): value is AccountCommands {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		typeof Reflect.get(value, 'tenantRequired') === 'boolean' &&
-		['function', 'undefined'].includes(typeof Reflect.get(value, 'createWorkspace')) &&
-		['function', 'undefined'].includes(typeof Reflect.get(value, 'provisionInitialAdmin')) &&
-		['function', 'undefined'].includes(typeof Reflect.get(value, 'resetMfa')) &&
-		typeof Reflect.get(value, 'rotateEncryption') === 'function'
-	);
-}
-
-/** The account commands `defineApp` returns when `auth.accounts` names the account directory. */
+/** The account commands of the application's auth configuration. */
 async function applicationAccounts(app: StrataAppConfig): Promise<AccountCommands> {
-	const { path, module } = await importApplication(app);
+	const { accountCommands } = await loadApplication(app);
 
-	const commands: unknown = Reflect.get(module, 'accountCommands');
-
-	if (!isAccountCommands(commands)) {
-		throw new Error(
-			`${path} must export accountCommands from defineApp; pass the account directory as auth.accounts.`,
-		);
+	if (!accountCommands) {
+		throw new Error('This application has no accounts: defineApplication has no auth.');
 	}
 
-	return commands;
+	return accountCommands;
 }
 
 async function provisionAdminCommand(
@@ -44,7 +27,7 @@ async function provisionAdminCommand(
 	// Refuse before reading any credential from stdin.
 	if (!provisionInitialAdmin) {
 		throw new Error(
-			'This application does not provision an initial admin: it needs email verification, MFA and the initial_admin_provisioning migration, then auth.initialAdmin in defineApp.',
+			'This application does not provision an initial admin: it needs email verification, MFA and the initial_admin_provisioning migration.',
 		);
 	}
 

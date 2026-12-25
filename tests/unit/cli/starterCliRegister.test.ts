@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,9 +10,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import { renderCreateAppTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
-import { createGeneratedSourceApps } from '../../helpers/generatedSourceApps.ts';
+import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
@@ -80,45 +78,24 @@ const PRODUCT_COMMANDS = [
 	'schedule:run',
 ] as const;
 
-describe('generated src/cli/register.ts', () => {
-	test('application commands and scaffold commands are owned by the package', () => {
-		const register = renderCliRegisterTs();
-
-		for (const command of PRODUCT_COMMANDS) {
-			expect(register).not.toContain(`"${command}"`);
-		}
-
-		expect(register).not.toContain('coreProviders');
-	});
-
-	test('generate writes register.ts and strata.config points at it', async () => {
+describe('the commands of a generated app', () => {
+	test('come from the package: the app declares no command registry', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['cli-register', '--yes']);
 
-		const register = await readFile(join(app, 'src/cli/register.ts'), 'utf8');
-
-		await expect(access(join(app, 'src/cli/queueWork.ts'))).rejects.toThrow();
-		const config = await readFile(join(app, 'strata.config.ts'), 'utf8');
+		await expect(access(join(app, 'src/cli'))).rejects.toThrow();
+		const config = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			scripts: Record<string, string>;
 		};
 
-		expect(config).toContain('application: "./src/bootstrap/createApp.ts"');
-		expect(config).toContain('schedule: "./src/bootstrap/schedule.ts"');
-		expect(register).not.toContain('coreProviders');
-		expect(register).not.toContain('collectProviders');
-		expect(register).not.toContain('@getstrata/bootstrap/context');
-		expect(register).not.toContain('createAppContext');
-		expect(config).toContain('commands: "./src/cli/register.ts"');
+		expect(config).toContain('export default defineApplication({');
 		expect(pkg.scripts['queue:work']).toBeUndefined();
 		expect(pkg.scripts['outbox:work']).toBe('strata outbox:work');
-		expect(await readFile(join(app, 'src/outbox/registry.ts'), 'utf8')).toContain(
-			'DurableListener',
-		);
-		expect(await readFile(join(app, 'src/db/migrations/0002_outbox.ts'), 'utf8')).toContain(
-			'createOutboxMigration',
+		expect(await readFile(join(app, 'src/db/migrations/0001_framework.ts'), 'utf8')).toContain(
+			'createFrameworkSchemaMigration',
 		);
 	});
 
@@ -129,19 +106,15 @@ describe('generated src/cli/register.ts', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		const defaults = await readFile(join(app, 'src/config/app.ts'), 'utf8');
-
 		expect(env).toContain('QUEUE_DRIVER=redis');
 		expect(env).not.toContain('QUEUE_REDIS_TRANSPORT');
-		expect(defaults).toContain('"QUEUE_DRIVER": "redis"');
-		expect(defaults).not.toContain('QUEUE_REDIS_TRANSPORT');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(readme).toContain('Redis jobs need `bun run queue:work` in another terminal');
 		expect(readme).not.toContain('The synchronous queue handles jobs inline');
 	});
 
-	test('user-auth generation exports the account commands and provisions the admin claim table', async () => {
+	test('user-auth generation names the account commands and provisions the admin claim table', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['admin-register', '--yes']);
@@ -153,9 +126,7 @@ describe('generated src/cli/register.ts', () => {
 		expect(commands).toEqual({});
 		await expect(access(join(app, 'src/cli/initialAdmin.ts'))).rejects.toThrow();
 		await expect(access(join(app, 'src/cli/encryptionRotation.ts'))).rejects.toThrow();
-		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
-
-		expect(createApp).toContain('accountCommands,');
+		expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  auth,');
 		// The framework derives initialAdmin from the auth config, and the schema creates the table.
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('model: User');
 	});
@@ -166,7 +137,7 @@ describe('generated src/cli/register.ts', () => {
 		);
 
 		expect(plan.decisions.initialAdmin).toBe(false);
-		expect(renderCreateAppTs(plan)).toContain('  auth,');
+		expect(renderApplicationTs('shop', plan)).toContain('  auth,');
 	});
 
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
@@ -183,16 +154,15 @@ describe('generated src/cli/register.ts', () => {
 		const previous = process.env.QUEUE_DRIVER;
 
 		try {
-			// Read the generated project's own Redis default even when the host uses a sync queue.
-			delete process.env.QUEUE_DRIVER;
+			// As the generated .env sets it.
+			process.env.QUEUE_DRIVER = 'redis';
 			const resolved = await resolveApp(app);
 
 			const commands = await loadAppCommands(resolved);
 
-			expect(resolved.commandsModule).toBe(join(app, 'src/cli/register.ts'));
-			// The published CLI provides every starter command; the registry is the app's own.
+			// The published CLI provides every starter command.
 			expect(Object.keys(commands)).toEqual([]);
-			expect(resolved.application).toBe(join(app, 'src/bootstrap/createApp.ts'));
+			expect(resolved.application).toBe(join(app, 'src/app.ts'));
 
 			const output = captureConsole();
 
@@ -269,11 +239,10 @@ describe('generated src/cli/register.ts', () => {
 import { applicationCommands } from ${JSON.stringify(join(repoRoot, 'packages/strata-cli/src/applicationCommands.ts'))};
 import { resolveApp } from "@getstrata/cli";
 const queueWorkCommand = await applicationCommands(await resolveApp())["queue:work"]!();
-import { bootstrapApp } from "./src/bootstrap/createApp.ts";
-let constructed = 0;
+import { bootApplication } from "@getstrata/bootstrap/application";
+import app from "./src/app.ts";
 await assert.rejects(queueWorkCommand(), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
-await assert.rejects(bootstrapApp({migrate:false,mode:"worker",onConstructed:()=>{constructed++;return undefined;}}), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
-assert.equal(constructed,0,"Missing Redis must reject before the Application is constructed or started");
+await assert.rejects(bootApplication(app,{mode:"worker"}), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
 console.log("missing-redis-before-application");
 `,
 		);
@@ -307,44 +276,5 @@ console.log("missing-redis-before-application");
 
 		expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
 		expect(stdout).toContain('missing-redis-before-application');
-	});
-
-	test('all three generated example profiles ship the same CLI registrar as the renderer', async () => {
-		const fixtures = createGeneratedSourceApps();
-
-		try {
-			for (const app of [fixtures.rls, fixtures.hobby, fixtures.team]) {
-				const expectedRegister = renderCliRegisterTs();
-
-				const actualRegister = await readFile(join(app, 'src/cli/register.ts'), 'utf8');
-
-				await expect(access(join(app, 'src/cli/queueWork.ts'))).rejects.toThrow();
-				expect(actualRegister).toBe(expectedRegister);
-				const config = await readFile(join(app, 'strata.config.ts'), 'utf8');
-
-				expect(config).toContain('application: "./src/bootstrap/createApp.ts"');
-			}
-		} finally {
-			fixtures.close();
-		}
-	});
-	test('loadAppCommands calls a registerCommands export', async () => {
-		const root = await tempDir();
-
-		await mkdir(join(root, 'src/cli'), { recursive: true });
-		await writeFile(
-			join(root, 'src/cli/register.ts'),
-			[
-				'export const commands = { ignored: { description: "ignored", run: () => 0 } };',
-				'export async function registerCommands() {',
-				'\treturn { "report:daily": { description: "Daily report", run: () => 0 } };',
-				'}',
-				'',
-			].join('\n'),
-		);
-
-		const commands = await loadAppCommands(await resolveApp(root));
-
-		expect(Object.keys(commands)).toEqual(['report:daily']);
 	});
 });

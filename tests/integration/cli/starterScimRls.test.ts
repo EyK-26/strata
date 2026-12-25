@@ -17,6 +17,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { writeComposition } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
@@ -39,15 +40,10 @@ async function installObserverFixture(app: string): Promise<void> {
 	source =
 		'import {createServiceToken} from "@getstrata/core/contracts/token";\nimport {valueService} from "@getstrata/core/contracts/services";\nimport type {ModelObserver} from "@getstrata/core/database/definitions";\n' +
 		source;
-	source = source
-		.replace(
-			'class User extends defineModel({',
-			'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends defineModel({',
-		)
-		.replace(
-			'  static $fillable =',
-			'  static $observers = [FixtureObserver];\n  static $fillable =',
-		);
+	source = source.replace(
+		/class User extends (defineAccountModel\(\{.*?\}\)) \{\}/s,
+		'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends $1 {\n  static $observers = [FixtureObserver];\n}',
+	);
 
 	if (
 		!source.includes('const FixtureObserver=') ||
@@ -113,6 +109,7 @@ postgresAdminTest(
 				layers: fixtureLayers(flags),
 				templateRoot: resolveTemplateRoot(),
 			});
+			writeComposition(app);
 			await installObserverFixture(app);
 			const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
@@ -148,7 +145,7 @@ postgresAdminTest(
 				SCIM_BEARER_TOKEN: '',
 				SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
 			});
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 

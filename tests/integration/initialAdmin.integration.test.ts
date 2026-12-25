@@ -16,6 +16,7 @@ import {
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { writeComposition } from '../../scripts/generated-app';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
@@ -55,6 +56,7 @@ async function exercise(
 		layers,
 		templateRoot: resolveTemplateRoot(),
 	});
+	writeComposition(app);
 	const manifest = await Bun.file(join(app, 'package.json')).json();
 
 	for (const part of ['core', 'bootstrap', 'cli'] as const) {
@@ -120,7 +122,7 @@ async function exercise(
 	await Bun.write(
 		join(app, 'observe.ts'),
 		`import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
-import { accountCommands } from "./src/bootstrap/createApp.ts";
+import { accountCommands } from "./src/composition.ts";
 const environment = Object.freeze({ ...process.env });
 await runInitialAdminCommand(process.argv.slice(2), {
   tenantRequired: accountCommands.tenantRequired,
@@ -180,10 +182,10 @@ console.log("fixture.provisioned");`,
 					AUTH_DEV_HEADERS: 'false',
 					TENANT_DEV_HEADERS: 'false',
 					APP_URL: 'https://initial-admin.example.test',
-					FRONTEND_MODE: 'api',
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					MAIL_DRIVER: 'log',
+					STORAGE_DRIVER: 'local',
 					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 					TOKEN_HASH_PEPPER: `fixture-initial-admin-pepper-${'p'.repeat(32)}`,
 					// The app enables MFA, so production requires the keyring. Emails stay plaintext,

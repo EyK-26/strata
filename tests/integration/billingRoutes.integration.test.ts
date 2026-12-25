@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { defineApp } from '../../src/bootstrap/application';
+import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import type { StripeWebhookEvent } from '../../src/bootstrap/integrations/billing';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
@@ -87,13 +87,12 @@ test(
 			const provisioned: string[][] = [];
 
 			const open = async (billing: unknown) => {
-				const app = defineApp({
+				const app = composeDefinition({
 					root,
 					frontend: 'api',
 					tenancy: 'rls',
 					database: () => ({ url: environment.APP_DATABASE_URL }),
 					migrations: { directory: '.' },
-					outbox: { listeners: [] },
 					billing,
 					ensureDatabase: async ({ runtimeGrants = {} }: { runtimeGrants?: object }) => {
 						provisioned.push(Object.keys(runtimeGrants));
@@ -104,7 +103,8 @@ test(
 
 				await app.migrations.migrate(environment);
 
-				return app.createAppServer({
+				return app.boot({
+					mode: 'http',
 					environment,
 					migrate: false,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },

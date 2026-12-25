@@ -1,15 +1,11 @@
-/**
- * Every framework service has one public token, an application service can depend on each, and
- * those tokens and the application's own resolve wherever the application runs code.
- */
 import { afterEach, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CORE_AUTH_TOKEN, CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
+import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
+import { defineEventListener } from '@getstrata/bootstrap/listeners';
 import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
@@ -36,13 +32,20 @@ import { defineJob, Job, type JobContext } from '@getstrata/core/queue/job';
 import { SQL } from 'bun';
 
 import {
+	type ApplicationAuthServices,
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
+/**
+ * Every framework service has one public token, an application service can depend on each, and
+ * those tokens and the application's own resolve wherever the application runs code.
+ */
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import {
 	APPLICATION_ENVIRONMENT,
 	APPLICATION_INVOKE,
 	APPLICATION_OUTBOX,
 	APPLICATION_URL,
-	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+} from '../../src/bootstrap/moduleServices';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -179,7 +182,7 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
 
-	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
+	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
@@ -197,14 +200,18 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 		delivered = resolve;
 	});
 
-	const app = defineApp<ApplicationAuthServices>({
+	const app = composeDefinition<ApplicationAuthServices>({
 		root,
 		database: () => isolatedConnection(database),
-		models: [Note],
 		tenancy: 'none',
 		frontend: 'api',
-		providers: [everything, service(GREETING, { create: () => ({ text: 'Hello' }) }), ...providers],
-		discovery: {
+		register: {
+			models: [Note],
+			providers: [
+				everything,
+				service(GREETING, { create: () => ({ text: 'Hello' }) }),
+				...providers,
+			],
 			modules: [probeModule],
 			jobs: [DefinedProbe, ClassProbe],
 			listeners: [
@@ -212,10 +219,6 @@ async function fixture(providers: readonly ServiceDeclaration[] = []) {
 					dependencies: TOKENS,
 					handle: (_payload, _context, services) => void seen.set('event listener', services),
 				}),
-			],
-		},
-		outbox: {
-			listeners: [
 				defineDurableListener({
 					name: 'probe.durable',
 					event: 'probe.published',
@@ -305,7 +308,8 @@ function sameGetters(actual: Resolved | undefined, expected: Resolved) {
 test('every framework and application token resolves wherever the application runs code', async () => {
 	const { app, environment, onConstructed, delivery } = await fixture();
 
-	const boot = await app.createAppServer({
+	const boot = await app.boot({
+		mode: 'http',
 		environment,
 		migrate: false,
 		onConstructed,
@@ -349,7 +353,7 @@ test('every framework and application token resolves wherever the application ru
 		),
 	);
 
-	const worker = await app.bootstrapApp({
+	const worker = await app.boot({
 		mode: 'outbox-worker',
 		environment,
 		migrate: false,
@@ -363,7 +367,7 @@ test('every framework and application token resolves wherever the application ru
 	await polling;
 	same('durable listener', undefined, worker.context.container.resolve(EVERYTHING));
 
-	const command = await app.createApp({ environment, onConstructed });
+	const command = await app.boot({ environment, onConstructed });
 
 	const commandValues = command.context.container.resolve(EVERYTHING);
 
@@ -372,7 +376,7 @@ test('every framework and application token resolves wherever the application ru
 		resolveAll((token) => command.services.resolve(token)),
 		commandValues,
 	);
-	command.moduleSchedules[0]?.({} as never);
+	await command.schedule();
 	same('module schedule', undefined, commandValues);
 });
 
@@ -383,7 +387,7 @@ test('a test replaces a service by its token, and an unknown token is refused', 
 
 	const mail: MailSender = { send: async ({ to }) => void sent.push(to) };
 
-	const boot = await app.createApp({
+	const boot = await app.boot({
 		environment: test,
 		onConstructed,
 		testing: {
@@ -399,7 +403,7 @@ test('a test replaces a service by its token, and an unknown token is refused', 
 	expect(sent).toEqual(['account@example.test']);
 
 	await expect(
-		app.createApp({
+		app.boot({
 			environment: test,
 			onConstructed,
 			testing: {
@@ -419,7 +423,8 @@ test('every replaced service reaches the resolver, dependent services and jobs',
 
 		seen.clear();
 
-		const boot = await app.createAppServer({
+		const boot = await app.boot({
+			mode: 'http',
 			environment: testing,
 			migrate: false,
 			onConstructed,
@@ -481,7 +486,7 @@ test('invalidation after a model write goes to the replaced cache and queue', as
 		dispatch: async (job: object) => void queued.push(job.constructor.name),
 	};
 
-	const boot = await app.createApp({
+	const boot = await app.boot({
 		environment: testing,
 		onConstructed,
 		testing: {
@@ -508,7 +513,7 @@ test('the logger is replaced through its sink, not through testing.services', as
 	const { app, testing, onConstructed } = await fixture();
 
 	await expect(
-		app.createApp({
+		app.boot({
 			environment: testing,
 			onConstructed,
 			testing: { services: [valueService(CORE_LOGGER_TOKEN, console)] },
@@ -527,7 +532,7 @@ test('services cannot be replaced outside a selected test database', async () =>
 		{ ...testing, TEST_DATABASE_URL: '' },
 	]) {
 		await expect(
-			app.createApp({ environment: selected, onConstructed, testing: replacement }),
+			app.boot({ environment: selected, onConstructed, testing: replacement }),
 		).rejects.toThrow('Testing tools require a dedicated database');
 	}
 });
@@ -535,7 +540,7 @@ test('services cannot be replaced outside a selected test database', async () =>
 test.each([
 	['the auth token of the application', AUTH, {}],
 	['CORE_AUTH_TOKEN', CORE_AUTH_TOKEN, {}],
-	['CORE_CONFIG_TOKEN', CORE_CONFIG_TOKEN, {}],
+	['CORE_CONFIG_TOKEN', APPLICATION_SETTINGS, {}],
 	['CORE_POLICY_REGISTRY_TOKEN', CORE_POLICY_REGISTRY_TOKEN, {}],
 	['CORE_FAILED_JOB_REPLAYER_TOKEN', CORE_FAILED_JOB_REPLAYER_TOKEN, {}],
 	[
@@ -549,7 +554,7 @@ test.each([
 	]);
 
 	await expect(
-		app.createApp({ environment: { ...environment, ...extra }, onConstructed }),
+		app.boot({ environment: { ...environment, ...extra }, onConstructed }),
 	).rejects.toThrow(`Application service "${serviceTokenName(token)}" is already provided`);
 });
 
@@ -558,7 +563,8 @@ test("a replaced APPLICATION_URL reaches an action's url and the application's",
 
 	const replaced = () => 'https://replaced.example.test/';
 
-	const boot = await app.createAppServer({
+	const boot = await app.boot({
+		mode: 'http',
 		environment: testing,
 		migrate: false,
 		onConstructed,

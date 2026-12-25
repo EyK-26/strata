@@ -1,6 +1,5 @@
-import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
+import type { ServiceResolver, ServiceToken } from '@getstrata/core/contracts/token';
 
 import type { SessionOwnerIdentity } from '#strata-orm-internal';
 
@@ -31,7 +30,7 @@ interface DurableListenerContext {
 	 * the event's tenant context, so tenant-aware services act for that tenant. It holds no
 	 * database session: database work stays on `database`.
 	 */
-	readonly services: ServiceContainerLike;
+	readonly services: ServiceResolver;
 }
 
 interface DurableListener {
@@ -73,7 +72,7 @@ interface SqlOutboxBindingOptions {
 	readonly tenancy: 'none' | 'rls';
 	readonly listeners: readonly DurableListener[];
 	/** The application services listeners receive; without them, resolving one throws. */
-	readonly services?: ServiceContainerLike;
+	readonly services?: ServiceResolver;
 	readonly leaseMs?: number;
 	readonly maxAttempts?: number;
 	readonly retryDelayMs?: number;

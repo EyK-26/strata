@@ -4,7 +4,6 @@ import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
@@ -25,7 +24,6 @@ import type {
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
 import {
 	createOutboxMetricsCollector,
-	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	type DurableListener,
@@ -37,9 +35,11 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { snapshotQuery } from '../../src/core/events/outbox/metrics';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';

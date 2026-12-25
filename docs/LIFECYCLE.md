@@ -7,15 +7,15 @@ The application owner performs shutdown in this order: stop admission, drain adm
 Stopping closes root admission and cancels startup and unfinished execution initialization. Admitted requests and queue attempts can finish joined work and post-commit observers before resources close. Caller cancellation and execution deadlines apply to the original execution. Confirmed post-commit callbacks have their own budget, and the application's hard cleanup deadline still applies. Commands and other jobs retain producer-stop cancellation by default.
 
 ```ts
+import { bootApplication } from '@getstrata/bootstrap/application';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
-import { createAppServer } from './createApp.ts';
+import definition from '../src/app.ts';
 
-// In the generated src/bootstrap directory: HTTP is declared before startup.
-const app = await createAppServer();
+const app = await bootApplication(definition, { mode: 'http' });
 const lifecycle = new LifecycleCoordinator();
 lifecycle.register(
 	'application',
@@ -29,17 +29,21 @@ const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
 // In tests or embedding: await lifecycle.shutdown("MANUAL"); uninstall();
 ```
 
-Every boot mode starts in the same order. Provider setup runs first: the definition's
-providers, then those passed to the boot, then the context providers. Provider boot hooks
-run next. Then the transports set up: those passed in `transports` first, then the mode's
-own (the HTTP server, the queue worker or the outbox worker; a command boot has none). The
-application turns ready, and `/ready` can report it ready, only after every transport has
-set up; `bootstrapApp` resolves then. On stop, every transport stops admitting work before
-any of them closes.
+Every boot mode starts in the same order. Services are created and opened first, then the
+mode's transport is set up (the HTTP server, the queue worker or the outbox worker; a
+command boot has none). The application turns ready, and `/ready` can report it ready, only
+after that; `bootApplication` resolves then. On stop, the transport stops admitting work
+before it closes.
 
-The generated `webServerResource` transport stops admission before awaiting Bun's connection drain and tracks async handlers independently. A disconnected client can leave a business transaction running; that handler must complete before infrastructure closes. New framework dispatch is rejected with HTTP 503 during shutdown. Bun may reject connections before framework dispatch. Once no request, handler or WebSocket has been pending for two seconds, connections with no request pending are closed: one that never sent a byte, or one stopped before its headers were complete. Bun's drain would otherwise wait about ten seconds for each. A client stalled in the middle of a request body still counts as a pending request, so this rule leaves it to the deadline. `server.idleConnectionGraceMs` in the options of `createAppServer`, or the `idleConnectionGraceMs` option of `createWebServer`, sets the period. A `direct` stream response, such as server-rendered React, is not counted as pending once its handler has finished, so a client still reading one when the period ends loses the rest of it: an application that serves such streams to slow clients raises the period or sets it to `false`, which leaves these connections to Bun's drain. Streaming responses and WebSockets can keep connections alive; close application-owned sockets cooperatively in a stop hook or the deadline forces transport closure. Pass native request cancellation to operations that support it. A forced socket close cannot cancel arbitrary JavaScript work.
+The generated `webServerResource` transport stops admission before awaiting Bun's connection drain and tracks async handlers independently. A disconnected client can leave a business transaction running; that handler must complete before infrastructure closes. New framework dispatch is rejected with HTTP 503 during shutdown. Bun may reject connections before framework dispatch. Once no request, handler or WebSocket has been pending for two seconds, connections with no request pending are closed: one that never sent a byte, or one stopped before its headers were complete. Bun's drain would otherwise wait about ten seconds for each. A client stalled in the middle of a request body still counts as a pending request, so this rule leaves it to the deadline. The `idleConnectionGraceMs` option of `createWebServer` sets the period of a server you create. A `direct` stream response, such as server-rendered React, is not counted as pending once its handler has finished, so a client still reading one when the period ends loses the rest of it: an application that serves such streams to slow clients raises the period or sets it to `false`, which leaves these connections to Bun's drain. Streaming responses and WebSockets can keep connections alive; close application-owned sockets cooperatively in a stop hook or the deadline forces transport closure. Pass native request cancellation to operations that support it. A forced socket close cannot cancel arbitrary JavaScript work.
 
-Providers register `onCleanup(handler, "drain" | "flush" | "close")`; omitted phase means close. Each provider phase runs once in reverse resource acquisition order. Application stop owns these phases and database closure; do not separately call `context.dispose()` and manually close its database. A failed drain prevents resource closure. Flush failure is reported but remaining cleanup proceeds. Every `defineApp` boot creates an application-owned tracing runtime, which flushes in this phase and shuts down in close. Applications with an explicit custom telemetry runtime register its flush in the flush phase and shutdown in close. See [TRACING.md](TRACING.md).
+A `resourceService` joins shutdown with its `stop`, `drain`, `flush` and `close`, each
+service before those it depends on. Application stop owns these phases and database
+closure; do not close the application's database yourself. A failed drain prevents resource
+closure. Flush failure is reported but remaining cleanup proceeds. Every boot creates an
+application-owned tracing runtime, which flushes in the flush phase and shuts down in close.
+Applications with an explicit custom telemetry runtime register its flush in the flush phase
+and shutdown in close. See [TRACING.md](TRACING.md).
 
 The queue CLI stops reserving jobs and awaits the active handler and its acknowledgement before cleanup. Its application owns provider drain, flush and close phases. The sync driver runs jobs inline and, before its provider closes, waits for admitted jobs and the child jobs they enqueue. It keeps nothing across restarts: use Redis for recoverable delivery. Redis jobs and SQL outbox deliveries remain at least once; effects require replay-safe handlers. On forced worker termination, unacknowledged Redis reservations remain eligible for recovery.
 
@@ -53,7 +57,7 @@ Outbox shutdown stops claiming new deliveries. A successful listener's completio
 
 ### Boot failures
 
-When boot fails, `queue:work`, `outbox:work` and `schedule:run` reject with the boot error itself, and the CLI prints its message and exits with code 1 (`--verbose` prints the stack). The generated `src/bootstrap/server.ts` calls `serveApplication(start, { exitOnFailure: true })`, so `strata start` prints the message, each collected message of an `AggregateError` on its own line, and exits with code 1. Without `exitOnFailure`, `serveApplication` rejects with the boot error. A boot failure is not reported as a failed shutdown step. When a signal arrives during boot and boot then fails, the signal's shutdown still fails and the process exits with code 1. `lifecycle.register(name, handler, phase, { logFailure })` keeps a handler's failure in the shutdown result but out of the `[shutdown]` log for the shutdown reasons where `logFailure(reason)` returns false, so the caller of that shutdown reports it once.
+When boot fails, `queue:work`, `outbox:work` and `schedule:run` reject with the boot error itself, and the CLI prints its message and exits with code 1 (`--verbose` prints the stack). `strata start` runs `serveApplication(start, { exitOnFailure: true })`, so it prints the message, each collected message of an `AggregateError` on its own line, and exits with code 1. Without `exitOnFailure`, `serveApplication` rejects with the boot error. A boot failure is not reported as a failed shutdown step. When a signal arrives during boot and boot then fails, the signal's shutdown still fails and the process exits with code 1. `lifecycle.register(name, handler, phase, { logFailure })` keeps a handler's failure in the shutdown result but out of the `[shutdown]` log for the shutdown reasons where `logFailure(reason)` returns false, so the caller of that shutdown reports it once.
 
 `queue:work`, `outbox:work` and `schedule:run` validate `SHUTDOWN_TIMEOUT_MS` at command entry. If a signal arrives during boot, the coordinator uses this budget. Once the application publishes its own budget, that value takes precedence at shutdown. The parent coordinator adds 250 ms to either budget so the child can report its result.
 

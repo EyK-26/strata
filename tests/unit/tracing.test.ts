@@ -19,9 +19,10 @@ import {
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
+import type { AssemblyContext } from '../../src/bootstrap/application/assembly';
 import { createTracingProvider } from '../../src/bootstrap/application/tracing';
-import { ConfigStore, type ProviderContext, ServiceContainer } from '../../src/bootstrap/contracts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -355,9 +356,8 @@ test('a disabled tracing provider keeps the captured setting and acquires no run
 	env.OTEL_SDK_DISABLED = 'false';
 	const container = new ServiceContainer();
 
-	const context: ProviderContext = {
+	const context: AssemblyContext = {
 		container,
-		config: new ConfigStore(),
 		dependencies: { container },
 		invoke: () => {
 			throw new Error('No persistence in telemetry test.');
@@ -397,9 +397,8 @@ test('interleaved application tracing providers own exporters, config, flush and
 
 		const container = new ServiceContainer();
 
-		const context: ProviderContext = {
+		const context: AssemblyContext = {
 			container,
-			config: new ConfigStore(),
 			dependencies: { container },
 			invoke: () => {
 				throw new Error('No persistence in telemetry test.');
@@ -504,7 +503,6 @@ test('declared application collectors retain their own endpoint and SDK credenti
 
 			await provider.register?.({
 				container,
-				config: new ConfigStore(),
 				dependencies: { container },
 				invoke: () => {
 					throw new Error('No persistence.');

@@ -18,13 +18,11 @@ for (const args of [
 		const example = renderHttpTest(plan);
 
 		expect(example).toContain('@getstrata/bootstrap/testing');
-		expect(example).toContain(
-			`createApp({ environment, migrate: false${plan.decisions.rls ? ', testing: {}' : ''} })`,
-		);
+		expect(example).toContain('createTestApp(app, { environment: environment! })');
 		expect(example.includes('fixtures.users.create')).toBe(plan.decisions.rls);
-		expect(example).toContain('await app.stop()');
+		expect(example).toContain('await http.stop()');
 		expect(example).toContain('TEST_DATABASE_URL');
-		expect(example).toContain(`testEnvironment(process.env, { rls: ${plan.decisions.rls} })`);
+		expect(example).toContain('testEnvironment(process.env, app)');
 		expect(example).not.toContain('providerSettings');
 		expect(example.includes('const page =')).toBe(plan.decisions.serverViews);
 		expect(example.includes('await browser.withCsrf();')).toBe(plan.decisions.cookie);

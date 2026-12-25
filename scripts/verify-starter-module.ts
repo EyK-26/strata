@@ -15,7 +15,7 @@ import { allowRolePolicy } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
-import { APPLICATION_ENTRY, applicationSpecifier } from './generated-app.ts';
+import { applicationSpecifier } from './generated-app.ts';
 
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
@@ -243,11 +243,9 @@ try {
 			'MIGRATION_DATABASE_URL=',
 		),
 	);
-	// The module registers its own model and grants its own abilities: the application's model
-	// registry and auth composition stay as generated through the whole run.
-	const centralFiles = ['src/models/register.ts', APPLICATION_ENTRY].map((path) =>
-		join(fixture.app, path),
-	);
+	// The module registers its own model and grants its own abilities: the auth composition stays
+	// as generated through the whole run.
+	const centralFiles = ['src/app.ts', 'src/config/auth.ts'].map((path) => join(fixture.app, path));
 
 	const centralBefore = await Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
 
@@ -344,6 +342,9 @@ try {
 
 	let health = 'No HTTP response';
 
+	// Another process can take the port `availablePort` freed and answer /health itself.
+	const listening = () => `${httpOwner.output}${httpOwner.error}`.includes(`:${env.PORT} (`);
+
 	for (let i = 0; i < 100; i++) {
 		try {
 			const response = await request(`${origin}/health`, { signal: AbortSignal.timeout(1000) });
@@ -353,6 +354,8 @@ try {
 		} catch (error) {
 			health = error instanceof Error ? error.message : String(error);
 		}
+
+		ready &&= listening();
 
 		if (ready || httpOwner.child.exitCode !== null) {
 			break;

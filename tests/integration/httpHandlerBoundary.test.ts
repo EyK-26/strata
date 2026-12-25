@@ -5,16 +5,15 @@ import { PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
+import type { RuntimeSettings } from '../../src/bootstrap/config';
 import {
+	APPLICATION_SETTINGS,
 	CORE_ABILITY_CHECKER_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
-	REDIS_URL_CONFIG_KEY,
 } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
@@ -30,12 +29,14 @@ import type {
 	HttpPersistenceOptions,
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 const message = 'HTTP route handler must be a function.';
 
@@ -55,20 +56,17 @@ async function fixture() {
 	await startIsolatedPostgresApplication(app, [database]);
 	const counts = { service: 0, config: 0, invoke: 0, metadata: 0, option: 0, property: 0 };
 
-	class ObservedConfig extends ConfigStore {
-		override get<T>(key: string): T | undefined {
+	const config = new Proxy(runtimeSettings(), {
+		get: (settings, key: keyof RuntimeSettings) => {
 			counts.config++;
 
-			return super.get<T>(key);
-		}
-	}
+			return settings[key];
+		},
+	});
 
-	const config = new ObservedConfig();
-
-	config.set(REDIS_URL_CONFIG_KEY, '');
 	const original = new ServiceContainer();
 
-	original.set(CORE_CONFIG_TOKEN, config);
+	original.set(APPLICATION_SETTINGS, config);
 	original.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
 	original.set(CORE_ABILITY_CHECKER_TOKEN, { tokenCan: () => true, requireAbility: () => {} });
 	const http: HttpPersistenceOptions = {

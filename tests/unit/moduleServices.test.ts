@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { ViewRenderer } from '@getstrata/core/view';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
 
 import { APPLICATION_OUTBOX, createModuleServices } from '../../src/bootstrap/moduleServices';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { inlineQueue } from '../helpers/inlineQueue';
 
 import { createMockDependencies } from './testHelpers';

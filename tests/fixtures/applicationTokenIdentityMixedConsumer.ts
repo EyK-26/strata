@@ -1,21 +1,15 @@
-/** Intentionally MIXED WORKSPACE source/built regression, not clean packed evidence. */
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
 import { CORE_EXECUTION_CONTEXT_TOKEN as canonicalContext } from '@getstrata/core/contracts/executionContext';
-import { CORE_VIEW_RENDERER_TOKEN as sourceBarrel } from '@getstrata/core/view';
 
+/** Intentionally MIXED WORKSPACE source/built regression, not clean packed evidence. */
 import { CORE_EXECUTION_CONTEXT_TOKEN as sourceContext } from '../../src/core/contracts/executionContext';
-import { CORE_VIEW_RENDERER_TOKEN as sourceRenderer } from '../../src/core/view/viewRenderer';
 
 const repository = resolve(import.meta.dir, '../..');
 const core = await import(
 	pathToFileURL(join(repository, 'packages/strata-core/dist/index.js')).href
-);
-const bootstrap = await import(
-	pathToFileURL(join(repository, 'packages/strata-bootstrap/dist/entries/viewProvider.js')).href
 );
 if (process.argv[2] === 'execution') {
 	const runtime = await import(
@@ -86,28 +80,5 @@ if (process.argv[2] === 'execution') {
 	assert.deepEqual(query.params, [7]);
 	console.log(
 		JSON.stringify({ evidence: 'mixed-workspace-source-built', dialect: 'pgsql', query }),
-	);
-} else {
-	const container = new ServiceContainer();
-	const config = new ConfigStore();
-	const provider = bootstrap.createViewProvider({
-		enabled: true,
-		env: { APP_ENV: 'test' },
-		renderPage: () => '<p>mixed-view-token</p>',
-		data: { loadUser: async () => null },
-	});
-	await provider.register({ container, config, dependencies: { container }, onCleanup() {} });
-	// Source registration and built consumption must address the same app-owned value.
-	const renderer = container.resolve(sourceRenderer);
-	assert.equal(container.resolve(sourceBarrel), renderer);
-	assert.equal(container.resolve(core.CORE_VIEW_RENDERER_TOKEN), renderer);
-	assert.equal(core.CORE_VIEW_RENDERER_TOKEN, sourceRenderer);
-	assert.equal(await (await renderer.render('identity')).text(), '<p>mixed-view-token</p>');
-	console.log(
-		JSON.stringify({
-			evidence: 'mixed-workspace-source-built',
-			providerResolved: true,
-			rendered: true,
-		}),
 	);
 }

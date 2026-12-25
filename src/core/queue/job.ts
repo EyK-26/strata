@@ -62,14 +62,14 @@ interface JobContext extends JobAttemptContext {
 	 * (the tenant-scoped cache) act for this job's tenant. The container holds no database
 	 * session: database work stays on `database`, `withTenantDatabase` or `tenantDatabase`.
 	 */
-	readonly services: import('../contracts/container').ServiceContainerLike;
+	readonly services: import('../contracts/token').ServiceResolver;
 }
 
 /**
  * How a job class or manifest factory is constructed for each attempt: with the same
  * read-only services as `JobContext.services`, inside the attempt's tenant context.
  */
-type JobFactory = (services: import('../contracts/container').ServiceContainerLike) => Job;
+type JobFactory = (services: import('../contracts/token').ServiceResolver) => Job;
 
 /**
  * How a tenant-signed job reaches the database. Leave unset for short

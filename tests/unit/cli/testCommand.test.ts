@@ -8,6 +8,7 @@ import { runCli } from '@getstrata/cli';
 import { failedFiles, runTests } from '../../../packages/strata-cli/src/commands/test';
 import type { StrataAppConfig } from '../../../packages/strata-cli/src/types';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
 
 const RECORD = 'node_modules/.cache/strata/test-report.xml';
@@ -189,10 +190,7 @@ describe('strata test', () => {
 
 	test('the command line keeps -- and option values together', () =>
 		withRoot(async (app) => {
-			await writeFile(
-				join(app.root, 'strata.config.ts'),
-				"export default { application: './unused.ts' };",
-			);
+			await writeFakeApplication(app.root);
 			const calls: string[][] = [];
 
 			const output = captureConsole();

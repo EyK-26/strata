@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,12 +10,13 @@ import {
 import { runTool } from '../../../packages/strata-cli/src/commands/tools';
 import { startFakeRedisServer } from '../../helpers/fakeRedisServer';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 const fixture = `
 export const state={boots:0, disposed:0, query:undefined};
 export async function inspectRoutes(env) {
-if(env.invalid) throw new Error('confidential');
+if(env.invalid) throw new Error('No route to postgres://app:confidential@db/shop.');
 return {inventory:[{method:'GET',path:'/admin',middleware:['auth'],credentials:{sessionCookies:['confidential']}},{method:'POST',path:'/help',middleware:[]}],
 details:env.missing?undefined:{config:{production:true,mail:'smtp'},models:[{name:'Product',table:'products',primaryKey:'id',columns:['id']}],policies:['catalog'],events:['stock.listener']}};
 }
@@ -24,15 +25,16 @@ export async function createApp({environment:env,mode,migrate}){
 if(mode!=='command'||migrate!==false)throw new Error('unexpected boot');
 state.boots++;
 const invalid=env.invalidServices;
-if(env.bootFails)throw env.bootFails==='database'?Object.assign(new Error('Failed to connect confidential'),{code:'ERR_POSTGRES_CONNECTION_REFUSED'}):env.bootFails==='operations'?Object.assign(new Error('Operations database validation failed: the login cannot read public.tenant.'),{code:'STRATA_BOOT_REFUSAL'}):new Error('confidential');
+if(env.bootFails==='settings')throw new Error('Missing required settings: APP_URL.');
+if(env.bootFails)throw env.bootFails==='database'?Object.assign(new Error('Failed to connect confidential'),{code:'ERR_POSTGRES_CONNECTION_REFUSED'}):env.bootFails==='operations'?Object.assign(new Error('Operations database validation failed: the login cannot read public.tenant.'),{code:'STRATA_BOOT_REFUSAL'}):new Error('No route to postgres://app:confidential@db/shop.');
 const broken=env.broken??{};
 const container={resolve(){return {
 check:async()=>({ready:true,checks:{database:broken.database?'error':'ok',redis:broken.redis?'error':'skipped'}}),
 schemaReport:async()=>{if(broken.schema==='throws')throw new TypeError('confidential');if(!broken.schema)return{ok:true};
-if(broken.schema==='reason')return{ok:false,reason:'The health check of defineApp returned false.'};
+if(broken.schema==='reason')return{ok:false,reason:'The health check of defineApplication returned false.'};
 return{ok:false,error:broken.schema==='denied'?Object.assign(new Error('permission denied for table tenant'),{code:'ERR_POSTGRES_SERVER_ERROR',errno:'42501'}):new Error('confidential')}},
 exists:async()=>{if(invalid)throw new Error('confidential');return false},
-get:()=> broken.redis==='refused'?'redis://127.0.0.1:1':env.redisUrl??'redis://example.test'
+get redisUrl(){return broken.redis==='refused'?'redis://127.0.0.1:1':env.redisUrl??'redis://example.test'}
 }}};
 const invoke=async(_,fn)=>fn({database:{execute:async query=>{
 state.query=query;
@@ -58,7 +60,7 @@ async function application() {
 	await writeFile(application, fixture);
 	const { state } = await import(application);
 
-	const project = { root, application };
+	const project = { root, application: await writeFakeApplication(root, 'app.ts') };
 
 	const run = (name: Diagnostic, args: string[] = [], env = {}) =>
 		runTool(name, project, args, env);
@@ -111,9 +113,8 @@ test('inspection uses offline registration data, filters routes and does not pri
 	await expect(run('route:show', ['absent'])).rejects.toThrow('route:list shows the names');
 	await expect(run('route:show')).rejects.toThrow('route:show requires a name.');
 	await expect(run('about', [], { missing: true })).rejects.toThrow('configuration');
-	await expect(run('config:show', [], { invalid: true })).rejects.toThrow(
-		'Check application configuration and registrations.',
-	);
+	// A boot failure says what is wrong; the caller that prints it redacts it.
+	await expect(run('config:show', [], { invalid: true })).rejects.toThrow('No route to');
 	expect(state.boots).toBe(0);
 });
 
@@ -178,6 +179,7 @@ test('doctor reports every check ok, or why it is not, without messages or crede
 		'models',
 		'model-drift',
 		'storage',
+		'commands',
 		'failed-jobs',
 	]);
 	await run('doctor');
@@ -228,7 +230,7 @@ test('doctor names the reason of each failing probe', async () => {
 	expect(problems(logs)).toMatchObject([
 		{ name: 'database', reason: 'Cannot connect to PostgreSQL.' },
 		{ name: 'redis', reason: 'Cannot connect to Redis.' },
-		{ name: 'schema', reason: 'The health check of defineApp returned false.' },
+		{ name: 'schema', reason: 'The health check of defineApplication returned false.' },
 		{
 			name: 'models',
 			reason:
@@ -332,7 +334,7 @@ test('doctor reports a queue it cannot read and a boot that fails', async () => 
 	for (const [bootFails, reason] of [
 		['database', 'Cannot connect to PostgreSQL.'],
 		['operations', 'Operations database validation failed: the login cannot read public.tenant.'],
-		['other', 'The application did not boot (Error)'],
+		['other', 'No route to postgres://app:[redacted]@db/shop.'],
 	] as const) {
 		await run('doctor', ['--json'], { bootFails });
 		expect(report(logs).checks).toMatchObject([{ name: 'boot', status: 'failed', reason }]);
@@ -389,9 +391,7 @@ test('a boot refusal keeps its own wording', async () => {
 	await expect(app.run('queue:monitor', [], { bootFails: 'operations' })).rejects.toThrow(
 		'Operations database validation failed',
 	);
-	await expect(app.run('queue:monitor', [], { bootFails: 'other' })).rejects.toThrow(
-		'queue:monitor failed. Check runtime database and queue.',
-	);
+	await expect(app.run('queue:monitor', [], { bootFails: 'other' })).rejects.toThrow('No route to');
 });
 
 test('doctor reports what stops it around the checks under its own name', async () => {
@@ -418,7 +418,7 @@ test('doctor reports what stops it around the checks under its own name', async 
 	await run('doctor', ['--json'], { invalid: true });
 	expect(report(logs)).toMatchObject({
 		ready: false,
-		checks: [{ name: 'boot', reason: 'The application did not boot (Error)' }],
+		checks: [{ name: 'boot', reason: 'No route to postgres://app:[redacted]@db/shop.' }],
 	});
 	await run('doctor', [], { invalid: true });
 	expect(logs.at(-1)).toStartWith('Not ready: ');
@@ -451,6 +451,53 @@ test('doctor warns, and stays ready, when a model and its table disagree', async
 		expect.objectContaining({
 			name: 'model-drift',
 			reason: 'Models could not be compared with their tables.',
+		}),
+	);
+});
+
+test('doctor reports a command file that does not load', async () => {
+	await using app = await application();
+
+	const { project, run, logs } = app;
+
+	await mkdir(join(project.root, 'src/commands'), { recursive: true });
+	await writeFile(join(project.root, 'src/commands/broken.ts'), 'export default { name: 1 };');
+	await run('doctor', ['--json']);
+	expect(report(logs).checks).toContainEqual(
+		expect.objectContaining({
+			name: 'commands',
+			status: 'failed',
+			reason: expect.stringContaining('src/commands/broken.ts'),
+		}),
+	);
+});
+
+test('doctor points at secrets:check for a boot that lacks settings', async () => {
+	await using app = await application();
+
+	await app.run('doctor', ['--json'], { bootFails: 'settings' });
+
+	expect(report(app.logs).checks).toMatchObject([
+		{ name: 'boot', fix: 'Set what it names, then run `bun strata secrets:check`.' },
+	]);
+});
+
+test('doctor validates the command files that load', async () => {
+	await using app = await application();
+
+	const { project, run, logs } = app;
+
+	await mkdir(join(project.root, 'src/commands'), { recursive: true });
+	await writeFile(
+		join(project.root, 'src/commands/sync.ts'),
+		'export default { name: "report:sync", description: "Sync.", examples: [" "], run() {} };',
+	);
+	await run('doctor', ['--json']);
+	expect(report(logs).checks).toContainEqual(
+		expect.objectContaining({
+			name: 'commands',
+			status: 'failed',
+			reason: expect.stringContaining('Examples are nonempty command lines.'),
 		}),
 	);
 });

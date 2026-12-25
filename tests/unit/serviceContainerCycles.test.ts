@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import {
 	isServiceDeclaration,
 	resourceService,
@@ -8,6 +7,7 @@ import {
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileServiceGraph } from '../../src/core/runtime/serviceGraph';
 
 test('concurrent initialization of one token shares its factory and published value', async () => {

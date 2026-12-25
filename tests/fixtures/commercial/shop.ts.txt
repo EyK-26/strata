@@ -29,9 +29,8 @@ import {
 	stringRule,
 } from '@getstrata/core/validation/rules';
 
-import type { BootstrappedApp } from '../../bootstrap/createApp.ts';
+import type { BootstrappedApp } from '../../composition.ts';
 import { publishOrderPlaced } from '../../events/OrderPlaced.ts';
-import { createListener as prepareReceipt } from '../../outbox/listeners/Shop/PrepareReceipt.ts';
 
 class Category extends defineModel({
 	table: 'categories',
@@ -186,14 +185,6 @@ export default {
 	name: 'shop',
 	models: [Category, Product],
 	abilities: { member: ['shop:catalog', 'shop:checkout'] },
-	durableListeners: [
-		prepareReceipt(async ({ id }, { database }) => {
-			await database.execute({
-				text: 'UPDATE orders SET placed_at=now() WHERE id=$1 AND placed_at IS NULL',
-				params: [id],
-			});
-		}),
-	],
 	routes: defineRoutes({
 		products: get('/products', [ShopController, 'catalog'], {
 			...browse,

@@ -12,9 +12,7 @@ async function runCommand(app: StrataAppConfig, args: string[], launch = spawnBu
 
 	const filePath = resolve(app.root, file);
 
-	const bunArgs = app.preload ? ['--preload', app.preload, filePath, ...rest] : [filePath, ...rest];
-
-	const code = await launch(app, bunArgs);
+	const code = await launch(app, [filePath, ...rest]);
 
 	if (code !== 0) {
 		process.exitCode = code;

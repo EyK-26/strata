@@ -7,7 +7,7 @@ import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
 import { RedisStreamsWorker } from '@getstrata/core/queue/redisQueue';
 import { SQL } from 'bun';
 
-import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
+import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withQueuePersistence } from '../helpers/queuePersistence';
@@ -66,7 +66,7 @@ test('queue metrics count a bounded sample without reading failed-job payloads',
 });
 
 test('the starter schema indexes failed jobs by failure time', async () => {
-	const starter = createAccountSchemaMigration('0001_account_schema');
+	const starter = createFrameworkSchemaMigration('0001_framework');
 
 	await withIsolatedPostgres(async ({ url }) => {
 		const sql = new SQL(url);

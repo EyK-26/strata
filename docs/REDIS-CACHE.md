@@ -136,7 +136,7 @@ The default namespace is `strata:cache:v5:`; environment-selected namespaces use
 
 ## Committed writes
 
-In applications built with `defineApp`, automatic model invalidation flushes
+In applications defined with `defineApplication`, automatic model invalidation flushes
 each affected workspace's tags after commit. This works in development
 without a queue worker. If a flush fails, the framework logs the transport
 codes and dispatches the same invalidation for recovery. Run `queue:work`

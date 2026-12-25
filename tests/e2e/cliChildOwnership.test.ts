@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { candidatePackage } from '../../scripts/candidate-packages';
+import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 async function ready(path: string) {
 	const deadline = Date.now() + 5000;
@@ -25,7 +26,6 @@ async function ready(path: string) {
 		cwd: string;
 		argv: string[];
 		marker: string;
-		preload: string;
 		core: string;
 	};
 }
@@ -106,14 +106,7 @@ test('installed CLI start, run and dev supervise real children through candidate
 			const root = join(directory, command);
 
 			await mkdir(root);
-			await writeFile(
-				join(root, 'strata.config.ts'),
-				'export default { preload: "./preload.ts", server: "./server.ts" };',
-			);
-			await writeFile(
-				join(root, 'preload.ts'),
-				'process.env.STRATA_CHILD_PRELOAD_MARKER = process.env.STRATA_CHILD_OWNERSHIP_MARKER;',
-			);
+			await writeFakeApplication(root);
 			await copyFile(
 				join(import.meta.dir, '../fixtures/cliChildOwnershipConsumer.ts'),
 				join(root, 'server.ts'),
@@ -158,7 +151,6 @@ test('installed CLI start, run and dev supervise real children through candidate
 				assert.notEqual(childPid, parent.pid);
 				assert.equal(report.cwd, root);
 				assert.equal(report.marker, marker);
-				assert.equal(report.preload, marker);
 				assert.deepEqual(
 					report.argv,
 					command === 'run' ? ['literal argument', '--literal-flag'] : [],

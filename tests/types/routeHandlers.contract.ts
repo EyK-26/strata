@@ -1,5 +1,5 @@
 import { routeHandler } from '@getstrata/bootstrap/testing';
-import { definePolicies, Policy, routePolicy } from '@getstrata/core/auth/policy';
+import { Policy, routePolicy } from '@getstrata/core/auth/policy';
 import {
 	composeMiddleware,
 	type Middleware,
@@ -70,16 +70,12 @@ class InvoicePolicy extends Policy {
 
 /** Route policies decide without a record: list and create, or an app's own record-less action. */
 export function routePolicyContracts() {
-	const policies = definePolicies({ invoices: new InvoicePolicy() });
-
-	routePolicy(policies, 'invoices', 'approveAll');
-	routePolicy(policies, 'invoices', 'viewAny');
+	routePolicy(InvoicePolicy, 'approveAll');
+	routePolicy(InvoicePolicy, 'viewAny');
 	// @ts-expect-error An app action that needs a record is not a route action.
-	routePolicy(policies, 'invoices', 'approve');
+	routePolicy(InvoicePolicy, 'approve');
 	// @ts-expect-error The action must exist on the resource's policy.
-	routePolicy(policies, 'invoices', 'archive');
-	// @ts-expect-error The resource must exist in the policy map.
-	routePolicy(policies, 'invoice', 'viewAny');
+	routePolicy(InvoicePolicy, 'archive');
 }
 
 export function routeMapContracts(

@@ -24,7 +24,7 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 		'# MIGRATION_DATABASE_URL belongs to the explicit migration/provisioning process, never HTTP/workers.',
 		'# db/ensure-postgres-app-role.sql is repeatable on an existing volume, not only docker-entrypoint-initdb.d.',
 		plan.decisions.rls
-			? '# RLS is selected in src/config/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'
+			? '# RLS is selected in src/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'
 			: '# This app has no tenancy; runtime traffic still requires the restricted PostgreSQL role.',
 	];
 }
@@ -104,16 +104,19 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 					`TEST_OPERATIONS_DATABASE_URL=${testDatabaseUrl(defaultOperationsDatabaseUrl(projectName))}`,
 				]
 			: []),
-		`FRONTEND_MODE=${layers.frontend}`,
+		...(decisions.redis
+			? ['# bun test needs a Redis of its own: TEST_REDIS_URL=redis://127.0.0.1:6380']
+			: []),
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
 		`MAIL_DRIVER=${layers.mail}`,
+		'STORAGE_DRIVER=local',
 		'AUTH_DEV_HEADERS=false',
 		'FEATURE_PUBLIC_READS=false',
 		'# Routes declared with auth: "public-read" require login unless this is true.',
 		'TENANT_DEV_HEADERS=false',
 		'TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch',
-		'# Account capabilities are in src/config/auth.ts; other settings default in src/config/app.ts.',
+		'# Account capabilities are in src/config/auth.ts. Production reads none of this file.',
 	];
 
 	const selected: Array<[boolean, CapabilityName]> = [

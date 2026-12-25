@@ -4,7 +4,6 @@
  * The one exception is SCIM without tenancy: its workspace table and users column exist
  * only when the schema is written for it.
  */
-import { createAuditLogMigration } from '@getstrata/core/audit/exportAuditLogs';
 import { guardMigrationRollback } from '@getstrata/core/database/migrations';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import {
@@ -79,20 +78,6 @@ function tokenPolicies(): string[] {
     REFERENCES workspace_memberships (tenant_id, user_id) ON DELETE CASCADE`,
 	];
 }
-
-const FAILED_JOBS: readonly string[] = [
-	`CREATE TABLE failed_job (
-    id SERIAL PRIMARY KEY,
-    job_name TEXT NOT NULL,
-    job_id TEXT NOT NULL,
-    handoff TEXT,
-    delivery_key TEXT UNIQUE,
-    payload JSONB NOT NULL,
-    exception TEXT NOT NULL,
-    failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  )`,
-	'CREATE INDEX idx_failed_job_failed_at ON failed_job (failed_at)',
-];
 
 const HOME_TENANT_INDEX = 'CREATE UNIQUE INDEX idx_users_tenant_id ON users(tenant_id,id)';
 
@@ -181,10 +166,9 @@ ${rls ? '    tenant_id INTEGER REFERENCES tenant(id),\n' : ''}    name TEXT NOT 
 
 function workspaceStatements(): string[] {
 	return [
-		'CREATE INDEX idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
 		'CREATE INDEX idx_users_identifier ON users((id::text))',
 		`CREATE ${CREDENTIAL_HOME_TENANT_FUNCTION}`,
-		generatedRlsBootstrapSql(['audit_log', 'users', 'api_tokens']).trim(),
+		generatedRlsBootstrapSql(['users', 'api_tokens']).trim(),
 		...credentialHomeTenantSql('auth_one_time_tokens'),
 		...credentialHomeTenantSql('sessions'),
 		`CREATE TABLE workspace_memberships (
@@ -383,8 +367,6 @@ function schemaTables(rls: boolean, tenants: boolean): string[] {
 			: []),
 		'users',
 		...(tenants ? ['tenant'] : []),
-		'audit_log',
-		'failed_job',
 	];
 }
 
@@ -400,12 +382,6 @@ export function createAccountSchemaMigration(
 		name,
 		accountSchema: Object.freeze({ rls, scim: tenants }),
 		async up(db) {
-			for (const statement of FAILED_JOBS) {
-				await db.unsafe(statement);
-			}
-
-			await createAuditLogMigration(name).up(db);
-
 			for (const statement of schemaStatements(rls, tenants)) {
 				await db.unsafe(statement);
 			}

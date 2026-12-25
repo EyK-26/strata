@@ -14,15 +14,18 @@ For an existing application:
 bun add @getstrata/bootstrap @getstrata/core
 ```
 
-`defineApp` from `@getstrata/bootstrap/application` takes the application definition and returns `bootstrapApp`, `createApp`, and `createAppServer`. Generated apps keep that definition in `src/bootstrap/createApp.ts`; their HTTP entry point is:
+`defineApplication` from `@getstrata/bootstrap/application` describes the application, which
+`src/app.ts` exports by default:
 
 ```typescript
-import { serveApplication } from '@getstrata/bootstrap/application';
+import { defineApplication } from '@getstrata/bootstrap/application';
 
-import { createAppServer } from './createApp.ts';
-
-await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailure: true });
+export default defineApplication({ name: 'shop' });
 ```
+
+`strata start` serves it, `bootApplication(app)` boots it in a script and `createTestApp`
+boots it in a test. Models, policies, jobs, listeners, commands, modules and services are
+[discovered](https://github.com/EyK-26/strata/blob/main/docs/DISCOVERY.md) under `src`.
 
 Routes are `defineRoutes({...})` values in `src/routes/web.ts` and `src/routes/api.ts`, built with `get`, `post`, `resource`, `group` and the other builders of `@getstrata/bootstrap/routes`. Access rules are declared on the route. A controller is constructed once with the application's services, and each action receives the request context. Modules declare `routes` and `webRoutes` the same way. Testing helpers live on `@getstrata/bootstrap/testing`.
 

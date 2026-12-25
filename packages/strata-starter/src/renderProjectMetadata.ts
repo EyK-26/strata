@@ -92,7 +92,7 @@ function renderPackageJson(
 		start: 'strata start',
 		'db:migrate': 'strata migrate',
 		'db:migrate:test': 'strata migrate --test',
-		'db:seed:demo': 'bun run src/db/seed.ts',
+		'db:seed': 'strata db:seed',
 		'db:fresh': 'strata migrate:fresh',
 		'db:fresh:test': 'strata migrate:fresh --test',
 		...(options.plan?.decisions.redisQueue ? { 'queue:work': 'strata queue:work' } : {}),

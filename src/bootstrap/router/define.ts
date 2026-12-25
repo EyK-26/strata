@@ -830,6 +830,13 @@ function defineRoutes<const Tree extends RouteTree>(tree: Tree): Routes<Tree> {
 	return routes;
 }
 
+/** The token abilities the `resource()` declarations of `routes` require. */
+function resourceTokenAbilities(routes: RouteSet): readonly string[] {
+	return readDefinition(routes).flatMap((entry) =>
+		entry.kind === 'route' && entry.resource?.tokenAbility ? [entry.resource.tokenAbility] : [],
+	);
+}
+
 function isRouteSet(value: unknown): value is RouteSet {
 	return typeof value === 'object' && value !== null && definitions.has(value);
 }
@@ -845,4 +852,4 @@ function readDefinition(routes: RouteSet): readonly PlanEntry[] {
 }
 
 export type { ParentBinding, RoutePlanEntry };
-export { CONVENTIONS, defineRoutes, isRouteSet, readDefinition };
+export { CONVENTIONS, defineRoutes, isRouteSet, resourceTokenAbilities, readDefinition };

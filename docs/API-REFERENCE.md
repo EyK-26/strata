@@ -33,13 +33,11 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/createWebRoutes`
 - `@getstrata/bootstrap/databaseCommands`
 - `@getstrata/bootstrap/databaseReadiness`
-- `@getstrata/bootstrap/discoverJobs`
-- `@getstrata/bootstrap/discoverListeners`
-- `@getstrata/bootstrap/discoverModels`
-- `@getstrata/bootstrap/discoverModules`
+- `@getstrata/bootstrap/discovery`
 - `@getstrata/bootstrap/events`
 - `@getstrata/bootstrap/health`
 - `@getstrata/bootstrap/integrations/schema`
+- `@getstrata/bootstrap/listeners`
 - `@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite`
 - `@getstrata/bootstrap/membershipService`
 - `@getstrata/bootstrap/metricsRoutes`
@@ -51,7 +49,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/schedule`
 - `@getstrata/bootstrap/secretsGuard`
 - `@getstrata/bootstrap/testing`
-- `@getstrata/bootstrap/viewProvider`
 - `@getstrata/bootstrap/web/routing`
 - `@getstrata/bootstrap/web/server`
 - `@getstrata/bootstrap/web/session`
@@ -121,7 +118,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/config/features`
 - `@getstrata/core/contracts/application`
 - `@getstrata/core/contracts/authUserDirectory`
-- `@getstrata/core/contracts/container`
 - `@getstrata/core/contracts/di`
 - `@getstrata/core/contracts/executionContext`
 - `@getstrata/core/contracts/executionOperations`

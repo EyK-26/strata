@@ -23,9 +23,9 @@ bun strata make:migration create_tasks
 
 Add `--verbose` to any command to print the full error, with its causes and stack, when it fails. Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate`. The binary is installed locally; use these scripts or `bun strata` inside the app.
 
-Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment, with the application's `defineApp` defaults, without booting the application. In a fresh clone, `bun strata env:init` creates `.env` from `.env.example` with new local secrets; on later runs it adds only the keys `.env` lacks and never changes existing ones. Generated files are formatted with the application's `bun fmt` settings.
+Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment, with the settings of the application's definition, without booting the application. In a fresh clone, `bun strata env:init` creates `.env` from `.env.example` with new local secrets; on later runs it adds only the keys `.env` lacks and never changes existing ones. Generated files are formatted with the application's `bun fmt` settings.
 
-Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
+Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Boot registers the models of `src/models`; declare controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
 `make:model`, `make:resource --crud`, `make:module` and `make:migration` accept
 `--fields="name:string,price:decimal,shop:belongsTo"`, and `make:model --from-table products`
@@ -37,9 +37,9 @@ Use `bun strata make:model Product -mfsc` for a model with a migration, factory,
 For a complete feature, use `bun strata make:model Product -a` or `bun strata make:resource Product --crud`. The module registers its model, policy and routes on boot. Run `bun strata migrate`, then `bun strata test Product`.
 
 - `bun strata test [filter...]` delegates to Bun, with `-t`, `--watch`, `--bail[=n]`, `--coverage` and `--failed` (the files that failed last time). `--database` validates isolated `TEST_*` settings before launch. The child still inherits the original environment, including `DATABASE_URL`. Select the disposable database through `testEnvironment` as the generated tests do. Apply test migrations separately with `bun strata migrate --test`.
-- `bun strata db:seed` runs the development seed entry. `bun strata db:seed Catalog` runs `src/db/seeders/CatalogSeeder.ts` alone. In RLS apps add `--tenant 42` to select a workspace transaction for a named seeder.
+- `bun strata db:seed` runs the default export of `src/db/seed.ts`. `bun strata db:seed Catalog` runs `src/db/seeders/CatalogSeeder.ts` alone. In RLS apps the seed runs inside workspace 1; `--tenant 42` selects another.
 - `bun strata tinker` runs TypeScript in the booted application, with every registered model in scope: `await Product.query().count()`. It reads a prompt, piped input or `--execute "<code>"`; `help()` lists the names in scope. See [Run code with tinker](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#run-code-with-tinker). These three commands refuse production environments.
-- `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. The HTTP server started by `defineApp` loads the marker on boot and polls once per second. Liveness remains available.
+- `bun strata down --retry 60` atomically creates `.strata/maintenance.json` on this host. `bun strata up` removes it. Repeating `down` keeps the first retry interval. Run on each instance or share the directory. The HTTP server of an application loads the marker on boot and polls once per second. Liveness remains available.
 
 ## Inspect an application
 
@@ -71,7 +71,7 @@ Migrations remain explicit: `strata dev --migrate` runs them once before the ini
 
 Run `bun strata openapi:generate` to write `docs/openapi.json` and `bun strata openapi:check` to check it for drift. Add `--sdk` to generate or check `sdk/typescript/client.ts` in the same command. OpenAPI inspection uses the app's enabled routes and can run without PostgreSQL or Redis. [Building apps](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#generate-the-typescript-sdk)
 
-`strata.config.ts` selects application, server, schedule, seed, and custom-command entry points. The migration and account commands run what the application module's `defineApp` returns. The starter discovers custom commands in `src/cli/commands` through `src/cli/register.ts`. Use `make:command` to scaffold its name, usage, arguments, options and handler. The CLI boots the app for the handler and disposes it when the command settles. Built-in names are reserved. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
+The CLI reads the application that `src/app.ts` exports by default. `strata` runs the commands of `src/commands`. Use `make:command` to scaffold its name, usage, arguments, options and handler. The CLI boots the app for the handler and disposes it when the command settles. Built-in names are reserved. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
 
 To create a whole application, use `bunx create-strata my-app`.
 

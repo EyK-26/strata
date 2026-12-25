@@ -42,7 +42,6 @@ import type {
 	MetadataPorts,
 	VerifiedTenantResolver,
 } from './persistenceContracts';
-import { sharedIdentityLookups, type SharedLookups } from './sharedIdentityLookups';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
 
@@ -155,7 +154,11 @@ function snapshotTenant(tenant: TenantContext): TenantContext {
  * Authenticate and read the memberships in the one transaction the lookups share. Nothing else
  * of the application runs while it is open, so a request holds one connection at a time.
  */
-async function identifyTogether(together: SharedLookups, lookup: MetadataPorts, request: Request) {
+async function identifyTogether(
+	together: NonNullable<MetadataPorts['identify']>,
+	lookup: MetadataPorts,
+	request: Request,
+) {
 	let verified: AuthOutcome | undefined;
 
 	try {
@@ -327,9 +330,9 @@ export function createHttpPersistence(
 
 					const lookup = options.metadata(ports);
 
-					const shared = sharedIdentityLookups(lookup);
-
-					const together = shared ? await identifyTogether(shared, lookup, request) : undefined;
+					const together = lookup.identify
+						? await identifyTogether(lookup.identify, lookup, request)
+						: undefined;
 
 					let outcome =
 						together?.outcome ?? validatedAuthOutcome(await lookup.authenticate(request));

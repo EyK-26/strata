@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 
-import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema';
+import { createFrameworkSchemaMigration } from '../../../src/core/database/migrations/frameworkSchema';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../../helpers/nativePersistenceApplication';
 
@@ -12,12 +12,12 @@ async function failedJobSchema(): Promise<string> {
 
 	const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
 
-	await createAccountSchemaMigration('0001_account_schema').up(db as never);
+	await createFrameworkSchemaMigration('0001_framework').up(db as never);
 
 	const statement = statements.find((sql) => sql.startsWith('CREATE TABLE failed_job'));
 
 	if (!statement) {
-		throw new Error('Account schema omitted the failed-job table');
+		throw new Error('Framework schema omitted the failed-job table');
 	}
 
 	return statement;

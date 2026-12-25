@@ -9,6 +9,7 @@ import { applicationCommands } from '../../../packages/strata-cli/src/applicatio
 import { createOutboxFailedCommands } from '../../../packages/strata-cli/src/outboxFailed';
 import { createApplication } from '../../../src/core/runtime/application';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 test('outbox pruning validates arguments before boot and forwards retention and limit to its owner', async () => {
@@ -23,7 +24,12 @@ test('outbox pruning validates arguments before boot and forwards retention and 
 		{
 			boot: async () => ({
 				application,
-				outboxOperations: { pruneCompleted, listFailed: async () => [], replay: async () => false },
+				outboxOperations: {
+					getDelivery: async () => null,
+					pruneCompleted,
+					listFailed: async () => [],
+					replay: async () => false,
+				},
 			}),
 		},
 		'boot',
@@ -83,7 +89,10 @@ export function bootstrapApp({ migrate, mode }) {
 
 		expect(applicationCommands({ root })).toEqual({});
 
-		const commands = applicationCommands({ root, application });
+		const commands = applicationCommands({
+			root,
+			application: await writeFakeApplication(root, 'application.mjs'),
+		});
 
 		const list = await commands['outbox:failed']?.();
 
@@ -130,6 +139,7 @@ test('outbox triage forwards bounded limits and exact delivery identities throug
 	];
 
 	const operations = {
+		getDelivery: async () => null,
 		listFailed: spyOn({ list: async (_limit?: number) => deliveries }, 'list'),
 		replay: spyOn(
 			{

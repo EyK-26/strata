@@ -313,18 +313,18 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 	] as const) {
 		const scaffold = await run(['bun', 'x', '--no-install', 'strata', command, ...args], appDir);
 
-		const settings = await Bun.file(join(appDir, 'src/config/app.ts')).text();
+		const settings = await Bun.file(join(appDir, 'src/app.ts')).text();
 
 		const tenantModule = command === 'make:module' && /tenancy:\s*"rls"/.test(settings);
 
-		const frontend = /frontend:\s*"api"/.test(settings) ? 'api' : 'react';
+		const frontend = /frontend:\s*"react"/.test(settings) ? 'react' : 'api';
 
 		if (command === 'make:view' && frontend === 'api') {
 			const page = join(appDir, 'resources/js/Pages/AuthoringProbe/Index.tsx');
 
 			if (
 				scaffold.exitCode === 0 ||
-				!scaffold.output.includes('strata.config.ts turns off views') ||
+				!scaffold.output.includes('the application does not use views') ||
 				(await Bun.file(page).exists())
 			) {
 				failures.push(`${testCase.name}: API app accepted make:view`);
@@ -445,7 +445,6 @@ try {
 		await writeFile(
 			join(appDir, 'src/database-query.contract.ts'),
 			`import type { DatabaseSession, SqlStatement } from "@getstrata/core/database/session";
-import * as generatedDatabase from "./bootstrap/database.ts";
 export async function queryContract(database: DatabaseSession): Promise<void> {
   const statement: SqlStatement = { text: "SELECT 1 AS value WHERE 1 = ?", params: [1] };
   const rows: readonly {value: number}[] = await database.execute<{value: number}>(statement);
@@ -456,8 +455,6 @@ export async function queryContract(database: DatabaseSession): Promise<void> {
   void mutableRows;
   // @ts-expect-error SQL results retain their declared row shape.
   rows[0]?.missing;
-  // @ts-expect-error Generated database configuration exposes no implicit SQL owner.
-  generatedDatabase.getSql();
   // @ts-expect-error Selected sessions are never callable/tagged SQL proxies.
   database\`SELECT 1 AS value\`;
   // @ts-expect-error Selected sessions expose no unsafe/global routing facade.
@@ -604,7 +601,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const { defineAuth } = await import("@getstrata/bootstrap/auth/accounts");
       const { testEnvironment } = await import("@getstrata/bootstrap/testing");
       if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
-      for (const key of ["defineApp", "applicationRoutes", "readyAfterMigration", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
+      for (const key of ["defineApplication", "bootApplication", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
         if (!composition[key] || bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
       }
       const core = await import("@getstrata/core");
@@ -615,7 +612,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       if (core.field !== models.field || database.field !== models.field) throw new Error("Typed model field import identity differs");
       if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
       const { createApplication } = await import("@getstrata/core/runtime/application");
-      const { defineEventListener } = await import("@getstrata/bootstrap/discoverListeners");
+      const { defineEventListener } = await import("@getstrata/bootstrap/listeners");
       const { createEventBindings, CORE_EVENT_BUS_TOKEN } = await import("@getstrata/bootstrap/events");
       const received = [];
       const listener = defineEventListener("packed.probe", payload => received.push(payload));
@@ -636,7 +633,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const { createDatabaseBindings } = await import("@getstrata/core/database/bindings");
       const { DATABASE_SESSION_TOKEN } = await import("@getstrata/core/database/tokens");
       const { AuthoringProbe } = await import("./src/models/AuthoringProbe.ts");
-      const { modelDefinitions } = await import("./src/models/register.ts");
+      const userModels = (await Bun.file("./src/models/User.ts").exists()) ? [(await import("./src/models/User.ts")).User] : [];
       class PackedCategory extends models.defineModel({
         table:"packed_categories",fields:{id:models.field.number(),name:models.field.string()},
       }) {
@@ -654,7 +651,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       }
       // The neutral definitions bind in a real owned app on a throwaway PostgreSQL database.
       const application = createApplication({providers:[],services:createDatabaseBindings({
-        default:"main",connections:{main:{url:process.env.PROBE_DATABASE_URL}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
+        default:"main",connections:{main:{url:process.env.PROBE_DATABASE_URL}},models:[...userModels,AuthoringProbe,PackedCategory,PackedEntry],
       })});
       const probeFailures = [];
       try {

@@ -63,6 +63,21 @@ const PUBLISHED_TEST_SCIM_TOKENS = new Set([PUBLISHED_TEST_SCIM_BEARER_TOKEN]);
 /** PostgreSQL roles that skip FORCE RLS. */
 const RLS_BYPASS_DATABASE_USERS = new Set(['postgres', 'root']);
 
+/** Every absent setting is named in one message, so one edit supplies them all. */
+function missingMessage(names: readonly string[]): string {
+	return `Missing required settings: ${names.join(', ')}. Set them in .env (see .env.example) or the environment.`;
+}
+
+function missingSettings(...names: string[]): Error {
+	return Object.assign(new Error(missingMessage(names)), { settings: names });
+}
+
+function namedSettings(failure: unknown): readonly string[] {
+	return failure instanceof Error && 'settings' in failure && Array.isArray(failure.settings)
+		? failure.settings
+		: [];
+}
+
 function assertRedisUrl(env: Readonly<Record<string, string | undefined>>): void {
 	const value = env.REDIS_URL?.trim();
 
@@ -98,18 +113,12 @@ function isOAuthEnabled(env: Record<string, string | undefined>): boolean {
 	);
 }
 
-function isHeaderOnlyAuth(env: Record<string, string | undefined>): boolean {
-	const frontend = env.FRONTEND_MODE?.trim() ?? '';
-
-	return frontend === 'api' && env.AUTH_DEV_HEADERS === 'true';
-}
-
 function isCorsConfigured(env: Record<string, string | undefined>): boolean {
 	return env.CORS_ALLOWED_ORIGINS !== undefined;
 }
 
 function assertAuthDevHeadersDisabled(env: Record<string, string | undefined>): void {
-	if (env.AUTH_DEV_HEADERS !== 'false') {
+	if (env.AUTH_DEV_HEADERS === 'true') {
 		throw new Error(
 			'Production startup blocked: set AUTH_DEV_HEADERS=false to disable development auth headers.',
 		);
@@ -118,9 +127,7 @@ function assertAuthDevHeadersDisabled(env: Record<string, string | undefined>): 
 
 function assertSessionSecret(env: Record<string, string | undefined>): void {
 	if (!env.SESSION_SECRET?.trim()) {
-		throw new Error(
-			`Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=react (${MIN_SECRET_LENGTH}+ characters).`,
-		);
+		throw missingSettings('SESSION_SECRET');
 	}
 }
 
@@ -139,12 +146,10 @@ function assertSecretLengths(env: Record<string, string | undefined>): void {
 	}
 }
 
-/** Every app hashes reset and verification tokens and recovery codes with the pepper. */
+/** Accounts hash reset and verification tokens and recovery codes with the pepper. */
 function assertTokenPepper(env: Record<string, string | undefined>): void {
 	if (!env.TOKEN_HASH_PEPPER?.trim()) {
-		throw new Error(
-			'Production startup blocked: set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
-		);
+		throw missingSettings('TOKEN_HASH_PEPPER');
 	}
 }
 
@@ -188,6 +193,11 @@ function assertEncryptionKeys(env: Record<string, string | undefined>): void {
 function assertMailDelivers(env: Record<string, string | undefined>): void {
 	const driver = env.MAIL_DRIVER?.trim() ?? '';
 
+	// An unset driver is one of the missing settings.
+	if (!driver) {
+		return;
+	}
+
 	if (driver === 'smtp' && envFlagEnabled(env.MAIL_ALLOW_INSECURE_LOCAL)) {
 		throw new Error('Production startup blocked: MAIL_ALLOW_INSECURE_LOCAL must be false.');
 	}
@@ -197,7 +207,7 @@ function assertMailDelivers(env: Record<string, string | undefined>): void {
 	}
 
 	throw new Error(
-		`Production startup blocked: MAIL_DRIVER is ${driver ? `"${driver}"` : 'not set'}. Set MAIL_DRIVER=smtp. The log driver writes mail to stdout: keep MAIL_DRIVER=log with MAIL_ALLOW_LOG_IN_PRODUCTION=true only when the app sends no mail or sends it through an injected Mailer.`,
+		`Production startup blocked: MAIL_DRIVER is "${driver}". Set MAIL_DRIVER=smtp. The log driver writes mail to stdout: keep MAIL_DRIVER=log with MAIL_ALLOW_LOG_IN_PRODUCTION=true only when the app sends no mail or sends it through an injected Mailer.`,
 	);
 }
 
@@ -214,6 +224,13 @@ function warnSingleProcessDrivers(env: Record<string, string | undefined>): void
 	if (queue === 'sync') {
 		console.warn(
 			`[production] QUEUE_DRIVER is ${queue}: jobs run in the process that dispatches them and are lost when it stops. Use QUEUE_DRIVER=redis for background work.`,
+		);
+	}
+
+	// Reached only when MAIL_ALLOW_LOG_IN_PRODUCTION let the log driver through.
+	if (env.MAIL_DRIVER?.trim() === 'log') {
+		console.warn(
+			'[production] MAIL_DRIVER is log: mail is written to stdout and never delivered. Use MAIL_DRIVER=smtp to send it.',
 		);
 	}
 
@@ -247,10 +264,9 @@ function assertPublishedTestTokensRotated(env: Record<string, string | undefined
 function assertTokenAuthProductionSecrets(env: Record<string, string | undefined>): void {
 	assertPublishedTestTokensRotated(env);
 
+	// Required so that rotating tokens is a decision.
 	if (!env.API_TOKEN_DEFAULT_EXPIRY_DAYS?.trim()) {
-		throw new Error(
-			'Production startup blocked: set API_TOKEN_DEFAULT_EXPIRY_DAYS to enforce token rotation.',
-		);
+		throw missingSettings('API_TOKEN_DEFAULT_EXPIRY_DAYS');
 	}
 }
 
@@ -389,9 +405,7 @@ function assertOAuthStateSecret(
 
 function assertStripeWebhookSecret(env: Record<string, string | undefined>): void {
 	if (!env.STRIPE_WEBHOOK_SECRET?.trim()) {
-		throw new Error(
-			'Production startup blocked: set STRIPE_WEBHOOK_SECRET when billing webhooks are enabled.',
-		);
+		throw missingSettings('STRIPE_WEBHOOK_SECRET');
 	}
 }
 
@@ -579,6 +593,10 @@ function assertPublicAppUrl(env: Record<string, string | undefined>): void {
 		url = null;
 	}
 
+	if (!raw) {
+		throw missingSettings('APP_URL');
+	}
+
 	if (
 		!url ||
 		!/^https?:$/.test(url.protocol) ||
@@ -599,17 +617,7 @@ function assertPublicAppUrl(env: Record<string, string | undefined>): void {
 /** Every runtime boot opens the application database: production has no default for it. */
 function assertDatabaseUrl(env: Record<string, string | undefined>): void {
 	if (!env.APP_DATABASE_URL?.trim() && !env.DATABASE_URL?.trim()) {
-		throw new Error(
-			'Production startup blocked: set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
-		);
-	}
-}
-
-function assertNotHeaderOnlyAuth(env: Record<string, string | undefined>): void {
-	if (isHeaderOnlyAuth(env)) {
-		throw new Error(
-			'Production startup blocked: header-only authentication is not allowed. Configure cookie, token, or JWT auth.',
-		);
+		throw missingSettings('DATABASE_URL');
 	}
 }
 
@@ -621,9 +629,7 @@ function assertCsrfKey(env: Record<string, string | undefined>): void {
 	}
 
 	if (!env.CSRF_SECRET?.trim() && !env.SESSION_SECRET?.trim()) {
-		throw new Error(
-			`Production startup blocked: set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), ${MIN_SECRET_LENGTH}+ characters. CSRF tokens are signed with it.`,
-		);
+		throw missingSettings('CSRF_SECRET');
 	}
 }
 
@@ -654,7 +660,14 @@ function failureMessage(failure: unknown): string {
 }
 
 /** One error for every problem, so one restart fixes them all. A single problem is thrown as is. */
-function startupBlocked(failures: readonly unknown[]): unknown {
+function startupBlocked(found: readonly unknown[]): unknown {
+	const missing = [...new Set(found.flatMap(namedSettings))];
+
+	const failures = [
+		...(missing.length > 0 ? [missingSettings(...missing)] : []),
+		...found.filter((failure) => namedSettings(failure).length === 0),
+	];
+
 	if (failures.length === 1) {
 		return failures[0];
 	}
@@ -670,10 +683,13 @@ type PreflightChecks = Readonly<{
 	csrf?: boolean;
 	signedUrls?: boolean;
 	customMail?: boolean;
+	customStorage?: boolean;
+	/** `false` for an application without accounts, which hashes no token. */
+	auth?: boolean;
 	requireOperations?: boolean;
 	/** What the auth configuration turns on; without it only the environment is checked. */
 	accounts?: AccountCapabilityFlags;
-	/** The integrations `defineApp` switches on. */
+	/** The integrations `defineApplication` switches on. */
 	billing?: boolean;
 	webhooks?: boolean;
 	/**
@@ -692,22 +708,18 @@ function assertSelectedSettings(
 		{
 			name: 'OPERATIONS_DATABASE_URL',
 			required: controls.requireOperations === true && isRlsTenancy(env),
-			reason: 'RLS tenancy',
 		},
 		{
 			name: 'REDIS_URL',
 			required: env.QUEUE_DRIVER === 'redis' || env.CACHE_DRIVER === 'redis',
-			reason: 'Redis cache or queues',
 		},
 		{
 			name: 'MAIL_HOST',
 			required: env.MAIL_DRIVER === 'smtp' && !controls.customMail,
-			reason: 'SMTP',
 		},
 		{
 			name: 'MAIL_FROM',
 			required: env.MAIL_DRIVER === 'smtp' && !controls.customMail,
-			reason: 'SMTP',
 		},
 		{
 			name: 'SIGNED_URL_SECRET',
@@ -715,16 +727,13 @@ function assertSelectedSettings(
 				controls.signedUrls === true &&
 				!env.SESSION_SECRET?.trim() &&
 				!env.OAUTH_STATE_SECRET?.trim(),
-			reason: 'signed routes',
 		},
 	];
 
 	const missing = required.filter(({ name, required }) => required && !env[name]?.trim());
 
 	if (missing.length > 0) {
-		throw new Error(
-			`Production startup blocked: set ${missing.map(({ name, reason }) => `${name} for ${reason}`).join(', ')}.`,
-		);
+		throw missingSettings(...missing.map(({ name }) => name));
 	}
 }
 
@@ -777,12 +786,24 @@ function assertProductionSecrets(
 							assertNoPlaceholderSecrets(checked, controls.declaredSecrets),
 						assertRedisUrl,
 						assertSecretLengths,
-						assertTokenPepper,
+						...(controls.auth === false ? [] : [assertTokenPepper]),
 						...(controls.csrf === false ? [] : [assertCsrfKey]),
-						assertMailDelivers,
+						(checked: Record<string, string | undefined>) => {
+							const drivers = [
+								'QUEUE_DRIVER',
+								'CACHE_DRIVER',
+								// A factory in the definition replaces the driver.
+								...(controls.customMail ? [] : ['MAIL_DRIVER']),
+								...(controls.customStorage ? [] : ['STORAGE_DRIVER']),
+							].filter((name) => !checked[name]?.trim());
+
+							if (drivers.length > 0) {
+								throw missingSettings(...drivers);
+							}
+						},
+						...(controls.customMail ? [] : [assertMailDelivers]),
 						assertAuthDevHeadersDisabled,
 						assertPublicAppUrl,
-						assertNotHeaderOnlyAuth,
 						(checked: Record<string, string | undefined>) => {
 							if (controls.accounts?.token || isTokenAuthEnabled(checked)) {
 								assertTokenAuthProductionSecrets(checked);

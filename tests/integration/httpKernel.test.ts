@@ -2,13 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import {
 	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
-	REDIS_URL_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -34,26 +31,30 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
+import type { RuntimeSettings } from '../../src/bootstrap/config';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
 /** Most routes here are about the other guards, so email verification is off unless asked for. */
 function createKernelDependencies(
-	config?: ConfigStore,
+	config?: RuntimeSettings,
 	emailVerificationRequired = false,
-): AppDependencies {
+): AppDependencies & { container: ServiceContainer } {
 	const container = new ServiceContainer();
 
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 
 	if (config) {
-		container.set(CORE_CONFIG_TOKEN, config);
+		container.set(APPLICATION_SETTINGS, config);
 	}
 
 	return createMockDependencies(
@@ -152,9 +153,9 @@ describe('HttpKernel', () => {
 	});
 
 	test('API quota DI works in local mode without weakening login/register protection', async () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set(REDIS_URL_CONFIG_KEY, '');
+		config.redisUrl = '';
 		const dependencies = createKernelDependencies(config);
 
 		dependencies.container.set(CORE_THROTTLE_QUOTA_POLICY_TOKEN, () => 0);
@@ -182,9 +183,9 @@ describe('HttpKernel', () => {
 	});
 
 	test('SCIM routes share a per-app quota and stop accepting work on disposal', async () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set(REDIS_URL_CONFIG_KEY, '');
+		config.redisUrl = '';
 		const kernel = createHttpKernel(createKernelDependencies(config));
 
 		const options = { maxAttempts: 1, decaySeconds: 60 };
@@ -245,9 +246,9 @@ describe('HttpKernel', () => {
 	test.skipIf(!process.env.REDIS_URL)(
 		'kernel also disposes distributed API admission',
 		async () => {
-			const config = new ConfigStore();
+			const config = runtimeSettings();
 
-			config.set(REDIS_URL_CONFIG_KEY, process.env.REDIS_URL);
+			config.redisUrl = process.env.REDIS_URL ?? '';
 			const kernel = createHttpKernel(createKernelDependencies(config));
 
 			const handler = kernel.route(async () => new Response('ok'));
@@ -267,9 +268,9 @@ describe('HttpKernel', () => {
 	);
 
 	test('registered kernel cleanup disposes local route throttles and closes admission', async () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set(REDIS_URL_CONFIG_KEY, '');
+		config.redisUrl = '';
 		const dependencies = createKernelDependencies(config);
 
 		const cleanups: Array<() => void> = [];
@@ -367,9 +368,9 @@ describe('HttpKernel', () => {
 	});
 
 	test('the api group holds only CSRF; the route, not the group, carries the API throttle', () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set(REDIS_URL_CONFIG_KEY, '');
+		config.redisUrl = '';
 
 		for (const kernel of [
 			createHttpKernel(createKernelDependencies()),
@@ -971,7 +972,7 @@ describe('HttpKernel', () => {
 
 for (const views of ['without HTTP persistence options', 'with explicit views features'] as const) {
 	test(`web error boundaries redact production errors ${views}`, async () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
 		const dependencies = createKernelDependencies(config);
 
@@ -996,7 +997,7 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 		} else {
 			// Without HTTP options the kernel assumes production and has no views.
 			dependencies.container = new ServiceContainer();
-			dependencies.container.set(CORE_CONFIG_TOKEN, config);
+			dependencies.container.set(APPLICATION_SETTINGS, config);
 		}
 
 		const { CORE_WEB_ERROR_VIEW_TOKEN } = await import('@getstrata/core/view/tokens');

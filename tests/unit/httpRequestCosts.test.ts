@@ -2,7 +2,6 @@ import { expect, spyOn, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { strictApiContentSecurityPolicy } from '@getstrata/core/http/contentSecurityPolicy';
 import {
 	currentCspNonce,
@@ -16,6 +15,8 @@ import { appLogger, Logger } from '@getstrata/core/logging/logger';
 import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 test('plain JSON applies the production template without issuing an HTML nonce or sharing response state', async () => {
 	const secure = createSecurityHeadersMiddleware(

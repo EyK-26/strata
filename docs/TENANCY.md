@@ -1,6 +1,6 @@
 # Tenancy and row-level security
 
-Choose `--tenancy=none` or `--tenancy=rls` when creating an app. The starter records this choice in `src/config/app.ts`.
+Choose `--tenancy=none` or `--tenancy=rls` when creating an app. The starter records this choice in `src/app.ts`.
 
 | Driver | What it does                                                                                                                    |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -145,7 +145,7 @@ With the framework's accounts under row-level security, a request with a session
 cookie or an API token runs its session or token lookup, its user lookup and
 its membership lookup in one transaction on one connection. Each lookup sets
 its own identifier, which replaces the one before, and no tenant is set. The
-tenant lookup, your `resolveTenant`, public-tenancy and workspace-selection
+tenant lookup, your `tenants.resolve`, public-tenancy and workspace-selection
 hooks and the route's tenant transaction come after it has committed, so the
 request never holds a second connection while it is open.
 
@@ -280,7 +280,7 @@ lookup key is listed with its address and is revoked by `id` as well.
 effective workspace role and the current credential's abilities.
 
 To suspend a whole workspace, set `tenant.status` to `suspended` using the
-operations connection. The generated resolver admits only rows with
+operations connection. The built-in lookup admits only rows with
 `status = 'active'`. Set the status back to `active` to reopen the workspace.
 In-flight work that already established the workspace can finish.
 
@@ -301,29 +301,35 @@ Configure the same application prefix and token pepper on producers and
 workers. Strata derives a separate signing key for the queue. Changing the
 prefix or rotating the pepper invalidates outstanding signatures. Drain
 queued and failed jobs before either change. Supplying a custom
-`queueIdentity` replaces automatic signing with your own admission policy.
+`queue.identity` replaces automatic signing with your own admission policy.
 
-For a user-authorized job configure `queueIdentity.handoff` at boot using
+For a user-authorized job configure `queue.identity.handoff` using
 `createQueueHandoff` from `@getstrata/core/queue/createAppQueue`. Use
 `createIdentityQueue` to sign the selected tenant and principal from the
 established request. Carry the account `id`, `authVersion`, current `abilities`
 and any `tokenId`. Allow unsigned application jobs only by name in
-`queueIdentity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
+`queue.identity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
 always admitted. Keep system actors separate from user actions.
 
-For example, set `queueIdentity` with a dedicated application key and stable audience:
+For example, set the identity with a dedicated application key and stable audience:
 
 ```ts
 import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
 
-const queueIdentity = {
-	handoff: createQueueHandoff({ key: queueSigningKey, audience: 'orders' }),
-	systemJobs: ['orders.expire'],
-};
+export default defineApplication({
+	name: 'orders',
+	auth,
+	queue: {
+		identity: {
+			handoff: createQueueHandoff({ key: queueSigningKey, audience: 'orders' }),
+			systemJobs: ['orders.expire'],
+		},
+	},
+});
 ```
 
-Pass `queueIdentity` to `defineApp`. Obtain `queueSigningKey` from your deployment
-secrets and use the same bytes and audience in all producers and workers.
+Obtain `queueSigningKey` from your deployment secrets and use the same bytes and audience
+in all producers and workers.
 
 Inside an ordinary job handler pass its verified context to the following
 helper. A command supplies its trusted principal and tenant alongside its
@@ -361,7 +367,7 @@ Anonymous tenant selection is independent of public-read admission. `FEATURE_PUB
 
 ## Background jobs
 
-Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. Execution envelopes name a tenant by id only (`tenant: { id }`, a `TenantRef`); a `slug` or any other field is rejected at admission. A job whose verified envelope carries a tenant id has that tenant resolved through the application's `resolveTenant` before the attempt starts, and runs inside the resolved `TenantContext`, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be established, the attempt fails before the job is constructed. A missing or mismatched tenant, or an answer that cannot be copied (a throwing property getter, or metadata `structuredClone` rejects), is recorded as a failed job at once. A resolver that throws is retried within the queue retry policy, then recorded. `context.tenant` is a frozen copy of the resolved `TenantContext`, so later changes to the resolver's object (a cached one, for example) cannot move the running job to another tenant. Outbox listeners get the same copy. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant-signed jobs receive no unscoped session. With a configured policy, use `await context.withTenantDatabase(work)` for a short transaction restricted to that verified tenant. Keep external calls outside the callback. A retry resolves the tenant again and opens fresh transactions. System jobs without a tenant get the application session and run outside the caller's tenant cache partition, including inline dispatch.
+Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. Execution envelopes name a tenant by id only (`tenant: { id }`, a `TenantRef`); a `slug` or any other field is rejected at admission. A job whose verified envelope carries a tenant id has that tenant resolved through the application's `tenants.resolve` before the attempt starts, and runs inside the resolved `TenantContext`, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be established, the attempt fails before the job is constructed. A missing or mismatched tenant, or an answer that cannot be copied (a throwing property getter, or metadata `structuredClone` rejects), is recorded as a failed job at once. A resolver that throws is retried within the queue retry policy, then recorded. `context.tenant` is a frozen copy of the resolved `TenantContext`, so later changes to the resolver's object (a cached one, for example) cannot move the running job to another tenant. Outbox listeners get the same copy. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant-signed jobs receive no unscoped session. With a configured policy, use `await context.withTenantDatabase(work)` for a short transaction restricted to that verified tenant. Keep external calls outside the callback. A retry resolves the tenant again and opens fresh transactions. System jobs without a tenant get the application session and run outside the caller's tenant cache partition, including inline dispatch.
 
 To have the framework do that for a whole job, set `tenantScope = 'database'`:
 
@@ -391,7 +397,7 @@ Owned session transactions defer after-commit model effects until durability. A 
 ## Tenant context shape
 
 `TenantContext` is `{ id, slug, metadata? }`. It has no index signature: put application
-fields (plan, region, locale) in `metadata`, which your `resolveTenant` fills from the
+fields (plan, region, locale) in `metadata`, which your `tenants.resolve` fills from the
 tenant row. HTTP keeps only these three fields when it snapshots the resolved tenant.
 
 ## Tenant-scoped cache
@@ -449,7 +455,7 @@ transaction is refused. An envelope that names a tenant, a request, and an execu
 without a system actor can enter only the envelope's tenant (`Established tenant identity
 mismatch.`).
 
-To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
+To share one cache across tenants, opt out: `cache: { tenantScoped: false }` in `defineApplication`,
 or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
 every key and tag your application uses is already tenant-qualified or genuinely
 global. If code must target a known partition, wrap it in
@@ -461,14 +467,16 @@ application-wide cache.
 
 Core tenant context requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
 
-With tenancy enabled, bind `CORE_TENANT_RESOLVER_TOKEN` from `@getstrata/core/contracts/serviceTokens` to an asynchronous application resolver before constructing routes. The kernel uses it after authentication selects the tenant ID. It must return that same ID; null produces 403 rather than falling back to a different tenant, and returning another identity is rejected. Direct middleware callers can pass `createTenantMiddleware({ resolveTenant })`. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers have their own `resolveTenant` option; supply the same application resolver there when listeners require metadata.
+With tenancy enabled, supply an asynchronous application resolver as `tenants.resolve` (see [shared tenant lookups](#shared-tenant-lookups-across-adapters)). It must return the ID it was asked for. Direct middleware callers can pass `createTenantMiddleware({ resolveTenant })`. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers use the same `tenants.resolve`.
 
-Bind `CORE_THROTTLE_QUOTA_POLICY_TOKEN` to a synchronous `ThrottleQuotaPolicy` for the kernel's throttled API routes, or pass `quotaPolicy` directly to `createThrottleMiddleware` / `createMemoryThrottleMiddleware`:
+Declare a synchronous `ThrottleQuotaPolicy` under `CORE_THROTTLE_QUOTA_POLICY_TOKEN` for the kernel's throttled API routes, or pass `quotaPolicy` directly to `createThrottleMiddleware` / `createMemoryThrottleMiddleware`:
 
 ```ts
 import { CORE_THROTTLE_QUOTA_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { valueService } from '@getstrata/core/contracts/services';
 
-container.set(CORE_THROTTLE_QUOTA_POLICY_TOKEN, ({ tenant, maxAttempts }) => {
+// src/providers/throttleQuota.ts
+export default valueService(CORE_THROTTLE_QUOTA_POLICY_TOKEN, ({ tenant, maxAttempts }) => {
 	return tenant?.metadata?.entitlement === 'education' ? 240 : maxAttempts;
 });
 ```
@@ -509,7 +517,9 @@ Use the same application namespace and bucket configuration on every replica. Th
 
 A route declared with `auth: "public-read"` admits anonymous HTML or JSON reads when `FEATURE_PUBLIC_READS` is exactly `true`, and requires authentication otherwise. JSON routes still compose the normal API group, and writes/admin routes retain their authentication, CSRF, ability and policy checks. Public-read admission does not authorize arbitrary business resources.
 
-When tenancy is enabled, pass `publicTenancy` to `defineApp` in your generated app's `src/bootstrap/createApp.ts`. For example, supply an explicit map of approved hostnames to existing tenant IDs:
+With tenancy enabled, `tenants.publicHost` in `defineApplication` names the workspace that a
+hostname serves guests from. For example, supply an explicit map of approved hostnames to
+existing tenant IDs:
 
 ```typescript
 const approvedDomains = new Map([
@@ -517,17 +527,21 @@ const approvedDomains = new Map([
 	['outlet.example.com', 2],
 ]);
 
-const { bootstrapApp, createApp, createAppServer } = defineApp({
-	...appDefinition,
-	publicTenancy: {
-		resolveTenantId: async (hostname) => approvedDomains.get(hostname) ?? null,
-	},
+export default defineApplication({
+	name: 'shop',
+	tenancy: 'rls',
+	auth,
+	tenants: { publicHost: async (hostname) => approvedDomains.get(hostname) ?? null },
 });
 ```
 
-The same `PublicTenancyOptions` contract supports an application-owned lookup service. In `defineApp`, HTTP admission and `CORE_PUBLIC_TENANCY_TOKEN` use the same configured resolver or production default. That default maps only the `APP_URL` host to tenant 1, so a production boot (and `bun strata secrets:check`) with tenancy on and neither `publicTenancy` nor `createPublicTenancy` prints a warning saying so. A generated RLS app ships a `createPublicTenancy` in `src/bootstrap/createApp.ts` that states this mapping in production; extend its map with your hostnames.
-
-For per-boot configuration, pass a synchronous `createPublicTenancy({ environment, invoke })` factory to `defineApp`. It receives the validated boot environment and can capture `invoke` for later lookups in its returned `PublicTenancyOptions`. Call `invoke` from `resolveTenantId` when handling a request. An HTTP disconnect or a caller-supplied abort signal cancels the lookup. Outside HTTP, cancellation uses the caller-supplied signal and application lifecycle. Each boot captures its own resolver; proxy trust comes from that boot's `TRUSTED_PROXIES` and `TRUST_FORWARDED_HOST`. If the factory returns `undefined`, the boot uses the static `publicTenancy` object when supplied, then the ordinary environment defaults. When the factory supplies a resolver, that resolver handles every lookup for the boot.
+`publicHost(hostname, { environment, invoke })` also receives the validated environment of
+the boot and `invoke` for a lookup in the database. An HTTP disconnect or a caller-supplied
+abort signal cancels the lookup; outside HTTP, cancellation follows that signal and the
+application lifecycle. Without it, production serves workspace 1 on the `APP_URL` host
+only, and a production boot (and `bun strata secrets:check`) prints a warning that says so.
+Proxy trust comes from the boot's `TRUSTED_PROXIES` and `TRUST_FORWARDED_HOST`.
+`CORE_PUBLIC_TENANCY_TOKEN` and HTTP admission use the same resolver.
 
 The application owns the approved-domain directory, its uniqueness, administrative changes and persistence. The framework passes only a normalized hostname (case folded, IDNA encoded, one terminal dot removed, port omitted), validates the positive safe-integer identity, then uses the ordinary tenant resolver and RLS scope. Use the exported `normalizeTenantHostname` for domain storage. Unknown hosts or missing tenants return 403, with no default-tenant fallback. Resolver outages propagate through the normal error boundary and never select another tenant. Production/staging anonymous requests without a public resolver are denied, including login pages; single-tenant `TENANCY_DRIVER=none` retains its existing synthetic identity.
 
@@ -535,13 +549,16 @@ The native server records the immediate socket peer separately from the forwarde
 
 Host selection applies to signed-in requests as well as anonymous requests. Changing hosts rechecks workspace membership. SCIM uses its separate provisioning credential and tenant selection. Keep the canonical URL for signed links.
 
-Without an explicit resolver, generated apps keep the production/staging default of mapping the `APP_URL` hostname to starter tenant 1 with no trusted proxy. An explicit resolver handles host selection in every environment. It includes the `APP_URL` hostname only if the application's lookup approves it. Keep `APP_URL` set to the app's canonical public URL for signed links and redirects. `CSRF_TARGET_ORIGIN` remains a separate single-origin setting. Approving a tenant hostname does not add it to the CSRF origin policy.
+A resolver handles host selection in every environment. It includes the `APP_URL` hostname
+only if its lookup approves it. Keep `APP_URL` set to the app's canonical public URL for
+signed links and redirects. `CSRF_TARGET_ORIGIN` remains a separate single-origin setting.
+Approving a tenant hostname does not add it to the CSRF origin policy.
 
 `FEATURE_PUBLIC_READS` does not enable guest `x-tenant-id` selection. Development tests that select guest tenants opt in with `TENANT_DEV_HEADERS=true`, which production and staging reject. A tenancy-enabled production login or storefront needs the public host binding. The secrets guard allows public reads; they do not bypass the host resolver or authentication on other routes. The framework creates no domain table or migration, rewrites no data and approves no wildcard hosts.
 
 ### Shared tenant lookups across adapters
 
-Set `defineApp({ resolveTenant })` to customize the trusted tenant lookup used by the built-in HTTP auth adapters, SCIM, jobs and durable outbox delivery in RLS apps. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. A custom HTTP metadata adapter supplies its own tenant lookup. Authentication and membership checks continue to use the restricted runtime connection.
+The built-in workspace lookup refuses a suspended workspace; a custom one owns that check. Set `tenants.resolve` in `defineApplication` to customize the trusted tenant lookup used by the built-in HTTP auth adapters, SCIM, jobs and durable outbox delivery in RLS apps. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. A custom HTTP metadata adapter supplies its own tenant lookup. Authentication and membership checks continue to use the restricted runtime connection.
 
 Core tenant and account lookups use typed queries with bound identifiers. Under RLS, keep tenant-specific work on the database session supplied to the request or job.
 

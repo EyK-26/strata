@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 
 import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { ValidationError } from '@getstrata/core/errors/http';
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import {
@@ -14,6 +13,8 @@ import {
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createWebErrorMiddleware, withJsonErrorHandling } from '@getstrata/core/http/response';
 import { createWebLayoutDataResolver } from '@getstrata/core/view/webLayoutData';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 const options = {
 	secret: 'native-csrf-lifecycle-fixture-secret-at-least-32-characters',

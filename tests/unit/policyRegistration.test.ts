@@ -1,10 +1,10 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { definePolicies, Policy, PolicyGate, policyResource } from '@getstrata/core/auth/policy';
+import { Policy, PolicyGate, policyResourceName } from '@getstrata/core/auth/policy';
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
 import { createPolicyProvider } from '../../src/bootstrap/application/policy';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -13,20 +13,6 @@ class ViewPolicy extends Policy {
 		return true;
 	}
 }
-
-test('policy maps snapshot resource keys and resource helpers reject unregistered runtime values', () => {
-	const source = { notes: new ViewPolicy() };
-
-	const policies = definePolicies(source);
-
-	source.notes = new ViewPolicy();
-	expect(Object.isFrozen(policies)).toBe(true);
-	expect(policies.notes).not.toBe(source.notes);
-	expect(policyResource(policies, 'notes')).toBe('notes');
-	expect(() => Reflect.apply(policyResource, undefined, [policies, 'missing'])).toThrow(
-		'Unknown policy resource "missing".',
-	);
-});
 
 test('unknown resource diagnostics do not grant access or replace ordinary denials', async () => {
 	const unknown: string[] = [];
@@ -55,7 +41,6 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 
 			await provider.register?.({
 				container,
-				config: new ConfigStore(),
 				dependencies,
 				invoke: dependencies.invoke,
 				onCleanup() {},
@@ -67,7 +52,7 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 			expect(warn).toHaveBeenCalledTimes(APP_ENV === 'development' ? 1 : 0);
 
 			if (APP_ENV === 'development') {
-				expect(warn.mock.calls[0]?.[0]).toContain('defineApp({ policies })');
+				expect(warn.mock.calls[0]?.[0]).toContain('src/policies');
 			}
 		}
 
@@ -77,7 +62,6 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 
 		await createPolicyProvider({}).register?.({
 			container,
-			config: new ConfigStore(),
 			dependencies,
 			invoke: dependencies.invoke,
 			onCleanup() {},
@@ -86,4 +70,12 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 	} finally {
 		warn.mockRestore();
 	}
+});
+
+test('a policy class that names no resource is refused', () => {
+	class Nameless extends Policy {
+		static resource = '';
+	}
+
+	expect(() => policyResourceName(Nameless)).toThrow('Policy class Nameless names no resource');
 });

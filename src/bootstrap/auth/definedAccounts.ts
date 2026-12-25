@@ -2,7 +2,7 @@ import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { modelFieldKind } from '@getstrata/core/database/model';
 /**
- * What `defineApp` derives from an auth configuration that names its users model: the account
+ * What `defineApplication` derives from an auth configuration that names its users model: the account
  * directory, the account services, the framework's models and every account route.
  */
 import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
@@ -41,13 +41,12 @@ export function isAuthDefinition(auth: unknown): auth is AuthDefinition {
 type RouteFactory = (
 	dependencies: AppDependencies,
 	modules: readonly AppModule[],
-	options: { frontend: FrontendMode },
+	options: { frontend: FrontendMode; inspecting?: boolean },
 ) => AppRouteDeclarations;
 
 export function composeDefinedAccounts(
 	definition: AuthDefinition,
 	application: {
-		readonly root: string;
 		readonly tenancy: 'none' | 'rls';
 		readonly frontend: FrontendMode;
 	},
@@ -126,7 +125,7 @@ export function composeDefinedAccounts(
 			...[model, ...frameworkModels].filter((entry) => !declared.includes(entry)),
 		],
 		routes:
-			(applicationRouteFactory: RouteFactory): RouteFactory =>
+			(applicationRouteFactory: RouteFactory, root: string): RouteFactory =>
 			(dependencies, modules, options) => {
 				const services = dependencies.container.resolve(provider.token);
 
@@ -144,7 +143,7 @@ export function composeDefinedAccounts(
 						passkeys,
 						...services.config.providers,
 					},
-					{ frontend: options.frontend, root: application.root },
+					{ frontend: options.frontend, root },
 				);
 
 				return composeRouteMaps(

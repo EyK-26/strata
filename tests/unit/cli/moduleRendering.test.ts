@@ -22,7 +22,6 @@ for (const { profile } of baselines) {
 
 		try {
 			await mkdir(join(directory, 'src/models'), { recursive: true });
-			await writeFile(join(directory, 'src/models/register.ts'), '// Existing model registry\n');
 
 			if (profile.views) {
 				await mkdir(join(directory, 'views'));
@@ -79,10 +78,6 @@ for (const { profile } of baselines) {
 
 				expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(page)).not.toThrow();
 			}
-
-			expect(await readFile(join(directory, 'src/models/register.ts'), 'utf8')).toBe(
-				'// Existing model registry\n',
-			);
 		} finally {
 			output.restore();
 			process.chdir(previousCwd);
@@ -159,9 +154,8 @@ if (module.abilities?.member?.length !== 5 || rlsModule.abilities?.member?.lengt
 import RequestPolicy from "./policies/RequestPolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
-const policy = module.policies?.requests;
-if (!(policy instanceof RequestPolicy)) throw new Error("Generated module lost genuine policy construction.");
-for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
+if (module.policies?.[0] !== RequestPolicy) throw new Error("Generated module lost its policy class.");
+gate.register("requests", new RequestPolicy());
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
  if(await gate.allows("requests","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {

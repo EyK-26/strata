@@ -1,192 +1,41 @@
-import {
-	defaultDatabaseUrl,
-	defaultMigrationDatabaseUrl,
-	defaultOperationsDatabaseUrl,
-} from './databaseDefaults.ts';
-import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
+import type { StarterFeaturePlan } from './featurePlan.ts';
 
-function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
+/** A project name as `defineApplication` accepts one. */
+function applicationName(projectName: string): string {
+	return (
+		projectName
+			.toLowerCase()
+			.replaceAll('_', '-')
+			.replace(/^[^a-z]+/, '') || 'app'
+	);
+}
+
+/** `src/app.ts`: the application definition, naming only what the application uses. */
+function renderApplicationTs(projectName: string, plan: StarterFeaturePlan): string {
 	const { layers, decisions } = plan;
 
-	const defaults = {
-		APP_KEY_PREFIX: projectName,
-		DATABASE_URL: defaultDatabaseUrl(projectName),
-		MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(projectName),
-		...(decisions.rls
-			? { OPERATIONS_DATABASE_URL: defaultOperationsDatabaseUrl(projectName) }
-			: {}),
-		CACHE_DRIVER: layers.cache,
-		QUEUE_DRIVER: layers.queue,
-		MAIL_DRIVER: layers.mail,
-		// Account capabilities are in config/auth.ts. A container never sees .env, so settings
-		// every environment needs live here; the environment can still override each one.
-		// Production refuses any other value; stating it here keeps it out of the Dockerfile.
-		AUTH_DEV_HEADERS: 'false',
-		...(decisions.token ? { API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
-	};
+	const entries = [
+		`name: ${JSON.stringify(applicationName(projectName))},`,
+		layers.frontend === 'react' ? 'frontend: "react",' : undefined,
+		decisions.rls ? 'tenancy: "rls",' : undefined,
+		'auth,',
+		decisions.serverViews
+			? 'routes: { api: apiRoutes, web: webRoutes },'
+			: 'routes: { api: apiRoutes },',
+		layers.extras.metrics ? 'metrics: true,' : undefined,
+		layers.extras.billing ? 'billing: true,' : undefined,
+		layers.extras.webhooks ? 'webhooks: true,' : undefined,
+		decisions.rls ? 'runtimeGrants,' : undefined,
+	].filter((entry) => entry !== undefined);
 
-	return `/** Application choices; secrets and deployment values belong in the environment. */
-export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
-`;
-}
-
-/**
- * Guests have no account, so the hostname picks their workspace. Production serves workspace 1
- * on the APP_URL host; every other host answers 403. Outside production guests use workspace 1.
- */
-const PUBLIC_TENANCY = `
-  // Guest pages (/, /login, /register) run in the workspace their hostname maps to.
-  // Map each public hostname to its workspace id; unknown hosts answer 403.
-  createPublicTenancy: ({ environment }) => {
-    if (!isProductionEnv(environment)) {
-      return undefined; // Outside production every guest uses workspace 1.
-    }
-
-    const approved = new Map([[new URL(String(environment.APP_URL)).hostname, 1]]);
-
-    return { resolveTenantId: async (hostname) => approved.get(hostname) ?? null };
-  },`;
-
-function renderCreateAppTs(plan: StarterFeaturePlan): string {
-	return `import { applicationRoutes, defineApp, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
-import { resolve } from "node:path";
-import config from "../config/app.ts";
-import paths from "../../strata.config.ts";
-import { databaseOptions } from "./database.ts";
-import auth from "../config/auth.ts";
-import { modelDefinitions } from "../models/register.ts";
-import apiRoutes from "../routes/api.ts";
-import webRoutes from "../routes/web.ts";
-import { policies } from "../policies/register.ts";
-${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
-import { ensureAppDatabase } from "./ensureDatabase.ts";
-${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
-// \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
-const {
-  accountCommands,
-  accounts,
-  accountServices,
-  bootstrapApp,
-  checkEnvironment,
-  createApp,
-  createAppServer,
-  inspectRoutes,
-  loadAppModules,
-  migrations,
-} = defineApp({
-  ...config,
-  root: resolve(import.meta.dir, "../.."),
-  modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
-  database: databaseOptions,
-  auth,
-  billing: ${plan.layers.extras.billing},
-  webhooks: ${plan.layers.extras.webhooks},
-  models: modelDefinitions,
-  policies,
-  routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
-  migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants, initializeLocalWorkspace: true' : ''} },
-  ensureDatabase: ensureAppDatabase,
-  outbox: { listeners },
-${
-	plan.decisions.rls
-		? `
-  activeTenantsOnly: true,${PUBLIC_TENANCY}`
-		: ''
-}
+	return `import { defineApplication } from "@getstrata/bootstrap/application";
+import auth from "./config/auth.ts";
+${decisions.rls ? 'import { runtimeGrants } from "./db/runtimeGrants.ts";\n' : ''}import apiRoutes from "./routes/api.ts";
+${decisions.serverViews ? 'import webRoutes from "./routes/web.ts";\n' : ''}
+export default defineApplication({
+${entries.map((entry) => `  ${entry}`).join('\n')}
 });
-
-export {
-  accountCommands,
-  accounts,
-  accountServices,
-  bootstrapApp,
-  checkEnvironment,
-  createApp,
-  createAppServer,
-  inspectRoutes,
-  loadAppModules,
-  migrations,
-};
-export type { BootstrappedApp, BootstrapOptions };
 `;
 }
 
-function renderServerTs(): string {
-	return `import { serveApplication } from "@getstrata/bootstrap/application";
-import { createAppServer } from "./createApp.ts";
-
-// A boot failure prints its message and exits with status 1.
-await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailure: true });
-`;
-}
-
-function renderStrataConfigTs(): string {
-	return `import config from "./src/config/app.ts";
-
-export default {
-  application: "./src/bootstrap/createApp.ts",
-  server: "./src/bootstrap/server.ts",
-  schedule: "./src/bootstrap/schedule.ts",
-  modulesDirectory: "./src/modules",
-  commands: "./src/cli/register.ts",
-  seed: "./src/db/seed.ts",
-  capabilities: {
-    views: config.frontend.startsWith("react"),
-    redisQueue: (process.env.QUEUE_DRIVER ?? config.defaults.QUEUE_DRIVER).trim() === "redis",
-  },
-};
-`;
-}
-
-function renderOutboxRegistryTs(): string {
-	return `import type { DurableListener } from "@getstrata/core/events/outbox";
-
-/** Register a listener for each event you publish. */
-const listeners: readonly DurableListener[] = [];
-
-export { listeners };
-`;
-}
-
-function renderScheduleTs(plan: StarterFeaturePlan): string {
-	const tables = starterCredentialTables();
-
-	// Every starter has account tables, so credential pruning is always scheduled.
-	const pruning = `\n    authCredentialPruning: { invoke: app.${plan.decisions.rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`;
-
-	return `import { createAppSchedule } from "@getstrata/bootstrap/schedule";
-import type { CommandBootstrappedApp } from "@getstrata/bootstrap/application";
-
-export function createSchedule(app: Pick<CommandBootstrappedApp, "invoke" | "auditExport" | "moduleSchedules"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
-  const schedule = createAppSchedule({
-    invoke: app.invoke,${plan.decisions.rls ? '\n    operations: app.operations,' : ''}
-    auditExport: app.auditExport,
-    configure: app.moduleSchedules,
-    environment,${pruning}
-  });
-
-  return schedule;
-}
-`;
-}
-
-/** A single application-owned policy map. */
-function renderPoliciesRegisterTs(): string {
-	return `import { definePolicies } from "@getstrata/core/auth/policy";
-
-// Import your policy classes here, under the resource names your routes use.
-const policies = definePolicies({});
-
-export { policies };
-`;
-}
-
-export {
-	renderConfigTs,
-	renderCreateAppTs,
-	renderOutboxRegistryTs,
-	renderPoliciesRegisterTs,
-	renderScheduleTs,
-	renderServerTs,
-	renderStrataConfigTs,
-};
+export { renderApplicationTs };

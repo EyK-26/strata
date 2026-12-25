@@ -1,20 +1,19 @@
-import { defineApp } from '../../src/bootstrap/application';
+import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import type { ServiceToken } from '../../src/core/contracts/token';
 import type { User } from '../helpers/definedUser';
 
 declare const users: typeof User & never;
 
-declare const application: Omit<Parameters<typeof defineApp>[0], 'auth'>;
+declare const application: Omit<Parameters<typeof composeDefinition>[0], 'auth'>;
 
 type ServicesOf<T> = T extends ServiceToken<infer S> ? S : never;
 
-const app = defineApp({
+const app = composeDefinition({
 	...application,
 	frontend: 'react',
 	tenancy: 'none',
 	database: () => ({ url: '' }),
-	outbox: { listeners: [] },
 	auth: defineAuth({ model: users, oidc: true }),
 });
 

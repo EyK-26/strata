@@ -1,4 +1,3 @@
-export { discoverCommands } from './projectCommands.ts';
 export { loadAppCommands, resolveApp } from './resolveApp.ts';
 export { runCli } from './runCli.ts';
 export type {
@@ -8,10 +7,10 @@ export type {
 	CommandContract,
 	CommandContracts,
 	CommandOption,
+	NamedCommand,
 	RunCliOptions,
 	StrataAppConfig,
 	StrataCommand,
 	StrataCommandLoader,
 	StrataCommandMap,
-	StrataFileConfig,
 } from './types.ts';

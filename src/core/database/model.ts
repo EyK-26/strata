@@ -1128,7 +1128,14 @@ export type {
 	ModelFields,
 	ModelFieldType,
 } from './modelAuthoring';
-export { field, isModelClass, modelColumns, modelFieldKind, modelTable } from './modelAuthoring';
+export {
+	defineAccountModel,
+	field,
+	isModelClass,
+	modelColumns,
+	modelFieldKind,
+	modelTable,
+} from './modelAuthoring';
 export { defineModel } from './modelDeclaration.ts';
 export { BoundModelFacade, createBoundModel, modelFacade, modelStatics } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';

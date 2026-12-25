@@ -39,6 +39,11 @@ export interface MetadataPorts {
 	memberships(user: AuthUser): Promise<EstablishedRequest['memberships']>;
 	userTenantId(userId: number): Promise<number>;
 	tenant(id: number): Promise<TenantContext | null>;
+	/**
+	 * Runs one request's `authenticate` and `memberships` calls in one transaction when the
+	 * credential allows it. Absent where each lookup opens its own.
+	 */
+	identify?<T>(request: Request, lookups: () => Promise<T>): Promise<T>;
 }
 
 export interface MetadataFactory {

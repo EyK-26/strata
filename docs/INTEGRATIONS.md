@@ -28,9 +28,10 @@ SCIM lifecycle events carry fixed labels, including `auth.account-suspension`, `
 ## Billing
 
 ```ts
-// src/bootstrap/createApp.ts
-defineApp({
-	// ...
+// src/app.ts
+export default defineApplication({
+	name: 'shop',
+	auth,
 	billing: {
 		async onEvent(event, { database }) {
 			// Map event.data.object to your plans; the update commits with the subscription.
@@ -47,7 +48,7 @@ The framework records the event id and applies the subscription update in the sa
 
 ## Outbound webhooks
 
-`webhooks: true` in `defineApp` enables outbound delivery; `bun strata install webhooks` adds it with the migration file, and `--webhooks` does both in a new app. It manages workspace-owned subscriptions and delivery history under RLS. A verified workspace owner or administrator with MFA and the `workspace:manage` ability can manage that workspace's subscriptions. In a single-workspace app, the routes require administrator access. An API token also needs `webhooks:read` to list subscriptions and deliveries, or `webhooks:write` to create, remove and test them; in an RLS app it needs `workspace:manage` too.
+`webhooks: true` in `defineApplication` enables outbound delivery; `bun strata install webhooks` adds it with the migration file, and `--webhooks` does both in a new app. It manages workspace-owned subscriptions and delivery history under RLS. A verified workspace owner or administrator with MFA and the `workspace:manage` ability can manage that workspace's subscriptions. In a single-workspace app, the routes require administrator access. An API token also needs `webhooks:read` to list subscriptions and deliveries, or `webhooks:write` to create, remove and test them; in an RLS app it needs `workspace:manage` too.
 
 | Method   | Path                              | Purpose                                                                                                                                 |
 | -------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -219,22 +220,22 @@ Keep vendor SDKs outside `src/core/`. Wrap them in your application’s `src/mod
 
 Drivers own provider authentication, request serialization, acceptance/error interpretation, deadlines and cancellation. For an HTTP provider, compose the caller signal with a finite whole-send deadline, pass it to `fetch`, and consume or cancel the response body within that deadline. Preserve cancellation reasons and release timers/listeners in `finally`. Apply the same rules to an injected `SmtpTransport(config, message)`; only the default native SMTP implementation supplies them automatically.
 
-Provider-specific headers, including an idempotency key, can be constructor/factory configuration on an application driver. Bind the key to its logical message and follow the provider's deduplication contract; do not reuse a singleton key for unrelated mail. A fixed configured HTTPS endpoint belongs to trusted deployment configuration, not a submitted URL. Keep secrets out of logs. `createMailDriver(environment)` selects only the stock log/SMTP drivers; an arbitrary `MAIL_DRIVER` value does not register a provider. To use an application-owned driver, pass a factory to `defineApp`:
+Provider-specific headers, including an idempotency key, can be constructor/factory configuration on an application driver. Bind the key to its logical message and follow the provider's deduplication contract; do not reuse a singleton key for unrelated mail. A fixed configured HTTPS endpoint belongs to trusted deployment configuration, not a submitted URL. Keep secrets out of logs. `createMailDriver(environment)` selects only the stock log/SMTP drivers; an arbitrary `MAIL_DRIVER` value does not register a provider. To use an application-owned driver, pass a factory to `defineApplication`:
 
 ```ts
-const app = defineApp({
-	// ...
+export default defineApplication({
+	name: 'shop',
 	mail: (environment) => new HttpsMailDriver({ apiKey: environment.MAIL_API_KEY ?? '' }),
 });
 ```
 
-The factory runs once per boot with that boot's environment, before migrations or any connection, and a result without `send` refuses the boot. Every boot mode binds the resulting `Mailer` to `CORE_MAIL_TOKEN`, and the account services receive the same sender (`ApplicationAuthOptions.mail`), so verification, password reset and every other account mail go through the application's driver. Without `mail`, the boot builds the `MAIL_DRIVER` driver with `createMailDriver(environment)`. The production guard still reads `MAIL_DRIVER`: with an application driver, keep `MAIL_DRIVER=smtp`, or `MAIL_DRIVER=log` with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`. Compositions without `defineApp` can bind a driver with `createMailBindings({ driver: 'custom', mail: driver })` from `@getstrata/bootstrap`.
+The factory runs once per boot with that boot's environment, before migrations or any connection, and a result without `send` refuses the boot. Every boot mode binds the resulting `Mailer` to `CORE_MAIL_TOKEN`, and the account services receive the same sender (`ApplicationAuthOptions.mail`), so verification, password reset and every other account mail go through the application's driver. Without `mail`, the boot builds the `MAIL_DRIVER` driver with `createMailDriver(environment)`. The production guard still reads `MAIL_DRIVER`: with an application driver, keep `MAIL_DRIVER=smtp`, or `MAIL_DRIVER=log` with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`. Compositions without `defineApplication` can bind a driver with `createMailBindings({ driver: 'custom', mail: driver })` from `@getstrata/bootstrap`.
 
 `MailMessage` has no arbitrary custom-header field. Stock SMTP therefore does not promise parity with an HTTPS provider's idempotency headers. Retaining a provider-specific HTTPS driver is supported native framework usage, not a workaround that must be removed after an upgrade. It remains the driver's responsibility to honor `message.signal`; a private timeout alone does not implement caller cancellation.
 
 Resolving `send()` means the driver's acceptance contract completed, not that a message reached an inbox. A timeout or lost response may follow a real provider effect. Strata does not automatically retry custom drivers, classify every failure as definitely unsent, or guarantee exactly-once delivery. Keep uncertain outcomes and retry policy explicit in the application. Controlled loopback HTTP and SMTP tests qualify these boundaries without contacting a live provider; provider credentials, domain eligibility, production egress and delivery still require separate application verification.
 
-Mail bindings belong to an application; there is no process-wide `mailer()` singleton. `defineApp` and `createMailBindings` provide an application-lifetime `MailSender` through `CORE_MAIL_TOKEN`. SMTP configuration is validated and copied during binding assembly; sockets open only when sending. `createMailDriver(environment)` also rejects a missing SMTP host/sender rather than falling back to logged delivery. Configure the selected driver before assembly; updating environment variables does not reconfigure an existing driver.
+Mail bindings belong to an application; there is no process-wide `mailer()` singleton. `defineApplication` and `createMailBindings` provide an application-lifetime `MailSender` through `CORE_MAIL_TOKEN`. SMTP configuration is validated and copied during binding assembly; sockets open only when sending. `createMailDriver(environment)` also rejects a missing SMTP host/sender rather than falling back to logged delivery. Configure the selected driver before assembly; updating environment variables does not reconfigure an existing driver.
 
 ## Native SMTP transport
 
@@ -297,9 +298,9 @@ Use independent loaders that do not capture request or transaction state.
 
 ### Outbox delivery inspection and replay
 
-In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstrap/application`. Create an application-owned `ServiceToken<OutboxOperations>` and pass it as `outbox.operationsToken`. Resolve the token from the booted application's context in command mode. The capability belongs to that boot's outbox. `app.outbox` and `APPLICATION_OUTBOX` expose `publish`.
+A command boot returns `outboxOperations`: `bootApplication(app)` then `boot.outboxOperations`, which holds `getDelivery`, `listFailed`, `replay` and `pruneCompleted` for that boot's outbox. No other boot mode has it; `boot.outbox` and `APPLICATION_OUTBOX` expose `publish`.
 
-`await operations.getDelivery(database, eventId, listenerName)` returns a plain readonly `{ status, attempts, maxAttempts }` snapshot, or `null` for missing or inaccessible deliveries. Status is `pending`, `processing`, `failed` or `completed`; counters are safe integers. Lookup uses the compound delivery primary key, two bound identifiers and one bounded read. It exposes no payload, tenant identity, owner token or provider error message, and does not change attempts, scheduling or ownership. Valid retired listener names can be inspected without being in the current listener registry.
+`await boot.outboxOperations.getDelivery(database, eventId, listenerName)` returns a plain readonly `{ status, attempts, maxAttempts }` snapshot, or `null` for missing or inaccessible deliveries. Status is `pending`, `processing`, `failed` or `completed`; counters are safe integers. Lookup uses the compound delivery primary key, two bound identifiers and one bounded read. It exposes no payload, tenant identity, owner token or provider error message, and does not change attempts, scheduling or ownership. Valid retired listener names can be inspected without being in the current listener registry.
 
 Inspection uses the supplied owned session and its tenant/RLS policy. An authorized platform operator must explicitly establish a bypass policy for cross-tenant inspection. In applications without RLS tenancy (`tenancy: 'none'`), the application remains responsible for establishing authorized access. Invalid identifiers and corrupt metadata cause inspection to reject.
 
@@ -371,7 +372,7 @@ await notifications.queue(user, new OrderShippedNotification(message), {
 
 Here `loadNotifiable` and `notificationsFor` are application-owned functions. Use the existing identity-bound queue for authenticated work: its handoff signs the channel and payload with the actor and tenant. The worker's matching verifier admits that identity before the delivery resolver runs. Tenant context is retained; database lookups and writes must still enter the tenant policy through the attempt's `database`, `policy` and `tenant` capabilities. The resolver is called anew on every attempt, and receives a frozen payload snapshot. It must not depend on a request object or a global notification registry.
 
-The binding registers its factory in the supplied registry and rejects an occupied job name. Create the matching binding during worker assembly as well as producer assembly. Its `delivery.job` descriptor is accepted by an explicit `discoverJobs(registry, { manifest: [delivery.job] })` manifest; it is a factory descriptor, not a no-argument class for directory discovery. Separate application registries do not accept each other's private producer job merely because the job names match. Omit `retryPolicy` to inherit the owning queue's retry settings.
+The binding registers its factory in the supplied registry and rejects an occupied job name. Create the matching binding during worker assembly as well as producer assembly. Its `delivery.job` descriptor is accepted by `register: { jobs: [delivery.job] }`; it is a factory descriptor, not a no-argument class for directory discovery. Separate application registries do not accept each other's private producer job merely because the job names match. Omit `retryPolicy` to inherit the owning queue's retry settings.
 
 All selected channels and the plain payload are validated before enqueueing begins. Fan-out is sequential and **not atomic**. If the second enqueue rejects after the first succeeds, `NotificationEnqueueError.acceptedChannels` identifies the confirmed earlier acceptances and `failedChannel` identifies the rejected call; its original error is retained as a non-enumerable `cause`. A transport failure may leave even the rejected call accepted by Redis. Do not blindly retry the full fan-out: reconcile that uncertainty and use application idempotency before enqueueing a remaining subset through `delivery.enqueue(queue, channels, payload)`.
 

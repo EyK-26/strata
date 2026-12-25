@@ -105,10 +105,6 @@ async function makeModelFromTable(classParts: readonly string[], table: string):
 	if (assignable.length) {
 		console.log(`$fillable is empty. Add the columns clients may set: ${assignable.join(', ')}.`);
 	}
-
-	console.log(
-		'Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).',
-	);
 }
 
 export { makeModelFromTable };

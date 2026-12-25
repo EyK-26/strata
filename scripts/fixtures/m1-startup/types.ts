@@ -1,8 +1,6 @@
 export const STARTUP_PROBE_MODES = [
 	'success',
-	'register-failure',
-	'boot-failure',
-	'dependency-missing',
+	'open-failure',
 	'close-failure',
 	'flush-failure',
 	'drain-failure',

@@ -4,7 +4,7 @@ All public starters can run `bun strata auth:provision-admin`. The operator must
 
 ## Operator procedure
 
-1. Apply migrations separately with the deployment migration owner. The generated `0001_account_schema` migration creates the claim table.
+1. Apply migrations separately with the deployment migration owner. The generated `0002_account_schema` migration creates the claim table.
 2. Keep the HTTP server and workers stopped during provisioning. For RLS, configure the restricted runtime login in `DATABASE_URL` and a separate operations login in `OPERATIONS_DATABASE_URL`. The command verifies the runtime role and uses the operations connection for the application-wide claim. Keep the command out of HTTP routes. See [database roles](TENANCY.md).
 3. For RLS applications, create the approved workspace with `bun strata workspace:create <slug>` and configure its host mapping. Pass an existing positive safe-integer ID. Pass the returned workspace ID as `--tenant`. Omit the flag for applications without RLS.
 4. Provide a private password from your secret manager through a pipe or an ephemeral restricted secret mount. Use a unique secret of at least 16 Unicode code points and at most 256 UTF-8 bytes. One final LF/CRLF is accepted; embedded control characters, malformed UTF-8, the published demo password and oversized inputs are refused. The command hashes new credentials with Bun’s native Argon2id implementation. Do not put the password in command arguments, shell history, repository files or application environment defaults. Interactive terminal input is refused to avoid echoing it.
@@ -33,7 +33,7 @@ transaction and prints a private `otpauth://` URI. Import it into your
 authenticator and sign in with a current code. Keep the URI out of shell logs
 and shared output. Production and staging refuse this option.
 
-Use `bun run db:seed:demo` separately after migrating for a sample member account.
+Use `bun run db:seed` separately after migrating for a sample member account.
 
 ## Atomic one-time claim
 
@@ -47,6 +47,6 @@ A connection can fail after commit before the operator receives success. Inspect
 
 ## Adoption and supported customization
 
-`bun strata auth:provision-admin` runs `runInitialAdminCommand` from `@getstrata/cli/initialAdmin` for bounded input validation and credential-safe failures, then the `accountCommands.provisionInitialAdmin` that `defineApp` returns when `auth.accounts` names the account directory. It writes the account directory's user columns and the transactional claim. For a custom identity schema or administrator policy, register a distinct command such as `ops:provision-admin` in `src/cli/register.ts`. Built-in command names are reserved. Use `runInitialAdminCommand` for input validation and the framework’s hashing, transaction and RLS services for persistence. If an application's deployment is invitation-only or uses external identity, supply its appropriate administrative flow instead of creating a password account.
+`bun strata auth:provision-admin` runs `runInitialAdminCommand` from `@getstrata/cli/initialAdmin` for bounded input validation and credential-safe failures, then the `accountCommands.provisionInitialAdmin` of an application whose `auth` has accounts. It writes the account directory's user columns and the transactional claim. For a custom identity schema or administrator policy, register a distinct command such as `ops:provision-admin` in `src/commands`. Built-in command names are reserved. Use `runInitialAdminCommand` for input validation and the framework’s hashing, transaction and RLS services for persistence. If an application's deployment is invitation-only or uses external identity, supply its appropriate administrative flow instead of creating a password account.
 
 Demo seeds stay development-only. This command does not audit, disable or rotate accounts already present in the database. Additional administrators, lost-admin recovery, tenant lifecycle and session/token revocation remain explicit application administration with its own authorization/audit requirements. Provisioning does not substitute for deployment security review or provider qualification.

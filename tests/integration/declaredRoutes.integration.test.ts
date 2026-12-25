@@ -13,8 +13,9 @@ import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { required, stringRule } from '@getstrata/core/validation/rules';
 
-import { APPLICATION_URL, applicationRoutes, defineApp } from '../../src/bootstrap/application';
+import { applicationRoutes, composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { APPLICATION_URL } from '../../src/bootstrap/moduleServices';
 import { type Context, defineRoutes, get, post, resource, view } from '../../src/bootstrap/routes';
 import { defineJob } from '../../src/core/queue/job';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
@@ -299,19 +300,18 @@ test(
 				'tasks:file',
 			];
 
-			const app = defineApp({
+			const app = composeDefinition({
 				root,
 				frontend: 'react',
 				tenancy: 'rls',
 				database: () => ({ url: environment.APP_DATABASE_URL }),
 				migrations: { directory: '.' },
-				models: [User, Project, Task],
-				policies: { projects: new ProjectPolicy(), tasks: new TaskPolicy() },
-				outbox: { listeners: [] },
-				renderPage: (name: string, data: Record<string, unknown>) =>
-					`${name}|${String(data.name)}|${typeof data.url === 'function' ? data.url('dashboard') : ''}`,
 				publicTenancy: { resolveTenantId: async () => 1 },
-				discovery: {
+				register: {
+					models: [User, Project, Task],
+					policies: [ProjectPolicy, TaskPolicy],
+					renderPage: (name: string, data: Record<string, unknown>) =>
+						`${name}|${String(data.name)}|${typeof data.url === 'function' ? data.url('dashboard') : ''}`,
 					modules: [
 						{
 							name: 'abilities',
@@ -340,7 +340,8 @@ test(
 				fixture.ownRole(operationsRole);
 				await app.migrations.migrate(environment);
 
-				const server = await app.createAppServer({
+				const server = await app.boot({
+					mode: 'http',
 					environment,
 					migrate: false,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -605,7 +606,7 @@ test(
 					expect(await read(bearer(full))).toEqual(first);
 					// Jobs, listeners, commands and mail link to routes by name.
 					for (const mode of ['command', 'worker'] as const) {
-						const booted = await app.bootstrapApp({ mode, environment });
+						const booted = await app.boot({ mode, environment });
 
 						try {
 							const link = booted.url('api.projects.show', { id: 1 });

@@ -1,6 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { createTestApp, createTestClient } from '@getstrata/bootstrap/testing';
 import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { ApiTokenGuard, AuthManager, CompositeGuard } from '@getstrata/core/auth/guard';
@@ -15,6 +14,7 @@ import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createJsonErrorMiddleware } from '@getstrata/core/http/response';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { createTestClient, ownTestApp } from '../../../src/bootstrap/testing/httpClient';
 import { bounded, deferred, pending } from '../../fixtures/applicationOwnershipSupport';
 
 const environment = { APP_ENV: 'test', APP_DEBUG: 'false' };
@@ -138,7 +138,7 @@ test('explicit minimal boot owns no implicit database or listener and stop is id
 
 	const input = { ...environment };
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment: input,
 		origin,
 		start: async (captured) => {
@@ -161,13 +161,13 @@ test('explicit minimal boot owns no implicit database or listener and stop is id
 	expect(closes).toBe(1);
 	await expect(app.get('/ok')).rejects.toThrow('not accepting');
 	expect(() => app.client()).toThrow('stopping');
-	await expect(createTestApp(undefined as never)).rejects.toThrow('explicit start');
+	await expect(ownTestApp(undefined as never)).rejects.toThrow('explicit start');
 });
 
 test('real CSRF, login cookies and bearer guards stay isolated per app and per client', async () => {
-	const app = await createTestApp({ environment, origin, start: () => boot(authRoutes()) });
+	const app = await ownTestApp({ environment, origin, start: () => boot(authRoutes()) });
 
-	const otherApp = await createTestApp({
+	const otherApp = await ownTestApp({
 		environment,
 		origin,
 		start: () => boot(authRoutes('another-app-bearer')),
@@ -209,7 +209,7 @@ test('real CSRF, login cookies and bearer guards stay isolated per app and per c
 });
 
 test('application validation still returns its real error body and CSRF refresh stays explicit', async () => {
-	const app = await createTestApp({ environment, origin, start: () => boot(authRoutes()) });
+	const app = await ownTestApp({ environment, origin, start: () => boot(authRoutes()) });
 
 	try {
 		await app.withCsrf('/csrf');
@@ -232,7 +232,7 @@ test('asGuest cannot be undone by an older concurrent cookie or CSRF response', 
 	const entered = deferred(),
 		release = deferred();
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -322,7 +322,7 @@ test('closing cancels active request signals, drains actual work and then closes
 
 	let observed: AbortSignal | undefined;
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -362,7 +362,7 @@ test('closing cancels active request signals, drains actual work and then closes
 });
 
 test('client validation cannot send credentials to another authority', async () => {
-	const app = await createTestApp({ environment, origin, start: () => boot(authRoutes()) });
+	const app = await ownTestApp({ environment, origin, start: () => boot(authRoutes()) });
 
 	try {
 		for (const path of [
@@ -451,7 +451,7 @@ test('unsupported transports fail explicitly and a post-boot setup failure still
 	let closed = 0;
 
 	await expect(
-		createTestApp({
+		ownTestApp({
 			environment,
 			origin,
 			start: () =>
@@ -483,7 +483,7 @@ test('unsupported transports fail explicitly and a post-boot setup failure still
 });
 
 test('shutdown preserves a real application cleanup failure', async () => {
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -506,7 +506,7 @@ test('request cancellation cannot re-enter client creation during app stop', asy
 
 	let rejected = false;
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -553,7 +553,7 @@ test('closing cancels an unread response body before releasing application resou
 
 	let closedAfterBody = false;
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -623,7 +623,7 @@ test('a response deadline does not acknowledge the actual in-process producer', 
 test('form requests, explicit cancellation and response stream errors remain observable', async () => {
 	const controller = new AbortController();
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -668,7 +668,7 @@ test('failed body cleanup is reported and does not skip application teardown', a
 
 	const failure = new Error('body disposal failed');
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -696,7 +696,7 @@ test('failed body cleanup is reported and does not skip application teardown', a
 
 test('setup preserves both unsupported-route and actual owner cleanup failures', async () => {
 	await expect(
-		createTestApp({
+		ownTestApp({
 			environment,
 			origin,
 			start: () =>
@@ -710,7 +710,7 @@ test('setup preserves both unsupported-route and actual owner cleanup failures',
 test('refusing a foreign cookie still disposes its real response body', async () => {
 	let cancelled = false;
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -763,7 +763,7 @@ test('a borrowed client refuses work if its original application stops before di
 });
 
 test('a bodyless response can set a scoped cookie that expires between requests', async () => {
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -802,7 +802,7 @@ test('a bodyless response can set a scoped cookie that expires between requests'
 test('invalid cookies preserve both the validation error and a failed body cancellation', async () => {
 	const failure = new Error('dispose failed');
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>
@@ -841,7 +841,7 @@ test('resource writes preserve client identity and control verb and JSON encodin
 			body: await request.text(),
 		});
 
-	const app = await createTestApp({
+	const app = await ownTestApp({
 		environment,
 		origin,
 		start: () =>

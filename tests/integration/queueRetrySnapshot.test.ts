@@ -30,7 +30,7 @@ test('an application retains its boot retry policy when the environment changes 
 	}
 
 	try {
-		const startup = fixture.app.bootstrapApp({ environment });
+		const startup = fixture.app.boot({ environment });
 
 		// Neither the caller's object nor the process environment retargets the boot.
 		environment.QUEUE_MAX_ATTEMPTS = '1';

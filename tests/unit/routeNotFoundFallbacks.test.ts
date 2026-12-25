@@ -6,7 +6,6 @@ import {
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -18,6 +17,7 @@ import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTok
 import { createWebErrorView, type WebErrorViewInput } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { restoreEnvVar } from '../helpers/restoreEnv';

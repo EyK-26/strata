@@ -50,18 +50,7 @@ test('standalone resource maker still produces one presenter', () =>
 
 test('grouped resource files agree on model, validation, projection and policy', () =>
 	workspace(async () => {
-		const registries = ['src/models/register.ts', 'src/policies/register.ts'];
-
-		for (const path of registries) {
-			await mkdir(join(path, '..'), { recursive: true });
-			await writeFile(path, `// app owns ${path}\n`);
-		}
-
 		await makeResourceCommand('Shop/Product', '--crud');
-		for (const path of registries) {
-			expect(await readFile(path, 'utf8')).toBe(`// app owns ${path}\n`);
-		}
-
 		const [migration] = await readdir('src/db/migrations');
 
 		expect(migration).toMatch(/^\d{14}_create_shop_products\.ts$/);
@@ -215,7 +204,7 @@ for (const [reason, content] of [
 test('resource scaffold keeps trusted RLS fields out of requests, mass assignment and projections', () =>
 	workspace(async () => {
 		await mkdir('src/config', { recursive: true });
-		await writeFile('src/config/app.ts', 'export default { tenancy: "rls" };');
+		await writeFile('src/app.ts', 'export default { auth: {}, tenancy: "rls" };');
 		await makeResourceCommand('Product', '--crud');
 		const [migration] = await readdir('src/db/migrations');
 
@@ -240,18 +229,21 @@ test('the generated HTTP test signs in the way the application authenticates', (
 		await makeResourceCommand('Shop/Product', '--crud');
 		const bearer = await readFile('tests/feature/Shop/ProductResource.test.ts', 'utf8');
 
-		expect(bearer).toContain('import { createApp } from "../../../src/bootstrap/createApp.ts";');
-		expect(bearer).toContain('testEnvironment(process.env, { rls: false })');
+		expect(bearer).toContain('import app from "../../../src/app.ts";');
+		expect(bearer).toContain('testEnvironment(process.env, app)');
 		expect(bearer).toContain('abilities: resourceAbilities("shop-products")');
 		expect(bearer).toContain('client.actingAs({ bearer: token })');
 		expect(bearer).not.toContain('withCsrf');
 
 		await mkdir('src/config', { recursive: true });
-		await writeFile('src/config/app.ts', 'export default { frontend: "react", tenancy: "rls" };');
+		await writeFile(
+			'src/app.ts',
+			'export default { auth: {}, frontend: "react", tenancy: "rls" };',
+		);
 		await makeResourceCommand('Note', '--crud');
 		const cookie = await readFile('tests/feature/NoteResource.test.ts', 'utf8');
 
-		expect(cookie).toContain('testEnvironment(process.env, { rls: true })');
+		expect(cookie).toContain('testEnvironment(process.env, app)');
 		expect(cookie).toContain('await client.withCsrf();');
 		expect(cookie).not.toContain('bearer');
 		expect(cookie).not.toContain('resourceAbilities');
@@ -265,25 +257,21 @@ test('repeated CRUD flags fail before creating files', () =>
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(['routes', 'routes/api.ts']);
 	}));
 
-test('model -a and resource --crud register the complete feature without editing application registries', () =>
+test('model -a and resource --crud register the complete feature by discovery alone', () =>
 	workspace(async () => {
 		const { makeModelCommand } =
 			await import('../../../packages/strata-cli/src/scaffold/makeModel');
 
-		await writeFile('strata.config.ts', 'export default { modulesDirectory: "features" };');
 		await makeModelCommand('-a', 'Product');
-		await makeResourceCommand('Shop/Order', '--crud', '--register');
-		for (const [name, route, folder] of [
-			['Product', 'products', ''],
-			['Order', 'shop-orders', 'Shop/'],
+		await makeResourceCommand('Shop/Order', '--crud');
+		await expect(readdir('src/modules')).rejects.toMatchObject({ code: 'ENOENT' });
+		for (const [name, folder] of [
+			['Product', ''],
+			['Order', 'Shop/'],
 		] as const) {
-			const manifest = await readFile(`features/resource-${route}/index.ts`, 'utf8');
-
-			expect(manifest).toContain('models: [ResourceModel]');
-			expect(manifest).toContain(`new ${name}Policy()`);
-			expect(manifest).not.toContain('routes');
-			expect(manifest).toContain(`abilities: { member: resourceAbilities("${route}") }`);
 			for (const path of [
+				`src/models/${folder}${name}.ts`,
+				`src/policies/${folder}${name}Policy.ts`,
 				`src/db/factories/${folder}${name}Factory.ts`,
 				`src/db/seeders/${folder}${name}Seeder.ts`,
 				`src/http/requests/${folder}Update${name}Request.ts`,
@@ -292,21 +280,24 @@ test('model -a and resource --crud register the complete feature without editing
 				expect(await Bun.file(path).exists()).toBe(true);
 			}
 		}
+
+		// The class name alone would decide for "orders"; the route is /shop-orders.
+		expect(await readFile('src/policies/Shop/OrderPolicy.ts', 'utf8')).toContain(
+			'static resource = "shop-orders";',
+		);
+		expect(await readFile('src/policies/ProductPolicy.ts', 'utf8')).not.toContain(
+			'static resource',
+		);
 	}));
 
-test('CRUD registration detects prior module entrypoints and invalid combinations without partial output', () =>
+test('invalid combinations and a second generation leave no partial output', () =>
 	workspace(async () => {
 		const { makeModelCommand } =
 			await import('../../../packages/strata-cli/src/scaffold/makeModel');
 
 		await expect(makeModelCommand('Product', '-a', '--table=other')).rejects.toThrow('alone');
-		await expect(makeResourceCommand('Product', '--register')).rejects.toThrow('requires --crud');
-		await expect(
-			makeResourceCommand('Product', '--crud', '--register', '--register'),
-		).rejects.toThrow('only once');
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(['routes', 'routes/api.ts']);
-		await mkdir('src/modules/resource-products', { recursive: true });
-		await writeFile('src/modules/resource-products/index.js', 'export default {};');
+		await makeModelCommand('Product', '--all');
 		const before = (await readdir('src', { recursive: true })).sort();
 
 		await expect(makeModelCommand('Product', '--all')).rejects.toThrow('already exists');

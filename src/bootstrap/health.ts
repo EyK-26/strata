@@ -6,7 +6,7 @@ import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
 import { jsonResponse } from '@getstrata/core/http/response';
 import { RedisClient } from 'bun';
 
-import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from './config';
+import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies } from './contracts';
 
 type CheckStatus = 'ok' | 'error' | 'skipped';
@@ -440,21 +440,21 @@ class HealthRoutes {
 	constructor(dependencies: AppDependencies, options: CreateHealthRoutesOptions) {
 		this.#options = Object.freeze({ ...options });
 
-		const config = dependencies.container.has(CORE_CONFIG_TOKEN)
-			? dependencies.container.resolve(CORE_CONFIG_TOKEN)
+		const settings = dependencies.container.has(APPLICATION_SETTINGS)
+			? dependencies.container.resolve(APPLICATION_SETTINGS)
 			: undefined;
 
 		this.#probes =
 			options.probes ??
 			createHealthProbeRuntime({
 				invoke: dependencies.invoke,
-				redisUrl: config?.get<string>(REDIS_URL_CONFIG_KEY)?.trim() || undefined,
+				redisUrl: settings?.redisUrl.trim() || undefined,
 				schemaCheck: options.schemaCheck,
 				extra: options.extra,
 				timeoutMs: options.timeoutMs,
 				intervalMs: options.intervalMs,
 			});
-		this.#debug = config?.get<boolean>('app.debug') === true;
+		this.#debug = settings?.debug === true;
 
 		if (!options.probes && dependencies.container.has(CORE_HTTP_CLEANUP_TOKEN)) {
 			dependencies.container.resolve(CORE_HTTP_CLEANUP_TOKEN)(() => this.close());

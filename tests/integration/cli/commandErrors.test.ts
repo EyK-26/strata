@@ -11,12 +11,9 @@ beforeAll(async () => {
 	app = await createGeneratedCliApp();
 	// outbox:work claims nothing, so reads no table, without a registered listener.
 	await Bun.write(
-		join(app.directory, 'src/outbox/registry.ts'),
-		`import { defineDurableListener, type DurableListener } from "@getstrata/core/events/outbox";
-const listeners: readonly DurableListener[] = [
-  defineDurableListener({ name: "probe", event: "probe.created", dependencies: {}, handle() {} }),
-];
-export { listeners };
+		join(app.directory, 'src/listeners/probe.ts'),
+		`import { defineDurableListener } from "@getstrata/core/events/outbox";
+export default defineDurableListener({ name: "probe", event: "probe.created", dependencies: {}, handle() {} });
 `,
 	);
 }, 120_000);
@@ -218,15 +215,13 @@ test.each(['migrate', 'migrate:status', 'migrate:rollback', 'migrate:fresh'])(
 	60_000,
 );
 
-test('an unrecognised failure keeps the command message and --verbose shows the cause', async () => {
+test('a command that cannot boot says what is wrong, and --verbose shows the error', async () => {
 	const broken = { APP_URL: 'not a url' };
 
 	const stderr = await failing(['about'], broken);
 
-	expect(stderr).toBe(
-		`about failed. Check application configuration and registrations.\n${HINT}\n`,
-	);
-	expect(await failing(['about', '--verbose'], broken)).toContain('APP_URL');
+	expect(stderr).toBe('APP_URL must be an HTTP(S) URL without credentials.\n');
+	expect(await failing(['about', '--verbose'], broken)).toContain('TypeError');
 }, 60_000);
 
 test.each([

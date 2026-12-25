@@ -3,8 +3,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ProviderContext } from '@getstrata/bootstrap/contracts';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
@@ -21,7 +19,11 @@ import { createApplication, defineProvider } from '@getstrata/core/runtime/appli
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
-import type { AppDefinition, ApplicationAuthServices } from '../../src/bootstrap/application';
+import type { AssemblyContext } from '../../src/bootstrap/application/assembly';
+import type {
+	AppDefinition,
+	ApplicationAuthServices,
+} from '../../src/bootstrap/application/compose';
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import {
 	APPLICATION_AUDIT_EXPORT,
@@ -32,9 +34,11 @@ import {
 	createApplicationConfigProvider,
 	createApplicationProviders,
 	createApplicationServices,
-	resolveApplicationServiceConfig,
 } from '../../src/bootstrap/application/services';
+import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { providerContext as adapterContext } from '../helpers/providerContext';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
@@ -174,15 +178,15 @@ function definition(root: string): AppDefinition<ApplicationAuthServices> {
 		root,
 		database: () => UNOPENED_POSTGRES,
 		auth: { create: () => auth, token: createServiceToken('fixture.auth.services') },
-		models: [],
 
 		async migrate() {},
 		routes: () => ({}),
-		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		renderPage: (_page, data) =>
-			JSON.stringify({ user: data.currentUser, app: data.appName, oidc: data.oidcLogin }),
+		register: {
+			renderPage: (_page, data) =>
+				JSON.stringify({ user: data.currentUser, app: data.appName, oidc: data.oidcLogin }),
+		},
 	};
 }
 
@@ -211,6 +215,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 		providersFromScope(scope) {
 			const providers = createApplicationProviders({
 				definition: definition(root),
+				renderPage: definition(root).register?.renderPage,
 				env,
 				auth,
 				cache: scope.resolve(CORE_CACHE_TOKEN),
@@ -236,8 +241,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 	try {
 		const context = await handle.start();
 
-		expect(context.config.get('app.port')).toBe(1234);
-		expect(context.config.get('app.url')).toBe('https://fixture.example');
+		expect(context.container.resolve(APPLICATION_SETTINGS).appUrl).toBe('https://fixture.example');
 		expect(context.container.has(CORE_VIEW_TOKEN)).toBe(true);
 		expect(Object.keys(context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
 		const rendered = context.container.resolve(CORE_VIEW_TOKEN);
@@ -390,12 +394,11 @@ for (const appUrl of [
 	});
 }
 
-function providerContext(): ProviderContext {
+function providerContext(): AssemblyContext {
 	const container = new ServiceContainer();
 
 	return {
 		container,
-		config: new ConfigStore(),
 		dependencies: { container, invoke: unusedInvoke },
 		invoke: unusedInvoke,
 		onCleanup() {},
@@ -424,8 +427,10 @@ test('production config snapshots normalized public host and explicitly configur
 
 	expect(await tenancy.resolveTenantId('fixture.example')).toBe(1);
 	expect(await tenancy.resolveTenantId('changed.example')).toBeNull();
-	expect(context.config.get('http.csrf.targetOrigin')).toBe('https://captured.example');
-	expect(context.config.get('app.url')).toBe('https://Fixture.Example:8443');
+	expect(context.container.resolve(APPLICATION_SETTINGS)).toMatchObject({
+		csrfTargetOrigin: 'https://captured.example',
+		appUrl: 'https://Fixture.Example:8443',
+	});
 });
 
 test('production config refuses malformed public tenant hosts', async () => {
@@ -550,6 +555,7 @@ test('application view data renders established users and leaves provider select
 		providersFromScope(scope) {
 			const providers = createApplicationProviders({
 				definition: definition(root),
+				renderPage: definition(root).register?.renderPage,
 				env,
 				auth,
 				cache: scope.resolve(CORE_CACHE_TOKEN),
@@ -681,47 +687,8 @@ for (const { name, env, options, partitioned } of [
 	});
 }
 
-test('config publishes the settings used to build services without resolving them again', async () => {
-	const settings = resolveApplicationServiceConfig(
-		{ CACHE_DRIVER: 'array', CACHE_TTL_MS: '321', CACHE_MAX_ENTRIES: '17', QUEUE_DRIVER: 'sync' },
-		'/tmp',
-	);
-
-	const provider = createApplicationConfigProvider(
-		{
-			port: 8080,
-			appUrl: 'https://fixture.example',
-			databaseUrl: 'postgres://fixture/app',
-			shutdownTimeoutMs: 30000,
-			logLevel: 'info' as const,
-		},
-		{ CACHE_DRIVER: 'invalid-after-resolution', QUEUE_DRIVER: 'invalid-after-resolution' },
-		undefined,
-		settings,
-	);
-
-	const context = providerContext();
-
-	await provider.register?.(context);
-	expect(context.config.get('cache.driver')).toBe('array');
-	expect(context.config.get('cache.ttlMs')).toBe(321);
-	expect(context.config.get('cache.maxEntries')).toBe(17);
-	expect(context.config.get('queue.driver')).toBe('sync');
-});
-
-test('standalone config rejects cache and queue settings during declaration', () => {
-	const config = {
-		port: 8080,
-		appUrl: 'https://fixture.example',
-		databaseUrl: 'postgres://fixture/app',
-		shutdownTimeoutMs: 30000,
-		logLevel: 'info' as const,
-	};
-
-	expect(() => createApplicationConfigProvider(config, { CACHE_DRIVER: 'invalid' })).toThrow(
+test('an unknown cache driver is refused by name', () => {
+	expect(() => cacheStoreOptionsFromEnvironment({ CACHE_DRIVER: 'invalid' })).toThrow(
 		'CACHE_DRIVER',
-	);
-	expect(() => createApplicationConfigProvider(config, { QUEUE_DRIVER: 'invalid' })).toThrow(
-		'QUEUE_DRIVER',
 	);
 });

@@ -81,7 +81,7 @@ describe('audit JSON redaction', () => {
 });
 
 test('audit migration names must be explicit', async () => {
-	const { createAuditLogMigration } = await import('@getstrata/core/audit/exportAuditLogs');
+	const { createAuditLogMigration } = await import('../../src/core/audit/auditSchema');
 
 	expect(() => createAuditLogMigration(' ')).toThrow(TypeError);
 });

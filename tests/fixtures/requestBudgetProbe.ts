@@ -15,8 +15,7 @@ import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
-import { CORE_CONFIG_TOKEN, CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import { FormRequest } from '@getstrata/core/http/formRequest';
@@ -26,7 +25,10 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 import { required, stringRule } from '@getstrata/core/validation/rules';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 const REQUESTS = 100;
 
@@ -56,10 +58,10 @@ const application = createApplication({
 
 await application.start();
 
-const config = new ConfigStore();
+const config = runtimeSettings();
 
-config.set('app.url', 'https://probe.example');
-container.set(CORE_CONFIG_TOKEN, config);
+config.appUrl = 'https://probe.example';
+container.set(APPLICATION_SETTINGS, config);
 container.set(CORE_LOGGER_TOKEN, logger);
 container.set(HTTP_PERSISTENCE_OPTIONS, {
 	// Only the signed-in workload presents a credential, so only it reaches this.

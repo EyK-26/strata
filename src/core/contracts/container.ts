@@ -1,8 +1,8 @@
 import { assertServicePayload } from '@getstrata/core/contracts/services';
 import {
 	type AnyServiceToken,
-	createServiceToken,
 	resolveTokenValue,
+	type ServiceResolver,
 	type ServiceToken,
 	serviceTokenKey,
 	serviceTokenName,
@@ -14,11 +14,6 @@ type Key = symbol;
 
 type ServiceFactory<T> = (container: ServiceContainer) => T;
 
-interface ServiceContainerLike {
-	has(key: ServiceKey): boolean;
-	resolve<T>(key: ServiceToken<T>): T;
-}
-
 function identity(key: ServiceKey): Key {
 	return serviceTokenKey(key);
 }
@@ -28,7 +23,7 @@ function display(key: ServiceKey): string {
 }
 
 /** One engine for cached values, factories, aliases and eager initialization. */
-class ServiceContainer implements ServiceContainerLike {
+class ServiceContainer implements ServiceResolver {
 	private readonly services = new Map<Key, unknown>();
 	private singletonFactories?: Map<Key, ServiceFactory<unknown>>;
 	private bindings?: Map<Key, ServiceFactory<unknown>>;
@@ -238,72 +233,4 @@ class ServiceContainer implements ServiceContainerLike {
 	}
 }
 
-/**
- * Read-only application services that a composition root binds once its container exists.
- * Jobs and durable listeners receive `services`: before `attach`, `has` answers false and
- * `resolve` throws `unavailable`. A view is attached to one container only.
- */
-function createDeferredServices(unavailable: string): Readonly<{
-	services: ServiceContainerLike;
-	attach(container: ServiceContainerLike): void;
-}> {
-	let bound: ServiceContainerLike | undefined;
-
-	const services: ServiceContainerLike = Object.freeze({
-		has: (key: ServiceKey) => bound?.has(key) ?? false,
-		resolve<T>(key: ServiceToken<T>): T {
-			if (!bound) {
-				throw new Error(unavailable);
-			}
-
-			return bound.resolve(key);
-		},
-	});
-
-	return Object.freeze({
-		services,
-		attach(container: ServiceContainerLike) {
-			if (bound) {
-				throw new Error('These services are already attached to an application container.');
-			}
-
-			bound = container;
-		},
-	});
-}
-
-interface ConfigStoreLike {
-	get<T>(key: string): T | undefined;
-	getRequired<T>(key: string): T;
-	has(key: string): boolean;
-}
-
-/** Mutable key/value configuration of one application context. */
-class ConfigStore implements ConfigStoreLike {
-	private readonly values = new Map<string, unknown>();
-
-	set<T>(key: string, value: T): T {
-		this.values.set(key, value);
-
-		return value;
-	}
-
-	get<T>(key: string): T | undefined {
-		return this.values.get(key) as T | undefined;
-	}
-
-	getRequired<T>(key: string): T {
-		if (!this.values.has(key)) {
-			throw new Error(`Config key "${key}" is not defined.`);
-		}
-
-		return this.values.get(key) as T;
-	}
-
-	has(key: string): boolean {
-		return this.values.has(key);
-	}
-}
-
-export type { ConfigStoreLike, ServiceContainerLike, ServiceFactory, ServiceToken };
-export { ConfigStore, createDeferredServices, createServiceToken, ServiceContainer };
+export { ServiceContainer };

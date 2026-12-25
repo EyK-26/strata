@@ -309,11 +309,6 @@
 			"import": "./dist/entries/contracts/authUserDirectory.js",
 			"default": "./dist/entries/contracts/authUserDirectory.js"
 		},
-		"./contracts/container": {
-			"types": "./dist/core/contracts/container.d.ts",
-			"import": "./dist/entries/contracts/container.js",
-			"default": "./dist/entries/contracts/container.js"
-		},
 		"./contracts/di": {
 			"types": "./dist/core/contracts/di.d.ts",
 			"import": "./dist/entries/contracts/di.js",

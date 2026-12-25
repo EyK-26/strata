@@ -6,7 +6,6 @@ import type { PersistenceInvocation } from '@getstrata/core/contracts/persistenc
 import { PersistenceError } from '@getstrata/core/database/errors';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import {
-	createOutboxMigration,
 	createSqlOutboxBindings,
 	type DurableListener,
 	SqlOutbox,
@@ -14,6 +13,7 @@ import {
 import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { listen, SQL } from 'bun';
 
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { databaseUnavailable } from '../../src/core/events/outbox/support';
 import { ownerBrand } from '../../src/core/events/outbox/types';
 import { workerApplicationShutdown } from '../../src/core/events/outbox/workerTransport';

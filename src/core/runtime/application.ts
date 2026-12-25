@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
@@ -34,6 +33,7 @@ import type {
 	ResourceSpec,
 	StopResult,
 } from '../contracts/application';
+import { ServiceContainer } from '../contracts/container';
 import { bindExecutionServices, markFrameworkAuthority } from '../contracts/handlerScope';
 import type { ServiceToken } from '../contracts/token';
 

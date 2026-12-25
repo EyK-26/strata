@@ -1,9 +1,8 @@
 import { basename } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import type { CommandBootstrappedApp, defineApp } from '@getstrata/bootstrap/application';
-import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
+import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
+import { APPLICATION_SETTINGS } from '@getstrata/bootstrap/config';
 import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { readRedisQueueSnapshot } from '@getstrata/core/queue/queueMetrics';
 import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
@@ -11,6 +10,7 @@ import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 import packageJson from '../../package.json' with { type: 'json' };
 import { withCommandCleanup } from '../commandCleanup.ts';
 import { describeTables } from '../databaseInspection.ts';
+import { loadApplication } from '../loadApplication.ts';
 import { printRoutes, showRoute } from '../openapi.ts';
 import { isBootRefusal } from '../presentError.ts';
 import { textTable } from '../textTable.ts';
@@ -77,11 +77,11 @@ function describeTable(table: Awaited<ReturnType<typeof describeDatabase>>[numbe
 }
 
 function redisSnapshot(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
-	const url = app.context.container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY);
+	const { redisUrl } = app.context.container.resolve(APPLICATION_SETTINGS);
 
 	const { queueKeys } = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: app.config.appKeyPrefix });
 
-	return readSnapshot(url ?? '', { queueKeys });
+	return readSnapshot(redisUrl, { queueKeys });
 }
 
 async function queue(app: Runtime, readSnapshot: typeof readRedisQueueSnapshot) {
@@ -149,6 +149,9 @@ export async function runDiagnostic(
 ) {
 	let stage = 'application configuration and registrations';
 
+	// A boot failure says what is wrong; a later one may carry driver text.
+	let booting = true;
+
 	const {
 		values: { max },
 	} = parseArgs({
@@ -167,16 +170,15 @@ export async function runDiagnostic(
 	}
 
 	try {
-		const entry: ReturnType<typeof defineApp> = await import(
-			pathToFileURL(project.application ?? '').href
-		);
+		const entry = await loadApplication(project);
 
 		const environment = Object.freeze({ ...env });
 
 		if (name === 'db:table' || name === 'db:show' || name === 'queue:monitor') {
 			stage = 'runtime database and queue';
-			const app = await entry.createApp({ mode: 'command', migrate: false, environment });
+			const app = await entry.boot({ mode: 'command', environment });
 
+			booting = false;
 			await withCommandCleanup(
 				async () => {
 					if (name === 'queue:monitor') {
@@ -231,6 +233,8 @@ export async function runDiagnostic(
 
 		const { inventory, details } = await entry.inspectRoutes(environment);
 
+		booting = false;
+
 		if (name === 'route:list') {
 			return printRoutes(inventory, args);
 		}
@@ -279,7 +283,7 @@ export async function runDiagnostic(
 		let app: Runtime;
 
 		try {
-			app = await entry.createApp({ mode: 'command', migrate: false, environment });
+			app = await entry.boot({ mode: 'command', environment });
 		} catch (error) {
 			return printReport(args, summary, {
 				checks: [bootFailure(error, environment)],
@@ -334,7 +338,7 @@ export async function runDiagnostic(
 			});
 		}
 
-		if (isBootRefusal(error)) {
+		if (booting || isBootRefusal(error)) {
 			throw error;
 		}
 

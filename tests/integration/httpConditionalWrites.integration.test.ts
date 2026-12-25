@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { defineModel, field, Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -17,6 +16,7 @@ import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBin
 import { SQL } from 'bun';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

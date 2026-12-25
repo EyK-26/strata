@@ -6,9 +6,8 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { definePolicies, Policy, PolicyGate, routePolicy } from '@getstrata/core/auth/policy';
+import { Policy, PolicyGate, routePolicy } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -16,6 +15,7 @@ import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddlew
 import { composeMiddleware } from '@getstrata/core/http/middleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
@@ -106,14 +106,12 @@ describe('HttpKernel policy routes', () => {
 
 		const gate = dependencies.container.resolve(CORE_POLICY_REGISTRY_TOKEN);
 
-		const policies = definePolicies({ project: new ProjectPolicy() });
-
-		gate.register('project', policies.project);
+		gate.register('projects', new ProjectPolicy());
 
 		const kernel = createHttpKernel(dependencies);
 
 		const handler = kernel.route(async () => Response.json({ ok: true }), {
-			policy: routePolicy(policies, 'project', 'archiveAll'),
+			policy: routePolicy(ProjectPolicy, 'archiveAll'),
 		});
 
 		const response = await handler(

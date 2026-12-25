@@ -1,5 +1,5 @@
 /**
- * Outbound webhooks, on with `webhooks` in `defineApp`: subscription management routes and the
+ * Outbound webhooks, on with `webhooks` in `defineApplication`: subscription management routes and the
  * durable listener that turns a published `webhook.publish` event into deliveries.
  */
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';

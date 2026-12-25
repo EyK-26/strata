@@ -278,6 +278,7 @@ if(signalled){
 		FRONTEND_MODE: 'react',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
+		STORAGE_DRIVER: 'local',
 		MAIL_DRIVER: 'log',
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		TOKEN_HASH_PEPPER: crypto.randomUUID() + crypto.randomUUID(),

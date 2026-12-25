@@ -1,20 +1,10 @@
-import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
-import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
+/** Checked against source and packed packages; never executed. */
+import { defineApplication } from '@getstrata/bootstrap/application';
 
-export function staticPublicTenancy(
-	definition: AppDefinition<ApplicationAuthServices>,
-	hostname: string,
-): ReturnType<PublicTenancyOptions['resolveTenantId']> | undefined {
-	return definition.publicTenancy?.resolveTenantId(hostname);
+export function definitionContracts(): void {
+	defineApplication({ name: 'contract', tenants: { publicHost: async () => 1 } });
+	// @ts-expect-error A public host lookup answers a workspace id or null.
+	defineApplication({ name: 'contract', tenants: { publicHost: async () => 'one' } });
+	// @ts-expect-error "tenancy" is "rls" or left out.
+	defineApplication({ name: 'contract', tenancy: 'none' });
 }
-
-export const createContextProviders: NonNullable<
-	AppDefinition<ApplicationAuthServices>['createContextProviders']
-> = (environment) => [
-	{
-		name: 'fixture.label',
-		register({ config }) {
-			config.set('fixture.label', environment.FIXTURE_LABEL ?? '');
-		},
-	},
-];

@@ -6,8 +6,8 @@ import type { Application } from '@getstrata/core/contracts/application';
 import { generateTotp } from '@getstrata/core/security/totp';
 
 const appDir = process.cwd();
-const settings = await Bun.file(resolve(appDir, 'src/config/app.ts')).text();
-const frontend = /frontend:\s*"api"/.test(settings) ? 'api' : 'react';
+const settings = await Bun.file(resolve(appDir, 'src/app.ts')).text();
+const frontend = /frontend:\s*"react"/.test(settings) ? 'react' : 'api';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const codes = new Map<string, URLSearchParams>();
 const email = `oidc-customer-${Date.now()}@example.test`;
@@ -143,7 +143,7 @@ Object.assign(process.env, {
 let owner: Application | undefined;
 const failures: unknown[] = [];
 try {
-	const { createAppServer } = await import(resolve(appDir, 'src/bootstrap/createApp.ts'));
+	const { createAppServer } = await import(resolve(appDir, 'src/composition.ts'));
 	const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
 	const selectedPort = reservation.port;
 	origin = reservation.url.origin;
@@ -235,7 +235,7 @@ try {
 	// The provider email alone must never link a password account. Verify the
 	// contact address, then bind the exact issuer, client and provider subject.
 	const { enterpriseIdentityBinding } = await import('@getstrata/bootstrap/auth/accounts');
-	const { accounts } = await import(resolve(appDir, 'src/bootstrap/createApp.ts'));
+	const { accounts } = await import(resolve(appDir, 'src/composition.ts'));
 	const { createFieldEncryptionCodec } = await import('@getstrata/core/crypto/fieldEncryption');
 	const lookup: string = accounts
 		.bindEmails(createFieldEncryptionCodec({ ...process.env }))

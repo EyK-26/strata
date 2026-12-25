@@ -11,6 +11,7 @@ import { runTool } from '../../../packages/strata-cli/src/commands/tools';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
 import { createGeneratedCliApp } from '../../helpers/generatedCliApp';
+import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
 class Widget extends defineModel({
 	table: 'widgets',
@@ -36,7 +37,10 @@ describe('a session in process', () => {
 	let booted: { app: unknown; environment: unknown; disposed: number };
 
 	beforeAll(async () => {
-		defined = await defineTestApplication({ models: [Widget, File, Widgets, bare] }, 'tinker');
+		defined = await defineTestApplication(
+			{ register: { models: [Widget, File, Widgets, bare] } },
+			'tinker',
+		);
 		const sql = new SQL({ ...postgresUrlOptions(defined.database.url), max: 1 });
 
 		try {
@@ -47,14 +51,13 @@ describe('a session in process', () => {
 			await sql.close();
 		}
 
-		entry = join(defined.root, 'app.ts');
 		booted = { app: defined.app, environment: defined.environment, disposed: 0 };
 		Reflect.set(globalThis, 'tinkerApplication', booted);
 		await writeFile(
-			entry,
+			join(defined.root, 'app.ts'),
 			`const session = Reflect.get(globalThis, "tinkerApplication");
 export const createApp = async (options) => {
-	const booted = await session.app.createApp({ ...options, environment: session.environment });
+	const booted = await session.app.boot({ ...options, environment: session.environment });
 	const dispose = async () => {
 		session.disposed++;
 		await booted.context.dispose();
@@ -63,6 +66,7 @@ export const createApp = async (options) => {
 };
 `,
 		);
+		entry = await writeFakeApplication(defined.root, 'app.ts');
 	});
 
 	afterAll(async () => {
@@ -522,12 +526,6 @@ test('strata tinker runs piped input and --execute in a generated application', 
 
 	try {
 		expect((await app.strata(['make:model', 'Project', '-m'])).code).toBe(0);
-		const register = join(app.directory, 'src/models/register.ts');
-
-		await writeFile(
-			register,
-			`import { Project } from "./Project.ts";\n${(await Bun.file(register).text()).replace('Object.freeze([', 'Object.freeze([Project, ')}`,
-		);
 		const migrated = await app.strata(['migrate']);
 
 		expect(migrated).toMatchObject({ code: 0 });

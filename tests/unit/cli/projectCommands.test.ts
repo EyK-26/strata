@@ -7,22 +7,22 @@ import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
 import { loadAppCommands, resolveApp, runCli } from '@getstrata/cli';
 
 import {
-	discoverCommands,
 	parseApplicationCommand,
 	validateProjectCommand,
 } from '../../../packages/strata-cli/src/projectCommands.ts';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
+import { discoverCommands } from '../../../packages/strata-cli/src/resolveApp.ts';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers.ts';
 
 async function withinApp(run: (root: string) => Promise<void>): Promise<void> {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-project-'));
 
 	try {
-		await mkdir(join(root, 'src/cli/commands'), { recursive: true });
+		await mkdir(join(root, 'src/commands'), { recursive: true });
 		await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
-		await writeFile(join(root, 'strata.config.ts'), 'export default { application: "./app.ts" };');
-		await writeFile(join(root, 'src/cli/register.ts'), renderCliRegisterTs());
+		await writeFile(join(root, 'app.ts'), 'export {};');
+		await writeFakeApplication(root, 'app.ts');
 		await run(root);
 	} finally {
 		await rm(root, { recursive: true, force: true });
@@ -51,7 +51,7 @@ export async function createApp(options) {
 `,
 		);
 		await writeFile(
-			join(root, 'src/cli/commands/Report.ts'),
+			join(root, 'src/commands/Report.ts'),
 			`
 export default {
   name: "report:daily",
@@ -115,16 +115,13 @@ test('built-ins are reserved even when disabled', () =>
 		const output = captureConsole();
 
 		try {
-			await writeFile(
-				join(root, 'strata.config.ts'),
-				'export default { capabilities: { views: false } };',
-			);
-			await writeFile(join(root, 'src/cli/commands/A.ts'), source('make:view'));
+			await writeFakeApplication(root);
+			await writeFile(join(root, 'src/commands/A.ts'), source('make:view'));
 			expect(await invoke(root, 'help')).toBe(0);
 			expect(output.logs.at(-1)).toContain('make:model');
 			expect(output.errors.at(-2)).toContain('Showing built-ins only');
 			expect(output.errors.at(-1)).toContain('make:view');
-			expect(output.errors.at(-1)).toContain('A.ts');
+			expect(output.errors.at(-1)).toContain('src/commands/A.ts');
 			expect(output.errors.at(-1)).toContain('Rename');
 		} finally {
 			output.restore();
@@ -139,13 +136,13 @@ test('duplicate discovered commands identify both files in lexical order', () =>
 		const output = captureConsole();
 
 		try {
-			await writeFile(join(root, 'src/cli/commands/C.ts'), source('project:report'));
-			await writeFile(join(root, 'src/cli/commands/B.ts'), source('project:report'));
+			await writeFile(join(root, 'src/commands/C.ts'), source('project:report'));
+			await writeFile(join(root, 'src/commands/B.ts'), source('project:report'));
 			expect(await invoke(root, 'help')).toBe(0);
 			expect(output.logs.at(-1)).toContain('migrate');
 			expect(output.errors.at(-2)).toContain('Showing built-ins only');
 			expect(output.errors.at(-1)).toBe(
-				'Duplicate application command "project:report" in B.ts and C.ts. Choose a unique command name.',
+				'Duplicate application command "project:report" in src/commands/B.ts and src/commands/C.ts. Choose unique command names.',
 			);
 			expect(await invoke(root, 'project:report')).toBe(1);
 			expect(output.errors.at(-1)).toContain('Duplicate application command');
@@ -164,9 +161,9 @@ test('module commands contribute to help without booting and collisions name bot
 			join(root, 'app.ts'),
 			`
 export async function loadAppModules() {
-  const commands = { "module:report": { description: "Report on module data", run() {} } };
+  const command = () => [{ name: "module:report", description: "Report on module data", run() {} }];
 
-  return [{ name: "reports", commands }, { name: "inventory", commands: { ...commands } }];
+  return [{ name: "reports", commands: command() }, { name: "inventory", commands: command() }];
 }
 export function createApp() { throw new Error("Unexpected application boot"); }
 `,
@@ -192,10 +189,10 @@ test('module command help loads declarations without booting the application', (
 			`
 export async function loadAppModules() {
   return [
-    { name: "reports", commands: {
-      "report:weekly": { description: "Report a whole week", run() {} },
-      "report:daily": { description: "Report on module data", run() {} },
-    } },
+    { name: "reports", commands: [
+      { name: "report:weekly", description: "Report a whole week", run() {} },
+      { name: "report:daily", description: "Report on module data", run() {} },
+    ] },
   ];
 }
 export function createApp() { throw new Error("Unexpected application boot"); }
@@ -205,7 +202,7 @@ export function createApp() { throw new Error("Unexpected application boot"); }
 		const output = captureConsole();
 
 		try {
-			expect(Object.keys(await loadAppCommands(await resolveApp(root)))).toEqual([
+			expect(Object.keys(await loadAppCommands(await resolveApp(root))).sort()).toEqual([
 				'report:daily',
 				'report:weekly',
 			]);
@@ -220,7 +217,7 @@ export function createApp() { throw new Error("Unexpected application boot"); }
 
 test('discovery ignores test and declaration files and reports filesystem failures', () =>
 	withinApp(async (root) => {
-		const directory = join(root, 'src/cli/commands');
+		const directory = join(root, 'src/commands');
 
 		const failure = join(directory, 'Health.test.ts');
 
@@ -234,13 +231,14 @@ test('discovery ignores test and declaration files and reports filesystem failur
 			'export default { name: "project:health", description: "Check project status", run() {} };',
 		);
 
-		expect(await discoverCommands(join(root, 'missing'))).toEqual({});
-		expect(Object.keys(await discoverCommands(directory))).toEqual(['project:health']);
-		await expect(discoverCommands(failure)).rejects.toMatchObject({ code: 'ENOTDIR' });
+		expect(await discoverCommands(join(root, 'missing'))).toEqual([]);
+		expect((await discoverCommands(root)).map(({ command }) => command.name)).toEqual([
+			'project:health',
+		]);
 
 		await writeFile(join(directory, 'Broken.ts'), 'export const command = {};');
-		await expect(discoverCommands(directory)).rejects.toThrow(
-			`Expected a default command export with a name, description and handler in ${join(directory, 'Broken.ts')}.`,
+		await expect(discoverCommands(root)).rejects.toThrow(
+			'Invalid command in src/commands/Broken.ts: a command has a name, a description and a run handler.',
 		);
 	}));
 
@@ -264,7 +262,7 @@ test.each([
 	[
 		'undescribed command',
 		'description: ""',
-		'Invalid command "project:health". The description is missing.',
+		'The command "project:health" in src/commands/Health.ts has no description. Add a one-line description.',
 	],
 	[
 		'multi-line description',
@@ -296,7 +294,7 @@ test.each([
 	(_label, fields, message) =>
 		withinApp(async (root) => {
 			await writeFile(
-				join(root, 'src/cli/commands/Health.ts'),
+				join(root, 'src/commands/Health.ts'),
 				`export default { name: "project:health", description: "Check status", run() {}, ${fields} };`,
 			);
 
@@ -314,15 +312,11 @@ test.each([
 		}),
 );
 
-test.each([
-	['', {}, 'Application commands require an application entry in strata.config.ts.'],
-	['app.ts', { application: './app.ts' }, 'must export createApp to run application commands.'],
-])('custom usage and arity do not trigger application boot (%s)', (entry, config, message) =>
+test('custom usage and arity do not trigger application boot', () =>
 	withinApp(async (root) => {
-		await writeFile(join(root, 'strata.config.ts'), `export default ${JSON.stringify(config)};`);
-		await writeFile(join(root, 'app.ts'), 'export const createApp = false;');
+		await rm(join(root, 'src/app.ts'));
 		await writeFile(
-			join(root, 'src/cli/commands/Health.ts'),
+			join(root, 'src/commands/Health.ts'),
 			`export default {
 	name: "project:health", description: "Check status",
 	arguments: [{name:"host", description: "The host"}],
@@ -338,30 +332,30 @@ test.each([
 			expect(await invoke(root, 'project:health', 'a', 'b')).toBe(1);
 			expect(output.errors.at(-1)).toStartWith('project:health received too many arguments.\n');
 			expect(await invoke(root, 'project:health', 'a')).toBe(1);
-			expect(output.errors.at(-1)).toContain(message);
-			expect(entry === '' || output.errors.at(-1)?.includes(join(root, entry))).toBe(true);
+			expect(output.errors.at(-1)).toContain('No src/app.ts in ');
 		} finally {
 			output.restore();
 		}
-	}),
-);
+	}));
 
 const invalidModuleDeclarations: [source: string, message: string][] = [
-	['export const loadAppModules = "invalid";', 'must export loadAppModules as a function.'],
 	['export const loadAppModules = () => ({ reports: {} });', 'Expected a module array'],
-	['export const loadAppModules = () => [{ commands: {} }];', 'Expected a named module'],
+	['export const loadAppModules = () => [{ commands: [] }];', 'Expected a named module'],
 	[
-		'export const loadAppModules = () => [{ name: "reports", commands: [] }];',
-		'Expected a command map in module "reports".',
+		'export const loadAppModules = () => [{ name: "reports", commands: {} }];',
+		'Expected a command list in module "reports".',
+	],
+	[
+		'export const loadAppModules = () => [{ name: "reports", commands: [null] }];',
+		'Invalid command in module "reports"',
 	],
 	...[
-		'null',
-		'{ description: "Report", run() {}, arguments: [{ name: "date", optional: "yes" }] }',
-		'{ description: "Report", run() {}, options: [] }',
-		'{ description: "Report", run() {}, options: { limit: { type: "number" } } }',
+		'{ name: "report:daily", description: "Report", run() {}, arguments: [{ name: "date", optional: "yes" }] }',
+		'{ name: "report:daily", description: "Report", run() {}, options: [] }',
+		'{ name: "report:daily", description: "Report", run() {}, options: { limit: { type: "number" } } }',
 	].map((command): [string, string] => [
-		`export const loadAppModules = () => [{ name: "reports", commands: { "report:daily": ${command} } }];`,
-		'Invalid command "report:daily" in module "reports".',
+		`export const loadAppModules = () => [{ name: "reports", commands: [${command}] }];`,
+		'Invalid command "report:daily" in module "reports"',
 	]),
 ];
 
@@ -388,15 +382,15 @@ test.each(invalidModuleDeclarations)(
 
 test.each([
 	[
-		'retains registered commands when there is no module loader',
+		'keeps the commands of src/commands when there is no module loader',
 		'export function createApp() { throw new Error("help must not boot the application"); }',
 		false,
 	],
 	[
-		'attributes a duplicate to the configured registry and module',
+		'attributes a duplicate to the command file and the module',
 		`export const loadAppModules = () => [
 			{ name: "billing" },
-			{ name: "reports", commands: { "report:daily": { description: "Report status", run() {} } } },
+			{ name: "reports", commands: [{ name: "report:daily", description: "Report status", run() {} }] },
 		];`,
 		true,
 	],
@@ -404,8 +398,8 @@ test.each([
 	withinApp(async (root) => {
 		await mkdir(join(root, 'src/modules'));
 		await writeFile(
-			join(root, 'src/cli/register.ts'),
-			'export const commands = { "report:daily": { description: "Report status", run() {} } };',
+			join(root, 'src/commands/Report.ts'),
+			'export default { name: "report:daily", description: "Report status", run() {} };',
 		);
 		await writeFile(join(root, 'app.ts'), source);
 
@@ -418,7 +412,7 @@ test.each([
 				expect(output.logs.at(-1)).toMatch(/report:daily +Report status/);
 			} else {
 				expect(output.errors.at(-1)).toBe(
-					'Duplicate application command "report:daily" in src/cli/register.ts and module "reports". Choose unique command names.',
+					'Duplicate application command "report:daily" in src/commands/Report.ts and module "reports". Choose unique command names.',
 				);
 			}
 		} finally {
@@ -426,27 +420,6 @@ test.each([
 		}
 	}),
 );
-
-test('async registration supplies the project command declarations used by help', () =>
-	withinApp(async (root) => {
-		await writeFile(
-			join(root, 'src/cli/register.ts'),
-			`export const commands = { "obsolete:report": { description: "Obsolete", run() {} } };
-export async function registerCommands() {
-	return { "report:daily": { description: "Report status", run() {} } };
-}`,
-		);
-
-		const output = captureConsole();
-
-		try {
-			expect(await invoke(root, 'help')).toBe(0);
-			expect(output.logs.at(-1)).toMatch(/report:daily +Report status/);
-			expect(output.logs.at(-1)).not.toContain('obsolete:report');
-		} finally {
-			output.restore();
-		}
-	}));
 
 function invokeCli(root: string, ...args: string[]) {
 	return Bun.spawnSync([process.execPath, join(repoRoot, 'packages/strata-cli/cli.ts'), ...args], {
@@ -464,7 +437,7 @@ test.each([
 
 		expect(duplicate.exitCode).toBe(1);
 		expect(duplicate.stderr.toString()).toContain('already exists');
-		expect(await Bun.file(join(root, 'src/cli/commands', path)).exists()).toBe(false);
+		expect(await Bun.file(join(root, 'src/commands', path)).exists()).toBe(false);
 		expect(invokeCli(root, 'help').exitCode).toBe(0);
 	}),
 );
@@ -474,29 +447,27 @@ test('a module command reserves its normalized scaffold name', () =>
 		await mkdir(join(root, 'src/modules'));
 		await writeFile(
 			join(root, 'app.ts'),
-			`export const loadAppModules = () => [{name:'reports',commands:{'print-report':{description:'Report',run(){}}}}];`,
+			`export const loadAppModules = () => [{name:'reports',commands:[{name:'print-report',description:'Report',run(){}}]}];`,
 		);
 		const duplicate = invokeCli(root, 'make:command', 'PrintReport');
 
 		expect(duplicate.exitCode).toBe(1);
 		expect(duplicate.stderr.toString()).toContain('already exists');
-		expect(await Bun.file(join(root, 'src/cli/commands/PrintReportCommand.ts')).exists()).toBe(
-			false,
-		);
+		expect(await Bun.file(join(root, 'src/commands/PrintReportCommand.ts')).exists()).toBe(false);
 	}));
 
 test('an unloadable command registry cannot take down built-ins or authorize a new name', () =>
 	withinApp(async (root) => {
 		await writeFile(
-			join(root, 'strata.config.ts'),
-			'export default {application:"./app.ts",server:"./server.ts"};',
+			join(root, 'src/commands/Broken.ts'),
+			"throw new Error('registry unavailable');",
 		);
-		await writeFile(join(root, 'src/cli/register.ts'), "throw new Error('registry unavailable');");
 		await writeFile(
 			join(root, 'app.ts'),
 			`export const migrations={migrate(){console.log('ran migration');return 0;},status(){},rollback(){},fresh(){}};`,
 		);
 		await writeFile(join(root, 'server.ts'), "console.log('started server');");
+		await writeFakeApplication(root, 'app.ts');
 		const help = invokeCli(root, 'help');
 
 		expect(help.exitCode).toBe(0);
@@ -513,7 +484,7 @@ test('an unloadable command registry cannot take down built-ins or authorize a n
 
 		expect(make.exitCode).toBe(1);
 		expect(make.stderr.toString()).toContain('registry unavailable');
-		expect(await Bun.file(join(root, 'src/cli/commands/ExampleCommand.ts')).exists()).toBe(false);
+		expect(await Bun.file(join(root, 'src/commands/ExampleCommand.ts')).exists()).toBe(false);
 	}));
 
 test.each([
@@ -538,35 +509,32 @@ test.each([
 test.each([
 	[
 		'run() {}',
-		'Command "sync" in module "reports" has no description. Add a one-line description.',
+		'The command "sync" in module "reports" has no description. Add a one-line description.',
 	],
-	['description: "Sync."', 'Invalid command "sync" in module "reports".'],
+	['description: "Sync."', 'Invalid command "sync" in module "reports"'],
 ])('a module command { %s } is refused with what it lacks', (fields, message) =>
 	withinApp(async (root) => {
-		await mkdir(join(root, 'modules'));
+		await mkdir(join(root, 'src/modules'), { recursive: true });
 		await writeFile(
 			join(root, 'app.ts'),
-			`export const loadAppModules = async () => [{ name: 'reports', commands: { sync: { ${fields} } } }];`,
+			`export const loadAppModules = async () => [{ name: 'reports', commands: [{ name: 'sync', ${fields} }] }];`,
 		);
 
-		await expect(
-			loadAppCommands({
-				root,
-				application: join(root, 'app.ts'),
-				modulesDirectory: join(root, 'modules'),
-			}),
-		).rejects.toThrow(message);
+		const application = await writeFakeApplication(root, 'app.ts');
+
+		await expect(loadAppCommands({ root, application })).rejects.toThrow(message);
 	}),
 );
 
 test('a command file without a description is told so', () =>
 	withinApp(async (root) => {
-		const directory = join(root, 'src/cli/commands');
+		await writeFile(
+			join(root, 'src/commands/Sync.ts'),
+			'export default { name: "sync", run() {} };',
+		);
 
-		await writeFile(join(directory, 'Sync.ts'), 'export default { name: "sync", run() {} };');
-
-		await expect(discoverCommands(directory)).rejects.toThrow(
-			`The command "sync" in ${join(directory, 'Sync.ts')} has no description. Add a one-line description.`,
+		await expect(discoverCommands(root)).rejects.toThrow(
+			'The command "sync" in src/commands/Sync.ts has no description. Add a one-line description.',
 		);
 	}));
 
@@ -585,7 +553,7 @@ test('an application command can declare a required option, which the command li
 		};
 
 		await writeFile(
-			join(root, 'src/cli/commands/Sync.ts'),
+			join(root, 'src/commands/Sync.ts'),
 			`export default { name: "sync", ...${JSON.stringify(command)}, run() {} };`,
 		);
 		const output = captureConsole();
@@ -593,6 +561,24 @@ test('an application command can declare a required option, which the command li
 		try {
 			expect(await invoke(root, 'sync')).toBe(1);
 			expect(output.errors.at(-1)).toContain('sync requires --since <value>.');
+		} finally {
+			output.restore();
+		}
+	}));
+
+test('a module may leave its command list undefined', () =>
+	withinApp(async (root) => {
+		await mkdir(join(root, 'src/modules'));
+		await writeFile(
+			join(root, 'app.ts'),
+			'export const loadAppModules = () => [{ name: "reports", commands: undefined }];',
+		);
+
+		const output = captureConsole();
+
+		try {
+			expect(await invoke(root, 'help')).toBe(0);
+			expect(output.errors).toEqual([]);
 		} finally {
 			output.restore();
 		}

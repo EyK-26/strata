@@ -3,13 +3,9 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import {
 	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_QUEUE_TOKEN,
-	REDIS_URL_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
-import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -39,15 +35,19 @@ import {
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
 
+import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { kernelRoutes } from '../helpers/kernelRoutes';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { providerContext } from '../helpers/providerContext';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
 type Phases = string[];
@@ -60,10 +60,10 @@ const api = (maxAttempts: number, decaySeconds = 60) => ({
 
 /** A kernel with a two-per-minute API limit whose invocations record their phase. */
 function throttledDependencies(container = new ServiceContainer(), phases: Phases = []) {
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
-	config.set(REDIS_URL_CONFIG_KEY, '');
-	container.set(CORE_CONFIG_TOKEN, config);
+	config.redisUrl = '';
+	container.set(APPLICATION_SETTINGS, config);
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
 	container.set(CORE_QUEUE_TOKEN, inlineQueue());
@@ -118,7 +118,7 @@ async function statuses(
 	return seen;
 }
 
-function fixtureDependencies(): ServiceProvider {
+function fixtureDependencies(): AssemblyStep {
 	return {
 		name: 'fixture.dependencies',
 		register({ dependencies }) {

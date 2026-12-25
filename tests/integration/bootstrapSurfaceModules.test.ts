@@ -1,12 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import * as application from '@getstrata/bootstrap/application';
 import * as cacheBindings from '@getstrata/bootstrap/bindings/cache';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import * as discoverModules from '@getstrata/bootstrap/discoverModules';
 import * as httpResponsePolicy from '@getstrata/bootstrap/httpResponsePolicy';
 import { resolveMembershipService } from '@getstrata/bootstrap/membershipService';
 import { createDefaultMiddleware } from '@getstrata/bootstrap/middleware';
@@ -19,6 +16,8 @@ import { InvalidCredentialsError } from '@getstrata/core/errors/http';
 import { requestIdMiddleware } from '@getstrata/core/http/middleware';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
+import * as application from '../../src/bootstrap/application';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { createMockDependencies } from '../unit/testHelpers';
 
 describe('bootstrap re-export modules', () => {
@@ -27,12 +26,11 @@ describe('bootstrap re-export modules', () => {
 	});
 
 	test('the public API re-exports the same bindings as the modules that own them', () => {
-		expect(publicApi.defineApp).toBe(application.defineApp);
+		expect(publicApi.defineApplication).toBe(application.defineApplication);
+		expect(publicApi.bootApplication).toBe(application.bootApplication);
 		expect(publicApi.serveApplication).toBe(application.serveApplication);
-		expect(publicApi.buildApplicationRoutes).toBe(application.buildApplicationRoutes);
 		expect(publicApi.createCacheBindings).toBe(cacheBindings.createCacheBindings);
 		expect(publicApi.resolveHttpResponsePolicy).toBe(httpResponsePolicy.resolveHttpResponsePolicy);
-		expect(publicApi.createModuleDiscovery).toBe(discoverModules.createModuleDiscovery);
 		expect(publicApi.resolveMembershipService).toBe(coreResolveMembershipService);
 		expect(publicApi.prefixRouteMap).toBe(prefixRouteMap);
 		expect(publicApi.CORE_AUTH_TOKEN).toBe(CORE_AUTH_TOKEN);

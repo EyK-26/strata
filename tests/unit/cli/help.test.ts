@@ -9,9 +9,9 @@ import { COMMAND_DEFINITIONS } from '../../../packages/strata-cli/src/commandDef
 import { listData, renderHelp, renderList } from '../../../packages/strata-cli/src/commands/help';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { closest } from '../../../packages/strata-cli/src/suggest';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 import { commands, contracts } from '../../../src/cli/register';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
 
 const definitions: CommandContracts = Object.fromEntries(
@@ -54,81 +54,103 @@ const sentinel = 'throw new Error("describing a command must not import applicat
 /** A generated application's entries, none of which may be imported to describe a command. */
 const application = {
 	'package.json': '{"name":"acme"}',
-	'strata.config.ts': `export default {
-		application: './sentinel.ts', schedule: './sentinel.ts', preload: './sentinel.ts',
-		seed: './sentinel.ts',
-	};`,
-	'sentinel.ts': sentinel,
-	'src/cli/register.ts': renderCliRegisterTs(),
+	'src/app.ts': `${sentinel}\nexport default { frontend: "react" };`,
+	'resources/js/render.tsx': sentinel,
+	'src/db/seed.ts': sentinel,
 };
+
+/** Runs with the Redis queue's commands among the application's. */
+async function withRedisQueue(run: () => Promise<void>): Promise<void> {
+	const driver = process.env.QUEUE_DRIVER;
+
+	process.env.QUEUE_DRIVER = 'redis';
+
+	try {
+		await run();
+	} finally {
+		if (driver === undefined) {
+			delete process.env.QUEUE_DRIVER;
+		} else {
+			process.env.QUEUE_DRIVER = driver;
+		}
+	}
+}
 
 describe('list', () => {
 	test('groups by namespace, the unnamed commands first under the application name', () =>
-		withApp(application, async (run, output) => {
-			for (const argv of [[], ['list'], ['--help'], ['-h'], ['help']]) {
-				expect(await run(...argv), argv.join(' ')).toBe(0);
-			}
+		withRedisQueue(() =>
+			withApp(application, async (run, output) => {
+				for (const argv of [[], ['list'], ['--help'], ['-h'], ['help']]) {
+					expect(await run(...argv), argv.join(' ')).toBe(0);
+				}
 
-			expect(new Set(output.logs).size).toBe(1);
-			const text = output.logs[0] ?? '';
+				expect(new Set(output.logs).size).toBe(1);
+				const text = output.logs[0] ?? '';
 
-			const lines = text.split('\n');
+				const lines = text.split('\n');
 
-			const headings = lines.slice(2, lines.indexOf('', 2)).filter((line) => !line.startsWith(' '));
+				const headings = lines
+					.slice(2, lines.indexOf('', 2))
+					.filter((line) => !line.startsWith(' '));
 
-			expect(headings[0]).toBe('acme');
-			expect(headings.slice(1)).toEqual([...headings.slice(1)].sort());
-			expect(headings).toContain('make');
-			expect(new Set(listedNames(text))).toEqual(new Set(Object.keys(definitions)));
+				expect(headings[0]).toBe('acme');
+				expect(headings.slice(1)).toEqual([...headings.slice(1)].sort());
+				expect(headings).toContain('make');
+				expect(new Set(listedNames(text))).toEqual(new Set(Object.keys(definitions)));
 
-			// One aligned column of descriptions.
-			const starts = lines
-				.filter((line) => /^ {2}\S+ {2,}/.test(line))
-				.map((line) => /^ {2}\S+ +/.exec(line)?.[0].length);
+				// One aligned column of descriptions.
+				const starts = lines
+					.filter((line) => /^ {2}\S+ {2,}/.test(line))
+					.map((line) => /^ {2}\S+ +/.exec(line)?.[0].length);
 
-			expect(new Set(starts).size).toBe(1);
-		}));
+				expect(new Set(starts).size).toBe(1);
+			}),
+		));
 
 	test('shows one namespace, and suggests a near one for a mistyped namespace', () =>
-		withApp(application, async (run, output) => {
-			expect(await run('list', 'make')).toBe(0);
-			const names = listedNames(output.logs[0] ?? '');
+		withRedisQueue(() =>
+			withApp(application, async (run, output) => {
+				expect(await run('list', 'make')).toBe(0);
+				const names = listedNames(output.logs[0] ?? '');
 
-			expect(new Set(names)).toEqual(new Set(Object.keys(scaffoldCommands)));
-			expect(output.logs[0]).not.toContain('workers');
+				expect(new Set(names)).toEqual(new Set(Object.keys(scaffoldCommands)));
+				expect(output.logs[0]).not.toContain('workers');
 
-			expect(await run('list', 'mak')).toBe(1);
-			expect(output.errors.at(-1)).toBe('No commands in the mak namespace. Did you mean make?');
-			expect(await run('list', 'zzzzzz')).toBe(1);
-			expect(output.errors.at(-1)).toBe('No commands in the zzzzzz namespace.');
-		}));
+				expect(await run('list', 'mak')).toBe(1);
+				expect(output.errors.at(-1)).toBe('No commands in the mak namespace. Did you mean make?');
+				expect(await run('list', 'zzzzzz')).toBe(1);
+				expect(output.errors.at(-1)).toBe('No commands in the zzzzzz namespace.');
+			}),
+		));
 
 	test('--json prints the same data for tools', () =>
-		withApp(application, async (run, output) => {
-			expect(await run('list', 'make', '--json')).toBe(0);
-			const data = JSON.parse(output.logs[0] ?? '');
+		withRedisQueue(() =>
+			withApp(application, async (run, output) => {
+				expect(await run('list', 'make', '--json')).toBe(0);
+				const data = JSON.parse(output.logs[0] ?? '');
 
-			expect(data.application).toBe('acme');
-			expect(data.commands.map(({ name }: { name: string }) => name).sort()).toEqual(
-				Object.keys(scaffoldCommands).sort(),
-			);
+				expect(data.application).toBe('acme');
+				expect(data.commands.map(({ name }: { name: string }) => name).sort()).toEqual(
+					Object.keys(scaffoldCommands).sort(),
+				);
 
-			const model = data.commands.find(({ name }: { name: string }) => name === 'make:model');
+				const model = data.commands.find(({ name }: { name: string }) => name === 'make:model');
 
-			expect(model).toMatchObject({
-				namespace: 'make',
-				usage: 'bun strata make:model <Name> [options]',
-				arguments: [{ name: 'Name', required: true, variadic: false }],
-				guide: 'https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md',
-			});
-			expect(model.options).toContainEqual({
-				name: 'all',
-				syntax: '--all',
-				short: 'a',
-				required: false,
-				description: 'Create a registered CRUD feature; takes only --fields.',
-			});
-		}));
+				expect(model).toMatchObject({
+					namespace: 'make',
+					usage: 'bun strata make:model <Name> [options]',
+					arguments: [{ name: 'Name', required: true, variadic: false }],
+					guide: 'https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md',
+				});
+				expect(model.options).toContainEqual({
+					name: 'all',
+					syntax: '--all',
+					short: 'a',
+					required: false,
+					description: 'Create a registered CRUD feature; takes only --fields.',
+				});
+			}),
+		));
 
 	test('--json marks required options and variadic arguments, and carries the notes', () => {
 		const data = listData(definitions, { application: 'acme' });
@@ -355,21 +377,14 @@ test('a command the directory cannot run says so, and is still described', async
 		for (const command of ['test', 'queue:work', 'schedule:run']) {
 			expect(await run(command)).toBe(1);
 			expect(output.errors.at(-1)).toBe(
-				`bun strata ${command} runs inside an application: strata.config.ts sets no application entry here.`,
+				`bun strata ${command} runs inside an application: there is no src/app.ts here.`,
 			);
 		}
 
-		await writeFile(
-			join(root, 'strata.config.ts'),
-			"export default { application: './app.ts', capabilities: { redisQueue: false } };",
-		);
-		expect(await run('schedule:run')).toBe(1);
-		expect(output.errors.at(-1)).toEndWith(
-			'not available here: strata.config.ts sets no schedule entry.',
-		);
+		await writeFakeApplication(root);
 		expect(await run('queue:work')).toBe(1);
 		expect(output.errors.at(-1)).toEndWith(
-			'not available here: strata.config.ts turns off redisQueue.',
+			'not available here: the application does not use redisQueue.',
 		);
 		expect(await run('tset')).toBe(1);
 		expect(output.errors.at(-1)).toStartWith('Unknown command: tset.');

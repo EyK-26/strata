@@ -1,12 +1,9 @@
 import { linkSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
-import { runApplicationCommand } from '../projectCommands.ts';
 import { seederScaffold } from '../scaffold/makeApplication.ts';
 import { scaffoldChoices } from '../scaffold/utils.ts';
 import { spawnBun } from '../spawnBun.ts';
@@ -71,57 +68,23 @@ async function seed(app: StrataAppConfig, args: string[], env: EnvRecord) {
 		throw new Error('db:seed accepts one nonempty seeder name or no arguments.');
 	}
 
-	if (!name) {
-		if (tenant !== undefined) {
-			throw new Error('--tenant requires a named seeder.');
+	if (tenant !== undefined && !/^[1-9]\d*$/.test(tenant)) {
+		throw new Error('--tenant must be a positive integer.');
+	}
+
+	let file: string | undefined;
+
+	if (name) {
+		file = join(realpathSync(app.root), ...seederScaffold(name).segments);
+
+		if (realpathSync(file) !== file) {
+			throw new Error('Seeder paths cannot include symbolic links.');
 		}
-
-		const run = await seedEntry(app);
-
-		await run(Object.freeze({ ...env }));
-
-		return;
 	}
 
-	const rls = (await scaffoldChoices(app.root))?.tenancy === 'rls';
+	const run = await seedEntry(app, file);
 
-	if (rls !== (tenant !== undefined)) {
-		throw new Error('Use --tenant <id> exactly for workspace seeders in RLS applications.');
-	}
-
-	const file = join(realpathSync(app.root), ...seederScaffold(name).segments);
-
-	if (realpathSync(file) !== file) {
-		throw new Error('Seeder paths cannot include symbolic links.');
-	}
-
-	const entry: object = await import(pathToFileURL(file).href);
-
-	const id = basename(file, '.ts');
-
-	const run: unknown = Reflect.get(entry, id);
-
-	if (typeof run !== 'function') {
-		throw new Error(`Expected seeder function ${id}.`);
-	}
-
-	const work = (session: DatabaseSession | TransactionSession) =>
-		Reflect.apply(run, undefined, [session]);
-
-	await runApplicationCommand(
-		app,
-		{
-			description: 'Run a seeder',
-			async run({ withDatabase, withWorkspace }) {
-				if (rls) {
-					await withWorkspace(tenant, work);
-				} else {
-					await withDatabase(work);
-				}
-			},
-		},
-		{ args: {}, options: {} },
-	);
+	await run(Object.freeze({ ...env }), tenant === undefined ? undefined : Number(tenant));
 }
 
 export async function runTool(
@@ -165,7 +128,9 @@ export async function runTool(
 	if (args.includes('--database')) {
 		const { testEnvironment } = await import('@getstrata/bootstrap/testing');
 
-		if (!testEnvironment(env, { rls: (await scaffoldChoices(app.root))?.tenancy === 'rls' })) {
+		const choices = await scaffoldChoices(app.root);
+
+		if (!testEnvironment(env, { tenancy: choices?.tenancy === 'rls' ? 'rls' : undefined })) {
 			throw new Error('Configure TEST_DATABASE_URL and, for RLS, TEST_OPERATIONS_DATABASE_URL.');
 		}
 	}

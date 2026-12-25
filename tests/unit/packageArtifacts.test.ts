@@ -102,9 +102,6 @@ describe('bootstrap single-graph build', () => {
 		expect(bootstrapSourceFor(repository, '#strata-http-route', exported)).toBe(
 			'/repo/src/bootstrap/ownedHttpRoute.ts',
 		);
-		expect(bootstrapSourceFor(repository, '#strata-job-discovery', exported)).toBe(
-			'/repo/src/bootstrap/jobDiscoveryState.ts',
-		);
 		expect(bootstrapSourceFor(repository, '@getstrata/core/mail/mailer', exported)).toBeUndefined();
 		expect(() => bootstrapSourceFor(repository, '@getstrata/bootstrap/secret', exported)).toThrow(
 			'unexported bootstrap subpath',

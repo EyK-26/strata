@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { bootstrapApp, migrations } from "./src/bootstrap/createApp.ts";
+import { bootstrapApp, migrations } from "./src/composition.ts";
 import { hashPassword } from "@getstrata/core/auth/password";
 import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
-import { accounts } from "./src/bootstrap/createApp.ts";
+import { accounts } from "./src/composition.ts";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
 assert.equal(process.env.WORK_TRACKER_TENANCY,"rls","supported work tracker profiles use RLS");

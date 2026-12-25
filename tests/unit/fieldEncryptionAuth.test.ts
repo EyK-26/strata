@@ -234,6 +234,7 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		MAIL_FROM: 'noreply@example.test',
 		CACHE_DRIVER: 'redis',
 		QUEUE_DRIVER: 'redis',
+		STORAGE_DRIVER: 's3',
 		REDIS_URL: 'redis://cache.example.test',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify(configuration()),
 	};

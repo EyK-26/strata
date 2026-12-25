@@ -45,7 +45,6 @@ const PARALLEL_E2E_FILES = new Set(
 		'modelWriteHooks',
 		'moduleCachedJson',
 		'nativeRouteContracts',
-		'providerPhaseAdmission',
 		'redisProtocolContracts',
 		'relationQueryContracts',
 		'modelSessions',

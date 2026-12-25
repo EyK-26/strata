@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
@@ -9,6 +8,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';
 

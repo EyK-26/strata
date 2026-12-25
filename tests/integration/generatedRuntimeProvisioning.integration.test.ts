@@ -14,6 +14,7 @@ import {
 } from '../../packages/strata-starter/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { writeComposition } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -102,6 +103,8 @@ for (const [frontend, auth, tenancy] of [
 					),
 					templateRoot: resolveTemplateRoot(),
 				});
+
+				writeComposition(app);
 
 				expect(plan.layers.auth).toBe(auth);
 
@@ -215,24 +218,10 @@ for (const [frontend, auth, tenancy] of [
 					rls: tenancy === 'rls',
 					...(tenancy === 'rls' ? { runtimeGrants: await generatedRuntimeGrants(app) } : {}),
 				});
-				// Fault injection: accidental admin provisioning must fail BEFORE it could alter shared roles.
-				const helper = join(app, 'src/bootstrap/ensureDatabase.ts');
-
-				await Bun.write(
-					helper,
-					(await readFile(helper, 'utf8')).replace(
-						'"@getstrata/core/tenant/enableTenantRls"',
-						'"./denyProvisioning.ts"',
-					),
-				);
-				await Bun.write(
-					join(app, 'src/bootstrap/denyProvisioning.ts'),
-					'export const POSTGRES_APP_ROLE_PASSWORD="dev-strata-app-change-me"; export async function ensurePostgresDatabaseAndAppRole(){throw new Error("Unexpected runtime provisioning");}',
-				);
 				await Bun.write(
 					join(app, 'probe.ts'),
 					`import {strict as assert} from "node:assert";
-import {accountServices,bootstrapApp} from "./src/bootstrap/createApp.ts";
+import {accountServices,bootstrapApp} from "./src/composition.ts";
 assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proof must not load development env files");
 if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie")){
  assert.equal(process.env.SESSION_SECRET,undefined,"API-only boot must not require a cookie key");
@@ -294,6 +283,7 @@ try {
 						CACHE_DRIVER: 'array',
 						QUEUE_DRIVER: 'sync',
 						MAIL_DRIVER: 'log',
+						STORAGE_DRIVER: 'local',
 						// The probe app sends no mail; production refuses the log driver without this.
 						MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 						// Only the documented variables: no FEATURE_* flags. The generated config
@@ -347,6 +337,7 @@ try {
 							stderr: [
 								'[production] CACHE_DRIVER is array',
 								'[production] QUEUE_DRIVER is sync',
+								'[production] MAIL_DRIVER is log',
 								'[production] STORAGE_DRIVER is local',
 							],
 						});

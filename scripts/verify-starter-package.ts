@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { collectSpawnOutput } from './bun-test-output';
-import { APPLICATION_ENTRY } from './generated-app.ts';
 
 const selected = process.argv[2];
 
@@ -86,7 +85,7 @@ try {
 		const app = join(root, name);
 
 		assert.ok(existsSync(join(app, 'tsconfig.json')), 'Base templates must be copied');
-		assert.ok(existsSync(join(app, APPLICATION_ENTRY)), 'Application must be generated');
+		assert.ok(existsSync(join(app, 'src/app.ts')), 'Application must be generated');
 		const generated = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		assert.equal(generated.dependencies['@getstrata/core'], `^${manifest.version}`);
@@ -98,7 +97,7 @@ try {
 		assert.doesNotMatch(env, /^AUTH_DEV_HEADERS=true|^JWT_SECRET=/m);
 		assert.equal(/^SESSION_SECRET=.+/m.test(env), frontend === 'react');
 		assert.match(env, /^TOKEN_HASH_PEPPER=.+/m);
-		assert.ok(agents.includes('src/models/register.ts'));
+		assert.ok(agents.includes('src/models/'));
 		assert.ok(agents.includes('Product.where({ name:'));
 		assert.ok(agents.includes('DB.transaction(() => Product.create(values))'));
 		assert.ok(!agents.includes('validate:host'));

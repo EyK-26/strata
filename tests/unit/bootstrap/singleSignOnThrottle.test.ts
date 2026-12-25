@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 
 import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowserRoutes';
-import { CORE_CONFIG_TOKEN } from '../../../src/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '../../../src/bootstrap/contracts';
+import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 import { createHttpKernel } from '../../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../../src/bootstrap/routeCompiler';
 import { getRouteInventory } from '../../../src/bootstrap/routePlan';
 import { createInProcessHandler } from '../../../src/bootstrap/web/server';
+import { ServiceContainer } from '../../../src/core/contracts/container';
+import { runtimeSettings } from '../../helpers/runtimeSettings';
 import { createMockDependencies } from '../testHelpers';
 
 const routes = [
@@ -22,7 +23,7 @@ const routes = [
 test.each(routes)('%s %s is under the request limit', async (method, path) => {
 	const container = new ServiceContainer();
 
-	container.set(CORE_CONFIG_TOKEN, new ConfigStore());
+	container.set(APPLICATION_SETTINGS, runtimeSettings());
 	const kernel = createHttpKernel(
 		createMockDependencies(container, undefined, undefined, undefined, {
 			responsePolicy: { rateLimitPerMinute: 1 },

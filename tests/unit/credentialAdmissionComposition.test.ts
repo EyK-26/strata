@@ -1,11 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import {
-	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
-	REDIS_URL_CONFIG_KEY,
-} from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
@@ -15,18 +10,21 @@ import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMi
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
 function fixture(shared?: { resolve(create: () => ThrottleStore): ThrottleStore }) {
 	const container = new ServiceContainer();
 
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
-	config.set(REDIS_URL_CONFIG_KEY, '');
-	container.set(CORE_CONFIG_TOKEN, config);
+	config.redisUrl = '';
+	container.set(APPLICATION_SETTINGS, config);
 
 	if (shared) {
 		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, shared);

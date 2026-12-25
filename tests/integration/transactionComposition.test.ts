@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -15,6 +14,7 @@ import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { defaultSmtpTransport, MailDeliveryUnavailableError } from '@getstrata/core/mail/mailer';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';

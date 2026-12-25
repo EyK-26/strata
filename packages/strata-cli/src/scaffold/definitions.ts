@@ -62,7 +62,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	fromTemplate('make:notification', 'Create a mail notification', 'InvoicePaid'),
 	fromTemplate('make:mail', 'Create a Markdown mail builder', 'Welcome'),
 	fromTemplate('make:provider', 'Create an application provider', 'Billing'),
-	fromTemplate('make:command', 'Create a CLI command in src/cli/commands', 'ReportDaily'),
+	fromTemplate('make:command', 'Create a CLI command in src/commands', 'ReportDaily'),
 	generator({
 		name: 'make:resource',
 		description: 'Create a JSON presenter, or a whole CRUD feature with --crud',
@@ -71,10 +71,6 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			crud: {
 				type: 'boolean',
 				description: 'Create the model, migration, controller, policy, routes and tests too.',
-			},
-			register: {
-				type: 'boolean',
-				description: 'Register the module by discovery; the default with --crud.',
 			},
 			fields: FIELDS,
 			parent: {

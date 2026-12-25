@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { defineRoutes, get, resource } from '@getstrata/bootstrap/routes';
 import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
@@ -11,6 +10,8 @@ import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { resourceAbilities } from '@getstrata/core/http/resources';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 

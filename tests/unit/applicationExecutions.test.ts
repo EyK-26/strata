@@ -2,7 +2,6 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { CORE_EXECUTION_CONTEXT_TOKEN as Context } from '@getstrata/core/contracts/executionContext';
 import { aliasService, service, valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -14,6 +13,7 @@ import {
 	prepareExecutionMetadata,
 } from '@getstrata/core/runtime/application';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	bounded,
 	deferred,

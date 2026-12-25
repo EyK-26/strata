@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import {
 	createHealthProbeBindings,
 	createHealthRoutes,
@@ -11,6 +10,7 @@ import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';

@@ -6,7 +6,6 @@ import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
-	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	type DurableListener,
@@ -16,6 +15,7 @@ import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createOutboxTestClock } from '../helpers/outboxTestClock';

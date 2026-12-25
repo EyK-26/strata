@@ -4,7 +4,6 @@ import { withMigrationDatabase } from '@getstrata/bootstrap/databaseCommands';
 import {
 	type AuditExportSql,
 	createAuditExporter,
-	createAuditLogMigration,
 	writeAuditEvent,
 } from '@getstrata/core/audit/exportAuditLogs';
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
@@ -19,7 +18,9 @@ import { compileStarterFeatures } from '../../packages/strata-starter/src/featur
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { createAuditLogMigration } from '../../src/core/audit/auditSchema';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
+import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -76,7 +77,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					tenancy,
 				});
 
-				const generated = createAccountSchemaMigration('0001_account_schema', {
+				const generated = createFrameworkSchemaMigration('0001_framework', {
 					rls: plan.decisions.rls,
 				});
 
@@ -85,6 +86,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 					connection,
 					async (selected) => {
 						await generated.up(selected);
+						await createAccountSchemaMigration('0002_account_schema', {
+							rls: plan.decisions.rls,
+						}).up(selected);
 						// The starter creates 64-bit audit identifiers.
 						expect(
 							Array.from(

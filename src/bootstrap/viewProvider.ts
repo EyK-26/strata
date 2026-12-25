@@ -20,7 +20,7 @@ import {
 	CORE_WEB_ERROR_VIEW_TOKEN,
 } from '@getstrata/core/view/tokens';
 
-import type { ServiceProvider } from './contracts';
+import type { AssemblyStep } from './application/assembly';
 import { routeUrls } from './router/registry';
 
 interface ViewProviderOptions {
@@ -32,7 +32,7 @@ interface ViewProviderOptions {
 }
 
 /** Captures the page renderer and shared data once, before registration or request execution. */
-function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider {
+function createViewProvider(options: ViewProviderOptions = {}): AssemblyStep {
 	const env = { ...options.env };
 
 	const enabled = options.enabled ?? isViewsMode(parseFrontendMode(env.FRONTEND_MODE));
@@ -73,7 +73,9 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 			}
 
 			if (!renderPage) {
-				throw new Error('React pages require a renderPage function in defineApp.');
+				throw new Error(
+					'React pages require a renderPage function: export one from resources/js/render.tsx.',
+				);
 			}
 
 			const shared = createWebLayoutDataResolver(container, data);

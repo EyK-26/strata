@@ -1,9 +1,13 @@
+import { kebabCase, pluralize } from '../database/inflection';
+
 /** Every policy decision is awaited, including synchronous policies. */
 type PolicyDecision = boolean | Promise<boolean>;
 
 /**
  * Deny-by-default resource decisions. `viewAny` and `create` decide before a record exists
  * (collection and creation routes); `view`, `update` and `delete` decide for one loaded record.
+ * The resource a subclass decides for is its `static resource`, else the plural of its name
+ * without the `Policy` suffix, in kebab case: `AuditLogPolicy` decides for "audit-logs".
  */
 abstract class Policy<TUser = unknown, TResource = unknown> {
 	viewAny(_user?: TUser): PolicyDecision {
@@ -25,6 +29,26 @@ abstract class Policy<TUser = unknown, TResource = unknown> {
 	delete(_user: TUser, _resource: TResource, _context?: unknown): PolicyDecision {
 		return false;
 	}
+}
+
+/** A policy as an application declares it: constructed without arguments. */
+type PolicyClass<Instance extends Policy = Policy> = (new () => Instance) & {
+	readonly resource?: string;
+};
+
+/** The name a policy class is registered and asked for under. */
+function policyResourceName(policy: PolicyClass): string {
+	const declared: unknown = policy.resource;
+
+	const name = declared ?? pluralize(kebabCase(policy.name.replace(/Policy$/, '')));
+
+	if (typeof name !== 'string' || !name.trim()) {
+		throw new TypeError(
+			`Policy class ${policy.name || '(anonymous)'} names no resource: give it a name ending in "Policy" or a static resource.`,
+		);
+	}
+
+	return name;
 }
 
 /** Domain denial; transport adapters decide how to present it. */
@@ -95,31 +119,12 @@ interface PolicyGateOptions {
 	readonly onUnknownResource?: (resource: string) => void;
 }
 
-/** Retain application-local resource keys without a process-wide type registry. */
-function definePolicies<const Policies extends Record<string, Policy>>(
-	policies: Policies,
-): Readonly<Policies> {
-	return Object.freeze({ ...policies });
-}
-
-function policyResource<
-	Policies extends Record<string, Policy>,
-	Resource extends keyof Policies & string,
->(policies: Policies, resource: Resource): Resource {
-	if (!Object.hasOwn(policies, resource)) {
-		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
-	}
-
-	return resource;
-}
-
-/** Check a route's record-less policy action against the application's policy map. */
-function routePolicy<
-	Policies extends { [K in keyof Policies]: Policy },
-	Resource extends keyof Policies & string,
-	Action extends RoutePolicyAction<Policies[Resource]>,
->(policies: Policies, resource: Resource, action: Action): CheckedRoutePolicy {
-	assertPolicyAction(policies, resource, action);
+/** Check a route's record-less policy action against the policy class that decides it. */
+function routePolicy<Instance extends Policy, Action extends RoutePolicyAction<Instance>>(
+	policy: PolicyClass<Instance>,
+	action: Action,
+): CheckedRoutePolicy {
+	const resource = assertPolicyAction(policy, action);
 
 	if (['view', 'update', 'delete'].includes(action)) {
 		throw new TypeError(`Policy action ${JSON.stringify(action)} requires a record.`);
@@ -128,17 +133,12 @@ function routePolicy<
 	return Object.freeze({ resource, action, [ROUTE_POLICY]: true as const });
 }
 
-/** Check a bound record's policy against the application's local policy map. */
-function recordPolicy<
-	Policies extends { [K in keyof Policies]: Policy },
-	Resource extends keyof Policies & string,
-	Action extends RecordPolicyAction<Policies[Resource]>,
->(
-	policies: Policies,
-	resource: Resource,
+/** Check a bound record's policy against the policy class that decides it. */
+function recordPolicy<Instance extends Policy, Action extends RecordPolicyAction<Instance>>(
+	policy: PolicyClass<Instance>,
 	action: Action,
-): CheckedRecordPolicy<RecordPolicyModel<Policies[Resource][Action]>> {
-	assertPolicyAction(policies, resource, action);
+): CheckedRecordPolicy<RecordPolicyModel<Instance[Action]>> {
+	const resource = assertPolicyAction(policy, action);
 
 	if (action === 'viewAny' || action === 'create') {
 		throw new TypeError(`Policy action ${JSON.stringify(action)} applies to a collection.`);
@@ -163,24 +163,21 @@ function resourceActionPolicy(
 	});
 }
 
-function assertPolicyAction(policies: object, resource: string, action: string): void {
-	if (!Object.hasOwn(policies, resource)) {
-		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
-	}
-
-	const policy: unknown = Reflect.get(policies, resource);
+/** The resource of `policy`, once it has a method `action`. */
+function assertPolicyAction(policy: PolicyClass, action: string): string {
+	const resource = policyResourceName(policy);
 
 	if (
 		typeof action !== 'string' ||
 		BLOCKED_POLICY_ACTIONS.has(action) ||
-		typeof policy !== 'object' ||
-		policy === null ||
-		typeof Reflect.get(policy, action) !== 'function'
+		typeof Reflect.get(policy.prototype, action) !== 'function'
 	) {
 		throw new TypeError(
 			`Unknown policy action ${JSON.stringify(String(action))} for ${JSON.stringify(resource)}.`,
 		);
 	}
+
+	return resource;
 }
 
 function isCheckedRoutePolicy(policy: object): policy is CheckedRoutePolicy {
@@ -213,7 +210,9 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 		const policy = this.policies.get(resource);
 
 		if (!policy) {
-			return `No policy is registered as "${resource}": add it to the policies of defineApp or a module.`;
+			const registered = [...this.policies.keys()].sort().join('", "');
+
+			return `No policy is registered as "${resource}"${registered ? ` (registered: "${registered}")` : ''}: put one in src/policies or in a module's policies. A policy class is registered under its static resource, else the plural of its name without "Policy".`;
 		}
 
 		return !BLOCKED_POLICY_ACTIONS.has(action) && typeof Reflect.get(policy, action) === 'function'
@@ -318,6 +317,7 @@ export type {
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
+	PolicyClass,
 	PolicyGateOptions,
 	PolicyRegistry,
 	RecordPolicyAction,
@@ -325,14 +325,13 @@ export type {
 	RoutePolicyAction,
 };
 export {
-	definePolicies,
 	resourceActionPolicy,
 	isCheckedRecordPolicy,
 	isCheckedRoutePolicy,
 	Policy,
 	PolicyDeniedError,
 	PolicyGate,
-	policyResource,
+	policyResourceName,
 	recordPolicy,
 	routePolicy,
 };

@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { defineApp } from '../../src/bootstrap/application';
+import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createMfaSecretCodec } from '../../src/core/crypto/mfaSecret';
 import { defineModel, field } from '../../src/core/database/model';
@@ -126,13 +126,12 @@ test.each(['none', 'rls'] as const)(
 				}
 
 				const define = (billing: boolean) =>
-					defineApp({
+					composeDefinition({
 						root,
 						frontend: 'api',
 						tenancy,
 						database: () => ({ url: environment.APP_DATABASE_URL }),
 						migrations: { directory: '.' },
-						outbox: { listeners: [] },
 						billing,
 						webhooks: true,
 						ensureDatabase: async () => {},
@@ -164,7 +163,8 @@ test.each(['none', 'rls'] as const)(
 					);
 				}
 
-				const server = await app.createAppServer({
+				const server = await app.boot({
+					mode: 'http',
 					environment,
 					migrate: false,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -340,7 +340,8 @@ test.each(['none', 'rls'] as const)(
 				}
 
 				// Each integration serves its routes without the other.
-				const webhooksOnly = await define(false).createAppServer({
+				const webhooksOnly = await define(false).boot({
+					mode: 'http',
 					environment,
 					migrate: false,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },

@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { defineJob, withoutOverlapping } from '@getstrata/core/queue/job';
 import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { withOutboxes } from '../helpers/outboxApplication';
 
 const migration = createJobFlowMigration('flows');

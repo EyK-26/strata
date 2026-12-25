@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('a restricted request role cannot expand tenant visibility with the blanket bypass setting', () =>

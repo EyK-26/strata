@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockCache, createMockDependencies, mockFetch } from './testHelpers';
 

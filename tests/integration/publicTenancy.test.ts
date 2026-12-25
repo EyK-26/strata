@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import {
 	currentAuthUser,
@@ -27,6 +26,7 @@ import {
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';

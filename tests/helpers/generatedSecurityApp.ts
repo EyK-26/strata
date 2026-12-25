@@ -10,6 +10,7 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { candidatePackage } from '../../scripts/candidate-packages';
+import { writeComposition } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 
@@ -224,6 +225,7 @@ export async function createGeneratedSecurityApp(
 			await owner.runChild(['bun', 'install', '--prefer-offline'], app, 30000);
 		}
 
+		writeComposition(app);
 		owner.admit();
 		owner.database = 'attempted';
 		await control.unsafe(`CREATE DATABASE ${databaseName}`);

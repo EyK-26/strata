@@ -5,7 +5,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
-import type { BootMode } from '../../src/bootstrap/application';
+import type { BootMode } from '../../src/bootstrap/application/compose';
 import {
 	BOOT_PROFILES,
 	type BootModeParts,

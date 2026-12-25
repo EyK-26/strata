@@ -98,6 +98,7 @@ try {
 		OAUTH_STATE_SECRET: 'generated-runtime-fixture-oauth-state-secret-32-chars',
 		CACHE_DRIVER: checkHttp ? 'redis' : (process.env.CACHE_DRIVER ?? 'array'),
 		QUEUE_DRIVER: 'sync',
+		STORAGE_DRIVER: 'local',
 		MAIL_DRIVER: 'log',
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		SESSION_SECRET: 'generated-runtime-fixture-session-secret-32-characters',
@@ -454,33 +455,17 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 		await Bun.write(
 			seed,
 			`import assert from 'node:assert/strict';
-import {createFieldEncryptionCodec} from '@getstrata/core/crypto/fieldEncryption';
 import {bootstrapApp} from '${applicationSpecifier()}';
-import {accounts} from '${applicationSpecifier()}';
-import {createUserFactory} from './src/db/factories/UserFactory.ts';
-import {User} from './src/models/User.ts';
 
 const app = await bootstrapApp({migrate:false,mode:'command'});
 const failures: unknown[] = [];
 try {
-  assert.ok(app.operations);
-  await app.operations({kind:'command',actor:{kind:'system',policy:'fixture.runtime-account'}}, ({database}) =>
-    database.transaction(async (selected) => {
-      const users = selected.model(User);
-      const {emailColumns} = accounts.bindEmails(createFieldEncryptionCodec(process.env));
-      const factory = await createUserFactory('StrataDemo!ChangeMe', 1,
-        (values) => users.create({}, values), emailColumns);
-      const account = await factory.create({
-        email:${JSON.stringify(runtimeFixtureAdminEmail)},
-        is_admin:true,
-        email_verified_at:selected.dialect.timestampValue(new Date()),
-      });
-      await selected.execute({
-        text:"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active')",
-        params:[1, account.id],
-      });
-    }),
-  );
+  await app.seed(({accounts}) => accounts.create({
+    email:${JSON.stringify(runtimeFixtureAdminEmail)},
+    password:'StrataDemo!ChangeMe',
+    verified:true,
+    attributes:{is_admin:true},
+  }));
 } catch (error) {
   failures.push(error);
 }
@@ -493,7 +478,7 @@ try {
 if (failures.length === 1) throw failures[0];
 if (failures.length > 1) throw new AggregateError(failures, 'Runtime account setup and cleanup failed.');`,
 		);
-		await run([seed]);
+		await run([seed], productionRls ? { env: { ...env, APP_ENV: 'local' } } : {});
 	}
 
 	if (productionRls) {

@@ -1,9 +1,11 @@
-import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
+import { APPLICATION_SETTINGS } from '@getstrata/bootstrap/config';
 import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
 import { CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { withoutSecrets } from '@getstrata/core/runtime/appEnv';
 import type { EnvRecord } from '@getstrata/core/runtime/appEnv';
 import { RedisClient } from 'bun';
 
+import { commandDefinition } from '../commandDefinitions.ts';
 import { driftLines, findDrift, syncable } from '../modelSchema.ts';
 import {
 	diagnoseFailure,
@@ -11,6 +13,8 @@ import {
 	grantGuide,
 	isBootRefusal,
 } from '../presentError.ts';
+import { validateProjectCommand } from '../projectCommands.ts';
+import { loadAppCommands } from '../resolveApp.ts';
 import type { StrataAppConfig } from '../types.ts';
 
 import type { Runtime } from './diagnostics.ts';
@@ -87,12 +91,22 @@ function bootFailure(error: unknown, env: EnvRecord): DoctorCheck {
 		return failed('boot', error.message, 'Make the change it names, then run `bun strata doctor`.');
 	}
 
-	return thrown(
+	const context = { command: 'doctor', env };
+
+	const diagnosis = diagnoseFailure(error, context);
+
+	if (diagnosis) {
+		return failed('boot', diagnosis.reason, diagnosis.fix);
+	}
+
+	const reason = withoutSecrets(error instanceof Error ? error.message : String(error), env);
+
+	return failed(
 		'boot',
-		error,
-		{ command: 'doctor', env },
-		'The application did not boot',
-		'Run `bun strata secrets:check`, or start the server to read its boot error.',
+		reason,
+		/^(Production startup blocked|Missing required settings)/.test(reason)
+			? 'Set what it names, then run `bun strata secrets:check`.'
+			: 'Make the change it names, then run `bun strata doctor`.',
 	);
 }
 
@@ -113,7 +127,7 @@ async function databaseCheck(app: Runtime, env: EnvRecord): Promise<DoctorCheck>
 async function redisCheck(app: Runtime, env: EnvRecord): Promise<DoctorCheck> {
 	const fix = 'Check REDIS_URL and that Redis is running.';
 
-	const url = app.context.container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY);
+	const { redisUrl: url } = app.context.container.resolve(APPLICATION_SETTINGS);
 
 	let client: RedisClient | undefined;
 
@@ -288,6 +302,28 @@ NOT has_sequence_privilege(to_regclass('public.failed_job_id_seq'), 'USAGE') AS 
 	return { result, count };
 }
 
+/** The CLI loads these only when one is named, so nothing else here has read them. */
+async function commandsCheck(project: StrataAppConfig, env: EnvRecord): Promise<DoctorCheck> {
+	try {
+		const commands = await loadAppCommands(
+			project,
+			(name) => commandDefinition(name) !== undefined,
+		);
+
+		for (const [name, command] of Object.entries(commands)) {
+			validateProjectCommand(name, command);
+		}
+	} catch (error) {
+		return failed(
+			'commands',
+			withoutSecrets(error instanceof Error ? error.message : String(error), env),
+			'Fix what it names, then run `bun strata doctor`.',
+		);
+	}
+
+	return ok('commands');
+}
+
 async function storageCheck(app: Runtime): Promise<DoctorCheck> {
 	// Workspace-scoped files have no probe outside a workspace.
 	if (app.operations) {
@@ -344,7 +380,8 @@ async function runDoctorChecks(
 
 	const schema = await health.schemaReport();
 
-	const fix = 'Apply the migrations and check the tenant isolation and health hook of defineApp.';
+	const fix =
+		'Apply the migrations and check the tenant isolation and health hook of defineApplication.';
 
 	if (schema.ok) {
 		checks.push(ok('schema'));
@@ -367,6 +404,7 @@ async function runDoctorChecks(
 		await modelsCheck(app, env, tables),
 		await modelDriftCheck(app),
 		await storageCheck(app),
+		await commandsCheck(project, env),
 	);
 
 	let queue: object | null = null;

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import {
 	createNotificationDelivery,
 	createNotificationDispatcher,
@@ -228,7 +228,8 @@ redisTest('channel jobs isolate retries and replay with signed tenant ownership'
 					params: [],
 				}),
 			);
-			expect(await discoverJobs(workers, { manifest: [workerDelivery.job] })).toEqual([name]);
+			registerJobs(workers, [workerDelivery.job]);
+			expect(workers.names()).toEqual([name]);
 			expect(attempts).toEqual([]);
 			const data = { userId: 7, message: 'private-original-message' };
 

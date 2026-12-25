@@ -101,7 +101,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			}
 
 			await mkdir('src/config', { recursive: true });
-			await writeFile('src/config/app.ts', 'export default { tenancy: "rls" };\n');
+			await writeFile('src/app.ts', 'export default { auth: {}, tenancy: "rls" };\n');
 			await makeModuleCommand('Ticket', '--rls');
 			await makeModuleCommand('Locker', '--fields=code:string,depot:belongsTo,opened:timestamp?');
 		} finally {
@@ -222,7 +222,7 @@ test('make:command rejects normalized built-in names before writing any files', 
 		await expect(makeTest('Foo', '--unit', '--unit')).rejects.toThrow('Specify --unit only once.');
 		expect(await readdir(directory)).toEqual([]);
 		await make('Admin/Migrate');
-		expect(await readFile('src/cli/commands/Admin/MigrateCommand.ts', 'utf8')).toContain(
+		expect(await readFile('src/commands/Admin/MigrateCommand.ts', 'utf8')).toContain(
 			'name: "admin-migrate"',
 		);
 	} finally {

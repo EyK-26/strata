@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { AuthAccountLookup } from '@getstrata/core/contracts/authUserDirectory';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import {
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	isAbilityChecker,
 	isAuthUserDirectory,
 	resolveAuthUserDirectory,
 } from '@getstrata/core/contracts/serviceTokens';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 describe('isAbilityChecker', () => {
 	test('accepts objects exposing both ability methods', () => {

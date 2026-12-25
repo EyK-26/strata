@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import packageJson from '../package.json' with { type: 'json' };
 
@@ -31,7 +30,7 @@ import type {
 
 const HELP_FLAGS = new Set(['--help', '-h']);
 
-/** `help` and `list` describe commands; they never run one or the application preload. */
+/** `help` and `list` describe commands; they never run one. */
 function describesCommands(command: string): boolean {
 	return commandDefinition(command)?.mode === 'help';
 }
@@ -56,21 +55,9 @@ async function commandsFor(
 	}
 
 	try {
-		const appCommands = await loadAppCommands(app);
+		const appCommands = await loadAppCommands(app, (name) => commandDefinition(name) !== undefined);
 
-		for (const name of Object.keys(appCommands).sort()) {
-			if (commandDefinition(name)) {
-				throw new Error(
-					`Application command "${name}" conflicts with a built-in Strata command. Rename the application command.`,
-				);
-			}
-
-			const application = appCommands[name];
-
-			if (!application) {
-				throw new Error(`Missing application command definition for "${name}".`);
-			}
-
+		for (const [name, application] of Object.entries(appCommands).sort()) {
 			validateProjectCommand(name, application);
 		}
 
@@ -104,13 +91,11 @@ function unavailable(command: CommandDefinition, app: StrataAppConfig): string {
 
 	if (command.mode !== 'help' && command.capability) {
 		if (app.capabilities?.[command.capability] === false) {
-			return `${name} is not available here: strata.config.ts turns off ${command.capability}.`;
+			return `${name} is not available here: the application does not use ${command.capability}.`;
 		}
 	}
 
-	return app.application
-		? `${name} is not available here: strata.config.ts sets no schedule entry.`
-		: `${name} runs inside an application: strata.config.ts sets no application entry here.`;
+	return `${name} runs inside an application: there is no src/app.ts here.`;
 }
 
 function unknownCommand(name: string, commands: readonly string[]): string {
@@ -305,10 +290,6 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 				)
 			: undefined;
 
-		if (command !== 'dev' && !options.skipBoot && app.preload) {
-			await import(pathToFileURL(app.preload).href);
-		}
-
 		const loadHandler = Object.hasOwn(registry, command) ? registry[command] : undefined;
 
 		if (loadHandler) {
@@ -325,7 +306,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 			error instanceof UsageError
 				? escapeTerminal(error.message)
 				: verbose
-					? presentVerbose(error)
+					? presentVerbose(error, await commandEnvironment(command, argv))
 					: presentError(error, { command, env: await commandEnvironment(command, argv) }),
 		);
 
@@ -343,7 +324,7 @@ async function runCli(options: RunCliOptions = {}): Promise<number> {
 
 		console.error(
 			argv.includes('--verbose')
-				? presentVerbose(error)
+				? presentVerbose(error, process.env)
 				: presentError(error, { command, env: process.env }),
 		);
 

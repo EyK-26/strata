@@ -266,6 +266,7 @@ try {
 		AUTH_DEV_HEADERS: 'false',
 		CACHE_DRIVER: 'redis',
 		QUEUE_DRIVER: 'redis',
+		STORAGE_DRIVER: 'local',
 		MAIL_DRIVER: 'log',
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		REDIS_URL: `redis://:${redisPassword}@${redis}:6379`,

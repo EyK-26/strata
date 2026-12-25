@@ -9,7 +9,6 @@ import {
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies, AppRouteMap } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes, mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { defineRoutes, post } from '@getstrata/bootstrap/routes';
@@ -22,6 +21,7 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 

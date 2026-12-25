@@ -5,7 +5,6 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import type { Application, ResourceSpec } from '@getstrata/core/contracts/application';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { resourceService } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
@@ -21,6 +20,7 @@ import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import type { HttpPersistenceOptions } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { webServerResource } from '../../src/bootstrap/web/server';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,

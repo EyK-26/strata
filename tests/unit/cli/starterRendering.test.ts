@@ -86,7 +86,7 @@ for (const baseline of baselines) {
 			expect(agents).toContain(
 				`frontend=${layers.frontend}; database=postgres; auth=${layers.auth};`,
 			);
-			expect(agents).toContain('src/models/register.ts');
+			expect(agents).toContain('src/models/');
 			expect(agents).toContain('Product.where({ name:');
 			expect(agents).toContain('DB.transaction(() => Product.create(values))');
 			expect(agents).not.toContain('validate:host');
@@ -109,15 +109,9 @@ for (const baseline of baselines) {
 
 			expect(readme).toContain(`Bun >=${runtime} is required`);
 			expect(manifest.engines.bun).toBe(`>=${runtime}`);
-			const register = await readFile(join(directory, 'src/models/register.ts'), 'utf8');
+			const composition = await readFile(join(directory, 'src/app.ts'), 'utf8');
 
-			expect(register).not.toContain('repositoryDefinitions');
-			expect(register).toContain('export const modelDefinitions = Object.freeze([');
-			expect(register).not.toContain('registerModelClass');
-			const composition = await readFile(join(directory, 'src/bootstrap/createApp.ts'), 'utf8');
-
-			expect(composition).not.toContain('repositories: repositoryDefinitions');
-			expect(composition).toContain('models: modelDefinitions');
+			expect(composition).not.toContain('register.ts');
 			const actual: Record<string, unknown> = {};
 
 			const lintDiagnostics: string[] = [];

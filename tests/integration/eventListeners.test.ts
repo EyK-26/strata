@@ -1,7 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -12,68 +9,8 @@ import { LISTENABLE_EVENT_BUS_TOKEN } from '../../src/bootstrap/eventBusToken';
 import { bounded, pending } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-const repoRoot = join(import.meta.dir, '../..');
-
-const tempDirectories: string[] = [];
-
-async function tempDir(): Promise<string> {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-discover-listeners-'));
-
-	tempDirectories.push(directory);
-
-	return directory;
-}
-
-describe('discoverListeners', () => {
-	afterEach(async () => {
-		process.chdir(repoRoot);
-		while (tempDirectories.length > 0) {
-			const directory = tempDirectories.pop();
-
-			if (directory) {
-				await rm(directory, { recursive: true, force: true });
-			}
-		}
-	});
-
-	test('returns no declarations when src/listeners is absent', async () => {
-		const { discoverListeners } = await import('../../src/bootstrap/discoverListeners');
-
-		process.chdir(await tempDir());
-
-		const listeners = await discoverListeners();
-
-		expect(listeners).toEqual([]);
-	});
-
-	test('loads listeners from cwd on the first discoverListeners call', async () => {
-		const root = await tempDir();
-
-		const listenersDirectory = join(root, 'src', 'listeners');
-
-		await mkdir(listenersDirectory, { recursive: true });
-		await writeFile(
-			join(listenersDirectory, 'sample.ts'),
-			`export default Object.freeze({services:Object.freeze([]),modelEffects:Object.freeze([])});`,
-		);
-
-		process.chdir(repoRoot);
-		await import('../../src/bootstrap/discoverListeners.ts');
-
-		process.chdir(root);
-		const { discoverListeners } = await import('../../src/bootstrap/discoverListeners');
-
-		const listeners = await discoverListeners();
-
-		expect(listeners).toHaveLength(1);
-		expect(listeners[0]?.services).toEqual([]);
-		expect(listeners[0]?.modelEffects).toEqual([]);
-		expect(Object.isFrozen(listeners[0])).toBe(true);
-	});
-});
-
 test('event helper subscribes only during application lifetime and releases on stop', async () => {
-	const { defineEventListener } = await import('../../src/bootstrap/discoverListeners');
+	const { defineEventListener } = await import('../../src/bootstrap/listeners');
 
 	const bus = new EventBus();
 
@@ -99,7 +36,7 @@ test('event helper subscribes only during application lifetime and releases on s
 });
 
 async function startEventListener(form: 'shorthand' | 'named', handle: EventListener) {
-	const { defineEventListener } = await import('../../src/bootstrap/discoverListeners');
+	const { defineEventListener } = await import('../../src/bootstrap/listeners');
 
 	const bus = new EventBus();
 
@@ -241,7 +178,7 @@ for (const form of ['shorthand', 'named'] as const) {
 }
 
 test('named event listeners use the registered dependency snapshot', async () => {
-	const { defineEventListener } = await import('../../src/bootstrap/discoverListeners');
+	const { defineEventListener } = await import('../../src/bootstrap/listeners');
 
 	const bus = new EventBus();
 
@@ -278,7 +215,7 @@ test('named event listeners use the registered dependency snapshot', async () =>
 });
 
 test('model listeners attach to class and explicit definition writes after commit', async () => {
-	const { defineModelListener } = await import('../../src/bootstrap/discoverListeners');
+	const { defineModelListener } = await import('../../src/bootstrap/listeners');
 
 	const { defineModel, field, Model } = await import('@getstrata/core/database/model');
 

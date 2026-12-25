@@ -3,11 +3,14 @@ import { pluralize } from '@getstrata/core/database/inflection';
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
-function policyScaffold(groups: string[], className: string) {
+/** `resource` names one the class name does not give. */
+function policyScaffold(groups: string[], className: string, resource?: string) {
 	const content = `import type { AuthUser } from "@getstrata/core/auth/authContext";
 import { Policy } from "@getstrata/core/auth/policy";
 
-class ${className} extends Policy {
+class ${className} extends Policy {${
+		resource === undefined ? '' : `\n  static resource = ${JSON.stringify(resource)};\n`
+	}
   /** Collection routes: may this user list the resource at all? */
   override viewAny(_user: AuthUser | null): boolean {
     return false;
@@ -63,11 +66,9 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 	const path = await writeScaffoldFile(file.segments, file.content, file.label);
 
 	console.log(`Created policy: ${appRelativePath(path)}`);
+	console.log(`It decides for "${resource}": a resource() route of that name asks it.`);
 	console.log(
-		`Import ${className} in src/policies/register.ts and add to policies: "${resource}": new ${className}().`,
-	);
-	console.log(
-		`Use routePolicy(policies, "${resource}", "viewAny") on collection routes and recordPolicy(policies, "${resource}", "view") on bound record routes.`,
+		`On other routes, use routePolicy(${className}, "viewAny") for a collection and recordPolicy(${className}, "view") for a bound record.`,
 	);
 }
 

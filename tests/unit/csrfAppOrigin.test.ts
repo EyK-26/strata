@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN, CSRF_TARGET_ORIGIN_CONFIG_KEY } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
 import { resolveHttpResponseSettings } from '@getstrata/bootstrap/httpResponseComposition';
 import { createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfToken } from '@getstrata/core/http/csrfToken';
+
+import type { RuntimeSettings } from '../../src/bootstrap/config';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -57,16 +60,14 @@ test('an app origin is accepted alongside the request origin, never instead of a
 	);
 });
 
-function settings(production: boolean, values: Record<string, string>) {
+function settings(production: boolean, values: Partial<RuntimeSettings>) {
 	const container = new ServiceContainer();
 
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
-	for (const [key, value] of Object.entries(values)) {
-		config.set(key, value);
-	}
+	Object.assign(config, values);
 
-	container.set(CORE_CONFIG_TOKEN, config);
+	container.set(APPLICATION_SETTINGS, config);
 
 	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
 		production,
@@ -77,17 +78,17 @@ function settings(production: boolean, values: Record<string, string>) {
 }
 
 test('production derives the CSRF source origin from APP_URL only without an explicit target', () => {
-	expect(settings(true, { 'app.url': 'https://app.example.test/base' })).not.toThrow();
-	expect(settings(false, { 'app.url': 'not a url' })).not.toThrow();
+	expect(settings(true, { appUrl: 'https://app.example.test/base' })).not.toThrow();
+	expect(settings(false, { appUrl: 'not a url' })).not.toThrow();
 	expect(
 		settings(true, {
-			'app.url': 'not a url',
-			[CSRF_TARGET_ORIGIN_CONFIG_KEY]: 'https://app.example.test',
+			appUrl: 'not a url',
+			csrfTargetOrigin: 'https://app.example.test',
 		}),
 	).not.toThrow();
 	expect(settings(true, {})).not.toThrow();
 	for (const appUrl of ['not a url', 'ftp://app.example.test']) {
-		expect(settings(true, { 'app.url': appUrl }), appUrl).toThrow(
+		expect(settings(true, { appUrl: appUrl }), appUrl).toThrow(
 			'Production CSRF needs CSRF_TARGET_ORIGIN or an HTTP(S) APP_URL to know the public origin.',
 		);
 	}

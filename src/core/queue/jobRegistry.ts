@@ -1,8 +1,8 @@
 import {
 	createDeferredServices,
-	type ServiceContainerLike,
-} from '@getstrata/core/contracts/container';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+	createServiceToken,
+	type ServiceResolver,
+} from '@getstrata/core/contracts/token';
 import type { JobFactory } from '@getstrata/core/queue/job';
 
 import type { Job } from './index';
@@ -15,12 +15,12 @@ class JobRegistry {
 	);
 
 	/** Read-only application services: what factories and `JobContext.services` receive. */
-	get services(): ServiceContainerLike {
+	get services(): ServiceResolver {
 		return this.deferred.services;
 	}
 
 	/** Bind the application container whose services jobs receive; once per registry. */
-	attachServices(container: ServiceContainerLike): void {
+	attachServices(container: ServiceResolver): void {
 		this.deferred.attach(container);
 	}
 

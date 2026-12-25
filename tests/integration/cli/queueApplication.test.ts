@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BootstrapOptions } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import { resourceService } from '@getstrata/core/contracts/services';
+import { createServiceToken } from '@getstrata/core/contracts/token';
 import { DB } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { Job, type JobContext } from '@getstrata/core/queue';
@@ -14,6 +15,7 @@ import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { listen, RedisClient, SQL } from 'bun';
 
+import type { BootstrapOptions } from '../../../src/bootstrap/application/compose';
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bounded } from '../../fixtures/applicationOwnershipSupport';
@@ -94,18 +96,20 @@ async function liveWorkspace(
 			{
 				name: 'queue-composition-witness',
 				providers: [
-					{
-						name: 'queue-composition-provider',
-						register({ onCleanup }) {
-							hooks.registers++;
-							onCleanup(() => {
+					resourceService(createServiceToken<string>('queue-composition'), {
+						create: () => ({
+							name: 'queue-composition-provider',
+							open() {
+								hooks.registers++;
+								hooks.boots++;
+
+								return { ok: true, value: 'witness' };
+							},
+							close() {
 								hooks.closes++;
-							});
-						},
-						boot() {
-							hooks.boots++;
-						},
-					},
+							},
+						}),
+					}),
 				],
 			},
 		];
@@ -363,7 +367,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 		expect(() => DB.table(effects)).toThrow('active model scope');
 		expect(app.worker).toBeUndefined();
 		expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
-		expect(app.queueServices).toBe(app.context.container.get(FAILED_JOB_SERVICE_TOKEN));
+		expect(app.queueServices).toBe(app.context.container.resolve(FAILED_JOB_SERVICE_TOKEN));
 		await schema(app);
 		await app.context.invoke({ kind: 'command' }, async () => {
 			expect(await DB.table(effects).count()).toBe(0);

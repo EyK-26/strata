@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 const marker = process.env.STRATA_CHILD_OWNERSHIP_MARKER;
 assert.ok(marker, 'Fixture environment must reach the actual child');
-assert.equal(process.env.STRATA_CHILD_PRELOAD_MARKER, marker, 'Child preload did not run');
 const core = import.meta.resolve('@getstrata/core/runtime/application');
 assert.ok(core.includes('/node_modules/@getstrata/core/'), 'Child resolved a source alias');
 let first: string | undefined;
@@ -33,7 +32,6 @@ await writeFile(
 		cwd: process.cwd(),
 		argv: process.argv.slice(2),
 		marker,
-		preload: process.env.STRATA_CHILD_PRELOAD_MARKER,
 		core,
 	}),
 );

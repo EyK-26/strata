@@ -58,7 +58,6 @@ test('migration at boot respects the apply switch and runs the selected built-in
 		const options = {
 			directory,
 			tenancy: 'none' as const,
-			defaults: {},
 			database: () => {
 				throw new Error('Boot already supplied a resolved database.');
 			},
@@ -123,7 +122,6 @@ test('local workspace migration is idempotent and refuses noncanonical default w
 			directory,
 			tenancy: 'rls',
 			initializeLocalWorkspace: true,
-			defaults: {},
 			database: () => ({ url: database.runtimeUrl }),
 			runtimeGrants: { unisolated_notes: { privileges: ['SELECT'] } },
 		});
@@ -198,7 +196,6 @@ test('workspace initialization refuses a connection without transaction capabili
 				directory,
 				tenancy: 'rls',
 				initializeLocalWorkspace: true,
-				defaults: {},
 				database: () => ({ url: database.runtimeUrl }),
 			});
 
@@ -237,7 +234,6 @@ test('an application runs migrate, status, rollback, fresh and schema work on it
 			const migrations = createMigrationCommands({
 				directory,
 				tenancy: 'none',
-				defaults: {},
 				database: (environment) => ({ url: environment.DATABASE_URL ?? '', max: 1 }),
 			});
 
@@ -321,7 +317,6 @@ test('a failing down reports the migrations already rolled back and keeps the re
 			const migrations = createMigrationCommands({
 				directory,
 				tenancy: 'none',
-				defaults: {},
 				database: (environment) => ({ url: environment.DATABASE_URL ?? '', max: 1 }),
 			});
 
@@ -380,7 +375,6 @@ test('all public migration operations reject a resolver targeting development wi
 				const migrations = createMigrationCommands({
 					directory,
 					tenancy: 'none',
-					defaults: { DATABASE_URL: development.url },
 					database: () => ({ url: development.url }),
 					ensureDatabase: async () => {
 						provisions++;
@@ -410,47 +404,6 @@ test('all public migration operations reject a resolver targeting development wi
 								})
 							: migrations[operation](environment),
 					).rejects.toThrow('database resolver must use TEST_DATABASE_URL');
-				}
-
-				const pooled = new URL(development.url);
-
-				pooled.hostname = 'pooler.invalid';
-				const maintenance = new URL(development.url);
-
-				maintenance.pathname = '/postgres';
-				const defaultMigrations = createMigrationCommands({
-					directory,
-					tenancy: 'none',
-					defaults: { DATABASE_URL: pooled.href, MIGRATION_DATABASE_URL: maintenance.href },
-					database: () => ({ url: development.url }),
-					ensureDatabase: async () => {
-						provisions++;
-					},
-				});
-
-				const conflictingDefaults = {
-					...environment,
-					APP_DATABASE_URL: development.url,
-					DATABASE_URL: development.url,
-					TEST_DATABASE_URL: development.url,
-					MIGRATION_DATABASE_URL: development.url,
-					TEST_MIGRATION_DATABASE_URL: development.url,
-				};
-
-				for (const operation of [
-					'migrate',
-					'rollback',
-					'status',
-					'fresh',
-					'withDatabase',
-				] as const) {
-					await expect(
-						operation === 'withDatabase'
-							? defaultMigrations.withDatabase(conflictingDefaults, async () => {
-									callbacks++;
-								})
-							: defaultMigrations[operation](conflictingDefaults),
-					).rejects.toThrow('application default MIGRATION_DATABASE_URL');
 				}
 
 				expect(provisions).toBe(0);
@@ -491,13 +444,12 @@ test('valid isolated testEnvironment migrations use the selected database and re
 				const migrations = createMigrationCommands({
 					directory,
 					tenancy: 'none',
-					defaults: { DATABASE_URL: development.url },
 					database: (environment) => ({ url: environment.APP_DATABASE_URL ?? '' }),
 				});
 
 				const environment = testEnvironment(
 					{ DATABASE_URL: development.url, TEST_DATABASE_URL: isolated.runtimeUrl },
-					{ rls: false },
+					{},
 				);
 
 				if (!environment) {
@@ -533,7 +485,6 @@ test('a changed applied migration names the reset command for that database, out
 		const migrations = createMigrationCommands({
 			directory,
 			tenancy: 'none',
-			defaults: {},
 			database: () => ({ url: database.runtimeUrl }),
 		});
 

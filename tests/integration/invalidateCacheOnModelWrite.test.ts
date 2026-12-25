@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -19,6 +18,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import type { CacheLike } from '../../src/types/services';
+import { fixtureModules } from '../helpers/fixtureModules';
 import { inlineQueue } from '../helpers/inlineQueue';
 import {
 	createIsolatedPostgres,
@@ -29,7 +29,7 @@ import {
 
 const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
 
-const modules = await ensureModulesLoaded({ directory: FIXTURE_MODULES });
+const modules = await fixtureModules(FIXTURE_MODULES);
 
 describe('createModelCacheInvalidationEffects', () => {
 	test('registers organization write listeners', () => {

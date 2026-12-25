@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -14,6 +13,7 @@ import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { kernelRoutes } from '../helpers/kernelRoutes';
 

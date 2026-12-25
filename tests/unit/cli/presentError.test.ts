@@ -171,6 +171,7 @@ test('nothing a command prints for a failure can drive the terminal', () => {
 			new Error(HOSTILE, {
 				cause: Object.assign(new Error(sentence), { constraint: HOSTILE }),
 			}),
+			{},
 		),
 	];
 
@@ -199,4 +200,33 @@ test('a key to a parent without the unique constraint names the parent and what 
 	expect(printed).toContain('api_tokens needs a unique constraint on the referenced columns');
 	// Nothing here knows the application has tenants.
 	expect(printed).not.toContain('tenant');
+});
+
+test('a load failure is printed without the secrets of the environment', () => {
+	const refusal = Object.assign(
+		new TypeError('Cannot load src/policies/A.ts: bad key s3cret-value'),
+		{
+			code: 'STRATA_BOOT_REFUSAL',
+		},
+	);
+
+	expect(
+		presentError(refusal, { command: 'route:list', env: { SESSION_SECRET: 's3cret-value' } }),
+	).toBe('Cannot load src/policies/A.ts: bad key [redacted]');
+});
+
+test('--verbose prints no secret, whether it sits in a property of a cause or a frozen error', () => {
+	const env = { SESSION_SECRET: 'session-secret-value-0123' };
+
+	const cause = Object.assign(new Error('refused'), { sent: env.SESSION_SECRET });
+
+	const frozen = Object.freeze(
+		new Error(`cannot sign with ${env.SESSION_SECRET} at postgres://app:hunter22@db/shop`),
+	);
+
+	const printed = presentVerbose(new AggregateError([frozen], 'Failed.', { cause }), env);
+
+	expect(printed).toContain('[redacted]');
+	expect(printed).not.toContain(env.SESSION_SECRET);
+	expect(printed).not.toContain('hunter22');
 });

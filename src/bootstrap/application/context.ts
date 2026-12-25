@@ -1,27 +1,24 @@
 import type { Application, ApplicationDefinition } from '@getstrata/core/contracts/application';
+import type { AppDependencies } from '@getstrata/core/contracts/di';
 import {
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_LOGGER_TOKEN,
 	type SharedThrottleStore,
 } from '@getstrata/core/contracts/serviceTokens';
+import type { ServiceResolver } from '@getstrata/core/contracts/token';
 import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-import {
-	type AppContext,
-	assertAppDependenciesComplete,
-	ConfigStore,
-	type MutableAppDependencies,
-	type ProviderContext,
-	ServiceContainer,
-	type ServiceProvider,
-} from '../contracts';
+import { assertAppDependenciesComplete, type MutableAppDependencies } from '../contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
 import { withApplicationModelScope } from '../modelInvocation';
 import type { HttpPersistenceOptions, PersistenceInvocation } from '../persistenceContracts';
 import { createPersistenceInvocation } from '../persistenceInvocation';
+
+import type { AssemblyContext, AssemblyStep } from './assembly';
+import { createBootContainer } from './bootContainer';
 
 /** Every HTTP kernel of one application counts against the same store; closed with the app. */
 function sharedThrottleStore(onCleanup: (callback: () => void) => void): SharedThrottleStore {
@@ -47,7 +44,10 @@ function sharedThrottleStore(onCleanup: (callback: () => void) => void): SharedT
 	});
 }
 
-export type InitializedAppContext = AppContext & {
+export type InitializedAppContext = {
+	/** Reads what this boot published, by token. */
+	readonly container: ServiceResolver;
+	readonly dependencies: AppDependencies;
 	readonly application: Application;
 	readonly invoke: PersistenceInvocation;
 	drain(): Promise<void>;
@@ -61,22 +61,21 @@ export interface ApplicationContextOptions {
 	readonly connection: string;
 	readonly http?: HttpPersistenceOptions;
 	/**
-	 * The `ServiceProvider`s of this boot (the application's own and its modules'), selected once
-	 * the canonical provider scope exists. All their `register` hooks run during setup, then all
-	 * their `boot` hooks during boot.
+	 * The assembly steps of this boot, selected once the canonical provider scope exists. All
+	 * their `register` functions run during setup, then all their `boot` functions during boot.
 	 */
 	readonly providersFromScope: (
 		scope: import('@getstrata/core/contracts/application').ProviderScope,
-	) => readonly ServiceProvider[];
+	) => readonly AssemblyStep[];
 	readonly onConstructed?: (
 		handle: Readonly<{ application: Application; invoke: PersistenceInvocation }>,
 	) => undefined;
 }
 
 async function runProviderPhase(
-	providers: readonly ServiceProvider[],
+	providers: readonly AssemblyStep[],
 	phase: 'register' | 'boot',
-	context: ProviderContext,
+	context: AssemblyContext,
 ): Promise<void> {
 	for (const provider of providers) {
 		await provider[phase]?.(context);
@@ -91,8 +90,8 @@ export interface ApplicationContextHandle {
 }
 
 /**
- * Runs `defineApp`'s `ServiceProvider`s (module providers, context providers and the framework's
- * own) inside one provider of the canonical application, which owns their cleanup phases.
+ * Runs the framework's assembly steps inside one provider of the canonical application, which
+ * owns their cleanup phases.
  */
 export function createApplicationContext(
 	options: ApplicationContextOptions,
@@ -101,9 +100,7 @@ export function createApplicationContext(
 		throw new TypeError('Explicit application definition and connection are required.');
 	}
 
-	const container = new ServiceContainer();
-
-	const config = new ConfigStore();
+	const container = createBootContainer();
 
 	if (options.http) {
 		container.set(HTTP_PERSISTENCE_OPTIONS, Object.freeze({ ...options.http }));
@@ -172,9 +169,8 @@ export function createApplicationContext(
 	const invokeCommand =
 		options.http?.tenancy === 'none' ? withApplicationModelScope(invoke) : invoke;
 
-	const context: ProviderContext = {
+	const context: AssemblyContext = {
 		container,
-		config,
 		dependencies,
 		invoke,
 		onCleanup(callback, name = 'close') {
@@ -201,7 +197,7 @@ export function createApplicationContext(
 		CORE_HTTP_THROTTLE_STORE_TOKEN,
 		sharedThrottleStore((callback) => context.onCleanup(callback)),
 	);
-	let selectedProviders: readonly ServiceProvider[] = [];
+	let selectedProviders: readonly AssemblyStep[] = [];
 
 	application = createApplication({
 		...options.definition,
@@ -245,7 +241,6 @@ export function createApplicationContext(
 
 				return Object.freeze({
 					container,
-					config,
 					dependencies,
 					application,
 					invoke: invokeCommand,

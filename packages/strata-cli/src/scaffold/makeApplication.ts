@@ -40,10 +40,11 @@ const seederScaffold = template(
 	'Seeder',
 	'src/db/seeders',
 	(name) =>
-		`import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+		`import type { SeedContext } from "@getstrata/bootstrap/contracts";
 
-export async function ${name}(_selected: DatabaseSession | TransactionSession): Promise<void> {
-  // Add repeatable writes. Use the model selected by this session, or DB.run for class queries.
+/** Development data: one transaction, with models ready and accounts to create. */
+export default async function ${name}(_context: SeedContext): Promise<void> {
+  // Add repeatable writes.
 }
 `,
 );
@@ -136,7 +137,7 @@ import { createServiceToken } from "@getstrata/core/contracts/token";
 
 export const ${name}Token = createServiceToken<Readonly<{ name: string }>>("${key}");
 
-export const ${name} = service(${name}Token, {
+export default service(${name}Token, {
   // Tokens listed in dependencies are passed to create.
   create: () => ({ name: "${key}" }),
 });
@@ -144,9 +145,9 @@ export const ${name} = service(${name}Token, {
 	),
 	'make:command': template(
 		'Command',
-		'src/cli/commands',
+		'src/commands',
 		(_name, key, _depth, _unit, rls) =>
-			`import type { ApplicationCommand } from "@getstrata/cli";
+			`import type { NamedCommand } from "@getstrata/cli";
 
 export default {
   name: "${key}",
@@ -163,7 +164,7 @@ export default {
       console.log("${key} completed.");
     }
   },
-} satisfies ApplicationCommand & { name: string };
+} satisfies NamedCommand;
 `,
 	),
 	'make:resource': template(
@@ -180,7 +181,7 @@ export function ${name}(record: { id: number | string }) {
 	'make:test': template(
 		'Test',
 		'tests/feature',
-		(name, _key, depth, unit, rls) =>
+		(name, _key, depth, unit) =>
 			unit
 				? `import { expect, test } from "bun:test";
 
@@ -191,24 +192,21 @@ test("${name}", () => {
 `
 				: `import { expect, test } from "bun:test";
 import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";
-import { createApp } from "${'../'.repeat(depth + 2)}src/bootstrap/createApp.ts";
+import app from "${'../'.repeat(depth + 2)}src/app.ts";
 
-const environment = testEnvironment(process.env, { rls: ${rls} });
+const environment = testEnvironment(process.env, app);
 
 test.skipIf(!environment)("${name}", async () => {
   if (!environment) {
     return;
   }
 
-  const app = await createTestApp({
-    environment,
-    start: environment => createApp({ environment, migrate: false }),
-  });
+  const http = await createTestApp(app, { environment });
 
   try {
-    expect((await app.get("/ready")).status).toBe(200);
+    expect((await http.get("/ready")).status).toBe(200);
   } finally {
-    await app.stop();
+    await http.stop();
   }
 });
 `,
@@ -299,12 +297,10 @@ function loader(
 			console.log(`Created ${label} in: ${appRelativePath(target)}`);
 
 			if (command === 'make:command') {
-				console.log(
-					`The starter discovers commands in src/cli/commands. See bun strata help ${key}.`,
-				);
+				console.log(`Strata runs the commands of src/commands. See bun strata help ${key}.`);
 			} else if (command === 'make:seeder') {
 				console.log(
-					'Import the seeder and call it with the selected database session in src/db/seed.ts.',
+					'Run it with bun strata db:seed <name>, or call it from src/db/seed.ts with the same context.',
 				);
 			}
 		};

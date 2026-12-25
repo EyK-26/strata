@@ -123,18 +123,8 @@ describe('makeModuleCommand', () => {
 		});
 	});
 
-	test('preserves application-owned definition arrays and emits explicit registration guidance', async () => {
+	test('make:module registers its model and abilities in its own manifest', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const registerPath = join(workspace, 'src', 'models', 'register.ts');
-
-			await ensureDirectory(join(workspace, 'src', 'models'));
-			await writeFile(
-				registerPath,
-				`import { Note, NoteObserver } from "./Note.ts";
-export const modelDefinitions = [Note];
-export const observerDefinitions = [NoteObserver];
-`,
-			);
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
 			const output = captureConsole();
@@ -145,12 +135,6 @@ export const observerDefinitions = [NoteObserver];
 				output.restore();
 			}
 
-			const register = await Bun.file(registerPath).text();
-
-			expect(register).toBe(`import { Note, NoteObserver } from "./Note.ts";
-export const modelDefinitions = [Note];
-export const observerDefinitions = [NoteObserver];
-`);
 			const generatedModel = await Bun.file(
 				join(workspace, 'src/modules/invoice/models/Invoice.ts'),
 			).text();
@@ -158,7 +142,7 @@ export const observerDefinitions = [NoteObserver];
 			expect(generatedModel).toContain('class Invoice extends defineModel({');
 			expect(generatedModel).not.toContain('Repository');
 			expect(generatedModel).not.toContain('registerModelClass');
-			// The module registers its own model and grants its own abilities: no central edit.
+			// The module registers its own model and grants its own abilities.
 			const index = await Bun.file(join(workspace, 'src/modules/invoice/index.ts')).text();
 
 			expect(index).toContain('import { Invoice } from "./models/Invoice.ts";');
@@ -167,7 +151,6 @@ export const observerDefinitions = [NoteObserver];
 			expect(output.logs).toContain(
 				'The module registers Invoice and grants members the API token abilities invoices:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement InvoicePolicy.',
 			);
-			expect(output.logs.join('\n')).not.toContain('register.ts');
 			expect(output.logs.join('\n')).not.toContain('roleAbilities');
 		});
 	});
@@ -193,10 +176,10 @@ export const observerDefinitions = [NoteObserver];
 			await withTempWorkspace(async (workspace) => {
 				const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
-				await ensureDirectory(join(workspace, 'src/config'));
+				await ensureDirectory(join(workspace, 'src'));
 				await writeFile(
-					join(workspace, 'src/config/app.ts'),
-					'export default { tenancy: "rls", frontend: "api" };',
+					join(workspace, 'src/app.ts'),
+					'export default { tenancy: "rls", auth: {} };',
 				);
 				await expect(makeModuleCommand('Ticket', '--rls', '--web')).rejects.toThrow(
 					'requires a configured server view renderer',
@@ -241,10 +224,10 @@ export const observerDefinitions = [NoteObserver];
 		await withTempWorkspace(async (workspace) => {
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
-			await ensureDirectory(join(workspace, 'src/config'));
+			await ensureDirectory(join(workspace, 'src'));
 			await writeFile(
-				join(workspace, 'src/config/app.ts'),
-				'export default { tenancy: "rls", frontend: "react" };',
+				join(workspace, 'src/app.ts'),
+				'export default { tenancy: "rls", frontend: "react", auth: {} };',
 			);
 			await makeModuleCommand('Ticket', '--rls', '--web');
 			const directory = join(workspace, 'src/modules/ticket');
@@ -265,8 +248,11 @@ export const observerDefinitions = [NoteObserver];
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
 			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
-			await ensureDirectory(join(workspace, 'src/config'));
-			await writeFile(join(workspace, 'src/config/app.ts'), 'export default { tenancy: "none" };');
+			await ensureDirectory(join(workspace, 'src'));
+			await writeFile(
+				join(workspace, 'src/app.ts'),
+				'export default { tenancy: "none", auth: {} };',
+			);
 			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
 			expect(await Bun.file(join(workspace, 'src/modules/ticket/index.ts')).exists()).toBe(false);
 		});
@@ -276,8 +262,11 @@ export const observerDefinitions = [NoteObserver];
 		await withTempWorkspace(async (workspace) => {
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
-			await ensureDirectory(join(workspace, 'src/config'));
-			await writeFile(join(workspace, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
+			await ensureDirectory(join(workspace, 'src'));
+			await writeFile(
+				join(workspace, 'src/app.ts'),
+				'export default { tenancy: "rls", auth: {} };',
+			);
 			await ensureDirectory(join(workspace, 'src/db'));
 			const destination = join(workspace, 'src/db/migrations');
 
@@ -436,15 +425,13 @@ describe('makePolicyCommand', () => {
 			} finally {
 				output.restore();
 			}
-			expect(output.logs.some((line) => line.includes('src/policies/register.ts'))).toBe(true);
+			expect(output.logs).toContain(
+				'It decides for "inventories": a resource() route of that name asks it.',
+			);
 			expect(
-				output.logs.some((line) =>
-					line.includes('routePolicy(policies, "inventories", "viewAny")'),
-				),
+				output.logs.some((line) => line.includes('recordPolicy(InventoryPolicy, "view")')),
 			).toBe(true);
-			expect(
-				output.logs.some((line) => line.includes('recordPolicy(policies, "inventories", "view")')),
-			).toBe(true);
+
 			const path = join(workspace, 'src/policies/InventoryPolicy.ts');
 
 			const source = await Bun.file(path).text();
@@ -670,19 +657,13 @@ test('model listeners reference existing standalone and module model classes', a
 test('module compatibility checks selected app choices before writes or boot', async () => {
 	for (const choices of [
 		{ views: false, tenancy: 'none' },
-		{ views: true, tenancy: 'column' },
 		{ views: true, tenancy: 'rls' },
 	]) {
 		await withTempWorkspace(async (workspace) => {
-			await ensureDirectory(join(workspace, 'src/config'));
+			await ensureDirectory(join(workspace, 'src'));
 			await writeFile(
-				join(workspace, 'src/config/app.ts'),
-				`export default ${JSON.stringify(choices)};`,
-			);
-			await ensureDirectory(join(workspace, 'src/bootstrap'));
-			await writeFile(
-				join(workspace, 'src/bootstrap/createApp.ts'),
-				'throw new Error("Must not boot while scaffolding");',
+				join(workspace, 'src/app.ts'),
+				`export default { ${choices.views ? 'frontend: "react", ' : ''}tenancy: "${choices.tenancy}", auth: {} };`,
 			);
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 

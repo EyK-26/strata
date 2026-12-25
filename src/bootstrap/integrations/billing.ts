@@ -1,5 +1,5 @@
 /**
- * Stripe subscription sync, on with `billing` in `defineApp`: the signed webhook route, the
+ * Stripe subscription sync, on with `billing` in `defineApplication`: the signed webhook route, the
  * subscription it keeps and the route that reads it.
  */
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';

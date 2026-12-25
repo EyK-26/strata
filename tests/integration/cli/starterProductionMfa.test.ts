@@ -10,6 +10,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { writeComposition } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -76,7 +77,7 @@ import assert from 'node:assert/strict';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 import { setSystemTime } from 'bun:test';
-import { bootstrapApp } from './src/bootstrap/createApp.ts';
+import { bootstrapApp } from './src/composition.ts';
 
 const [mode, adminUrl] = process.argv.slice(2);
 const boot = await bootstrapApp({ mode: 'http', server: { port: 0, native: { hostname: '127.0.0.1' } } });
@@ -201,6 +202,7 @@ for (const mode of ['token', 'cookie', 'cookie-token']) {
 					),
 					templateRoot: resolveTemplateRoot(),
 				});
+				writeComposition(app);
 				const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 				for (const part of ['core', 'bootstrap', 'cli']) {
@@ -264,6 +266,7 @@ test('a production token app documents no session secret', async () => {
 			),
 			templateRoot: resolveTemplateRoot(),
 		});
+		writeComposition(app);
 		expect(Object.keys(await productionEnvironment(app))).not.toContain('SESSION_SECRET');
 	} finally {
 		await rm(root, { recursive: true, force: true });

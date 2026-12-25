@@ -16,7 +16,7 @@ const application: {
 		migrate: false;
 		onConstructed(owner: Application): undefined;
 	}): Promise<{ context: InitializedAppContext; application: Application }>;
-} = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
+} = await import(new URL('../composition.ts', import.meta.url).href);
 let owner: Application | undefined;
 const failures: unknown[] = [];
 let server: ReturnType<typeof createWebServer> | undefined;

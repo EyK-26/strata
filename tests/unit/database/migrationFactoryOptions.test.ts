@@ -4,7 +4,8 @@ import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMi
 import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { createSchemaBuilder, Schema, type SchemaBuilder } from '@getstrata/core/database/schema';
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
+
+import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 
 // PostgreSQL is the only database: the schema builder and the core migration factories take no
 // driver argument, and a value in the wrong position fails before any SQL runs.

@@ -22,7 +22,7 @@ export interface Capability {
 	readonly env: readonly string[];
 	/** Settings without a working default, which the developer fills in. */
 	readonly required: readonly string[];
-	/** Its switch is a property of `defineApp`; of `defineAuth` when absent. */
+	/** Its switch is a property of `defineApplication`; of `defineAuth` when absent. */
 	readonly application?: boolean;
 	/** The tables `bun strata install` adds a migration file for. */
 	readonly migration?: CapabilityMigration;

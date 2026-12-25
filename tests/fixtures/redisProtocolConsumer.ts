@@ -49,7 +49,7 @@ const application: {
 		application: Application;
 		queueServices: QueueServices;
 	}>;
-} = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
+} = await import(new URL('../composition.ts', import.meta.url).href);
 const observer = new RedisClient(url);
 const taskId = 'public-protocol';
 // Ownership receipt for cleanup only; every lease operation uses the public store.

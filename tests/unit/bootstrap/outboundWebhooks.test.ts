@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
@@ -10,6 +9,7 @@ import {
 	DispatchOutboundWebhookJob,
 	OutboundWebhooks,
 } from '../../../src/bootstrap/webhooks';
+import { ServiceContainer } from '../../../src/core/contracts/container';
 
 const env = { TENANCY_DRIVER: 'rls', APP_ENV: 'test' };
 

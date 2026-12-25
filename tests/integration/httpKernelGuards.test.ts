@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import {
-	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
-	REDIS_URL_CONFIG_KEY,
-} from '@getstrata/bootstrap/config';
+import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
@@ -17,25 +12,29 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 
+import type { RuntimeSettings } from '../../src/bootstrap/config';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	enableDevAuthHeaders,
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
 function dependencies(
 	http?: Partial<HttpPersistenceOptions>,
-	config?: ConfigStore,
+	config?: RuntimeSettings,
 ): AppDependencies {
 	const container = new ServiceContainer();
 
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 
 	if (config) {
-		container.set(CORE_CONFIG_TOKEN, config);
+		container.set(APPLICATION_SETTINGS, config);
 	}
 
 	return createMockDependencies(
@@ -106,13 +105,13 @@ describe('HttpKernel explicit configuration guards', () => {
 	});
 
 	test('running a route requires explicit HTTP persistence composition', () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
 		const base = dependencies();
 
 		const container = new ServiceContainer();
 
-		container.set(CORE_CONFIG_TOKEN, config);
+		container.set(APPLICATION_SETTINGS, config);
 		const kernel = createHttpKernel({ ...base, container });
 
 		try {
@@ -229,9 +228,9 @@ describe('HttpKernel authenticated web wrappers', () => {
 test.skipIf(!process.env.REDIS_URL)(
 	'register throttling uses distributed admission when Redis is configured',
 	async () => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set(REDIS_URL_CONFIG_KEY, process.env.REDIS_URL);
+		config.redisUrl = process.env.REDIS_URL ?? '';
 		const kernel = createHttpKernel(dependencies(undefined, config));
 
 		// This test isolates Redis admission; web registration CSRF has separate coverage.

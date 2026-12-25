@@ -16,8 +16,8 @@ import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddlewar
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -45,9 +45,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 		const definition: AppDefinition<ApplicationAuthServices> = {
 			root,
 			database: () => isolatedConnection(database),
-			models: [],
 
-			outbox: { listeners: [] },
 			tenancy: 'none',
 			frontend: 'api',
 			async migrate() {},
@@ -97,7 +95,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			}),
 		};
 
-		const app = defineApp(definition);
+		const app = composeDefinition(definition);
 
 		const request = () =>
 			new Request('https://api.test/basic', {
@@ -111,7 +109,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			runWithRequestMeta({ ipAddress: address, userAgent: null }, work);
 
 		try {
-			const boot = await app.bootstrapApp({
+			const boot = await app.boot({
 				authEventLogger: { info: () => {}, warn: authWarnings },
 				environment: {
 					APP_ENV: 'test',

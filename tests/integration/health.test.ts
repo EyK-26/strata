@@ -1,7 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHealthRoutes as buildHealthRoutes, pingDatabase } from '@getstrata/bootstrap/health';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -11,6 +9,8 @@ import type { Application } from '@getstrata/core/contracts/application';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -18,6 +18,7 @@ import {
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies as createBaseDependencies } from '../unit/testHelpers';
 
 const healthRoutes = new Set<ReturnType<typeof buildHealthRoutes>>();
@@ -150,11 +151,11 @@ describe('createHealthRoutes', () => {
 
 		const container = new ServiceContainer();
 
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set('app.debug', true);
-		config.set(REDIS_URL_CONFIG_KEY, '');
-		container.set(CORE_CONFIG_TOKEN, config);
+		config.debug = true;
+		config.redisUrl = '';
+		container.set(APPLICATION_SETTINGS, config);
 
 		const routes = createHealthRoutes(
 			createMockDependencies(
@@ -218,11 +219,11 @@ describe('createHealthRoutes', () => {
 
 		const container = new ServiceContainer();
 
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set('app.debug', true);
-		config.set(REDIS_URL_CONFIG_KEY, process.env.REDIS_URL ?? '');
-		container.set(CORE_CONFIG_TOKEN, config);
+		config.debug = true;
+		config.redisUrl = process.env.REDIS_URL ?? '';
+		container.set(APPLICATION_SETTINGS, config);
 
 		const routes = createHealthRoutes(
 			createMockDependencies(
@@ -258,11 +259,11 @@ describe('schema/container health probes', () => {
 	const dependencies = () => {
 		const container = new ServiceContainer();
 
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set('app.debug', true);
-		config.set(REDIS_URL_CONFIG_KEY, '');
-		container.set(CORE_CONFIG_TOKEN, config);
+		config.debug = true;
+		config.redisUrl = '';
+		container.set(APPLICATION_SETTINGS, config);
 
 		return createMockDependencies(
 			container,
@@ -312,11 +313,11 @@ describe('schema/container health probes', () => {
 	test('unavailable Redis cannot report a healthy text probe', async () => {
 		const container = new ServiceContainer();
 
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set('app.debug', true);
-		config.set(REDIS_URL_CONFIG_KEY, 'redis://127.0.0.1:1');
-		container.set(CORE_CONFIG_TOKEN, config);
+		config.debug = true;
+		config.redisUrl = 'redis://127.0.0.1:1';
+		container.set(APPLICATION_SETTINGS, config);
 		const deps = createMockDependencies(
 			container,
 			new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -348,13 +349,13 @@ test("readiness details follow each owner's captured debug config despite confli
 	const saved = process.env.APP_DEBUG;
 
 	const make = (debug: boolean) => {
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		config.set('app.debug', debug);
-		config.set(REDIS_URL_CONFIG_KEY, '');
+		config.debug = debug;
+		config.redisUrl = '';
 		const container = new ServiceContainer();
 
-		container.set(CORE_CONFIG_TOKEN, config);
+		container.set(APPLICATION_SETTINGS, config);
 
 		return {
 			config,
@@ -371,8 +372,8 @@ test("readiness details follow each owner's captured debug config despite confli
 		process.env.APP_DEBUG = 'false';
 		const verbose = make(true);
 
-		quiet.config.set('app.debug', true);
-		verbose.config.set('app.debug', false);
+		quiet.config.debug = true;
+		verbose.config.debug = false;
 		for (const debug of ['true', 'false']) {
 			process.env.APP_DEBUG = debug;
 			expect(await (await quiet.routes['/ready']()).json()).toEqual({ status: 'ready' });

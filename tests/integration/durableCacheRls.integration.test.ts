@@ -14,12 +14,12 @@ import {
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { withJsonErrorHandling } from '@getstrata/core/http/response';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { defined } from '../helpers/defined';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';

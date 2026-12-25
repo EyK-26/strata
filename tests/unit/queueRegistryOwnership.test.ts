@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
+import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { parseQueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRunner';
@@ -36,31 +36,25 @@ test("same job name keeps each application's discovered factory and queue execut
 		}
 	}
 
-	await Promise.all([
-		discoverJobs(a, {
-			manifest: [
-				{
-					name: 'same-name',
-					create: () => {
-						createdA++;
+	registerJobs(a, [
+		{
+			name: 'same-name',
+			create: () => {
+				createdA++;
 
-						return new OwnedJob('A');
-					},
-				},
-			],
-		}),
-		discoverJobs(b, {
-			manifest: [
-				{
-					name: 'same-name',
-					create: () => {
-						createdB++;
+				return new OwnedJob('A');
+			},
+		},
+	]);
+	registerJobs(b, [
+		{
+			name: 'same-name',
+			create: () => {
+				createdB++;
 
-						return new OwnedJob('B');
-					},
-				},
-			],
-		}),
+				return new OwnedJob('B');
+			},
+		},
 	]);
 	expect(createdA + createdB).toBe(0);
 	const queueA = new ResilientQueue(admitted, a);

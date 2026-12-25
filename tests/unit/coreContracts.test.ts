@@ -1,16 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	ConfigStore,
-	createServiceToken,
-	ServiceContainer,
-} from '@getstrata/core/contracts/container';
-import {
-	assertAppDependenciesComplete,
-	resolveService,
-	type ServiceProvider,
-} from '@getstrata/core/contracts/di';
+import { assertAppDependenciesComplete, resolveService } from '@getstrata/core/contracts/di';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 const invoke: PersistenceInvocation = async () => {
 	throw new Error('Persistence is not used by this contract fixture.');
@@ -117,41 +111,6 @@ describe('@getstrata/core contracts', () => {
 				Demo,
 			),
 		).toBe('value');
-	});
-
-	test('ConfigStore stores and requires config keys', () => {
-		const config = new ConfigStore();
-
-		config.set('app.port', 3000);
-
-		expect(config.get<number>('app.port')).toBe(3000);
-		expect(() => config.getRequired<string>('missing')).toThrow(
-			'Config key "missing" is not defined.',
-		);
-	});
-
-	test('ServiceProvider type accepts register and boot hooks', () => {
-		const provider: ServiceProvider = {
-			name: 'demo.provider',
-			register({ config }) {
-				config.set('demo', true);
-			},
-		};
-
-		const container = new ServiceContainer();
-
-		const config = new ConfigStore();
-
-		provider.register?.({
-			container,
-			config,
-			invoke,
-			dependencies: { container, invoke },
-			onCleanup() {},
-		});
-
-		expect(config.has('demo')).toBe(true);
-		expect(config.getRequired<boolean>('demo')).toBe(true);
 	});
 });
 

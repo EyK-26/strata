@@ -1,6 +1,7 @@
-import type { ServiceContainer } from '@getstrata/core/contracts/container';
 import { CORE_VIEW_RENDERER_TOKEN, type ViewRenderer } from '@getstrata/core/view';
 import { createPageResponder } from '@getstrata/core/view/navigation';
+
+import type { ServiceContainer } from '../../src/core/contracts/container';
 
 function viewContract(container: ServiceContainer, renderer: ViewRenderer): void {
 	container.set(CORE_VIEW_RENDERER_TOKEN, renderer);

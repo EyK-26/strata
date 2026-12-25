@@ -18,7 +18,7 @@ test('worker entrypoints supply the validated shutdown budget before boot publis
 	const timers = spyOn(globalThis, 'setTimeout');
 
 	try {
-		const commands = applicationCommands({ root, application, schedule: application });
+		const commands = applicationCommands({ root, application });
 
 		for (const name of ['queue:work', 'outbox:work', 'schedule:run']) {
 			const load = commands[name];

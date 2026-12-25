@@ -1,26 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
 import { resolveHttpResponseSettings } from '@getstrata/bootstrap/httpResponseComposition';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { runtimeSettings } from '../helpers/runtimeSettings';
+
 import { createMockDependencies } from './testHelpers';
-
-/** Config entries under the removed provider-path keys, which nothing in the framework writes. */
-function strayConfig() {
-	const config = new ConfigStore();
-
-	config.set('http.features', {
-		viewsEnabled: true,
-		publicReadsEnabled: true,
-		emailVerificationRequired: true,
-		etagEnabled: false,
-	});
-	config.set('http.responsePolicy', { maxBodyBytes: 7, rateLimitPerMinute: 3 });
-
-	return config;
-}
 
 for (const source of ['without HTTP options', 'with HTTP options that omit them'] as const) {
 	test(`features and the response policy come only from the caller's HTTP options, ${source}`, () => {
@@ -28,9 +15,7 @@ for (const source of ['without HTTP options', 'with HTTP options that omit them'
 
 		const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
-		const config = strayConfig();
-
-		dependencies.container.set(CORE_CONFIG_TOKEN, config);
+		dependencies.container.set(APPLICATION_SETTINGS, runtimeSettings());
 
 		const settings = resolveHttpResponseSettings(
 			dependencies,
@@ -62,7 +47,7 @@ test('explicit HTTP options supply the features and response policy', () => {
 
 	const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
-	dependencies.container.set(CORE_CONFIG_TOKEN, strayConfig());
+	dependencies.container.set(APPLICATION_SETTINGS, runtimeSettings());
 
 	const settings = resolveHttpResponseSettings(dependencies, {
 		...http,

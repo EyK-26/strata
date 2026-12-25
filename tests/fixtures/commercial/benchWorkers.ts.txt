@@ -9,7 +9,7 @@ import { streamQueueKey, streamRetryKey } from '@getstrata/core/queue/redisQueue
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
-import type { BootstrappedApp } from './src/bootstrap/createApp.ts';
+import type { BootstrappedApp } from './src/composition.ts';
 
 type Database = ReturnType<typeof createBunSqlPool>;
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -130,7 +130,7 @@ function statementDelta(before: Map<string, number>, after: Map<string, number>)
 }
 
 async function measureOutbox({ measure, db, environment, apps, app, backlog, samples }: Context) {
-	const { bootstrapApp } = await import('./src/bootstrap/createApp.ts');
+	const { bootstrapApp } = await import('./src/composition.ts');
 	const outbox = await bootstrapApp({ mode: 'outbox-worker', environment });
 	apps.push(outbox);
 	const completed = async () =>
@@ -328,7 +328,7 @@ export async function measureQueue(
 	{ app, environment, measure, samples, apps, db }: Context,
 	sustained?: number,
 ) {
-	const { bootstrapApp } = await import('./src/bootstrap/createApp.ts');
+	const { bootstrapApp } = await import('./src/composition.ts');
 	const url = environment.REDIS_URL;
 	assert(url && environment.APP_KEY_PREFIX);
 	const redis = new RedisClient(url);

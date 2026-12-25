@@ -2,7 +2,6 @@ import { afterEach, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { APP_PORT_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import type { Application } from '@getstrata/core/contracts/application';
@@ -30,7 +29,7 @@ async function boot(environment: Record<string, string | undefined>) {
 	fixtures.push(fixture);
 	const input = { ...fixture.environment, ...environment };
 
-	const startup = fixture.app.bootstrapApp({ environment: input });
+	const startup = fixture.app.boot({ environment: input });
 
 	// The boot captured its environment when it was called; later edits change nothing.
 	Object.assign(input, {
@@ -81,8 +80,6 @@ test('FEATURE_ETAG=false turns off the ETags of cached reads; each application k
 	expect(withTag.headers.get('etag')).not.toBeNull();
 	expect(withoutTag.headers.get('etag')).toBeNull();
 	expect(withoutTag.body).toEqual({ value: 2 });
-	expect(enabled.config.get(APP_PORT_CONFIG_KEY)).toBe(4101);
-	expect(disabled.config.get(APP_PORT_CONFIG_KEY)).toBe(4102);
 });
 
 redisTest('two applications keep disjoint Redis cache namespaces', async () => {
@@ -119,7 +116,8 @@ test('each application authorizes metrics with the token its own boot captured',
 
 		const input = { ...fixture.environment, METRICS_TOKEN: token };
 
-		const startup = fixture.app.createAppServer({
+		const startup = fixture.app.boot({
+			mode: 'http',
 			environment: input,
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 		});
@@ -158,7 +156,8 @@ test('server.idleConnectionGraceMs of an application reaches its web server', as
 	fixtures.push(fixture);
 
 	await expect(
-		fixture.app.createAppServer({
+		fixture.app.boot({
+			mode: 'http',
 			environment: fixture.environment,
 			server: { port: 0, native: { hostname: '127.0.0.1' }, idleConnectionGraceMs: -1 },
 		}),

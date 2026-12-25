@@ -78,6 +78,7 @@ const command: BootProfile<'command'> = {
 		fields: ({ outbox, operations }) => ({
 			mode: 'command',
 			outboxOperations: Object.freeze({
+				getDelivery: outbox.getDelivery.bind(outbox),
 				listFailed: outbox.listFailed.bind(outbox),
 				replay: outbox.replay.bind(outbox),
 				pruneCompleted: outbox.pruneCompleted.bind(outbox),

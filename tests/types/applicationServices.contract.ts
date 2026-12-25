@@ -7,7 +7,6 @@ import {
 	configInteger,
 	parseApplicationConfig,
 } from '@getstrata/core/config/applicationConfig';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import {
 	aliasService,
 	resourceService,
@@ -34,10 +33,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 
 	const S = createServiceToken<string>('string');
 
-	const engine = new ServiceContainer();
-
-	// @ts-expect-error Assembly aliases must retain the same invariant service type too.
-	engine.alias(N, S);
 	const settings = parseApplicationConfig(
 		{ PORT: { required: true }, OPTIONAL: {} },
 		{ PORT: '42' },
@@ -318,7 +313,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	});
 }
 
-import * as PublicViewProvider from '@getstrata/bootstrap/viewProvider';
 // View ownership is explicit on every supported public surface.
 import * as PublicViews from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
@@ -334,16 +328,9 @@ PublicViews.htmlErrorResponse(
 	ownedErrorView,
 );
 void CORE_WEB_ERROR_VIEW_TOKEN;
-PublicViewProvider.createViewProvider({
-	enabled: true,
-	renderPage: () => '<main>Home</main>',
-	error: { render: ownedErrorView },
-});
 // @ts-expect-error View configuration cannot write a process-global renderer.
 PublicViews.configureWebErrorView({ render: ownedErrorView });
 // @ts-expect-error Layout configuration cannot write process-global defaults.
 PublicViews.configureWebLayoutData({ extra: {} });
-// @ts-expect-error A static provider cannot be shared by unrelated owners.
-void PublicViewProvider.viewProvider;
 // @ts-expect-error Error renderers must return HTML, not a Response object.
 PublicViews.createWebErrorView({ render: () => new Response('invalid') });

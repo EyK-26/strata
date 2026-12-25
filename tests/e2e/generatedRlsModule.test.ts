@@ -86,10 +86,10 @@ postgresAdminTest(
 			const migrateEnv = { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl };
 
 			await pass([cli, 'migrate'], migrateEnv);
-			// The module registers its model and grants members its token abilities itself: the model registry, the workspace grants in the auth configuration
-			// and the auth composition stay as generated through the whole run.
-			const centralFiles = ['src/models/register.ts', 'src/config/auth.ts', APPLICATION_ENTRY].map(
-				(path) => join(fixture.app, path),
+			// The module registers its model and grants members its token abilities itself: the workspace
+			// grants in the auth configuration and the auth composition stay as generated.
+			const centralFiles = ['src/config/auth.ts', APPLICATION_ENTRY].map((path) =>
+				join(fixture.app, path),
 			);
 
 			const central = () => Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
@@ -321,11 +321,12 @@ export default class TicketPolicy extends Policy {
 				join(stockModule, 'index.ts'),
 				`import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { defineRoutes, resource } from '@getstrata/bootstrap/routes';
-import { definePolicies, Policy } from '@getstrata/core/auth/policy';
+import { Policy } from '@getstrata/core/auth/policy';
 import { SaveStockRequest, StockController, toWarehouseStockResource } from '../../http/controllers/Inventory/StockController.ts';
 import { WarehouseStock } from '../../models/Warehouse/Stock.ts';
 
 class StockPolicy extends Policy {
+  static resource = 'stock';
   override viewAny() { return true; }
   override create() { return true; }
   override view() { return true; }
@@ -335,8 +336,7 @@ class StockPolicy extends Policy {
 
 export default {
   name: 'standalone-stock',
-  models: [WarehouseStock],
-  policies: definePolicies({ stock: new StockPolicy() }),
+  policies: [StockPolicy],
   routes: defineRoutes({
     stock: resource('/warehouse-stock', StockController, {
       model: WarehouseStock,

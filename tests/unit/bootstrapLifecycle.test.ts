@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '../../src/bootstrap/contracts';
 import {
 	createHealthProbeRuntime,
 	createHealthRoutes,
 	type HealthProbeRuntime,
 } from '../../src/bootstrap/health';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 

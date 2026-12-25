@@ -7,11 +7,7 @@ import { resourceService, type ServiceDeclaration } from '@getstrata/core/contra
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { Schema } from '@getstrata/core/database/schema';
-import type {
-	DatabaseConnectionOptions,
-	DatabaseSession,
-	SqlStatement,
-} from '@getstrata/core/database/session';
+import type { DatabaseSession, SqlStatement } from '@getstrata/core/database/session';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -48,9 +44,8 @@ export async function withIsolatedBoundDatabase<T>(
 ): Promise<T> {
 	const engine = process.env.QUALIFICATION_DATABASE;
 	assert.ok(engine === 'postgres');
-	const configured: {
-		databaseOptions(env: Readonly<Record<string, string | undefined>>): DatabaseConnectionOptions;
-	} = await import(new URL('./src/bootstrap/database.ts', import.meta.url).href);
+	const { resolveDatabaseOptions }: typeof import('@getstrata/bootstrap/databaseCommands') =
+		await import('@getstrata/bootstrap/databaseCommands');
 	const {
 		migrations,
 	}: {
@@ -62,7 +57,7 @@ export async function withIsolatedBoundDatabase<T>(
 				}) => Promise<T>,
 			): Promise<T>;
 		};
-	} = await import(new URL('./src/bootstrap/createApp.ts', import.meta.url).href);
+	} = await import(new URL('./src/composition.ts', import.meta.url).href);
 	const runSchema = (schema: Parameters<typeof Schema.run>[1]) =>
 		migrations.withDatabase(Object.freeze({ ...process.env }), (connection) =>
 			Schema.run(connection, schema),
@@ -70,7 +65,7 @@ export async function withIsolatedBoundDatabase<T>(
 	const declarations = createDatabaseBindings({
 		...fixture.definition,
 		connections: {
-			[fixture.definition.default]: configured.databaseOptions(Object.freeze({ ...process.env })),
+			[fixture.definition.default]: resolveDatabaseOptions(Object.freeze({ ...process.env })),
 		},
 	});
 	const overrides = declarations

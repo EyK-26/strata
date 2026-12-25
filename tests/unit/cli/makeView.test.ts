@@ -16,7 +16,6 @@ import { join } from 'node:path';
 import { scaffoldCommands } from '@getstrata/cli/scaffold';
 
 import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 
 async function workspace(
 	run: (root: string, command: (...args: string[]) => Promise<void>) => Promise<void>,
@@ -49,7 +48,7 @@ async function workspace(
 test('make:view respects an API-only app before creating directories', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default { views: false };');
+		await writeFile(join(root, 'src/app.ts'), 'export default { frontend: undefined };');
 		await expect(command('reports/Summary')).rejects.toThrow('disabled views');
 		expect(existsSync(join(root, 'resources'))).toBe(false);
 	}));
@@ -146,10 +145,6 @@ test('make:view refuses unknown options', () =>
 		await expect(command('welcome', '--force')).rejects.toThrow(/option/i);
 		expect(existsSync(join(root, 'resources'))).toBe(false);
 	}));
-
-test('generated registries delegate built-in view command registration to the package', () => {
-	expect(renderCliRegisterTs()).not.toContain('"make:view"');
-});
 
 test('web modules render an extensionless namespaced React index page', () => {
 	const { viewFiles, webFiles } = renderModuleScaffold({

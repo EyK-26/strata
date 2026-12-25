@@ -3,6 +3,7 @@ import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
 
 import { bootRefusal } from './bootRefusal';
 import type { AppModule } from './contracts';
+import { isListener, isPolicyClass } from './discovery';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 
 type ModelEntry = NonNullable<DatabaseDefinition['models']>[number];
@@ -52,26 +53,28 @@ function assertWorkspaceAbilities(workspace: unknown, location: string): void {
 	}
 }
 
-/** Validates a module's `models` and `abilities` declarations. */
+/** Validates a module's declaration lists and abilities. */
 function assertModuleDeclarations(module: object, location: string): void {
-	for (const name of ['jobs', 'listeners', 'durableListeners'] as const) {
+	for (const name of ['models', 'policies', 'jobs', 'listeners', 'commands'] as const) {
 		const declarations: unknown = Reflect.get(module, name);
 
 		if (declarations !== undefined && !Array.isArray(declarations)) {
-			throw new TypeError(`Invalid ${name} at ${location}.`);
+			throw new TypeError(`Invalid ${name} at ${location}: list them in an array.`);
 		}
 	}
 
-	const commands: unknown = Reflect.get(module, 'commands');
+	const policies: unknown = Reflect.get(module, 'policies');
 
-	if (commands !== undefined && !isRecord(commands)) {
-		throw new TypeError(`Invalid commands at ${location}.`);
+	if (Array.isArray(policies) && !policies.every(isPolicyClass)) {
+		throw new TypeError(`Invalid policies at ${location}: list classes that extend Policy.`);
 	}
 
-	const models = 'models' in module ? module.models : undefined;
+	const listeners: unknown = Reflect.get(module, 'listeners');
 
-	if (models !== undefined && !Array.isArray(models)) {
-		throw new TypeError(`Invalid models at ${location}.`);
+	if (Array.isArray(listeners) && !listeners.every(isListener)) {
+		throw new TypeError(
+			`Invalid listener in ${location}: use defineModelListener, defineEventListener or defineDurableListener.`,
+		);
 	}
 
 	const abilities: unknown = 'abilities' in module ? module.abilities : undefined;
@@ -112,7 +115,7 @@ function composeModuleModels(
 		const previous = owners.get(model);
 
 		if (previous !== undefined) {
-			throw new Error(
+			throw bootRefusal(
 				`Model "${String(Reflect.get(model, 'name'))}" is registered by ${previous} and by ${owner}; register it once.`,
 			);
 		}
@@ -146,7 +149,8 @@ interface ModuleAbilityGrants {
 }
 
 /**
- * Collects the modules' ability grants. Each ability has one owner: one the application already
+ * Collects the modules' ability grants. `derived` abilities, those of the application's own
+ * `resource()` routes, reach members unless someone declares the name. Each ability has one owner: one the application already
  * grants to an account role (through `auth.roleAbilities` or the framework's catalog), or that
  * another module declares, is refused with both owners. Workspace grants need workspace roles:
  * an application whose tenancy is `none` refuses them. Account services refuse a workspace grant
@@ -156,6 +160,7 @@ function composeModuleAbilities(
 	modules: readonly AppModule[],
 	application: RoleAbilities,
 	tenancy: 'none' | 'rls',
+	derived: readonly string[] = [],
 ): ModuleAbilityGrants {
 	const grants: Record<'admin' | 'member' | 'workspaceAdmin' | 'workspaceOwner', string[]> = {
 		admin: [],
@@ -166,7 +171,7 @@ function composeModuleAbilities(
 
 	const declaring = modules.filter((module) => module.abilities !== undefined);
 
-	if (declaring.length) {
+	if (declaring.length || derived.length) {
 		const granted = new Set(MODULE_ABILITY_ROLES.flatMap((role) => application(role)));
 
 		const owners = new Map<string, string>();
@@ -208,6 +213,10 @@ function composeModuleAbilities(
 				}
 			}
 		}
+
+		grants.member.push(
+			...new Set(derived.filter((ability) => !granted.has(ability) && !owners.has(ability))),
+		);
 	}
 
 	const adminByModule = declaring.flatMap((module) =>
@@ -249,6 +258,22 @@ function withModuleAbilities(
 	];
 }
 
+const SIGN_IN_LABEL =
+	/^(?:guest|authenticated|verified|password-confirm|admin|scim|token:identity|(?:token-)?ability:.+)$/;
+
+/** Without accounts nobody can satisfy these routes: refuse the boot. */
+function assertNoSignInRoutes(routes: readonly RegisteredRoute[]): void {
+	const route = routes.find(({ middleware }) =>
+		middleware.some((label) => SIGN_IN_LABEL.test(label)),
+	);
+
+	if (route) {
+		throw bootRefusal(
+			`Route ${route.method} ${route.path} requires sign-in but the application has no auth. Add "auth" to defineApplication, or drop the restriction (resource() actions always require sign-in).`,
+		);
+	}
+}
+
 /**
  * A route asking for an ability no role holds answers 403 to everyone it asks: refuse the boot.
  * A token ability is only asked of applications that issue tokens.
@@ -278,6 +303,7 @@ function assertGrantedAbilities(
 export {
 	assertGrantedAbilities,
 	assertModuleDeclarations,
+	assertNoSignInRoutes,
 	composeModuleAbilities,
 	composeModuleModels,
 	withModuleAbilities,

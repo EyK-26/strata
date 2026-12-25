@@ -1,13 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
-import {
-	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
-	CORE_POLICY_GATE_TOKEN,
-	REDIS_URL_CONFIG_KEY,
-} from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import {
@@ -24,9 +18,12 @@ import {
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
 const ADDRESS = '203.0.113.40';
@@ -60,10 +57,10 @@ function kernelWith(
 
 	configure(container);
 
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
-	config.set(REDIS_URL_CONFIG_KEY, '');
-	container.set(CORE_CONFIG_TOKEN, config);
+	config.redisUrl = '';
+	container.set(APPLICATION_SETTINGS, config);
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
 	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });

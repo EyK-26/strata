@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import { defineApp } from '../../../src/bootstrap/application';
+import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { User } from '../../helpers/definedUser';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -11,13 +11,12 @@ const model = class {} as never;
 const refused = (selection: object) => () => defineAuth(selection as never);
 
 function application(auth: object, frontend: 'react' | 'api' = 'react') {
-	return defineApp({
+	return composeDefinition({
 		root: tmpdir(),
 		frontend,
 		tenancy: 'none',
 		database: () => ({ url: 'postgresql://runtime:secret@127.0.0.1:1/x' }),
-		outbox: { listeners: [] },
-		renderPage: () => '',
+		register: { renderPage: () => '' },
 		auth,
 	} as never);
 }
@@ -67,7 +66,7 @@ test('defineAuth refuses a selection its guards or account model cannot serve', 
 	expect(refused({ guards: [], model })).toThrow('a users "model" and a guard');
 });
 
-test('defineApp refuses a configuration without a users model', () => {
+test('composeDefinition refuses a configuration without a users model', () => {
 	expect(() => application(defineAuth({ guards: ['session'] }))).toThrow(
 		'accounts need a users "model"',
 	);
@@ -136,7 +135,7 @@ test.each([
 	].join('\n');
 
 	expect(() => app.checkEnvironment(environment)).toThrow(message);
-	await expect(app.createAppServer({ environment })).rejects.toThrow(message);
+	await expect(app.boot({ mode: 'http', environment })).rejects.toThrow(message);
 	// A command boot serves no request, so it runs without the package.
 	await app.inspectRoutes(environment);
 });

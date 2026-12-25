@@ -1,9 +1,8 @@
 /** `model:show`, `model:check`, `model:sync` and the drift line after a development migration. */
 import { realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
-import type { CommandBootstrappedApp, defineApp } from '@getstrata/bootstrap/application';
+import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
 import { isModelClass, Model, modelTable } from '@getstrata/core/database/model';
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
@@ -13,6 +12,7 @@ import {
 	type TableDescription,
 	tableDescriptionQuery,
 } from '../databaseInspection.ts';
+import { loadApplication } from '../loadApplication.ts';
 import { findModelSources, type ModelSource } from '../modelFiles.ts';
 import { rewriteFields } from '../modelRewrite.ts';
 import {
@@ -39,13 +39,10 @@ async function withModelApp(
 	environment: EnvRecord,
 	work: (app: CommandBootstrappedApp) => Promise<void>,
 ): Promise<void> {
-	const entry: ReturnType<typeof defineApp> = await import(
-		pathToFileURL(project.application ?? '').href
-	);
-
-	const app = await entry.createApp({
+	const app = await (
+		await loadApplication(project)
+	).boot({
 		mode: 'command',
-		migrate: false,
 		environment: Object.freeze({ ...environment }),
 	});
 
@@ -473,17 +470,6 @@ function runModelCommand(
 	});
 }
 
-/** `migrations.readModels` of the application entry; undefined on an entry without one. */
-async function modelReader(
-	project: StrataAppConfig,
-): Promise<ReturnType<typeof defineApp>['migrations']['readModels'] | undefined> {
-	const entry: Partial<ReturnType<typeof defineApp>> = await import(
-		pathToFileURL(project.application ?? '').href
-	);
-
-	return entry.migrations?.readModels;
-}
-
 /** Why the comparison did not run, in the words of the failure and never its class name. */
 function driftFailure(error: unknown, environment: EnvRecord): string {
 	// The report reads as the runtime role, not as the login that just migrated.
@@ -503,7 +489,13 @@ function driftFailure(error: unknown, environment: EnvRecord): string {
 	for (let node = error; node !== undefined && said.length < 3;) {
 		const message = node instanceof Error ? node.message : String(node);
 
-		said.push(...message.split('\n', 1).filter(Boolean));
+		const line = message.split('\n', 1)[0];
+
+		// A load error already ends with what its cause says.
+		if (line && !said.at(-1)?.endsWith(line)) {
+			said.push(line);
+		}
+
 		node = node instanceof Error ? node.cause : undefined;
 	}
 
@@ -525,9 +517,9 @@ async function reportModelDrift(project: StrataAppConfig, environment: EnvRecord
 	const { exitCode } = process;
 
 	try {
-		const read = await modelReader(project);
+		const { migrations } = await loadApplication(project);
 
-		await read?.(Object.freeze({ ...environment }), async ({ models, execute }) => {
+		await migrations.readModels(Object.freeze({ ...environment }), async ({ models, execute }) => {
 			const { drift } = await compareModels(models, (tables) =>
 				execute<TableDescription>(tableDescriptionQuery(tables)),
 			);

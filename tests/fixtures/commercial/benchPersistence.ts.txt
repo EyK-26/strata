@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // The published 14.1.0 module has no DB export. Only the static workload uses it.
 import * as models from '@getstrata/core/database/model';
 
-import type { BootstrappedApp } from './src/bootstrap/createApp.ts';
+import type { BootstrappedApp } from './src/composition.ts';
 import { Product } from './src/modules/shop/index.ts';
 
 type Context = {

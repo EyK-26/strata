@@ -1,3 +1,6 @@
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
 type EnvRecord = Record<string, string | undefined>;
 
 /**
@@ -44,6 +47,23 @@ function isDevelopmentEnv(env: EnvRecord): boolean {
 	return ['local', 'development'].includes(normalizeEnvValue(env.APP_ENV)) && !isProductionEnv(env);
 }
 
+/** The nearest directory at or above `from` that holds src/app.ts. */
+function findApplicationRoot(from: string): string | undefined {
+	let directory = realpathSync(resolve(from));
+
+	while (!existsSync(join(directory, 'src/app.ts'))) {
+		const parent = dirname(directory);
+
+		if (parent === directory) {
+			return undefined;
+		}
+
+		directory = parent;
+	}
+
+	return directory;
+}
+
 /** True only for the exact string "true". Unset, "false", "0", "FALSE", and "off" are off. */
 function envFlagEnabled(value: string | undefined): boolean {
 	return value === 'true';
@@ -64,11 +84,35 @@ function effectiveAppEnv(env: EnvRecord = process.env): string {
 	return isProductionEnv(env) ? 'production' : normalizeEnvValue(env.NODE_ENV);
 }
 
+const SECRET_SETTING =
+	/SECRET|PASSWORD|TOKEN|PEPPER|CREDENTIAL|KEY(RING)?$|DSN|DATABASE_URL|REDIS_URL/i;
+
+/** `text` without URL passwords and the values of the environment's secrets. */
+function withoutSecrets(text: string, env: EnvRecord): string {
+	let safe = text;
+
+	// A short value would blank ordinary words.
+	const secrets = Object.entries(env).flatMap(([name, value]) =>
+		value && value.length >= 6 && SECRET_SETTING.test(name) ? [value] : [],
+	);
+
+	// Longest first: one that starts another would leave the rest of the longer one readable.
+	for (const secret of secrets.sort((a, b) => b.length - a.length)) {
+		safe = safe.replaceAll(secret, '[redacted]');
+	}
+
+	// After the values: a password with a raw "@" would otherwise be cut and no longer match.
+	// The match runs to the last "@" of the authority, for the same reason.
+	return safe.replace(/(:\/\/[^\s:/@]*:)[^\s/]+@/g, '$1[redacted]@');
+}
+
 export type { EnvRecord };
 export {
 	effectiveAppEnv,
 	envFlagEnabled,
+	findApplicationRoot,
 	isDevelopmentEnv,
 	isProductionEnv,
 	NON_PRODUCTION_APP_ENVS,
+	withoutSecrets,
 };

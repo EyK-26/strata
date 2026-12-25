@@ -3,12 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
-	CSRF_TARGET_ORIGIN_CONFIG_KEY,
-} from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -27,9 +22,12 @@ import { createStorageDriver, StorageManager } from '@getstrata/core/storage/sto
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
 // Retain the opt-out transport characterization and every original security control.
@@ -301,14 +299,14 @@ async function fixture(
 	if (options.kernel) {
 		const container = new ServiceContainer();
 
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
 		container.set(
 			CORE_AUTH_TOKEN,
 			new AuthManager({ authenticate: () => authFixtureOutcome(null) }),
 		);
-		container.set(CORE_CONFIG_TOKEN, config);
-		config.set(options.appUrlOnly ? 'app.url' : CSRF_TARGET_ORIGIN_CONFIG_KEY, publicOrigin);
+		container.set(APPLICATION_SETTINGS, config);
+		config[options.appUrlOnly ? 'appUrl' : 'csrfTargetOrigin'] = publicOrigin;
 		kernel = createHttpKernel(
 			createMockDependencies(
 				container,

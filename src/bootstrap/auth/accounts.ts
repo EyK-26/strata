@@ -40,7 +40,6 @@ import {
 	workspaceMetadata,
 } from '../membershipService';
 import type { MetadataFactory, MetadataPorts } from '../persistenceContracts';
-import { shareIdentityLookups } from '../sharedIdentityLookups';
 import { type CookieSessionAuthManager, createCookieSessionAuthManager } from '../web/session';
 
 import {
@@ -98,7 +97,7 @@ type AccountGuard = 'api' | 'jwt' | 'session';
 type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'emailVerification'> &
 	Partial<Record<SwitchableCapability, CapabilitySwitch>> & {
 		readonly guards?: readonly AccountGuard[];
-		/** The users model. With it, `defineApp` builds the accounts and registers their routes. */
+		/** The users model. With it, `defineApplication` builds the accounts and registers their routes. */
 		readonly model?: AccountModels['model'];
 		/** Authenticator codes and recovery codes. On unless `false`. */
 		readonly mfa?: boolean;
@@ -502,13 +501,13 @@ export function createAccountServices(
 			tenant: authConfig.tenantTable
 				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),
+			...(shared
+				? {
+						identify: <T>(request: Request, read: () => Promise<T>) =>
+							identifiesTogether(request) ? shared.together(read) : read(),
+					}
+				: {}),
 		};
-
-		if (shared) {
-			shareIdentityLookups(lookups, (request, read) =>
-				identifiesTogether(request) ? shared.together(read) : read(),
-			);
-		}
 
 		return lookups;
 	};

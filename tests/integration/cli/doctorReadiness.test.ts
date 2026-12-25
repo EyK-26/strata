@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { runDiagnostic } from '../../../packages/strata-cli/src/commands/diagnostics';
-import { defineApp } from '../../../src/bootstrap/application';
+import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
+import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 import { captureConsole } from '../../unit/cli/helpers';
 
 let defined: DefinedApplication;
@@ -21,16 +22,16 @@ beforeAll(async () => {
 	await sql(
 		'CREATE TABLE framework_migrations (name text, checksum text, application_order bigint)',
 	);
-	entry = join(defined.root, 'app.ts');
 	Reflect.set(globalThis, 'doctorApplication', defined.app);
 	await writeFile(
-		entry,
+		join(defined.root, 'app.ts'),
 		`const app = Reflect.get(globalThis, "doctorApplication");
-export const createApp = (options) => app.createApp(options);
+export const createApp = (options) => app.boot(options);
 export const inspectRoutes = (environment) => app.inspectRoutes(environment);
 export const migrations = app.migrations;
 `,
 	);
+	entry = await writeFakeApplication(defined.root, 'app.ts');
 });
 
 afterAll(async () => {
@@ -54,7 +55,8 @@ async function sql(...statements: string[]) {
 async function observe(overrides: Record<string, string> = {}) {
 	const env = { ...defined.environment, ...overrides };
 
-	const served = await defined.app.createAppServer({
+	const served = await defined.app.boot({
+		mode: 'http',
 		environment: env,
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
 	});
@@ -154,7 +156,7 @@ test('doctor and /ready agree on every readiness condition', async () => {
 }, 60_000);
 
 test('missing provider settings stop HTTP boots only, and doctor fails for them', async () => {
-	const app = defineApp({
+	const app = composeDefinition({
 		...defined.definition,
 		auth: { ...defined.definition.auth, capabilities: { github: true, scim: true } },
 	});
@@ -167,8 +169,8 @@ test('missing provider settings stop HTTP boots only, and doctor fails for them'
 
 	const environment = defined.environment;
 
-	await expect(app.createAppServer({ environment })).rejects.toThrow(new Error(message));
-	await expect(app.createApp({ environment, mode: 'http' })).rejects.toThrow(new Error(message));
+	await expect(app.boot({ mode: 'http', environment })).rejects.toThrow(new Error(message));
+	await expect(app.boot({ environment, mode: 'http' })).rejects.toThrow(new Error(message));
 	expect(() => app.checkEnvironment(environment)).toThrow(new Error(message));
 
 	// Migrations, route listings, model tools, operator commands and workers need no provider.
@@ -179,23 +181,27 @@ test('missing provider settings stop HTTP boots only, and doctor fails for them'
 	const queued = { ...environment, QUEUE_DRIVER: 'redis', REDIS_URL: process.env.REDIS_URL };
 
 	for (const mode of ['command', 'worker', 'outbox-worker'] as const) {
-		const booted = await app.createApp({ environment: queued, mode });
+		const booted = await app.boot({ environment: queued, mode });
 
 		expect((await booted.application.stop()).successful).toBe(true);
 	}
 
 	// A second entry: the first one already holds the application it was imported with.
-	const unconfiguredEntry = join(defined.root, 'unconfigured.ts');
+	const unconfigured = join(defined.root, 'unconfigured');
+
+	await mkdir(unconfigured);
 
 	Reflect.set(globalThis, 'doctorApplication', app);
 	await writeFile(
-		unconfiguredEntry,
+		join(unconfigured, 'app.ts'),
 		`const app = Reflect.get(globalThis, "doctorApplication");
-export const createApp = (options) => app.createApp(options);
+export const createApp = (options) => app.boot(options);
 export const inspectRoutes = (environment) => app.inspectRoutes(environment);
 export const migrations = app.migrations;
 `,
 	);
+	const unconfiguredEntry = await writeFakeApplication(unconfigured, 'app.ts');
+
 	const console = captureConsole();
 
 	const previous = process.exitCode;
@@ -204,7 +210,7 @@ export const migrations = app.migrations;
 		process.exitCode = 0;
 		await runDiagnostic(
 			'doctor',
-			{ root: defined.root, application: unconfiguredEntry },
+			{ root: unconfigured, application: unconfiguredEntry },
 			['--json'],
 			environment,
 		);

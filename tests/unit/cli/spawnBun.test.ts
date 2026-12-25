@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { spawnBun } from '../../../packages/strata-cli/src/spawnBun.ts';
 
+import { writeFakeApplication } from './fakeApplication';
+
 const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -27,10 +29,7 @@ process.on("${signal}", async () => {
 });
 await Bun.write("ready", "ready");`,
 			);
-			await Bun.write(
-				join(directory, 'strata.config.ts'),
-				'export default { server: "server.ts" };',
-			);
+			await writeFakeApplication(directory);
 			child = Bun.spawn([process.execPath, '--no-env-file', cli, 'start'], {
 				cwd: directory,
 				stdout: 'pipe',

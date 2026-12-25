@@ -182,7 +182,7 @@ describe('request-path RLS bypass fence', () => {
 		const sources = await sourceInventory();
 
 		for (const profile of ['rls', 'team', 'integrations']) {
-			for (const file of ['src/config/auth.ts', 'src/bootstrap/createApp.ts']) {
+			for (const file of ['src/config/auth.ts', 'src/app.ts']) {
 				expect(sources.has(`generated.${profile}/${file}`), file).toBe(true);
 			}
 		}
@@ -229,14 +229,17 @@ describe('request-path RLS bypass fence', () => {
 		}
 
 		// Application composition cannot introduce an HTTP bypass either.
-		const composition = await readFile(join(repoRoot, 'src/bootstrap/application.ts'), 'utf8');
+		const composition = await readFile(
+			join(repoRoot, 'src/bootstrap/application/compose.ts'),
+			'utf8',
+		);
 
 		expect(unboundedPolicies(composition)).toHaveLength(0);
 		const injectedComposition = `${composition}\nconst unauthorizedHttp = ports => ports.policy.run(ports.database,{kind:"bypass"},handler);`;
 
 		expect(
 			unexpected({
-				'src/bootstrap/application.ts': unboundedPolicies(injectedComposition).length,
+				'src/bootstrap/application/compose.ts': unboundedPolicies(injectedComposition).length,
 			}),
 		).toHaveLength(1);
 		expect(
@@ -258,13 +261,14 @@ describe('request-path RLS bypass fence', () => {
 		expect(command).toContain('const provision = async (db: TransactionSession)');
 		expect(command).toMatch(/finally\s*\{\s*await app.context.dispose\(\)/);
 		for (const app of [generated.rls, generated.team]) {
-			for (const directory of ['src/routes', 'src/bootstrap']) {
-				for (const file of await listTsFiles(join(app, directory))) {
-					const source = await readFile(file, 'utf8');
+			for (const file of [
+				join(app, 'src/app.ts'),
+				...(await listTsFiles(join(app, 'src/routes'))),
+			]) {
+				const source = await readFile(file, 'utf8');
 
-					expect(source, file).not.toContain('initialAdminCommand');
-					expect(source, file).not.toContain('cli/initialAdmin');
-				}
+				expect(source, file).not.toContain('initialAdminCommand');
+				expect(source, file).not.toContain('cli/initialAdmin');
 			}
 		}
 	});
@@ -313,25 +317,18 @@ describe('request-path RLS bypass fence', () => {
 		expect(privileged).toContain('assertOwnedSession(this.coordinator, ports.database)');
 	});
 
-	test('generated seed operations are development-only and own their application', async () => {
+	test('the generated seed opens no execution or policy of its own', async () => {
 		const seed = await readFile(join(generated.rls, 'src/db/seed.ts'), 'utf8');
 
 		expect(unboundedPolicies(seed)).toHaveLength(0);
-		expect(seed).toMatch(
-			/\bif\s*\(\s*isProductionEnv\(\s*environment\s*\)\s*\)\s*(?:\{\s*)?throw\s+new\s+Error\(\s*["']Demo seeding is disabled/,
-		);
-		expect(seed).toContain('bootstrapApp({ migrate: false, mode: "command", environment })');
-		expect(seed).toContain('await assertRlsLiveDatabaseRole(environment');
-		expect(seed).toContain('const invoke = app.operations');
-		expect(seed).toContain('if (!invoke)');
-		expect(seed).toContain('OPERATIONS_DATABASE_URL');
-		expect(seed).toContain('return database.transaction(writeSeed)');
-		expect(seed).toContain('policy:"starter-demo-seed"');
-		expect(seed).toMatch(/finally\s*\{\s*await app.application.stop\(\)/);
+		expect(seed).not.toContain('invoke');
 	});
 
 	test('worker audit composition uses operations, while webhook jobs use their established queue database', async () => {
-		const bootstrap = await readFile(join(repoRoot, 'src/bootstrap/application.ts'), 'utf8');
+		const bootstrap = await readFile(
+			join(repoRoot, 'src/bootstrap/application/compose.ts'),
+			'utf8',
+		);
 
 		const providers = await readFile(
 			join(repoRoot, 'src/bootstrap/application/services.ts'),

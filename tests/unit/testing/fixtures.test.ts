@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
-import { type ApplicationAuthServices, defineApp } from '@getstrata/bootstrap/application';
+import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
 import {
 	createMailRecorder,
 	resetTestDatabase,
@@ -11,7 +11,15 @@ import type { PersistenceInvocation } from '@getstrata/core/contracts/persistenc
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
+import {
+	type ApplicationAuthServices,
+	composeDefinition,
+} from '../../../src/bootstrap/application/compose';
+import * as definitions from '../../../src/bootstrap/application/definition';
 import { createTestFixtures } from '../../../src/bootstrap/testing/fixtures';
+import { User } from '../../helpers/definedUser';
+
+const auth = defineAuth({ model: User, guards: ['api'] } as never);
 
 const input = {
 	APP_DATABASE_URL: 'postgres://runtime@db/development',
@@ -21,60 +29,69 @@ const input = {
 };
 
 test('reset requires the original dedicated test inputs and forwards their selected roles', async () => {
-	const fresh = async (environment: Readonly<Record<string, string | undefined>>) => {
-		calls.push(environment);
-	};
+	const calls: Readonly<Record<string, string | undefined>>[] = [];
 
-	const calls: Parameters<typeof fresh>[0][] = [];
+	const composed = spyOn(definitions, 'buildApplication').mockResolvedValue({
+		migrations: {
+			fresh: async (environment: Readonly<Record<string, string | undefined>>) => {
+				calls.push(environment);
+			},
+		},
+	} as unknown as definitions.ComposedApplication);
 
-	await expect(
-		resetTestDatabase(
-			{ fresh },
-			{ ...input, TEST_OPERATIONS_DATABASE_URL: undefined },
-			{ rls: true },
-		),
-	).rejects.toThrow('TEST_OPERATIONS_DATABASE_URL');
-	await expect(
-		resetTestDatabase(
-			{ fresh },
-			{ ...input, TEST_DATABASE_URL: input.APP_DATABASE_URL },
-			{ rls: false },
-		),
-	).rejects.toThrow('test database');
-	expect(calls).toHaveLength(0);
-	await resetTestDatabase({ fresh }, input, { rls: true });
-	expect(calls).toEqual([
-		expect.objectContaining({
-			APP_DATABASE_URL: input.TEST_DATABASE_URL,
-			MIGRATION_DATABASE_URL: input.TEST_MIGRATION_DATABASE_URL,
-			OPERATIONS_DATABASE_URL: input.TEST_OPERATIONS_DATABASE_URL,
-		}),
-	]);
+	const rls = definitions.defineApplication({ name: 'shop', tenancy: 'rls', auth });
+
+	const single = definitions.defineApplication({ name: 'shop', auth });
+
+	try {
+		await expect(
+			resetTestDatabase(rls, { ...input, TEST_OPERATIONS_DATABASE_URL: undefined }),
+		).rejects.toThrow('TEST_OPERATIONS_DATABASE_URL');
+		await expect(
+			resetTestDatabase(single, { ...input, TEST_DATABASE_URL: input.APP_DATABASE_URL }),
+		).rejects.toThrow('test database');
+		expect(calls).toHaveLength(0);
+		await resetTestDatabase(rls, input);
+		expect(calls).toEqual([
+			expect.objectContaining({
+				APP_DATABASE_URL: input.TEST_DATABASE_URL,
+				MIGRATION_DATABASE_URL: input.TEST_MIGRATION_DATABASE_URL,
+				OPERATIONS_DATABASE_URL: input.TEST_OPERATIONS_DATABASE_URL,
+			}),
+		]);
+	} finally {
+		composed.mockRestore();
+	}
 });
 
-test('Redis is opt-in and rejects an application endpoint under different credentials', () => {
-	const redis = { cache: true, queue: true };
+test('Redis serves only what a driver selects, on a server of its own', () => {
+	const rls = { tenancy: 'rls' } as const;
 
 	const configured = { ...input, TEST_REDIS_URL: 'redis://127.0.0.1:6380' };
 
-	expect(testEnvironment(configured, { rls: true })).toMatchObject({
+	expect(testEnvironment(configured, rls)).toMatchObject({
 		LOG_LEVEL: 'warn',
 		REDIS_URL: '',
 		QUEUE_DRIVER: 'sync',
 		CACHE_DRIVER: 'array',
 	});
-	expect(testEnvironment(configured, { rls: true, redis })).toMatchObject({
+
+	const selected = { ...configured, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' };
+
+	expect(testEnvironment(selected, rls)).toMatchObject({
 		REDIS_URL: configured.TEST_REDIS_URL,
 		QUEUE_DRIVER: 'redis',
 		CACHE_DRIVER: 'redis',
 	});
 	expect(() =>
-		testEnvironment(
-			{ ...configured, REDIS_URL: 'rediss://user:other@localhost:6380/1' },
-			{ rls: true, redis },
-		),
+		testEnvironment({ ...selected, REDIS_URL: 'rediss://user:other@localhost:6380/1' }, rls),
 	).toThrow('separate Redis server');
-	expect(() => testEnvironment(input, { rls: true, redis })).toThrow('TEST_REDIS_URL');
+	// A selected Redis driver never falls back, and never uses the application's server.
+	for (const driver of ['CACHE_DRIVER', 'QUEUE_DRIVER']) {
+		expect(() =>
+			testEnvironment({ ...input, [driver]: 'redis', REDIS_URL: 'redis://live:6379' }, rls),
+		).toThrow('require a disposable TEST_REDIS_URL');
+	}
 });
 
 test('the mail driver records detached snapshots and honors an already aborted send', async () => {
@@ -135,7 +152,7 @@ test('the test outbox drain bounds due work and retains caller failures', async 
 	});
 
 	await expect(fixtures.workspaces.create()).rejects.toThrow('test operations');
-	await expect(fixtures.users.create()).rejects.toThrow('defineApp.auth.accounts');
+	await expect(fixtures.users.create()).rejects.toThrow('defineApplication.auth.accounts');
 	await expect(fixtures.outbox.drain({ maxDeliveries: 0 })).rejects.toThrow('maxDeliveries');
 	const signal = new AbortController().signal;
 
@@ -155,12 +172,10 @@ test('application checks custom settings and refuses fixture tools before openin
 
 	let provisioned = false;
 
-	const app = defineApp({
+	const app = composeDefinition({
 		root: '/unused',
 		frontend: 'api',
 		tenancy: 'none',
-		models: [],
-		outbox: { listeners: [] },
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('test.settings.auth'),
 			create: () => {
@@ -182,9 +197,9 @@ test('application checks custom settings and refuses fixture tools before openin
 	// The definition snapshots application rules before any boot or configuration check.
 	environmentSchema.REPORT_TOKEN.required = false;
 	expect(() => app.checkEnvironment(environment)).toThrow('REPORT_TOKEN');
-	await expect(app.createApp({ environment })).rejects.toThrow('REPORT_TOKEN');
+	await expect(app.boot({ environment })).rejects.toThrow('REPORT_TOKEN');
 	await expect(
-		app.createApp({ environment: { ...environment, REPORT_TOKEN: 'synthetic' }, testing: {} }),
+		app.boot({ environment: { ...environment, REPORT_TOKEN: 'synthetic' }, testing: {} }),
 	).rejects.toThrow('dedicated database');
 	expect(provisioned).toBe(false);
 });

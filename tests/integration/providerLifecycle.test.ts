@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
+import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import {
 	inMemoryDependencies,
 	providerContext,
@@ -51,7 +51,7 @@ describe('awaited provider lifecycle', () => {
 			entered = resolve;
 		});
 
-		const starter: ServiceProvider = {
+		const starter: AssemblyStep = {
 			name: 'starter',
 			register() {
 				order.push('application.register');
@@ -62,12 +62,11 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		const module: ServiceProvider = {
+		const module: AssemblyStep = {
 			name: 'module',
-			async register({ container, config }) {
+			async register({ container }) {
 				entered();
 				await delayed;
-				config.set('lifecycle.ready', true);
 				container.set(LateBinding, 'ready');
 				order.push('module.register');
 			},
@@ -104,7 +103,7 @@ describe('awaited provider lifecycle', () => {
 	test('failed async registration cleans partial acquisitions in reverse order and does not boot', async () => {
 		const order: string[] = [];
 
-		const first: ServiceProvider = {
+		const first: AssemblyStep = {
 			name: 'first',
 			register({ onCleanup }) {
 				onCleanup(async () => {
@@ -117,7 +116,7 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		const failing: ServiceProvider = {
+		const failing: AssemblyStep = {
 			name: 'failing',
 			async register({ onCleanup }) {
 				onCleanup(() => {
@@ -140,7 +139,7 @@ describe('awaited provider lifecycle', () => {
 	test('failed async boot cleans all registered resources, including providers not booted', async () => {
 		const order: string[] = [];
 
-		const first: ServiceProvider = {
+		const first: AssemblyStep = {
 			name: 'first',
 			register({ onCleanup }) {
 				onCleanup(() => {
@@ -153,7 +152,7 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		const second: ServiceProvider = {
+		const second: AssemblyStep = {
 			name: 'second',
 			register({ onCleanup }) {
 				onCleanup(() => {
@@ -172,7 +171,7 @@ describe('awaited provider lifecycle', () => {
 	test('cleanup is awaited once, continues after failures and preserves the startup error', async () => {
 		const order: string[] = [];
 
-		const provider: ServiceProvider = {
+		const provider: AssemblyStep = {
 			name: 'resource',
 			register({ onCleanup }) {
 				onCleanup(() => {
@@ -194,7 +193,7 @@ describe('awaited provider lifecycle', () => {
 		expect(order).toEqual(['second.close', 'first.close']);
 		const startupError = new Error('startup failed');
 
-		const failure: ServiceProvider = {
+		const failure: AssemblyStep = {
 			...provider,
 			async boot() {
 				throw startupError;
@@ -364,14 +363,14 @@ test('direct disposal preserves application services until admitted work and tel
 		...base(),
 		{
 			name: 'runtime',
-			register({ config, onCleanup }) {
-				config.set('drain.active', 'available');
+			register({ container, onCleanup }) {
+				container.set(DrainActive, 'available');
 				onCleanup(async () => {
 					await gate;
-					reads.push(config.get<string>('drain.active'));
+					reads.push(container.resolve(DrainActive));
 				}, 'drain');
 				onCleanup(() => {
-					reads.push(config.get<string>('drain.active'));
+					reads.push(container.resolve(DrainActive));
 				}, 'flush');
 			},
 		},
@@ -379,7 +378,7 @@ test('direct disposal preserves application services until admitted work and tel
 
 	const disposal = context.dispose();
 
-	expect(context.config.get<string>('drain.active')).toBe('available');
+	expect(context.container.resolve(DrainActive)).toBe('available');
 	release();
 	await disposal;
 	expect(reads).toEqual(['available', 'available']);
@@ -388,3 +387,5 @@ test('direct disposal preserves application services until admitted work and tel
 });
 
 const LateBinding = createServiceToken<string>('late.binding');
+
+const DrainActive = createServiceToken<string>('drain.active');

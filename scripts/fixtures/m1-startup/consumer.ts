@@ -128,7 +128,7 @@ try {
 	const api: {
 		createApp(options: Options): Promise<Bootstrapped>;
 		createAppServer(options: Options): Promise<Bootstrapped>;
-	} = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
+	} = await import(new URL('../composition.ts', import.meta.url).href);
 
 	const options: Options = {
 		migrate: false,
@@ -156,7 +156,7 @@ try {
 		});
 
 		try {
-			await import(new URL('../bootstrap/server.ts', import.meta.url).href);
+			await import(new URL('../serve.ts', import.meta.url).href);
 		} catch (caught) {
 			error = caught;
 		} finally {
@@ -173,7 +173,7 @@ try {
 		if (spec.mode === 'native-bind-close-failure') {
 			assert.ok(
 				errors.includes(first.cleanupError),
-				'The original provider B cleanup exception remains inspectable',
+				'The original service B cleanup exception remains inspectable',
 			);
 			assert.deepEqual(
 				first.events.filter((event) => event.endsWith('.close')),
@@ -248,8 +248,7 @@ try {
 
 	if (
 		[
-			'register-failure',
-			'boot-failure',
+			'open-failure',
 			'close-failure',
 			'flush-failure',
 			'route-factory-failure',
@@ -261,10 +260,6 @@ try {
 
 	if (['close-failure', 'flush-failure'].includes(spec.mode)) {
 		assert.ok(leaves(error).includes(first.cleanupError));
-	}
-
-	if (spec.mode === 'dependency-missing') {
-		assert.ok(leaves(error).some((value) => /dependency "cache"/.test(value.message)));
 	}
 
 	const drainFailed = ['drain-failure', 'startup-drain-failure'].includes(spec.mode);
@@ -331,15 +326,7 @@ try {
 			'Not attempted: native acquisition outcome and dependent resources remain retained by the failed owner.';
 	} else if (spec.mode === 'native-bind-close-failure') {
 		assert.equal(first.owner.state.cleanup, 'failed');
-		assert.deepEqual([...first.owner.state.retainedResources].sort(), [
-			'application.cache',
-			'application.logging',
-			'application.queue',
-			'bootstrap.providers',
-			'core.database.pool.main',
-			'database.readiness',
-			'http.health.probes',
-		]);
+		assert.deepEqual(first.owner.state.retainedResources, ['owned-startup-B']);
 		assert.ok(leaves(error).includes(first.cleanupError));
 		assert.ok(
 			first.owner.state.errors.some(
@@ -350,7 +337,7 @@ try {
 		await released(first, true);
 		await assertClosedAdmission(first);
 		report.retryDisposition =
-			'Not attempted: provider close failed; the owner retains provider ownership and its logging, database, readiness, health, cache and queue resources.';
+			'Not attempted: a service close failed; the owner retains that service and released everything else.';
 	} else if (drainFailed) {
 		assert.ok(leaves(error).includes(first.drainError));
 		assert.equal(

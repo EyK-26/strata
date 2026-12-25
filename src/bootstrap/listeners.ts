@@ -1,5 +1,3 @@
-import { join } from 'node:path';
-
 import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
 import {
 	type HandlerDependencies,
@@ -31,83 +29,11 @@ import type {
 import type { EventListener } from '@getstrata/core/events';
 
 import { LISTENABLE_EVENT_BUS_TOKEN } from './eventBusToken';
-import {
-	importInfrastructure,
-	type InfrastructureDiscoveryOptions,
-	infrastructureFiles,
-	infrastructureManifest,
-} from './infrastructureDiscovery';
 
 /** Inert graph declarations, collected before application construction and pool effects. */
 export interface ListenerDeclarations {
 	readonly services: readonly ServiceDeclaration[];
 	readonly modelEffects: readonly ModelEffectsDeclaration[];
-}
-
-export type DiscoverListenersOptions = InfrastructureDiscoveryOptions<ListenerDeclarations>;
-
-function snapshot(value: unknown, location: string): ListenerDeclarations {
-	if (!value || typeof value !== 'object') {
-		throw new TypeError(`Invalid listener declarations at ${location}.`);
-	}
-
-	const fields = Object.getOwnPropertyDescriptors(value);
-
-	const services = fields.services?.value,
-		effects = fields.modelEffects?.value;
-
-	if (!Array.isArray(services) || !Array.isArray(effects)) {
-		throw new TypeError(`Listener ${location} must export services and modelEffects arrays.`);
-	}
-
-	return Object.freeze({
-		services: Object.freeze([...services]),
-		modelEffects: Object.freeze([...effects]),
-	});
-}
-
-export async function discoverListeners(
-	options: DiscoverListenersOptions = {},
-	additional: readonly ListenerDeclarations[] = [],
-): Promise<readonly ListenerDeclarations[]> {
-	const result: ListenerDeclarations[] = [];
-
-	const manifest = infrastructureManifest(options);
-
-	const seen = new Set<object>();
-
-	const add = (value: unknown, location: string) => {
-		if (value && typeof value === 'object') {
-			if (seen.has(value)) {
-				return;
-			}
-
-			seen.add(value);
-		}
-
-		result.push(snapshot(value, location));
-	};
-
-	if (manifest !== undefined) {
-		for (const [index, value] of manifest.entries()) {
-			add(value, `manifest[${index}]`);
-		}
-	} else {
-		for (const file of await infrastructureFiles(
-			options.directory ?? join(process.cwd(), 'src', 'listeners'),
-			options.exclude,
-		)) {
-			const exports = await importInfrastructure(file);
-
-			add(exports.default, file);
-		}
-	}
-
-	for (const [index, declarations] of additional.entries()) {
-		add(declarations, `module listener declarations[${index}]`);
-	}
-
-	return Object.freeze(result);
 }
 
 function isListenerModel(value: unknown): value is AnyModelClass {

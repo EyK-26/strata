@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 
-import { createAppServer } from './bootstrap/createApp.ts';
+import { createAppServer } from './composition.ts';
 import badgeModule from './modules/badge/index.ts';
 
 const [denied, allowed, ungranted, member] = process.argv.slice(2);

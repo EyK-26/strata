@@ -69,17 +69,16 @@ test('installed generated modules enforce create policy and use their boot API p
 
 	try {
 		// Each generated module registers its model and grants members its token abilities in
-		// its own declaration. Only the policies are edited: the module declarations, the model
-		// registry and the auth composition stay as generated.
+		// its own declaration. Only the policies are edited: the module declarations and the auth
+		// composition stay as generated.
 		const generatedFiles = [
-			'src/models/register.ts',
 			APPLICATION_ENTRY,
 			'src/modules/article/index.ts',
 			'src/modules/badge/index.ts',
 		].map((path) => join(fixture.app, path));
 
 		const centralBefore = await Promise.all(
-			generatedFiles.slice(0, 2).map((path) => readFile(path, 'utf8')),
+			generatedFiles.slice(0, 1).map((path) => readFile(path, 'utf8')),
 		);
 
 		await run(cli, 'migrate');
@@ -87,7 +86,7 @@ test('installed generated modules enforce create policy and use their boot API p
 		await run(cli, 'make:module', 'Badge', '--web');
 		const generated = await Promise.all(generatedFiles.map((path) => readFile(path, 'utf8')));
 
-		expect(generated.slice(0, 2)).toEqual(centralBefore);
+		expect(generated.slice(0, 1)).toEqual(centralBefore);
 		await allowRolePolicy(fixture.app, 'Badge', 'admin');
 		await allowRolePolicy(fixture.app, 'Article', 'admin');
 		const policyPath = join(fixture.app, 'src/modules/article/policies/ArticlePolicy.ts');

@@ -19,16 +19,13 @@ import {
 } from '../../../packages/strata-starter/src/generate.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
-import {
-	renderCreateAppTs,
-	renderScheduleTs,
-} from '../../../packages/strata-starter/src/renderBootstrap.ts';
+import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import {
 	renderEnvExample,
 	renderPackageJson,
 } from '../../../packages/strata-starter/src/renderEnv.ts';
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
-import { renderModelsRegister } from '../../../packages/strata-starter/src/renderModels.ts';
+import { writeComposition } from '../../../scripts/generated-app';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 
@@ -54,17 +51,7 @@ afterEach(() => {
 });
 
 describe('starter feature compilation', () => {
-	test('indexes credentials in the account schema and prunes every credential table', async () => {
-		const cookie = compileStarterFeatures(defaultLayers());
-
-		const rls = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
-
-		expect(renderScheduleTs(cookie)).toContain(
-			'authCredentialPruning: { invoke: app.invoke, tables: ["auth_one_time_tokens","sessions","api_tokens"] }',
-		);
-		expect(renderScheduleTs(rls)).toContain(
-			'authCredentialPruning: { invoke: app.operations, tables: ["auth_one_time_tokens","sessions","api_tokens"] }',
-		);
+	test('indexes the credential tables of the account schema for pruning', async () => {
 		const statements: string[] = [];
 
 		const db = { unsafe: async (sql: string) => statements.push(sql) && [] };
@@ -172,7 +159,7 @@ describe('starter feature compilation', () => {
 
 		options.targetDir = join(options.targetDir, 'nested', 'app');
 		generateProject(options);
-		expect(existsSync(join(options.targetDir, 'src/bootstrap/createApp.ts'))).toBe(true);
+		expect(existsSync(join(options.targetDir, 'src/app.ts'))).toBe(true);
 		expect(() => generateProject(options)).toThrow('Output path already exists');
 	});
 
@@ -245,16 +232,12 @@ describe('compiled decision consumption', () => {
 			// Mutating the caller's selections cannot change any renderer's decisions.
 			options.layers.auth = 'token';
 			options.layers.extras.mfa = false;
-			const models = renderModelsRegister();
-
 			const auth = Object.values(renderHttpFiles(plan)).join('\n');
 
 			const env = renderEnvExample('app', plan);
 
 			const manifest = JSON.parse(renderPackageJson('app', { plan }));
 
-			expect(models).toContain('User');
-			expect(models).not.toContain('UserRepository');
 			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			// Account routes are the framework's; the application's route files declare none.
 			expect(auth).not.toContain('"/api/v1/auth/register"');
@@ -345,6 +328,7 @@ test.each([false, true])(
 		options.layers.frontend = views ? 'react' : 'api';
 		options.layers.auth = views ? 'cookie' : 'token';
 		generateProject(options);
+		writeComposition(options.targetDir);
 		writeFileSync(
 			join(options.targetDir, '.env'),
 			readFileSync(join(options.targetDir, '.env.example')),
@@ -381,7 +365,7 @@ export default {
 		writeFileSync(
 			join(options.targetDir, 'probe.ts'),
 			`import {strict as assert} from "node:assert";
-import {createApp} from "./src/bootstrap/createApp.ts";
+import {createApp} from "./src/composition.ts";
 import {seen} from "./src/modules/owned/index.ts";
 const app=await createApp({migrate:false});
 try { assert.ok(app.routes["/api/v1/owned"]);assert.equal(Boolean(app.routes["/owned"]),${views});assert.deepEqual([...seen].sort(),${JSON.stringify(views ? ['api', 'web'] : ['api'])}); }
@@ -421,6 +405,8 @@ console.log("owned-route-assembly-pass");`,
 
 		expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
 		expect(stdout).toContain('owned-route-assembly-pass');
-		expect(renderCreateAppTs(compileStarterFeatures(options.layers))).toContain('defineApp({');
+		expect(renderApplicationTs('shop', compileStarterFeatures(options.layers))).toContain(
+			'defineApplication({',
+		);
 	},
 );

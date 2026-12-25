@@ -148,11 +148,9 @@ test('a resolved maintenance path retains the selected test administrative targe
 		MIGRATION_DATABASE_URL: 'postgres://owner@direct/postgres',
 	};
 
+	expect(() => assertResolvedTestDatabase(runtime, runtime, environment)).not.toThrow();
 	expect(() =>
-		assertResolvedTestDatabase(runtime, runtime, application, environment),
-	).not.toThrow();
-	expect(() =>
-		assertResolvedTestDatabase(runtime, runtime, application, {
+		assertResolvedTestDatabase(runtime, runtime, {
 			...environment,
 			MIGRATION_DATABASE_URL: 'postgres://other@direct/postgres',
 		}),
@@ -175,8 +173,8 @@ test.each([
 ])('testEnvironment refuses a test database that is the %s database', (_class, used, setting) => {
 	const input = { TEST_DATABASE_URL: 'postgres://test@db/shop_test' };
 
-	expect(testEnvironment(input, { rls: false })?.DATABASE_URL).toBe(input.TEST_DATABASE_URL);
-	expect(() => testEnvironment({ ...input, ...used }, { rls: false })).toThrow(
+	expect(testEnvironment(input, {})?.DATABASE_URL).toBe(input.TEST_DATABASE_URL);
+	expect(() => testEnvironment({ ...input, ...used }, {})).toThrow(
 		`The test database must be separate from ${setting}.`,
 	);
 });
@@ -187,10 +185,10 @@ test('testEnvironment refuses a test Redis server that is the application one', 
 		TEST_REDIS_URL: 'redis://cache.test:6379/1',
 	};
 
-	const options = { rls: false, redis: { cache: true } };
+	const selected = { ...input, CACHE_DRIVER: 'redis' };
 
-	expect(testEnvironment(input, options)?.REDIS_URL).toBe(input.TEST_REDIS_URL);
-	expect(() => testEnvironment({ ...input, REDIS_URL: 'redis://cache.test/0' }, options)).toThrow(
+	expect(testEnvironment(selected, {})?.REDIS_URL).toBe(input.TEST_REDIS_URL);
+	expect(() => testEnvironment({ ...selected, REDIS_URL: 'redis://cache.test/0' }, {})).toThrow(
 		'TEST_REDIS_URL must use a separate Redis server from REDIS_URL.',
 	);
 });

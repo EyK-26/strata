@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import { cliCommands } from '../../../packages/strata-cli/src/commandDefinitions';
 import { runTool } from '../../../packages/strata-cli/src/commands/tools';
 
+import { writeFakeApplication } from './fakeApplication';
+
 const env = { APP_ENV: 'local' };
 
 async function fixture(rls = false) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-tools-'));
 
-	const application = join(root, 'application.ts');
+	const application = join(root, 'src/app.ts');
 
 	const seed = join(root, 'seed.ts');
 
@@ -20,30 +22,26 @@ async function fixture(rls = false) {
 	const dir = join(root, 'src/db/seeders/Sales');
 
 	await mkdir(dir, { recursive: true });
-	await mkdir(join(root, 'src/config'));
 	await writeFile(
-		join(root, 'src/config/app.ts'),
-		`export default {tenancy:'${rls ? 'rls' : 'none'}'};`,
-	);
-	await writeFile(
-		application,
+		join(root, 'application.ts'),
 		`
 import{appendFileSync}from 'node:fs';
 export function createApp(){
 return {
 config:{name:'release'},
 context:{dispose:()=>appendFileSync(${JSON.stringify(trace)},'|disposed')},
-invoke:({tenant},fn)=>fn({database:'base',policy:{run:(_database,{tenantId},work)=>work(tenantId)}})
+seed:(run,{workspaceId})=>run({database:workspaceId??'base',environment:{APP_ENV:'local'}})
 };
 }`,
 	);
+	await writeFakeApplication(root, 'application.ts', `tenancy: "${rls ? 'rls' : 'none'}"`);
 	await writeFile(
 		seed,
-		`export function seed({APP_ENV}){return Bun.write(${JSON.stringify(trace)},APP_ENV)}`,
+		`export default function seed({environment}){return Bun.write(${JSON.stringify(trace)},environment.APP_ENV)}`,
 	);
 	await writeFile(
 		join(dir, 'DemoSeeder.ts'),
-		`export function DemoSeeder(selected){return Bun.write(${JSON.stringify(trace)},String(selected))}`,
+		`export default function seed({database}){return Bun.write(${JSON.stringify(trace)},String(database))}`,
 	);
 
 	return {
@@ -89,20 +87,16 @@ test('down and up preserve the first complete marker and reject links', async ()
 	await expect(down()).rejects.toThrow('symbolic link');
 });
 
-test('named seeders run under their workspace policy, never against a fallback session', async () => {
-	for (const rls of [false, true]) {
-		await using fixtureApp = await fixture(rls);
+test('a seed gets the workspace it is asked to run in', async () => {
+	await using fixtureApp = await fixture(true);
 
-		const { app, trace } = fixtureApp;
+	const { app, trace } = fixtureApp;
 
-		const args = ['Sales/demo'];
-
-		await expect(
-			runTool('db:seed', app, rls ? args : [...args, '--tenant=14'], env),
-		).rejects.toThrow('--tenant');
-		await runTool('db:seed', app, rls ? [...args, '--tenant=14'] : args, env);
-		expect(await trace()).toBe(`${rls ? '14' : 'base'}|disposed`);
-	}
+	await runTool('db:seed', app, ['Sales/demo', '--tenant=14'], env);
+	expect(await trace()).toBe('14|disposed');
+	await expect(runTool('db:seed', app, ['Sales/demo', '--tenant=0'], env)).rejects.toThrow(
+		'--tenant',
+	);
 });
 
 test('seed uses the application entry by default and rejects unsafe named paths', async () => {
@@ -116,16 +110,15 @@ test('seed uses the application entry by default and rejects unsafe named paths'
 	await expect(runTool('db:seed', app, [''], env)).rejects.toThrow('one nonempty');
 	await expect(trace()).rejects.toThrow('ENOENT');
 	await runTool('db:seed', app, [], env);
-	expect(await trace()).toBe('local');
-	await expect(runTool('db:seed', app, ['--tenant=7'], env)).rejects.toThrow('named');
+	expect(await trace()).toBe('local|disposed');
 	await expect(runTool('db:seed', app, ['../escape'], env)).rejects.toThrow('relative name');
 	const copy = join(dir, 'CopySeeder.ts');
 
 	await symlink(app.seed, copy);
 	await expect(runTool('db:seed', app, ['Sales/Copy'], env)).rejects.toThrow('symbolic');
 	await unlink(copy);
-	await writeFile(copy, 'export const CopySeeder=5');
-	await expect(runTool('db:seed', app, ['Sales/Copy'], env)).rejects.toThrow('function CopySeeder');
+	await writeFile(copy, 'export default 5');
+	await expect(runTool('db:seed', app, ['Sales/Copy'], env)).rejects.toThrow('default export');
 });
 
 test('production and unknown environments fail closed', async () => {

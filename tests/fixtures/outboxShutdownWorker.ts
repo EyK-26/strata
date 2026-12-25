@@ -7,7 +7,6 @@ import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { RawPool } from '@getstrata/core/database/driverPorts';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import {
-	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 } from '@getstrata/core/events/outbox';
@@ -16,6 +15,7 @@ import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { createIsolatedPostgres, isolatedConnection } from '../helpers/isolatedPostgres';
 
 if (process.argv.includes('--boot-failure')) {

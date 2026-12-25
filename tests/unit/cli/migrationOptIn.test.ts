@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { writeFakeApplication } from './fakeApplication';
+
 const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
 for (const command of ['dev', 'start']) {
@@ -15,10 +17,7 @@ for (const command of ['dev', 'start']) {
 			let observation: Promise<[number, string, string]> | undefined;
 
 			try {
-				await writeFile(
-					join(root, 'strata.config.ts'),
-					'export default { server: "server.ts", application: "createApp.ts" };',
-				);
+				await writeFakeApplication(root, 'createApp.ts');
 				await writeFile(
 					join(root, 'createApp.ts'),
 					`
@@ -70,7 +69,7 @@ await Bun.write('ready','ready');
 
 				expect(await Bun.file(join(root, 'ready')).exists()).toBe(true);
 				expect((await readFile(join(root, 'events'), 'utf8')).trim().split('\n')).toEqual(
-					migrate ? ['import', 'migrate', 'server'] : ['server'],
+					migrate ? ['import', 'migrate', 'import', 'server'] : ['import', 'server'],
 				);
 				child.kill('SIGTERM');
 				const [exit] = await observation;

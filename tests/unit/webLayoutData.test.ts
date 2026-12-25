@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+
+import type { ServiceContainer } from '../../src/core/contracts/container';
 
 describe('resolveWebLayoutData', () => {
 	test('returns null auth user when there is no session', async () => {

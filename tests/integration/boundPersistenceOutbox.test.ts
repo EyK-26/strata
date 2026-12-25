@@ -13,7 +13,6 @@ import {
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import {
-	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	defineDurableListener,
@@ -24,6 +23,7 @@ import { SQL } from 'bun';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	isolatedConnection,

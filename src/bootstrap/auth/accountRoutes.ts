@@ -1,6 +1,6 @@
 /**
  * Every account route of an application with users, built from its auth configuration and
- * registered by `defineApp`. Applications declare only their own routes.
+ * registered by `defineApplication`. Applications declare only their own routes.
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

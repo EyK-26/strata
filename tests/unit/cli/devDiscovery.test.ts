@@ -7,6 +7,8 @@ import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
 import { watchDevDiscovery } from '../../../packages/strata-cli/src/devDiscovery.ts';
 import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
 
+import { writeFakeApplication } from './fakeApplication';
+
 const cliSource = join(import.meta.dir, '../../../packages/strata-cli/src');
 
 /**
@@ -112,12 +114,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 		let observation: Promise<[number, string, string]> | undefined;
 
 		try {
-			await writeFile(
-				join(root, 'strata.config.ts'),
-				`
-export default {server:"server.ts",application:"createApp.ts",modulesDirectory:"domains"};
-`,
-			);
+			await writeFakeApplication(root, 'createApp.ts');
 			await writeFile(
 				join(root, 'createApp.ts'),
 				`
@@ -159,7 +156,7 @@ for(const signal of ["SIGINT","SIGTERM"]){
 closeSync(openSync("active","wx"));
 appendFileSync("events",JSON.stringify({kind:"acquired",pid:process.pid})+"\\n");
 const markers=[];
-for(const directory of ["src/jobs","src/listeners","domains","src/db/migrations"]){
+for(const directory of ["src/jobs","src/listeners","src/modules","src/db/migrations"]){
   try{
     for await(const file of new Bun.Glob("**/*.ts").scan({cwd:directory})){
       const entry=await import(pathToFileURL(join(process.cwd(),directory,file)).href);
@@ -199,7 +196,7 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			for (const [directory, marker] of [
 				['src/jobs/nested', 'job'],
 				['src/listeners/nested', 'listener'],
-				['domains/nested', 'module'],
+				['src/modules/nested', 'module'],
 				['src/db/migrations', 'migration'],
 			] as const) {
 				expected.push(marker);
@@ -225,7 +222,7 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			await Promise.all(
 				Array.from({ length: 12 }, (_, index) =>
 					writeFile(
-						join(root, `domains/nested/burst-${index}.ts`),
+						join(root, `src/modules/nested/burst-${index}.ts`),
 						`export const marker="burst-${index}";`,
 					),
 				),
@@ -274,11 +271,11 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			expect(history.at(-1)).toMatchObject({ kind: 'exit', signal });
 			expect(await Bun.file(join(root, 'active')).exists()).toBe(false);
 
-			if (migrate) {
-				expect(await readFile(join(root, 'migration-events'), 'utf8')).toBe('import\nmigrate\n');
-			} else {
-				expect(await Bun.file(join(root, 'migration-events')).exists()).toBe(false);
-			}
+			// Every server start loads the application; only the CLI's own, once, migrates.
+			const loads = (await readFile(join(root, 'migration-events'), 'utf8')).split('\n');
+
+			expect(loads.filter((line) => line === 'migrate')).toHaveLength(migrate ? 1 : 0);
+			expect(loads.indexOf('migrate')).toBe(migrate ? 1 : -1);
 		} finally {
 			if (child?.exitCode === null && child.signalCode === null) {
 				child.kill('SIGTERM');
@@ -486,7 +483,7 @@ test('dev resumes after a changed route stops a boot and disposes its resources'
 	const route = join(root, 'src/routes/api.ts');
 
 	await writeFile(route, 'export const valid = true;');
-	await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+	await writeFakeApplication(root);
 	await writeFile(
 		join(root, 'server.ts'),
 		`

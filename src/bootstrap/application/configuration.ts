@@ -3,70 +3,37 @@ import { resolveAuditExportConfig } from '@getstrata/core/audit/exportAuditLogs'
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { displayableValue, type EnvSchema, validateEnv } from '@getstrata/core/config/envSchema';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
 
-import type { AppDefinition, ApplicationAuthServices, BootstrapOptions } from '../application';
 import type { AccountCapabilityFlags } from '../auth/accounts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { resolveOperationsDatabase } from '../operationsDatabase';
-import { assertRuntimeConnection, resolveDatabaseEnvironment } from '../resolvedDatabase';
-import {
-	assertResolvedTestDatabase,
-	assertSeparateTestRedis,
-	selectedTestDatabase,
-} from '../testDatabase';
+import { assertRuntimeConnection, suppliedEnvironment } from '../resolvedDatabase';
+import { assertResolvedTestDatabase, selectedTestDatabase } from '../testDatabase';
 
+import type { AppDefinition, ApplicationAuthServices, BootstrapOptions } from './compose';
 import { loadApplicationConfig } from './config';
 import { validateApplicationDriverSettings } from './drivers';
 import { resolveApplicationServiceConfig } from './services';
 
-/**
- * A production tenancy app without its own public tenancy serves guests tenant 1 on the APP_URL
- * host only, so a guest page on any other host answers 403. Say so once per boot or check.
- */
-function warnDefaultPublicTenancy(
-	definition: Pick<
-		AppDefinition<ApplicationAuthServices>,
-		'tenancy' | 'publicTenancy' | 'createPublicTenancy'
-	>,
-	env: Readonly<Record<string, string | undefined>>,
-): void {
-	if (definition.tenancy !== 'rls' || definition.publicTenancy || definition.createPublicTenancy) {
-		return;
-	}
-
-	console.warn(
-		`[production] Tenancy is on and defineApp has no publicTenancy: guests get tenant 1 on the APP_URL host (${new URL(env.APP_URL?.trim() ?? '').hostname}) only, and guest requests for any other host answer 403. Pass publicTenancy or createPublicTenancy to defineApp to map hostnames to tenants.`,
-	);
-}
-
 export function resolveBootEnvironment(
-	definition: Pick<AppDefinition<ApplicationAuthServices>, 'defaults' | 'tenancy' | 'frontend'>,
+	definition: Pick<AppDefinition<ApplicationAuthServices>, 'name' | 'tenancy' | 'frontend'>,
 	environment: NonNullable<BootstrapOptions['environment']>,
 ) {
-	const { defaults, supplied, production } = resolveDatabaseEnvironment(
-		environment,
-		definition.defaults ?? {},
-	);
+	const supplied = suppliedEnvironment(environment);
 
-	if (selectedTestDatabase(supplied)) {
-		delete defaults.REDIS_URL;
-	}
-
-	// Trimming only decides whether the default is blank; a padded one is validated as written.
-	const frontend =
-		supplied.FRONTEND_MODE ??
-		(defaults.FRONTEND_MODE?.trim() ? defaults.FRONTEND_MODE : definition.frontend);
-
+	// The definition chooses these; the framework reads them from the snapshot. Its name is
+	// only the default of the application's.
 	const env: Readonly<Record<string, string | undefined>> = Object.freeze({
-		...defaults,
+		...(definition.name ? { APP_NAME: definition.name, APP_KEY_PREFIX: definition.name } : {}),
 		...supplied,
-		FRONTEND_MODE: frontend,
+		FRONTEND_MODE: definition.frontend,
 		TENANCY_DRIVER: definition.tenancy,
 	});
 
-	return { env, supplied, production };
+	return { env, supplied, production: isProductionEnv(env) };
 }
 
 /** The variables each selected capability cannot work without; any one of a group satisfies it. */
@@ -164,15 +131,13 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		| 'http'
 		| 'auth'
 		| 'tenancy'
-		| 'publicTenancy'
-		| 'createPublicTenancy'
+		| 'frontend'
 		| 'mail'
-		| 'database'
-		| 'defaults'
+		| 'storage'
 		| 'tenantScopedCache'
 		| 'billing'
 		| 'webhooks'
-	>,
+	> & { readonly database: NonNullable<AppDefinition<A>['database']>; readonly signIn?: false },
 	environment: ReturnType<typeof resolveBootEnvironment>,
 	schema: EnvSchema,
 	/** Whether this boot serves HTTP, so a selected provider must be configured. */
@@ -199,9 +164,10 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 			billing: Boolean(definition.billing),
 			webhooks: definition.webhooks === true,
 			customMail: definition.mail !== undefined,
+			customStorage: definition.storage !== undefined,
+			auth: definition.signIn !== false,
 			requireOperations: true,
 		});
-		warnDefaultPublicTenancy(definition, env);
 	}
 
 	const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
@@ -211,6 +177,14 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 		throw new TypeError(
 			`TENANCY_DRIVER${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's schema tenancy "${definition.tenancy}".`,
+		);
+	}
+
+	if (supplied.FRONTEND_MODE && supplied.FRONTEND_MODE !== definition.frontend) {
+		const shown = displayableValue(supplied.FRONTEND_MODE);
+
+		throw new TypeError(
+			`FRONTEND_MODE${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's frontend "${definition.frontend}".`,
 		);
 	}
 
@@ -241,11 +215,7 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	const testUrl = selectedTestDatabase(env);
 
 	if (testUrl) {
-		assertResolvedTestDatabase(testUrl, dbOptions.url, definition.defaults ?? {}, env);
-
-		if (env.REDIS_URL) {
-			assertSeparateTestRedis(env.REDIS_URL, definition.defaults?.REDIS_URL);
-		}
+		assertResolvedTestDatabase(testUrl, dbOptions.url, env);
 	}
 
 	assertRuntimeConnection(env, dbOptions);

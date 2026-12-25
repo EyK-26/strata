@@ -3,12 +3,12 @@
  * and prints every route with its security options. Run with the application as the working
  * directory and a tsconfig that resolves `@getstrata/*` to this repository's sources.
  */
-import { join } from 'node:path';
-
 import { AccountApiController } from '../../src/bootstrap/auth/accountApiController';
 import { AccountWebController } from '../../src/bootstrap/auth/accountWebController';
 import { SingleSignOnController } from '../../src/bootstrap/auth/enterpriseHttp';
 import { HttpKernel } from '../../src/bootstrap/httpKernel';
+
+import { generatedApplication } from './generatedApplication';
 
 const PROBE = 'x-probe';
 
@@ -106,7 +106,7 @@ HttpKernel.prototype.route = function (
 	} as typeof options);
 } as typeof route;
 
-const app = await import(join(process.cwd(), 'src/bootstrap/createApp.ts'));
+const app = await generatedApplication(process.cwd());
 
 const { inventory } = await app.inspectRoutes(process.env);
 

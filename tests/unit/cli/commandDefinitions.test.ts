@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,6 +15,7 @@ import {
 } from '../../../packages/strata-cli/src/commandDefinitions';
 import { provisionAdminCommand } from '../../../packages/strata-cli/src/commands/accounts';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
 
 async function run(
@@ -83,11 +84,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 
 	expect(Object.keys(cliCommands({ root })).sort()).toEqual(withoutApplication);
 	expect(Object.keys(cliCommands({ root, application: '' })).sort()).toEqual(withoutApplication);
-	expect(
-		Object.keys(
-			cliCommands({ root, application: '/app/createApp.ts', schedule: '/app/schedule.ts' }),
-		).sort(),
-	).toEqual([
+	expect(Object.keys(cliCommands({ root, application: '/app/createApp.ts' })).sort()).toEqual([
 		'about',
 		'auth:provision-admin',
 		'auth:reset-mfa',
@@ -126,11 +123,11 @@ test('strata.config.ts entries register the commands that need them', () => {
 test('the CLI handlers pass their arguments to the commands they wrap', async () => {
 	const commands = cliCommands({ root: '/app', application: '/app/createApp.ts' });
 
-	await expect(run(commands, 'dev')).rejects.toThrow('No server entry found.');
+	await expect(run(commands, 'dev')).rejects.toThrow('No src/app.ts here.');
 	await expect(run(commands, 'dev', '--seed')).rejects.toThrow(
 		'dev supports only --migrate and --no-typecheck.',
 	);
-	await expect(run(commands, 'start')).rejects.toThrow('No server entry found.');
+	await expect(run(commands, 'start')).rejects.toThrow('No src/app.ts here.');
 	await expect(run(commands, 'start', '--seed')).rejects.toThrow('start supports only --migrate.');
 	await expect(run(commands, 'run')).rejects.toThrow('run requires a file path.');
 	await expect(run(commands, 'migrate:fresh', '--force')).rejects.toThrow(
@@ -145,30 +142,27 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 	await expect(run(commands, 'env:init', 'extra')).rejects.toThrow('env:init takes no arguments.');
 });
 
-test('the migration and account commands need what defineApp returns', async () => {
+test('the migration and account commands need what defineApplication returns', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-definitions-'));
 
-	const empty = join(root, 'empty.ts');
+	const application = join(root, 'src/app.ts');
 
 	try {
-		await writeFile(empty, 'export const unrelated = 1;');
+		await mkdir(join(root, 'src'), { recursive: true });
+		await writeFile(application, 'export default { unrelated: 1 };');
 
-		const commands = cliCommands({ root, application: empty });
+		const commands = cliCommands({ root, application });
 
 		for (const [name, args] of [
 			['migrate', []],
 			['migrate:status', []],
 			['migrate:rollback', ['--force']],
 			['migrate:fresh', []],
+			['auth:provision-admin', []],
+			['encryption:rotate', []],
 		] as const) {
 			await expect(run(commands, name, ...args)).rejects.toThrow(
-				`${empty} must export migrations from defineApp, next to bootstrapApp.`,
-			);
-		}
-
-		for (const name of ['auth:provision-admin', 'encryption:rotate']) {
-			await expect(run(commands, name)).rejects.toThrow(
-				`${empty} must export accountCommands from defineApp; pass the account directory as auth.accounts.`,
+				'Expected the value of defineApplication(). Export it by default from src/app.ts.',
 			);
 		}
 	} finally {
@@ -200,7 +194,7 @@ export const accountCommands = {
 export { calls };
 `,
 		);
-		const app = { root, application };
+		const app = { root, application: await writeFakeApplication(root, 'createApp.ts') };
 
 		const input = (async function* () {
 			yield new TextEncoder().encode('Provision!Password123\n');
@@ -229,7 +223,12 @@ export { calls };
 			'Encryption rotation complete: 3 user(s) rewritten, audit passed.',
 		]);
 
-		const rotationOnly = join(root, 'rotationOnly.ts');
+		// Its own root: a module is loaded once per path.
+		const other = join(root, 'rotation-only');
+
+		const rotationOnly = join(other, 'rotationOnly.ts');
+
+		await mkdir(other);
 
 		await writeFile(
 			rotationOnly,
@@ -244,12 +243,12 @@ export { calls };
 
 		await expect(
 			provisionAdminCommand(
-				{ root, application: rotationOnly },
+				{ root: other, application: await writeFakeApplication(other, 'rotationOnly.ts') },
 				['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin'],
 				unread,
 			),
 		).rejects.toThrow(
-			'This application does not provision an initial admin: it needs email verification, MFA and the initial_admin_provisioning migration, then auth.initialAdmin in defineApp.',
+			'This application does not provision an initial admin: it needs email verification, MFA and the initial_admin_provisioning migration.',
 		);
 	} finally {
 		output.restore();

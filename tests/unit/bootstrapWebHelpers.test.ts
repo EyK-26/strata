@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import * as web from '@getstrata/bootstrap/web/index';
 import * as routing from '@getstrata/bootstrap/web/routing';
 import * as server from '@getstrata/bootstrap/web/server';
@@ -14,6 +13,7 @@ import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { createCsrfProtection as coreCreateCsrfProtection } from '@getstrata/core/http/csrfProtection';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

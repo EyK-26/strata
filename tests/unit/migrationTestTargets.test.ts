@@ -18,14 +18,13 @@ const environment = {
 	MIGRATION_DATABASE_URL: 'postgres://owner@127.0.0.1:1/shop_test',
 };
 
-async function refusals(defaults: Record<string, string>, resolved: string, message: string) {
+async function refusals(resolved: string, message: string) {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-test-targets-'));
 
 	try {
 		const commands = createMigrationCommands({
 			directory,
 			tenancy: 'none',
-			defaults,
 			database: () => ({ url: resolved }),
 		});
 
@@ -42,17 +41,8 @@ async function refusals(defaults: Record<string, string>, resolved: string, mess
 	}
 }
 
-test('no schema command touches a test database that is the application default', async () => {
-	await refusals(
-		{ DATABASE_URL: 'postgres://someone@localhost:1/shop_test' },
-		testUrl,
-		'separate from the application default DATABASE_URL',
-	);
-});
-
 test('no schema command runs when the resolver ignores TEST_DATABASE_URL', async () => {
 	await refusals(
-		{},
 		'postgres://app@127.0.0.1:1/shop_dev',
 		'The application database resolver must use TEST_DATABASE_URL during tests.',
 	);

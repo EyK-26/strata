@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { type AppDependencies, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { type AuthUser, createAuthMiddleware, currentAuthUser } from '@getstrata/core';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 
 import { createMockDependencies } from './testHelpers';

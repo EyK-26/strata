@@ -12,7 +12,7 @@ const {
 	DispatchOutboundWebhookJob: Dispatch,
 } = await import('@getstrata/bootstrap/application');
 const { CORE_QUEUE_TOKEN } = await import('@getstrata/core/contracts/serviceTokens');
-const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
+const { bootstrapApp } = await import(resolve('src/composition.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 type Delivery = {
 	id: string;

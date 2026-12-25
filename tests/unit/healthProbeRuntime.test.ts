@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import {
 	checkRedis,
 	createHealthProbeBindings,
@@ -10,7 +8,10 @@ import {
 } from '@getstrata/bootstrap/health';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -30,11 +31,11 @@ function invocation(execute: (signal?: AbortSignal) => Promise<void>): Persisten
 function dependencies(invoke: PersistenceInvocation, debug = true) {
 	const container = new ServiceContainer();
 
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
-	config.set('app.debug', debug);
-	config.set(REDIS_URL_CONFIG_KEY, '');
-	container.set(CORE_CONFIG_TOKEN, config);
+	config.debug = debug;
+	config.redisUrl = '';
+	container.set(APPLICATION_SETTINGS, config);
 
 	return createMockDependencies(container, undefined, undefined, invoke);
 }

@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
+import { pluralize } from '@getstrata/core/database/inflection';
+
 import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
@@ -22,8 +24,8 @@ import { renderResourceTest } from './renderResourceTest';
 import { addRoute } from './routeFile.ts';
 import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
+	assertAccounts,
 	assertUnreservedTableName,
-	moduleDirectory,
 	scaffoldChoices,
 	toCamelCase,
 	toKebabCase,
@@ -108,22 +110,17 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const { value: parentName, rest: args } = takeOption(withoutFields, '--parent');
 
-	const parsed = scaffoldArguments(command, args, [crud, '--register']);
+	const parsed = scaffoldArguments(command, args, [crud]);
 
 	const [name] = parsed;
 
 	if (new Set(args).size !== args.length) {
-		throw new Error('Specify --crud only once and --register only once.');
+		throw new Error('Specify --crud only once.');
 	}
 
 	if (!args.includes(crud)) {
-		const option = args.includes('--register')
-			? '--register'
-			: fieldList !== undefined
-				? '--fields'
-				: parentName !== undefined
-					? '--parent'
-					: undefined;
+		const option =
+			fieldList !== undefined ? '--fields' : parentName !== undefined ? '--parent' : undefined;
 
 		if (option) {
 			throw new Error(`${option} requires --crud.`);
@@ -139,6 +136,8 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const table = defaultModelTable(parts);
 
 	assertUnreservedTableName(table, `${command} ${crud}`);
+
+	await assertAccounts(`${command} ${crud}`);
 
 	const choices = await scaffoldChoices();
 
@@ -182,10 +181,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		fields: declared,
 	});
 
-	const migration = migrationScaffold(table, 'id', 'number', tenancy, {
-		fields: declared,
-		command: `${command} ${crud}`,
-	});
+	const migration = migrationScaffold(table, 'id', 'number', tenancy, { fields: declared });
 
 	const requestName = `Store${leaf}Request`;
 
@@ -196,8 +192,6 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const presenterName = `to${leaf}Resource`;
 
 	const policyName = `${leaf}Policy`;
-
-	const route = toKebabCase(table);
 
 	const requestFile = {
 		label: 'Request',
@@ -211,21 +205,19 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		content: renderRequest(updateName, requested, { partial: true, tenant: rls }),
 	};
 
-	const policy = policyScaffold(groups, policyName);
+	const route = toKebabCase(table);
+
+	const policy = policyScaffold(
+		groups,
+		policyName,
+		pluralize(toKebabCase(leaf ?? '')) === route ? undefined : route,
+	);
 
 	const controller = ['src', 'http', 'controllers', ...groups, `${controllerName}.ts`];
 
 	const presenter = ['src', 'http', 'resources', ...groups, `${leaf}Resource.ts`];
 
 	const routes = ['src', 'routes', 'api.ts'];
-
-	const entry = await moduleDirectory(`resource-${route}`);
-
-	if (existsSync(entry)) {
-		throw new Error(`Resource module already exists: ${entry}`);
-	}
-
-	const manifest = [...relative(process.cwd(), entry).split(sep), 'index.ts'];
 
 	const test = ['tests', 'feature', ...groups, `${leaf}Resource.test.ts`];
 
@@ -250,7 +242,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 			content: renderResourceTest({
 				route,
 				policyName,
-				createApp: importPath(test, ['src', 'bootstrap', 'createApp.ts']),
+				application: importPath(test, ['src', 'app.ts']),
 				policy: importPath(test, policy.segments),
 				rls,
 				cookies: choices?.views === true,
@@ -265,23 +257,6 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 				},
 				specifier: (file) => sourcePath(join(process.cwd(), ...test), file),
 			}),
-		},
-		{
-			label: 'Resource module',
-			segments: manifest,
-			content: `import type {AppModule} from "@getstrata/bootstrap/contracts";
-import {resourceAbilities} from "@getstrata/core/http/resources";
-import {${model.name} as ResourceModel} from ${importPath(manifest, model.segments)};
-import ${policyName} from ${importPath(manifest, policy.segments)};
-
-export default {
-  name: "resource-${route}",
-  models: [ResourceModel],
-  // Members may be issued API tokens with these abilities; ${policyName} decides who may act.
-  abilities: {member: resourceAbilities("${route}")},
-  policies: {"${route}": new ${policyName}()},
-} satisfies AppModule;
-`,
 		},
 		{
 			label: 'Presenter',
@@ -352,7 +327,7 @@ ${
 	}
 
 	console.log(
-		`${manifest.join('/')} registers ${model.name} and ${policyName}, and grants members the API token abilities ${route}:list, :view, :create, :update and :delete. The policy denies every action until you implement it.`,
+		`${policyName} denies every action until you implement it. Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
 	);
 	printInverseRelations(model.name, model.segments, declared);
 

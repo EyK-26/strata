@@ -26,6 +26,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
+import { writeComposition } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
@@ -54,15 +55,10 @@ async function installObserverFixture(app: string): Promise<void> {
 	source =
 		'import {createServiceToken} from "@getstrata/core/contracts/token";\nimport {valueService} from "@getstrata/core/contracts/services";\nimport type {ModelObserver} from "@getstrata/core/database/definitions";\n' +
 		source;
-	source = source
-		.replace(
-			'class User extends defineModel({',
-			'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends defineModel({',
-		)
-		.replace(
-			'  static $fillable =',
-			'  static $observers = [FixtureObserver];\n  static $fillable =',
-		);
+	source = source.replace(
+		/class User extends (defineAccountModel\(\{.*?\}\)) \{\}/s,
+		'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends $1 {\n  static $observers = [FixtureObserver];\n}',
+	);
 
 	if (
 		!source.includes('const FixtureObserver=') ||
@@ -123,6 +119,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
+		writeComposition(app);
 		await installObserverFixture(app);
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
@@ -176,7 +173,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 		}
 
 		admin = new SQL(postgresUrlOptions(a.href));
-		const { migrations } = await import(join(app, 'src/bootstrap/createApp.ts'));
+		const { migrations } = await import(join(app, 'src/composition.ts'));
 
 		await migrations.migrate({ ...process.env });
 		await verify(app, admin);
@@ -196,7 +193,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 
 /** The generated app's account email storage under this process's keyring (encryption is on). */
 async function accountEmails(app: string) {
-	const { accounts } = await import(join(app, 'src/bootstrap/createApp.ts'));
+	const { accounts } = await import(join(app, 'src/composition.ts'));
 
 	return accounts.bindAccounts(
 		createFieldEncryptionCodec(process.env),
@@ -242,7 +239,7 @@ for (const tenancy of ['rls'] as const) {
 				process.env.TENANT_DEV_HEADERS = 'true';
 				const workspace = { 'x-tenant-id': '2' };
 
-				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+				const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
@@ -977,11 +974,11 @@ for (const tenancy of ['rls'] as const) {
 		`generated postgres ${tenancy} password verification releases reads and resets invalidate all sibling tokens atomically`,
 		async () =>
 			withApp(tenancy, async (app, admin) => {
-				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+				const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-				const { accounts } = await import(join(app, 'src/bootstrap/createApp.ts'));
+				const { accounts } = await import(join(app, 'src/composition.ts'));
 
 				const { default: authConfig, workspaceGrants } = await import(
 					join(app, 'src/config/auth.ts')
@@ -1450,7 +1447,7 @@ test(
 				MAIL_SECURE: 'false',
 				MAIL_ALLOW_INSECURE_LOCAL: 'true',
 			});
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
@@ -1556,7 +1553,7 @@ test(
 	async () =>
 		withApp('rls', async (app, admin) => {
 			Object.assign(process.env, { LOGIN_RATE_LIMIT_PER_WINDOW: '1000' });
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 

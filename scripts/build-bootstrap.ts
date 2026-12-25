@@ -24,7 +24,6 @@ interface BootstrapManifest {
 const privateSources: Readonly<Record<string, string>> = {
 	'#strata-http-kernel': 'httpKernel',
 	'#strata-http-route': 'ownedHttpRoute',
-	'#strata-job-discovery': 'jobDiscoveryState',
 };
 
 /** Source module behind a bootstrap package specifier, or undefined when it is not one. */

@@ -7,9 +7,11 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate';
+import { writeComposition } from '../../../scripts/generated-app';
 import type { IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../../helpers/migrationPostgres';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
 const root = resolve(import.meta.dir, '../../..');
 
@@ -63,6 +65,7 @@ async function verifySnapshot(
 		),
 		templateRoot: resolveTemplateRoot(),
 	});
+	writeComposition(directory);
 	const keyring = JSON.stringify({
 		version: 2,
 		activeKeyId: 'fixture',
@@ -83,13 +86,13 @@ async function verifySnapshot(
 	await writeFile(
 		join(directory, 'probe.ts'),
 		`import { strict as assert } from "node:assert";
-import { databaseOptions } from "./src/bootstrap/database.ts";
+import { resolveDatabaseOptions as databaseOptions } from "@getstrata/bootstrap/databaseCommands";
 import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
 import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";
 import { withMigrationDatabase as withDatabase } from "@getstrata/bootstrap/databaseCommands";
-import { migrations } from "./src/bootstrap/createApp.ts";
-import { seed } from "./src/db/seed.ts";
+import { migrations } from "./src/composition.ts";
+import { seedGeneratedApp } from ${JSON.stringify(join(root, 'tests/helpers/seedGeneratedApp.ts'))};
 const { migrate, fresh, status, rollback } = migrations;
 const withMigrationDatabase = <T>(work: (db: import("@getstrata/core/database/migrations/types").MigrationDatabase) => Promise<T>, controls: { environment: Readonly<Record<string, string | undefined>> }) => withDatabase(databaseOptions(controls.environment), work, controls);
 const selected = ${JSON.stringify(database.runtimeUrl)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
@@ -106,8 +109,8 @@ process.env.APP_DATABASE_URL=unexpected;
 process.env.MIGRATION_DATABASE_URL=unexpected;
 process.env.APP_ENV="production";
 await migrate(snapshot);
-await seed(snapshot);
-await seed(snapshot);
+await seedGeneratedApp(import.meta.dir, snapshot);
+await seedGeneratedApp(import.meta.dir, snapshot);
 assert.ok((await status(snapshot)).every((row) => row.status === "up"));
 const runtime=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:databaseOptions(snapshot)}})});
 try {
@@ -162,12 +165,17 @@ export const migrations = {
   async status(){return [];},
   async rollback(){return 0;},
 };
-export async function seed(environment:unknown){if(environment!==selected)throw new Error("seed received another snapshot");}`,
+export async function createApp(){return {config:{},services:{},context:{dispose:async()=>{}}};}
+export default async function seed({environment}:{environment:unknown}){if(environment!==selected)throw new Error("seed received another snapshot");}`,
 	);
 	const { migrateCommand, migrateFreshCommand } =
 		await import('../../../packages/strata-cli/src/commands/migrate');
 
-	const application = { root: directory, application: entry, seed: entry };
+	const application = {
+		root: directory,
+		application: await writeFakeApplication(directory, 'entry.ts'),
+		seed: entry,
+	};
 
 	await migrateCommand(application, ['--seed']);
 	await migrateFreshCommand(application, ['--seed']);

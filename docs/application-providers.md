@@ -1,6 +1,6 @@
 # Authoring application providers
 
-Use `defineProvider` to group service declarations with startup work. It produces the `ProviderDefinition` accepted by `createApplication`'s `providers` and by `defineApp` boots' `providers` option. An application defined with `defineApp` declares plain services instead: see [application services](#application-services).
+Use `defineProvider` to group service declarations with startup work. It produces the `ProviderDefinition` accepted by `createApplication`'s `providers`. An application defined with `defineApplication` declares plain services instead: see [application services](#application-services).
 
 ```ts
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -38,7 +38,7 @@ Each hook receives a fresh leased `ProviderScope`. Its `resolve` and `acquire` a
 
 ## Application services
 
-`defineApp`'s `providers` lists the application's own service declarations: `service`, `resourceService`, `valueService` and `aliasService`. A service is a token and a `create`; `dependencies` lists the tokens `create` receives, and the lifetime is the application's, the only one `providers` accepts. Use `resourceService` when the service must be opened or shut down: the application calls its `stop`, `drain`, `flush` and `close`, each service before those it depends on.
+A file in `src/providers` exports by default one service declaration, or an array of them: `service`, `resourceService`, `valueService` or `aliasService`. A service is a token and a `create`; `dependencies` lists the tokens `create` receives, and the lifetime is the application's, the only one `providers` accepts. Use `resourceService` when the service must be opened or shut down: the application calls its `stop`, `drain`, `flush` and `close`, each service before those it depends on.
 
 ```ts
 import { APPLICATION_ENVIRONMENT } from '@getstrata/bootstrap/application';
@@ -54,8 +54,7 @@ const welcome = service(WELCOME, {
 		mail.send({ to, subject: `Welcome to ${environment.APP_NAME}`, body: 'Hello' }),
 });
 
-// Pass to defineApp.
-export const providers = [welcome];
+export default welcome;
 ```
 
 A token has one owner: a boot refuses a declaration for a token that the framework or another provider already provides. Every boot mode registers these declarations, and their tokens resolve wherever the application runs code: job and listener `dependencies`, `context.services` in jobs and durable listeners, and `services.resolve(token)` in controllers, commands and module schedules.
@@ -77,37 +76,42 @@ A token has one owner: a boot refuses a declaration for a token that the framewo
 
 A service may keep `APPLICATION_INVOKE` and call it while the application serves, but not in its `open`, `stop`, `drain`, `flush` or `close`.
 
-A test replaces any registered service by its token: boot with `testing: { services: [valueService(CORE_MAIL_TOKEN, fake)] }`. A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `CORE_LOGGER_TOKEN`, so capture them with the `logging.sink` boot option.
+A test replaces any registered service by its token: boot with `testing: { services: [valueService(CORE_MAIL_TOKEN, fake)] }` (or pass `services` to `createTestApp`). A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `CORE_LOGGER_TOKEN`, so capture them with `logging.sink` in `defineApplication`.
 
-`defineApp` is the only way to run `ServiceProvider`s: there is no separate provider-based startup path. Each boot runs the framework's own providers first, then the providers of each discovered module in module order, then the boot's `createContextProviders` and `createViewProvider` providers. A module lists its providers in `providers`:
+A module in `src/modules` declares the services of its feature the same way, in its
+`providers`:
 
 ```ts
 import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { resourceService } from '@getstrata/core/contracts/services';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+
+const FEED = createServiceToken<{ connected: boolean }>('billing.feed');
 
 const billing: AppModule = {
 	name: 'billing',
 	providers: [
-		{
-			name: 'billing.webhooks',
-			register({ container, onCleanup }) {
-				// Bind this module's services; onCleanup(callback, 'drain' | 'flush') joins the
-				// application's shutdown phases, and plain onCleanup(callback) runs at close.
-			},
-			boot({ dependencies }) {
-				// Every provider's register hook has completed here.
-			},
-		},
+		resourceService(FEED, {
+			create: () => ({
+				name: 'billing.feed',
+				open: () => ({ ok: true, value: { connected: true } }),
+				close: (feed) => {
+					feed.connected = false;
+				},
+			}),
+		}),
 	],
 };
 
 export default billing;
 ```
 
-A provider that throws during `register` or `boot` fails the boot before any transport starts, and the resources acquired so far are closed.
+A service that fails to open fails the boot before any transport starts, and the resources
+acquired so far are closed.
 
 ## Injecting services into handlers
 
-Register each service once, in `defineApp`'s `providers`. A controller resolves
+Declare each service once, in `src/providers` or in a module. A controller resolves
 its tokens in its constructor. `defineJob`, `defineModelListener`,
 `defineEventListener` and `defineDurableListener` declare the tokens their handler
 needs as a named `dependencies` record, and TypeScript infers the injected values.

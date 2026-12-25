@@ -7,8 +7,8 @@ import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 
 import { startPostgresWire } from './benchWire.ts';
-import { accounts } from './src/bootstrap/createApp.ts';
-import { bootstrapApp, type BootstrappedApp } from './src/bootstrap/createApp.ts';
+import { accounts } from './src/composition.ts';
+import { bootstrapApp, type BootstrappedApp } from './src/composition.ts';
 import { loads } from './src/modules/bench-cache/index.ts';
 
 const {

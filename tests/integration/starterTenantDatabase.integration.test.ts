@@ -15,7 +15,7 @@ import {
 	WEBHOOK_RUNTIME_GRANTS,
 } from '../../src/bootstrap/integrations/schema';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
-import { createOutboxMigration } from '../../src/core/events/outbox/migration';
+import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -44,14 +44,18 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 
 	const rls = plan.decisions.rls;
 
-	const schema = createAccountSchemaMigration('0001_account_schema', { rls });
+	const schema = createAccountSchemaMigration('0002_account_schema', { rls });
 
+	const framework = createFrameworkSchemaMigration('0001_framework', { rls });
+
+	await framework.up(sql);
 	await schema.up(sql);
 	await schema.down(sql, { operation: 'fresh' });
+	await framework.down(sql, { operation: 'fresh' });
+	await framework.up(sql);
 	await schema.up(sql);
 	await createBillingSchemaMigration('0005_billing_schema', { rls }).up(sql);
 	await createWebhooksSchemaMigration('0004_webhooks_schema', { rls }).up(sql);
-	await createOutboxMigration('outbox', { rls }).up(sql);
 
 	return { ...BILLING_RUNTIME_GRANTS, ...WEBHOOK_RUNTIME_GRANTS };
 }
@@ -81,7 +85,7 @@ postgresAdminTest(
 
 			await f.admin.unsafe(`
 			CREATE TABLE framework_migrations(name TEXT PRIMARY KEY);
-			INSERT INTO framework_migrations VALUES ('0001_account_schema');
+			INSERT INTO framework_migrations VALUES ('0002_account_schema');
 			INSERT INTO initial_admin_provisioning(id,email) VALUES (1,'other@example.test');
 			GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
 			GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
@@ -183,7 +187,7 @@ postgresAdminTest(
 				]);
 				expect(await sql.unsafe('SELECT plan FROM subscription')).toEqual([{ plan: 'free' }]);
 				expect(await sql.unsafe('SELECT name FROM framework_migrations')).toEqual([
-					{ name: '0001_account_schema' },
+					{ name: '0002_account_schema' },
 				]);
 				expect(await sql.unsafe('SELECT url FROM webhooks')).toEqual([
 					{ url: 'https://hooks.example.test/' },

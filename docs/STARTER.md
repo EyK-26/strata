@@ -69,7 +69,7 @@ initial administrator needs to complete setup.
 
 ## Add capabilities to a generated app
 
-Run `bun strata install` in the project directory to see each capability and
+Every capability belongs to accounts, so the definition must have `auth`. Run `bun strata install` in the project directory to see each capability and
 whether it is on. Add one by name:
 
 ```sh
@@ -88,8 +88,8 @@ The command does four things, and nothing else:
 - adds the optional package the capability loads, with `bun add`;
 - appends the settings it lacks to `.env.example` and to an existing `.env`,
   never changing a line that is there;
-- switches the capability on: in `src/config/auth.ts`, or in
-  `src/bootstrap/createApp.ts` for `billing` and `webhooks`;
+- switches the capability on: in `src/config/auth.ts`, or in `src/app.ts` for
+  `billing` and `webhooks`;
 - writes the migration for `billing` and `webhooks`, and for `scim` in an app
   without tenancy (the workspace table SCIM needs).
 
@@ -161,7 +161,7 @@ installed versions and current code remain authoritative.
 
 ```text
 src/
-  models/                 Model classes; register.ts lists app models
+  models/                 Model classes
   http/controllers/       The home page and your actions
   http/requests/          Form requests when needed
   policies/               Resource policies when needed
@@ -173,7 +173,8 @@ src/
 
 Only selected features are emitted; optional folders need not contain placeholders.
 Start at a route, follow its controller, then the request, policy and model. Read
-bootstrap code when configuring dependencies or lifecycle, not for ordinary CRUD.
+`src/app.ts` and `src/providers` when configuring dependencies or lifecycle, not for
+ordinary CRUD.
 
 ```sh
 bun strata make:model Product -m
@@ -202,7 +203,7 @@ the model directly. Larger features can use
 
 - User authentication adds models and account routes. Cookie authentication adds
   JSON account endpoints and, in React apps, editable HTML forms and CSS.
-- Login forms are empty by default. `bun run db:seed:demo` is explicit and permitted
+- Login forms are empty by default. `bun run db:seed` is explicit and permitted
   only in development/test. Migrations and resets do not implicitly seed accounts.
 - Use `auth:provision-admin` for the generated one-time administrator setup instead
   of production demo seeding. See [initial admin](INITIAL-ADMIN.md).
@@ -218,9 +219,17 @@ the model directly. Larger features can use
 Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
 
+### The framework schema
+
+`src/db/migrations/0001_framework.ts` calls `createFrameworkSchemaMigration` from
+`@getstrata/core/database/migrations`. It creates the tables the framework writes:
+`failed_job`, `audit_log` and the two outbox tables, isolated per workspace when
+`rls` is `true`. Rollback refuses while they hold failed jobs, audit entries or
+undelivered events; `migrate:fresh` drops them.
+
 ### The account schema
 
-`src/db/migrations/0001_account_schema.ts` calls `createAccountSchemaMigration`
+`src/db/migrations/0002_account_schema.ts` calls `createAccountSchemaMigration`
 with the tenancy the app was generated for (`rls`, and `scim` for SCIM without
 tenancy). The literal stays in the migration: a migration keeps its meaning when
 configuration changes. An application whose tenancy disagrees with it is refused
@@ -260,7 +269,7 @@ tokens for writes.
 Choose `--frontend=api` for JSON endpoints with opaque bearer tokens. The API
 starter omits React dependencies and the browser session secret.
 
-Generated configuration keeps local database defaults in `src/config/app.ts`; database commands reuse that configuration. Tenancy is selected there rather than through `TENANCY_DRIVER` in `.env`. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings.
+The generated `.env` names the local databases; `.env.example` lists every setting. Frontend and tenancy are chosen in `src/app.ts`, not in the environment. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings.
 
 Use `bun run format` or `bun run format:check` with the generated Bun version. The CLI formats the new project before creating `.env`. Direct template rendering remains deterministic and starts no formatter. `.editorconfig` fixes basic whitespace locally.
 

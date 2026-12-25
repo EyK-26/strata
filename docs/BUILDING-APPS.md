@@ -14,16 +14,16 @@ response fields, migration and access policies before exposing the routes.
 
 | Task                   | Application code                                                                                       | When to extend the framework                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| Start the app          | `src/bootstrap/createApp.ts` binds modules, policies and models once                                   | Register a provider for shared services with a lifetime                   |
-| Configure the app      | Choose the frontend and tenancy in `src/config/app.ts`. Put deployment values in the environment       | Supply an explicit environment for each boot                              |
+| Describe the app       | `src/app.ts` passes its name, frontend, tenancy, auth and routes to `defineApplication`                | Declare a service in `src/providers` for shared work with a lifetime      |
+| Configure the app      | Put deployment values in the environment and record new keys in `.env.example`                         | Declare application settings with `environmentSchema`                     |
 | Choose credentials     | `src/config/auth.ts` lists guards with `defineAuth`. The API guard accepts opaque tokens               | Use the installer for capability changes that also need schema and routes |
 | Load related data      | Define model fields and relationships in `src/models`                                                  | Share a typed query function across actions                               |
-| Handle requests        | Inject the ports a controller needs and use a form request for input                                   | Share middleware across routes with the same requirements                 |
-| Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and providers            |
-| Authorize an operation | Bind a resource policy in `src/policies/register.ts`                                                   | Separate tenant membership from platform privileges                       |
-| Evolve data            | Pair a migration with factory fixtures                                                                 | Add an application health check for additional readiness criteria         |
-| Run background work    | Use an event for a fact and a job for work. Register durable listeners in `src/outbox/registry.ts`     | Use the transactional outbox when delivery must survive a restart         |
-| Test HTTP              | Give `tests/http.test.ts` a migrated `TEST_DATABASE_URL` and, with RLS, `TEST_OPERATIONS_DATABASE_URL` | Pass a custom start function to `createTestApp` for alternate providers   |
+| Handle requests        | Take the services a controller needs in its constructor and use a form request for input               | Share middleware across routes with the same requirements                 |
+| Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and services             |
+| Authorize an operation | Add a resource policy to `src/policies`                                                                | Separate tenant membership from platform privileges                       |
+| Evolve data            | Pair a migration with factory fixtures                                                                 | Add a `health` check for additional readiness criteria                    |
+| Run background work    | Use an event for a fact and a job for work. Put durable listeners in `src/listeners`                   | Use the transactional outbox when delivery must survive a restart         |
+| Test HTTP              | Give `tests/http.test.ts` a migrated `TEST_DATABASE_URL` and, with RLS, `TEST_OPERATIONS_DATABASE_URL` | Pass `services` to `createTestApp` to replace a service by its token      |
 
 For library authors, the [API reference](API-REFERENCE.md) lists package entry
 points. Prefer the narrow imports shown in generated files. For example, an
@@ -42,44 +42,43 @@ bun run dev
 Review the private `.env` created by the CLI before migrating; do not overwrite
 its generated secrets with the example file. The generated
 README covers Docker services and how to run your app.
-Migrations do not create demo accounts; `bun run db:seed:demo` is an explicit local
+Migrations do not create demo accounts; `bun run db:seed` is an explicit local
 option. For a production administrator, use [initial-admin provisioning](INITIAL-ADMIN.md).
 The CLI is installed in the app: run package scripts or `bun strata <command>`.
 See [starter options](STARTER.md) for noninteractive generation and feature flags.
 
 While `bun run dev` serves the app, it also runs the app's TypeScript compiler in
 watch mode without emitting, because Bun runs TypeScript without checking it.
-The compiler starts once the server listens or has failed to start (after 10
-seconds for a server entry that does not use `serveApplication`), and ends with
+The compiler starts once the server listens or has failed to start, and ends with
 `strata dev` however that ends. It
 prints `file:line: message` for each error, or `no type errors` after a clean
 pass. A type error never stops or restarts the server. This needs `typescript`
 installed and a `tsconfig.json`; `bun strata dev --no-typecheck` turns it off.
 
-For tests and programs that boot multiple application instances, pass an explicit
-`environment` to `bootstrapApp`, `createApp`, or `createAppServer` returned by
-`defineApp`. Strata copies it before startup, applies the app's defaults, and
-validates the resulting configuration. When omitted, Strata uses `process.env`
-as the input. For production and staging, supply `APP_DATABASE_URL` or
-`DATABASE_URL` in the boot environment. These boots ignore database URLs in
-`defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
-environment if the app uses a separate migration connection.
+Tests and programs call `bootApplication(app, { environment })` from
+`@getstrata/bootstrap/application`, where `app` is what `src/app.ts` exports. Strata copies
+the environment before startup and validates the resulting configuration. When omitted, it
+uses `process.env`, which holds what Bun loads from `.env`. A boot needs `APP_DATABASE_URL`
+or `DATABASE_URL`; supply `MIGRATION_DATABASE_URL` too if the app uses a separate migration
+connection. No connection URL or secret is built into an application. A boot applies pending
+migrations only with `migrate: true`, and `root` names the directory that holds `src` when
+the program runs elsewhere.
 
 `mode` selects what a boot starts and what it returns; each mode has its own result
 type, and the shared fields (`application`, `invoke`, `queue`, `queueCapabilities`,
 `outbox` and the rest) are on all of them:
 
-| `mode`                             | Result type                   | Own fields                                                         |
-| ---------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
-| `'command'` (default; `createApp`) | `CommandBootstrappedApp`      | `outboxOperations`; `operations` with an operations database (RLS) |
-| `'http'` (`createAppServer`)       | `HttpBootstrappedApp`         | `server`, listening once the boot resolves                         |
-| `'worker'` (`queue:work`)          | `WorkerBootstrappedApp`       | `worker`, acquired and not yet polling; needs `REDIS_URL`          |
-| `'outbox-worker'` (`outbox:work`)  | `OutboxWorkerBootstrappedApp` | `outboxWorker`, acquired and not yet polling                       |
+| `mode`                            | Result type                   | Own fields                                                         |
+| --------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `'command'` (default)             | `CommandBootstrappedApp`      | `outboxOperations`; `operations` with an operations database (RLS) |
+| `'http'` (`strata start`)         | `HttpBootstrappedApp`         | `server`, listening once the boot resolves                         |
+| `'worker'` (`queue:work`)         | `WorkerBootstrappedApp`       | `worker`, acquired and not yet polling; needs `REDIS_URL`          |
+| `'outbox-worker'` (`outbox:work`) | `OutboxWorkerBootstrappedApp` | `outboxWorker`, acquired and not yet polling                       |
 
 A literal `mode` gives the matching type. A `BootstrappedApp` from a mode chosen at run
 time is their union: narrow it by `app.mode` to reach a mode's own fields.
 
-By default, `defineApp` invalidates configured cache tags after a registered
+By default, the application invalidates configured cache tags after a registered
 model publishes a row effect. Bulk inserts, conditional updates
 and deletes, pivot writes, raw SQL, table upserts and direct table
 increments do not publish row effects. Set-based model writes reject when their
@@ -87,23 +86,16 @@ action requires a row effect. Automatic cache invalidation also handles bulk mod
 commit or record an outbox event with the write. See the
 [write contract](ORM-REFERENCE.md#write-contract). If
 your application already owns cache invalidation, for example through a durable
-outbox, set `automaticModelCacheInvalidation: false`. App-declared model listeners
+outbox, set `cache: { invalidateOnModelWrite: false }`. App-declared model listeners
 and transactional effects still run.
 
 The application cache is partitioned by the active tenant by default. Set
-`tenantScopedCache: false` only when every cache key and tag is already
+`cache: { tenantScoped: false }` only when every cache key and tag is already
 tenant-qualified. See [TENANCY.md](./TENANCY.md#tenant-scoped-cache).
 
-Use `defineApp({ createContextProviders })` when routes or commands need
-application-owned bindings. The factory receives the frozen environment for
-that boot and returns `ServiceProvider` objects from `@getstrata/bootstrap/contracts`.
-They register after the default, module and configured outbox bindings. Their
-`boot` hooks finish before route assembly and transport startup. Use the
-provider context's `onCleanup` to release resources on shutdown or failed startup.
-Keep resource acquisition in lifecycle hooks.
-
-Declare the services those bindings need in `providers`; their tokens resolve
-from the context container, with initialization and cleanup owned by Strata. See
+Declare a service that routes, commands or jobs share in `src/providers`, or in the
+`providers` of a module. Acquire resources in a `resourceService`, which the application
+shuts down with itself. See
 [application services](application-providers.md#application-services).
 
 ## Application settings
@@ -119,31 +111,45 @@ export const settings = defineEnvSchema({
 });
 ```
 
-Pass `environmentSchema: settings` to the generated `defineApp`. In an
-application factory that receives the boot's `environment`, read the typed
-settings with `resolveEnv(settings, environment)` from the same package.
+Pass `environmentSchema: settings` to `defineApplication` in `src/app.ts`. In a
+service that depends on `APPLICATION_ENVIRONMENT`, read the typed settings with
+`resolveEnv(settings, environment)` from the same package.
 Record the new keys in `.env.example` and run `bun strata env:init` to add missing
 local entries. `bun strata secrets:check` checks the same schema as boot.
 Run it with your deployment environment to apply production validation.
+
+### Applications without accounts
+
+`auth` is optional. Without it nobody signs in: every visitor is anonymous, a route's
+`policy` decides with a `null` user, and there are no account tables, account commands or
+credential pruning. Boot refuses a route that asks for sign-in (`auth`, `ability`,
+`tokenAbility`, `admin`, `passwordConfirm` or `token: 'identity'`, and every `resource()`
+action). `tenancy: 'rls'` needs `auth`.
 
 ## Find application code
 
 ```text
 src/
-  bootstrap/createApp.ts   Application definition and startup
-  config/app.ts           Frontend, tenancy and feature configuration
-  models/                 Model classes and register.ts
+  app.ts                  The application definition
+  config/auth.ts          Guards and account capabilities
+  models/                 Model classes
   http/controllers/       Named HTTP controllers
   http/requests/          Input validation
   policies/               Authorization rules
   routes/api.ts           JSON endpoints
   routes/web.ts           Browser endpoints
+  providers/              Application services
   db/migrations/          File-based schema changes
+  db/seed.ts              Development data
   jobs/                   Queue jobs
   listeners/              Event listeners
+  schedule.ts             Scheduled tasks
 resources/js/Pages/       Server-rendered React pages
 resources/js/Layouts/     Shared React layouts
 ```
+
+A new application holds only the files it uses; a directory appears with its first file.
+See [discovery](DISCOVERY.md).
 
 Use optional domain modules when a larger application benefits from grouping.
 A module (`AppModule`) carries what its domain needs, so adding one edits no central
@@ -151,7 +157,7 @@ file: `models` registers its models after the application's, `abilities` grants 
 abilities to the `admin` and `member` roles and, in an RLS app with workspaces, to
 workspace roles under `workspace`, `policies` registers its policies, and `providers`,
 `routes` and `webRoutes` add its services and endpoints. A module also declares its
-`jobs`, `listeners`, `durableListeners`, `commands` and `schedule` in its `index.ts`.
+`jobs`, `listeners` (in-process and durable), `commands` and `schedule` in its `index.ts`.
 Import the feature's files there. Setup uses the same module order for every boot and
 the CLI. Boot refuses a model or ability
 that two modules, or a module and the application, both declare. `make:module` generates
@@ -185,7 +191,7 @@ full error, with its causes and stack, when it fails.
 In a PostgreSQL RLS app, `bun strata make:module Task` generates an API module
 and a migration for a new `module_task` table. Use `--web` to add browser
 routes and views in a React app. The command reads the tenancy setting in
-`src/config/app.ts`. Pass `--rls` if you want to require that RLS is configured.
+`src/app.ts`. Pass `--rls` if you want to require that RLS is configured.
 The singular `module_`
 prefix is reserved for module RLS tables: the other generators refuse a table name
 that starts with it, so ordinary and starter tables, which use plural snake case,
@@ -220,8 +226,7 @@ export class Task extends defineModel({
 }
 ```
 
-Import `Task` in `src/models/register.ts` and add it to the existing
-`modelDefinitions` array. Keep the other generated models. Strata derives the record type and table metadata from the class.
+Boot registers the models that `src/models` exports. Strata derives the record type and table metadata from the class.
 
 In the generated migration, keep its generated `name` and replace the callbacks:
 
@@ -498,8 +503,9 @@ export default defineRoutes({
 });
 ```
 
-A handler is a function or `[Controller, 'method']`. A controller is constructed once per
-application with its services (`cache`, `events`, `logger`, `mail`, `storage`, `queue`,
+A handler is a function or `[Controller, 'method']`, where the method is one of the class, not a
+function held in a field: listing routes checks it without constructing the controller. A
+controller is constructed once per application with its services (`cache`, `events`, `logger`, `mail`, `storage`, `queue`,
 `outbox`, `url`, `views`, `resolve(token)`). Each action receives the request context:
 `request`, `params`, `input`, `query`, `record`, `parent`, `page`, `url`, `user`, `visitor`,
 `tenant`, `database` and `authorize()`. Name what a method uses in its type.
@@ -705,13 +711,6 @@ and the shared layout data. A route that established a user's identity can use
 that snapshot in its error layout. If a custom renderer fails, the framework logs
 the rendering failure and supplies a built-in error page.
 
-To supply the app's view provider directly, set `defineApp({ createViewProvider })`.
-The factory receives the frozen environment for each boot and returns a
-`ServiceProvider`, such as the result of `createViewProvider` from
-`@getstrata/bootstrap/viewProvider`. It fills the default view provider's
-registration slot, before module and context providers. When omitted, Strata
-selects the default provider using the frontend mode and the `renderPage` option.
-
 ### The development error page
 
 The server describes a failure in its response only when `APP_ENV` is `local` or
@@ -878,8 +877,7 @@ once.
 ## Continue
 
 Run `bun run check` and test authorized, denied and invalid requests. Discover
-commands with `bun strata list`; application commands belong in `src/cli/register.ts`.
-Configure entrypoints in `strata.config.ts`.
+commands with `bun strata list`; application commands belong in `src/commands`.
 
 - [Databases](DATABASE.md): models, relationships, transactions and SQL limits.
 - [Authentication](AUTH.md) and [tenancy](TENANCY.md): identity and data access.
@@ -966,12 +964,10 @@ actual image before persisting its normalized bytes.
 
 ## Installing a package module
 
-Import a trusted package's `AppModule` and pass `discovery: { packages: [billing] }`
-to `defineApp`. This preserves local module discovery. With an explicit `modules`
-manifest the packages follow that list. Modules share a priority order and duplicate
-names fail before registration. A package can expose a typed options factory that
-returns its module, including providers and policies. Strata never scans dependencies
-or runs unlisted package initialization code on your behalf.
+Give it a directory in `src/modules` whose `index.ts` exports the package's `AppModule`
+as its default: `export { default } from '@acme/billing';`. A package can expose a typed
+options factory instead. Modules share a priority order and duplicate names fail at boot.
+Strata never scans dependencies or runs unlisted package initialization code on your behalf.
 
 ## Feature decisions
 

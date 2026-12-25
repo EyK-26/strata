@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import type { ApplicationAuthServices } from '../../../src/bootstrap/application';
+import type { ApplicationAuthServices } from '../../../src/bootstrap/application/compose';
 import { referenceQueueDefinition } from '../../../src/cli/commands/queueApplication';
 
 const definition = (environment: Readonly<Record<string, string | undefined>> = {}) =>

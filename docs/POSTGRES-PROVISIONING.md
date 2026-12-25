@@ -89,10 +89,9 @@ Keep the operations login outside the runtime role's membership graph.
 3. Start HTTP and workers with `DATABASE_URL` and, for RLS,
    `OPERATIONS_DATABASE_URL`. Boot validates the identity, role attributes and
    the operations lookup on `public.tenant` when it exists. Readiness requires
-   the migrated schema and successful workspace lookup access. Generated RLS
-   apps set `activeTenantsOnly: true` in `defineApp`, so both checks require
-   operations `SELECT` on `id`, `slug` and `status`. Apps using the unrestricted
-   built-in tenant lookup need only `id` and `slug` for this check. For SQLSTATE
+   the migrated schema and successful workspace lookup access. The built-in
+   workspace lookup refuses a suspended workspace, so both checks require
+   operations `SELECT` on `id`, `slug` and `status`. For SQLSTATE
    `42501`, check schema USAGE and table or column SELECT as the configured
    operations login. For `28P01`, check the operations credential and endpoint.
 
@@ -105,7 +104,7 @@ administrator or provider's rotation workflow.
 
 `bun strata migrate:status` reads existing migration history using the configured migration login, or the runtime login when no migration URL is set. Use `--json` for JSON and `--check` for a nonzero exit when any entry is pending, missing or changed. Its PostgreSQL connection needs database CONNECT, schema USAGE and SELECT on `framework_migrations`; it does not need schema CREATE, role administration or the authority to grant runtime privileges. The public `getMigrationStatus()` likewise reads existing history. Missing history or insufficient SELECT access produces the database error without creating a replacement table or treating lost history as an empty migration set. An existing empty history table still reports pending migrations. Initialize a new database through an explicit migration command first; investigate unexpectedly missing history instead of recreating it through status.
 
-Boot an explicitly migrated generated app with `bootstrapApp({ migrate: false })`; this also disables automatic local provisioning. Production/staging runtime startup already resolves and validates the pre-existing runtime connection without provisioning. A custom migration requiring an extension, role, database or other privileged object still needs an administrator for that operation: the public runner cannot create privileges its connection lacks.
+`bootApplication(app)` applies no migration and provisions nothing unless it is passed `migrate: true`. Production/staging runtime startup already resolves and validates the pre-existing runtime connection without provisioning. A custom migration requiring an extension, role, database or other privileged object still needs an administrator for that operation: the public runner cannot create privileges its connection lacks.
 
 ## Runtime schema CREATE
 

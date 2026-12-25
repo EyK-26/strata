@@ -1,7 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { classifyPostgresFailure } from '@getstrata/core/database/errors';
 import type { JobContext, QueueDispatcher } from '@getstrata/core/queue';
@@ -17,6 +16,7 @@ import {
 	DispatchOutboundWebhookJob,
 	OutboundWebhooks,
 } from '../../src/bootstrap/webhooks';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {

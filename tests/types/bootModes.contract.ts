@@ -3,35 +3,35 @@ import type {
 	BootstrapOptions,
 	BootstrappedApp,
 	CommandBootstrappedApp,
-	defineApp,
+	composeDefinition,
 	HttpBootstrappedApp,
 	OutboxWorkerBootstrappedApp,
 	WorkerBootstrappedApp,
-} from '@getstrata/bootstrap/application';
+} from '../../src/bootstrap/application/compose';
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 /** Each mode's result carries the fields that mode requires. */
 export async function bootModeResults(
-	app: ReturnType<typeof defineApp>,
+	app: ReturnType<typeof composeDefinition>,
 	options: BootstrapOptions,
 	mode: 'http' | 'worker',
 ) {
-	const command = await app.bootstrapApp();
+	const command = await app.boot();
 
-	const http = await app.createAppServer();
+	const http = await app.boot({ mode: 'http' });
 
-	const worker = await app.bootstrapApp({ mode: 'worker' });
+	const worker = await app.boot({ mode: 'worker' });
 
-	const outbox = await app.createApp({ mode: 'outbox-worker' });
+	const outbox = await app.boot({ mode: 'outbox-worker' });
 
-	const either = await app.bootstrapApp({ mode });
+	const either = await app.boot({ mode });
 
-	const undecided = await app.bootstrapApp(options);
+	const undecided = await app.boot(options);
 
 	const checks: [
 		Same<typeof command, CommandBootstrappedApp>,
-		Same<Awaited<ReturnType<typeof app.createApp>>, BootstrappedApp>,
+		Same<Awaited<ReturnType<typeof app.boot>>, BootstrappedApp>,
 		Same<typeof http, HttpBootstrappedApp>,
 		Same<typeof worker, WorkerBootstrappedApp>,
 		Same<typeof outbox, OutboxWorkerBootstrappedApp>,
@@ -56,7 +56,7 @@ export async function bootModeResults(
 	const server: HttpBootstrappedApp['server'] = worker.server;
 
 	// @ts-expect-error The HTTP overload needs `mode: 'http'`; an omitted mode is a command boot.
-	const assumed: HttpBootstrappedApp = await app.bootstrapApp({ migrate: false });
+	const assumed: HttpBootstrappedApp = await app.boot({ migrate: false });
 
 	void [checks, required, absent, narrowed, server, assumed];
 }

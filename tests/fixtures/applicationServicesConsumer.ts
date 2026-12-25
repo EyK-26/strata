@@ -6,14 +6,11 @@ import * as BootstrapRoot from '@getstrata/bootstrap';
 import * as BootstrapConfig from '@getstrata/bootstrap/config';
 import { CORE_CACHE_TOKEN as bootstrapCacheToken } from '@getstrata/bootstrap/config';
 import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
-import * as ProviderView from '@getstrata/bootstrap/viewProvider';
-import { createViewProvider as granularViewProvider } from '@getstrata/bootstrap/viewProvider';
 import * as Root from '@getstrata/core';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_CACHE_TOKEN as cacheToken } from '@getstrata/core/cache/tokens';
 import { configInteger, parseApplicationConfig } from '@getstrata/core/config/applicationConfig';
-import * as Container from '@getstrata/core/contracts/container';
 import * as Execution from '@getstrata/core/contracts/executionContext';
 import * as ExecutionOperations from '@getstrata/core/contracts/executionOperations';
 import * as ServiceTokens from '@getstrata/core/contracts/serviceTokens';
@@ -31,9 +28,7 @@ import * as Views from '@getstrata/core/view';
 import * as ViewTokens from '@getstrata/core/view/tokens';
 
 assert.equal(Root.createServiceToken, Tokens.createServiceToken);
-assert.equal(Container.createServiceToken, Tokens.createServiceToken);
 assert.equal(bootstrapToken, Tokens.createServiceToken);
-assert.equal(Root.ServiceContainer, Container.ServiceContainer);
 assert.equal(Root.service, Services.service);
 assert.equal(
 	Root.resourceService,
@@ -58,7 +53,6 @@ const publicModules: Record<string, Record<string, unknown>> = {
 	view: Views,
 	bootstrap: BootstrapRoot,
 	bootstrapConfig: BootstrapConfig,
-	providerView: ProviderView,
 	appQueue: AppQueue,
 	viewTokens: ViewTokens,
 	mail: Mail,
@@ -85,14 +79,12 @@ const expectedOpaque = [
 	'CORE_TRACING_RUNTIME_TOKEN',
 	'QUEUE_JOB_REGISTRY_TOKEN',
 	'CORE_CACHE_TOKEN',
-	'CORE_CONFIG_TOKEN',
 	'CORE_QUEUE_TOKEN',
 	'CORE_EVENT_BUS_TOKEN',
 	'CORE_POLICY_GATE_TOKEN',
 	'CORE_AUTH_TOKEN',
 	'CORE_ABILITY_CHECKER_TOKEN',
 	'CORE_AUTH_USER_DIRECTORY_TOKEN',
-	'CORE_VIEW_TOKEN',
 	'FAILED_JOB_SERVICE_TOKEN',
 	'CORE_EXECUTION_CONTEXT_TOKEN',
 	'CORE_EXECUTION_OPERATIONS_TOKEN',
@@ -108,38 +100,13 @@ const expectedOpaque = [
 for (const name of expectedOpaque)
 	assert.ok(opaqueConstants.has(name), `${name} missing from public inventory`);
 for (const [name, entries] of opaqueConstants) {
+	// One published path leaves nothing to compare.
+	if (!expectedOpaque.includes(name)) continue;
 	assert.ok(entries.length >= 2, `${name} needs a real cross-path identity comparison`);
 	for (const entry of entries)
 		assert.equal(entry.value, entries[0]?.value, `${name} differs on ${entry.path}`);
 }
 
-let viewProvidersResolved = 0;
-for (const create of [granularViewProvider]) {
-	const container = new Container.ServiceContainer();
-	const config = new Container.ConfigStore();
-	const provider = create({
-		enabled: true,
-		env: { APP_ENV: 'test' },
-		renderPage: (_name, props) => `<p>${props.label}</p>`,
-		data: { loadUser: async () => null },
-	});
-	await provider.register?.({
-		container,
-		config,
-		dependencies: { container },
-		invoke: () => {
-			throw new Error('This structural provider test must not invoke persistence.');
-		},
-		onCleanup() {},
-	});
-	const renderer = container.resolve(Root.CORE_VIEW_RENDERER_TOKEN);
-	assert.equal(container.resolve(Views.CORE_VIEW_RENDERER_TOKEN), renderer);
-	assert.equal(
-		await (await renderer.render('identity', { label: 'provider-token-identity' })).text(),
-		'<p>provider-token-identity</p>',
-	);
-	viewProvidersResolved++;
-}
 // New canonical paths are compared when advertised; old archives do not invent APIs.
 const manifest = await Bun.file(
 	join(process.cwd(), 'node_modules/@getstrata/core/package.json'),
@@ -150,50 +117,10 @@ if (manifest.exports?.['./view/tokens']) {
 	assert.equal(canonical.CORE_VIEW_RENDERER_TOKEN, Root.CORE_VIEW_RENDERER_TOKEN);
 }
 
-// Independent renderers: each provider instance owns its own error view, never a process global.
-const viewContainers: InstanceType<typeof Container.ServiceContainer>[] = [];
-for (const label of ['packed-first', 'packed-second']) {
-	const container = new Container.ServiceContainer();
-	await granularViewProvider({
-		enabled: true,
-		env: { APP_ENV: 'test' },
-		renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
-		data: { extra: { label } },
-	}).register?.({
-		container,
-		config: new Container.ConfigStore(),
-		dependencies: { container },
-		invoke: () => {
-			throw new Error('This structural provider test must not invoke persistence.');
-		},
-		onCleanup() {},
-	});
-	viewContainers.push(container);
-	assert.equal(Root.CORE_WEB_ERROR_VIEW_TOKEN, Views.CORE_WEB_ERROR_VIEW_TOKEN);
-	assert.equal(Root.CORE_WEB_ERROR_VIEW_TOKEN, ViewTokens.CORE_WEB_ERROR_VIEW_TOKEN);
-}
-const results = await Promise.all(
-	Array.from({ length: 8 }, async (_, index) => {
-		const container = viewContainers[index % 2];
-		assert.ok(container);
-		const response = await Views.htmlErrorResponse(
-			{ status: 422, title: 'invalid', message: `message${index}` },
-			container.resolve(Root.CORE_WEB_ERROR_VIEW_TOKEN),
-		);
-		assert.equal(response.status, 422);
-		assert.equal(response.headers.get('cache-control'), 'no-store');
-		return response.text();
-	}),
-);
-results.forEach((html, index) => {
-	assert.equal(html, `<p>${index % 2 ? 'packed-second' : 'packed-first'}:message${index}</p>`);
-});
 const safe = await Views.renderWebErrorHtml({ status: 422, title: 'safe', message: '<script>' });
 assert.ok(safe.includes('&lt;script&gt;'));
-assert.ok(!safe.includes('packed-first') && !safe.includes('packed-second'));
 assert.equal('configureWebErrorView' in Views, false);
 assert.equal('configureWebLayoutData' in Views, false);
-assert.equal('viewProvider' in ProviderView, false);
 
 const paths = [];
 for (const entry of [
@@ -512,7 +439,6 @@ try {
 			serviceConstants: Object.keys(ServiceTokens)
 				.filter((name) => name.endsWith('_TOKEN'))
 				.sort(),
-			viewProvidersResolved,
 			resolved: 49,
 			expiredResolver: true,
 			paths,

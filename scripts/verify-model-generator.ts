@@ -82,10 +82,6 @@ for (const database of databases) {
 
 		const initialMigrations = await readdir(migrations);
 
-		const registerPath = join(fixture.app, 'src/models/register.ts');
-
-		const registerBefore = await readFile(registerPath, 'utf8');
-
 		await run([cli, 'make:model', 'Native/Lead', '--table=native_records', '--key-type=string']);
 		await run([cli, 'make:factory', 'Native/Lead']);
 		await run([cli, 'make:model', 'Counter']);
@@ -130,7 +126,6 @@ console.log('installed inflection contract passed');
 		);
 		assert.match(await run(['inflection-contract.ts']), /installed inflection contract passed/);
 		assert.deepEqual(await readdir(migrations), initialMigrations);
-		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		const model = join(fixture.app, 'src/models/Native/Lead.ts');
 
 		const digest = createHash('sha256')
@@ -173,64 +168,46 @@ console.log('installed inflection contract passed');
 		}
 
 		await writeFile(contactPath, editedContact);
-		// Factories consume the edited model record; module generation also honors an app-owned path.
-		const configPath = join(fixture.app, 'strata.config.ts');
-
-		const configBefore = await readFile(configPath, 'utf8');
-
-		assert.equal(configBefore.split('modulesDirectory: "./src/modules"').length, 2);
-		await writeFile(
-			configPath,
-			configBefore.replace(
-				'modulesDirectory: "./src/modules"',
-				'modulesDirectory: "./src/features"',
-			),
+		// Factories consume the edited model record.
+		await run([cli, 'make:factory', 'Contact']);
+		const contactFactory = await readFile(
+			join(fixture.app, 'src/db/factories/ContactFactory.ts'),
+			'utf8',
 		);
-		try {
-			await run([cli, 'make:factory', 'Contact']);
-			const contactFactory = await readFile(
-				join(fixture.app, 'src/db/factories/ContactFactory.ts'),
-				'utf8',
-			);
 
-			assert.match(contactFactory, /models\/Contact\.ts/);
-			await run([cli, 'make:model', 'Product']);
-			await run([cli, 'make:factory', 'Product']);
-			const productFactoryPath = join(fixture.app, 'src/db/factories/ProductFactory.ts');
+		assert.match(contactFactory, /models\/Contact\.ts/);
+		await run([cli, 'make:model', 'Product']);
+		await run([cli, 'make:factory', 'Product']);
+		const productFactoryPath = join(fixture.app, 'src/db/factories/ProductFactory.ts');
 
-			const productFactory = await readFile(productFactoryPath, 'utf8');
+		const productFactory = await readFile(productFactoryPath, 'utf8');
 
-			assert.match(productFactory, /models\/Product\.ts/);
-			await run([cli, 'make:module', 'Product']);
-			assert.equal(
-				await readFile(productFactoryPath, 'utf8'),
-				productFactory,
-				'Module generation preserves the factory made first.',
-			);
-			assert.ok(
-				await Bun.file(join(fixture.app, 'src/features/product/models/Product.ts')).exists(),
-			);
-			const filesBeforeHelp = (await readdir(join(fixture.app, 'src'), { recursive: true })).sort();
+		assert.match(productFactory, /models\/Product\.ts/);
+		await run([cli, 'make:module', 'Gadget']);
+		assert.equal(
+			await readFile(productFactoryPath, 'utf8'),
+			productFactory,
+			'Module generation preserves the factory made first.',
+		);
+		assert.ok(await Bun.file(join(fixture.app, 'src/modules/gadget/models/Gadget.ts')).exists());
+		const filesBeforeHelp = (await readdir(join(fixture.app, 'src'), { recursive: true })).sort();
 
-			for (const command of ['make:factory', 'make:module']) {
-				assert.match(await run([cli, command, 'Unused', '--help']), /Usage:/);
-				assert.match(await run([cli, command, '../Escape'], 1), /valid relative name/);
-			}
-
-			assert.deepEqual(
-				(await readdir(join(fixture.app, 'src'), { recursive: true })).sort(),
-				filesBeforeHelp,
-				'Help and invalid names create no scaffold files.',
-			);
-		} finally {
-			await writeFile(configPath, configBefore);
+		for (const command of ['make:factory', 'make:module']) {
+			assert.match(await run([cli, command, 'Unused', '--help']), /Usage:/);
+			assert.match(await run([cli, command, '../Escape'], 1), /valid relative name/);
 		}
+
+		assert.deepEqual(
+			(await readdir(join(fixture.app, 'src'), { recursive: true })).sort(),
+			filesBeforeHelp,
+			'Help and invalid names create no scaffold files.',
+		);
 		// make:module writes its table's migration; the model and factory generators write none.
 		assert.deepEqual(
 			(await readdir(migrations))
 				.filter((name) => !initialMigrations.includes(name))
 				.map((name) => name.replace(/^\d{14}_/, '')),
-			['create_products.ts'],
+			['create_gadgets.ts'],
 		);
 		assert.match(await run([cli, 'make:controller', '--help']), /--model/);
 		assert.match(
@@ -306,16 +283,7 @@ console.log('installed inflection contract passed');
 			'--primary-key=sku',
 		]);
 		assert.ok((await readdir(migrations)).some((name) => name.endsWith('_create_stock_items.ts')));
-		assert.equal(
-			await readFile(registerPath, 'utf8'),
-			registerBefore,
-			'Generation must leave application registration unchanged.',
-		);
-		const policyRegistry = join(fixture.app, 'src/policies/register.ts');
-
 		const apiRegistry = join(fixture.app, 'src/routes/api.ts');
-
-		const policyBefore = await readFile(policyRegistry, 'utf8');
 
 		const apiBefore = await readFile(apiRegistry, 'utf8');
 
@@ -324,8 +292,6 @@ console.log('installed inflection contract passed');
 			await run([cli, 'make:resource', 'Shop/Widget', '--crud']),
 			/Added \/shop-widgets to src\/routes\/api\.ts/,
 		);
-		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
-		assert.equal(await readFile(policyRegistry, 'utf8'), policyBefore);
 		const apiAfter = await readFile(apiRegistry, 'utf8');
 
 		assert.equal(apiAfter.split('resource("/shop-widgets"').length, 2);
@@ -353,18 +319,6 @@ console.log('installed inflection contract passed');
 				/1 pass/,
 			);
 		}, 'model_resource');
-		// Register the generated class so the application can bind its table metadata.
-		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
-
-		assert.equal(registerBefore.split(modelDeclaration).length, 2);
-		await writeFile(
-			registerPath,
-			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\n` +
-				registerBefore.replace(
-					modelDeclaration,
-					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, `,
-				),
-		);
 		await run([cli, 'make:view', 'contacts/show']);
 		await run([cli, 'make:migration', 'create_native_records']);
 		const beforeDuplicate = (await readdir(join(fixture.app, 'src'), { recursive: true })).sort();
@@ -457,13 +411,14 @@ export default {
 			join(catalogModule, 'index.ts'),
 			`import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { defineRoutes, del, get, patch, post } from '@getstrata/bootstrap/routes';
-import { definePolicies, Policy } from '@getstrata/core/auth/policy';
+import { Policy } from '@getstrata/core/auth/policy';
 import { ContactController, SaveContactRequest, toContactResource } from '../../http/controllers/ContactController.ts';
 import { ItemController, SaveItemRequest, toShopItemResource } from '../../http/controllers/Ops/ItemController.ts';
 import { Contact } from '../../models/Contact.ts';
 import { ShopItem } from '../../models/Shop/Item.ts';
 
 class CatalogPolicy extends Policy {
+  static resource = 'catalog';
   override viewAny() { return true; }
   override create() { return true; }
   override view() { return true; }
@@ -473,7 +428,7 @@ class CatalogPolicy extends Policy {
 
 export default {
   name: 'resource-catalog',
-  policies: definePolicies({ catalog: new CatalogPolicy() }),
+  policies: [CatalogPolicy],
   routes: defineRoutes({
     contactsList: get('/catalog-contacts', [ContactController, 'index'], { policy: { resource: 'catalog', action: 'viewAny' }, output: toContactResource, pagination: true }),
     contactsStore: post('/catalog-contacts', [ContactController, 'store'], { policy: { resource: 'catalog', action: 'create' }, input: SaveContactRequest, output: toContactResource, status: 201 }),
@@ -504,22 +459,24 @@ import {Counter} from './src/models/Counter.ts';
 import {StockItem} from './src/models/StockItem.ts';
 import {StockItemController,toStockItemResource} from './src/http/controllers/StockItemController.ts';
 import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
-import {StockItemSeeder} from './src/db/seeders/StockItemSeeder.ts';
+import StockItemSeeder from './src/db/seeders/StockItemSeeder.ts';
 import {ShopCategory} from './src/models/Shop/Category.ts';
 import {ShopProduct} from './src/models/Shop/Product.ts';
-import {CategorySeeder} from './src/db/seeders/Shop/CategorySeeder.ts';
-import {ProductSeeder} from './src/db/seeders/Shop/ProductSeeder.ts';
+import CategorySeeder from './src/db/seeders/Shop/CategorySeeder.ts';
+import ProductSeeder from './src/db/seeders/Shop/ProductSeeder.ts';
 import {createShopCategoryFactory} from './src/db/factories/Shop/CategoryFactory.ts';
 import {createShopProductFactory} from './src/db/factories/Shop/ProductFactory.ts';
 import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
-import {Product} from './src/features/product/models/Product.ts';
+import {Product} from './src/models/Product.ts';
 import {htmlResponse} from '@getstrata/core/view';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
 import Show from './resources/js/Pages/Contacts/Show.tsx';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
+// The generated model seeders read nothing from their context.
+const seeding=undefined as never;
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.generated-models'}};
 function nativeDuplicate(error:unknown):boolean{
  if(error instanceof PersistenceError)return error.code==='DATABASE_UNIQUE_CONSTRAINT'&&nativeDuplicate(error.cause);
@@ -615,8 +572,7 @@ try{
  await assert.rejects(()=>app.invoke(envelope,({database})=>database.model(NativeLead).create({id})),nativeDuplicate);
  await app.invoke(envelope,async({database})=>{
   await database.transaction(async tx=>{
-   await CategorySeeder(tx);
-   await ProductSeeder(tx);
+   await DB.run(tx,async()=>{await CategorySeeder(seeding);await ProductSeeder(seeding);});
    const categories=tx.model(ShopCategory);
    const products=tx.model(ShopProduct);
    const category=await categories.where({name:createShopCategoryFactory().make().name}).first();
@@ -627,13 +583,13 @@ try{
    assert.equal(page.data.length,1);
    assert.equal(page.data[0]?.loaded<ShopCategory>('category')?.get('name'),category.get('name'));
   });
-  await StockItemSeeder(database);
+  await DB.run(database,()=>StockItemSeeder(seeding));
   const items=database.model(StockItem);
   const fixture=await items.where({name:'StockItem example'}).first();
   assert.ok(fixture);
   const seededSku=fixture.get('sku');
   assert.match(seededSku,/^[0-9a-f-]{36}$/);
-  await database.transaction(tx=>StockItemSeeder(tx));
+  await database.transaction(tx=>DB.run(tx,()=>StockItemSeeder(seeding)));
   assert.equal(await items.where({name:'StockItem example'}).count(),1);
   assert.equal((await items.find(seededSku))?.get('name'),'StockItem example');
   const item=await DB.run(database,()=>createStockItemFactory().state({sku:'blue-001'}).create());
@@ -680,12 +636,11 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedT
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'src/db/seeders/CatalogSeeder.ts'),
-			`import { DB } from "@getstrata/core/database/model";
-import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+			`import type { SeedContext } from "@getstrata/bootstrap/contracts";
 import { StockItem } from "../../models/StockItem.ts";
 
-export async function CatalogSeeder(selected: DatabaseSession | TransactionSession): Promise<void> {
-  await DB.run(selected, () => StockItem.firstOrCreate({ sku: "seeded-001" }, { name: "Seeded stock item" }));
+export default async function CatalogSeeder(_context: SeedContext): Promise<void> {
+  await StockItem.firstOrCreate({ sku: "seeded-001" }, { name: "Seeded stock item" });
 }
 `,
 		);
@@ -693,18 +648,17 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 
 		const migrateSource = await readFile(migratePath, 'utf8');
 
-		const seedBody =
-			/const writeSeed = async \(\s*_?selected: DatabaseSession \| TransactionSession,?\s*\) => \{/;
+		const seedSignature = 'export default async function seed({ accounts }: SeedContext) {';
 
-		assert.match(migrateSource, seedBody);
+		assert.ok(migrateSource.includes(seedSignature));
 		await writeFile(
 			migratePath,
-			`import { CatalogSeeder } from "./seeders/CatalogSeeder.ts";\n${migrateSource.replace(
-				seedBody,
-				'const writeSeed = async (selected: DatabaseSession | TransactionSession) => {\n await CatalogSeeder(selected);',
+			`import CatalogSeeder from "./seeders/CatalogSeeder.ts";\n${migrateSource.replace(
+				seedSignature,
+				'export default async function seed(context: SeedContext) {\n  await CatalogSeeder(context);\n  const { accounts } = context;',
 			)}`,
 		);
-		assert.match(await run(['run', 'db:seed:demo']), /Created demo@example\.com\./);
+		assert.match(await run(['run', 'db:seed']), /Created demo@example\.com\./);
 		await run([cli, 'db:seed', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),

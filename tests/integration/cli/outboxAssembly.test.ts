@@ -4,21 +4,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
 
 import { createOutboxFailedCommands } from '../../../packages/strata-cli/src/outboxFailed';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets';
-import {
-	renderConfigTs,
-	renderCreateAppTs,
-} from '../../../packages/strata-starter/src/renderBootstrap';
+import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap';
 import {
 	type ApplicationAuthServices,
 	type BootstrappedApp,
-	defineApp,
-} from '../../../src/bootstrap/application';
+	composeDefinition,
+} from '../../../src/bootstrap/application/compose';
 import { withMigrationDatabase } from '../../../src/bootstrap/databaseCommands';
+import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 import {
 	cleanupIsolatedPostgres,
 	createIsolatedPostgresDatabases,
@@ -27,19 +24,17 @@ import {
 } from '../../helpers/isolatedPostgres';
 
 for (const tenancy of ['none', 'rls'] as const) {
-	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy and listeners`, () => {
+	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy`, () => {
 		const plan = compileStarterFeatures({
 			...defaultLayers(),
 			tenancy,
 		});
 
-		const bootstrap = renderCreateAppTs(plan);
+		const bootstrap = renderApplicationTs('shop', plan);
 
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(bootstrap)).not.toThrow();
-		expect(bootstrap).toContain('import { listeners } from "../outbox/registry.ts";');
 		expect(bootstrap).toContain('from "@getstrata/bootstrap/application"');
-		expect(bootstrap).toContain('outbox: { listeners }');
-		expect(renderConfigTs(plan, 'outbox-app')).toContain(`"tenancy": "${tenancy}"`);
+		expect(bootstrap.includes('tenancy: "rls"')).toBe(tenancy === 'rls');
 		expect(bootstrap).not.toContain('new SqlOutbox');
 	});
 }
@@ -75,6 +70,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 			NODE_ENV: 'test',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
+			DATABASE_URL: databases[0]?.url,
 		});
 		for (let index = 0; index < 2; index++) {
 			const database = databases[index];
@@ -85,15 +81,13 @@ test('packaged outbox keeps its original application transaction and worker shut
 
 			const connection = isolatedConnection(database);
 
-			const factory = defineApp({
+			const factory = composeDefinition({
 				root: directory,
 				database: () => connection,
-				models: [],
 
 				tenancy: 'none',
 				frontend: 'api',
-				defaults: { DATABASE_URL: database.url },
-				outbox: {
+				register: {
 					listeners: [
 						{ name: 'example-listener', event: 'example.created', handle: async () => {} },
 					],
@@ -128,11 +122,11 @@ test('packaged outbox keeps its original application transaction and worker shut
 			});
 
 			if (index === 1) {
-				bootCommand = () => factory.bootstrapApp({ migrate: false, mode: 'command' });
+				bootCommand = () => factory.boot({ migrate: false, mode: 'command' });
 			}
 
 			apps.push(
-				await factory.bootstrapApp({
+				await factory.boot({
 					migrate: true,
 					...(index === 0 ? { mode: 'outbox-worker' as const } : {}),
 				}),

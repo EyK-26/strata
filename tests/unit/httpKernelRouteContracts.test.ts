@@ -1,7 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bootstrap/config';
 import { invalidAuth } from '@getstrata/core/auth/authOutcome';
 import {
 	currentRequestMeta,
@@ -9,8 +8,11 @@ import {
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, type HttpRouteOptions } from '../../src/bootstrap/httpKernel';
 import { dispatchOwnedRoute } from '../../src/bootstrap/ownedHttpRoute';
+import { ServiceContainer } from '../../src/core/contracts/container';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -249,7 +251,7 @@ test('API admission reports throttling unavailability when its application store
 
 	const handle = mock(() => new Response('unreachable'));
 
-	container.set(CORE_CONFIG_TOKEN, new ConfigStore());
+	container.set(APPLICATION_SETTINGS, runtimeSettings());
 	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve });
 	const kernel = createHttpKernel(createMockDependencies(container));
 

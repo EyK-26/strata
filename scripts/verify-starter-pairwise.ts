@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
 import { CAPABILITIES } from '../packages/strata-cli/src/capabilities';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
 import { layersFromFlags, parseCreateStrataArgs } from '../packages/strata-starter/src/parseArgs';
@@ -18,6 +17,8 @@ import {
 import { createStarterPairwiseInventory } from '../tests/helpers/starterPairwiseProfiles';
 
 import { candidatePackage } from './candidate-packages';
+/** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
+import { writeComposition } from './generated-app.ts';
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
 
@@ -173,6 +174,7 @@ try {
 			layers: profile.layers,
 			templateRoot: resolveTemplateRoot(),
 		});
+		writeComposition(app);
 		record.stages.generation = 'pass';
 		const file = join(app, 'package.json');
 
@@ -301,6 +303,9 @@ try {
 							...env,
 							TEST_DATABASE_URL: test.runtimeUrl,
 							TEST_OPERATIONS_DATABASE_URL: test.operationsUrl,
+							// The Redis drivers need a second server; this test runs without them.
+							CACHE_DRIVER: 'array',
+							QUEUE_DRIVER: 'sync',
 						};
 
 						await run([process.execPath, 'run', 'db:migrate:test'], app, {

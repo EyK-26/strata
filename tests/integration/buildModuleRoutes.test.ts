@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildApplicationRoutes } from '@getstrata/bootstrap/application';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import {
 	CORE_AUTH_TOKEN,
@@ -8,7 +7,6 @@ import {
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
 import { routeHandler } from '@getstrata/bootstrap/testing';
@@ -25,6 +23,8 @@ import {
 } from '@getstrata/core/http/csrfToken';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
+import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { defineTestApplication } from '../helpers/definedApplication';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
@@ -178,7 +178,7 @@ describe('buildModuleRoutes', () => {
 
 		const fixture = await defineTestApplication({}, 'module_route_prefix');
 
-		const booted = await fixture.app.bootstrapApp({
+		const booted = await fixture.app.boot({
 			environment: { ...fixture.environment, APP_ENV: 'test', API_PREFIX: configured },
 		});
 

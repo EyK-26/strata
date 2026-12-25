@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { type Context, defineRoutes, patch, post, put } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
@@ -11,6 +10,7 @@ import { Logger } from '@getstrata/core/logging/logger';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { withRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 
 import { createMockDependencies } from './testHelpers';

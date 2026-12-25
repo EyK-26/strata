@@ -1,4 +1,4 @@
-import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
+import type { ApplicationCommand, NamedCommand } from '@getstrata/bootstrap/contracts';
 
 type StrataCommand = (...args: string[]) => Promise<void> | void;
 
@@ -10,26 +10,10 @@ type CommandCapabilities = { readonly views?: boolean; readonly redisQueue?: boo
 
 type ApplicationCommandMap = Readonly<Record<string, ApplicationCommand>>;
 
-type StrataFileConfig = {
-	application?: string;
-	schedule?: string;
-	preload?: string;
-	server?: string;
-	modulesDirectory?: string;
-	commands?: string;
-	capabilities?: CommandCapabilities;
-	/** The development seed: a module that exports seed(environment). */
-	seed?: string;
-};
-
 type StrataAppConfig = {
 	root: string;
 	application?: string;
-	schedule?: string;
-	preload?: string;
 	server?: string;
-	modulesDirectory?: string;
-	commandsModule?: string;
 	capabilities?: CommandCapabilities;
 	seed?: string;
 };
@@ -90,10 +74,10 @@ export type {
 	CommandContract,
 	CommandContracts,
 	CommandOption,
+	NamedCommand,
 	RunCliOptions,
 	StrataAppConfig,
 	StrataCommand,
 	StrataCommandLoader,
 	StrataCommandMap,
-	StrataFileConfig,
 };

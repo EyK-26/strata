@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
@@ -9,6 +8,7 @@ import { required, stringRule } from '@getstrata/core/validation/rules';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 

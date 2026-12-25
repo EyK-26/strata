@@ -26,7 +26,7 @@ and `every.monthOn(1, '08:00')` use local 24-hour time. A day absent in a month 
 
 Run `bun strata schedule:list` to see the registered expressions and next nominal runs without claiming any leases. Run `bun strata schedule:run` once per minute from the application directory, including in development when you want scheduled maintenance. The HTTP process does not start a scheduler.
 
-The starter defines `createSchedule` in `src/bootstrap/schedule.ts`. Register work there on the instance returned by `createAppSchedule`. Use `schedule.task` for application-wide work with the runtime database. RLS applications can use the dedicated operations connection to page through active workspaces. Each callback runs separately with the runtime role, a tenant transaction and a tenant-local cache scope.
+The default export of `src/schedule.ts` takes the schedule and the application services, and registers your tasks: `export default (schedule: ApplicationSchedule, services: ModuleServices) => { … }`. A module's `schedule` has the same shape. The framework's own tasks (audit export, pruning of expired account credentials) need no file. Use `schedule.task` for application-wide work with the runtime database. RLS applications can use the dedicated operations connection to page through active workspaces. Each callback runs separately with the runtime role, a tenant transaction and a tenant-local cache scope.
 
 ```ts
 schedule.forEachTenant(

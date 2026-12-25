@@ -22,6 +22,7 @@ import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
+import { seedGeneratedApp } from '../helpers/seedGeneratedApp';
 
 let fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>;
 
@@ -268,7 +269,7 @@ beforeAll(async () => {
 	const { migrations } = await importApplication(appRoot);
 
 	await migrations.migrate({ ...process.env });
-	await (await import(`${appRoot}/src/db/seed.ts`)).seed();
+	await seedGeneratedApp(appRoot);
 	const migrationUrl = process.env.MIGRATION_DATABASE_URL?.trim();
 
 	if (!migrationUrl) {
@@ -565,7 +566,7 @@ describe('Generated application security', () => {
 
 		try {
 			const hidden = await sql.unsafe(
-				"UPDATE framework_migrations SET name = 'e2e_hidden_account_schema' WHERE name = '0001_account_schema' RETURNING name",
+				"UPDATE framework_migrations SET name = 'e2e_hidden_account_schema' WHERE name = '0002_account_schema' RETURNING name",
 			);
 
 			expect(hidden).toEqual([{ name: 'e2e_hidden_account_schema' }]);
@@ -575,7 +576,7 @@ describe('Generated application security', () => {
 			expect(await missing.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe(
-				"UPDATE framework_migrations SET name = '0001_account_schema' WHERE name = 'e2e_hidden_account_schema'",
+				"UPDATE framework_migrations SET name = '0002_account_schema' WHERE name = 'e2e_hidden_account_schema'",
 			);
 		}
 
@@ -1477,6 +1478,7 @@ describe('Generated application security', () => {
 					STRATA_APP_PASSWORD: undefined,
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
+					STORAGE_DRIVER: 'local',
 					REDIS_URL: undefined,
 					APP_URL: 'https://security.example.test',
 					METRICS_TOKEN: undefined,

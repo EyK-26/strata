@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,10 +9,12 @@ import {
 	createWorkspaceCommand,
 	resetMfaCommand,
 } from '../../../packages/strata-cli/src/commands/accounts.ts';
+import * as loader from '../../../packages/strata-cli/src/loadApplication';
+import { validateProjectCommand } from '../../../packages/strata-cli/src/projectCommands.ts';
 import {
+	definitionChoices,
 	discoverCommands,
-	validateProjectCommand,
-} from '../../../packages/strata-cli/src/projectCommands.ts';
+} from '../../../packages/strata-cli/src/resolveApp.ts';
 import { makePolicyCommand, makeViewCommand } from '../../../packages/strata-cli/src/scaffold';
 import { scaffoldArguments } from '../../../packages/strata-cli/src/scaffold/scaffoldFile.ts';
 
@@ -81,10 +83,36 @@ test('a project command with an empty example is refused', () => {
 });
 
 test('a named export that is not a command is named in the refusal', async () => {
-	await mkdir('commands');
-	await writeFile('commands/Broken.ts', "export default { name: 'broken' };\n");
+	await mkdir('src/commands', { recursive: true });
+	await writeFile('src/commands/Broken.ts', "export default { name: 'broken' };\n");
 
-	await expect(discoverCommands(join(workspace, 'commands'))).rejects.toThrow(
-		'Check the command "broken".',
+	await expect(discoverCommands(workspace)).rejects.toThrow(
+		'Invalid command "broken" in src/commands/Broken.ts',
 	);
+});
+
+test('a project command without a description is refused', () => {
+	const command: ApplicationCommand = { description: '', run() {} };
+
+	expect(() => validateProjectCommand('sync', command)).toThrow('The description is missing.');
+});
+
+test('account commands of an application without auth say what it lacks', async () => {
+	await mkdir('src', { recursive: true });
+	const spy = spyOn(loader, 'loadApplication').mockResolvedValue({} as never);
+
+	try {
+		await expect(createWorkspaceCommand({ root: workspace }, ['acme'])).rejects.toThrow(
+			'This application has no accounts: defineApplication has no auth.',
+		);
+	} finally {
+		spy.mockRestore();
+	}
+});
+
+test('an application definition without a default export says how to write one', async () => {
+	await mkdir('src', { recursive: true });
+	await writeFile('src/app.ts', 'export const app = 1;\n');
+
+	await expect(definitionChoices(workspace)).rejects.toThrow('src/app.ts has no default export');
 });

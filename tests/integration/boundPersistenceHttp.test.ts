@@ -10,7 +10,6 @@ import type {
 	AuthUserDirectory,
 	AuthUserRecord,
 } from '@getstrata/core/contracts/authUserDirectory';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
@@ -33,6 +32,7 @@ import type {
 	HttpPersistenceOptions,
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	createIsolatedPostgres,

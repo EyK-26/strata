@@ -13,6 +13,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
+import { writeComposition } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
@@ -168,6 +169,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			),
 			templateRoot: resolveTemplateRoot(),
 		});
+		writeComposition(app);
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		for (const part of ['core', 'bootstrap', 'cli']) {
@@ -210,7 +212,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 		});
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 		admin = new SQL(postgresUrlOptions(adminUrl.href));
-		const { bootstrapApp, migrations } = await import(join(app, 'src/bootstrap/createApp.ts'));
+		const { bootstrapApp, migrations } = await import(join(app, 'src/composition.ts'));
 
 		await migrations.migrate({ ...process.env });
 		await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one'), ('two')");
@@ -738,7 +740,7 @@ postgresAdminTest(
 				// Turn email encryption on: the rotation command encrypts existing rows in place.
 				await http.context.dispose();
 				process.env.FEATURE_FIELD_ENCRYPTION = 'true';
-				const { accountCommands } = await import(join(app, 'src/bootstrap/createApp.ts'));
+				const { accountCommands } = await import(join(app, 'src/composition.ts'));
 
 				expect(await accountCommands.rotateEncryption({ ...process.env })).toBeGreaterThan(0);
 				const rows = await admin.unsafe<{ email: string; email_lookup: string }[]>(

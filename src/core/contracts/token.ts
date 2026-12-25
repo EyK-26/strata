@@ -110,6 +110,46 @@ function serviceTokenName(token: AnyServiceToken): string {
 	return token.name;
 }
 
+/** Reads services by token, as jobs, listeners and handlers receive them. */
+interface ServiceResolver {
+	has(key: AnyServiceToken): boolean;
+	resolve<T>(key: ServiceToken<T>): T;
+}
+
+/**
+ * Read-only application services that a composition root binds once its container exists.
+ * Jobs and durable listeners receive `services`: before `attach`, `has` answers false and
+ * `resolve` throws `unavailable`. A view is attached to one container only.
+ */
+function createDeferredServices(unavailable: string): Readonly<{
+	services: ServiceResolver;
+	attach(container: ServiceResolver): void;
+}> {
+	let bound: ServiceResolver | undefined;
+
+	const services: ServiceResolver = Object.freeze({
+		has: (key: AnyServiceToken) => bound?.has(key) ?? false,
+		resolve<T>(key: ServiceToken<T>): T {
+			if (!bound) {
+				throw new Error(unavailable);
+			}
+
+			return bound.resolve(key);
+		},
+	});
+
+	return Object.freeze({
+		services,
+		attach(container: ServiceResolver) {
+			if (bound) {
+				throw new Error('These services are already attached to an application container.');
+			}
+
+			bound = container;
+		},
+	});
+}
+
 export type { AnyServiceToken, ServiceToken };
 export {
 	assertServiceToken,
@@ -120,3 +160,5 @@ export {
 	serviceTokenKey,
 	serviceTokenName,
 };
+export type { ServiceResolver };
+export { createDeferredServices };

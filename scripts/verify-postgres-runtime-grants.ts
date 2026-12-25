@@ -54,6 +54,7 @@ const env = {
 	AUTH_DRIVER: 'cookie',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'redis',
+	STORAGE_DRIVER: 'local',
 	MAIL_DRIVER: 'log',
 	CSRF_TARGET_ORIGIN: undefined,
 	APP_URL: 'http://localhost:3000',

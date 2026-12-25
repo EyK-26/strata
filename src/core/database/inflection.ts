@@ -145,4 +145,17 @@ function pivotTableName(leftTable: string, rightTable: string): string {
 	return [singularize(leftTable), singularize(rightTable)].sort().join('_');
 }
 
-export { foreignKeyFromTable, pivotTableName, pluralize, singularize };
+/** `OrderLine`, `order_line` and `order line` as `order-line`. */
+function kebabCase(value: string): string {
+	return value
+		.trim()
+		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+		.replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+		.replace(/[\s_]+/g, '-')
+		.replace(/[^a-zA-Z0-9-]/g, '-')
+		.replace(/-+/g, '-')
+		.replace(/^-|-$/g, '')
+		.toLowerCase();
+}
+
+export { foreignKeyFromTable, kebabCase, pivotTableName, pluralize, singularize };

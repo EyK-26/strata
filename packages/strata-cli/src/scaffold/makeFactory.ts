@@ -24,7 +24,7 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const standalone = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`;
 
-	const module = await moduleDirectory(toKebabCase(modelName));
+	const module = moduleDirectory(toKebabCase(modelName));
 
 	const moduleModel = join(module, 'models', `${modelName}.ts`);
 

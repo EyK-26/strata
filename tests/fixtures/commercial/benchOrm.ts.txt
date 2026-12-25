@@ -21,7 +21,7 @@ import {
 } from '@getstrata/core/view';
 
 import { renderPage } from './resources/js/render.tsx';
-import type { BootstrappedApp } from './src/bootstrap/createApp.ts';
+import type { BootstrappedApp } from './src/composition.ts';
 import { type CatalogProduct, Product, toCatalogProduct } from './src/modules/shop/index.ts';
 
 type Measure = (

@@ -4,7 +4,7 @@ HTTP observations remain bounded and available through `createMetricsRoutes()` w
 
 ### Application-owned HTTP observations
 
-Each application owns its HTTP registry. `defineApp` wires the same registry into its
+Each application owns its HTTP registry. The application wires the same registry into its
 HTTP middleware and metrics route, so two applications in one Bun process do not mix
 request counters or histograms. Root and subpath exports share one
 `PrometheusRegistry` class and its duration buckets.
@@ -31,20 +31,17 @@ documented aggregation semantics.
 
 ## Local request inspection
 
-Create one inspector per local application instance. Include it in `defineApp` alongside any other HTTP extensions. Production and staging preflight refuse an inspector.
+Create one inspector per local application instance and pass it as `http.inspector` in
+`defineApplication`, alongside any other HTTP extensions. Production and staging preflight
+refuse an inspector.
 
 ```ts
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	defineApp,
-} from '@getstrata/bootstrap/application';
+import { defineApplication } from '@getstrata/bootstrap/application';
 import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
 
-declare const definition: AppDefinition<ApplicationAuthServices>;
-
 const inspector = createLocalInspector({ capacity: 50, queries: true });
-const app = defineApp({ ...definition, http: { ...definition.http, inspector } });
+
+export default defineApplication({ name: 'shop', metrics: true, http: { inspector } });
 ```
 
 After exercising the application, call `console.log(inspector.dashboard())` in the same process, inspect the frozen records with `inspector.snapshot()` or reset the history with `inspector.clear()`. There is no inspection route. Keep the handle local to the developer or test harness.
@@ -53,26 +50,26 @@ The ring retains 50 completions by default, with a configurable capacity from 1 
 
 Set `queries: true` for attempted database statement counts and aggregate elapsed milliseconds of completed statements at response time. Concurrent statements can sum to more than the HTTP duration. The same measurement is available separately via `DB.withQueryMetrics(async snapshot => { await Product.all(); return snapshot(); })`. Ordinary requests have no query timer.
 
-## Generated collector ownership
+## Collector ownership
 
-The metrics extra generates a typed `BootstrapOptions.runtimeMetrics` option. Defaults remain HTTP-only. In the generated HTTP entrypoint (`src/bootstrap/server.ts`), opt in explicitly:
+`metrics: true` serves the HTTP observations only. To add collectors, pass them as `metrics`
+in `defineApplication`:
 
 ```ts
+import { defineApplication } from '@getstrata/bootstrap/application';
+
 const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) throw new Error('REDIS_URL is required');
-await serveApplication(
-	() =>
-		createAppServer({
-			migrate: false,
-			runtimeMetrics: {
-				queue: { redisUrl, timeoutMs: 1000 },
-				// After explicitly deploying these schemas:
-				// outbox: { sampleLimit: 500, timeoutMs: 1000 },
-				// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
-			},
-		}),
-	{ exitOnFailure: true },
-);
+
+export default defineApplication({
+	name: 'shop',
+	metrics: {
+		queue: { redisUrl, timeoutMs: 1000 },
+		// After explicitly deploying these schemas:
+		// outbox: { sampleLimit: 500, timeoutMs: 1000 },
+		// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
+	},
+});
 ```
 
 `createMetricsRuntime(options)` is also available through the bootstrap root and `metricsRoutes` subpath. It creates lazy, owned SQL collectors and returns `options` for `createMetricsRoutes` plus an idempotent `close()`. No connection, schema, worker or tracing provider is created by this factory. The generated provider registers close in the context's drain phase; generated startup-failure cleanup also closes it before the database. Preserve the official stop HTTP admission, drain HTTP/workers, drain providers, flush telemetry and close infrastructure order, under the lifecycle hard deadline. A Redis scrape owns its own short-lived connection and closes it when its existing deadline settles.
@@ -163,29 +160,26 @@ to set alert thresholds.
 
 ## Opt-in SQL outbox observations
 
-Enable it through the `runtimeMetrics` option of the application that `defineApp` creates, for
-example in the generated `src/bootstrap/server.ts`:
+Enable it with `outbox` in the `metrics` of `defineApplication`:
 
 ```ts
-await serveApplication(
-	() =>
-		createAppServer({
-			migrate: false,
-			runtimeMetrics: { outbox: { sampleLimit: 500, timeoutMs: 1000 } },
-		}),
-	{ exitOnFailure: true },
-);
+import { defineApplication } from '@getstrata/bootstrap/application';
+
 // Queue and outbox options may be enabled together; their failures are independent.
+export default defineApplication({
+	name: 'shop',
+	metrics: { outbox: { sampleLimit: 500, timeoutMs: 1000 } },
+});
 ```
 
 The application supplies the collector's read-only observation runner and closes the
 collector during shutdown, before the database. `createOutboxMetricsCollector` from
 `@getstrata/core/events/outbox` is the lower-level factory; it requires an explicit
-`observeReadOnly` runner and is not needed for `defineApp` applications.
+`observeReadOnly` runner and is not needed for an application.
 
 This is an explicit **platform-wide** observation using the framework's existing transaction-local migration bypass. It must run outside business/tenant transactions and uses the bound runtime connection with SELECT access to the installed outbox schema; no administrative URL, superuser or BYPASSRLS role is needed. It never invokes a listener, writes a delivery, loads event payloads or enumerates tenants/listeners. It runs in this scoped transaction; delivery mechanisms are unchanged.
 
-`sampleLimit` is 1–1,000 (default 500). One SQL snapshot, using database wall-clock time, reads at most limit+1 records from each of six indexed state ranges. Completed history is excluded. Existing `(status,available_at,event_id,listener_name)` and `(status,lease_until,event_id,listener_name)` indexes are required; the standard outbox migration already creates them. No schema change is needed. Real restricted-role RLS `EXPLAIN ANALYZE` regressions with 20,000 completed and 1,000 pending deliveries verify index seeks and capped row reads. Keep database statistics current and measure the plan/scrape cost against your production distribution.
+`sampleLimit` is 1–1,000 (default 500). One SQL snapshot, using database wall-clock time, reads at most limit+1 records from each of six indexed state ranges. Completed history is excluded. Existing `(status,available_at,event_id,listener_name)` and `(status,lease_until,event_id,listener_name)` indexes are required; the framework schema migration creates them. No schema change is needed. Real restricted-role RLS `EXPLAIN ANALYZE` regressions with 20,000 completed and 1,000 pending deliveries verify index seeks and capped row reads. Keep database statistics current and measure the plan/scrape cost against your production distribution.
 
 - `strata_outbox_collector_success`: 1 on success; 0 on timeout, missing schema or collection failure. Failure omits all outbox observations, preserves HTTP and any successful queue observations, and logs no database error text.
 - `strata_outbox_deliveries_sample{state}`: capped count for `pending_due`, `pending_waiting`, `processing_active`, `processing_expired`, `processing_unleased`, `failed`. Pending states split at `available_at <= database_now`; processing states split at `lease_until <= database_now`, with null leases reported separately. These are delivery counts, not unique events. Failed deliveries require explicit operator replay; they are not due jobs.
@@ -204,8 +198,8 @@ Three independent restricted-role processes, SQL table-lock, saturated-pool, can
 import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
-// After tracing initialization, use the existing provider-owned runtime.
-const tracing = appContext.container.resolve(CORE_TRACING_RUNTIME_TOKEN);
+// In a controller or command, use the runtime the application owns.
+const tracing = services.resolve(CORE_TRACING_RUNTIME_TOKEN);
 const metrics = createMetricsRoutes({ tracing });
 ```
 
@@ -256,7 +250,7 @@ Tests cover saturated restricted-role Postgres waits, native cancellation withou
 
 ## Password reset dispatch
 
-Applications composed with `defineApp` and a metrics route also report their password-reset
+Applications with `metrics` also report their password-reset
 dispatcher. These are process-local values with no labels:
 
 - `strata_password_reset_pending`: accepted reset tasks that have not settled.
@@ -270,17 +264,15 @@ A snapshot that cannot be read sets `strata_password_reset_collector_success` to
 ## Opt-in SQL failed-job observations
 
 ```ts
-await serveApplication(
-	() =>
-		createAppServer({
-			migrate: false,
-			runtimeMetrics: { failedJobs: { sampleLimit: 500, timeoutMs: 1000 } },
-		}),
-	{ exitOnFailure: true },
-);
+import { defineApplication } from '@getstrata/bootstrap/application';
+
+export default defineApplication({
+	name: 'shop',
+	metrics: { failedJobs: { sampleLimit: 500, timeoutMs: 1000 } },
+});
 ```
 
-As with outbox observations, the `defineApp` application supplies the read-only observation
+As with outbox observations, the application supplies the read-only observation
 runner and closes the collector during shutdown. The lower-level
 `createFailedJobMetricsCollector` from `@getstrata/core/queue/queueMetrics` requires an
 explicit `observeReadOnly` runner.

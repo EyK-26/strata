@@ -19,8 +19,8 @@ import {
 	type ApplicationAuthServices,
 	type BootstrapOptions,
 	type BootstrappedApp,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { bootOnFreePort } from '../helpers/freePort';
 import { redisReachable } from '../helpers/infrastructure';
 import {
@@ -54,7 +54,7 @@ afterEach(async () => {
 async function outboxTables(database: IsolatedPostgres) {
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
 
-	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
+	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
@@ -133,10 +133,9 @@ async function bootAttempt(
 
 	const record = (name: string) => events.push(`${name}:${phase()}`);
 
-	const { bootstrapApp } = defineApp<ApplicationAuthServices>({
+	const { boot: bootstrapApp } = composeDefinition<ApplicationAuthServices>({
 		root,
 		database: () => isolatedConnection(database),
-		models: [],
 
 		ensureDatabase: async ({ provision }) => {
 			record(`database.ensure:provision=${provision}`);
@@ -144,10 +143,9 @@ async function bootAttempt(
 		migrate: async () => {
 			record('database.migrate');
 		},
-		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		providers: resources(record, events),
+		register: { providers: resources(record, events) },
 		createContextProviders: () => [
 			{
 				name: 'probe.context',
@@ -281,7 +279,7 @@ function shutdown(mode: Mode): string[] {
 /** The fields each mode's result carries beyond those every mode shares. */
 const OWN_FIELDS: Record<Mode, readonly string[]> = {
 	http: ['server'],
-	command: ['unmetCapabilities', 'models', 'services', 'moduleSchedules', 'outboxOperations'],
+	command: ['unmetCapabilities', 'models', 'services', 'schedule', 'seed', 'outboxOperations'],
 	worker: ['worker'],
 	'outbox-worker': ['outboxWorker'],
 };

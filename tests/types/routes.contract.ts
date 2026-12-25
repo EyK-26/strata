@@ -203,7 +203,7 @@ export const inlineRecord = match(
 
 		return record;
 	},
-	{ model: Project, policy: recordPolicy({ projects: new ProjectPolicy() }, 'projects', 'update') },
+	{ model: Project, policy: recordPolicy(ProjectPolicy, 'update') },
 );
 
 const taskResource = defineJsonResource<Task>()({

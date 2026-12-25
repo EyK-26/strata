@@ -2,17 +2,12 @@ import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	defineApp,
-} from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
+import { defineEventListener } from '@getstrata/bootstrap/listeners';
 import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { createAppSchedule } from '@getstrata/bootstrap/schedule';
 import { createMailRecorder, runTestSchedule, testEnvironment } from '@getstrata/bootstrap/testing';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { DB, defineModel, field } from '@getstrata/core/database/model';
@@ -21,6 +16,11 @@ import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import {
+	type AppDefinition,
+	type ApplicationAuthServices,
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import {
 	createAccountServices,
 	createGuestServices,
@@ -47,9 +47,6 @@ function guestDefinition(
 		root: tmpdir(),
 		frontend: 'api',
 		tenancy: 'none',
-		models: [],
-		outbox: { listeners: [] },
-		discovery: { modules: [], jobs: [], listeners: [] },
 		database: (environment) => ({ url: environment.APP_DATABASE_URL ?? UNOPENED_POSTGRES.url }),
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('fixture.guest-auth'),
@@ -93,14 +90,7 @@ test('command boot runs module jobs and due schedules through its owned services
 		const module: AppModule = {
 			name: 'receipts',
 			jobs: [SendReceipt],
-			providers: [
-				{
-					name: 'module.receipts',
-					register({ container }) {
-						container.set(receiptToken, 'owned receipt');
-					},
-				},
-			],
+			providers: [valueService(receiptToken, 'owned receipt')],
 			schedule(schedule) {
 				schedule.task('17 * * * *', `${this.name}.due`, async ({ taskName }) => {
 					await ModuleReceipt.create({ task_name: taskName });
@@ -110,9 +100,8 @@ test('command boot runs module jobs and due schedules through its owned services
 
 		const systemJobs = [SendReceipt.jobName];
 
-		const app = defineApp(
+		const app = composeDefinition(
 			guestDefinition({
-				models: [ModuleReceipt],
 				queueIdentity: {
 					handoff: createQueueHandoff({
 						key: crypto.getRandomValues(new Uint8Array(32)),
@@ -120,7 +109,10 @@ test('command boot runs module jobs and due schedules through its owned services
 					}),
 					systemJobs,
 				},
-				discovery: { modules: [module, { name: 'unscheduled' }], jobs: [], listeners: [] },
+				register: {
+					models: [ModuleReceipt],
+					modules: [module, { name: 'unscheduled' }],
+				},
 			}),
 		);
 
@@ -128,23 +120,15 @@ test('command boot runs module jobs and due schedules through its owned services
 
 		const environment = testEnvironment(
 			{ TEST_DATABASE_URL: fixture.url, OTEL_SDK_DISABLED: 'true' },
-			{ rls: false },
+			{},
 		);
 
 		ok(environment);
-		const boot = await app.createApp({ environment });
+		const boot = await app.boot({ environment });
 
 		try {
 			expect(boot.testFixtures).toBeUndefined();
-			expect(Object.isFrozen(boot.moduleSchedules)).toBe(true);
-			expect(boot.moduleSchedules).toHaveLength(1);
-
-			const schedule = createAppSchedule({
-				environment,
-				invoke: boot.invoke,
-				auditExport: boot.auditExport,
-				configure: boot.moduleSchedules,
-			});
+			const schedule = await boot.schedule();
 
 			const command = {
 				kind: 'command',
@@ -177,6 +161,15 @@ test('command boot runs module jobs and due schedules through its owned services
 				'receipts.sent',
 			]);
 			expect(() => ModuleReceipt.query()).toThrow('active model scope');
+
+			// A seed is one transaction with class queries ready.
+			await expect(
+				boot.seed(async ({ accounts }) => {
+					await ModuleReceipt.create({}, { task_name: 'seeded' });
+					accounts.create({ email: 'a@example.test', password: 'secret' });
+				}),
+			).rejects.toThrow('This application has no auth');
+			expect(await boot.invoke(command, () => ModuleReceipt.count())).toBe(2);
 		} finally {
 			expect((await boot.application.stop()).successful).toBe(true);
 		}
@@ -190,7 +183,7 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 
 		let defaultMailCreations = 0;
 
-		const app = defineApp(
+		const app = composeDefinition(
 			guestDefinition({
 				mail: () => {
 					defaultMailCreations++;
@@ -200,7 +193,7 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 		);
 
 		await expect(
-			app.createApp({
+			app.boot({
 				environment: { APP_ENV: 'test', APP_DATABASE_URL: fixture.url },
 				testing: { mail: mail.driver },
 			}),
@@ -212,11 +205,11 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 
 		const environment = testEnvironment(
 			{ TEST_DATABASE_URL: fixture.url, OTEL_SDK_DISABLED: 'true' },
-			{ rls: false },
+			{},
 		);
 
 		ok(environment);
-		const boot = await app.createApp({ environment, testing: { mail: mail.driver } });
+		const boot = await app.boot({ environment, testing: { mail: mail.driver } });
 
 		try {
 			expect(boot.testFixtures).toBeDefined();
@@ -231,7 +224,7 @@ test('testing tools replace the mail driver only on an explicitly selected test 
 test('route inspection compiles the inventory and disposes its context without reaching deployment services', async () => {
 	const trace: string[] = [];
 
-	const app = defineApp(
+	const app = composeDefinition(
 		guestDefinition({
 			ensureDatabase: async () => {
 				throw new Error('Route inspection must not provision.');
@@ -239,16 +232,13 @@ test('route inspection compiles the inventory and disposes its context without r
 			migrate: async () => {
 				throw new Error('Route inspection must not migrate.');
 			},
-			discovery: {
-				jobs: [],
+			register: {
 				listeners: [defineEventListener('receipt.sent', async () => {})],
 				modules: [
 					{
 						name: 'receipts',
 						models: [User],
-						durableListeners: [
-							{ name: 'send-mail', event: 'receipt.created', handle: async () => {} },
-						],
+						listeners: [{ name: 'send-mail', event: 'receipt.created', handle: async () => {} }],
 						routes: defineRoutes({
 							index: get('/receipts', () => {
 								throw new Error('Route inspection must not execute a handler.');
@@ -349,7 +339,7 @@ test('RLS account commands and schema health use the isolated operations login',
 						FEATURE_FIELD_ENCRYPTION: 'false',
 						OTEL_SDK_DISABLED: 'true',
 					},
-					{ rls: true },
+					{ tenancy: 'rls' },
 				);
 
 				ok(environment);
@@ -366,9 +356,9 @@ test('RLS account commands and schema health use the isolated operations login',
 					passkeys: true,
 				});
 
-				const provisioning = defineApp({
+				const provisioning = composeDefinition({
 					...base,
-					models: [User, ApiToken, AuthOneTimeToken],
+					register: { models: [User, ApiToken, AuthOneTimeToken] },
 					auth: {
 						...base.auth,
 						session: true,
@@ -441,7 +431,64 @@ test('RLS account commands and schema health use the isolated operations login',
 					{ id: 'Reader', kind: 'token' },
 				]);
 
-				const boot = await provisioning.createAppServer({
+				const command = await provisioning.boot({ environment });
+
+				try {
+					ok(command.mode === 'command');
+					await command.seed(
+						async ({ accounts }) => {
+							const account = {
+								email: 'Seeded@Example.test',
+								password: 'Seeded!Password1',
+								verified: true,
+								attributes: { is_admin: true },
+							};
+
+							const seeded = await accounts.create(account);
+
+							expect(await accounts.create(account)).toEqual({ id: seeded.id, created: false });
+							await expect(
+								accounts.create({ ...account, email: 'x@example.test', attributes: { nick: 1 } }),
+							).rejects.toThrow('The User model has no column nick.');
+						},
+						{ workspaceId: 2 },
+					);
+					expect(
+						await admin.unsafe(
+							"SELECT u.tenant_id, u.is_admin, u.email_verified_at IS NOT NULL AS verified, m.tenant_id AS workspace, m.role, m.status FROM users u JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = 'seeded@example.test'",
+						),
+					).toEqual([
+						{
+							tenant_id: 2,
+							is_admin: true,
+							verified: true,
+							workspace: 2,
+							role: 'member',
+							status: 'active',
+						},
+					]);
+					await expect(
+						command.seed(
+							({ accounts }) => accounts.create({ email: 'y@example.test', password: 'x' }),
+							{ workspaceId: 99 },
+						),
+					).rejects.toThrow('Workspace 99 does not exist');
+					for (const statement of [
+						"INSERT INTO tenant (slug) VALUES ('seeded-team')",
+						"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) SELECT 1, id, 'owner', 'active' FROM users LIMIT 1",
+					]) {
+						await expect(
+							command.seed(({ database }) => database.execute({ text: statement, params: [] }), {
+								workspaceId: 2,
+							}),
+						).rejects.toThrow('cannot create workspaces or write another workspace');
+					}
+				} finally {
+					expect((await command.application.stop()).successful).toBe(true);
+				}
+
+				const boot = await provisioning.boot({
+					mode: 'http',
 					environment,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },
 				});

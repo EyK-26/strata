@@ -1,4 +1,4 @@
-import { definePolicies, Policy, routePolicy } from '@getstrata/core/auth/policy';
+import { Policy, routePolicy } from '@getstrata/core/auth/policy';
 import {
 	composeMiddleware,
 	type Middleware,
@@ -130,12 +130,10 @@ class InvoicePolicy extends Policy {
 export function routePolicyContracts(kernel: HttpKernel, plain: Request) {
 	const handler = async (_request: Request) => new Response(plain.url);
 
-	const policies = definePolicies({ invoices: new InvoicePolicy() });
-
 	kernel.route(handler, { policy: { resource: 'invoices', action: 'viewAny' } });
 	kernel.route(handler, { policy: { resource: 'invoices', action: 'create' } });
-	kernel.route(handler, { policy: routePolicy(policies, 'invoices', 'approveAll') });
-	kernel.route(handler, { policy: routePolicy(policies, 'invoices', 'viewAny') });
+	kernel.route(handler, { policy: routePolicy(InvoicePolicy, 'approveAll') });
+	kernel.route(handler, { policy: routePolicy(InvoicePolicy, 'viewAny') });
 	// @ts-expect-error A collection is authorized by viewAny; view decides for one record.
 	kernel.route(handler, { policy: { resource: 'invoices', action: 'view' } });
 	// @ts-expect-error A route has no record to update.

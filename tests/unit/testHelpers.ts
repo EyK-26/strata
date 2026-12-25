@@ -23,6 +23,7 @@ import { createStorageDriver, StorageManager } from '@getstrata/core/storage/sto
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import type { ServiceContainer } from '../../src/core/contracts/container';
 import type { DatabaseConnection } from '../../src/db/connection/createConnection';
 import type { CacheLike } from '../../src/types/services';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -112,7 +113,7 @@ afterEach(async () => {
 
 /** Each test fixture owns a real lazy application; it never supplies ambient ORM authority. */
 function createMockDependencies(
-	container: AppDependencies['container'],
+	container: ServiceContainer,
 	cache: CacheLike = createMockCache(),
 	storage: StorageManager = new StorageManager(
 		createStorageDriver({ driver: 'local', rootDirectory: 'storage' }),
@@ -120,7 +121,7 @@ function createMockDependencies(
 	explicitInvoke?: PersistenceInvocation,
 	http?: Partial<HttpPersistenceOptions>,
 	emailVerificationRequired = true,
-): AppDependencies {
+): AppDependencies & { container: ServiceContainer } {
 	const owner: {
 		application?: Application;
 		start?: Promise<void>;

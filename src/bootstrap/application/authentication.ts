@@ -11,17 +11,20 @@ import type { MailSender } from '@getstrata/core/mail/mailer';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
+import type { AppModule } from '../contracts';
+import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
+
 import type {
 	AppDefinition,
 	ApplicationAuthOptions,
 	ApplicationAuthServices,
 	BootstrapOptions,
-} from '../application';
-import type { AppModule } from '../contracts';
-import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
+} from './compose';
 
 export function createBootAuth<A extends ApplicationAuthServices>(
-	definition: Pick<AppDefinition<A>, 'auth' | 'tenancy' | 'webhooks'>,
+	definition: Pick<AppDefinition<A>, 'auth' | 'tenancy' | 'webhooks'> & {
+		readonly resourceAbilities?: readonly string[];
+	},
 	{
 		modules,
 		env,
@@ -52,7 +55,12 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 
 	// Module grants join the application's; an ability granted twice is refused here, and the
 	// account services refuse a workspace grant the application's workspace grants also hold.
-	const grants = composeModuleAbilities(modules, roleAbilities, definition.tenancy);
+	const grants = composeModuleAbilities(
+		modules,
+		roleAbilities,
+		definition.tenancy,
+		definition.resourceAbilities,
+	);
 
 	const abilities = Object.freeze({
 		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),

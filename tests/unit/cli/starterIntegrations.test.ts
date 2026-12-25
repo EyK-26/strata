@@ -172,12 +172,9 @@ describe('create-strata integration extras', () => {
 
 		expect(login).toContain('data.oidcLogin');
 		expect(login).toContain('href="/auth/oidc"');
-		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
+		const definition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
-		expect(composition).toContain('defineApp({');
-		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
-
-		expect(config).toContain('"frontend": "react"');
+		expect(definition).toContain('frontend: "react",');
 	});
 
 	test('token API omits --oidc', () => {
@@ -203,10 +200,10 @@ describe('create-strata integration extras', () => {
 
 			const app = generateFromArgs(root, [name, ...flags, '--yes']);
 
-			const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
+			const composition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
-			expect(composition).toContain(`billing: ${billing},`);
-			expect(composition).toContain(`webhooks: ${webhooks},`);
+			expect(composition.includes('billing: true,')).toBe(billing === true);
+			expect(composition.includes('webhooks: true,')).toBe(webhooks === true);
 
 			for (const migration of migrations) {
 				const source = await readFile(join(app, `src/db/migrations/${migration}.ts`), 'utf8');

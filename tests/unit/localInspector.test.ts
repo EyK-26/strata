@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
 import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
 import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
@@ -9,6 +8,7 @@ import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { inspectionMiddleware } from '../../src/bootstrap/localInspector';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { recordDatabaseQuery } from '../../src/core/database/queryDiagnostics';
 
 import { createMockDependencies } from './testHelpers';

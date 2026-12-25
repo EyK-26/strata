@@ -1,13 +1,9 @@
 export {
-	ConfigStore,
-	type ConfigStoreLike,
 	createServiceToken,
-	ServiceContainer,
-	type ServiceContainerLike,
+	type ServiceResolver,
 	type ServiceToken,
-} from '@getstrata/core/contracts/container';
+} from '@getstrata/core/contracts/token';
 export type {
-	AppContext,
 	AppDependencies,
 	AppNativeRouteValue,
 	AppRouteCallback,
@@ -17,9 +13,6 @@ export type {
 	AppRouteMethodMap,
 	AppRouteValue,
 	MutableAppDependencies,
-	ProviderContext,
-	ServiceFactory,
-	ServiceProvider,
 } from '@getstrata/core/contracts/di';
 export {
 	assertAppDependenciesComplete,
@@ -27,7 +20,6 @@ export {
 	resolveService,
 } from '@getstrata/core/contracts/di';
 
-import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 
 /** Application capabilities supplied to controllers: a class takes this in its constructor. */
@@ -115,12 +107,28 @@ interface ApplicationCommand {
 		): Promise<T>;
 		readonly app: Pick<
 			import('./application').CommandBootstrappedApp,
-			'invoke' | 'queue' | 'outbox' | 'url' | 'config'
+			'invoke' | 'operations' | 'queue' | 'outbox' | 'url' | 'config'
 		>;
 		readonly services: ModuleServices;
 		readonly args: Readonly<Record<string, string | undefined>>;
 		readonly options: Readonly<Record<string, string | boolean | undefined>>;
 	}): void | Promise<void>;
+}
+
+/** What the default export of `src/db/seed.ts` receives. */
+interface SeedContext {
+	/** The environment `db:seed` was run with. */
+	readonly environment: Readonly<Record<string, string | undefined>>;
+	/** The seed's transaction; class queries use it too. */
+	readonly database: import('@getstrata/core/database/session').TransactionSession;
+	readonly services: ModuleServices;
+	/** Creates accounts the way sign-in expects them, once per email. */
+	readonly accounts: import('./auth/accountCreation').SeedAccounts;
+}
+
+/** A command of the application or a module, as `strata <name>` runs it. */
+interface NamedCommand extends ApplicationCommand {
+	readonly name: string;
 }
 
 interface AppModule {
@@ -129,21 +137,18 @@ interface AppModule {
 	tableName?: string;
 	cacheTags?: readonly string[];
 	cacheDeleteExtraTags?: readonly string[];
-	providers?: ServiceProvider[];
-	policies?: Readonly<Record<string, import('@getstrata/core/auth/policy').Policy>>;
+	/** Services of this feature, declared like those of src/providers. */
+	providers?: readonly import('@getstrata/core/contracts/services').ServiceDeclaration[];
+	policies?: readonly import('@getstrata/core/auth/policy').PolicyClass[];
 	/** Models this module owns, registered after the application's own `models`. */
 	models?: NonNullable<import('@getstrata/core/database/bindings').DatabaseDefinition['models']>;
 	/** Abilities this module grants, added to the application's role abilities. */
 	abilities?: ModuleAbilities;
 	/** Explicit declarations from this feature; no recursive discovery within a module. */
-	jobs?: readonly import('./discoverJobs').JobManifestEntry[];
-	listeners?: readonly import('./discoverListeners').ListenerDeclarations[];
-	durableListeners?: readonly import('@getstrata/core/events/outbox').DurableListener[];
-	commands?: Readonly<Record<string, ApplicationCommand>>;
-	schedule?(
-		schedule: import('./schedule').ApplicationSchedule,
-		services: ModuleServices,
-	): undefined;
+	jobs?: readonly import('./discovery').JobManifestEntry[];
+	listeners?: readonly import('./discovery').Listener[];
+	commands?: readonly NamedCommand[];
+	schedule?: import('./discovery').ScheduleDefinition;
 	/** What `defineRoutes` returns, served as JSON under the API prefix. */
 	routes?: import('./router/types.ts').RouteSet;
 	/** What `defineRoutes` returns, served as HTML. */
@@ -169,4 +174,6 @@ export type {
 	ModuleAbilities,
 	ModuleServices,
 	ModuleWorkspaceAbilities,
+	NamedCommand,
+	SeedContext,
 };

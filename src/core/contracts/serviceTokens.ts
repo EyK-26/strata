@@ -19,7 +19,7 @@ import type { PublicTenancyOptions, TenantResolver } from '../tenant/tenantMiddl
 import type { TracingRuntime } from '../tracing/otel';
 
 import type { AuthAccountLookup } from './authUserDirectory';
-import type { ConfigStoreLike, ServiceContainerLike } from './container';
+import type { ServiceResolver } from './token';
 
 export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 
@@ -57,8 +57,6 @@ const CORE_STORAGE_TOKEN = createServiceToken<Storage>('core.storage');
 
 const CORE_JSON_RESPONSE_POLICY_TOKEN =
 	createServiceToken<Readonly<{ etagEnabled: boolean }>>('core.jsonResponsePolicy');
-
-const CORE_CONFIG_TOKEN = createServiceToken<ConfigStoreLike>('core.config');
 
 const FAILED_JOB_SERVICE_TOKEN = createServiceToken<QueueServices>('core.failedJobs');
 
@@ -106,11 +104,11 @@ function isAuthUserDirectory(value: unknown): value is AuthAccountLookup {
 	return 'findByIdOrThrow' in value && typeof value.findByIdOrThrow === 'function';
 }
 
-function resolveAbilityChecker(container: ServiceContainerLike): AbilityChecker {
+function resolveAbilityChecker(container: ServiceResolver): AbilityChecker {
 	return container.resolve(CORE_ABILITY_CHECKER_TOKEN);
 }
 
-function resolveAuthUserDirectory(container: ServiceContainerLike): AuthAccountLookup | null {
+function resolveAuthUserDirectory(container: ServiceResolver): AuthAccountLookup | null {
 	if (!container.has(CORE_AUTH_USER_DIRECTORY_TOKEN)) {
 		return null;
 	}
@@ -129,7 +127,6 @@ export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,

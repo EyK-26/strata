@@ -141,6 +141,40 @@ export function readFlag(source: string, call: string, name: string, item?: stri
 	return items.some((entry) => entry.slice(1, -1) === item) ? 'on' : 'off';
 }
 
+/** `source` with `name: value` added as the last property of the one `call({ ... })`. */
+export function addProperty(source: string, call: string, name: string, value: string): string {
+	const tokens = tokenize(source);
+
+	const open = tokens.findIndex(
+		(token, index) =>
+			token.text === '{' && tokens[index - 1]?.text === '(' && tokens[index - 2]?.text === call,
+	);
+
+	let depth = 0;
+
+	const close = tokens.findIndex((token, index) => {
+		if (index < open) {
+			return false;
+		}
+
+		depth += OPEN.has(token.text) ? 1 : CLOSE.has(token.text) ? -1 : 0;
+
+		return depth === 0;
+	});
+
+	const [first, last] = [tokens[open + 1], tokens[close - 1]];
+
+	if (open < 0 || !first || !last) {
+		return source;
+	}
+
+	const indent = /\n([ \t]*)$/.exec(source.slice(0, first.start))?.[1] ?? '\t';
+
+	const separator = last.text === ',' || last.text === '{' ? '' : ',';
+
+	return `${source.slice(0, last.end)}${separator}\n${indent}${name}: ${value},${source.slice(last.end)}`;
+}
+
 /** `source` with the property switched on, or undefined when it is not a literal that is off. */
 export function switchOn(
 	source: string,

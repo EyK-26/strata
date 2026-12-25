@@ -6,7 +6,7 @@ import type { AccountRequestPorts } from '@getstrata/bootstrap/auth/accounts';
 import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
 import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { privateJsonResponse } from '@getstrata/core/http/response';
-import { accountServices } from './src/bootstrap/createApp.ts';
+import { accountServices } from './src/composition.ts';
 
 
 type RequestHeaders = NonNullable<RequestInit['headers']>;

@@ -34,7 +34,7 @@ export function register${name}(schedule: ApplicationSchedule): void {
 
 	console.log(`Created task: ${appRelativePath(path)}`);
 	console.log(
-		`Call register${name}(schedule) from src/bootstrap/schedule.ts before returning the schedule.`,
+		`Call register${name}(schedule) from src/schedule.ts, whose default export takes the schedule.`,
 	);
 }
 

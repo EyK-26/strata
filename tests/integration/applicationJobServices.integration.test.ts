@@ -1,17 +1,17 @@
-/**
- * A defineApp application gives its jobs and durable listeners its own container: discovered
- * job classes and manifest factories are constructed with it, and `context.services` resolves
- * what the application's providers bound. Run on the sync driver (command boot), the Redis
- * Streams worker (worker boot) and the outbox worker (outbox-worker boot).
- */
 import { afterEach, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { Application } from '@getstrata/core/contracts/application';
-import { createServiceToken, type ServiceContainerLike } from '@getstrata/core/contracts/container';
 import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+/**
+ * A composeDefinition application gives its jobs and durable listeners its own container: discovered
+ * job classes and manifest factories are constructed with it, and `context.services` resolves
+ * what the application's providers bound. Run on the sync driver (command boot), the Redis
+ * Streams worker (worker boot) and the outbox worker (outbox-worker boot).
+ */
+import { createServiceToken, type ServiceResolver } from '@getstrata/core/contracts/token';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
@@ -20,8 +20,8 @@ import {
 	type ApplicationAuthServices,
 	type BootMode,
 	type BootOptionsFor,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { redisReachable } from '../helpers/infrastructure';
 import {
 	createIsolatedPostgres,
@@ -58,7 +58,7 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 		static override readonly jobName = 'fixture.welcome';
 		readonly mailer?: { readonly sent: string[] };
 
-		constructor(services?: ServiceContainerLike) {
+		constructor(services?: ServiceResolver) {
 			super();
 			this.mailer = services?.resolve(MAILER);
 		}
@@ -84,18 +84,13 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 		}
 	}
 
-	const app = defineApp<ApplicationAuthServices>({
+	const app = composeDefinition<ApplicationAuthServices>({
 		root,
 		database: () => isolatedConnection(database),
-		models: [],
 
 		migrate: async () => {},
-		discovery: {
-			modules: [],
-			listeners: [],
+		register: {
 			jobs: [WelcomeJob, { name: 'fixture.digest', create: () => new DigestJob() }],
-		},
-		outbox: {
 			listeners: [
 				{
 					name: 'fixture.signup-mail',
@@ -148,7 +143,7 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 	roots.push(root);
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
 
-	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
+	const { createOutboxMigration } = await import('../../src/core/events/outbox/migration');
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
@@ -185,7 +180,7 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 		},
 	} as BootOptionsFor<M>;
 
-	return { booted: await app.bootstrapApp(options), sent, WelcomeJob, DigestJob };
+	return { booted: await app.boot(options), sent, WelcomeJob, DigestJob };
 }
 
 test('sync driver: dispatched jobs run with the application services', async () => {

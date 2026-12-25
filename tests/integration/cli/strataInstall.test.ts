@@ -105,7 +105,7 @@ test('strata install switches every capability on in an edited application', asy
 			join(app, 'src/routes/web.ts'),
 			routes.replace(home, `mine: get("/mine", () => new Response("mine")),\n  ${home}`),
 		);
-		for (const file of ['README.md', 'resources/js/Pages/Home.tsx', 'src/config/app.ts']) {
+		for (const file of ['README.md', 'resources/js/Pages/Home.tsx', 'src/app.ts']) {
 			await appendFile(join(app, file), '\n// Edited.\n');
 		}
 
@@ -116,7 +116,6 @@ test('strata install switches every capability on in an edited application', asy
 			'src/routes/web.ts',
 			'README.md',
 			'resources/js/Pages/Home.tsx',
-			'src/config/app.ts',
 			'src/models/Note.ts',
 		];
 
@@ -143,14 +142,14 @@ test('strata install switches every capability on in an edited application', asy
 				tsconfig,
 			]);
 
-			// This repository has no React types, so the pages are left to the generated-app
-			// verification, which installs them. Everything under src/ and its settings must check.
-			expect(checked.output).toContain('resources/js/');
+			// Nothing under src/ imports the pages, so this repository, which has no React types,
+			// checks all of it: every error left would be the application's.
 			expect(
 				checked.output
 					.split('\n')
 					.filter((line) => line.startsWith('node_modules') && line.includes('/app/src/')),
 			).toEqual([]);
+			expect(checked.output).toBe('');
 		};
 
 		// A command boot reads the local settings; it needs no provider ones.
@@ -234,7 +233,7 @@ test('strata install switches every capability on in an edited application', asy
 			'package.json',
 			'.env',
 			'.env.example',
-			'src/bootstrap/createApp.ts',
+			'src/app.ts',
 			'src/db/migrations/0004_scim_schema.ts',
 			'src/db/migrations/0005_billing_schema.ts',
 			'src/db/migrations/0006_webhooks_schema.ts',
@@ -248,9 +247,13 @@ test('strata install switches every capability on in an edited application', asy
 
 		expect(await Promise.all(installed.map(read))).toEqual(first);
 		expect(await Promise.all(edited.map(read))).toEqual(before);
+		// The definition is edited where the capability goes and nowhere else.
+		expect(await read('src/app.ts')).toEndWith('// Edited.\n');
 		// SCIM's one addition to the users model.
 		expect(await read('src/models/User.ts')).toBe(
-			userModel.replace(/^([ \t]*)id: field\.number\(\),\n/m, '$&$1tenant_id: field.number(),\n'),
+			userModel
+				.replace('  type ModelAttributes,', '  field,\n  type ModelAttributes,')
+				.replace('({ fields: {} })', '({\n  fields: { tenant_id: field.number() },\n})'),
 		);
 		expect(added).toEqual(['@simplewebauthn/server@^14.2.1', '@node-saml/node-saml@^5.2.0']);
 

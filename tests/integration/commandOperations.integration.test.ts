@@ -4,16 +4,16 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { Application } from '@getstrata/core/contracts/application';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
 	type BootstrappedApp,
-	defineApp,
-} from '@getstrata/bootstrap/application';
-import type { Application } from '@getstrata/core/contracts/application';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { redisTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -64,9 +64,7 @@ async function withCommandFixture(
 				database: () => ({ url: runtime.href, max: 3 }),
 				frontend: 'api',
 				tenancy: 'rls',
-				models: [],
 
-				outbox: { listeners: [] },
 				routes: () => ({}),
 				async migrate() {
 					throw new Error('Fixture schema is prepared explicitly.');
@@ -97,10 +95,10 @@ async function withCommandFixture(
 				mainRole: fixture.runtimeRole,
 				operationsRole,
 				boot: (mode, controls = {}) =>
-					defineApp({
+					composeDefinition({
 						...definition,
 						tenancy: controls.rls === false ? 'none' : 'rls',
-					}).bootstrapApp({
+					}).boot({
 						mode,
 						server: { port: 0, native: { hostname: '127.0.0.1' } },
 						environment: {

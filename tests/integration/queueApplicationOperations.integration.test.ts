@@ -59,7 +59,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 				await admin.unsafe(`GRANT USAGE ON SCHEMA public TO ${role}`);
 			}
 
-			await admin.unsafe(`CREATE TABLE tenant(id INTEGER PRIMARY KEY, slug TEXT);
+			await admin.unsafe(`CREATE TABLE tenant(id INTEGER PRIMARY KEY, slug TEXT, status TEXT NOT NULL DEFAULT 'active');
 				INSERT INTO tenant VALUES (1,'first'),(2,'second');
 				ALTER TABLE tenant ENABLE ROW LEVEL SECURITY;
 				ALTER TABLE tenant FORCE ROW LEVEL SECURITY;

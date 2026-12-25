@@ -120,7 +120,6 @@ test('clean installed services share canonical mixed-import tokens and pass exte
 		]);
 		assert.ok(report.opaqueConstants.includes('CORE_EXECUTION_CONTEXT_TOKEN'));
 		assert.equal(report.mixedCacheIdentity, true);
-		assert.equal(report.viewProvidersResolved, 1);
 		assert.ok(report.opaqueConstants.includes('CORE_VIEW_RENDERER_TOKEN'));
 		assert.ok(report.serviceConstants.includes('CORE_HTTP_CLEANUP_TOKEN'));
 		assert.equal(report.resolved, 49);

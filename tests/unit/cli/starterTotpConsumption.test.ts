@@ -1,26 +1,9 @@
 import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	renderUserFactory,
-	renderUserModel,
-} from '../../../packages/strata-starter/src/renderModels.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
-
-test('generated users always carry the TOTP step column outside the fillable fields', () => {
-	const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs([])));
-
-	const model = renderUserModel(plan);
-
-	expect(model).toContain('mfa_last_totp_step: field.nullable(field.string())');
-	expect(model.split('static $hidden = ')[1]).toContain('mfa_last_totp_step');
-	expect(model.split('static $fillable = ')[1]?.split(' as const;')[0]).not.toContain(
-		'mfa_last_totp_step',
-	);
-	expect(renderUserFactory(plan)).toContain('mfa_last_totp_step: null');
-});
 
 test.each(['none', 'rls'])(
 	'Postgres %s account schema creates the TOTP step column',

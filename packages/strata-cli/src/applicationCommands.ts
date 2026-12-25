@@ -1,21 +1,12 @@
-import { pathToFileURL } from 'node:url';
-
-import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
 
 import type { OutboxCommandApplication } from './outboxFailed';
-import type { OutboxWorkerApplication } from './outboxWorker';
 import type { QueueCommandApplication } from './queueFailed';
 
 /** What a command boot gives the failed-job, outbox and schedule commands. */
 interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
+	readonly schedule: CommandBootstrappedApp['schedule'];
 	readonly context: { dispose(): Promise<void> };
-}
-
-/** The application's `bootstrapApp`/`createApp`: each mode returns the fields it requires. */
-interface AppFactory {
-	(options: { migrate: false; mode: 'command' }): Promise<CommandApp>;
-	(options: { migrate: false; mode: 'worker' }): Promise<QueueCommandApplication>;
-	(options: { migrate: false; mode: 'outbox-worker' }): Promise<OutboxWorkerApplication>;
 }
 
 import { createScheduleRunOptions } from '@getstrata/bootstrap/schedule';
@@ -25,6 +16,7 @@ import {
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import { applicationHandlers } from './commandDefinitions';
+import { loadApplication } from './loadApplication';
 import { createOpenApiCheckCommand, createOpenApiGenerateCommand } from './openapi';
 import { createOutboxFailedCommands } from './outboxFailed';
 import { runOutboxWorkerCommand } from './outboxWorker';
@@ -34,7 +26,7 @@ import { runQueueWorkerCommand } from './queueWorker';
 import { createScheduleRunCommand } from './schedule';
 import type { StrataAppConfig, StrataCommandLoader, StrataCommandMap } from './types';
 
-/** The handlers of the commands that boot the application named by strata.config.ts. */
+/** The handlers of the commands that boot the application. */
 interface ApplicationRuntime {
 	readonly queueWork: StrataCommandLoader;
 	readonly outboxWork: StrataCommandLoader;
@@ -50,20 +42,13 @@ interface ApplicationRuntime {
 	readonly queueRecoverQuarantined: StrataCommandLoader;
 	readonly openapiGenerate: StrataCommandLoader;
 	readonly openapiCheck: StrataCommandLoader;
-	scheduleRun(schedulePath: string, listOnly?: boolean): StrataCommandLoader;
+	scheduleRun(listOnly?: boolean): StrataCommandLoader;
 }
 
-function applicationRuntime(applicationPath: string): ApplicationRuntime {
-	const load = async () =>
-		(await import(pathToFileURL(applicationPath).href)) as {
-			bootstrapApp: AppFactory;
-			createApp: AppFactory;
-			inspectRoutes: (
-				environment: Readonly<Record<string, string | undefined>>,
-			) => Promise<{ inventory: readonly RegisteredRoute[] }>;
-		};
+function applicationRuntime(application: StrataAppConfig): ApplicationRuntime {
+	const load = () => loadApplication(application);
 
-	const boot = async () => (await load()).bootstrapApp({ migrate: false, mode: 'command' });
+	const boot = async () => (await load()).boot({ mode: 'command' });
 
 	const failed = createQueueFailedCommands(
 		boot,
@@ -95,13 +80,13 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 				timeoutMs: resolveShutdownTimeoutMs(process.env),
 				environment: Object.freeze({ ...process.env }),
 				supervisorPid: resolveSupervisorPid(process.env, process.ppid),
-				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'worker' }),
+				boot: async () => (await load()).boot({ mode: 'worker' }),
 			}),
 		outboxWork: async () => () =>
 			runOutboxWorkerCommand({
 				timeoutMs: resolveShutdownTimeoutMs(process.env),
 				supervisorPid: resolveSupervisorPid(process.env, process.ppid),
-				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'outbox-worker' }),
+				boot: async () => (await load()).boot({ mode: 'outbox-worker' }),
 			}),
 		outboxFailed: async () => outboxFailed.outboxFailedCommand,
 		outboxReplay: async () => outboxFailed.outboxReplayCommand,
@@ -116,7 +101,7 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		openapiGenerate: openapi(createOpenApiGenerateCommand),
 		openapiCheck: openapi(createOpenApiCheckCommand),
 		scheduleRun:
-			(schedulePath, listOnly = false) =>
+			(listOnly = false) =>
 			async () =>
 			async () => {
 				const environment = Object.freeze({ ...process.env });
@@ -126,9 +111,8 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 				await createScheduleRunCommand(
 					async () => {
 						app = await boot();
-						const { createSchedule } = await import(pathToFileURL(schedulePath).href);
 
-						return createSchedule(app, environment);
+						return app.schedule();
 					},
 					async () => {
 						await app?.context.dispose();
@@ -145,11 +129,9 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 	};
 }
 
-/** The application commands strata.config.ts enables; none without an application entry. */
+/** The commands that boot the application of src/app.ts; none outside an application. */
 function applicationCommands(config: StrataAppConfig): StrataCommandMap {
-	return config.application
-		? applicationHandlers(config, applicationRuntime(config.application))
-		: {};
+	return config.application ? applicationHandlers(config, applicationRuntime(config)) : {};
 }
 
 export type { ApplicationRuntime };

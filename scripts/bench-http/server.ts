@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { APPLICATION_SETTINGS } from '@getstrata/bootstrap/config';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
@@ -9,8 +10,7 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
-import { CORE_CONFIG_TOKEN, CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import { Logger } from '@getstrata/core/logging/logger';
@@ -25,14 +25,23 @@ const internal = new URL(
 
 const { HTTP_PERSISTENCE_OPTIONS } = await import(internal.href);
 
-const container = new ServiceContainer();
+const values = new Map<object, unknown>();
 
-const config = new ConfigStore();
+// The route compiler reads by token; nothing else of a boot takes part.
+const container = {
+	set: (token: object, value: unknown) => void values.set(token, value),
+	has: (token: object) => values.has(token),
+	resolve: <T>(token: object) => values.get(token) as T,
+};
 
-config.set('app.url', 'https://bench.example');
 const logger = new Logger('benchmark', { level: 'error' });
 
-container.set(CORE_CONFIG_TOKEN, config);
+container.set(APPLICATION_SETTINGS, {
+	redisUrl: '',
+	debug: false,
+	appUrl: 'https://bench.example',
+	apiPrefix: '/api/v1',
+});
 container.set(CORE_LOGGER_TOKEN, logger);
 const options: HttpPersistenceOptions = {
 	metadata: Object.assign(

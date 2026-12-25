@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { capability } from '../../../packages/strata-cli/src/capabilities.ts';
+import { CAPABILITIES, capability } from '../../../packages/strata-cli/src/capabilities.ts';
 import { COMMAND_DEFINITIONS } from '../../../packages/strata-cli/src/commandDefinitions.ts';
 import { installCommand } from '../../../packages/strata-cli/src/commands/install.ts';
-import { readFlag, switchOn } from '../../../packages/strata-cli/src/configProperty.ts';
+import {
+	addProperty,
+	readFlag,
+	switchOn,
+} from '../../../packages/strata-cli/src/configProperty.ts';
 
-const AUTH = `import { defineAuth } from "@getstrata/bootstrap/auth/accounts";
+// The definitions are imported for real, so they stand in for the framework functions.
+const AUTH = `const defineAuth = (input) => input;
 
 // defineAuth({ passkeys: true }) in a comment is not the call.
 export default defineAuth({
@@ -22,14 +27,18 @@ export default defineAuth({
 });
 `;
 
-// As a generated application writes it: the settings file is spread first.
-const CREATE_APP = `export const app = defineApp({
-  ...config,
-  auth,
-  billing: false,
-  webhooks: false,
+/** As a generated application writes it: an absent capability is off. */
+const definition = (properties = '  frontend: "react",\n', declarations = '') =>
+	`import auth from "./config/auth.ts";
+const defineApplication = (input) => input;
+${declarations}
+export default defineApplication({
+  name: "shop",
+${properties}  auth,
 });
 `;
+
+const APP = definition();
 
 const roots: string[] = [];
 
@@ -40,8 +49,7 @@ function application(files: Record<string, string> = {}) {
 
 	for (const [file, content] of Object.entries({
 		'src/config/auth.ts': AUTH,
-		'src/bootstrap/createApp.ts': CREATE_APP,
-		'src/config/app.ts': 'export default { frontend: "react", tenancy: "none" } as const;\n',
+		'src/app.ts': APP,
 		'package.json': '{\n  "dependencies": {}\n}\n',
 		'.env.example': 'APP_ENV=local\n',
 		'.env': 'APP_ENV=local\n',
@@ -166,8 +174,10 @@ describe('strata install', () => {
 		['spread', AUTH.replace('  oidc: false,', '  oidc: false,\n  ...overrides,')],
 		['an expression', AUTH.replace('oidc: false', 'oidc: process.env.SSO === "on"')],
 		['no property', AUTH.replace('  oidc: false,\n', '')],
-		['no call', 'export default settings;\n'],
-	])('fails with the line and leaves auth.ts alone with %s', async (_shape, config) => {
+		['no call', 'const settings = { guards: ["session"] };\nexport default settings;\n'],
+	])('fails with the line and leaves auth.ts alone with %s', async (_shape, source) => {
+		const config = `const overrides = {};\n${source}`;
+
 		const app = application({ 'src/config/auth.ts': config });
 
 		await expect(app.run('oidc')).rejects.toThrow(
@@ -182,7 +192,7 @@ describe('strata install', () => {
 
 	test('names the guards line when they are computed', async () => {
 		const app = application({
-			'src/config/auth.ts': AUTH.replace('["session"]', 'sharedGuards'),
+			'src/config/auth.ts': `const sharedGuards = ["session"];\n${AUTH.replace('["session"]', 'sharedGuards')}`,
 		});
 
 		await expect(app.run('api-tokens')).rejects.toThrow('guards: ["api", "session"],');
@@ -205,7 +215,7 @@ describe('strata install', () => {
 	});
 
 	test.each([
-		['github', { 'src/config/app.ts': 'export default { frontend: "api" };\n' }, 'React'],
+		['github', { 'src/app.ts': definition('') }, 'React'],
 		['oidc', { 'src/config/auth.ts': AUTH.replace('["session"]', '["api"]') }, '"session" guard'],
 		[
 			'passkeys',
@@ -246,6 +256,7 @@ describe('strata install', () => {
 
 		for (const options of ['rls: true', 'rls: false, scim: true']) {
 			const covered = application({
+				...(options === 'rls: true' ? { 'src/app.ts': definition('  tenancy: "rls",\n') } : {}),
 				'src/db/migrations/0001_account_schema.ts': schema(options),
 				'src/models/User.ts': '  tenant_id: field.number(),\n',
 			});
@@ -257,10 +268,10 @@ describe('strata install', () => {
 
 	test('lists each capability and whether it is on', async () => {
 		const app = application({
-			'src/config/auth.ts': AUTH.replace('github: false', 'github: true').replace(
-				'saml: false',
-				'saml: isStaging',
-			),
+			'src/config/auth.ts': `const isStaging = false;\n${AUTH.replace(
+				'github: false',
+				'github: true',
+			).replace('saml: false', 'saml: isStaging')}`,
 		});
 
 		await app.run();
@@ -270,7 +281,7 @@ describe('strata install', () => {
 			['passkeys', 'off'],
 			['github', 'on'],
 			['oidc', 'off'],
-			['saml', 'set by code'],
+			['saml', 'off (in code)'],
 			['scim', 'off'],
 			['billing', 'off'],
 			['webhooks', 'off'],
@@ -284,7 +295,7 @@ describe('strata install', () => {
 			'Unknown capability: billing-exports. Choose one of: api-tokens',
 		);
 		await expect(app.run('biling')).rejects.toThrow('Did you mean billing?');
-		rmSync(join(app.root, 'src/config/auth.ts'));
+		rmSync(join(app.root, 'src/app.ts'));
 		await expect(app.run()).rejects.toThrow('in the application directory');
 	});
 });
@@ -337,13 +348,39 @@ describe('strata install scim and the users model', () => {
 		expect(app.read('src/models/User.ts')).toBe(
 			model.replace(
 				'    id: field.number(),\n',
-				'    id: field.number(),\n    tenant_id: field.number(),\n',
+				'    tenant_id: field.number(),\n    id: field.number(),\n',
 			),
 		);
 	});
 
+	test('declares it on an account model without columns of its own', async () => {
+		const generated =
+			'import { defineAccountModel, type ModelAttributes } from "@getstrata/core/database/model";\n\nclass User extends defineAccountModel({ fields: {} }) {}\n';
+
+		const app = application({ 'src/models/User.ts': generated });
+
+		await app.run('scim');
+
+		expect(app.read('src/models/User.ts')).toBe(
+			'import {\n  defineAccountModel,\n  field,\n  type ModelAttributes,\n} from "@getstrata/core/database/model";\n\nclass User extends defineAccountModel({\n  fields: { tenant_id: field.number() },\n}) {}\n',
+		);
+	});
+
+	test('leaves an import that already has field', async () => {
+		const owning =
+			'import { defineAccountModel, field } from "@getstrata/core/database/model";\n\nclass User extends defineAccountModel({\n  fields: {\n    name: field.string(),\n  },\n}) {}\n';
+
+		const app = application({ 'src/models/User.ts': owning });
+
+		await app.run('scim');
+
+		expect(app.read('src/models/User.ts')).toBe(
+			owning.replace('  fields: {\n', '  fields: {\n    tenant_id: field.number(),\n'),
+		);
+	});
+
 	test('names the step for a users model it does not recognise', async () => {
-		const restructured = model.replace('id: field.number()', 'id: identifier');
+		const restructured = model.replace(/fields: \{[^}]*\},/, 'fields: declared,');
 
 		const app = application({ 'src/models/User.ts': restructured });
 
@@ -360,9 +397,9 @@ describe('strata install billing and webhooks', () => {
 		['webhooks', 'createWebhooksSchemaMigration', 'rls', true],
 	])(
 		'%s switches the application definition and writes its migration once',
-		async (name, factory, tenancy, rls) => {
+		async (name, factory, _tenancy, rls) => {
 			const app = application({
-				'src/config/app.ts': `export default { frontend: "react", tenancy: "${tenancy}" } as const;\n`,
+				'src/app.ts': definition(rls ? '  tenancy: "rls",\n' : ''),
 				// Naming the factory in a comment is not calling it.
 				'src/db/migrations/0003_notes.ts': `// ${factory}("x")\n/* ${factory}() */\n`,
 			});
@@ -374,7 +411,12 @@ describe('strata install billing and webhooks', () => {
 			expect(app.read(file)).toContain(
 				`export default ${factory}("0004_${name}_schema", {\n  rls: ${rls},\n});`,
 			);
-			expect(app.read('src/bootstrap/createApp.ts')).toContain(`${name}: true,`);
+			expect(app.read('src/app.ts')).toBe(
+				definition(rls ? '  tenancy: "rls",\n' : '').replace(
+					'  auth,\n',
+					`  auth,\n  ${name}: true,\n`,
+				),
+			);
 			expect(app.lines).toContain(`Run bun strata migrate to apply ${file}.`);
 			app.lines.length = 0;
 
@@ -383,23 +425,34 @@ describe('strata install billing and webhooks', () => {
 		},
 	);
 
-	test('keeps an application handler and names the line for a definition it cannot edit', async () => {
-		const handled = CREATE_APP.replace('billing: false', 'billing: { onEvent }');
-
-		const app = application({ 'src/bootstrap/createApp.ts': handled });
+	test('turns on a capability the definition names as off', async () => {
+		const app = application({ 'src/app.ts': definition('  billing: false,\n') });
 
 		await app.run('billing');
-		expect(app.read('src/bootstrap/createApp.ts')).toBe(handled);
+		expect(app.read('src/app.ts')).toBe(definition('  billing: true,\n'));
+	});
+
+	test('keeps an application handler and names the line for a definition it cannot edit', async () => {
+		const handled = definition('  billing: { onEvent },\n', 'const onEvent = () => {};');
+
+		const app = application({ 'src/app.ts': handled });
+
+		await app.run('billing');
+		expect(app.read('src/app.ts')).toBe(handled);
 
 		for (const body of ['...definition', 'webhooks: false, ...definition', 'webhooks: enabled']) {
-			const source = `export const app = defineApp({ ${body} });\n`;
+			const source = `const defineApplication = (input) => input;
+const definition = { name: "shop", auth: {} };
+const enabled = false;
+export default defineApplication({ auth: {}, ${body} });
+`;
 
-			const computed = application({ 'src/bootstrap/createApp.ts': source });
+			const computed = application({ 'src/app.ts': source });
 
 			await expect(computed.run('webhooks')).rejects.toThrow(
-				'Prepared webhooks; it is not on yet. Set this inside defineApp({ ... }) in src/bootstrap/createApp.ts:  webhooks: true,',
+				'Prepared webhooks; it is not on yet. Set this inside defineApplication({ ... }) in src/app.ts:  webhooks: true,',
 			);
-			expect(computed.read('src/bootstrap/createApp.ts')).toBe(source);
+			expect(computed.read('src/app.ts')).toBe(source);
 		}
 	});
 });
@@ -442,5 +495,151 @@ describe('strata install as the CLI runs it', () => {
 	test('knows no capability outside its list', () => {
 		// @ts-expect-error Names come from the command line.
 		expect(() => capability('payments')).toThrow('Unknown capability: payments');
+	});
+});
+
+test('a property is not added to a call that is not there', () => {
+	const other = 'export const settings = {};\n';
+
+	expect(addProperty(other, 'defineApplication', 'billing', 'true')).toBe(other);
+});
+
+describe('strata install reads the loaded definition', () => {
+	const names = CAPABILITIES.map(({ name }) => name);
+
+	/** Every choice written so that only its value says what it is. */
+	const shorthand = (choices: string) => definition('  tenancy,\n  frontend,\n', choices);
+
+	const migrations = {
+		'src/db/migrations/0001_framework.ts': '',
+		'src/db/migrations/0002_account_schema.ts':
+			'createAccountSchemaMigration("0002_account_schema", { rls: true, scim: true });\n',
+		'src/models/User.ts': '  tenant_id: field.number(),\n',
+	};
+
+	test.each(names)('%s follows a tenancy and frontend written as shorthand', async (name) => {
+		const app = application({
+			...migrations,
+			'src/app.ts': shorthand('const tenancy = "rls";\nconst frontend = "react";'),
+		});
+
+		await app.run(name);
+
+		const written = readdirSync(join(app.root, 'src/db/migrations')).filter(
+			(file) => !(`src/db/migrations/${file}` in migrations),
+		);
+
+		const { migration } = capability(name);
+
+		// The account schema of a tenancy application already holds the SCIM table.
+		expect(written).toHaveLength(migration && name !== 'scim' ? 1 : 0);
+		for (const file of written) {
+			expect(app.read(`src/db/migrations/${file}`)).toContain('rls: true');
+		}
+	});
+
+	test.each(['github', 'oidc', 'saml'])(
+		'%s is refused where the shorthand frontend is not React',
+		async (name) => {
+			const app = application({
+				'src/app.ts': shorthand('const tenancy = undefined;\nconst frontend = undefined;'),
+			});
+
+			await expect(app.run(name)).rejects.toThrow('needs the React frontend');
+		},
+	);
+
+	test.each([
+		['oidc', 'const guards = ["api"];', 'guards', '"session" guard'],
+		['passkeys', 'const mfa = false;', 'mfa', 'needs "mfa"'],
+	])('%s is refused by a setting written as shorthand', async (name, declared, key, message) => {
+		const config =
+			key === 'guards'
+				? AUTH.replace('guards: ["session"]', 'guards')
+				: AUTH.replace('  oidc', '  mfa,\n  oidc');
+
+		const app = application({ 'src/config/auth.ts': `${declared}\n${config}` });
+
+		await expect(app.run(name)).rejects.toThrow(message);
+		expect(app.added).toEqual([]);
+	});
+
+	test('a capability already on through a shorthand is not asked for again', async () => {
+		const app = application({
+			'src/app.ts': definition('  billing,\n', 'const billing = true;'),
+			'src/config/auth.ts': `const github = true;\n${AUTH.replace('github: false', 'github')}`,
+		});
+
+		await app.run();
+
+		expect(app.lines.filter((line) => / on /.test(line)).map((line) => line.split(' ')[0])).toEqual(
+			['github', 'billing'],
+		);
+		app.lines.length = 0;
+		await app.run('billing');
+		expect(app.lines).toContain('Installed billing.');
+		expect(app.lines).toContain('src/app.ts sets billing in code: it is on in this environment.');
+		expect(app.read('src/app.ts')).toBe(definition('  billing,\n', 'const billing = true;'));
+	});
+
+	test.each([...names, undefined])(
+		'%s is refused without accounts, before anything is written',
+		async (name) => {
+			const app = application({
+				'src/app.ts': 'export default { name: "shop", frontend: "react" };\n',
+			});
+
+			const files = ['src/app.ts', 'package.json', '.env', '.env.example'];
+
+			const before = files.map(app.read);
+
+			await expect(app.run(...(name ? [name] : []))).rejects.toThrow(
+				'needs accounts: give defineApplication in src/app.ts an "auth" made by defineAuth',
+			);
+			expect(files.map(app.read)).toEqual(before);
+			expect(app.added).toEqual([]);
+		},
+	);
+
+	test.each([
+		['  tenancy: "rls",\n', 'false', 'has tenancy "rls" in this environment'],
+		['', 'true', 'does not have tenancy "rls" in this environment'],
+	])(
+		'tenancy %j over tables written with rls: %s is refused',
+		async (tenancy, written, message) => {
+			const app = application({
+				'src/app.ts': definition(tenancy),
+				'src/db/migrations/0001_framework.ts': `export default createFrameworkSchemaMigration("0001_framework", {
+  rls: ${written},
+});
+`,
+			});
+
+			const files = ['src/app.ts', 'package.json', '.env', '.env.example'];
+
+			const before = files.map(app.read);
+
+			await expect(app.run('webhooks')).rejects.toThrow(message);
+			expect(files.map(app.read)).toEqual(before);
+			expect(readdirSync(join(app.root, 'src/db/migrations'))).toEqual(['0001_framework.ts']);
+		},
+	);
+
+	test('a definition that does not load is refused, not guessed at', async () => {
+		const app = application({ 'src/app.ts': 'throw new Error("broken");\n' });
+
+		const before = app.read('.env.example');
+
+		await expect(app.run('billing')).rejects.toThrow('Cannot load src/app.ts');
+		expect(app.read('.env.example')).toBe(before);
+	});
+
+	test('a capability without its auth file names the call to write there', async () => {
+		const app = application({
+			'src/app.ts': 'export default { name: "shop", auth: { guards: ["session"] } };\n',
+		});
+
+		rmSync(join(app.root, 'src/config/auth.ts'));
+		await expect(app.run('oidc')).rejects.toThrow('write the defineAuth call');
 	});
 });

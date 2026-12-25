@@ -140,6 +140,7 @@ interface ClassDeclaration {
 	readonly name?: string;
 	readonly casts: Readonly<Record<string, CastType>>;
 	readonly fields: Readonly<Record<string, ModelColumn>>;
+	readonly secret: readonly string[];
 }
 
 const declarations = new WeakMap<object, ClassDeclaration>();
@@ -175,6 +176,8 @@ function defineAuthoredModel<
 	K extends keyof F & string = 'id' & keyof F & string,
 >(
 	options: ModelClassOptions<F, K>,
+	/** Columns that no subclass can make visible in serialized output by leaving them out. */
+	secret: readonly string[] = [],
 ): AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>> {
 	const values = ownRecord(options);
 
@@ -242,6 +245,7 @@ function defineAuthoredModel<
 			...(name === undefined ? {} : { name }),
 			casts: Object.freeze(casts),
 			fields: Object.freeze(declared),
+			secret,
 		}),
 	);
 
@@ -352,6 +356,12 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		}
 	}
 
+	if (declaration.secret.length > 0) {
+		const hidden = Array.isArray(attributes.hidden) ? attributes.hidden : [];
+
+		attributes.hidden = Object.freeze([...new Set([...declaration.secret, ...hidden])]);
+	}
+
 	return defineDefinition({
 		name,
 		table: declaration.table,
@@ -396,6 +406,65 @@ function modelFieldKind(model: AnyModelClass, column: string): ModelFieldKind | 
 	return type === 'number' || type === 'string' ? type : undefined;
 }
 
+/** The account columns are the framework's, so an application declares only its own. */
+const ACCOUNT_FIELDS = Object.freeze({
+	id: field.number(),
+	name: field.string(),
+	email: field.string(),
+	email_lookup: field.string(),
+	password: field.string(),
+	is_admin: field.boolean(),
+	is_active: field.boolean(),
+	auth_version: field.number(),
+	mfa_secret: field.nullable(field.string()),
+	mfa_enabled: field.boolean(),
+	mfa_recovery_codes: field.nullable(field.string()),
+	mfa_last_totp_step: field.nullable(field.string()),
+	session_valid_after: field.nullable(field.timestamp()),
+	email_verified_at: field.nullable(field.timestamp()),
+	created_at: field.timestamp(),
+	updated_at: field.timestamp(),
+});
+
+const SECRET_COLUMNS = Object.freeze([
+	'password',
+	'email_lookup',
+	'mfa_secret',
+	'mfa_recovery_codes',
+	'mfa_last_totp_step',
+]);
+
+type AccountRow<F extends ModelFields> = InferModelFields<typeof ACCOUNT_FIELDS & F>;
+
+/** `fields` are the columns the application added to `users`. */
+function defineAccountModel<F extends ModelFields = Record<never, never>>(options?: {
+	readonly fields?: F;
+}): AuthoredModelClass<AccountRow<F>, 'id', Model<AccountRow<F>, 'id'>>;
+function defineAccountModel({ fields }: { readonly fields?: ModelFields } = {}): unknown {
+	const own = Object.keys(fields ?? {}).filter((name) => Object.hasOwn(ACCOUNT_FIELDS, name));
+
+	if (own.length > 0) {
+		throw new TypeError(`defineAccountModel already declares ${own.join(', ')}.`);
+	}
+
+	const model = defineAuthoredModel(
+		{
+			table: 'users',
+			fields: { ...ACCOUNT_FIELDS, ...fields },
+			defaultOrderBy: { column: 'id', direction: 'ASC' },
+		},
+		SECRET_COLUMNS,
+	);
+
+	// Defaults a subclass may replace; the database sets the timestamps.
+	Object.defineProperties(model, {
+		$fillable: { value: Object.freeze(['name']) },
+		$timestamps: { value: false },
+	});
+
+	return model;
+}
+
 export type {
 	AnyModelClass,
 	AuthoredModelClass,
@@ -411,6 +480,7 @@ export type {
 };
 export {
 	createClassModelDefinition,
+	defineAccountModel,
 	defineAuthoredModel,
 	field,
 	isModelClass,

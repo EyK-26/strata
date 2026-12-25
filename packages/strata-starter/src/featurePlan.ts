@@ -283,20 +283,18 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 	const artifacts = [
 		'AGENTS.md',
 		'package.json',
-		'src/bootstrap/createApp.ts',
+		'src/app.ts',
 		'src/config/auth.ts',
 		'src/routes/api.ts',
-		'src/routes/web.ts',
-		'src/models/register.ts',
-		'src/policies/register.ts',
-		'src/db/migrations/0001_account_schema.ts',
+		'src/db/migrations/0001_framework.ts',
+		'src/db/migrations/0002_account_schema.ts',
 		'src/models/User.ts',
-		'src/db/factories/UserFactory.ts',
 		'src/db/migrations/0003_encryption_rotation.ts',
 	];
 
 	if (decisions.serverViews) {
 		artifacts.push(
+			'src/routes/web.ts',
 			'resources/js/Pages/Home.tsx',
 			'resources/js/Pages/Errors/Error.tsx',
 			'resources/js/Pages/Errors/Forbidden.tsx',
@@ -344,6 +342,3 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 }
 
 /** The credential tables of the account schema, all pruned on the schedule. */
-export function starterCredentialTables(): string[] {
-	return ['auth_one_time_tokens', 'sessions', 'api_tokens'];
-}

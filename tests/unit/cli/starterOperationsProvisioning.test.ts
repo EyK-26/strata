@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-	defaultDatabaseUrl,
 	defaultOperationsDatabaseUrl,
 	operationsRoleName,
 } from '../../../packages/strata-starter/src/databaseDefaults.ts';
@@ -51,10 +50,6 @@ for (const tenancy of ['rls', 'none'] as const) {
 
 		const sql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
-		const helper = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
-
-		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
-
 		// One role script: Compose mounts it as the init script, so the copies cannot drift.
 		expect(existsSync(join(app, 'docker/postgres-init'))).toBe(false);
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
@@ -68,68 +63,17 @@ for (const tenancy of ['rls', 'none'] as const) {
 			const url = defaultOperationsDatabaseUrl('local-ops');
 
 			expect(env).toContain(`OPERATIONS_DATABASE_URL=${url}`);
-			expect(helper).toContain(
-				'rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL, runtimeGrants: options.runtimeGrants,',
-			);
 			// The repeatable role script manages the app's declared tables like the migrations.
 			expect(sql).toContain("WHEN 'initial_admin_provisioning' THEN NULL");
-			expect(await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8')).toContain(
-				'migrations: { directory: "src/db/migrations", runtimeGrants, initializeLocalWorkspace: true }',
-			);
+			expect(await readFile(join(app, 'src/app.ts'), 'utf8')).toContain('  runtimeGrants,\n');
 			expect(sql).toContain(`CREATE ROLE "${operationsRoleName('local-ops')}"`);
 			expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS');
 			expect(sql).not.toContain(`ALTER ROLE "${operationsRoleName('local-ops')}"`);
 		} else {
 			expect(env).not.toContain('OPERATIONS_DATABASE_URL');
-			expect(helper).not.toContain('operationsUrl');
-			expect(helper).not.toContain('runtimeGrants');
 			expect(sql).not.toContain('initial_admin_provisioning');
 			expect(await Bun.file(join(app, 'src/db/runtimeGrants.ts')).exists()).toBe(false);
-			expect(database).not.toContain('OPERATIONS_DATABASE_URL');
 			expect(sql).not.toContain('NOINHERIT BYPASSRLS');
-		}
-
-		const probeDirectory = join(app, 'src/bootstrap');
-
-		await Bun.write(
-			join(probeDirectory, 'commands.ts'),
-			'export const resolveDatabaseOptions=()=>{};',
-		);
-		const probe = database
-			.replace('"@getstrata/bootstrap/databaseCommands"', '"./commands.ts"')
-			.replace(
-				'"@getstrata/core/runtime/appEnv"',
-				JSON.stringify(join(import.meta.dir, '../../../src/core/runtime/appEnv.ts')),
-			);
-
-		await Bun.write(join(probeDirectory, 'database-probe.ts'), probe);
-		const { databaseEnvironment } = await import(join(probeDirectory, 'database-probe.ts'));
-
-		const { default: config } = await import(join(app, 'src/config/app.ts'));
-
-		expect(config.tenancy).toBe(tenancy);
-
-		const local = databaseEnvironment({ APP_ENV: 'local' });
-
-		expect(local.DATABASE_URL).toBe(defaultDatabaseUrl('local-ops'));
-		expect(local.DATABASE_URL).toBe(config.defaults.DATABASE_URL);
-		expect(local.OPERATIONS_DATABASE_URL).toBe(
-			tenancy === 'rls' ? defaultOperationsDatabaseUrl('local-ops') : undefined,
-		);
-		const custom = Object.freeze({
-			APP_ENV: 'local',
-			DATABASE_URL: 'postgresql://app:private@localhost/custom',
-		});
-
-		expect(databaseEnvironment(custom).OPERATIONS_DATABASE_URL).toBeUndefined();
-		expect(Object.isFrozen(databaseEnvironment(custom))).toBe(true);
-		for (const APP_ENV of ['production', 'staging']) {
-			expect(databaseEnvironment({ APP_ENV }).OPERATIONS_DATABASE_URL).toBeUndefined();
-			const explicit = { APP_ENV, OPERATIONS_DATABASE_URL: 'externally-managed' };
-
-			expect(databaseEnvironment(explicit).OPERATIONS_DATABASE_URL).toBe(
-				explicit.OPERATIONS_DATABASE_URL,
-			);
 		}
 	});
 }

@@ -160,7 +160,7 @@ describe('existing target directories', () => {
 
 		await mkdir(app);
 		generateInto(app);
-		expect(existsSync(join(app, 'src/bootstrap/createApp.ts'))).toBe(true);
+		expect(existsSync(join(app, 'src/app.ts'))).toBe(true);
 		expect(resolveProjectTarget('.', app)).toEqual({ projectName: 'empty-app', targetDir: app });
 	});
 
@@ -184,6 +184,12 @@ describe('existing target directories', () => {
 		await writeFile(join(app, 'keep.txt'), 'preserved');
 		expect(() => generateInto(app)).toThrow('Output path already exists');
 		expect(readdirSync(app)).toEqual(['keep.txt']);
+	});
+
+	test('a target that cannot be created fails with the reason of the file system', async () => {
+		const root = await tempDir();
+
+		expect(() => generateInto(join(root, 'a'.repeat(300)))).toThrow('ENAMETOOLONG');
 	});
 
 	test('a failed generation into an adopted directory removes only what it wrote', async () => {
@@ -514,7 +520,7 @@ test('the starter configures HTTP probes outside its shared web and worker image
 
 	const compose = await readFile(join(app, 'docker-compose.yml'), 'utf8');
 
-	const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
+	const env = await readFile(join(app, '.env.example'), 'utf8');
 
 	expect(dockerfile).not.toContain('HEALTHCHECK');
 	expect(compose).toContain("'/ready'");
@@ -522,7 +528,7 @@ test('the starter configures HTTP probes outside its shared web and worker image
 	expect(compose).toContain('"queue:work"');
 	expect(compose).toContain('  outbox:\n');
 	expect(compose).toContain('"outbox:work"');
-	expect(config).toContain('"APP_KEY_PREFIX": "prod-workers"');
+	expect(env).toContain('APP_KEY_PREFIX=prod-workers');
 });
 
 test('unattended generation requires consent and validates conflicting options before writing', async () => {

@@ -11,7 +11,7 @@ import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { createOutboxMetricsCollector, createOutboxMigration } from '@getstrata/core/events/outbox';
+import { createOutboxMetricsCollector } from '@getstrata/core/events/outbox';
 import {
 	createFailedJobMetricsCollector,
 	renderFailedJobMetrics,
@@ -19,6 +19,7 @@ import {
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';

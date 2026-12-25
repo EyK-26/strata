@@ -59,8 +59,8 @@ entries. Logging never blocks request/job admission on a full buffer. This is di
 output, not durable audit storage.
 
 ```ts
-const boot = await app.createAppServer({
-	environment: { ...process.env, LOG_LEVEL: 'warn' },
+export default defineApplication({
+	name: 'shop',
 	logging: {
 		maxEntries: 512,
 		maxBytes: 524_288,
@@ -70,6 +70,8 @@ const boot = await app.createAppServer({
 	},
 });
 ```
+
+`LOG_LEVEL` in the environment of a boot selects the level.
 
 A sink implements `write(line, level): void | Promise<void>`, with optional `flush()` and
 `close()`. Resolve a write only after accepting the complete line; asynchronous completion

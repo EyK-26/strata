@@ -28,7 +28,6 @@
 		"tests/e2e/ownedDockerCleanup.test.ts": 882,
 		"tests/e2e/ownedMailpit.test.ts": 2709,
 		"tests/e2e/postgresRuntimeGrants.test.ts": 4002,
-		"tests/e2e/providerPhaseAdmission.test.ts": 2244,
 		"tests/e2e/redisProtocolContracts.test.ts": 2324,
 		"tests/e2e/relationQueryContracts.test.ts": 2565,
 		"tests/e2e/modelSessions.test.ts": 6937,

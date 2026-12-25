@@ -26,7 +26,7 @@ edit node_modules. Follow Laravel-style organization where it fits TypeScript.
 
 Read README.md, package.json and the files involved in the feature. Installed package
 versions and current application code take precedence over generic examples. Runtime
-choices live in src/config/app.ts, src/config/auth.ts and the environment.
+choices live in src/app.ts, src/config/auth.ts and the environment.
 Update this guide when the app's structure or stack changes. Do not print secrets
 from .env or commit credentials.
 
@@ -38,15 +38,15 @@ boot refuses older servers.
 
 ## Where features belong
 
-- src/routes/api.ts and src/routes/web.ts: endpoints and their middleware.
+- ${decisions.serverViews ? 'src/routes/api.ts and src/routes/web.ts' : 'src/routes/api.ts'}: endpoints and their middleware.
 - src/http/controllers/: named actions; create a controller when needed.
 - src/http/requests/: input validation and request authorization when needed.
 - src/policies/: resource access rules when needed.
-- src/models/: model classes; add new classes to src/models/register.ts.
+- src/models/: model classes, registered at boot, as are src/policies, src/jobs, src/listeners,
+  src/commands and src/providers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
-- src/db/factories/UserFactory.ts: user test data with explicit credentials and invocation-owned persistence.
-- src/db/seed.ts: explicit development-only seed entrypoint.
-- src/config/app.ts and src/bootstrap/: configuration and dependency composition.
+- src/db/seed.ts: development data; accounts.create adds an account once per email.
+- src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.
 ${decisions.serverViews ? '- resources/js/Pages/ contains the React pages rendered by Bun. Use the existing layout and pass props from a controller.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
@@ -61,7 +61,7 @@ with each supported credential and keep token scopes narrow.
 
 For coordinated CRUD use bun strata make:resource Product --crud. Review the
 migration and implement the deny-by-default policy. The generated module registers
-the model, policy and routes. Include it explicitly if using a module manifest. Test denied access and conditional writes.
+the model, policy and routes. Test denied access and conditional writes.
 
 Pass --fields="name:string,price:decimal,shop:belongsTo" to declare columns. The database is the
 source of truth: change it in a migration, run bun strata model:sync, then add the lines it prints.
@@ -78,7 +78,6 @@ bun strata make:policy ProductPolicy
    @getstrata/core/database/model. Infer row types with ModelAttributes when needed.
    Put relationships on the model class, for example
    category() { return this.belongsTo(Category, "category_id"); }.
-   Register both model classes.
 2. Review the generated migration, including columns, indexes and rollback. Model declarations
    do not change the database. Keep applied migrations intact.
 3. Extend the generated FormRequest.rules validation and keep output fields explicit in the
@@ -115,15 +114,15 @@ ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail tran
 - Use createProductFactory().make() for in-memory attributes. Call .create() inside
   the test's model scope with trusted fixture values to get a Product instance. For related
   fixtures use .has() or .for(), supplying the child column name for a custom foreign key.
-  Call ProductSeeder(selected) in
-  an owned seed transaction.${decisions.rls ? ' For business data, use the workspace transaction.' : ''}
+  Call a seeder from src/db/seed.ts with its context, or run it alone with
+  bun strata db:seed ProductSeeder; both run in one transaction.${decisions.rls ? ' For business data, use the workspace transaction.' : ''}
   Never seed the live database with example data.
 - Use bun strata make:job SendReceipt and dispatch through
   await services.queue.dispatch(new SendReceiptJob(), { id }) with the services your
   controller was constructed with. Design retry-safe work and verify the job payload type.
 - For durable work, generate bun strata make:event OrderPlaced and
-  bun strata make:listener SendReceipt --event=order.placed --durable. Register
-  the listener in src/outbox/registry.ts. In the same transaction as the order,
+  bun strata make:listener SendReceipt --event=order.placed --durable and write its
+  effect. In the same transaction as the order,
   await publishOrderPlaced(services.outbox, transaction, { id }). Run the outbox worker.
 - Use bun strata make:command and the generated withDatabase helper for commands.${decisions.rls ? ' For tenant data, pass the workspace ID to withWorkspace and use its selected transaction.' : ''}
 - Inspect data with bun strata tinker --execute "await User.query().count()"; registered models are in scope.${decisions.rls ? ' Read tenant rows inside withWorkspace(id, ...).' : ''}

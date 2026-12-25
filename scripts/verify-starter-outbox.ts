@@ -1,6 +1,6 @@
 /** Installed PostgreSQL/RLS publisher and official outbox:work, using real leased SQL state. */
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
@@ -397,11 +397,11 @@ export function publisherContract(app:BootstrappedApp,tx:TransactionSession,db:D
 }
 `;
 
-const registry = `import assert from 'node:assert/strict';
+const listener = `import assert from 'node:assert/strict';
 import type {DurableListener} from '@getstrata/core/events/outbox';
 import {Note} from '../models/Note.ts';
 if(process.env.OUTBOX_ACCEPTANCE_WORKER==='true')console.log('OUTBOX_ACCEPTANCE_PID '+process.pid);
-const listeners:readonly DurableListener[]=[{name:${JSON.stringify(listenerName)},event:${JSON.stringify(eventName)},async handle(event,{database,signal}){
+const listener:DurableListener={name:${JSON.stringify(listenerName)},event:${JSON.stringify(eventName)},async handle(event,{database,signal}){
  assert.equal(event.tenantId,1);
  const payload=event.payload as {hold:boolean};assert.equal(typeof payload.hold,'boolean');
  const origin=process.env.OUTBOX_ACCEPTANCE_BARRIER;assert.ok(origin);
@@ -413,7 +413,7 @@ const listeners:readonly DurableListener[]=[{name:${JSON.stringify(listenerName)
  const abort=()=>{const task=notify('/cancel');notifications.push(task);void task.catch(()=>undefined);};
  signal.addEventListener('abort',abort,{once:true});
  try{
-  // Causal control removes only this domain effect write in an evidence-only generated registry.
+  // Causal control removes only this domain effect write in an evidence-only generated listener.
   await database.model(Note).create({body:'effect:'+event.id,tenant_id:1});
   await notify('/admit');
   signal.throwIfAborted();
@@ -423,7 +423,7 @@ const listeners:readonly DurableListener[]=[{name:${JSON.stringify(listenerName)
   const joined=await Promise.allSettled(notifications);for(const result of joined)if(result.status==='rejected')errors.push(result.reason);
  }
  if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Installed listener and cancellation notification failed.');
-}}];export {listeners};
+}};export default listener;
 `;
 
 const data = `import assert from 'node:assert/strict';
@@ -519,7 +519,8 @@ try {
 		),
 	);
 	await installQualificationNotes(fixture.app, 'rls');
-	await writeFile(join(fixture.app, 'src/outbox/registry.ts'), registry);
+	await mkdir(join(fixture.app, 'src/listeners'), { recursive: true });
+	await writeFile(join(fixture.app, 'src/listeners/installedOutbox.ts'), listener);
 	await writeFile(join(fixture.app, 'src/outbox-publisher.contract.ts'), typeContract);
 	await writeFile(join(fixture.app, 'src/outbox-data.ts'), data);
 	await command(['run', 'check']);

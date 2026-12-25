@@ -36,7 +36,7 @@ const application: {
 		migrate: false;
 		onConstructed(owner: Application): undefined;
 	}): Promise<{ context: InitializedAppContext; application: Application }>;
-} = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
+} = await import(new URL('../composition.ts', import.meta.url).href);
 let owner: Application | undefined;
 const moduleFailures: unknown[] = [];
 let moduleServer: ReturnType<typeof createWebServer> | undefined;
@@ -47,7 +47,7 @@ try {
 			owner = application;
 		},
 	});
-	const file = Bun.file(new URL('../bootstrap/createApp.ts', import.meta.url));
+	const file = Bun.file(new URL('../composition.ts', import.meta.url));
 	const routes = buildModuleRoutes(app.context.dependencies, {
 		modules: [
 			{

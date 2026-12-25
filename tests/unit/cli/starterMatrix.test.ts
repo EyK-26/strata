@@ -108,9 +108,9 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										// Every generated environment boots past the framework's validation.
 										validateEnv(frameworkEnvSchema, envAssignments(env));
 										expect(env).not.toContain('TENANCY_DRIVER=');
-										expect(await readFile(join(app, 'src/config/app.ts'), 'utf8')).toContain(
-											`"tenancy": "${tenancy}"`,
-										);
+										expect(
+											(await readFile(join(app, 'src/app.ts'), 'utf8')).includes('tenancy: "rls",'),
+										).toBe(tenancy === 'rls');
 										const cookie = auth.startsWith('cookie');
 
 										expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);

@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import type { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, post } from '@getstrata/bootstrap/routes';
-import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { defineRoutes, post, resource } from '@getstrata/bootstrap/routes';
+import { Policy } from '@getstrata/core/auth/policy';
 import { defineModel, field } from '@getstrata/core/database/model';
 
-import { defineApp } from '../../../src/bootstrap/application.ts';
+import { applicationRoutes, composeDefinition } from '../../../src/bootstrap/application/compose';
 import { scimRoutes } from '../../../src/bootstrap/auth/accountApiRoutes';
 import { accountBrowserRoutes } from '../../../src/bootstrap/auth/accountBrowserRoutes';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';
@@ -33,7 +35,7 @@ const environment = {
 };
 
 async function paths(selection: Record<string, unknown>, tenancy: 'none' | 'rls') {
-	const app = defineApp({
+	const app = composeDefinition({
 		root: tmpdir(),
 		frontend: 'react',
 		tenancy,
@@ -41,8 +43,7 @@ async function paths(selection: Record<string, unknown>, tenancy: 'none' | 'rls'
 			url: env.APP_DATABASE_URL ?? '',
 		}),
 		ensureDatabase: async () => {},
-		renderPage: () => '',
-		outbox: { listeners: [] },
+		register: { renderPage: () => '' },
 		auth: defineAuth({ model: User, ...selection } as never),
 	} as never);
 
@@ -136,16 +137,15 @@ test('each sign-in provider is selected on its own', async () => {
 });
 
 test('command boots leave a provider without settings unconnected', async () => {
-	const app = defineApp({
+	const app = composeDefinition({
 		root: tmpdir(),
 		frontend: 'react',
-		renderPage: () => '',
+		register: { renderPage: () => '' },
 		tenancy: 'none',
 		database: (env: Readonly<Record<string, string | undefined>>) => ({
 			url: env.APP_DATABASE_URL ?? '',
 		}),
 		ensureDatabase: async () => {},
-		outbox: { listeners: [] },
 		auth: defineAuth({ model: User, guards: ['session'], saml: true, oidc: true } as never),
 	} as never);
 
@@ -163,7 +163,7 @@ test('SCIM is refused on a users model without the workspace field', () => {
 	}) {}
 
 	expect(() =>
-		defineApp({
+		composeDefinition({
 			root: tmpdir(),
 			frontend: 'api',
 			tenancy: 'none',
@@ -179,20 +179,19 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 		roleAbilities?: () => string[];
 		guards?: readonly string[];
 	}) =>
-		defineApp({
+		composeDefinition({
 			root: tmpdir(),
 			frontend: 'react',
-			renderPage: () => '',
 			tenancy: 'none',
 			database: () => ({ url: environment.APP_DATABASE_URL }),
 			ensureDatabase: async () => {},
-			outbox: { listeners: [] },
 			auth: defineAuth({
 				model: User,
 				guards: options.guards ?? ['session', 'api'],
 				...(options.roleAbilities ? { roleAbilities: options.roleAbilities } : {}),
 			} as never),
-			discovery: {
+			register: {
+				renderPage: () => '',
 				modules: [
 					{
 						name: 'products',
@@ -221,6 +220,71 @@ test('a route asking for an ability no role holds refuses the boot, naming where
 	await expect(inspect({ guards: ['session'] })).resolves.toBeDefined();
 });
 
+test('a resource() route of the application grants members its token abilities', async () => {
+	class ProductPolicy extends Policy {}
+
+	class ProductController {
+		list() {
+			return new Response();
+		}
+
+		index() {
+			return new Response();
+		}
+	}
+
+	const boot = (api: NonNullable<AppModule['routes']>) =>
+		composeDefinition({
+			root: tmpdir(),
+			frontend: 'react',
+			tenancy: 'none',
+			database: () => ({ url: environment.APP_DATABASE_URL }),
+			ensureDatabase: async () => {},
+			auth: defineAuth({ model: User, guards: ['session', 'api'] } as never),
+			routes: applicationRoutes({ api, web: defineRoutes({}) }),
+			register: { renderPage: () => '', policies: [ProductPolicy], modules: [] },
+		} as never).inspectRoutes(environment);
+
+	await boot(
+		defineRoutes({
+			products: resource('/products', ProductController, { model: User, only: ['index'] }),
+		}),
+	);
+	await expect(
+		boot(
+			defineRoutes({
+				archive: post('/archive', async () => new Response(), {
+					tokenAbility: 'products:archive',
+				}),
+			}),
+		),
+	).rejects.toThrow('requires the ability "products:archive"');
+});
+
+test('a boot refusal never quotes the secrets of its environment', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-boot-secret-'));
+
+	try {
+		await mkdir(join(root, 'src/policies'), { recursive: true });
+		await writeFile(
+			join(root, 'src/policies/A.ts'),
+			`throw new Error(${JSON.stringify(`bad key ${environment.SESSION_SECRET}`)});`,
+		);
+
+		const boot = composeDefinition({
+			root,
+			tenancy: 'none',
+			database: () => ({ url: environment.APP_DATABASE_URL }),
+			ensureDatabase: async () => {},
+			auth: defineAuth({ model: User, guards: ['session'] } as never),
+		} as never).inspectRoutes(environment);
+
+		await expect(boot).rejects.toThrow('src/policies/A.ts: bad key [redacted]');
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
 function inspectAbility(
 	options: {
 		tenancy?: 'none' | 'rls';
@@ -232,16 +296,16 @@ function inspectAbility(
 ) {
 	const { tenancy = 'none' } = options;
 
-	return defineApp({
+	return composeDefinition({
 		root: tmpdir(),
 		frontend: 'react',
-		renderPage: () => '',
 		tenancy,
 		database: () => ({ url: environment.APP_DATABASE_URL }),
 		ensureDatabase: async () => {},
-		outbox: { listeners: [] },
 		auth: defineAuth({ model: User, guards: ['api'], ...options.selection } as never),
-		discovery: {
+		register: {
+			renderPage: () => '',
+			listeners: [],
 			modules: [
 				{
 					name: 'products',
@@ -262,24 +326,6 @@ function inspectAbility(
 			: {}),
 	});
 }
-
-test("an application's own ability checker may grant what no list shows", async () => {
-	const checker = { tokenCan: () => true, requireAbility: () => undefined };
-
-	await expect(
-		inspectAbility({
-			tokenAbility: 'products:archive',
-			providers: [
-				{
-					name: 'products.abilities',
-					register({ container }: { container: ServiceContainer }) {
-						container.set(CORE_ABILITY_CHECKER_TOKEN, checker);
-					},
-				},
-			],
-		}),
-	).resolves.toBeDefined();
-});
 
 test('under row-level security only what a workspace request can hold counts as granted', async () => {
 	const selection = { workspaceGrants: { owner: [], admin: [], member: ['billing:read'] } };

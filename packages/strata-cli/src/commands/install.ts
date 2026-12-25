@@ -2,15 +2,14 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CAPABILITIES, type Capability, renderCapabilityMigration } from '../capabilities.ts';
-import { readFlag, switchOn, withoutComments } from '../configProperty.ts';
+import { addProperty, readFlag, switchOn, withoutComments } from '../configProperty.ts';
 import { environmentAddition, exampleAddition, settingValues } from '../environmentFile.ts';
+import { definitionChoices } from '../resolveApp.ts';
 import { closest } from '../suggest.ts';
 
 const AUTH_CONFIG = 'src/config/auth.ts';
 
-const APP_CONFIG = 'src/config/app.ts';
-
-const APPLICATION = 'src/bootstrap/createApp.ts';
+const APPLICATION = 'src/app.ts';
 
 const MIGRATIONS = 'src/db/migrations';
 
@@ -60,49 +59,87 @@ function assertReadable(root: string): void {
 	}
 }
 
+/**
+ * What the loaded definition selects. Refused without accounts, which every capability needs;
+ * a definition that does not load throws, so nothing is ever assumed about it.
+ */
+async function accountChoices(root: string, subject: string) {
+	const choices = await definitionChoices(root);
+
+	if (!choices) {
+		throw new Error(`No ${APPLICATION} here. Run bun strata install in the application directory.`);
+	}
+
+	const { auth } = choices;
+
+	if (!auth) {
+		throw new Error(
+			`${subject} needs accounts: give defineApplication in ${APPLICATION} an "auth" made by defineAuth, then run this again.`,
+		);
+	}
+
+	return { ...choices, auth };
+}
+
+function guards(auth: AccountChoices['auth']): readonly unknown[] {
+	return Array.isArray(auth.guards) ? auth.guards : [];
+}
+
+type AccountChoices = Awaited<ReturnType<typeof accountChoices>>;
+
+/** Whether the definition has the capability on, however its source writes that. */
+function isOn({ definition, auth }: AccountChoices, { application, flag }: Capability): boolean {
+	const settings = application ? definition : auth;
+
+	return flag.item ? guards(auth ?? {}).includes(flag.item) : Boolean(settings?.[flag.property]);
+}
+
 /** The call that holds a capability's switch, and the file it is in. */
 function switchOf(root: string, { application }: Capability) {
 	const file = application ? APPLICATION : AUTH_CONFIG;
 
-	const call = application ? 'defineApp' : 'defineAuth';
+	const call = application ? 'defineApplication' : 'defineAuth';
 
 	const config = source(root, file);
 
 	if (config === undefined) {
-		throw new Error(`No ${file} here. Run bun strata install in the application directory.`);
+		throw new Error(`No ${file} here: write the ${call} call of the application there.`);
 	}
 
 	return { file, call, config };
 }
 
-function listCapabilities(root: string, print: InstallPorts['print']): void {
+async function listCapabilities(root: string, print: InstallPorts['print']): Promise<void> {
+	const choices = await accountChoices(root, 'bun strata install');
+
 	for (const entry of CAPABILITIES) {
 		const { call, config } = switchOf(root, entry);
 
 		const state = readFlag(config, call, entry.flag.property, entry.flag.item);
 
-		const label = state === 'on' ? 'on' : state === 'code' ? 'set by code' : 'off';
+		const label = `${isOn(choices, entry) ? 'on' : 'off'}${state === 'code' ? ' (in code)' : ''}`;
 
-		print(`${entry.name.padEnd(12)}${label.padEnd(13)}${entry.summary}`);
+		print(`${entry.name.padEnd(12)}${label.padEnd(15)}${entry.summary}`);
 	}
 }
 
 /** Refused before anything changes: the application could not boot with the capability on. */
-function assertSupported(root: string, { name, browser, needs }: Capability): void {
-	const config = source(root, AUTH_CONFIG) ?? '';
-
+function assertSupported(
+	{ views, auth }: AccountChoices,
+	{ name, browser, needs }: Capability,
+): void {
 	if (browser) {
-		if (/\bfrontend["']?\s*:\s*["']api["']/.test(source(root, APP_CONFIG) ?? '')) {
+		if (!views) {
 			throw new Error(`${name} signs in through the browser and needs the React frontend.`);
 		}
 
-		if (readFlag(config, 'defineAuth', 'guards', 'session') === 'off') {
+		if (!guards(auth).includes('session')) {
 			throw new Error(`${name} needs the "session" guard in ${AUTH_CONFIG}.`);
 		}
 	}
 
 	for (const setting of needs ?? []) {
-		if (readFlag(config, 'defineAuth', setting) === 'off') {
+		if (auth[setting] === false) {
 			throw new Error(`${name} needs "${setting}", which ${AUTH_CONFIG} turns off.`);
 		}
 	}
@@ -117,12 +154,28 @@ function hasDependency(root: string, name: string): boolean {
 }
 
 /**
+ * A definition can read its tenancy from the environment, and this process has only one. The
+ * application's own schema says which one its tables were made for.
+ */
+function assertTenancyOfSchema(schemas: string, rls: boolean): void {
+	const [, written] =
+		/createFrameworkSchemaMigration\([^)]*\brls\s*:\s*(true|false)/.exec(schemas) ?? [];
+
+	if (written !== undefined && written !== String(rls)) {
+		throw new Error(
+			`${APPLICATION} ${rls ? 'has' : 'does not have'} tenancy "rls" in this environment, but the tables in ${MIGRATIONS} were written ${written === 'true' ? 'with' : 'without'} it. Run this with the environment the application runs with.`,
+		);
+	}
+}
+
+/**
  * The migration file for the capability's tables, unless one is there. SCIM needs one only in
  * an application without tenancy, whose account schema was written without its table.
  */
 function migrationFor(
 	root: string,
 	{ name, migration }: Capability,
+	rls: boolean,
 ): { file: string; content: string } | undefined {
 	if (!migration || !existsSync(join(root, MIGRATIONS))) {
 		return;
@@ -134,13 +187,15 @@ function migrationFor(
 		.map((file) => withoutComments(source(root, `${MIGRATIONS}/${file}`) ?? ''))
 		.join('\n');
 
+	assertTenancyOfSchema(schemas, rls);
+
+	// Without tenancy the account schema holds the SCIM table only when it says so.
 	const written =
 		schemas.includes(`${migration.factory}(`) ||
 		(name === 'scim' &&
-			!(
-				/createAccountSchemaMigration\([^)]*\brls\s*:\s*false/.test(schemas) &&
-				!/createAccountSchemaMigration\([^)]*\bscim\s*:\s*true/.test(schemas)
-			));
+			(rls ||
+				!schemas.includes('createAccountSchemaMigration(') ||
+				/createAccountSchemaMigration\([^)]*\bscim\s*:\s*true/.test(schemas)));
 
 	if (written) {
 		return;
@@ -150,8 +205,6 @@ function migrationFor(
 
 	const file = `${String(next).padStart(4, '0')}_${migration.suffix}`;
 
-	const rls = /\btenancy["']?\s*:\s*["']rls["']/.test(source(root, APP_CONFIG) ?? '');
-
 	return {
 		file: `${MIGRATIONS}/${file}.ts`,
 		content: renderCapabilityMigration(migration, file, name === 'scim' ? undefined : { rls }),
@@ -160,9 +213,46 @@ function migrationFor(
 
 const USER_MODEL = 'src/models/User.ts';
 
+/** The import with `field` among its names, laid out as the application's format check wants it. */
+function importingField(model: string): string {
+	return model.replace(
+		/import\s*\{([^}]*)\}\s*from\s*["']@getstrata\/core\/database\/model["'];/,
+		(statement, list: string) => {
+			const names = list.split(',').flatMap((name) => name.trim() || []);
+
+			if (names.includes('field')) {
+				return statement;
+			}
+
+			names.splice(names.indexOf('defineAccountModel') + 1, 0, 'field');
+
+			const from = '} from "@getstrata/core/database/model";';
+
+			const line = `import { ${names.join(', ')} ${from}`;
+
+			return line.length <= 80 ? line : `import {\n  ${names.join(',\n  ')},\n${from}`;
+		},
+	);
+}
+
+/** `tenant_id` added to the `fields` of the users model, or undefined when it cannot be. */
+function withTenantField(model: string): string | undefined {
+	const generated = /defineAccountModel\(\{\s*fields:\s*\{\s*\}\s*\}\)/;
+
+	const open = /^([ \t]*)fields:\s*\{(\r?\n)/m;
+
+	const edited = generated.test(model)
+		? model.replace(generated, 'defineAccountModel({\n  fields: { tenant_id: field.number() },\n})')
+		: open.test(model)
+			? model.replace(open, '$&$1  tenant_id: field.number(),$2')
+			: undefined;
+
+	return edited === undefined ? undefined : importingField(edited);
+}
+
 /**
  * SCIM writes each account's workspace, so the users model declares `tenant_id`. `content` is
- * set when it can be added after the `id` field; otherwise the developer adds it.
+ * set when it can be added; otherwise the developer adds it.
  */
 function userModelFor(root: string, { name }: Capability): { content?: string } | undefined {
 	const model = source(root, USER_MODEL);
@@ -171,13 +261,7 @@ function userModelFor(root: string, { name }: Capability): { content?: string } 
 		return;
 	}
 
-	const id = /^([ \t]*)id: field\.number\(\),(\r?\n)/m;
-
-	return {
-		content: id.test(model ?? '')
-			? model?.replace(id, '$&$1tenant_id: field.number(),$2')
-			: undefined,
-	};
+	return { content: model === undefined ? undefined : withTenantField(model) };
 }
 
 /** Add the settings the capability lacks to `.env.example`, then to an existing `.env`. */
@@ -216,14 +300,25 @@ async function installCapability(
 ): Promise<void> {
 	const { name, dependency, flag, required } = entry;
 
+	const choices = await accountChoices(root, name);
+
 	const { file, call, config } = switchOf(root, entry);
 
-	assertSupported(root, entry);
+	assertSupported(choices, entry);
 	assertReadable(root);
+
+	const migration = migrationFor(root, entry, choices.rls);
 
 	const state = readFlag(config, call, flag.property, flag.item);
 
-	const edited = switchOn(config, call, flag.property, flag.item);
+	const on = isOn(choices, entry);
+
+	// The application definition names only the capabilities it has.
+	const unnamed = !on && entry.application && state === 'absent';
+
+	const edited = unnamed
+		? addProperty(config, call, flag.property, 'true')
+		: switchOn(config, call, flag.property, flag.item);
 
 	const addsDependency = dependency !== undefined && !hasDependency(root, dependency.name);
 
@@ -245,8 +340,6 @@ async function installCapability(
 	}
 
 	const addedSettings = addSettings(root, entry);
-
-	const migration = migrationFor(root, entry);
 
 	const userModel = userModelFor(root, entry);
 
@@ -270,10 +363,14 @@ async function installCapability(
 		edited !== undefined;
 
 	// A switch written as code is the developer's to change.
-	const byHand = state === 'absent' || state === 'code';
+	const byHand = !on && !unnamed && (state === 'absent' || state === 'code');
 
 	if (!byHand) {
 		print(changed ? `Installed ${name}.` : `${name}: nothing to change.`);
+	}
+
+	if (on && state === 'code') {
+		print(`${file} sets ${flag.property} in code: it is on in this environment.`);
 	}
 
 	if (userModel && userModel.content === undefined) {
@@ -318,7 +415,7 @@ export async function installCommand(
 	const [requested] = args;
 
 	if (requested === undefined) {
-		listCapabilities(root, effects.print);
+		await listCapabilities(root, effects.print);
 
 		return;
 	}

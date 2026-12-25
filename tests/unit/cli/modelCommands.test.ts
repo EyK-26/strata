@@ -5,10 +5,10 @@ import { dirname, join, resolve } from 'node:path';
 
 import { reportModelDrift } from '../../../packages/strata-cli/src/commands/models';
 import { runTool, type Tool } from '../../../packages/strata-cli/src/commands/tools';
-import { findModelSources } from '../../../packages/strata-cli/src/modelFiles';
 import { makeModelCommand } from '../../../packages/strata-cli/src/scaffold/makeModel';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
 const harness = resolve(import.meta.dir, '../../helpers/boundTableHarness.ts');
@@ -146,6 +146,7 @@ export async function createApp(options) {
 `,
 	);
 
+	await writeFakeApplication(root, 'src/app.ts');
 	const { state } = await import(entry);
 
 	state.tables = [PRODUCT_TABLE, SHOP_TABLE];
@@ -485,7 +486,7 @@ test('--from-table takes its model name alone and refuses what is not a model', 
 
 	try {
 		process.chdir(app.root);
-		await writeFile('strata.config.ts', 'export default { application: "src/app.ts" };\n');
+		await writeFakeApplication(process.cwd(), 'src/app.ts');
 		for (const extra of [['--fields=name:string'], ['-m']]) {
 			await expect(makeModelCommand('Record', '--from-table', 'records', ...extra)).rejects.toThrow(
 				'takes the model name only',
@@ -560,21 +561,6 @@ test('model:show names no related model for a morphTo relation', async () => {
 	expect(relation).not.toHaveProperty('table');
 });
 
-test('models are also found in a modules directory outside src', async () => {
-	await using app = await application();
-
-	await mkdir(join(app.root, 'domain'), { recursive: true });
-	await writeFile(join(app.root, 'domain/Shop.ts'), SHOP);
-	await writeFile(
-		join(app.root, 'strata.config.ts'),
-		'export default { modulesDirectory: "domain" };',
-	);
-
-	const files = (await findModelSources(app.root)).map((source) => source.file);
-
-	expect(files).toContain(join(app.root, 'domain/Shop.ts'));
-});
-
 test('catalog text cannot leave the comment that reports it', async () => {
 	await using app = await application();
 
@@ -605,7 +591,7 @@ test('catalog text cannot leave the comment that reports it', async () => {
 	];
 	try {
 		process.chdir(app.root);
-		await writeFile('strata.config.ts', 'export default { application: "src/app.ts" };\n');
+		await writeFakeApplication(process.cwd(), 'src/app.ts');
 		await makeModelCommand('Record', '--from-table', 'records');
 	} finally {
 		process.chdir(previous);

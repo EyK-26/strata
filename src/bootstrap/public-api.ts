@@ -2,24 +2,17 @@ export {
 	APPLICATION_BILLING,
 	APPLICATION_OUTBOX,
 	APPLICATION_WEBHOOKS,
-	type AppDefinition,
-	type ApplicationAuthOptions,
-	type ApplicationAuthServices,
 	type BootMode,
-	type BootOptionsFor,
-	type BootstrapOptions,
 	type BootstrappedApp,
 	type BootstrappedAppFields,
 	type BootstrappedAppFor,
-	type CommandBootOptions,
 	type CommandBootstrappedApp,
 	type HttpBootstrappedApp,
 	type OutboxWorkerBootstrappedApp,
 	type WorkerBootstrappedApp,
-	applicationRoutes,
-	readyAfterMigration,
-	buildApplicationRoutes,
-	defineApp,
+	accountsOf,
+	bootApplication,
+	defineApplication,
 	serveApplication,
 } from './application';
 /**
@@ -48,19 +41,15 @@ export type { BuildModuleRoutesOptions, RouteSurface } from './buildModuleRoutes
 export { buildModuleRoutes } from './buildModuleRoutes.ts';
 export { cacheTagsForModelWrite, discoverModelTableNames } from './cache/modelCacheTags.ts';
 export {
-	APP_PORT_CONFIG_KEY,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	CORE_CACHE_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-	CSRF_TARGET_ORIGIN_CONFIG_KEY,
-	DATABASE_URL_CONFIG_KEY,
+	APPLICATION_SETTINGS,
 	DEFAULT_APP_PORT,
-	REDIS_URL_CONFIG_KEY,
 } from './config.ts';
 export { FRAMEWORK_FLAGS, frameworkEnvSchema } from './env.ts';
 export type { InitializedAppContext } from './application/context.ts';
@@ -72,7 +61,6 @@ export {
 	type StorageBindingOptions,
 } from './bindings/storage.ts';
 export type {
-	AppContext,
 	AppDependencies,
 	AppModule,
 	ApplicationCommand,
@@ -85,30 +73,26 @@ export type {
 	AppRouteMethodMap,
 	AppRouteValue,
 	BeforeAuthenticationRequest,
-	ConfigStore,
 	ModuleAbilities,
 	ModuleServices,
 	ModuleWorkspaceAbilities,
 	MutableAppDependencies,
-	ProviderContext,
 	RecordPolicyContext,
-	ServiceFactory,
-	ServiceProvider,
 } from './contracts.ts';
 export {
 	assertAppDependenciesComplete,
 	getRequiredDependency,
 	resolveService,
-	ServiceContainer,
 } from './contracts.ts';
 export type { CreateWebRoutesOptions } from './createWebRoutes.ts';
 export { createWebRoutes, mergeWebRoutes } from './createWebRoutes.ts';
-export type { DiscoveredJobClass, DiscoverJobsOptions, JobManifestEntry } from './discoverJobs.ts';
-export { discoverJobs } from './discoverJobs.ts';
-export type { DiscoverModelsOptions } from './discoverModels.ts';
-export { discoverModels } from './discoverModels.ts';
-export type { DiscoverModulesOptions } from './discoverModules.ts';
-export { createModuleDiscovery, ensureModulesLoaded } from './discoverModules.ts';
+export type {
+	DiscoveredJobClass,
+	JobManifestEntry,
+	Listener,
+	RegisteredDeclarations,
+	ScheduleDefinition,
+} from './discovery.ts';
 export type { CreateHealthRoutesOptions } from './health.ts';
 export { checkRedis, createHealthRoutes, pingDatabase } from './health.ts';
 export { resolveMembershipService } from './membershipService.ts';

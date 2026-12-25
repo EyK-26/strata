@@ -21,7 +21,7 @@ import {
 } from '../tests/helpers/isolatedPostgres.ts';
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 
-import { importApplication } from './generated-app.ts';
+import { importApplication, writeComposition } from './generated-app.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
@@ -120,6 +120,8 @@ async function main(): Promise<void> {
 			layers: layersFromFlags(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
+
+		writeComposition(app);
 
 		// Write .env as create-strata does: MFA is on by default and reads the private keyring.
 		createProjectEnvironment(app, 'integrations-smoke', features);

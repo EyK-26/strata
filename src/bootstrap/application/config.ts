@@ -69,9 +69,9 @@ export function loadApplicationConfig(
 
 	const appUrl = env.APP_URL?.trim() || 'http://localhost:3000';
 
-	const url = new URL(appUrl);
+	const url = URL.parse(appUrl);
 
-	if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+	if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
 		throw new TypeError('APP_URL must be an HTTP(S) URL without credentials.');
 	}
 

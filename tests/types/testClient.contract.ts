@@ -1,11 +1,9 @@
 /** Compiled against source and installed bootstrap declarations; not executed. */
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import type { ApplicationDefinition } from '@getstrata/bootstrap/application';
 import { createTestApp, createTestClient } from '@getstrata/bootstrap/testing';
 
-export async function testClientContract(
-	start: (environment: Readonly<Record<string, string | undefined>>) => Promise<BootstrappedApp>,
-): Promise<void> {
-	const test = await createTestApp({ environment: {}, start });
+export async function testClientContract(app: ApplicationDefinition): Promise<void> {
+	const test = await createTestApp(app, { environment: {} });
 
 	const browser = test.client();
 

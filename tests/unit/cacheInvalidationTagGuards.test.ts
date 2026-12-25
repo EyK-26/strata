@@ -8,8 +8,7 @@ import {
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createDeferredServices } from '@getstrata/core/contracts/container';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createDeferredServices, createServiceToken } from '@getstrata/core/contracts/token';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import type { QueueDispatcher } from '@getstrata/core/queue';

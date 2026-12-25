@@ -27,13 +27,20 @@ const moduleFile = async (source: string) => {
 const NOT_COMPARED = 'Models were not compared with the database: ';
 
 test('migrate runs no provider of the application for the drift line', async () => {
-	// As a provider would that opens a listener and fails before it registers the cleanup.
-	const remove = await moduleFile(`export default {
+	// A service that opens a listener and fails before it can be closed.
+	const remove = await moduleFile(`import { service } from "@getstrata/core/contracts/services";
+import { createServiceToken } from "@getstrata/core/contracts/token";
+
+export default {
   name: "drift-probe",
-  providers: [{ name: "drift-probe", register() {
-    Bun.serve({ port: 0, fetch: () => new Response() });
-    throw new TypeError("a provider ran");
-  } }],
+  providers: [
+    service(createServiceToken("drift-probe.service"), {
+      create() {
+        Bun.serve({ port: 0, fetch: () => new Response() });
+        throw new TypeError("a provider ran");
+      },
+    }),
+  ],
 };
 `);
 
@@ -54,7 +61,7 @@ test('a module that fails to load is reported by its own words, and migrate succ
 		const result = await app.strata(['migrate']);
 
 		expect(result).toMatchObject({ code: 0, stdout: 'No pending migrations.\n' });
-		expect(result.stderr).toContain(`${NOT_COMPARED}Cannot load infrastructure module `);
+		expect(result.stderr).toContain(`${NOT_COMPARED}Cannot load `);
 		expect(result.stderr).toContain('index.ts: the probe module is broken\n');
 		expect(result.stderr).not.toContain('TypeError');
 	} finally {

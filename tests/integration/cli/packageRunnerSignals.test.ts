@@ -4,6 +4,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { writeFakeApplication } from '../../unit/cli/fakeApplication';
+
 /**
  * Long-running commands as a generated app runs them: through a package runner (`bun run start`,
  * `bun run queue:work`), in a process group of their own, as a terminal or systemd starts them.
@@ -90,7 +92,7 @@ async function project(kind: 'start' | 'queue:work', expectedSignals: number) {
 	);
 
 	if (kind === 'start') {
-		await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+		await writeFakeApplication(root);
 		// The generated entrypoint's path: serveApplication over the boot environment's config.
 		await writeFile(
 			join(root, 'server.ts'),
@@ -114,7 +116,7 @@ await Bun.write("ready.json", JSON.stringify({ pid: process.pid, parent: process
 `,
 		);
 	} else {
-		await writeFile(join(root, 'strata.config.ts'), 'export default { application: "./app.ts" };');
+		await writeFakeApplication(root, 'app.ts');
 		// A worker application whose polling runs until its owner stops it.
 		await writeFile(
 			join(root, 'app.ts'),
@@ -160,6 +162,7 @@ export const createApp = bootstrapApp;
 		env: {
 			...shell,
 			APP_ENV: 'local',
+			QUEUE_DRIVER: 'redis',
 			JOURNAL: join(root, 'journal.log'),
 			EXPECTED_SIGNALS: String(expectedSignals),
 			SHUTDOWN_TIMEOUT_MS: '10000',

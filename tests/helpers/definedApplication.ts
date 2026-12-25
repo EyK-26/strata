@@ -7,8 +7,8 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 
 import {
 	createIsolatedPostgres,
@@ -20,7 +20,7 @@ export interface DefinedApplication {
 	readonly database: IsolatedPostgres;
 	readonly root: string;
 	readonly definition: AppDefinition<ApplicationAuthServices>;
-	readonly app: ReturnType<typeof defineApp<ApplicationAuthServices>>;
+	readonly app: ReturnType<typeof composeDefinition<ApplicationAuthServices>>;
 	/** The complete environment each boot receives; pass it as `environment`. */
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	/** Drops the database and the root folder; stop every booted application first. */
@@ -28,8 +28,8 @@ export interface DefinedApplication {
 }
 
 /**
- * A minimal `defineApp` application on its own empty PostgreSQL database, with no modules,
- * jobs or listeners unless `overrides.discovery` lists them. Boots read only `environment`.
+ * A minimal `composeDefinition` application on its own empty PostgreSQL database, with no modules,
+ * jobs or listeners unless `overrides.explicit` lists them. Boots read only `environment`.
  */
 export async function defineTestApplication(
 	overrides: Partial<AppDefinition<ApplicationAuthServices>> = {},
@@ -55,13 +55,10 @@ export async function defineTestApplication(
 	const definition: AppDefinition<ApplicationAuthServices> = {
 		root,
 		database: () => isolatedConnection(database),
-		models: [],
 
 		migrate: async () => {},
-		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		discovery: { modules: [], jobs: [], listeners: [] },
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('test.defined-application.auth'),
 			create: () => ({
@@ -90,7 +87,7 @@ export async function defineTestApplication(
 		database,
 		root,
 		definition,
-		app: defineApp(definition),
+		app: composeDefinition(definition),
 		environment,
 		async cleanup() {
 			try {

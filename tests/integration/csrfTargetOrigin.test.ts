@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN, CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { runWithAuthContext } from '@getstrata/core/auth/authContext';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import { ForbiddenError } from '@getstrata/core/errors/http';
@@ -16,9 +15,12 @@ import {
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationConfigProvider } from '../../src/bootstrap/application/services';
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 import { createMockDependencies } from '../unit/testHelpers';
 
 const targetOrigin = 'https://forms.example.test';
@@ -280,11 +282,11 @@ test('the validated target is captured instead of following later caller mutatio
 test('HttpKernel uses explicit config for web and cookie API routes without an app wrapper', async () => {
 	const container = new ServiceContainer();
 
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
 	container.set(CORE_AUTH_TOKEN, new AuthManager({ authenticate: () => authFixtureOutcome(null) }));
-	container.set(CORE_CONFIG_TOKEN, config);
-	config.set('http.csrf.targetOrigin', targetOrigin);
+	container.set(APPLICATION_SETTINGS, config);
+	config.csrfTargetOrigin = targetOrigin;
 	const kernel = createHttpKernel(createMockDependencies(container));
 
 	try {
@@ -303,10 +305,10 @@ test('HttpKernel uses explicit config for web and cookie API routes without an a
 test('HttpKernel refuses an invalid explicit policy during construction', () => {
 	const container = new ServiceContainer();
 
-	const config = new ConfigStore();
+	const config = runtimeSettings();
 
-	container.set(CORE_CONFIG_TOKEN, config);
-	config.set('http.csrf.targetOrigin', 'https://forms.example.test/path');
+	container.set(APPLICATION_SETTINGS, config);
+	config.csrfTargetOrigin = 'https://forms.example.test/path';
 	expect(() => createHttpKernel(createMockDependencies(container))).toThrow(TypeError);
 });
 
@@ -314,12 +316,9 @@ test('the application config provider binds only an explicitly supplied CSRF tar
 	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 	const container = new ServiceContainer();
 
-	const config = new ConfigStore();
-
 	delete process.env.CSRF_TARGET_ORIGIN;
 	const context = {
 		container,
-		config,
 		dependencies: { container },
 		invoke: () => {
 			throw new Error('This structural provider test must not invoke persistence.');
@@ -333,20 +332,20 @@ test('the application config provider binds only an explicitly supplied CSRF tar
 		);
 
 	await register();
-	expect(config.get('http.csrf.targetOrigin')).toBeUndefined();
+	expect(container.resolve(APPLICATION_SETTINGS).csrfTargetOrigin).toBeUndefined();
 	process.env.CSRF_TARGET_ORIGIN = targetOrigin;
 	await register();
-	expect(config.get('http.csrf.targetOrigin')).toBe(targetOrigin);
+	expect(container.resolve(APPLICATION_SETTINGS).csrfTargetOrigin).toBe(targetOrigin);
 });
 
 for (const value of [null, 42, false, {}, []]) {
 	test(`untyped configuration cannot bypass startup validation: ${JSON.stringify(value)}`, () => {
 		const container = new ServiceContainer();
 
-		const config = new ConfigStore();
+		const config = runtimeSettings();
 
-		container.set(CORE_CONFIG_TOKEN, config);
-		config.set('http.csrf.targetOrigin', value);
+		container.set(APPLICATION_SETTINGS, config);
+		Object.assign(config, { csrfTargetOrigin: value });
 		expect(() => createHttpKernel(createMockDependencies(container))).toThrow(TypeError);
 	});
 }

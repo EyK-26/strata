@@ -79,12 +79,12 @@ for (const [frontend, auth] of [
 
 		const read = (path: string) => readFileSync(join(targetDir, path), 'utf8');
 
-		expect(read('src/models/register.ts')).toContain(
-			'modelDefinitions = Object.freeze([WorkProject, WorkTask,',
-		);
-		expect(read('src/outbox/registry.ts')).toContain('[workTrackerListener]');
+		expect(read('src/listeners/workTracker.ts')).toContain('workTrackerListener as default');
 		expect(read('src/routes/api.ts')).toContain('[WorkTrackerController, "store"]');
-		expect(read('src/routes/web.ts')).toContain('[WorkTrackerController, "storeFromPage"]');
+
+		if (plan.decisions.serverViews) {
+			expect(read('src/routes/web.ts')).toContain('[WorkTrackerController, "storeFromPage"]');
+		}
 
 		expect(read('src/domain/workTracker.ts')).toContain(
 			'await gate(tx).authorize("work","mutateTask",principal,organizationId)',

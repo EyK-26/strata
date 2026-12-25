@@ -195,7 +195,7 @@ test.skipIf(process.platform === 'win32')(
 test('RLS migration failure rolls back only new output, reports no success and permits retry', async () => {
 	await setup();
 	await mkdir('src/config', { recursive: true });
-	await writeFile('src/config/app.ts', 'export default { tenancy: "rls" };\n');
+	await writeFile('src/app.ts', 'export default { auth: {}, tenancy: "rls" };\n');
 	await mkdir('src/db', { recursive: true });
 	await writeFile('src/db/migrations', 'Application-owned file');
 	const output = captureConsole();
@@ -203,7 +203,7 @@ test('RLS migration failure rolls back only new output, reports no success and p
 	try {
 		await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('not a directory');
 		expect(output.logs).toEqual([]);
-		expect((await readdir('src')).sort()).toEqual(['config', 'db']);
+		expect((await readdir('src')).sort()).toEqual(['app.ts', 'config', 'db']);
 		expect(await readFile('src/db/migrations', 'utf8')).toBe('Application-owned file');
 		await rm('src/db/migrations');
 		await mkdir('src/db/migrations');

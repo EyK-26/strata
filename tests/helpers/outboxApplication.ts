@@ -12,11 +12,7 @@ import type {
 	DatabaseSession,
 	TransactionSession,
 } from '@getstrata/core/database/session';
-import {
-	createOutboxMigration,
-	createSqlOutboxBindings,
-	type SqlOutbox,
-} from '@getstrata/core/events/outbox';
+import { createSqlOutboxBindings, type SqlOutbox } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import type {
@@ -27,6 +23,7 @@ import type {
 	SqlStatement,
 	Terminal,
 } from '../../src/core/database/driverPorts';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 
 import {
 	createIsolatedPostgres,

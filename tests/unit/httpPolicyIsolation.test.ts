@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { readClientIp } from '@getstrata/core/http/clientIp';
@@ -13,9 +11,12 @@ import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddlewar
 import { isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -46,7 +47,7 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 	const make = (policy: typeof policyA) => {
 		const container = new ServiceContainer();
 
-		container.set(CORE_CONFIG_TOKEN, new ConfigStore());
+		container.set(APPLICATION_SETTINGS, runtimeSettings());
 
 		return createHttpKernel(
 			createMockDependencies(container, undefined, undefined, undefined, {

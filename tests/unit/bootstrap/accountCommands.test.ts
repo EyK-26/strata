@@ -485,7 +485,7 @@ describe('workspace commands and application fixtures', () => {
 		assert.ok(values);
 
 		expect(await verifyPassword(user.password, String(values[2]))).toBe(true);
-		expect(values.slice(3, 7)).toEqual([true, expect.anything(), 7, true]);
+		expect(values.slice(3, 7)).toEqual([expect.anything(), 7, true, true]);
 		const protectedSecret = String(values[7]);
 
 		const secret = createMfaSecretCodec(environment).revealMfaSecret(protectedSecret);
@@ -504,7 +504,7 @@ describe('workspace commands and application fixtures', () => {
 		const user = await (await setup()).users.create();
 
 		expect(user.code()).toBeUndefined();
-		expect(fake.statements[0]?.params.slice(3)).toEqual([false, null]);
+		expect(fake.statements[0]?.params.slice(3)).toEqual([null, false]);
 		expect(fake.authorities.map((x) => x.authority)).toEqual(['runtime']);
 		await expect((await scoped({}, false).setup()).users.create()).rejects.toThrow(
 			'returned no row',
@@ -537,7 +537,7 @@ describe('workspace commands and application fixtures', () => {
 			outbox: { processNext: async () => false },
 		});
 
-		await expect(bare.users.delete(20)).rejects.toThrow('defineApp.auth.accounts');
+		await expect(bare.users.delete(20)).rejects.toThrow('defineApplication.auth.accounts');
 	});
 	test('local administrator enrollment returns the same factor stored under encryption', async () => {
 		const fake = fakeBoot({});

@@ -1,10 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
-
+import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import { inMemoryDependencies, startProviderContext } from '../helpers/providerContext';
 
-const startContext = (providers: readonly ServiceProvider[]) =>
+const startContext = (providers: readonly AssemblyStep[]) =>
 	startProviderContext([inMemoryDependencies(), ...providers], {
 		connection: 'main',
 		definition: { providers: [] },

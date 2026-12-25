@@ -4,10 +4,10 @@ import { join } from 'node:path';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import { renderPackageJson } from '../../../packages/strata-starter/src/renderProjectMetadata';
+import type { AssemblyStep } from '../../../src/bootstrap/application/assembly';
+import { createBootContainer } from '../../../src/bootstrap/application/bootContainer';
 import { createApplicationConfigProvider } from '../../../src/bootstrap/application/services';
-import { CSRF_TARGET_ORIGIN_CONFIG_KEY } from '../../../src/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '../../../src/core/contracts/container';
-import type { ServiceProvider } from '../../../src/core/contracts/di';
+import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 
 describe('starter template CLI', () => {
 	test('depends on @getstrata/cli and uses strata scripts', async () => {
@@ -130,10 +130,10 @@ test('CSRF deployment guidance and env example describe the optional public targ
 		createApplicationConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),
 	);
 
-	expect(values.get(CSRF_TARGET_ORIGIN_CONFIG_KEY)).toBe('https://app.example.com');
+	expect(values.csrfTargetOrigin).toBe('https://app.example.com');
 	const unset = await registerConfig(createApplicationConfigProvider(appConfig, {}));
 
-	expect(unset.has(CSRF_TARGET_ORIGIN_CONFIG_KEY)).toBe(false);
+	expect(unset.csrfTargetOrigin).toBeUndefined();
 	const { createCsrfMiddleware } = await import('@getstrata/core/http/csrfMiddleware');
 
 	expect(() =>
@@ -156,23 +156,21 @@ const appConfig = {
 	logLevel: 'info' as const,
 };
 
-async function registerConfig(provider: ServiceProvider): Promise<ConfigStore> {
-	const config = new ConfigStore(),
-		container = new ServiceContainer();
+async function registerConfig(provider: AssemblyStep) {
+	const container = createBootContainer();
 
 	const invoke = async () => {
 		throw new Error('Config registration must not invoke persistence.');
 	};
 
 	await provider.register?.({
-		config,
 		container,
 		invoke,
 		dependencies: { container, invoke },
 		onCleanup: () => {},
 	});
 
-	return config;
+	return container.resolve(APPLICATION_SETTINGS);
 }
 
 test("config providers capture each owner's debug setting before registration", async () => {
@@ -184,6 +182,6 @@ test("config providers capture each owner's debug setting before registration", 
 
 	firstEnv.APP_DEBUG = 'false';
 	secondEnv.APP_DEBUG = 'true';
-	expect((await registerConfig(first)).get('app.debug')).toBe(true);
-	expect((await registerConfig(second)).get('app.debug')).toBe(false);
+	expect((await registerConfig(first)).debug).toBe(true);
+	expect((await registerConfig(second)).debug).toBe(false);
 });

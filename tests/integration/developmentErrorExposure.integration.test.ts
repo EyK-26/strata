@@ -63,7 +63,7 @@ async function serve(environment: Record<string, string | undefined>) {
 	const fixture = await defineTestApplication(
 		{
 			frontend: 'react',
-			renderPage: () => 'page',
+			register: { renderPage: () => 'page' },
 			// A web route: a page for a browser, JSON for a client that asks for it.
 			routes: (dependencies) =>
 				createHttpKernel(dependencies).routes({ '/boom': () => fail() }, { surface: 'web' }),
@@ -82,7 +82,8 @@ async function serve(environment: Record<string, string | undefined>) {
 	);
 	fail = (await import(source)).boom;
 
-	const booted = await fixture.app.createAppServer({
+	const booted = await fixture.app.boot({
+		mode: 'http',
 		environment: { ...fixture.environment, FRONTEND_MODE: 'react', ...environment },
 		server: { port: 0 },
 	});
@@ -138,6 +139,10 @@ const DEPLOYABLE = {
 	SESSION_SECRET: 'exposure-test-session-Vq7n2kLmZx9rT4sW8bYc',
 	SIGNED_URL_SECRET: 'exposure-test-signed-Vq7n2kLmZx9rT4sW8bYc',
 	FEATURE_MFA: 'false',
+	CACHE_DRIVER: 'array',
+	QUEUE_DRIVER: 'sync',
+	STORAGE_DRIVER: 'local',
+	MAIL_DRIVER: 'log',
 	MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 	AUTH_DEV_HEADERS: 'false',
 };

@@ -1,11 +1,11 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { composeMiddleware, requestIdMiddleware } from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
 
 import { HttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 

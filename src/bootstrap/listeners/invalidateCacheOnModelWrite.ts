@@ -26,7 +26,7 @@ import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import { cacheTagsForModelWrite } from '../cache/modelCacheTags';
 import type { AppModule } from '../contracts';
-import type { ListenerDeclarations } from '../discoverListeners';
+import type { ListenerDeclarations } from '../listeners';
 
 const ACTIONS = ['created', 'updated', 'deleted', 'restored', 'force-deleted'] as const;
 

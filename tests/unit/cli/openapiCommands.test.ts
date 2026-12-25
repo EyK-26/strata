@@ -16,6 +16,7 @@ import {
 } from '../../../packages/strata-cli/src/openapi';
 import { compileRoutePlan } from '../../../src/bootstrap/routeCompiler';
 
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, mockProcessExit, repoRoot } from './helpers';
 
 const tempDirectories: string[] = [];
@@ -91,7 +92,10 @@ export async function inspectRoutes(environment) {
 `,
 			);
 
-			const commands = applicationCommands({ root, application });
+			const commands = applicationCommands({
+				root,
+				application: await writeFakeApplication(root, 'application.ts'),
+			});
 
 			const generate = await commands['openapi:generate']?.();
 

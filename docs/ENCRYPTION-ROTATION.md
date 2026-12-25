@@ -67,7 +67,7 @@ Generate a new encryption key under a new ID, retain all keys needed for existin
 
 ## Explicit maintenance tooling
 
-The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` that `defineApp` returns when `auth.accounts` names the account directory. For another table, follow the same steps.
+The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` of an application with `auth`. For another table, follow the same steps.
 
 1. Add the checkpoint table in a migration:
 
@@ -85,11 +85,12 @@ The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFiel
    policies govern access to both the target and checkpoint tables.
 
 ```ts
+import { bootApplication } from '@getstrata/bootstrap/application';
 import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
 import { runFieldEncryptionRotationBatch } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { bootstrapApp } from '../bootstrap/createApp.ts';
+import app from '../app.ts';
 
 type Contact = { id: number; email: string; email_lookup: string };
 
@@ -108,17 +109,13 @@ export async function rotateContacts(): Promise<void> {
 		throw new Error('Rotation needs KMS_ENCRYPTION_KEYRING.');
 	}
 
-	const app = await bootstrapApp({
-		migrate: false,
-		mode: 'command',
-		environment,
-	});
+	const boot = await bootApplication(app, { environment });
 
 	const run = Date.now().toString(36);
 
 	try {
-		// RLS apps: app.operations, the separately validated operations role.
-		const invoke = app.operations ?? app.invoke;
+		// RLS apps: boot.operations, the separately validated operations role.
+		const invoke = boot.operations ?? boot.invoke;
 
 		for (const mode of ['rotate', 'audit'] as const) {
 			for (let completed = false; !completed;) {
@@ -151,13 +148,13 @@ export async function rotateContacts(): Promise<void> {
 			}
 		}
 	} finally {
-		const stopped = await app.application.stop();
+		const stopped = await boot.application.stop();
 		if (!stopped.successful) throw new Error('Application shutdown failed.');
 	}
 }
 ```
 
-Register the function as a command in `src/cli/register.ts`.
+Export it from a command file in `src/commands`.
 
 A field encrypts plaintext values only with `plaintext: 'encrypt'`, and only in `rotate` mode;
 its lookup column may then hold nothing yet, the normalized value or the target lookup.

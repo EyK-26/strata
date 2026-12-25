@@ -10,6 +10,8 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
+import { writeSourceTsconfig } from '../helpers/sourceTsconfig';
+import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 test('rollback steps use application history across backfilled batches', () =>
 	withIsolatedPostgres(async ({ url }) => {
@@ -118,7 +120,7 @@ test(
 					cmd: [
 						process.execPath,
 						'--no-env-file',
-						`--tsconfig-override=${join(repo, 'tsconfig.json')}`,
+						`--tsconfig-override=${join(root, 'tsconfig.json')}`,
 						join(repo, 'packages/strata-cli/cli.ts'),
 						...args,
 					],
@@ -156,10 +158,8 @@ test(
 
 			try {
 				await mkdir(directory);
-				await writeFile(
-					join(root, 'strata.config.ts'),
-					'export default { application: "app.ts" };',
-				);
+				await writeSourceTsconfig(join(root, 'tsconfig.json'));
+				await writeFakeApplication(root, 'app.ts');
 				await writeFile(
 					join(root, 'app.ts'),
 					`

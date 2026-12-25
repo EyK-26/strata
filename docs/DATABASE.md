@@ -85,8 +85,7 @@ export class Note extends defineModel({
 export type NoteRecord = ModelAttributes<Note>;
 ```
 
-Add both classes to the generated `src/models/register.ts` model list, keeping
-existing entries. In lower-level application composition, pass `models: [Note,
+Boot registers both because `src/models` exports them. In lower-level application composition, pass `models: [Note,
 Category]` to `createDatabaseBindings`. Each application snapshots the declarations before serving
 work. The class supplies the field types, table and construction rules.
 
@@ -174,7 +173,7 @@ also emit save/update hooks. Raw table and bulk-query writes do not run per-mode
 
 For commit-aware effects, declare `defineModelListener(Model, 'restored', handler)` or
 `defineModelListener(Model, 'force-deleted', handler)` from
-`@getstrata/bootstrap/discoverListeners`, and include the returned declarations in application
+`@getstrata/bootstrap/listeners`, and include the returned declarations in application
 discovery. These listeners run after commit and are discarded on rollback. A force-deleted
 listener receives only the deleted primary key as `{ id }`. Transactional model listeners
 remain inside the explicit transaction, before the model's after observer.
@@ -374,12 +373,9 @@ pending work. Preview and apply both refuse changed applied definitions before
 running any pending migrations. Restore the original file and add a migration
 for the change.
 
-`defineApp` discovers `src/db/migrations` when `migrations` is omitted or set to
-`{}`. Applications without file migrations can omit that directory. Set
-`migrations.directory` relative to the application root to use a different,
-required directory. Migration commands load the current inventory for each
-operation. Status and preview inspect an existing history with a login that can
-read it.
+The application's migrations are the files in `src/db/migrations`; an application without
+file migrations can omit that directory. Migration commands load the current inventory for
+each operation. Status and preview inspect an existing history with a login that can read it.
 
 HTTP startup captures the file inventory for `/ready` and `/health`. Pending
 files and checksum mismatches return HTTP 503. Probes read history with the
@@ -387,10 +383,7 @@ runtime role. Startup applies migrations when explicitly requested with
 `migrate: true`. An HTTP boot that applies file migrations uses the same inventory
 for execution and readiness. Command and worker startup loads the files when
 asked to apply them. Route inspection skips migration
-inventory and database probes. An application-owned `migrate` callback replaces
-the apply step. File-based status, rollback, fresh and HTTP readiness continue to
-use the configured directory. For a schema managed entirely by the application,
-use the application's `health` callback to check its requirements.
+inventory and database probes.
 
 `migrate:fresh` replaces the `public` schema and reapplies the current migration
 files. It works after a branch change and does not execute down methods. Run it

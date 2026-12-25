@@ -8,7 +8,7 @@ import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
 
-import { APPLICATION_ENTRY } from './generated-app.ts';
+import { writeComposition } from './generated-app.ts';
 import { installerEnvironment } from './installer-environment';
 
 const repo = dirname(import.meta.dir);
@@ -93,7 +93,7 @@ try {
 	);
 	const shop = join(root, 'shop');
 
-	const settings = await Bun.file(join(shop, 'src/config/app.ts')).text();
+	const settings = await Bun.file(join(shop, 'src/app.ts')).text();
 
 	assert.match(settings, /frontend:\s*"react"/);
 	assert.match(settings, /tenancy:\s*"rls"/);
@@ -146,6 +146,7 @@ try {
 		'0010_shop.ts.txt': 'src/db/migrations/0010_shop.ts',
 		'shop.test.ts.txt': 'tests/shop.test.ts',
 		'CatalogPage.tsx.txt': 'resources/js/Pages/Shop/Catalog.tsx',
+		'PrepareReceipt.ts.txt': 'src/listeners/Shop/PrepareReceipt.ts',
 	};
 
 	const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
@@ -156,6 +157,8 @@ try {
 		[...strata, 'make:listener', 'Shop/PrepareReceipt', '--event=order.placed', '--durable'],
 		installEnv,
 	);
+	// The shop's module and test boot the application in process.
+	writeComposition(shop);
 	for (const [source, target] of Object.entries(sources)) {
 		const destination = join(shop, target);
 
@@ -183,6 +186,8 @@ try {
 			TOKEN_HASH_PEPPER: crypto.randomUUID(),
 			SIGNED_URL_SECRET: crypto.randomUUID(),
 			CACHE_DRIVER: 'redis',
+			QUEUE_DRIVER: 'redis',
+			MAIL_DRIVER: 'smtp',
 			REDIS_URL: redisUrl,
 			MAIL_HOST: '127.0.0.1',
 			MAIL_PORT: String(mail.smtpPort),
@@ -202,7 +207,7 @@ try {
 		const migrate = ['bun', '--no-env-file', 'run', 'db:migrate'];
 
 		run(shop, migrate, migrationEnv);
-		const composition = [APPLICATION_ENTRY, 'src/models/register.ts', 'src/routes/api.ts'];
+		const composition = ['src/app.ts', 'src/routes/api.ts'];
 
 		const readComposition = () =>
 			Promise.all(composition.map((path) => Bun.file(join(shop, path)).text()));
@@ -217,7 +222,7 @@ try {
 		);
 		await copyFile(
 			join(repo, 'tests/fixtures/commercial/CatalogStockCommand.ts.txt'),
-			join(shop, 'src/cli/commands/CatalogStockCommand.ts'),
+			join(shop, 'src/commands/CatalogStockCommand.ts'),
 		);
 		assert.deepEqual(await readComposition(), original);
 		run(shop, migrate, migrationEnv);

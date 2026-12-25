@@ -1,10 +1,10 @@
-import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
+import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import {
 	type ApplicationContextHandle,
 	type ApplicationContextOptions,
@@ -14,16 +14,16 @@ import {
 
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
-/** Options for `defineApp`'s provider adapter; `providersFromScope` adds to the listed providers. */
+/** Options for `defineApplication`'s provider adapter; `providersFromScope` adds to the listed providers. */
 export type ProviderContextOptions = Omit<ApplicationContextOptions, 'providersFromScope'> &
 	Partial<Pick<ApplicationContextOptions, 'providersFromScope'>>;
 
 /**
- * The adapter `defineApp` runs its `ServiceProvider`s through (module providers, context
+ * The adapter `defineApplication` runs its `ServiceProvider`s through (module providers, context
  * providers and its own), given the providers one boot selects, in order.
  */
 export function providerContext(
-	providers: readonly ServiceProvider[],
+	providers: readonly AssemblyStep[],
 	options: ProviderContextOptions = unopenedContextOptions(),
 ): ApplicationContextHandle {
 	const fromScope = options.providersFromScope;
@@ -35,7 +35,7 @@ export function providerContext(
 }
 
 export function startProviderContext(
-	providers: readonly ServiceProvider[],
+	providers: readonly AssemblyStep[],
 	options?: ProviderContextOptions,
 ): Promise<InitializedAppContext> {
 	return providerContext(providers, options).start();
@@ -56,7 +56,7 @@ export function unopenedContextOptions(): ProviderContextOptions {
 }
 
 /** The cache and storage every context must publish, kept in memory and closed with it. */
-export function inMemoryDependencies(): ServiceProvider {
+export function inMemoryDependencies(): AssemblyStep {
 	return {
 		name: 'test.in-memory-dependencies',
 		register({ dependencies, onCleanup }) {

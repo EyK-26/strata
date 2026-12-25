@@ -6,7 +6,6 @@ import {
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import {
 	defineRoutes,
@@ -23,6 +22,8 @@ import type { Middleware } from '@getstrata/core/http/middleware';
 import { defineThrottles } from '@getstrata/core/http/throttleMiddleware';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 

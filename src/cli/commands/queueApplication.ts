@@ -1,15 +1,18 @@
-import {
-	type AppDefinition,
-	type ApplicationAuthServices,
-	type BootstrapOptions,
-	type CommandBootstrappedApp,
-	defineApp,
-	type WorkerBootstrappedApp,
+import type {
+	ApplicationAuthServices,
+	CommandBootstrappedApp,
+	WorkerBootstrappedApp,
 } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+
+import {
+	type AppDefinition,
+	type BootstrapOptions,
+	composeDefinition,
+} from '../../bootstrap/application/compose';
 
 /** The reference CLI has no HTTP transport, so nothing ever asks it to authenticate. */
 const REFERENCE_AUTH: ApplicationAuthServices = Object.freeze({
@@ -62,12 +65,10 @@ function referenceQueueDefinition(
 		tenancy: environment.TENANCY_DRIVER === 'rls' ? 'rls' : 'none',
 		frontend: 'api',
 		database: referenceDatabase,
-		models: [],
 		migrate: async () => {},
-		outbox: { listeners: [] },
 		auth: { token: REFERENCE_AUTH_TOKEN, create: () => REFERENCE_AUTH },
-		// Modules are passed in; jobs are discovered from src/jobs as before; no durable listeners.
-		discovery: { modules, listeners: [] },
+		// Modules are passed in and jobs are discovered from src/jobs; nothing else is the queue's.
+		register: { modules, models: [], policies: [], listeners: [], providers: [] },
 	};
 }
 
@@ -79,7 +80,7 @@ interface QueueBootOptions {
 }
 
 /**
- * The reference application's queue and command boot, through the same `defineApp`
+ * The reference application's queue and command boot, through the same `defineApplication`
  * composition as a generated application. Its process entrypoint captures the environment
  * once; pool ownership belongs to this one application.
  */
@@ -104,11 +105,11 @@ async function bootQueueApplication(
 	// Explicit keyring settings are validated in every environment, before this boot.
 	assertProductionSecrets(environment);
 
-	const { bootstrapApp } = defineApp(
+	const { boot } = composeDefinition(
 		referenceQueueDefinition(environment, process.cwd(), bootOptions.modules ?? []),
 	);
 
-	return bootstrapApp({
+	return boot({
 		environment,
 		...(bootOptions.logging ? { logging: bootOptions.logging } : {}),
 		migrate: false,

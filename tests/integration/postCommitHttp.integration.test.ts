@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -17,6 +16,7 @@ import { appLogger } from '@getstrata/core/logging/logger';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { SQL } from 'bun';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { restoreEnvVar } from '../helpers/restoreEnv';

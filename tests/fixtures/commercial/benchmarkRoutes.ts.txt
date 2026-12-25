@@ -51,7 +51,7 @@ const browse = { auth: 'required', ability: 'shop:catalog' } as const;
 
 export default {
 	name: 'benchmark',
-	durableListeners: [...workerBenchListeners],
+	listeners: [...workerBenchListeners],
 	routes: defineRoutes({
 		probe: get('/auth-probe', [BenchmarkController, 'probe'], browse),
 		invalidate: post('/invalidate', [BenchmarkController, 'invalidate'], browse),

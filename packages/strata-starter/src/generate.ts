@@ -17,18 +17,8 @@ import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
 import { renderAuthConfig } from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
-import {
-	renderConfigTs,
-	renderCreateAppTs,
-	renderOutboxRegistryTs,
-	renderPoliciesRegisterTs,
-	renderScheduleTs,
-	renderServerTs,
-	renderStrataConfigTs,
-} from './renderBootstrap.ts';
+import { renderApplicationTs } from './renderBootstrap.ts';
 import { CI_WORKFLOW, renderCiWorkflow } from './renderCi.ts';
-import { renderCliRegisterTs } from './renderCli.ts';
-import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import {
 	POSTGRES_ROLE_SCRIPT,
 	renderDockerCompose,
@@ -51,10 +41,10 @@ import { renderHttpFiles } from './renderHttp.ts';
 import { renderIntegrationMigrations } from './renderIntegrationMigrations.ts';
 import {
 	renderAccountSchemaMigration,
-	renderOutboxMigration,
+	renderFrameworkSchemaMigration,
 	renderSeedTs,
 } from './renderMigrations.ts';
-import { renderModelsRegister, renderUserFactory, renderUserModel } from './renderModels.ts';
+import { renderUserModel } from './renderModels.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
 import type { GenerateOptions } from './types.ts';
@@ -149,28 +139,14 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	// Compose mounts this one file as its init script; rerun it by hand on an existing volume.
 	writeText(join(targetDir, POSTGRES_ROLE_SCRIPT), postgresInit);
 
-	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
 	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
-	writeText(join(src, 'bootstrap/server.ts'), renderServerTs());
-	writeText(join(targetDir, 'strata.config.ts'), renderStrataConfigTs());
-	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(projectName, plan));
-
-	writeText(join(src, 'bootstrap/ensureDatabase.ts'), renderEnsureDatabaseTs(projectName, plan));
-
-	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
-	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs(plan));
-	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs());
+	writeText(join(src, 'app.ts'), renderApplicationTs(projectName, plan));
 	writeText(
 		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
 		renderEncryptionRotationMigration(plan),
 	);
 
-	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs());
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
-	writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
-
-	writeText(join(src, 'policies/register.ts'), renderPoliciesRegisterTs());
-	writeText(join(src, 'models/register.ts'), renderModelsRegister());
 
 	if (decisions.rls) {
 		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs());
@@ -178,14 +154,14 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'db/runtimeGrants.ts'));
 	}
 
-	writeText(join(src, 'db/migrations/0001_account_schema.ts'), renderAccountSchemaMigration(plan));
-	writeText(join(src, 'db/migrations/0002_outbox.ts'), renderOutboxMigration(plan));
+	writeText(join(src, 'db/migrations/0001_framework.ts'), renderFrameworkSchemaMigration(plan));
+	writeText(join(src, 'db/migrations/0002_account_schema.ts'), renderAccountSchemaMigration(plan));
 
 	for (const [path, source] of Object.entries(renderIntegrationMigrations(plan))) {
 		writeText(join(src, path), source);
 	}
 
-	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
+	writeText(join(src, 'db/seed.ts'), renderSeedTs());
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}
@@ -378,7 +354,7 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 		const explicitPath =
 			target && (target.startsWith('./') || target.startsWith('../') || isAbsolute(target));
 
-		if (!explicitPath && existsSync(join(cwd, 'src/bootstrap/createApp.ts'))) {
+		if (!explicitPath && existsSync(join(cwd, 'src/app.ts'))) {
 			throw new Error(
 				'This directory is already a Strata project. Add capabilities with bun strata install, or give an explicit path for a new app.',
 			);

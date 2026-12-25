@@ -2,7 +2,7 @@ import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { resolveAuthUserDirectory } from '@getstrata/core/contracts/serviceTokens';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
-import type { ServiceContainerLike } from '../contracts/container';
+import type { ServiceResolver } from '../contracts/token';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '../http/csrfToken';
 import { type FlashSessionOptions, pullFlash } from '../http/flashSession';
 
@@ -28,7 +28,7 @@ interface WebLayoutDataOptions {
 	flash?: FlashSessionOptions;
 	userKey?: WebLayoutUserKey;
 	loadUser?: (
-		container: ServiceContainerLike,
+		container: ServiceResolver,
 		request: Request | undefined,
 	) => Promise<Record<string, unknown> | null>;
 	extra?:
@@ -43,7 +43,7 @@ function layoutUserKey(options: WebLayoutDataOptions): WebLayoutUserKey {
 }
 
 async function defaultLoadLayoutUser(
-	container: ServiceContainerLike,
+	container: ServiceResolver,
 	_request: Request | undefined,
 ): Promise<Record<string, unknown> | null> {
 	const authUser = currentAuthUser();
@@ -82,7 +82,7 @@ async function defaultLoadLayoutUser(
 }
 
 async function resolveWebLayoutData(
-	container: ServiceContainerLike,
+	container: ServiceResolver,
 	request?: Request,
 	options: WebLayoutDataOptions = {},
 ): Promise<Record<string, unknown>> {
@@ -91,7 +91,7 @@ async function resolveWebLayoutData(
 
 /** Captures layout configuration for one application. */
 function createWebLayoutDataResolver(
-	container: ServiceContainerLike,
+	container: ServiceResolver,
 	options: WebLayoutDataOptions = {},
 ): (
 	request?: Request,
@@ -108,7 +108,7 @@ function createWebLayoutDataResolver(
 }
 
 async function loadWebLayoutData(
-	container: ServiceContainerLike,
+	container: ServiceResolver,
 	request: Request | undefined,
 	resolved: WebLayoutDataOptions,
 	displayUser?: Record<string, unknown> | null,

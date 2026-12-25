@@ -13,6 +13,7 @@ export type {
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
+	PolicyClass,
 	PolicyGateOptions,
 	PolicyRegistry,
 	RecordPolicyAction,
@@ -20,11 +21,10 @@ export type {
 	RoutePolicyAction,
 } from '@getstrata/core/auth/policy';
 export {
-	definePolicies,
 	Policy,
 	PolicyDeniedError,
 	PolicyGate,
-	policyResource,
+	policyResourceName,
 	recordPolicy,
 	routePolicy,
 } from '@getstrata/core/auth/policy';
@@ -47,12 +47,7 @@ export type {
 	AuthSessionValidity,
 } from '@getstrata/core/contracts/authUserDirectory';
 export { AuthAccountNotFoundError } from '@getstrata/core/contracts/authUserDirectory';
-export {
-	ConfigStore,
-	createServiceToken,
-	ServiceContainer,
-	type ServiceToken,
-} from '@getstrata/core/contracts/container';
+export { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 export { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
 export {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
@@ -263,7 +258,6 @@ export type {
 	ExecutionTaskOutcome,
 	TenantRef,
 } from '../core/contracts/application';
-export type { ServiceProvider } from '../core/contracts/di.ts';
 export { resolveService } from '../core/contracts/di.ts';
 export type {
 	FieldEncryptionRotationBatch,
@@ -284,6 +278,7 @@ export {
 	singularize,
 } from '../core/database/inflection.ts';
 export { withMigrationLock } from '../core/database/migrations/advisoryLock.ts';
+export { createFrameworkSchemaMigration } from '../core/database/migrations/frameworkSchema.ts';
 export {
 	freshDatabase,
 	getMigrationStatus,
@@ -428,7 +423,6 @@ export type {
 } from '../core/events/outbox/index.ts';
 export {
 	createOutboxMetricsCollector,
-	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	defineDurableListener,

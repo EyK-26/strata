@@ -7,7 +7,6 @@ export type {
 	OutboxMetricsSnapshot,
 } from './metrics';
 export { createOutboxMetricsCollector, renderOutboxMetrics } from './metrics';
-export { createOutboxMigration } from './migration';
 export { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from './sqlOutbox';
 export type {
 	DurableEvent,

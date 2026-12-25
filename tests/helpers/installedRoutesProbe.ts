@@ -2,12 +2,13 @@
  * Child process of the installer test: serves a generated application and prints the status of
  * each `METHOD /path` given as an argument. Run it as `routeInventoryProbe.ts` is run.
  */
-import { join } from 'node:path';
+import { generatedApplication } from './generatedApplication';
 
-const { createAppServer } = await import(join(process.cwd(), 'src/bootstrap/createApp.ts'));
+const application = await generatedApplication(process.cwd());
 
-const { server } = await createAppServer({
-	server: { port: 0, native: { hostname: '127.0.0.1' } },
+const { server } = await application.boot({
+	mode: 'http',
+	environment: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
 });
 
 const statuses: Record<string, number> = {};

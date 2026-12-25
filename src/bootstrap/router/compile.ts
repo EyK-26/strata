@@ -58,6 +58,8 @@ interface CompileOptions {
 	readonly mount: string;
 	/** The module that declares the routes; its name is in front of their names. */
 	readonly module: string;
+	/** The routes are only described, so no controller is constructed. */
+	readonly inspecting?: boolean;
 }
 
 type Action = (context: RouteContext) => unknown;
@@ -95,17 +97,31 @@ function controllerInstance({ dependencies }: CompileOptions, Controller: Contro
 	return instance;
 }
 
+function missingMethod(Controller: ControllerClass, method: string): TypeError {
+	return new TypeError(
+		`${Controller.name || 'The controller'} has no method "${method}". Write it as a method of the class, not a field.`,
+	);
+}
+
 function controllerAction(
 	compile: CompileOptions,
 	Controller: ControllerClass,
 	method: string,
 ): Action {
-	const instance = controllerInstance(compile, Controller);
+	// A method of the class, so that describing the routes need not construct it.
+	if (typeof Reflect.get(Controller.prototype, method) !== 'function') {
+		throw missingMethod(Controller, method);
+	}
+
+	// An inspected route never answers, so its controller is not constructed.
+	const instance: object = compile.inspecting
+		? Controller.prototype
+		: controllerInstance(compile, Controller);
 
 	const action: unknown = Reflect.get(instance, method);
 
 	if (typeof action !== 'function') {
-		throw new TypeError(`${Controller.name || 'The controller'} has no method "${method}".`);
+		throw missingMethod(Controller, method);
 	}
 
 	return (context) => Reflect.apply(action, instance, [context]);

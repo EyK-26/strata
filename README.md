@@ -32,7 +32,7 @@ for the configuration steps. [Queue dispatch](docs/QUEUES.md) waits for an owned
 database transaction to commit by default.
 
 Review the private `.env` created by the CLI and the generated README for your selected configuration. Demo data is opt-in via
-`bun run db:seed:demo` and is restricted to development/test environments. Replace
+`bun run db:seed` and is restricted to development/test environments. Replace
 development secrets before deployment.
 
 Run `bunx create-strata my-app` for the interactive wizard. The default starter
@@ -74,7 +74,7 @@ export class Note extends defineModel({
 }
 ```
 
-Register the class in `src/models/register.ts` and create its table with a migration.
+Put the class in `src/models` and create its table with a migration.
 In a business handler, `await Note.findOrFail(id)` selects the current session.
 Use `Note.where({ body: 'draft' }).get()` for a collection. In a tenant application
 the workspace policy selects the transaction first. See the [database guide](docs/DATABASE.md)

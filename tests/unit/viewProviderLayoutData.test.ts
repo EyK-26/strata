@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
-import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
 import { NotFoundError } from '@getstrata/core/errors/http';
 import { createCsrfTokenCookie, type CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
 import { createFlashCookie, type FlashSessionOptions } from '@getstrata/core/http/flashSession';
@@ -11,6 +10,7 @@ import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/viewProvider';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
@@ -33,7 +33,6 @@ async function register(provider: ReturnType<typeof createViewProvider>) {
 
 	await provider.register?.({
 		container,
-		config: new ConfigStore(),
 		dependencies: { container },
 		invoke: () => {
 			throw new Error('Layout data must not invoke persistence.');
@@ -223,7 +222,7 @@ test('React pages require an app renderer while API mode can omit it', async () 
 		{ enabled: true, env: { FRONTEND_MODE: 'api', APP_ENV: 'test' } },
 	]) {
 		await expect(register(createViewProvider(options))).rejects.toThrow(
-			'React pages require a renderPage function in defineApp.',
+			'React pages require a renderPage function: export one from resources/js/render.tsx.',
 		);
 	}
 

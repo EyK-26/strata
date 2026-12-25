@@ -3,66 +3,54 @@ import { pathToFileURL } from 'node:url';
 import type { MigrationCommands } from '@getstrata/bootstrap/application';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
+import { withCommandCleanup } from '../commandCleanup.ts';
+import { loadApplication } from '../loadApplication.ts';
 import type { StrataAppConfig } from '../types.ts';
 
 import { reportModelDrift } from './models.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-const MIGRATION_OPERATIONS = ['migrate', 'rollback', 'status', 'fresh'] as const;
-
 /** The schema commands the CLI runs. */
-type SchemaCommands = Pick<MigrationCommands, (typeof MIGRATION_OPERATIONS)[number]>;
+type SchemaCommands = Pick<MigrationCommands, 'migrate' | 'rollback' | 'status' | 'fresh'>;
 
-/** The module strata.config.ts names in `application`: what `defineApp` returned. */
-async function importApplication(app: StrataAppConfig): Promise<{ path: string; module: object }> {
-	if (!app.application) {
-		throw new Error(
-			'No application entry found. Set application in strata.config.ts to the module that exports what defineApp returns.',
-		);
-	}
-
-	return { path: app.application, module: await import(pathToFileURL(app.application).href) };
-}
-
-function isMigrationCommands(value: unknown): value is SchemaCommands {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		MIGRATION_OPERATIONS.every((name) => typeof Reflect.get(value, name) === 'function')
-	);
-}
-
-/** The schema commands `defineApp` derives from the application's migrations. */
+/** The schema commands the framework derives from the application's migrations. */
 export async function applicationMigrations(app: StrataAppConfig): Promise<SchemaCommands> {
-	const { path, module } = await importApplication(app);
-
-	const migrations: unknown = Reflect.get(module, 'migrations');
-
-	if (!isMigrationCommands(migrations)) {
-		throw new Error(`${path} must export migrations from defineApp, next to bootstrapApp.`);
-	}
-
-	return migrations;
+	return (await loadApplication(app)).migrations;
 }
 
-/** The development seed entry: strata.config.ts `seed`, or src/db/seed.ts. */
+/**
+ * A development seed: the default export of src/db/seed.ts, or of the named seeder given, run
+ * in a command boot of the application. A missing one is refused here, before the caller
+ * changes any schema.
+ */
 export async function seedEntry(
 	app: StrataAppConfig,
-): Promise<(environment: Environment) => unknown> {
-	const loaded: object | undefined = app.seed
-		? await import(pathToFileURL(app.seed).href)
-		: undefined;
+	file = app.seed,
+): Promise<(environment: Environment, workspaceId?: number) => Promise<void>> {
+	const loaded: object | undefined = file ? await import(pathToFileURL(file).href) : undefined;
 
-	const seed: unknown = loaded && Reflect.get(loaded, 'seed');
+	const seed: unknown = loaded && Reflect.get(loaded, 'default');
 
 	if (typeof seed !== 'function') {
-		throw new Error(
-			'--seed needs a seed entry that exports seed(): add src/db/seed.ts or set seed in strata.config.ts.',
-		);
+		const named = file === app.seed ? 'src/db/seed.ts' : file;
+
+		throw new Error(`Seeding needs ${named} with a default export that takes the seed context.`);
 	}
 
-	return (environment) => Reflect.apply(seed, undefined, [environment]);
+	return async (environment, workspaceId) => {
+		if (isProductionEnv(environment)) {
+			throw new Error('Demo seeding is disabled in production and staging.');
+		}
+
+		const application = await (await loadApplication(app)).boot({ mode: 'command', environment });
+
+		await withCommandCleanup(
+			() =>
+				application.seed((context) => Reflect.apply(seed, undefined, [context]), { workspaceId }),
+			() => application.context.dispose(),
+		);
+	};
 }
 
 const TEST_REFUSED =
@@ -246,10 +234,4 @@ async function migrateRollbackCommand(app: StrataAppConfig, input: string[]): Pr
 	);
 }
 
-export {
-	importApplication,
-	migrateCommand,
-	migrateFreshCommand,
-	migrateRollbackCommand,
-	migrateStatusCommand,
-};
+export { migrateCommand, migrateFreshCommand, migrateRollbackCommand, migrateStatusCommand };

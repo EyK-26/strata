@@ -1,11 +1,4 @@
-import {
-	definePolicies,
-	Policy,
-	type PolicyDecision,
-	PolicyGate,
-	policyResource,
-	recordPolicy,
-} from '@getstrata/core/auth/policy';
+import { Policy, type PolicyDecision, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
 import {
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
@@ -60,26 +53,8 @@ export function policyContracts() {
 	new PolicyGate().allows('documents', 'view');
 }
 
-export function localPolicyResourceContracts() {
-	const policies = definePolicies({ documents: new DocumentPolicy() });
-
-	const resource: 'documents' = policyResource(policies, 'documents');
-
-	const gate = new PolicyGate(policies);
-
-	gate.allows(resource, 'edit', { id: 'actor' }, { owner: 'actor' });
-	// @ts-expect-error Resource names are checked against this local policy map.
-	policyResource(policies, 'document');
-	// @ts-expect-error Policy maps contain policy instances, not arbitrary services.
-	definePolicies({ invalid: {} });
-	// @ts-expect-error The registration map is immutable.
-	policies.documents = new DocumentPolicy();
-}
-
 export function recordPolicyContracts(ports: RouteModelBindingPorts) {
-	const policies = definePolicies({ documents: new DocumentPolicy() });
-
-	const edit = recordPolicy(policies, 'documents', 'edit');
+	const edit = recordPolicy(DocumentPolicy, 'edit');
 
 	securedBindRouteModel(
 		'id',
@@ -97,15 +72,13 @@ export function recordPolicyContracts(ports: RouteModelBindingPorts) {
 		ports,
 	);
 	// @ts-expect-error Collection actions are declared through routePolicy.
-	recordPolicy(policies, 'documents', 'viewAny');
-	// @ts-expect-error Only actions on the registered DocumentPolicy are accepted.
-	recordPolicy(policies, 'documents', 'archive');
+	recordPolicy(DocumentPolicy, 'viewAny');
+	// @ts-expect-error Only actions of DocumentPolicy are accepted.
+	recordPolicy(DocumentPolicy, 'archive');
 }
 
 export function kernelRecordPolicyContracts(kernel: HttpKernel) {
-	const policies = definePolicies({ documents: new DocumentPolicy() });
-
-	const edit = recordPolicy(policies, 'documents', 'edit');
+	const edit = recordPolicy(DocumentPolicy, 'edit');
 
 	const findWrongModel = async () => ({ id: 1 });
 

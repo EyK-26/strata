@@ -5,14 +5,15 @@ import {
 	cacheTagsForModelWrite,
 	discoverModelTableNames,
 } from '@getstrata/bootstrap/cache/modelCacheTags';
-import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { CACHE_TAGS } from '@getstrata/core/cache/tags';
+
+import { fixtureModules } from '../helpers/fixtureModules';
 
 const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
 
 const EMPTY_MODULES = join(import.meta.dir, '../fixtures/empty-modules');
 
-const modules = await ensureModulesLoaded({ directory: FIXTURE_MODULES });
+const modules = await fixtureModules(FIXTURE_MODULES);
 
 describe('cacheTagsForModelWrite', () => {
 	test('maps organization writes to organization and report tags', () => {
@@ -46,8 +47,6 @@ describe('discoverModelTableNames', () => {
 	});
 
 	test('returns an empty list when no modules expose tableName', async () => {
-		expect(
-			discoverModelTableNames(await ensureModulesLoaded({ directory: EMPTY_MODULES })),
-		).toEqual([]);
+		expect(discoverModelTableNames(await fixtureModules(EMPTY_MODULES))).toEqual([]);
 	});
 });

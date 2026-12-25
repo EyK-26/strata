@@ -3,6 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { writeFakeApplication } from '../../unit/cli/fakeApplication';
+
 /**
  * A boot failure of a long-running command prints its message, without a stack, a source
  * frame or a shutdown label, and exits with status 1, as `queue:work` does.
@@ -21,7 +23,7 @@ async function run(
 
 	try {
 		if (command === 'start') {
-			await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+			await writeFakeApplication(root);
 			// The generated entrypoint, over a boot that fails.
 			await writeFile(
 				join(root, 'server.ts'),
@@ -33,10 +35,7 @@ await serveApplication(async () => {
 `,
 			);
 		} else {
-			await writeFile(
-				join(root, 'strata.config.ts'),
-				'export default { application: "./app.ts" };',
-			);
+			await writeFakeApplication(root, 'app.ts');
 			await writeFile(
 				join(root, 'app.ts'),
 				`export async function bootstrapApp() {
@@ -48,7 +47,7 @@ await serveApplication(async () => {
 
 		const child = Bun.spawn([process.execPath, cli, command], {
 			cwd: root,
-			env: { ...process.env, npm_command: '', STRATA_SUPERVISOR_PID: '' },
+			env: { ...process.env, npm_command: '', STRATA_SUPERVISOR_PID: '', QUEUE_DRIVER: 'redis' },
 			stdout: 'pipe',
 			stderr: 'pipe',
 		});

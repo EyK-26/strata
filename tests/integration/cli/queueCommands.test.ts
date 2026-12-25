@@ -105,7 +105,7 @@ describe('queueWorkCommand', () => {
 		).text();
 
 		expect(services).toContain('registerDefaultJobs');
-		expect(services).toContain('discoverJobs');
+		expect(services).toContain('registerJobs');
 	});
 	test('published queue worker helper delegates boot and never asserts production secrets', async () => {
 		const source = await Bun.file(

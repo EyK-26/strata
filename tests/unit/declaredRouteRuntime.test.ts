@@ -8,7 +8,6 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type { RecordPolicyContext } from '@getstrata/bootstrap/persistenceContracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import {
@@ -43,6 +42,7 @@ import { required, stringRule } from '@getstrata/core/validation/rules';
 import { ViewRenderer } from '@getstrata/core/view';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 

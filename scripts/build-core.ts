@@ -46,7 +46,7 @@ export function ormEntry(subpath: string, module: string, definitions: string): 
 	}
 
 	return [
-		'export { DB, Model, ModelQuery, defineModel, field, isModelClass, modelColumns, modelFieldKind, modelTable,',
+		'export { DB, Model, ModelQuery, defineAccountModel, defineModel, field, isModelClass, modelColumns, modelFieldKind, modelTable,',
 		'BelongsToManyRelationQuery, BelongsToRelationQuery, HasManyRelationQuery,',
 		'HasManyThroughRelationQuery, HasOneRelationQuery, MorphManyRelationQuery,',
 		'MorphOneRelationQuery, MorphToRelationQuery, applyCasts, dehydrateValue,',

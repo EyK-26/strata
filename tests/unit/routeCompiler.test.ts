@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '../../src/bootstrap/contracts';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import {
 	compileRouteMap,
@@ -10,6 +9,7 @@ import {
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
 import { getRouteInventory } from '../../src/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '../../src/bootstrap/web/server';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
 import { kernelRoutes } from '../helpers/kernelRoutes';

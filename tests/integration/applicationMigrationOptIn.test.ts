@@ -9,8 +9,8 @@ import type { SQL } from 'bun';
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -47,7 +47,6 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			root,
 			frontend: 'api',
 			tenancy: 'none',
-			models: [],
 
 			database: () => {
 				databaseReads++;
@@ -57,7 +56,6 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			ensureDatabase: async ({ provision }) => {
 				provisions.push(provision);
 			},
-			outbox: { listeners: [] },
 			auth: {
 				token: createServiceToken<ApplicationAuthServices>('migration-opt-in.auth'),
 				create: () => ({
@@ -81,14 +79,14 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			},
 		};
 
-		const app = defineApp({
+		const app = composeDefinition({
 			...definition,
 			migrate: async () => {
 				migrations++;
 			},
 		});
 
-		const builtIn = defineApp(definition);
+		const builtIn = composeDefinition(definition);
 
 		const environment = {
 			APP_ENV,
@@ -99,6 +97,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',
+			STORAGE_DRIVER: 'local',
 			MAIL_HOST: 'smtp.example.test',
 			MAIL_FROM: 'noreply@example.test',
 			OTEL_SDK_DISABLED: 'true',
@@ -126,7 +125,7 @@ export default {
 			);
 
 			for (const options of [{}, { migrate: true }]) {
-				const boot = await app.bootstrapApp({ ...options, environment });
+				const boot = await app.boot({ ...options, environment });
 
 				try {
 					expect(migrations).toBe(options.migrate ? 1 : 0);
@@ -142,7 +141,7 @@ export default {
 			databaseReads = 0;
 
 			for (const options of [{}, { migrate: true }]) {
-				const boot = await builtIn.bootstrapApp({ ...options, environment });
+				const boot = await builtIn.boot({ ...options, environment });
 
 				try {
 					expect(
@@ -162,7 +161,7 @@ export default {
 
 				const release = Promise.withResolvers<void>();
 
-				const boot = await app.bootstrapApp({
+				const boot = await app.boot({
 					environment: shutdownEnvironment,
 					providers: [
 						{

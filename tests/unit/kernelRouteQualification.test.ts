@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createInProcessHandler, webServerResource } from '@getstrata/bootstrap/web/server';
 import {
@@ -24,8 +22,11 @@ import { currentTraceId } from '@getstrata/core/tracing/traceContext';
 import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { runtimeSettings } from '../helpers/runtimeSettings';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -478,7 +479,7 @@ test.each([false, true])(
 test('admission refuses a throttled request before business opens', async () => {
 	const container = new ServiceContainer();
 
-	container.set(CORE_CONFIG_TOKEN, new ConfigStore());
+	container.set(APPLICATION_SETTINGS, runtimeSettings());
 	const { kernel, invocations } = instrumentedKernel(
 		{ responsePolicy: { rateLimitPerMinute: 1 } },
 		container,

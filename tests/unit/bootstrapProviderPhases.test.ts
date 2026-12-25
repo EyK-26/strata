@@ -1,6 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -9,9 +8,10 @@ import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { LogContext, LogWriter } from '@getstrata/core/logging/logger';
 import { defineProvider } from '@getstrata/core/runtime/application';
 
+import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import { providerContext } from '../helpers/providerContext';
 
-function dependencies(): ServiceProvider {
+function dependencies(): AssemblyStep {
 	return {
 		name: 'fixture.dependencies',
 		register({ dependencies }) {
@@ -252,7 +252,7 @@ for (const source of ['context option', 'logger service'] as const) {
 								register({ container }) {
 									container.set(CORE_LOGGER_TOKEN, logger);
 								},
-							} satisfies ServiceProvider,
+							} satisfies AssemblyStep,
 						]
 					: []),
 			],

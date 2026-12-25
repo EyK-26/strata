@@ -9,15 +9,15 @@ import { withMigrationDatabase } from '@getstrata/bootstrap/databaseCommands';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 
 import {
 	type AppDefinition,
 	type ApplicationAuthOptions,
 	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 import { redisTest } from '../helpers/infrastructure';
 import {
@@ -48,13 +48,10 @@ function definition(
 	return {
 		root,
 		database: () => isolatedConnection(database),
-		models: [],
 
-		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
 		async migrate() {},
-		discovery: { modules: [], jobs: [], listeners: [] },
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('fixture.drivers.auth'),
 			create(options) {
@@ -114,7 +111,7 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 
 		const received: { auth?: ApplicationAuthOptions } = {};
 
-		const app = defineApp(
+		const app = composeDefinition(
 			definition(database, root, received, {
 				mail: (env) => {
 					environments.push(env.DRIVER_LABEL);
@@ -135,7 +132,7 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 
 		let application: Application | undefined;
 
-		const boot = await app.bootstrapApp({
+		const boot = await app.boot({
 			mode,
 			environment: { ...environment(database), ...extra },
 			...(mode === 'http' ? { server: { port: 0, native: { hostname: '127.0.0.1' } } } : {}),
@@ -185,11 +182,11 @@ test('without application drivers the tokens resolve to the configured log mail 
 	await withFixture(async (database, root) => {
 		const received: { auth?: ApplicationAuthOptions } = {};
 
-		const app = defineApp(definition(database, root, received));
+		const app = composeDefinition(definition(database, root, received));
 
 		let application: Application | undefined;
 
-		const boot = await app.bootstrapApp({
+		const boot = await app.boot({
 			environment: { ...environment(database), MAIL_DRIVER: 'log' },
 			onConstructed(owner) {
 				application = owner;
@@ -226,7 +223,7 @@ for (const [name, overrides, message] of [
 		await withFixture(async (database, root) => {
 			let schemaChanges = 0;
 
-			const app = defineApp(
+			const app = composeDefinition(
 				definition(
 					database,
 					root,
@@ -240,9 +237,9 @@ for (const [name, overrides, message] of [
 				),
 			);
 
-			await expect(
-				app.bootstrapApp({ migrate: true, environment: environment(database) }),
-			).rejects.toThrow(message);
+			await expect(app.boot({ migrate: true, environment: environment(database) })).rejects.toThrow(
+				message,
+			);
 			expect(schemaChanges).toBe(0);
 		});
 	});
@@ -250,10 +247,8 @@ for (const [name, overrides, message] of [
 
 test('the stock SMTP driver still validates its configuration at boot', async () => {
 	await withFixture(async (database, root) => {
-		const app = defineApp(definition(database, root, {}));
+		const app = composeDefinition(definition(database, root, {}));
 
-		await expect(app.bootstrapApp({ environment: environment(database) })).rejects.toThrow(
-			'MAIL_HOST',
-		);
+		await expect(app.boot({ environment: environment(database) })).rejects.toThrow('MAIL_HOST');
 	});
 });

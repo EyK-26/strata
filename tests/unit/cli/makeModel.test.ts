@@ -21,7 +21,6 @@ import {
 } from '@getstrata/cli/scaffold';
 
 import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 
 async function workspace(
 	run: (root: string, command: (...args: string[]) => Promise<void>) => Promise<void>,
@@ -54,9 +53,7 @@ async function workspace(
 test('make:model generates a concise model class without companion files or migrations', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/models'), { recursive: true });
-		const register = join(root, 'src/models/register.ts');
 
-		await writeFile(register, '// app-owned orchestration\n');
 		await command('Invoice');
 		const code = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
 
@@ -71,7 +68,6 @@ test('make:model generates a concise model class without companion files or migr
 		expect(code).not.toContain('registerModelClass');
 		expect(code).toContain('static $fillable = [] as const');
 		expect(code).toContain('static $timestamps = false');
-		expect(await readFile(register, 'utf8')).toBe('// app-owned orchestration\n');
 		expect(await Bun.file(join(root, 'src/modules/invoice/repository.ts')).exists()).toBe(false);
 		expect(existsSync(join(root, 'src/db/migrations'))).toBe(false);
 	}));
@@ -156,10 +152,6 @@ for (const option of [
 		}));
 }
 
-test('generated registries leave built-in scaffold registration to the package', () => {
-	expect(renderCliRegisterTs()).not.toContain('"make:model"');
-});
-
 test('make:model shares table inflection with ORM relation defaults', () =>
 	workspace(async (root, command) => {
 		for (const [name, path, table] of [
@@ -188,8 +180,8 @@ test('make:model with a seeder alone does not assume a migration or a name colum
 		await command('Warehouse', '--seeder');
 		const seeder = await readFile(join(root, 'src/db/seeders/WarehouseSeeder.ts'), 'utf8');
 
-		expect(seeder).toContain('export async function WarehouseSeeder(');
-		expect(seeder).toContain('DatabaseSession | TransactionSession');
+		expect(seeder).toContain('export default async function WarehouseSeeder(');
+		expect(seeder).toContain('_context: SeedContext');
 		expect(seeder).not.toContain('firstOrCreate');
 		expect(seeder).not.toContain('models/Warehouse');
 	}));
@@ -222,10 +214,23 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(schema).toContain('schema.dropIfEmpty("shop_products", context);');
 	}));
 
+test('make:model reads tenancy from the definition, however it is written', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src'), { recursive: true });
+		await writeFile(
+			join(root, 'src/app.ts'),
+			'const tenancy = "rls" as const;\nexport default { auth: {}, tenancy };',
+		);
+		await command('Invoice', '-m');
+		const [file] = await readdir(join(root, 'src/db/migrations'));
+
+		expect(await readFile(join(root, `src/db/migrations/${file}`), 'utf8')).toContain('tenant_id');
+	}));
+
 test('make:model honors RLS for a bundled migration and excludes untrusted tenant assignment', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls",views:false};');
+		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
 		for (const option of [
 			'--primary-key=tenant_id',
 			'--table=MixedCase',
@@ -237,7 +242,7 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		await expect(makeModuleCommand('x'.repeat(50), '--rls')).rejects.toThrow(
 			'too long for PostgreSQL identifiers',
 		);
-		expect(await readdir(join(root, 'src'))).toEqual(['config']);
+		expect((await readdir(join(root, 'src'))).sort()).toEqual(['app.ts', 'config']);
 		await command('Invoice', '--migration', '--factory', '--controller', '--seeder', '--resource');
 		const model = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
 
@@ -265,11 +270,9 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		expect(controller).not.toContain('  create(');
 	}));
 
-test('make:model rejects unsupported tenancy and duplicate flags before writing files', () =>
+test('make:model rejects duplicate flags before writing files', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"custom"};');
-		await expect(command('Product', '-mfsc')).rejects.toThrow('custom tenancy');
 		await expect(command('Product', '-f', '--factory')).rejects.toThrow('duplicate');
 		await expect(command('Product', 'Other')).rejects.toThrow('one model name');
 		expect(await readdir(join(root, 'src'))).toEqual(['config']);
@@ -424,7 +427,7 @@ export default class SaveReportRequest extends defineModel({
 		expect(report).toContain('record.get("display-name")');
 
 		await mkdir(join(root, 'src/config'));
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls"};');
+		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
 		await writeFile(
 			join(models, 'WorkspaceItem.ts'),
 			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
@@ -448,7 +451,10 @@ for (const views of [true, false]) {
 	test(`resource scaffold supports model actions and custom domain stubs for views=${views}`, () =>
 		workspace(async (root, command) => {
 			await mkdir(join(root, 'src/config'), { recursive: true });
-			await writeFile(join(root, 'src/config/app.ts'), `export default {views:${views}};`);
+			await writeFile(
+				join(root, 'src/app.ts'),
+				`export default {auth:{},${views ? 'frontend:"react"' : ''}};`,
+			);
 			await expect(makeControllerCommand('Product', '--resource', '--resource')).rejects.toThrow(
 				'only once',
 			);
@@ -485,8 +491,8 @@ test('make:module infers RLS for a React app and reserves the module_ prefix', (
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
 		await writeFile(
-			join(root, 'src/config/app.ts'),
-			'export default {tenancy:"rls",frontend:"react"};',
+			join(root, 'src/app.ts'),
+			'export default {auth:{},tenancy:"rls",frontend:"react"};',
 		);
 		await makeModuleCommand('Tasks', '--web');
 		const [moduleMigration] = await readdir(join(root, 'src/db/migrations'));
@@ -539,7 +545,10 @@ test('make:module refuses explicit RLS and the reserved RLS table prefix in a no
 test('every scaffold command reports its output relative to the application root', () =>
 	workspace(async (root) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"none",views:true};');
+		await writeFile(
+			join(root, 'src/app.ts'),
+			'export default {auth:{},tenancy:"none",frontend:"react"};',
+		);
 		const argumentsFor: Record<string, string[]> = {
 			'make:listener': ['WidgetShipped', '--event', 'widgets.shipped'],
 			'make:view': ['widgets/show'],
@@ -627,7 +636,7 @@ test('paired and module migrations reserve their table across generators and tim
 test('the RLS module table and a same-named ordinary table are independent', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls"};');
+		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
 		await makeModuleCommand('Tasks');
 		await command('Task', '-m');
 		await expect(makeMigrationCommand('create_tasks')).rejects.toThrow('create_tasks.ts');
@@ -678,7 +687,7 @@ test('a migration created in a new second takes the current timestamp', () =>
 test('standalone factories omit timestamps and scoped string keys generate composite guidance', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls"};');
+		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
 		await command('Category', '--factory');
 		await command('InventoryItem', '-m', '--primary-key=sku', '--key-type=string');
 

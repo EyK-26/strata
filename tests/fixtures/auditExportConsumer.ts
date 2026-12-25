@@ -15,7 +15,7 @@ const application: {
 		invoke: PersistenceInvocation;
 		operations?: PersistenceInvocation;
 	}>;
-} = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
+} = await import(new URL('../composition.ts', import.meta.url).href);
 const app = await application.bootstrapApp({ migrate: false, mode: 'command' });
 let activeSql = 0;
 const runSql: AuditExportSql = (work) => {

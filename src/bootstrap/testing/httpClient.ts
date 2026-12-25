@@ -402,13 +402,13 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 }
 
 /** Own the supplied application; database, fixtures, listeners and migrations stay explicit. */
-async function createTestApp<T extends TestApplication>(
+async function ownTestApp<T extends TestApplication>(
 	options: TestClientOptions & {
 		readonly start: (environment: TestClientOptions['environment']) => Promise<T>;
 	},
 ): Promise<TestApp<T>> {
 	if (!options || typeof options.start !== 'function' || !options.environment) {
-		throw new TypeError('createTestApp requires an explicit start factory and environment.');
+		throw new TypeError('A test application requires an explicit start factory and environment.');
 	}
 
 	const environment = Object.freeze({ ...options.environment });
@@ -480,4 +480,4 @@ async function createTestApp<T extends TestApplication>(
 }
 
 export type { ActingAsOptions, TestApplication, TestApp, TestClient, TestClientOptions };
-export { createTestApp, createTestClient };
+export { createTestClient, ownTestApp };

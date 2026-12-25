@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildApplicationRoutes } from '@getstrata/bootstrap/application';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
@@ -8,7 +7,6 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createModuleServices } from '@getstrata/bootstrap/moduleServices';
 import { compileRoutePlan } from '@getstrata/bootstrap/routeCompiler';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
@@ -37,7 +35,9 @@ import {
 import { defineModel, field } from '@getstrata/core/database/model';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 
+import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
 import { readDefinition } from '../../src/bootstrap/router/define';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -400,7 +400,7 @@ describe('route definitions', () => {
 			() =>
 				unchecked({
 					a: post('/a', run, {
-						policy: recordPolicy({ tasks: new UpdatePolicy() }, 'tasks', 'update'),
+						policy: recordPolicy(UpdatePolicy, 'update'),
 					}),
 				}),
 			'a recordPolicy() check needs the model',
@@ -705,6 +705,8 @@ describe('route definitions', () => {
 
 	test('binds a record by a checked record policy', () => {
 		class Tasks extends Policy {
+			static resource = 'tasks';
+
 			override update() {
 				return true;
 			}
@@ -714,7 +716,7 @@ describe('route definitions', () => {
 			a: post('/a/:slug', run, {
 				model: Task,
 				key: 'slug',
-				policy: recordPolicy({ tasks: new Tasks() }, 'tasks', 'update'),
+				policy: recordPolicy(Tasks, 'update'),
 			}),
 		});
 
@@ -1186,4 +1188,24 @@ test('options are read once, and the inventory is frozen all the way down', () =
 	}
 
 	expect(Object.isFrozen(inventory)).toBe(true);
+});
+
+test('an action shadowed by a field of the controller is refused when routes are compiled', () => {
+	class Shadowed {
+		constructor() {
+			Object.assign(this, { index: 'not a method' });
+		}
+
+		index() {
+			return new Response();
+		}
+	}
+
+	expect(() =>
+		buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+			modules: [
+				{ name: 'application', routes: defineRoutes({ x: get('/x', [Shadowed, 'index']) }) },
+			],
+		}),
+	).toThrow('Route "api.x": Shadowed has no method "index".');
 });

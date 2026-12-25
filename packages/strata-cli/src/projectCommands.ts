@@ -1,18 +1,8 @@
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
-
 import { withCommandCleanup } from './commandCleanup.ts';
-import { commandDefinition } from './commandDefinitions.ts';
-import { isApplicationCommand, lacksDescription } from './resolveApp.ts';
-import type {
-	ApplicationCommand,
-	ApplicationCommandMap,
-	CommandContract,
-	StrataAppConfig,
-} from './types.ts';
+import { loadApplication } from './loadApplication.ts';
+import type { ApplicationCommand, CommandContract, StrataAppConfig } from './types.ts';
 
 const COMMAND_NAME = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*$/;
 
@@ -103,82 +93,6 @@ function applicationCommandContract(command: ApplicationCommand): CommandContrac
 	return { description, arguments: declared, options, examples, literalPositionals: true };
 }
 
-/** Load default exports under the given command directory in lexical path order. */
-async function discoverCommands(directory: string): Promise<ApplicationCommandMap> {
-	let files: string[];
-
-	try {
-		files = Array.from(new Bun.Glob('**/*.ts').scanSync({ cwd: directory })).sort();
-	} catch (error) {
-		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-			return {};
-		}
-
-		throw error;
-	}
-
-	const discovered = new Map<string, { command: ApplicationCommand; file: string }>();
-
-	for (const file of files) {
-		if (file.endsWith('.d.ts') || file.endsWith('.test.ts')) {
-			continue;
-		}
-
-		const path = join(directory, file);
-
-		const loaded: unknown = await import(pathToFileURL(path).href);
-
-		const command =
-			typeof loaded === 'object' && loaded !== null && 'default' in loaded
-				? loaded.default
-				: undefined;
-
-		if (
-			!isApplicationCommand(command) ||
-			!('name' in command) ||
-			typeof command.name !== 'string' ||
-			!command.name
-		) {
-			const named =
-				typeof command === 'object' &&
-				command !== null &&
-				'name' in command &&
-				typeof command.name === 'string' &&
-				command.name;
-
-			if (lacksDescription(command)) {
-				throw new Error(
-					`The command${named ? ` ${JSON.stringify(named)}` : ''} in ${path} has no description. Add a one-line description.`,
-				);
-			}
-
-			throw new Error(
-				`Expected a default command export with a name, description and handler in ${path}.${
-					named ? ` Check the command ${JSON.stringify(named)}.` : ''
-				}`,
-			);
-		}
-
-		if (commandDefinition(command.name)) {
-			throw new Error(
-				`Application command "${command.name}" in ${join(directory, file)} conflicts with a built-in Strata command. Rename the application command.`,
-			);
-		}
-
-		const existing = discovered.get(command.name);
-
-		if (existing) {
-			throw new Error(
-				`Duplicate application command "${command.name}" in ${existing.file} and ${file}. Choose a unique command name.`,
-			);
-		}
-
-		discovered.set(command.name, { command, file });
-	}
-
-	return Object.fromEntries([...discovered].map(([name, { command }]) => [name, command]));
-}
-
 /**
  * `-l=5` as `--limit=5`: `parseArgs` would read the `=` as part of the value, and built-in
  * commands do not.
@@ -218,30 +132,20 @@ function parseApplicationCommand(command: ApplicationCommand, args: string[]) {
  * Boot the application in command mode, with what a command or the tinker prompt works with.
  * `signal` gives what cancels the workspace invocation being started.
  */
-async function bootCommandContext(app: StrataAppConfig, signal?: () => AbortSignal | undefined) {
-	if (!app.application) {
-		throw new Error('Application commands require an application entry in strata.config.ts.');
-	}
+async function bootCommandContext(
+	app: StrataAppConfig,
+	signal?: () => AbortSignal | undefined,
+	environment?: Readonly<Record<string, string | undefined>>,
+) {
+	const application = await (await loadApplication(app)).boot({ mode: 'command', environment });
 
-	const { createApp } = (await import(pathToFileURL(app.application).href)) as {
-		createApp?: (options: { migrate: false; mode: 'command' }) => Promise<CommandBootstrappedApp>;
-	};
-
-	if (typeof createApp !== 'function') {
-		throw new Error(
-			`The application entry ${app.application} must export createApp to run application commands.`,
-		);
-	}
-
-	const application = await createApp({ migrate: false, mode: 'command' });
-
-	const { config, invoke, outbox, queue, services, url } = application;
+	const { config, invoke, operations, outbox, queue, services, url } = application;
 
 	const context: Pick<
 		Parameters<ApplicationCommand['run']>[0],
 		'app' | 'services' | 'withDatabase' | 'withWorkspace'
 	> = {
-		app: { config, invoke, outbox, queue, url },
+		app: { config, invoke, operations, outbox, queue, url },
 		services,
 		withDatabase: (work) => invoke({ kind: 'command' }, ({ database }) => work(database)),
 		async withWorkspace(workspaceId, work) {
@@ -279,7 +183,6 @@ async function runApplicationCommand(
 export {
 	applicationCommandContract,
 	bootCommandContext,
-	discoverCommands,
 	parseApplicationCommand,
 	runApplicationCommand,
 	validateProjectCommand,

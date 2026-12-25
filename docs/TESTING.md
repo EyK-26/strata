@@ -32,9 +32,9 @@ its real authentication routes. A missing required test URL skips the generated
 smoke test. Require these settings in CI when a suite depends on them.
 
 Keep suite data isolated by giving concurrent test processes separate databases.
-For a clean schema in a sequential suite, call `resetTestDatabase(migrations,
-process.env, { rls: true })` before boot, or after all connections to that test
-database have stopped. Import `migrations` from `src/bootstrap/createApp.ts`.
+For a clean schema in a sequential suite, call `resetTestDatabase(app, process.env)`,
+with `app` as `src/app.ts` exports it, before boot or after all connections to that test
+database have stopped.
 The helper requires all relevant `TEST_*` URLs, checks them against application
 targets, replaces the test public schema, and applies the current migrations.
 For individual tests, create distinct workspaces and fixture accounts. Fixture
@@ -74,19 +74,16 @@ run with its own `--reporter` after `--` leave the record as it was.
 ```ts
 import { createTestApp, testEnvironment } from '@getstrata/bootstrap/testing';
 
-import { createApp } from '../src/bootstrap/createApp.ts';
+import app from '../src/app.ts';
 
-const environment = testEnvironment(process.env, { rls: true });
+const environment = testEnvironment(process.env, app);
 if (!environment) throw new Error('Configure the test database URLs.');
 
-const test = await createTestApp({
-	environment,
-	start: (environment) => createApp({ environment, testing: {} }),
-});
+const test = await createTestApp(app, { environment });
 
 try {
 	const fixtures = test.app.testFixtures;
-	if (!fixtures) throw new Error('Enable testing in the boot options.');
+	if (!fixtures) throw new Error('This boot has no test tools.');
 
 	const account = await fixtures.users.create({ workspaceId: 1, role: 'owner' });
 	const browser = test.client();
@@ -147,13 +144,13 @@ A generated factory can wrap the same bound model call in its persistence
 callback. Pass workspace ownership through the guarded argument when the column
 is outside `$fillable`. Keep other workspaces out of the selected transaction.
 The generated host resolver defaults to workspace 1 in test. To exercise HTTP
-against more workspaces, configure a `createPublicTenancy` resolver in the app
-that maps each test origin to its fixture workspace.
+against more workspaces, set `tenants.publicHost` in the app
+to map each test origin to its fixture workspace.
 
 ## Background work
 
 To replace any registered service for one boot, pass
-`testing: { services: [valueService(TOKEN, fake)] }`; see
+`services: [valueService(TOKEN, fake)]` to `createTestApp`; see
 [application services](application-providers.md#application-services).
 
 Supply a per-boot mail recorder to assert actual messages produced by the
@@ -163,20 +160,17 @@ application. Access the real boot through `test.app`.
 import { createMailRecorder, createTestApp, runTestSchedule } from '@getstrata/bootstrap/testing';
 
 const mail = createMailRecorder();
-const test = await createTestApp({
-	environment,
-	start: (environment) => createApp({ environment, testing: { mail: mail.driver } }),
-});
+const test = await createTestApp(app, { environment, mail: mail.driver });
 
 try {
 	// Make a request and consume its response. The transaction must commit before delivery.
 	const fixtures = test.app.testFixtures;
-	if (!fixtures) throw new Error('Enable testing in the boot options.');
+	if (!fixtures) throw new Error('This boot has no test tools.');
 	const { processed, reachedLimit } = await fixtures.outbox.drain({ maxDeliveries: 20 });
 	const deliveredMail = mail.sent();
 	// Assert processed, reachedLimit and deliveredMail for the workflow under test.
 
-	const schedule = createSchedule(test.app, environment);
+	const schedule = await test.app.schedule();
 	const ran = await runTestSchedule(schedule, new Date('2026-01-05T12:00:00Z'));
 	// Assert ran and the scheduled task’s persisted effects.
 } finally {
@@ -184,7 +178,7 @@ try {
 }
 ```
 
-Import `createSchedule` from your generated `src/bootstrap/schedule.ts`.
+`test.app.schedule()` holds the framework's tasks, the modules' and those of `src/schedule.ts`.
 `runTestSchedule` runs the real tasks due at the supplied time with in-memory
 leases. Reuse the same schedule to verify that an occurrence runs once. Test
 Redis coordination separately when leases across processes are part of the feature.
@@ -200,9 +194,9 @@ returns its completion promise. Use the bounded drain for feature tests.
 The default test queue runs registered jobs inline through the normal executor.
 Dispatch the job as usual, then assert its database changes or recorded mail.
 In-process events also run their real listeners when you await `events.dispatch`.
-A dedicated `TEST_REDIS_URL` and `testEnvironment(process.env,
-{ rls: true, redis: { queue: true, cache: true } })` opt into Redis tests with
-an isolated application key prefix. Reuse the resulting environment for both
+With `CACHE_DRIVER=redis` or `QUEUE_DRIVER=redis`,
+`testEnvironment(process.env, app)` uses `TEST_REDIS_URL`, a Redis server of its own,
+with an isolated application key prefix, and throws without it. Reuse the resulting environment for both
 boots. Start the second app with `mode: 'worker'`, call
 `await workerApp.worker.processNext()` to handle one eligible message, and
 stop it when done. A fresh Redis server keeps queue tests independent.

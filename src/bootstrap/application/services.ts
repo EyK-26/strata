@@ -1,10 +1,17 @@
 import { hkdfSync } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
-import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
-import { createEventBindings, createEventsProvider } from '@getstrata/bootstrap/events';
-import { registerDefaultJobs, SYSTEM_JOB_NAMES } from '@getstrata/bootstrap/queue/defaultJobs';
+import {
+	CORE_CACHE_TOKEN,
+	CORE_EVENT_BUS_TOKEN,
+	CORE_QUEUE_TOKEN,
+} from '@getstrata/bootstrap/config';
+import { createEventBindings } from '@getstrata/bootstrap/events';
+import {
+	registerDefaultJobs,
+	registerJobs,
+	SYSTEM_JOB_NAMES,
+} from '@getstrata/bootstrap/queue/defaultJobs';
 import { type AuditExporter, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
@@ -12,7 +19,6 @@ import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import type { CacheLike } from '@getstrata/core/cache/tokens';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
-import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
@@ -39,11 +45,7 @@ import {
 	type QueueServices,
 } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import {
-	type QueueConfig,
-	resolveQueueConfig,
-	resolveQueueRuntimeConfig,
-} from '@getstrata/core/queue/queueConfig';
+import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	apiPrefix,
@@ -63,39 +65,31 @@ import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
-import type { AppDefinition, ApplicationAuthServices } from '../application';
 import type { AccountCapabilityFlags } from '../auth/accounts';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
-	APP_API_PREFIX_CONFIG_KEY,
-	APP_PORT_CONFIG_KEY,
-	CACHE_DRIVER_CONFIG_KEY,
-	CACHE_MAX_ENTRIES_CONFIG_KEY,
-	CACHE_TTL_MS_CONFIG_KEY,
+	APPLICATION_SETTINGS,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	CSRF_TARGET_ORIGIN_CONFIG_KEY,
-	DATABASE_URL_CONFIG_KEY,
-	REDIS_URL_CONFIG_KEY,
 } from '../config';
 import { withApplicationModelScope } from '../modelInvocation';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 import { createViewProvider } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
 
+import type { AppDefinition, ApplicationAuthServices } from './compose';
 import { selectedCapabilities } from './configuration';
 
 export { APPLICATION_WEBHOOKS } from '../webhooks';
 
+import type { AssemblyStep } from './assembly';
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
 import { createApplicationLogging, loggingEnvSchema } from './logging';
 import { createPolicyProvider } from './policy';
 import { createTracingProvider } from './tracing';
 
-/** What a boot checks route abilities against, unless the application binds its own checker. */
-export const frameworkAbilityChecker = createTokenAbilityChecker();
+const frameworkAbilityChecker = createTokenAbilityChecker();
 
 const APPLICATION_CACHE = createServiceToken<CacheRepository>('application.cache');
 
@@ -261,7 +255,7 @@ export function createApplicationServices(
 		logging?: ReturnType<typeof createApplicationLogging>;
 		/** The application's storage driver; the configured local or S3 driver when absent. */
 		storage?: StorageDriver;
-		/** Which integrations `defineApp` switched on. */
+		/** Which integrations `defineApplication` switched on. */
 		billing?: boolean;
 		webhooks?: boolean;
 	}> = {},
@@ -386,7 +380,10 @@ export function createApplicationServices(
 
 interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	definition: AppDefinition<A>;
-	moduleJobs?: readonly import('../discoverJobs').JobManifestEntry[];
+	/** Every job the application, its modules and its integrations declare. */
+	jobs?: readonly import('../discovery').JobManifestEntry[];
+	/** Set when the frontend renders pages. */
+	renderPage?: import('@getstrata/core/view').PageRenderer;
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
 	cache: CacheLike;
@@ -400,13 +397,13 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	registry: JobRegistry;
 	appConfig?: ReturnType<typeof loadApplicationConfig>;
 	publicTenancy?: PublicTenancyOptions;
-	serviceConfig?: ApplicationServiceConfig;
 	logger?: LogWriter;
 }
 
 export function createApplicationProviders<A extends ApplicationAuthServices>({
 	definition,
-	moduleJobs = [],
+	jobs = [],
+	renderPage,
 	env,
 	auth,
 	cache,
@@ -419,9 +416,8 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 	registry,
 	appConfig = loadApplicationConfig(env),
 	publicTenancy,
-	serviceConfig,
 	logger = appLogger,
-}: ApplicationProviderOptions<A>): readonly ServiceProvider[] {
+}: ApplicationProviderOptions<A>): readonly AssemblyStep[] {
 	env = Object.freeze({ ...env });
 
 	return Object.freeze([
@@ -431,7 +427,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 				container.set(CORE_LOGGER_TOKEN, logger);
 			},
 		},
-		createApplicationConfigProvider(appConfig, env, publicTenancy, serviceConfig),
+		createApplicationConfigProvider(appConfig, env, publicTenancy),
 		{
 			name: 'application.billingConfig',
 			register({ container }) {
@@ -460,7 +456,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		},
 		{
 			name: 'application.queue',
-			async register({ container }) {
+			register({ container }) {
 				container.set(CORE_QUEUE_TOKEN, queue.dispatcher);
 				container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.failedJobs);
 				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
@@ -468,14 +464,8 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 				// Jobs resolve application services from this container, never a copy of it.
 				registry.attachServices(container);
 				registerDefaultJobs(registry);
-				await discoverJobs(registry, {
-					directory: join(definition.root, 'src/jobs'),
-					manifest: definition.discovery?.jobs,
-				});
 
-				if (moduleJobs.length > 0) {
-					await discoverJobs(registry, { manifest: moduleJobs });
-				}
+				registerJobs(registry, jobs);
 			},
 		},
 		{
@@ -486,35 +476,38 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 				container.set(CORE_ABILITY_CHECKER_TOKEN, frameworkAbilityChecker);
 			},
 		},
-		definition.createViewProvider
-			? definition.createViewProvider(env)
-			: createViewProvider({
-					env,
-					enabled: isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
-					renderPage: definition.renderPage,
-					data: {
-						userKey: 'currentUser',
-						loadUser: async (_container, request) => {
-							const user = await establishedAuthReader.user(request);
+		createViewProvider({
+			env,
+			enabled: isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
+			renderPage,
+			data: {
+				userKey: 'currentUser',
+				loadUser: async (_container, request) => {
+					const user = await establishedAuthReader.user(request);
 
-							return user
-								? {
-										id: Number(user.id),
-										name: user.name ?? '',
-										email: user.email ?? '',
-										role: user.role ?? 'member',
-										abilities: user.abilities ?? [],
-									}
-								: null;
-						},
-						extra: {
-							appName: env.APP_NAME?.trim() || 'Strata',
-							...accountPageData(selectedCapabilities(env, definition.auth.capabilities)),
-						},
-					},
-				}),
+					return user
+						? {
+								id: Number(user.id),
+								name: user.name ?? '',
+								email: user.email ?? '',
+								role: user.role ?? 'member',
+								abilities: user.abilities ?? [],
+							}
+						: null;
+				},
+				extra: {
+					appName: env.APP_NAME?.trim() || 'Strata',
+					...accountPageData(selectedCapabilities(env, definition.auth.capabilities)),
+				},
+			},
+		}),
 		createPolicyProvider(env),
-		createEventsProvider(events),
+		{
+			name: 'core.events',
+			register({ container }) {
+				container.set(CORE_EVENT_BUS_TOKEN, events);
+			},
+		},
 	]);
 }
 
@@ -527,60 +520,29 @@ function accountPageData(capabilities: AccountCapabilityFlags | undefined) {
 	};
 }
 
-/** The application publishes the settings it built its resources from. */
-function applicationConfigValues({
-	source,
-	app,
-	cache,
-	queue,
-}: {
-	source: Readonly<Record<string, string | undefined>>;
-	app: ReturnType<typeof loadApplicationConfig>;
-	cache: ReturnType<typeof cacheStoreOptionsFromEnvironment>;
-	queue: Pick<QueueConfig, 'driver'>;
-}) {
-	return Object.freeze({
-		[DATABASE_URL_CONFIG_KEY]: app.databaseUrl,
-		[APP_PORT_CONFIG_KEY]: app.port,
-		[CACHE_TTL_MS_CONFIG_KEY]: cache.ttlMs,
-		[CACHE_MAX_ENTRIES_CONFIG_KEY]: cache.maxEntries,
-		[CACHE_DRIVER_CONFIG_KEY]: cache.driver,
-		[REDIS_URL_CONFIG_KEY]: source.REDIS_URL ?? '',
-		'logging.level': app.logLevel,
-		'app.debug': source.APP_DEBUG === 'true',
-		'app.url': app.appUrl,
-		[APP_API_PREFIX_CONFIG_KEY]: apiPrefix(source),
-		'queue.driver': queue.driver,
-		...(source.CSRF_TARGET_ORIGIN !== undefined
-			? { [CSRF_TARGET_ORIGIN_CONFIG_KEY]: source.CSRF_TARGET_ORIGIN }
-			: {}),
-	});
-}
-
 export function createApplicationConfigProvider(
 	appConfig: ReturnType<typeof loadApplicationConfig>,
 	env: Readonly<Record<string, string | undefined>>,
 	publicTenancy?: PublicTenancyOptions,
-	settings?: Pick<ApplicationServiceConfig, 'cacheOptions' | 'retryPolicy'>,
-): ServiceProvider {
+): AssemblyStep {
 	env = Object.freeze({ ...env });
 	appConfig = Object.freeze({ ...appConfig });
 
-	// Publish the same resolved settings that constructed the stores. Standalone callers
-	// resolve during declaration as well, before provider registration can acquire resources.
-	const cache = settings?.cacheOptions ?? cacheStoreOptionsFromEnvironment(env);
-
-	const queue = settings?.retryPolicy ?? resolveQueueConfig(env);
-
-	const values = applicationConfigValues({ source: env, app: appConfig, cache, queue });
+	const settings = Object.freeze({
+		redisUrl: env.REDIS_URL ?? '',
+		debug: env.APP_DEBUG === 'true',
+		appUrl: appConfig.appUrl,
+		apiPrefix: apiPrefix(env),
+		...(env.CSRF_TARGET_ORIGIN !== undefined ? { csrfTargetOrigin: env.CSRF_TARGET_ORIGIN } : {}),
+	});
 
 	// Cached route reads use this; FEATURE_ETAG=false turns their ETags off.
 	const jsonResponsePolicy = Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' });
 
 	return {
 		name: 'application.config',
-		register({ container, config }) {
-			container.set(CORE_CONFIG_TOKEN, config);
+		register({ container }) {
+			container.set(APPLICATION_SETTINGS, settings);
 			container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, jsonResponsePolicy);
 
 			const tenantHosts =
@@ -588,10 +550,6 @@ export function createApplicationConfigProvider(
 
 			if (tenantHosts) {
 				container.set(CORE_PUBLIC_TENANCY_TOKEN, tenantHosts);
-			}
-
-			for (const [key, value] of Object.entries(values)) {
-				config.set(key, value);
 			}
 		},
 	};

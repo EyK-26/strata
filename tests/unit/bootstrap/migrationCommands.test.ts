@@ -15,16 +15,8 @@ interface EnsureCall {
 /** Stops every command at the provisioning step, before any connection opens. */
 class Stopped extends Error {}
 
-const defaults: Environment = Object.freeze({
-	DATABASE_URL: 'postgres://app:app-secret@localhost/default_app',
-	MIGRATION_DATABASE_URL: 'postgres://admin:admin-secret@localhost/default_app',
-	OPERATIONS_DATABASE_URL: 'postgres://operations:operations-secret@localhost/default_app',
-	APP_KEY: 'never-copied',
-});
-
 function commands(
 	options: {
-		defaults?: Environment;
 		migrate?: (environment?: Environment) => Promise<void> | Promise<number>;
 	} = {},
 ) {
@@ -35,7 +27,6 @@ function commands(
 	const migrations = createMigrationCommands({
 		directory: '/nonexistent/migrations',
 		tenancy: 'rls',
-		defaults,
 		database: (environment): DatabaseConnectionOptions => {
 			databases.push(environment);
 
@@ -170,7 +161,6 @@ describe('provisioning', () => {
 		const migrations = createMigrationCommands({
 			directory: '/nonexistent/migrations',
 			tenancy: 'none',
-			defaults: {},
 			database: () => {
 				throw failure;
 			},
@@ -181,59 +171,16 @@ describe('provisioning', () => {
 });
 
 describe('environment resolution', () => {
-	test.each([
-		[{ NODE_ENV: 'production' }, { APP_ENV: 'development' }],
-		[{ APP_ENV: 'production' }, { NODE_ENV: 'development' }],
-	])('retains the application production setting %p with input %p', async (mode, input) => {
-		const { calls, databases, migrations } = commands({ defaults: { ...defaults, ...mode } });
-
-		await expect(migrations.rollback(input)).rejects.toThrow('pass --force to confirm');
-		await expect(migrations.fresh(input)).rejects.toThrow(
-			'only available in development/test environments',
-		);
-		await expect(migrations.migrate(input)).rejects.toBeInstanceOf(Stopped);
-		expect(databases).toEqual([{ ...mode, ...input, TENANCY_DRIVER: 'rls' }]);
-		expect(calls).toEqual([{ provision: false, environment: databases[0] }]);
-	});
-
-	test('a supplied DATABASE_URL displaces a default APP_DATABASE_URL and owner credentials', async () => {
-		const { databases, migrations } = commands({
-			defaults: { ...defaults, APP_DATABASE_URL: 'postgres://app@db/default-application' },
-		});
-
-		const input = { APP_ENV: 'local', DATABASE_URL: 'postgres://runtime@db/selected' };
-
-		await expect(migrations.status(input)).rejects.toBeInstanceOf(Stopped);
-		expect(databases).toEqual([{ ...input, TENANCY_DRIVER: 'rls' }]);
-	});
-
-	test('outside production a missing runtime URL takes only the database defaults', async () => {
+	test('a blank variable is an unset one', async () => {
 		const { calls, migrations } = commands();
 
+		const supplied = { APP_ENV: 'local', DATABASE_URL: 'postgres://runtime@db/app' };
+
 		await expect(
-			migrations.migrate({ APP_ENV: 'local', MIGRATION_DATABASE_URL: ' ' }),
+			migrations.migrate({ ...supplied, MIGRATION_DATABASE_URL: ' ' }),
 		).rejects.toBeInstanceOf(Stopped);
-		expect(calls[0]?.environment).toEqual({
-			APP_ENV: 'local',
-			DATABASE_URL: defaults.DATABASE_URL,
-			MIGRATION_DATABASE_URL: defaults.MIGRATION_DATABASE_URL,
-			OPERATIONS_DATABASE_URL: defaults.OPERATIONS_DATABASE_URL,
-			TENANCY_DRIVER: 'rls',
-		});
+		expect(calls[0]?.environment).toEqual({ ...supplied, TENANCY_DRIVER: 'rls' });
 		expect(Object.isFrozen(calls[0]?.environment)).toBe(true);
-	});
-
-	test('a supplied URL, or production, keeps the defaults out', async () => {
-		for (const environment of [
-			{ APP_ENV: 'local', DATABASE_URL: 'postgres://runtime@db/chosen' },
-			{ APP_ENV: 'local', APP_DATABASE_URL: 'postgres://runtime@db/chosen' },
-			{ APP_ENV: 'production' },
-		]) {
-			const { calls, migrations } = commands();
-
-			await expect(migrations.migrate(environment)).rejects.toBeInstanceOf(Stopped);
-			expect(calls[0]?.environment).toEqual({ ...environment, TENANCY_DRIVER: 'rls' });
-		}
 	});
 
 	test('the tenancy driver comes from the application, not from the environment', async () => {
@@ -258,8 +205,13 @@ describe('custom apply step', () => {
 			},
 		});
 
-		expect(await counted.migrations.migrate({ APP_ENV: 'local' })).toBe(3);
-		expect(received[0]?.DATABASE_URL).toBe(defaults.DATABASE_URL);
+		expect(
+			await counted.migrations.migrate({
+				APP_ENV: 'local',
+				DATABASE_URL: 'postgres://runtime@db/app',
+			}),
+		).toBe(3);
+		expect(received[0]?.DATABASE_URL).toBe('postgres://runtime@db/app');
 		expect(received[0]?.TENANCY_DRIVER).toBe('rls');
 		expect(counted.calls).toEqual([]);
 
@@ -293,7 +245,6 @@ describe('public test migration safeguards', () => {
 			'runtime login',
 			'migration endpoint',
 			'migration login',
-			'application defaults',
 			'missing RLS operations',
 		] as const) {
 			test(`${operation} rejects ${failure} before provisioning or user code`, async () => {
@@ -316,13 +267,6 @@ describe('public test migration safeguards', () => {
 				const migrations = createMigrationCommands({
 					directory: '/nonexistent/migrations',
 					tenancy: failure === 'missing RLS operations' ? 'rls' : 'none',
-					defaults:
-						failure === 'application defaults'
-							? {
-									DATABASE_URL: 'postgres://app@pooler/test_database',
-									MIGRATION_DATABASE_URL: 'postgres://owner@direct/postgres',
-								}
-							: {},
 					database: () => {
 						resolutions++;
 
@@ -360,9 +304,7 @@ describe('public test migration safeguards', () => {
 							? 'database resolver must use TEST_DATABASE_URL'
 							: failure === 'migration endpoint' || failure === 'migration login'
 								? 'Test migrations must use TEST_MIGRATION_DATABASE_URL'
-								: failure === 'application defaults'
-									? 'application default MIGRATION_DATABASE_URL'
-									: 'explicit OPERATIONS_DATABASE_URL',
+								: 'explicit OPERATIONS_DATABASE_URL',
 					);
 					expect(provisions).toBe(0);
 					expect(callbacks).toBe(0);
@@ -381,7 +323,6 @@ describe('public test migration safeguards', () => {
 		const migrations = createMigrationCommands({
 			directory: '/nonexistent/migrations',
 			tenancy: 'none',
-			defaults: {},
 			database: () => ({ url: runtime }),
 			migrate: async () => {
 				callbacks++;
@@ -406,7 +347,7 @@ test('valid testEnvironment selections reach every public operation with one dat
 				TEST_DATABASE_URL: 'postgres://runtime@db/isolated',
 				TEST_OPERATIONS_DATABASE_URL: 'postgres://operations@db/isolated',
 			},
-			{ rls: tenancy === 'rls' },
+			{ tenancy: tenancy === 'rls' ? 'rls' : undefined },
 		);
 
 		expect(selected).toBeDefined();
@@ -423,7 +364,6 @@ test('valid testEnvironment selections reach every public operation with one dat
 			const migrations = createMigrationCommands({
 				directory: '/nonexistent/migrations',
 				tenancy,
-				defaults: {},
 				database: (environment) => {
 					resolutions++;
 
@@ -459,7 +399,6 @@ test.each(['production', 'staging'])(
 			const migrations = createMigrationCommands({
 				directory: '/nonexistent/migrations',
 				tenancy: 'rls',
-				defaults,
 				database: () => {
 					resolutions++;
 

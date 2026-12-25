@@ -1,9 +1,10 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
-import type { AppModule, ServiceProvider } from '@getstrata/bootstrap/contracts';
-import { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import type { AppModule } from '@getstrata/bootstrap/contracts';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { resourceService, service } from '@getstrata/core/contracts/services';
+import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 
@@ -21,15 +22,13 @@ afterEach(async () => {
 	}
 });
 
-async function fixture(
-	modules: readonly AppModule[],
-	createContextProviders?: () => readonly ServiceProvider[],
-) {
+const Probe = createServiceToken<string>('probe');
+
+const Failing = createServiceToken<string>('failing.probe');
+
+async function fixture(modules: readonly AppModule[]) {
 	const defined = await defineTestApplication(
-		{
-			discovery: { modules, jobs: [], listeners: [] },
-			...(createContextProviders ? { createContextProviders } : {}),
-		},
+		{ register: { modules, jobs: [], listeners: [] } },
 		'module_providers',
 	);
 
@@ -38,48 +37,47 @@ async function fixture(
 	return defined;
 }
 
-test('module providers run after the framework providers, in module order, before context providers', async () => {
+test('module services are built in dependency order, once for each boot', async () => {
 	const trace: string[] = [];
 
-	const traced = (name: string): ServiceProvider => ({
-		name,
-		register({ container }) {
-			// The framework's own providers have registered their services already.
-			expect(container.has(CORE_CACHE_TOKEN)).toBe(true);
-			expect(container.has(CORE_LOGGER_TOKEN)).toBe(true);
-			trace.push(`${name}.register`);
-		},
-		boot() {
-			trace.push(`${name}.boot`);
+	const Ledger = createServiceToken<string>('billing.ledger');
+
+	const Report = createServiceToken<string>('reports.ledger');
+
+	const ledger = service(Ledger, {
+		create: () => {
+			trace.push('ledger');
+
+			return 'ledger';
 		},
 	});
 
-	const { app, environment } = await fixture(
-		[
-			{ name: 'billing', providers: [traced('first')] },
-			{ name: 'pages' },
-			{ name: 'reports', providers: [traced('second')] },
-		],
-		() => [traced('context')],
-	);
+	const report = service(Report, {
+		dependencies: [Ledger, CORE_LOGGER_TOKEN],
+		create: (entries) => {
+			trace.push('report');
 
-	const booted = await app.bootstrapApp({ environment });
+			return `report of ${entries}`;
+		},
+	});
 
-	owners.push(booted.application);
-	expect(trace).toEqual([
-		'first.register',
-		'second.register',
-		'context.register',
-		'first.boot',
-		'second.boot',
-		'context.boot',
+	const { app, environment } = await fixture([
+		{ name: 'reports', providers: [report] },
+		{ name: 'pages' },
+		{ name: 'billing', providers: [ledger] },
 	]);
 
-	// Each boot runs the providers again, for its own application only.
-	const second = await app.bootstrapApp({ environment });
+	const booted = await app.boot({ environment });
+
+	owners.push(booted.application);
+	expect(booted.context.container.resolve(Report)).toBe('report of ledger');
+	expect(trace).toEqual(['ledger', 'report']);
+
+	// Each boot builds its own application's services.
+	const second = await app.boot({ environment });
 
 	owners.push(second.application);
-	expect(trace.slice(6)).toEqual(trace.slice(0, 6));
+	expect(trace).toEqual(['ledger', 'report', 'ledger', 'report']);
 });
 
 test('HTTP startup rejects a failing module provider before socket admission and cleans its resource', async () => {
@@ -91,19 +89,32 @@ test('HTTP startup rejects a failing module provider before socket admission and
 		{
 			name: 'http-startup-probe',
 			providers: [
-				{
-					name: 'delayed-probe',
-					register({ onCleanup }) {
-						acquired++;
-						onCleanup(() => {
+				resourceService(Probe, {
+					create: () => ({
+						name: 'delayed-probe',
+						async open() {
+							await Promise.resolve();
+							acquired++;
+
+							return { ok: true, value: 'probe' };
+						},
+						close() {
 							closed++;
-						});
-					},
-					async boot() {
-						await Promise.resolve();
-						throw new Error('provider probe failed');
-					},
-				},
+						},
+					}),
+				}),
+				resourceService(Failing, {
+					dependencies: [Probe],
+					create: () => ({
+						name: 'failing-probe',
+						open: () => ({
+							ok: false,
+							error: new Error('provider probe failed'),
+							disposition: 'not-acquired',
+						}),
+						close() {},
+					}),
+				}),
 			],
 		},
 	]);
@@ -113,7 +124,8 @@ test('HTTP startup rejects a failing module provider before socket admission and
 	try {
 		let owner: Application | undefined;
 
-		const startup = app.createAppServer({
+		const startup = app.boot({
+			mode: 'http',
 			environment,
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
 			onConstructed: (application) => {

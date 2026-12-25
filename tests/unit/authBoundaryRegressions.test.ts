@@ -229,6 +229,7 @@ describe('authentication boundary regressions', () => {
 			MAIL_DRIVER: 'smtp',
 			CACHE_DRIVER: 'redis',
 			QUEUE_DRIVER: 'redis',
+			STORAGE_DRIVER: 's3',
 			REDIS_URL: 'redis://localhost',
 			MAIL_HOST: 'mail.example.test',
 			MAIL_FROM: 'noreply@example.test',

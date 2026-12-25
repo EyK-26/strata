@@ -16,7 +16,10 @@ import {
 import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
-import { type ApplicationAuthServices, defineApp } from '../../src/bootstrap/application';
+import {
+	type ApplicationAuthServices,
+	composeDefinition,
+} from '../../src/bootstrap/application/compose';
 import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
@@ -38,7 +41,9 @@ test('obsolete tenancy is rejected at environment and programmatic entry points'
 		expect(() => read(environment)).toThrow('TENANCY_DRIVER must be one of rls, none');
 	}
 
-	expect(() => defineApp({ tenancy: 'column' } as never)).toThrow('tenancy must be none or rls');
+	expect(() => composeDefinition({ tenancy: 'column' } as never)).toThrow(
+		'tenancy must be none or rls',
+	);
 	expect(() => createHttpPersistence(unavailable, { tenancy: 'column' } as never)).toThrow(
 		'tenancy must be none or rls',
 	);
@@ -73,12 +78,10 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 		expect(isTenancyEnabled(environment)).toBe(tenancy === 'rls');
 		expect(isRlsTenancy(environment)).toBe(tenancy === 'rls');
 		expect(cacheStoreOptionsFromEnvironment(environment).tenantScoped).toBe(tenancy === 'rls');
-		const app = defineApp({
+		const app = composeDefinition({
 			root: '.',
 			database: () => ({ url: 'postgres://app@localhost/test' }),
-			models: [],
 			migrate: async () => {},
-			outbox: { listeners: [] },
 			tenancy,
 			frontend: 'api',
 			auth: {
@@ -89,7 +92,7 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 			},
 		});
 
-		expect(typeof app.bootstrapApp).toBe('function');
+		expect(typeof app.boot).toBe('function');
 		expect(
 			createSqlOutboxBindings({
 				invoke: unavailable,

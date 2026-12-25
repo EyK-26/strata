@@ -3,14 +3,8 @@ import type { BunFile, HTMLBundle } from 'bun';
 import type { CacheLike } from '../../types/services';
 import type { Storage } from '../storage/storage';
 
-import type {
-	ConfigStore,
-	ConfigStoreLike,
-	ServiceContainer,
-	ServiceFactory,
-	ServiceToken,
-} from './container';
 import type { PersistenceInvocation } from './persistence';
+import type { ServiceResolver, ServiceToken } from './token';
 
 /**
  * A route callback: a handler of a compiled route (callable with the request alone, with its
@@ -52,34 +46,13 @@ type AppRouteMap = { readonly [path: string]: AppRouteEntry };
 
 interface AppDependencies {
 	readonly invoke: PersistenceInvocation;
-	container: ServiceContainer;
+	container: ServiceResolver;
 	cache: CacheLike;
 	storage: Storage;
 }
 
 type MutableAppDependencies = Partial<Omit<AppDependencies, 'container'>> &
 	Pick<AppDependencies, 'container'>;
-
-interface ProviderContext {
-	readonly invoke: PersistenceInvocation;
-	container: ServiceContainer;
-	config: ConfigStore;
-	dependencies: MutableAppDependencies;
-	/** Register owned resources immediately; flush precedes close, each in reverse order. */
-	onCleanup(handler: () => void | Promise<void>, phase?: 'drain' | 'flush' | 'close'): void;
-}
-
-interface ServiceProvider {
-	name: string;
-	register?(context: ProviderContext): void | Promise<void>;
-	boot?(context: ProviderContext): void | Promise<void>;
-}
-
-interface AppContext {
-	container: ServiceContainer;
-	config: ConfigStoreLike;
-	dependencies: AppDependencies;
-}
 
 const requiredDependencyKeys = [
 	'container',
@@ -118,7 +91,6 @@ function resolveService<T>(dependencies: AppDependencies, token: ServiceToken<T>
 }
 
 export type {
-	AppContext,
 	AppDependencies,
 	AppNativeRouteValue,
 	AppRouteCallback,
@@ -129,8 +101,5 @@ export type {
 	AppRouteMethodMap,
 	AppRouteValue,
 	MutableAppDependencies,
-	ProviderContext,
-	ServiceFactory,
-	ServiceProvider,
 };
 export { assertAppDependenciesComplete, getRequiredDependency, resolveService };

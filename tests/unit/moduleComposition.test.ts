@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
+import { discover } from '@getstrata/bootstrap/discovery';
 import { resolveAbilitiesForRole } from '@getstrata/core/auth/abilityCatalog';
 import { defineModel, field } from '@getstrata/core/database/model';
 
@@ -19,6 +19,9 @@ class First extends defineModel({ table: 'firsts', fields: { id: field.number() 
 
 class Second extends defineModel({ table: 'seconds', fields: { id: field.number() } }) {}
 
+const registered = async (modules: readonly AppModule[]) =>
+	(await discover('modules', '.', { register: { modules } })).map(({ value }) => value);
+
 describe('module declarations at discovery', () => {
 	test('accept models and abilities', async () => {
 		const abilities = {
@@ -27,28 +30,17 @@ describe('module declarations at discovery', () => {
 			workspace: { admin: ['notes:archive'], owner: [] },
 		};
 
-		const [module] = await ensureModulesLoaded({
-			manifest: [{ name: 'notes', models: [First], abilities }],
-		});
+		const [module] = await registered([{ name: 'notes', models: [First], abilities }]);
 
 		expect(module?.models).toEqual([First]);
 		expect(module?.abilities).toEqual(abilities);
 	});
 
 	test.each([
-		['jobs that are not a list', { jobs: {} }, 'Invalid jobs at module manifest[0].'],
-		[
-			'listeners that are not a list',
-			{ listeners: () => [] },
-			'Invalid listeners at module manifest[0].',
-		],
-		[
-			'durable listeners that are not a list',
-			{ durableListeners: null },
-			'Invalid durableListeners at module manifest[0].',
-		],
-		['commands that are not a record', { commands: [] }, 'Invalid commands at module manifest[0].'],
-		['models that are not a list', { models: First }, 'Invalid models at module manifest[0].'],
+		['jobs that are not a list', { jobs: {} }, 'Invalid jobs at notes'],
+		['listeners that are not a list', { listeners: () => [] }, 'Invalid listeners at notes'],
+		['commands that are not a list', { commands: {} }, 'Invalid commands at notes'],
+		['models that are not a list', { models: First }, 'Invalid models at notes'],
 		['abilities that are a list', { abilities: ['notes:list'] }, 'Invalid abilities at'],
 		['null abilities', { abilities: null }, 'Invalid abilities at'],
 		['string abilities', { abilities: 'notes:list' }, 'Invalid abilities at'],
@@ -94,9 +86,7 @@ describe('module declarations at discovery', () => {
 			'workspace.owner must list individual ability names',
 		],
 	] as const)('refuse %s', async (_label, declaration, message) => {
-		await expect(
-			ensureModulesLoaded({ manifest: [{ name: 'notes', ...declaration } as never] }),
-		).rejects.toThrow(message);
+		await expect(registered([{ name: 'notes', ...declaration } as never])).rejects.toThrow(message);
 	});
 });
 
@@ -135,6 +125,18 @@ describe('module abilities', () => {
 		});
 		expect(withModuleAbilities(application, grants)).toBe(application);
 		expect(calls).toBe(0);
+	});
+
+	test("give members the application's resource() abilities that nobody else declares", () => {
+		const grants = composeModuleAbilities(
+			[{ name: 'a', abilities: { admin: ['notes:delete'] } }],
+			(role) => (role === 'member' ? ['notes:view'] : []),
+			'none',
+			['notes:list', 'notes:list', 'notes:view', 'notes:delete'],
+		);
+
+		expect(grants.member).toEqual(['notes:list']);
+		expect(grants.admin).toEqual(['notes:delete']);
 	});
 
 	test('refuse an ability one module lists twice, in one role or across roles', () => {

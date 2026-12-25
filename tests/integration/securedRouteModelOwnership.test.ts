@@ -9,7 +9,6 @@ import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/a
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { defineTable } from '@getstrata/core/database/table';
 import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
@@ -26,6 +25,7 @@ import { createStorageDriver, StorageManager } from '@getstrata/core/storage/sto
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,

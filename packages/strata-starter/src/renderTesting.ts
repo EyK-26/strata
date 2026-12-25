@@ -2,13 +2,9 @@ import type { StarterFeaturePlan } from './featurePlan';
 
 /** A real application boot, with explicit test infrastructure and no automatic schema effects. */
 export function renderHttpTest(plan: StarterFeaturePlan): string {
-	const { rls, redis, redisQueue, serverViews } = plan.decisions;
+	const { rls, redisQueue, serverViews } = plan.decisions;
 
 	const redisCache = plan.layers.cache === 'redis';
-
-	const redisOptions = redis
-		? `, redis: process.env.TEST_REDIS_URL ? { cache: ${redisCache}, queue: ${redisQueue} } : undefined`
-		: '';
 
 	return [
 		'import { expect, test } from "bun:test";',
@@ -17,33 +13,31 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 			: []),
 		...(redisQueue ? ['import { Job } from "@getstrata/core/queue";'] : []),
 		'import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";',
-		'import { createApp } from "../src/bootstrap/createApp.ts";',
+		...(redisQueue ? ['import { bootApplication } from "@getstrata/bootstrap/application";'] : []),
+		'import app from "../src/app.ts";',
 		'',
 		`// Set TEST_DATABASE_URL${rls ? ' and TEST_OPERATIONS_DATABASE_URL' : ''} for a dedicated, migrated test database.`,
 		'',
-		`const environment = testEnvironment(process.env, { rls: ${rls}${redisOptions} });`,
+		'const environment = testEnvironment(process.env, app);',
 		'',
 		'test.skipIf(!environment)("application HTTP composition", async () => {',
-		'  const app = await createTestApp({',
-		'    environment: environment!,',
-		`    start: environment => createApp({ environment, migrate: false${rls ? ', testing: {}' : ''} }),`,
-		'  });',
+		'  const http = await createTestApp(app, { environment: environment! });',
 		'',
 		'  try {',
-		'    const response = await app.get("/ready");',
+		'    const response = await http.get("/ready");',
 		'',
 		'    expect(response.status).toBe(200);',
 		'    expect(await response.json()).toMatchObject({ status: "ready" });',
 		...(serverViews
 			? [
-					'    const page = await app.get("/");',
+					'    const page = await http.get("/");',
 					'',
 					'    expect(page.status).toBe(200);',
 					'    expect(page.headers.get("content-type")).toContain("text/html");',
 					'    expect(await page.text()).toContain("<html");',
 				]
 			: []),
-		'    const browser = app.client();',
+		'    const browser = http.client();',
 		'',
 		...(plan.decisions.cookie ? ['    await browser.withCsrf();'] : []),
 		'    const invalid = await browser.postJson("/api/v1/auth/login", {});',
@@ -53,7 +47,7 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		...(rls
 			? [
 					'',
-					'    const fixtures = app.app.testFixtures;',
+					'    const fixtures = http.app.testFixtures;',
 					'',
 					'    if (!fixtures) {',
 					'      throw new Error("Missing test fixtures");',
@@ -70,7 +64,7 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		...(redisCache
 			? [
 					'',
-					'    const cache = app.app.context.container.resolve(CORE_CACHE_TOKEN);',
+					'    const cache = http.app.context.container.resolve(CORE_CACHE_TOKEN);',
 					'',
 					'    await cache.put("http-smoke-test", 42, 1000);',
 					'    expect(await cache.get("http-smoke-test")).toBe(42);',
@@ -78,14 +72,14 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 				]
 			: []),
 		'  } finally {',
-		'    await app.stop();',
+		'    await http.stop();',
 		'  }',
 		'});',
 		...(redisQueue
 			? [
 					'',
 					'test.skipIf(!environment?.REDIS_URL)("Redis worker receives a dispatched job", async () => {',
-					'  const app = await createApp({ environment, mode: "worker", migrate: false });',
+					'  const worker = await bootApplication(app, { environment, mode: "worker" });',
 					'',
 					'  try {',
 					'    let handled = false;',
@@ -97,12 +91,12 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 					'      }',
 					'    }',
 					'',
-					'    app.registry.register(SmokeJob.jobName, () => new SmokeJob());',
-					'    await app.queue.dispatch(new SmokeJob(), {});',
-					'    expect(await app.worker.processNext()).toBe(true);',
+					'    worker.registry.register(SmokeJob.jobName, () => new SmokeJob());',
+					'    await worker.queue.dispatch(new SmokeJob(), {});',
+					'    expect(await worker.worker.processNext()).toBe(true);',
 					'    expect(handled).toBe(true);',
 					'  } finally {',
-					'    expect((await app.application.stop()).successful).toBe(true);',
+					'    expect((await worker.application.stop()).successful).toBe(true);',
 					'  }',
 					'}, 15000);',
 				]

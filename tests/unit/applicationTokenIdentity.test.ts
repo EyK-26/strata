@@ -2,11 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-import { isServiceToken } from '@getstrata/core/contracts/token';
-import { CORE_VIEW_RENDERER_TOKEN as sourceViewToken } from '@getstrata/core/view';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
-
-async function mixedConsumer(mode: 'view' | 'dialect' | 'execution') {
+async function mixedConsumer(mode: 'dialect' | 'execution') {
 	const repository = join(import.meta.dir, '../..');
 
 	const fixture = join(import.meta.dir, '../fixtures/applicationTokenIdentityMixedConsumer.ts');
@@ -31,12 +27,6 @@ async function mixedConsumer(mode: 'view' | 'dialect' | 'execution') {
 
 	return JSON.parse(output.trim());
 }
-
-test('mixed workspace source/built view provider resolves through both public token owners', async () => {
-	assert.equal(isServiceToken(CORE_VIEW_RENDERER_TOKEN), true);
-	assert.equal(CORE_VIEW_RENDERER_TOKEN, sourceViewToken);
-	assert.equal((await mixedConsumer('view')).providerResolved, true);
-});
 
 test('built root compiles PostgreSQL placeholders alongside source aliases', async () => {
 	assert.equal((await mixedConsumer('dialect')).dialect, 'pgsql');

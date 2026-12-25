@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type {
 	ApplicationHttpExtensions,
 	RecordPolicyContext,
@@ -9,12 +8,13 @@ import type {
 import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/guard';
-import { definePolicies, Policy, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
+import { Policy, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import type { RouteRequest } from '@getstrata/core/http/route';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -148,6 +148,8 @@ test('a custom record action is awaited with the model and its selected database
 	let handled = 0;
 
 	class TaskPolicy extends Policy {
+		static resource = 'tasks';
+
 		async complete(user: AuthUser | null, task: { id: number }, context: RecordPolicyContext) {
 			expect(context.database === selected).toBe(true);
 			await Promise.resolve();
@@ -156,7 +158,7 @@ test('a custom record action is awaited with the model and its selected database
 		}
 	}
 
-	const policies = definePolicies({ tasks: new TaskPolicy() });
+	const policies = { tasks: new TaskPolicy() };
 
 	const { kernel } = fixture(policies, { renderError });
 
@@ -167,7 +169,7 @@ test('a custom record action is awaited with the model and its selected database
 
 			return id < 3 ? { id } : null;
 		},
-		recordPolicy(policies, 'tasks', 'complete'),
+		recordPolicy(TaskPolicy, 'complete'),
 		(_request: RouteRequest<{ id: string }>, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 			handled++;
@@ -184,7 +186,7 @@ test('a custom record action is awaited with the model and its selected database
 
 			return key === 'blue-001' ? { id: 1 } : key === 'hidden' ? { id: 2 } : null;
 		},
-		recordPolicy(policies, 'tasks', 'complete'),
+		recordPolicy(TaskPolicy, 'complete'),
 		(_request, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 

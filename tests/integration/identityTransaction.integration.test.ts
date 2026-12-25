@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { MetadataFactory } from '@getstrata/bootstrap/persistenceContracts';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
@@ -27,7 +26,7 @@ const fixture = useRlsRequestApplication({
 
 			return fixture.invoke(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.tenant' } },
-				({ database }) => resolveTenant(database, id, { activeOnly: true }),
+				({ database }) => resolveTenant(database, id),
 			);
 		},
 	},
@@ -453,14 +452,6 @@ test('a lookup that shares the transaction reaches models as any identifier scop
 		).toBe(alone);
 	}));
 
-test('the lookups cannot be replaced on the ports that share a transaction', async () => {
-	await onItsOwnExecution((ports) => {
-		const lookups = fixture.services.metadata(ports);
-
-		expect(() => Object.assign(lookups, { memberships: async () => [] })).toThrow(TypeError);
-	});
-});
-
 test('a policy an application wraps sees every lookup, and may refuse it', async () => {
 	let refuse = false;
 
@@ -492,33 +483,4 @@ test('a policy an application wraps sees every lookup, and may refuse it', async
 
 	refuse = true;
 	expect((await send(request())).status).toBe(500);
-});
-
-test('ports an application builds around the lookups open a transaction for each one', async () => {
-	const seen: number[] = [];
-
-	const own: MetadataFactory = (ports) => {
-		const lookups = fixture.services.metadata(ports);
-
-		return {
-			...lookups,
-			// A guard of the application reads through its own ports, outside any scope.
-			authenticate: async (request) => {
-				seen.push((await ports.database.execute({ text: 'SELECT 1', params: [] })).length);
-
-				return lookups.authenticate(request);
-			},
-		};
-	};
-
-	const send = fixture.serve(own);
-
-	const exchange = await fixture.counter.record(() =>
-		send(new Request('http://app.test/notes', { headers: { cookie: fixture.cookie } })),
-	);
-
-	expect(exchange.result.status).toBe(200);
-	expect(seen).toEqual([1]);
-	// Session, user, memberships and the tenant transaction each begin their own.
-	expect(exchange.statements.filter((sql) => sql === 'BEGIN')).toHaveLength(4);
 });

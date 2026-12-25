@@ -70,7 +70,7 @@ it returns any other value, the framework logs the route template and
 returns a neutral 500. Application error handling selects the route's error
 format. Errors escaping the entire request pipeline use a neutral JSON 500.
 
-Configure application hooks through `defineApp({ http: … })`:
+Configure application hooks with `http` in `defineApplication`:
 
 ```ts
 http: {
@@ -260,9 +260,8 @@ bounded request stream directly to `Response` transfers that stream, and an
 overflow after response headers errors the stream. Validate required input
 before business writes. Pass `request.signal` to cancellable work.
 
-The server allows 9 seconds to produce response headers. Set
-`createAppServer({ server: { requestDeadlineMs: 12000 } })` to change the default or
-declare `request: { deadlineMs: 2000 }` on one route.
+The server allows 9 seconds to produce response headers. Declare
+`request: { deadlineMs: 12000 }` on a route to change that for it.
 `deadlineMs: false` disables the application deadline. Idle connection policy
 still applies and can be set with `request.idleTimeoutSeconds`. A deadline
 returns 504, aborts work through `request.signal` and records elapsed time and
@@ -272,9 +271,13 @@ See [Lifecycle](LIFECYCLE.md).
 
 Runtime tests cover real native/fallback requests, chunked overflow, multipart, cloned JSON, cancellation, TLS and typed WebSocket upgrades on the Bun version in `.bun-version`. Linux CI additionally exercises two servers sharing a reusePort socket; this is not a cross-platform promise. Public type fixtures run against packed/generated applications on the existing TypeScript matrix. See [Bun server configuration](https://bun.sh/docs/runtime/http/server) and [WebSockets](https://bun.sh/docs/runtime/http/websockets) for native behavior.
 
-## Generated listener options and owned test addresses
+## Listen address and owned test addresses
 
-`createAppServer({ server: { port, native } })` forwards the typed native options to the web server. For example, an owned local test passes `server: { native: { hostname: "127.0.0.1" } }` and requests paths against `server.url`; do not combine a numeric ephemeral port from an unspecified/wildcard listener with a guessed IPv4 authority. Different interfaces can host different services on the same numeric port. The native bind must reserve the exact address the client will contact. An existing listener on that exact address/port must cause admission failure, not a fallback request to another service.
+`HOST` and `PORT` name the address the server binds. A test that starts a server on an
+ephemeral port sets `HOST=127.0.0.1` and `PORT=0` and requests paths against `server.url`;
+do not combine a numeric ephemeral port from an unspecified or wildcard listener with a
+guessed IPv4 authority, because different interfaces can host different services on the same
+numeric port. The bind must reserve the exact address the client will contact.
 
 Generated CLI startup accepts optional `HOST` as the TCP listen address and reports `server.url.origin`. It is independent of `APP_URL` and tenant-domain trust: binding to an interface never approves a request host. With `HOST` unset, `APP_ENV=local` or `development` listens on `127.0.0.1` ([why](BUILDING-APPS.md#the-development-error-page)) and every other environment listens as Bun does by default. Production can deliberately choose `HOST=0.0.0.0`; local owned fixtures choose `HOST=127.0.0.1`. Port, request composition and lifecycle ownership stay with the framework. See [Bun's typed listener configuration](https://bun.sh/docs/runtime/http/server).
 

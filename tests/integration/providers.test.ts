@@ -1,14 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	APP_PORT_CONFIG_KEY,
-	CACHE_MAX_ENTRIES_CONFIG_KEY,
-	CACHE_TTL_MS_CONFIG_KEY,
-	CORE_CACHE_TOKEN,
-} from '@getstrata/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { CORE_CACHE_TOKEN } from '@getstrata/bootstrap/config';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
+import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { defineTestApplication } from '../helpers/definedApplication';
 
 describe('service container', () => {
@@ -33,26 +29,12 @@ describe('service container', () => {
 	});
 });
 
-describe('config store', () => {
-	test('stores and requires config values', () => {
-		const config = new ConfigStore();
-
-		config.set('app.name', 'BunTesting');
-
-		expect(config.get<string>('app.name')).toBe('BunTesting');
-		expect(config.getRequired<string>('app.name')).toBe('BunTesting');
-		expect(() => config.getRequired('missing.key')).toThrow(
-			'Config key "missing.key" is not defined.',
-		);
-	});
-});
-
-describe('defineApp context', () => {
-	test('publishes the boot settings, the queue driver and one cache to the provider context', async () => {
+describe('defineApplication context', () => {
+	test('publishes the boot settings and one cache to the application context', async () => {
 		const { app, environment, cleanup } = await defineTestApplication({}, 'app_context_settings');
 
 		try {
-			const booted = await app.bootstrapApp({
+			const booted = await app.boot({
 				environment: {
 					...environment,
 					PORT: '4100',
@@ -65,12 +47,11 @@ describe('defineApp context', () => {
 			try {
 				const { context } = booted;
 
-				expect(context.config.getRequired<number>(APP_PORT_CONFIG_KEY)).toBe(4100);
-				expect(context.config.getRequired<number>(CACHE_TTL_MS_CONFIG_KEY)).toBe(2500);
-				expect(context.config.getRequired<number>(CACHE_MAX_ENTRIES_CONFIG_KEY)).toBe(25);
 				expect(context.dependencies.cache).toBe(context.container.resolve(CORE_CACHE_TOKEN));
 				// An unset QUEUE_DRIVER selects, and publishes, the sync driver.
-				expect(context.config.get<string>('queue.driver')).toBe('sync');
+				expect(context.container.resolve(APPLICATION_SETTINGS).redisUrl).toBe(
+					environment.REDIS_URL ?? '',
+				);
 			} finally {
 				expect((await booted.application.stop()).successful).toBe(true);
 			}

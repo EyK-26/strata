@@ -1,6 +1,4 @@
-import { hashPassword } from '@getstrata/core/auth/password';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
@@ -8,6 +6,7 @@ import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp'
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
+import { insertAccount } from '../auth/accountCreation';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import type { DatabaseTenantResolver } from '../tenantResolution';
 import { insertWorkspace } from '../workspaceCommands';
@@ -24,6 +23,8 @@ interface TestAccountOptions {
 	readonly role?: FixtureRole;
 	readonly verified?: boolean;
 	readonly mfa?: boolean;
+	/** Columns the application added to its User model. */
+	readonly attributes?: Readonly<Record<string, unknown>>;
 }
 
 interface TestAccount {
@@ -96,7 +97,7 @@ export function createTestFixtures(options: FixtureOptions) {
 			/** Store a real password and optional MFA secret. Sign in through your app's HTTP routes. */
 			async create(input: TestAccountOptions = {}): Promise<TestAccount> {
 				if (!accounts) {
-					throw new Error('Account fixtures require defineApp.auth.accounts.');
+					throw new Error('Account fixtures require defineApplication.auth.accounts.');
 				}
 
 				const role = input.role ?? 'member';
@@ -129,59 +130,31 @@ export function createTestFixtures(options: FixtureOptions) {
 
 				const password = input.password ?? `Test-${crypto.randomUUID()}`;
 
-				const hashed = await hashPassword(password);
-
 				const secret = mfa ? generateTotpSecret() : undefined;
 
-				const columns = accounts
-					.bindEmails(createFieldEncryptionCodec(environment))
-					.emailColumns(email);
+				const account = {
+					name: input.name,
+					email,
+					password,
+					verified,
+					attributes: {
+						...input.attributes,
+						is_admin: privileged,
+						...(secret
+							? {
+									mfa_enabled: true,
+									mfa_secret: createMfaSecretCodec(environment).protectMfaSecret(secret),
+								}
+							: {}),
+					},
+				};
 
 				const target = accounts.rls ? workspaceInvocation() : invoke;
 
 				const id = await target(execution, ({ database }) =>
-					database.transaction(async (db) => {
-						const values = {
-							name: input.name ?? 'Test User',
-							...columns,
-							password: hashed,
-							is_admin: privileged,
-							email_verified_at: verified ? db.dialect.timestampValue(new Date()) : null,
-							...(accounts.schema.tenantColumn ? { tenant_id: tenantId } : {}),
-							...(secret
-								? {
-										mfa_enabled: true,
-										mfa_secret: createMfaSecretCodec(environment).protectMfaSecret(secret),
-									}
-								: {}),
-						};
-
-						const [row] = await db.execute<{ id: number }>({
-							text: `INSERT INTO users (${Object.keys(values).join(', ')}) VALUES (${Object.keys(
-								values,
-							)
-								.map((_, index) => `$${index + 1}`)
-								.join(', ')}) RETURNING id`,
-							params: Object.values(values),
-						});
-
-						if (!row) {
-							throw new Error('Test account creation returned no row.');
-						}
-
-						if (accounts.rls) {
-							const [membership] = await db.execute<{ user_id: number }>({
-								text: "INSERT INTO workspace_memberships (role, tenant_id, user_id, status) VALUES ($1, $2, $3, 'active') RETURNING user_id",
-								params: [role, tenantId, row.id],
-							});
-
-							if (!membership) {
-								throw new Error('Test account workspace membership is missing.');
-							}
-						}
-
-						return row.id;
-					}),
+					database.transaction((db) =>
+						insertAccount(db, { accounts, environment }, account, { tenantId, role }),
+					),
 				);
 
 				return Object.freeze({ id, email, password, code: () => secret && generateTotp(secret) });
@@ -189,7 +162,7 @@ export function createTestFixtures(options: FixtureOptions) {
 			/** Delete an account and the rows that cascade from it. */
 			async delete(id: number): Promise<void> {
 				if (!accounts) {
-					throw new Error('Account fixtures require defineApp.auth.accounts.');
+					throw new Error('Account fixtures require defineApplication.auth.accounts.');
 				}
 
 				const target = accounts.rls ? workspaceInvocation() : invoke;

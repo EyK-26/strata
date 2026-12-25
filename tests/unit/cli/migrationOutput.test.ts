@@ -13,15 +13,17 @@ import {
 	testDatabaseEnvironment,
 } from '../../../packages/strata-cli/src/commands/migrate.ts';
 
+/** An application module whose migrations come from `body`, an object literal's members. */
+import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';
 
-/** An application module whose migrations come from `body`, an object literal's members. */
 async function writeApplication(root: string, body: string): Promise<string> {
 	const path = join(root, 'createApp.ts');
 
 	await writeFile(
 		path,
-		`export const migrations = {
+		`export function createApp() { return { context: { async dispose() {} } }; }
+export const migrations = {
   async rollback() { return 0; },
   async status() { return []; },
   async fresh() {},
@@ -30,7 +32,7 @@ async function writeApplication(root: string, body: string): Promise<string> {
 `,
 	);
 
-	return path;
+	return writeFakeApplication(root, 'createApp.ts');
 }
 
 for (const [result, summary] of [
@@ -56,7 +58,7 @@ for (const [result, summary] of [
 
 			const seed = join(root, 'seed.ts');
 
-			await writeFile(seed, 'export function seed(){console.log("seeded");}');
+			await writeFile(seed, 'export default function seed(){console.log("seeded");}');
 			await migrateCommand({ root, application, seed }, ['--seed']);
 			expect(output.logs).toEqual([
 				...(result === '2' ? ['Migrating 0001_first...', 'Migrating 0002_second...'] : []),
@@ -69,6 +71,36 @@ for (const [result, summary] of [
 		}
 	});
 }
+
+test('migrate --seed does not run the demo seed in production', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-migrate-seed-production-'));
+
+	const output = captureConsole();
+
+	const previous = process.env.APP_ENV;
+
+	try {
+		const application = await writeApplication(root, 'async migrate() { return 0; },');
+
+		const seed = join(root, 'seed.ts');
+
+		await writeFile(seed, 'export default function seed(){console.log("seeded");}');
+		process.env.APP_ENV = 'production';
+		await expect(migrateCommand({ root, application, seed }, ['--seed'])).rejects.toThrow(
+			'Demo seeding is disabled in production and staging.',
+		);
+		expect(output.logs).not.toContain('seeded');
+	} finally {
+		if (previous === undefined) {
+			delete process.env.APP_ENV;
+		} else {
+			process.env.APP_ENV = previous;
+		}
+
+		output.restore();
+		await rm(root, { recursive: true, force: true });
+	}
+});
 
 test('migration failure names attempted work, seeds nothing and reports no success', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-migrate-error-'));
@@ -83,7 +115,7 @@ test('migration failure names attempted work, seeds nothing and reports no succe
 
 		const seed = join(root, 'seed.ts');
 
-		await writeFile(seed, 'export function seed(){console.log("seeded");}');
+		await writeFile(seed, 'export default function seed(){console.log("seeded");}');
 		await expect(migrateCommand({ root, application, seed }, ['--seed'])).rejects.toThrow(
 			'migration failed',
 		);
@@ -102,10 +134,7 @@ test('migrate:rollback and migrate:status hand their validated environment to th
 	const previousAppEnv = process.env.APP_ENV;
 
 	try {
-		await writeFile(
-			join(root, 'strata.config.ts'),
-			`export default { application: './createApp.ts' };`,
-		);
+		await writeFakeApplication(root, 'createApp.ts');
 		await writeFile(
 			join(root, 'createApp.ts'),
 			`export const migrations = {
@@ -342,13 +371,13 @@ export const migrations = {
 export { calls };
 `,
 		);
-		const app = { root, application, seed };
+		const app = { root, application: await writeFakeApplication(root, 'createApp.ts'), seed };
 
 		await expect(migrateCommand(app, ['--pretend', '--seed'])).rejects.toThrow(
 			'migrate --pretend cannot run with --seed.',
 		);
 
-		const migrations = await import(application);
+		const migrations = await import(join(root, 'createApp.ts'));
 
 		expect(migrations.calls).toBe(0);
 		await migrateCommand(app, ['--pretend']);
@@ -368,9 +397,7 @@ test('missing application and invalid seed entries refuse before schema changes'
 	const root = await mkdtemp(join(tmpdir(), 'strata-migrate-missing-entry-'));
 
 	try {
-		await expect(migrateCommand({ root }, [])).rejects.toThrow(
-			'No application entry found. Set application in strata.config.ts',
-		);
+		await expect(migrateCommand({ root }, [])).rejects.toThrow('No src/app.ts in ');
 
 		const application = await writeApplication(
 			root,
@@ -385,7 +412,7 @@ test('missing application and invalid seed entries refuse before schema changes'
 			{ root, application, seed },
 		]) {
 			await expect(migrateCommand(app, ['--seed'])).rejects.toThrow(
-				'--seed needs a seed entry that exports seed(): add src/db/seed.ts or set seed in strata.config.ts.',
+				'Seeding needs src/db/seed.ts with a default export that takes the seed context.',
 			);
 		}
 	} finally {
@@ -401,7 +428,7 @@ test('schema commands preserve status and rollback operands and refuse unsafe re
 	const previous = process.env.APP_ENV;
 
 	try {
-		await writeFile(join(root, 'strata.config.ts'), 'export default { application: "./app.ts" };');
+		await writeFakeApplication(root, 'app.ts');
 		await writeFile(
 			join(root, 'app.ts'),
 			`const calls = [];
@@ -566,10 +593,7 @@ test('--test does not get a destructive command past the environment or database
 		try {
 			await withProcessEnvironment({ ...testTargets, APP_ENV: 'development' }, async () => {
 				await migrateStatusCommand(app, ['--test']);
-				await writeFile(
-					join(root, 'strata.config.ts'),
-					'export default { application: "./createApp.ts" };',
-				);
+				await writeFakeApplication(root, 'createApp.ts');
 				expect(
 					await runCli({ cwd: root, exitProcess: false, argv: ['migrate:rollback', '--test'] }),
 				).toBe(0);

@@ -7,10 +7,10 @@ import {
 } from '@getstrata/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 async function fixture(run: (db: MigrationDatabase) => Promise<void>) {

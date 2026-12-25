@@ -8,7 +8,6 @@ import { runCli } from '@getstrata/cli';
 import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 import { renderReadme } from '../../../packages/strata-starter/src/renderDocumentation';
 import {
 	commands as repositoryCommands,
@@ -43,18 +42,15 @@ test('all shipped commands show help and reject unknown options before boot or d
 
 	const sentinel = 'throw new Error("must not import application, preload or command entry");';
 
+	const driver = process.env.QUEUE_DRIVER;
+
 	try {
-		await mkdir(join(root, 'src/cli'), { recursive: true });
-		await writeFile(
-			join(root, 'strata.config.ts'),
-			`export default {
-			application: './sentinel.ts', schedule: './sentinel.ts', preload: './sentinel.ts',
-			seed: './sentinel.ts',
-		};`,
-		);
-		await writeFile(join(root, 'sentinel.ts'), sentinel);
+		process.env.QUEUE_DRIVER = 'redis';
+		await mkdir(join(root, 'src/db'), { recursive: true });
+		await mkdir(join(root, 'resources/js'), { recursive: true });
+		await writeFile(join(root, 'src/app.ts'), sentinel);
+		await writeFile(join(root, 'src/db/seed.ts'), sentinel);
 		await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
-		await writeFile(join(root, 'src/cli/register.ts'), renderCliRegisterTs());
 
 		for (const registry of [repositoryCommands, undefined]) {
 			const contracts = registry ? repositoryContracts : undefined;
@@ -70,9 +66,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 				'migrate:rollback',
 				'secrets:check',
 				...Object.keys(scaffoldCommands),
-				...Object.keys(
-					applicationCommands({ root, application: 'sentinel.ts', schedule: 'sentinel.ts' }),
-				),
+				...Object.keys(applicationCommands({ root, application: 'sentinel.ts' })),
 				...Object.keys(registry ?? { 'auth:provision-admin': true }),
 			]);
 
@@ -152,6 +146,12 @@ test('all shipped commands show help and reject unknown options before boot or d
 				}
 			}
 
+			// What says that a command got past the guard: src/app.ts was loaded, or the repository
+			// CLI, which has no application, refused in its own words.
+			const reached = registry
+				? /only manages framework test fixtures|must not import application/
+				: /must not import application/;
+
 			const previousAppEnv = process.env.APP_ENV;
 
 			try {
@@ -175,7 +175,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						expect(await run('--force=yes')).toBe(1);
 						expect(captured.errors.at(-1)).toContain('does not take a value');
 						expect(await run('--force'), `${command} ${appEnv} --force`).toBe(1);
-						expect(captured.errors.at(-1)).toContain('must not import application');
+						expect(captured.errors.at(-1)).toMatch(reached);
 						expect(await run('--force', '--help')).toBe(0);
 						expect(captured.logs.at(-1)).toContain(`bun strata ${command} [options]`);
 					}
@@ -183,7 +183,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 					for (const appEnv of ['local', 'test', 'development']) {
 						process.env.APP_ENV = appEnv;
 						expect(await run(), `${command} ${appEnv}`).toBe(1);
-						expect(captured.errors.at(-1)).toContain('must not import application');
+						expect(captured.errors.at(-1)).toMatch(reached);
 					}
 				}
 			} finally {
@@ -214,6 +214,12 @@ test('all shipped commands show help and reject unknown options before boot or d
 			'Missing value for auth:provision-admin option --email',
 		);
 	} finally {
+		if (driver === undefined) {
+			delete process.env.QUEUE_DRIVER;
+		} else {
+			process.env.QUEUE_DRIVER = driver;
+		}
+
 		captured.restore();
 		await rm(root, { force: true, recursive: true });
 	}
@@ -225,7 +231,6 @@ test('--version prints the CLI package version without loading the application',
 	const captured = captureConsole();
 
 	try {
-		await writeFile(join(root, 'strata.config.ts'), 'throw new Error("config must not load");');
 		const { name, version } = await Bun.file(
 			join(import.meta.dir, '../../../packages/strata-cli/package.json'),
 		).json();

@@ -2,11 +2,12 @@ import { PolicyGate } from '@getstrata/core/auth/policy';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import { CORE_POLICY_GATE_TOKEN, CORE_POLICY_REGISTRY_TOKEN } from '../config';
-import type { ServiceProvider } from '../contracts';
+
+import type { AssemblyStep } from './assembly';
 
 function createPolicyProvider(
 	environment: Readonly<Record<string, string | undefined>>,
-): ServiceProvider {
+): AssemblyStep {
 	const production = isProductionEnv(environment);
 
 	return {
@@ -17,7 +18,7 @@ function createPolicyProvider(
 					? undefined
 					: (resource) =>
 							console.warn(
-								`Unknown policy resource ${JSON.stringify(resource)}. Register it in defineApp({ policies }) or a module's policies map.`,
+								`Unknown policy resource ${JSON.stringify(resource)}. Put a policy for it in src/policies or a module's policies.`,
 							),
 			});
 

@@ -200,19 +200,11 @@ export class Project extends defineModel({ table: 'projects', fields: { id: fiel
 };
 
 /** Application values that the samples assume, typed as a generated application provides them. */
-export const DOCS_SAMPLE_PRELUDE = `import {
-	type BootstrapOptions,
-	type BootstrappedApp,
-	type HttpBootstrappedApp,
-	serveApplication,
-} from '@getstrata/bootstrap/application';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+export const DOCS_SAMPLE_PRELUDE = `import type { DatabaseSession } from '@getstrata/core/database/session';
 
 declare const environment: Readonly<Record<string, string | undefined>>;
 declare const database: DatabaseSession;
-declare const appContext: BootstrappedApp['context'];
-declare function bootstrapApp(options?: BootstrapOptions): Promise<BootstrappedApp>;
-declare function createAppServer(options?: Omit<BootstrapOptions, 'mode'>): Promise<HttpBootstrappedApp>;
+declare const services: import('@getstrata/bootstrap/routes').ModuleServices;
 `;
 
 /** The `ts` and `typescript` fenced blocks of a Markdown document. */
@@ -254,7 +246,7 @@ console.log(JSON.stringify({ checked, failures }));
 // A shared function name alone cannot prove the packaged listener sees the execution's WeakMap.
 const HANDLER_PROBE = `
 import assert from 'node:assert/strict';
-import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
+import { defineModelListener } from '@getstrata/bootstrap/listeners';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { aliasService, service } from '@getstrata/core/contracts/services';

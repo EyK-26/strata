@@ -1,6 +1,6 @@
 import { apiPrefix as configuredApiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 
-import { APP_API_PREFIX_CONFIG_KEY, CORE_CONFIG_TOKEN } from './config';
+import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { compileRoutePlan, composeRouteMaps } from './routeCompiler';
@@ -16,24 +16,24 @@ interface BuildModuleRoutesOptions {
 	modules: readonly AppModule[];
 	/** What to build; the API alone by default. */
 	surfaces?: readonly RouteSurface[];
+	/** Describe the routes only: no controller is constructed and no route can answer. */
+	inspecting?: boolean;
 }
 
 /** The route sets of one surface, with where each is served. */
 function routeSets(
 	dependencies: AppDependencies,
-	{ apiPrefix = '', modules }: BuildModuleRoutesOptions,
+	{ apiPrefix = '', modules, inspecting }: BuildModuleRoutesOptions,
 	surface: RouteSurface,
 ) {
 	const { container } = dependencies;
 
-	const configuration = container.has(CORE_CONFIG_TOKEN)
-		? container.resolve(CORE_CONFIG_TOKEN)
+	const configuration = container.has(APPLICATION_SETTINGS)
+		? container.resolve(APPLICATION_SETTINGS)
 		: undefined;
 
 	const prefix =
-		surface === 'web' || apiPrefix
-			? ''
-			: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix({}));
+		surface === 'web' || apiPrefix ? '' : (configuration?.apiPrefix ?? configuredApiPrefix({}));
 
 	const mount = surface === 'web' ? '' : apiPrefix || prefix;
 
@@ -41,7 +41,12 @@ function routeSets(
 		const set = surface === 'web' ? webRoutes : routes;
 
 		return set
-			? [{ routes: set, compile: { dependencies, surface, prefix, mount, module: name } }]
+			? [
+					{
+						routes: set,
+						compile: { dependencies, surface, prefix, mount, module: name, inspecting },
+					},
+				]
 			: [];
 	});
 }

@@ -60,12 +60,13 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			}
 			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
 
-			await fixture.admin.unsafe(`CREATE TABLE public.tenant (id integer PRIMARY KEY, slug text);
+			await fixture.admin
+				.unsafe(`CREATE TABLE public.tenant (id integer PRIMARY KEY, slug text, status text NOT NULL DEFAULT 'active');
 				GRANT SELECT (slug) ON public.tenant TO ${role}`);
 			await expect(assertOperationsDatabase(options, undefined, main)).rejects.toThrow(
 				'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
 			);
-			await fixture.admin.unsafe(`GRANT SELECT (id) ON public.tenant TO ${role}`);
+			await fixture.admin.unsafe(`GRANT SELECT (id, status) ON public.tenant TO ${role}`);
 			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
 
 			await fixture.admin.unsafe(`GRANT ${role} TO ${fixture.runtimeRole}`);

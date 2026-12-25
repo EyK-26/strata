@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { internalNamesReachable } from './declaration-surface.ts';
 import { parseDeclaredValueExports } from './export-surface.ts';
 
 const ROOT = join(import.meta.dir, '..');
@@ -65,6 +66,9 @@ const unreachable: string[] = [];
 
 let runtimeChecked = 0;
 
+/** Published declaration of each export-map entry, by the specifier that imports it. */
+const published = new Map<string, string>();
+
 for (const relativePath of PACKAGES) {
 	const packageJsonPath = join(ROOT, relativePath);
 
@@ -83,6 +87,10 @@ for (const relativePath of PACKAGES) {
 	const exportEntries = collectExportEntries(packageJson.exports);
 
 	for (const { key, types, js } of exportEntries) {
+		if (types && existsSync(join(packageDir, types))) {
+			published.set(`${packageJson.name}${key.split(' ')[0]?.slice(1)}`, join(packageDir, types));
+		}
+
 		if (types) {
 			const absolute = join(packageDir, types);
 
@@ -139,6 +147,17 @@ if (missing.length > 0) {
 if (unreachable.length > 0) {
 	console.error(
 		`Export types declare runtime names that the JS entry does not export:\n${unreachable
+			.map((line) => `- ${line}`)
+			.join('\n')}`,
+	);
+	process.exit(1);
+}
+
+const internal = internalNamesReachable(published);
+
+if (internal.length > 0) {
+	console.error(
+		`Published declarations expose the framework's own assembly:\n${internal
 			.map((line) => `- ${line}`)
 			.join('\n')}`,
 	);

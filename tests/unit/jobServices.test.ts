@@ -1,23 +1,23 @@
+import { describe, expect, test } from 'bun:test';
+
+import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import { valueService } from '@getstrata/core/contracts/services';
 /**
  * Jobs receive the application's services: job factories and discovered job classes are
  * constructed with them, and `JobContext.services` is the same read-only view.
  */
-import { describe, expect, test } from 'bun:test';
-
-import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
 import {
 	createDeferredServices,
 	createServiceToken,
-	ServiceContainer,
-	type ServiceContainerLike,
-} from '@getstrata/core/contracts/container';
-import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
-import { valueService } from '@getstrata/core/contracts/services';
+	type ServiceResolver,
+} from '@getstrata/core/contracts/token';
 import { defineJob, Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { bindExecutionServices } from '../../src/core/contracts/handlerScope';
 
 const GREETING = createServiceToken<string>('fixture.greeting');
@@ -159,7 +159,7 @@ describe('job registry services', () => {
 	test('factories receive the registry services; unattached, resolving one fails clearly', () => {
 		const registry = new JobRegistry();
 
-		const received: ServiceContainerLike[] = [];
+		const received: ServiceResolver[] = [];
 
 		class Greeter extends Job {
 			async handle() {}
@@ -191,7 +191,7 @@ describe('job registry services', () => {
 			static override readonly jobName = 'services.class';
 			readonly greeting: string;
 
-			constructor(services: ServiceContainerLike) {
+			constructor(services: ServiceResolver) {
 				super();
 				this.greeting = services.resolve(GREETING);
 			}
@@ -207,15 +207,13 @@ describe('job registry services', () => {
 			async handle() {}
 		}
 
-		await discoverJobs(registry, {
-			manifest: [
-				ClassJob,
-				{
-					name: 'services.factory',
-					create: (services) => new FactoryJob(services.resolve(GREETING)),
-				},
-			],
-		});
+		registerJobs(registry, [
+			ClassJob,
+			{
+				name: 'services.factory',
+				create: (services) => new FactoryJob(services.resolve(GREETING)),
+			},
+		]);
 
 		const constructed = registry.create('services.class');
 

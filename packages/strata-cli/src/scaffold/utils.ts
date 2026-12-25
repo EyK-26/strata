@@ -1,21 +1,10 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
-import { resolveApp } from '../resolveApp';
+import { kebabCase as toKebabCase } from '@getstrata/core/database/inflection';
 
-function toKebabCase(value: string): string {
-	return value
-		.trim()
-		.replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
-		.replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-		.replace(/[\s_]+/g, '-')
-		.replace(/[^a-zA-Z0-9-]/g, '-')
-		.replace(/-+/g, '-')
-		.replace(/^-|-$/g, '')
-		.toLowerCase();
-}
+import { definitionChoices } from '../resolveApp.ts';
 
 function toPascalCase(value: string): string {
 	return toKebabCase(value)
@@ -89,35 +78,36 @@ async function ensureDirectory(path: string): Promise<void> {
 	await mkdir(path, { recursive: true });
 }
 
-async function moduleDirectory(name: string): Promise<string> {
-	const app = await resolveApp();
-
-	return join(
-		app.modulesDirectory ?? join(app.root, 'src', 'modules'),
-		...name.split('/').map(toKebabCase),
-	);
+function moduleDirectory(name: string): string {
+	return join(process.cwd(), 'src', 'modules', ...name.split('/').map(toKebabCase));
 }
 
 function migrationDirectory(): string {
 	return join(process.cwd(), 'src', 'db', 'migrations');
 }
 
-/** Read the generated configuration without booting the application or its providers. */
+/** The choices of src/app.ts, read without running it; undefined outside an application. */
 async function scaffoldChoices(
 	root = process.cwd(),
-): Promise<{ views?: boolean; tenancy?: string } | undefined> {
-	const path = join(root, 'src', 'config', 'app.ts');
+): Promise<{ views: boolean; auth: boolean; tenancy: 'rls' | 'none' } | undefined> {
+	const choices = await definitionChoices(root);
 
-	if (!(await Bun.file(path).exists())) {
-		return undefined;
+	return (
+		choices && {
+			views: choices.views,
+			auth: choices.auth !== undefined,
+			tenancy: choices.rls ? 'rls' : 'none',
+		}
+	);
+}
+
+/** A generated CRUD is a resource() of routes, which only signed-in visitors reach. */
+async function assertAccounts(command: string): Promise<void> {
+	if ((await scaffoldChoices())?.auth === false) {
+		throw new Error(
+			`${command} declares resource() routes, which require sign-in: give defineApplication an "auth" made by defineAuth first.`,
+		);
 	}
-
-	const config = (await import(pathToFileURL(path).href)).default;
-
-	return {
-		tenancy: config.tenancy,
-		views: config.frontend === undefined ? config.views : config.frontend === 'react',
-	};
 }
 
 /** Tables with this prefix belong to modules generated for RLS apps. */
@@ -189,6 +179,7 @@ function webViewsDirectory(pluralSlug: string): string {
 }
 
 export {
+	assertAccounts,
 	assertUnreservedTableName,
 	ensureDirectory,
 	migrationDirectory,

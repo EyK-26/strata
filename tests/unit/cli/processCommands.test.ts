@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
 import { runCommand } from '../../../packages/strata-cli/src/commands/run.ts';
 import { startCommand } from '../../../packages/strata-cli/src/commands/start.ts';
+import * as loader from '../../../packages/strata-cli/src/loadApplication';
 import type { StrataAppConfig } from '../../../packages/strata-cli/src/types.ts';
+import type { ComposedApplication } from '../../../src/bootstrap/application';
 
 test('run requires a path and forwards arguments and the child exit status', async () => {
 	const root = process.cwd();
@@ -15,8 +17,8 @@ test('run requires a path and forwards arguments and the child exit status', asy
 	const previous = process.exitCode;
 
 	try {
-		for (const preload of [undefined, 'setup.ts']) {
-			const app = { root, preload };
+		{
+			const app = { root };
 
 			const calls: string[][] = [];
 
@@ -26,9 +28,7 @@ test('run requires a path and forwards arguments and the child exit status', asy
 
 				return 19;
 			});
-			expect(calls).toEqual([
-				[...(preload ? ['--preload', preload] : []), join(root, 'script.ts'), '--force'],
-			]);
+			expect(calls).toEqual([[join(root, 'script.ts'), '--force']]);
 			expect(process.exitCode).toBe(19);
 		}
 	} finally {
@@ -49,34 +49,40 @@ for (const [name, command] of [
 			await expect(command({ root }, ['--unknown'])).rejects.toThrow(
 				`${name} supports only --migrate`,
 			);
-			await expect(command({ root })).rejects.toThrow('No server entry');
-			const application = join(root, 'createApp.ts');
+			await expect(command({ root })).rejects.toThrow('No src/app.ts here');
+			const migrated: string[] = [];
 
-			const marker = join(root, 'ready');
+			const loaded = spyOn(loader, 'loadApplication').mockResolvedValue({
+				migrations: {
+					async migrate() {
+						migrated.push('migrated');
+					},
+				},
+			} as unknown as ComposedApplication);
 
-			await Bun.write(
-				application,
-				`export const migrations = { async migrate(){await Bun.write(${JSON.stringify(marker)},'ready');}, async rollback(){return 0;}, async status(){return [];}, async fresh(){} };`,
-			);
 			const calls: (readonly string[])[] = [];
 
 			const launch = async (config: StrataAppConfig, args: readonly string[]) => {
 				expect(config.root).toBe(root);
-				expect(await Bun.file(marker).exists()).toBe(Boolean(config.preload));
+				// The migration runs before the launch that asked for it.
+				expect(migrated).toHaveLength(calls.length);
 				calls.push(args);
 
-				return config.preload ? 23 : 0;
+				return calls.length === 2 ? 23 : 0;
 			};
 
-			const app = { root, server: 'server.ts', application };
+			const app = { root, server: 'server.ts', application: join(root, 'src/app.ts') };
 
-			await command(app, [], launch);
-			expect(process.exitCode).toBe(previous);
-			await command({ ...app, preload: 'setup.ts' }, ['--migrate'], launch);
-			const args = [app.server];
+			try {
+				await command(app, [], launch);
+				expect(process.exitCode).toBe(previous);
+				await command(app, ['--migrate'], launch);
+			} finally {
+				loaded.mockRestore();
+			}
 
 			// No --no-orphans: it would kill the server before its graceful shutdown runs.
-			expect(calls).toEqual([args, ['--preload', 'setup.ts', ...args]]);
+			expect(calls).toEqual([[app.server], [app.server]]);
 			expect(process.exitCode).toBe(23);
 		} finally {
 			process.exitCode = previous ?? 0;

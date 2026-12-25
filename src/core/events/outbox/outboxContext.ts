@@ -1,7 +1,4 @@
-import {
-	createDeferredServices,
-	type ServiceContainerLike,
-} from '@getstrata/core/contracts/container';
+import { createDeferredServices, type ServiceResolver } from '@getstrata/core/contracts/token';
 
 import { assertNoOwnedTransaction, assertOwnedSession } from '#strata-orm-internal';
 
@@ -35,7 +32,7 @@ class OutboxContext {
 	readonly coordinator: SqlOutboxOwner;
 	readonly tenancy: 'none' | 'rls';
 	/** What listeners receive as `services`. */
-	readonly services: ServiceContainerLike;
+	readonly services: ServiceResolver;
 
 	constructor(options: SqlOutboxOptions) {
 		if (!['none', 'rls'].includes(options.tenancy)) {

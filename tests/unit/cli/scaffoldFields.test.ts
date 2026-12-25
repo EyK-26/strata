@@ -32,7 +32,10 @@ async function workspace(
 
 		if (rls) {
 			await mkdir('src/config', { recursive: true });
-			await writeFile('src/config/app.ts', 'export default { tenancy: "rls" };');
+			await writeFile(
+				'src/app.ts',
+				'export default { auth: {}, frontend: "react", tenancy: "rls" };',
+			);
 		}
 
 		await run((path) => readFile(path, 'utf8'));

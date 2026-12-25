@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type { RecordPolicyContext } from '@getstrata/bootstrap/persistenceContracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { type Context, defineRoutes, resource } from '@getstrata/bootstrap/routes';
@@ -18,6 +17,7 @@ import { noContentResponse } from '@getstrata/core/http/response';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { required, stringRule } from '@getstrata/core/validation/rules';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 

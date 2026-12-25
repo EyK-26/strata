@@ -15,7 +15,7 @@ type DatabaseTenantResolver = (
  */
 function createPrivilegedTenantResolver(
 	invoke: PersistenceInvocation,
-	resolve: DatabaseTenantResolver | Readonly<{ activeOnly: boolean }>,
+	resolve?: DatabaseTenantResolver,
 ): QueueTenantResolver {
 	return (id) =>
 		invoke(
@@ -23,9 +23,9 @@ function createPrivilegedTenantResolver(
 			// A single built-in SELECT has PostgreSQL's implicit statement transaction.
 			// A custom resolver may perform several operations and must retain its scope.
 			({ database }) =>
-				typeof resolve === 'function'
+				resolve
 					? database.transaction((selected) => resolve(selected, id))
-					: resolveTenant(database, id, resolve),
+					: resolveTenant(database, id),
 		);
 }
 

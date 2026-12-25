@@ -313,6 +313,8 @@ const layerDependencies: Readonly<
 	},
 	nativeDriver: { values: ['postgresCodes'], types: [] },
 	nativeTransactions: { values: ['transactionSql'], types: ['persistenceTypesPort'] },
+	// A policy class is named for its resource with the ORM's own naming rules.
+	authPolicy: { values: ['modelLeaves'], types: [] },
 	httpErrors: { values: ['authOutcome', 'authPolicy', 'persistenceErrors'], types: [] },
 	databaseHttp: { values: ['persistenceErrors', 'httpErrors'], types: [] },
 	authOutcome: { values: ['authDirectory', 'authState'], types: ['authContext'] },
@@ -517,7 +519,6 @@ const canonicalValues = new Set(
 		'contracts/authUserDirectory',
 		'database/definitions',
 		'contracts/token',
-		'contracts/container',
 		'contracts/services',
 		'contracts/executionContext',
 		'contracts/executionOperations',

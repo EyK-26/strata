@@ -118,7 +118,6 @@ function renderModuleManifest(
 	const model = moduleModelImport(moduleName, ['AppModule']);
 
 	return `import type { AppModule } from "@getstrata/bootstrap/contracts";
-import { definePolicies } from "@getstrata/core/auth/policy";
 import { resourceAbilities } from "@getstrata/core/http/resources";
 import { ${model.imported} } from "./models/${moduleName}.ts";
 import ${moduleName}Policy from "./policies/${moduleName}Policy.ts";
@@ -130,7 +129,7 @@ const module: AppModule = {
   models: [${model.local}],
 ${extra}  // Members may be issued API tokens with these abilities; ${moduleName}Policy decides who may act.
   abilities: { member: resourceAbilities("${pluralize(moduleSlug)}") },
-  policies: definePolicies({ "${pluralize(moduleSlug)}": new ${moduleName}Policy() }),
+  policies: [${moduleName}Policy],
   routes,${withWeb ? '\n  webRoutes,' : ''}
 };
 

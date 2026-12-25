@@ -9,7 +9,6 @@ import {
 	createAccountServices,
 	defineAccountDirectory,
 } from '@getstrata/bootstrap/auth/accounts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type {
 	HttpPersistenceOptions,
 	MetadataFactory,
@@ -23,6 +22,7 @@ import { enableTenantRlsSql, ensurePostgresAppRole } from '@getstrata/core/tenan
 import { SQL } from 'bun';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createMockDependencies } from '../unit/testHelpers';
 

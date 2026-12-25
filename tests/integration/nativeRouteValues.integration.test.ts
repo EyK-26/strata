@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { asset, defineRoutes } from '@getstrata/bootstrap/routes';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
@@ -16,6 +15,7 @@ import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown
 import { createApplication } from '@getstrata/core/runtime/application';
 import type { BunRequest, Server } from 'bun';
 
+import { ServiceContainer } from '../../src/core/contracts/container';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { defineApp } from '../../../src/bootstrap/application';
+import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import { ApiToken, WorkspaceApiToken } from '../../../src/bootstrap/auth/accountModels';
 import {
 	createAccountSchemaMigration,
@@ -107,14 +107,13 @@ test.each([
 				`export default createAccountSchemaMigration('0001_account_schema', { rls: ${schema === 'rls'} });\n`,
 		);
 
-		const app = defineApp({
+		const app = composeDefinition({
 			root,
 			frontend: 'api',
 			tenancy,
 			database: () => ({ url: 'postgresql://runtime:secret@127.0.0.1:1/x' }),
 			ensureDatabase: async () => {},
 			migrations: { directory: '.' },
-			outbox: { listeners: [] },
 			auth: defineAuth({ model: User as never, guards: ['api'], mfa: false, ...selection }),
 		} as never);
 
@@ -133,7 +132,7 @@ test.each([
 		const message = schema === tenancy ? 'createScimSchemaMigration' : 'writes the account schema';
 
 		try {
-			await expect(app.createAppServer({ environment })).rejects.toThrow(message);
+			await expect(app.boot({ mode: 'http', environment })).rejects.toThrow(message);
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}

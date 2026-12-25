@@ -163,5 +163,4 @@ function createAuditExporter(options: AuditExporterOptions): AuditExporter {
 export type { AuditExportConfig, AuditExporter, AuditExporterOptions, AuditExportSql };
 export type { AuditEvent, AuditEventContext } from './writeAuditEvent';
 export { writeAuditEvent } from './writeAuditEvent';
-export { createAuditLogMigration } from './auditSchema';
 export { auditExportEnvSchema, createAuditExporter, resolveAuditExportConfig, SIEM_EXPORT_FORMATS };

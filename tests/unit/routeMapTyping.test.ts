@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ServiceContainer } from '../../src/bootstrap/contracts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import {
 	compileRouteMap,
@@ -10,6 +9,7 @@ import {
 } from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
 import { routeHandler } from '../../src/bootstrap/testing';
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 import { createMockDependencies } from './testHelpers';
 

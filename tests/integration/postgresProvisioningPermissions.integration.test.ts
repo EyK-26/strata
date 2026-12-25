@@ -2,10 +2,10 @@ import { expect } from 'bun:test';
 
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
-import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
 
 import { migrateDatabase } from '../../src/core/database/migrations/runner.ts';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import {
 	ensurePostgresAppRole,

@@ -11,7 +11,7 @@ interface ResourceTestOptions {
 	readonly route: string;
 	readonly policyName: string;
 	/** Import specifiers, relative to the test file, already quoted. */
-	readonly createApp: string;
+	readonly application: string;
 	readonly policy: string;
 	readonly rls: boolean;
 	/** React apps sign in with a session cookie; API apps with a bearer token. */
@@ -166,7 +166,7 @@ function renderResourceTest(options: ResourceTestOptions): string {
       ${
 				rls
 					? 'fixtures.workspaces.run(1, work);'
-					: 'app.app.invoke({ kind: "command" }, ({ database }) => database.transaction(work));'
+					: 'http.app.invoke({ kind: "command" }, ({ database }) => database.transaction(work));'
 			}
 
 ${parents.statements.join('\n\n')}
@@ -186,13 +186,13 @@ import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";${
 			: `
 import { resourceAbilities } from "@getstrata/core/http/resources";`
 	}
-import { createApp } from ${options.createApp};
+import app from ${options.application};
 import ${policyName} from ${options.policy};${
 		nested ? `\nimport ${nested.policyName} from ${nested.policy};` : ''
 	}${parents.imports.map((line) => `\n${line}`).join('')}
 
 // Needs the migrated test database (\`bun run db:migrate:test\`).
-const environment = testEnvironment(process.env, { rls: ${rls} });
+const environment = testEnvironment(process.env, app);
 
 ${
 	nested
@@ -202,12 +202,9 @@ let path = "${nested.base}/1/${nested.segment}";`
 }
 
 test.skipIf(!environment)("${route} over HTTP", async () => {
-  const app = await createTestApp({
-    environment: environment!,
-    start: (environment) => createApp({ environment, migrate: false, testing: {} }),
-  });
+  const http = await createTestApp(app, { environment: environment! });
 
-  const fixtures = app.app.testFixtures!;
+  const fixtures = http.app.testFixtures!;
 
   const actions = ["viewAny", "view", "create", "update", "delete"] as const;
 
@@ -228,13 +225,13 @@ ${
   const cleanup: (() => Promise<unknown>)[] = [];
 
   try {
-    expect((await app.get(path)).status).toBe(401);
+    expect((await http.get(path)).status).toBe(401);
 
     const { id, email, password } = await fixtures.users.create({ verified: true });
 
     userId = id;
 
-    const client = app.client();
+    const client = http.client();
 
 ${signIn}
 ${scope}${
@@ -328,7 +325,7 @@ ${nested ? '\n    parentView.mockRestore();\n' : ''}
       await fixtures.users.delete(userId);
     }
 
-    await app.stop();
+    await http.stop();
   }
 }, 30_000);
 `;

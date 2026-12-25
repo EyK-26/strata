@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import * as membershipService from '@getstrata/bootstrap/membershipService';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
@@ -14,6 +13,7 @@ import { integerRange, required } from '@getstrata/core/validation/rules';
 
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
+import { ServiceContainer } from '../../src/core/contracts/container';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 import { createMockDependencies } from './testHelpers';

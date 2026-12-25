@@ -10,6 +10,7 @@ import { renderRlsModuleScaffold, rlsModuleTable } from './renderRlsModule';
 import { renderTableMigration } from './renderTableMigration';
 import { appRelativePath, scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
+	assertAccounts,
 	assertUnreservedTableName,
 	migrationDirectory,
 	moduleDirectory,
@@ -45,6 +46,8 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	const moduleIdentifier = toCamelCase(name);
 
+	await assertAccounts('make:module');
+
 	const choices = await scaffoldChoices();
 
 	const withRls = choices?.tenancy === 'rls';
@@ -59,13 +62,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 		throw new Error('make:module --rls requires an app configured for PostgreSQL RLS.');
 	}
 
-	if (!withRls && choices?.tenancy !== undefined && choices.tenancy !== 'none') {
-		throw new Error(
-			`make:module CRUD does not implement ${choices.tenancy} tenancy. Use make:model, make:controller and make:request to implement trusted tenant scoping and schema explicitly.`,
-		);
-	}
-
-	const directory = await moduleDirectory(moduleSlug);
+	const directory = moduleDirectory(moduleSlug);
 
 	try {
 		await access(directory);

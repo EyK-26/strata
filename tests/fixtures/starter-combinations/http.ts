@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { Application } from '@getstrata/core/contracts/application';
 
 const appDir = process.cwd();
-const { createAppServer } = await import(resolve(appDir, 'src/bootstrap/createApp.ts'));
+const { createAppServer } = await import(resolve(appDir, 'src/composition.ts'));
 let owner: Application | undefined;
 const failures: unknown[] = [];
 const completions: Array<{ message: string; path: string; requestId: string }> = [];

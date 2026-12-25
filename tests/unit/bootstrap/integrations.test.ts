@@ -35,5 +35,5 @@ test.each([
 	{ billing: { onEvent: 'handler' } },
 	{ webhooks: {} },
 ])('refuses %p', (selection) => {
-	expect(() => composeIntegrations(selection as never, 'none')).toThrow('defineApp: ');
+	expect(() => composeIntegrations(selection as never, 'none')).toThrow('defineApplication: ');
 });

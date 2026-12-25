@@ -82,24 +82,13 @@ function takeValues(args: readonly string[], names: readonly string[]) {
 	return { values, rest };
 }
 
-interface MigrationColumns {
-	readonly fields?: readonly FieldSpec[];
-	readonly command?: string;
-}
-
 function migrationScaffold(
 	table: string,
 	key: string,
 	keyType: string,
-	tenancy?: string,
-	{ fields, command = 'make:model --migration' }: MigrationColumns = {},
+	tenancy?: 'rls' | 'none',
+	{ fields }: { readonly fields?: readonly FieldSpec[] } = {},
 ) {
-	if (tenancy !== undefined && tenancy !== 'none' && tenancy !== 'rls') {
-		throw new Error(
-			`${command} does not implement ${tenancy} tenancy. Use make:migration to define the schema explicitly.`,
-		);
-	}
-
 	const rls = tenancy === 'rls';
 
 	const index = `${table}_tenant_id_${key}_idx`;
@@ -157,7 +146,7 @@ function modelSeeder(
 	if (!fields) {
 		lines.push(
 			`  // Replace the example name with a unique business key for your own data.`,
-			`  await DB.run(selected, () => ${model}.firstOrCreate({ name: "${model} example" }${values}));`,
+			`  await ${model}.firstOrCreate({ name: "${model} example" }${values});`,
 		);
 	} else {
 		const record = stringKey ? [`${stringKey}: crypto.randomUUID()`] : [];
@@ -183,11 +172,11 @@ function modelSeeder(
 
 			imports.push(`import { ${related.className} } from "${relatedPath}";`);
 			parents.push(
-				`    const ${variable} = await ${related.className}.query().first();
+				`  const ${variable} = await ${related.className}.query().first();
 
-    if (!${variable}) {
-      throw new Error("Seed a ${related.className} before seeding a ${model}.");
-    }
+  if (!${variable}) {
+    throw new Error("Seed a ${related.className} before seeding a ${model}.");
+  }
 `,
 			);
 			record.push(`${spec.name}: ${variable}${readKey(related.key)}`);
@@ -195,26 +184,23 @@ function modelSeeder(
 
 		lines.push(
 			`  // Seeds one example into an empty table. Replace it with your own data.`,
-			`  await DB.run(selected, async () => {`,
-			`    if ((await ${model}.count()) > 0) {`,
-			`      return;`,
-			`    }`,
+			`  if ((await ${model}.count()) > 0) {`,
+			`    return;`,
+			`  }`,
 			``,
 			...parents,
-			`    await ${model}.create({}, {`,
-			...record.map((entry) => `      ${entry},`),
-			`    });`,
+			`  await ${model}.create({}, {`,
+			...record.map((entry) => `    ${entry},`),
 			`  });`,
 		);
 	}
 
 	return {
 		...file,
-		content: `import { DB } from "@getstrata/core/database/model";
-import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+		content: `import type { SeedContext } from "@getstrata/bootstrap/contracts";
 ${imports.join('\n')}
 
-export async function ${fn}(selected: DatabaseSession | TransactionSession): Promise<void> {
+export default async function ${fn}(_context: SeedContext): Promise<void> {
 ${lines.join('\n')}
 }
 `,
@@ -503,15 +489,10 @@ async function makeModelCommand(...input: string[]): Promise<void> {
 	}
 
 	if (options.has('seeder')) {
-		console.log(
-			'Import the seeder in src/db/seed.ts and call it with the selected session in the seed transaction.',
-		);
+		console.log('Import the seeder in src/db/seed.ts and call it with the seed context.');
 	}
 
 	printInverseRelations(className, segments, fields);
-	console.log(
-		'Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).',
-	);
 	console.log(
 		migration
 			? 'Review the generated schema before bun strata migrate.'

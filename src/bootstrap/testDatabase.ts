@@ -113,7 +113,6 @@ export function selectedTestDatabase(environment: Environment): string | undefin
 export function assertResolvedTestDatabase(
 	testUrl: string,
 	runtimeUrl: string,
-	defaults: Environment,
 	environment: Environment = {},
 ): void {
 	const expected = connectionIdentity(testUrl, 'TEST_DATABASE_URL');
@@ -141,14 +140,6 @@ export function assertResolvedTestDatabase(
 			throw new Error('Test migrations must use TEST_MIGRATION_DATABASE_URL.');
 		}
 	}
-
-	assertTestDatabaseTargets(
-		defaults,
-		testUrl,
-		environment.TEST_MIGRATION_DATABASE_URL,
-		environment.OPERATIONS_DATABASE_URL,
-		'the application default ',
-	);
 }
 
 function redisEndpoint(value: string, setting: string): string {

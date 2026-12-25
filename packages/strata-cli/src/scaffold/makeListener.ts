@@ -57,39 +57,36 @@ function durableListener(
 	event: string,
 	linked?: { file: string; type: string },
 ): string {
-	return `import type { DurableEvent, DurableListener, DurableListenerContext } from "@getstrata/core/events/outbox";
+	return `import { defineDurableListener } from "@getstrata/core/events/outbox";
 ${
 	linked
-		? `import { ${linked.type}, is${linked.type}Payload, type ${linked.type}Payload } from "${linked.file}";
+		? `import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
 `
 		: ''
 }
-export function createListener(
-  handle: (payload: ${linked ? `${linked.type}Payload` : 'unknown'}, context: DurableListenerContext, event: DurableEvent) => Promise<void>,
-): DurableListener {
-  if (typeof handle !== "function") {
-    throw new TypeError("Listener ${name} requires a handler.");
-  }
+export default defineDurableListener({
+  name: "${name}",
+  event: ${linked?.type ?? JSON.stringify(event)},
+  dependencies: {},
+  async handle(event, { database, signal }) {
+    signal.throwIfAborted();${
+			linked
+				? `
 
-  return {
-    name: "${name}",
-    event: ${linked?.type ?? JSON.stringify(event)},
-    async handle(event, context) {
-      context.signal.throwIfAborted();${
-				linked
-					? `
-
-      if (!is${linked.type}Payload(event.payload)) {
-        throw new Error("Invalid ${event} payload.");
-      }
+    if (!is${linked.type}Payload(event.payload)) {
+      throw new Error("Invalid ${event} payload.");
+    }
 `
-					: ''
-			}
+				: `
+    // Validate event.payload before processing it.`
+		}
 
-      await handle(event.payload, context, event);
-    },
-  };
-}
+    // Write the effect here, with \`database\` for workspace queries. A delivery can repeat: use
+    // event.id to deduplicate it. Until then each delivery fails and is retried.
+    void database;
+    throw new Error("Listener ${name} is not implemented.");
+  },
+});
 `;
 }
 
@@ -124,11 +121,7 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 
 	const name = parts.at(-1) ?? '';
 
-	const folders = [
-		'src',
-		...(durable ? ['outbox', 'listeners'] : ['listeners']),
-		...parts.slice(0, -1),
-	];
+	const folders = ['src', 'listeners', ...parts.slice(0, -1)];
 
 	const directory = join(process.cwd(), ...folders);
 
@@ -146,7 +139,7 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 	if (durable) {
 		content = durableListener(toKebabCase(parts.join('-')), optionValue, linked);
 	} else if (linked) {
-		content = `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
+		content = `import { defineEventListener } from "@getstrata/bootstrap/listeners";
 import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
 
 export default defineEventListener(${linked.type}, {
@@ -167,7 +160,7 @@ export default defineEventListener(${linked.type}, {
 
 		const files = [
 			join(process.cwd(), 'src', 'models', `${modelName}.ts`),
-			join(await moduleDirectory(toKebabCase(modelName)), 'models', `${modelName}.ts`),
+			join(moduleDirectory(toKebabCase(modelName)), 'models', `${modelName}.ts`),
 		];
 
 		let modelPath: string | undefined;
@@ -185,7 +178,7 @@ export default defineEventListener(${linked.type}, {
 			);
 		}
 
-		content = `import { defineModelListener } from "@getstrata/bootstrap/discoverListeners";
+		content = `import { defineModelListener } from "@getstrata/bootstrap/listeners";
 import { ${modelName} } from "${relativeImport(directory, modelPath)}";
 
 export default defineModelListener(${modelName}, ${JSON.stringify(action)}, {
@@ -198,7 +191,7 @@ export default defineModelListener(${modelName}, ${JSON.stringify(action)}, {
 });
 `;
 	} else {
-		content = `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
+		content = `import { defineEventListener } from "@getstrata/bootstrap/listeners";
 
 export default defineEventListener(${JSON.stringify(optionValue)}, {
   dependencies: {},
@@ -215,15 +208,11 @@ export default defineEventListener(${JSON.stringify(optionValue)}, {
 
 	console.log(`Created listener: ${appRelativePath(path)}`);
 
-	if (durable) {
-		console.log(
-			'Register the listener in src/outbox/registry.ts. Publish the event through the application outbox and run bun strata outbox:work.',
-		);
-	} else {
-		console.log(
-			`Application startup discovers this listener for "${optionValue}" from src/listeners.`,
-		);
-	}
+	console.log(
+		durable
+			? 'Publish the event through the application outbox and run bun strata outbox:work.'
+			: `Application startup discovers this listener for "${optionValue}" from src/listeners.`,
+	);
 }
 
 export { makeListenerCommand };

@@ -207,6 +207,7 @@ async function measure(
 				'benchmarkRoutes.ts.txt': 'src/modules/benchmark/index.ts',
 				'0010_shop.ts.txt': 'src/db/migrations/0010_shop.ts',
 				'CatalogPage.tsx.txt': 'resources/js/Pages/Shop/Catalog.tsx',
+				'PrepareReceipt.ts.txt': 'src/listeners/Shop/PrepareReceipt.ts',
 				'benchOrmRoutes.ts.txt': 'src/modules/bench-orm/index.ts',
 			});
 			for (const helper of ['Auth', 'Orm', 'Files', 'Persistence', 'Workers', 'Soak']) {

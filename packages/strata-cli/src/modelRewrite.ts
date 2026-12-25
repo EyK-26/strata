@@ -104,11 +104,14 @@ function properties(tokens: readonly Token[], open: number): Map<string, number>
 	return found;
 }
 
-/** The `{` of the `fields` object in the `defineModel` call over `table`. */
+/** The `{` of the `fields` object in the model declaration over `table`. */
 function fieldsBlock(tokens: readonly Token[], table: string): number {
 	const blocks = tokens.flatMap((token, index) => {
+		// The account model's table is the framework's, so its call names none.
+		const account = token.text === 'defineAccountModel';
+
 		if (
-			token.text !== 'defineModel' ||
+			(token.text !== 'defineModel' && !account) ||
 			tokens[index + 1]?.text !== '(' ||
 			tokens[index + 2]?.text !== '{'
 		) {
@@ -117,7 +120,7 @@ function fieldsBlock(tokens: readonly Token[], table: string): number {
 
 		const options = properties(tokens, index + 2);
 
-		const named = tokens[options.get('table') ?? -1]?.text.slice(1, -1);
+		const named = account ? 'users' : tokens[options.get('table') ?? -1]?.text.slice(1, -1);
 
 		const fields = options.get('fields');
 

@@ -17,7 +17,7 @@ describe('resolveTenant', () => {
 				},
 				async (database) => {
 					await database.execute({
-						text: 'CREATE TABLE tenant (id INTEGER PRIMARY KEY,slug TEXT)',
+						text: "CREATE TABLE tenant (id INTEGER PRIMARY KEY,slug TEXT,status TEXT NOT NULL DEFAULT 'active')",
 						params: [],
 					});
 					await database.execute({

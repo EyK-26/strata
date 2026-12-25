@@ -1,25 +1,24 @@
-const APP_API_PREFIX_CONFIG_KEY = 'app.apiPrefix';
+import { createServiceToken } from '@getstrata/core/contracts/token';
 
-const APP_PORT_CONFIG_KEY = 'app.port';
+/** The boot settings the HTTP layer and the operator commands read. */
+interface RuntimeSettings {
+	/** Empty when REDIS_URL is not set. */
+	readonly redisUrl: string;
+	readonly debug: boolean;
+	readonly appUrl: string;
+	readonly apiPrefix: string;
+	readonly csrfTargetOrigin?: string;
+}
 
-const CACHE_TTL_MS_CONFIG_KEY = 'cache.ttlMs';
+const APPLICATION_SETTINGS = createServiceToken<RuntimeSettings>('application.settings');
 
-const CACHE_MAX_ENTRIES_CONFIG_KEY = 'cache.maxEntries';
-
-const CACHE_DRIVER_CONFIG_KEY = 'cache.driver';
-
-const REDIS_URL_CONFIG_KEY = 'cache.redisUrl';
-
-const DATABASE_URL_CONFIG_KEY = 'database.url';
-
-const CSRF_TARGET_ORIGIN_CONFIG_KEY = 'http.csrf.targetOrigin';
+const DEFAULT_APP_PORT = 3000;
 
 export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	CORE_CACHE_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
@@ -34,16 +33,5 @@ export {
 	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 
-const DEFAULT_APP_PORT = 3000;
-
-export {
-	APP_API_PREFIX_CONFIG_KEY,
-	APP_PORT_CONFIG_KEY,
-	CACHE_DRIVER_CONFIG_KEY,
-	CACHE_MAX_ENTRIES_CONFIG_KEY,
-	CACHE_TTL_MS_CONFIG_KEY,
-	CSRF_TARGET_ORIGIN_CONFIG_KEY,
-	DATABASE_URL_CONFIG_KEY,
-	DEFAULT_APP_PORT,
-	REDIS_URL_CONFIG_KEY,
-};
+export type { RuntimeSettings };
+export { APPLICATION_SETTINGS, DEFAULT_APP_PORT };

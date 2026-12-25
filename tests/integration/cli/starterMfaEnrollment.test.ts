@@ -31,6 +31,8 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { writeComposition } from '../../../scripts/generated-app';
+import { workspaceQueueIdentity } from '../../../src/bootstrap/application/services';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
@@ -73,7 +75,7 @@ afterEach(() => {
 async function accountEmails(
 	app: string,
 ): Promise<(email: string) => { email: string; email_lookup: string }> {
-	const { accounts } = await import(join(app, 'src/bootstrap/createApp.ts'));
+	const { accounts } = await import(join(app, 'src/composition.ts'));
 
 	const emails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
 
@@ -132,6 +134,7 @@ async function withApp(
 			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
+		writeComposition(app);
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		for (const part of ['core', 'bootstrap', 'cli']) {
@@ -331,7 +334,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated enrollment without tenancy rolls back every write boundary and recovers an unreceived success without replaying secrets',
 	async () =>
 		withApp('none', async (app, admin) => {
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
@@ -604,7 +607,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated Postgres RLS enrollment races disclose only the winning recovery page before and after MFA reset',
 	async () =>
 		withApp('rls', async (app, admin) => {
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
@@ -872,7 +875,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated workspace grants follow live membership, assurance and explicit token scope',
 	async () =>
 		withApp('rls', async (app, db) => {
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
@@ -1034,21 +1037,15 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated workspace jobs and commands reauthorize at execution with the signed identity',
 	async () =>
 		withApp('rls', async (app, db) => {
-			const file = join(app, 'src/bootstrap/createApp.ts');
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
-			const source = await readFile(file, 'utf8');
+			const { default: definition } = await import(join(app, 'src/app.ts'));
 
-			await writeFile(
-				file,
-				`import {createQueueHandoff} from "@getstrata/core/queue/createAppQueue";
- export const handoff=createQueueHandoff({key:crypto.getRandomValues(new Uint8Array(32)),audience:"workspace-jobs"});
- ` +
-					source.replace(
-						'  ...config,',
-						'  ...config, queueIdentity:{handoff,systemJobs:["maintenance"]},',
-					),
-			);
-			const { bootstrapApp, handoff } = await import(file);
+			// The key and audience the framework signs this application's jobs with.
+			const { handoff } = workspaceQueueIdentity({
+				APP_KEY_PREFIX: definition.name,
+				...process.env,
+			});
 
 			const emailColumns = await accountEmails(app);
 
@@ -1205,7 +1202,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated RLS invitations reveal no account and admit only the invited email',
 	async () =>
 		withApp('rls', async (app, db) => {
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 			const emailColumns = await accountEmails(app);
 
@@ -1616,7 +1613,7 @@ for (const frontend of ['react', 'api'] as const) {
 						GITHUB_CLIENT_ID: 'fixture-client',
 						GITHUB_CLIENT_SECRET: 'fixture-client-secret',
 					});
-					const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+					const { bootstrapApp } = await import(join(app, 'src/composition.ts'));
 
 					const emailColumns = await accountEmails(app);
 

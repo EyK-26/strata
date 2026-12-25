@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -92,7 +92,7 @@ describe('database portability', () => {
 			'--yes',
 		]);
 
-		const migrate = await readFile(join(app, 'src/db/migrations/0001_account_schema.ts'), 'utf8');
+		const migrate = await readFile(join(app, 'src/db/migrations/0002_account_schema.ts'), 'utf8');
 
 		expect(migrate).toContain('createAccountSchemaMigration');
 
@@ -104,18 +104,6 @@ describe('database portability', () => {
 		expect(schema).toContain('email TEXT NOT NULL UNIQUE');
 		expect(schema).not.toContain('VARCHAR(255)');
 	});
-
-	test('postgres ensureAppDatabase delegates to the framework provisioning helper', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['myapp2', '--yes']);
-
-		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
-
-		expect(ensure).toContain('ensureDatabase({ runtimeUrl: connection.url');
-		expect(ensure).toContain('from "@getstrata/bootstrap/databaseCommands"');
-		expect(ensure).not.toContain('CREATE DATABASE');
-	});
 });
 
 describe('database name resolution', () => {
@@ -124,12 +112,9 @@ describe('database name resolution', () => {
 
 		const app = generateFromArgs(root, ['acme-postgres', '--yes']);
 
-		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
-
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		// Only the dedicated test URLs name the _test database; the app's own never do.
-		expect(ensure).not.toContain('_test');
 		expect(env).toMatch(/^DATABASE_URL=.*\/acme_postgres$/m);
 		expect(env).toMatch(/^MIGRATION_DATABASE_URL=.*\/acme_postgres$/m);
 		expect(env).toMatch(
@@ -144,15 +129,6 @@ describe('database name resolution', () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['ovr', '--yes']);
-
-		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
-
-		expect(ensure).toContain('databaseOptions(environment)');
-		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
-
-		expect(database).toContain('resolveDatabaseOptions(databaseEnvironment(environment)');
-		expect(database).toContain('!environment.APP_DATABASE_URL?.trim()');
-		expect(database).toContain('!environment.DATABASE_URL?.trim()');
 
 		// The override is discoverable from the app itself, not only from source.
 		const env = await readFile(join(app, '.env.example'), 'utf8');
@@ -336,9 +312,9 @@ describe('generated login defaults', () => {
 			const runInstructions = readme.split('## Run it')[1]?.split('Open http://localhost:3000')[0];
 
 			expect(runInstructions).toContain('bun run db:migrate');
-			expect(runInstructions).not.toContain('bun run db:seed:demo');
+			expect(runInstructions).not.toContain('bun run db:seed');
 			expect(readme).toContain('create the local member `demo@example.com`');
-			expect(readme).toContain('bun run db:seed:demo');
+			expect(readme).toContain('bun run db:seed');
 		}
 	});
 });
@@ -382,17 +358,16 @@ describe('generated API docs', () => {
 
 			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
 
-			const bootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
+			const bootstrap = await readFile(join(app, 'src/app.ts'), 'utf8');
 
 			expect(run.includes('docker compose up')).toBe(docker === '--docker');
 			expect(run).toContain('bun install\nbun strata env:init');
 			expect(run).toContain('bun run db:migrate\nbun run dev');
 			expect(run).toContain('creates the default workspace (ID 1)');
 			expect(run).not.toContain('bun -');
-			expect(run).not.toContain('db:seed:demo');
+			expect(run).not.toContain('db:seed');
 			expect(readme).toContain('bun strata workspace:create approved-slug');
-			expect(bootstrap).toContain('initializeLocalWorkspace: true');
-			expect(bootstrap).toContain('activeTenantsOnly: true');
+			expect(bootstrap).toContain('tenancy: "rls",');
 			expect(http).toContain('bun run db:migrate:test');
 			expect(http).toContain('creates workspace 1');
 			expect(http).not.toContain('INSERT INTO tenant');
@@ -581,11 +556,11 @@ describe('production defaults', () => {
 
 		const app = generateFromArgs(root, ['prod', '--yes']);
 
-		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
+		const definition = await readFile(join(app, 'src/app.ts'), 'utf8');
 
-		expect(createApp).toContain('defineApp({');
-		expect(createApp).toContain('migrations: { directory: "src/db/migrations" }');
-		expect(createApp).not.toContain('migrate: true');
+		// Booting never migrates unless asked, and the definition cannot ask.
+		expect(definition).toContain('defineApplication({');
+		expect(definition).not.toContain('migrate');
 	});
 
 	test('HTML apps explain the FEATURE_PUBLIC_READS default they ship', async () => {
@@ -614,14 +589,11 @@ describe('production defaults', () => {
 
 		const rlsReadme = await readFile(join(rls, 'README.md'), 'utf8');
 
-		const composition = await readFile(join(rls, 'src/bootstrap/createApp.ts'), 'utf8');
-
 		// Guests on any host but APP_URL's answer 403 in production: say where to map hosts.
 		expect(rlsReadme).toContain(
-			'only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403',
+			'Guest pages run in workspace 1 on the `APP_URL` host; a guest request for any other hostname answers 403',
 		);
-		expect(composition).toContain('createPublicTenancy: ({ environment }) => {');
-		expect(composition).toContain('if (!isProductionEnv(environment)) {');
+		expect(rlsReadme).toContain('tenants.publicHost');
 	});
 
 	test('api apps ship the production-safe default', async () => {
@@ -747,28 +719,6 @@ describe('generated deploy files', () => {
 
 		expect(ignored.exitCode).toBe(0);
 		expect(ignored.stdout.toString().trim().split('\n')).toEqual(cases.slice(0, 5));
-	});
-
-	test('a refused demo seed prints one line, and the stack only with --verbose', async () => {
-		const app = generateFromArgs(await tempDir(), ['seed-refusal', '--yes']);
-
-		// The real seed() refuses production before touching the database; keep only that,
-		// with the generated entrypoint that reports it.
-		const generated = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
-
-		await writeFile(
-			join(app, 'src/db/seed.ts'),
-			`export async function seed() {\n  throw new Error("Demo seeding is disabled in production and staging.");\n}\n\n${generated.slice(generated.indexOf('if (import.meta.main)'))}`,
-		);
-		const quiet = Bun.spawnSync([process.execPath, 'src/db/seed.ts'], { cwd: app });
-
-		expect(quiet.exitCode).toBe(1);
-		expect(quiet.stderr.toString()).toBe('Demo seeding is disabled in production and staging.\n');
-		expect(quiet.stdout.toString()).toBe('');
-		const verbose = Bun.spawnSync([process.execPath, 'src/db/seed.ts', '--verbose'], { cwd: app });
-
-		expect(verbose.exitCode).toBe(1);
-		expect(verbose.stderr.toString()).toContain('at seed');
 	});
 
 	test('combined React app ships server pages without a client build or volume', async () => {

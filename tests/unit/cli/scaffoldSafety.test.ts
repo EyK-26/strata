@@ -67,29 +67,25 @@ test('model then factory imports the generated model and preserves existing outp
 	await expect(makeFactoryCommand('Product')).rejects.toThrow('already exists');
 	expect(await file.text()).toBe(source);
 });
-test('module uses configured directory and ordinary model without pass-through service or provider', async () => {
+test('module uses an ordinary model without pass-through service or provider', async () => {
 	await setup();
-	await writeFile(
-		join(workspace, 'strata.config.ts'),
-		'export default { modulesDirectory: "app/features" };',
-	);
 	await makeModuleCommand('Product');
-	const files = await readdir(join(workspace, 'app/features/product'));
+	const files = await readdir(join(workspace, 'src/modules/product'));
 
 	expect(files).toContain('models');
 	expect(files).not.toContain('table.ts');
 	expect(files).not.toContain('types.ts');
-	expect(
-		await Bun.file(join(workspace, 'app/features/product/models/Product.ts')).text(),
-	).toContain('class Product extends defineModel({');
+	expect(await Bun.file(join(workspace, 'src/modules/product/models/Product.ts')).text()).toContain(
+		'class Product extends defineModel({',
+	);
 	expect(files).not.toContain('repository.ts');
 	expect(files).not.toContain('service.ts');
 	expect(files).not.toContain('provider.ts');
-	const index = await Bun.file(join(workspace, 'app/features/product/index.ts')).text();
+	const index = await Bun.file(join(workspace, 'src/modules/product/index.ts')).text();
 
 	expect(index).toContain('import { routes } from "./routes.ts";');
-	expect(index).toContain('policies: definePolicies({ products: new ProductPolicy() }),');
-	const routes = await Bun.file(join(workspace, 'app/features/product/routes.ts')).text();
+	expect(index).toContain('policies: [ProductPolicy],');
+	const routes = await Bun.file(join(workspace, 'src/modules/product/routes.ts')).text();
 
 	expect(routes).toMatch(/show: \{ etag: true \}/);
 	expect(routes).not.toContain('requireIfMatch');
@@ -301,14 +297,10 @@ test('nested model factories use matching class names and stay outside module di
 
 test('factory resolves configured module records and prefers standalone models', async () => {
 	await setup();
-	await writeFile(
-		join(workspace, 'strata.config.ts'),
-		'export default { modulesDirectory: "app/features" };',
-	);
 	await makeModuleCommand('Widget');
 	await makeFactoryCommand('Widget');
 	expect(await Bun.file(join(workspace, 'src/db/factories/WidgetFactory.ts')).text()).toContain(
-		'from "../../../app/features/widget/models/Widget.ts"',
+		'from "../../modules/widget/models/Widget.ts"',
 	);
 	await makeModelCommand('Product');
 	await makeModuleCommand('Product');

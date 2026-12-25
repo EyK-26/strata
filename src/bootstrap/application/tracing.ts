@@ -5,10 +5,10 @@ import {
 	type TracingOptions,
 } from '@getstrata/core/tracing/tracingMiddleware';
 
-import type { ServiceProvider } from '../contracts';
+import type { AssemblyStep } from './assembly';
 
 /** Capture app configuration now; acquire telemetry only when its context starts. */
-function createTracingProvider(options: TracingOptions = {}): ServiceProvider {
+function createTracingProvider(options: TracingOptions = {}): AssemblyStep {
 	const configured = captureTracingOptions(options);
 
 	let registered = false;

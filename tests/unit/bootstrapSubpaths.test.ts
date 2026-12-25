@@ -49,12 +49,7 @@ describe('@getstrata/bootstrap published subpaths', () => {
 
 		const web = await import(join(BOOTSTRAP_DIST, 'entries/createWebRoutes.js'));
 
-		const contracts = await import(join(BOOTSTRAP_DIST, 'entries/contracts.js'));
-
-		const routes = web.createWebRoutes(
-			{ container: new contracts.ServiceContainer() },
-			{ modules: [] },
-		);
+		const routes = web.createWebRoutes({ container: { has: () => false } }, { modules: [] });
 
 		const inventory = plan.getRouteInventory(routes);
 
@@ -62,14 +57,11 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(plan.getRouteInventory(routes)).toBe(inventory);
 	});
 
-	test('events and viewProvider export the bindings defineApp documents', async () => {
+	test('events exports the bindings an application publishes on its bus', async () => {
 		const events = await import(join(BOOTSTRAP_DIST, 'entries/events.js'));
 
-		const view = await import(join(BOOTSTRAP_DIST, 'entries/viewProvider.js'));
-
 		expect(events.CORE_EVENT_BUS_TOKEN).toBeDefined();
-		expect(typeof events.createEventsProvider).toBe('function');
-		expect(typeof view.createViewProvider).toBe('function');
+		expect(typeof events.createEventBindings).toBe('function');
 	});
 
 	test('secretsGuard exports assertProductionSecrets without app domain or config', async () => {
@@ -82,23 +74,11 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(source).not.toContain('src/config');
 	});
 
-	test('discoverModules exports discovery helpers', async () => {
-		const discover = await import(join(BOOTSTRAP_DIST, 'entries/discoverModules.js'));
+	test('listeners exports the listener registrars', async () => {
+		const listeners = await import(join(BOOTSTRAP_DIST, 'entries/listeners.js'));
 
-		expect(typeof discover.createModuleDiscovery).toBe('function');
-		expect(typeof discover.ensureModulesLoaded).toBe('function');
-	});
-
-	test('discoverListeners exports listener registrars', async () => {
-		const listeners = await import(join(BOOTSTRAP_DIST, 'entries/discoverListeners.js'));
-
-		expect(typeof listeners.discoverListeners).toBe('function');
-	});
-
-	test('discoverJobs exports job discovery', async () => {
-		const jobs = await import(join(BOOTSTRAP_DIST, 'entries/discoverJobs.js'));
-
-		expect(typeof jobs.discoverJobs).toBe('function');
+		expect(typeof listeners.defineEventListener).toBe('function');
+		expect(typeof listeners.defineModelListener).toBe('function');
 	});
 
 	test('buildModuleRoutes exports module route builder', async () => {
@@ -107,10 +87,10 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(typeof routes.buildModuleRoutes).toBe('function');
 	});
 
-	test('contracts types re-export @getstrata/core without duplicating container classes', async () => {
+	test('contracts types re-export @getstrata/core without duplicating them', async () => {
 		const contractsTypes = await readFile(join(BOOTSTRAP_DIST, 'bootstrap/contracts.d.ts'), 'utf8');
 
-		expect(contractsTypes).toContain('@getstrata/core/contracts/container');
+		expect(contractsTypes).toContain('@getstrata/core/contracts/token');
 		expect(contractsTypes).toContain('@getstrata/core/contracts/di');
 		await expect(access(join(BOOTSTRAP_DIST, 'core'))).rejects.toThrow();
 	});

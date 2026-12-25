@@ -149,7 +149,7 @@ export default defineAuth({
 An unknown key, a flag that is not a boolean or an unknown guard stops the
 application where the configuration is read, naming the key and what it accepts.
 
-`defineApp({ auth })` registers the account models, assembles the guards and
+`defineApplication({ auth })` registers the account models, assembles the guards and
 serves every selected route. The environment supplies secrets and provider
 settings; no framework variable switches a capability.
 
@@ -190,8 +190,9 @@ the other production secret rules apply to every boot.
 Browser routes render the pages under `resources/js/Pages/Auth`, and the boot
 stops with the list of missing page files when a selected capability has none.
 
-`createApp` exports `accounts` (the account directory) and `accountServices`,
-the token that resolves the account services from the application container.
+`accountsOf(app)` from `@getstrata/bootstrap/application` returns `accounts` (the account
+directory) and `accountServices`, the token that resolves the account services:
+`boot.context.container.resolve(accountServices)`.
 `AuthManager` keeps a default guard and any extra named guards.
 
 For a custom guard, pass the capabilities it needs. `DatabaseTokenGuard`
@@ -212,7 +213,7 @@ with the required token pepper: a missing or blank `TOKEN_HASH_PEPPER` fails at 
 and declares the optional schema the workflows use: `mfa`, `tenantColumn` and `passkeys`.
 `options.mail` (the application's mail sender), `options.dispatchPasswordReset` and
 `options.runInTenant` (account work in a workspace after a request's transaction) are
-required; `defineApp` passes all three.
+required; an application with `auth` passes all three.
 
 `services.workflows` holds the account flows: password, token and browser sign-in, the MFA
 challenge, browser SSO completion, registration, password reset, email verification, MFA
@@ -291,14 +292,14 @@ Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not t
 
 A route's `ability` requires authentication and that ability. It is required of every credential, so a session user needs it from their role. `tokenAbility` is required of bearer and API tokens only; a `resource` derives its [conventional abilities](BUILDING-APPS.md#resource-abilities).
 
-A `Policy` decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
+The default export of a file in `src/policies`, a `Policy` subclass, is registered at boot under the plural of its name (`ProductPolicy` decides for `products`, `AuditLogPolicy` for `audit-logs`), or under its `static resource`. It decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
 
 - A route's `policy` option checks a record-less action, because the route runs before anything is loaded: `policy: { resource: "products", action: "viewAny" }` on a collection, `action: "create"` on a creation route. The record actions `view`, `update` and `delete` are refused there when the route is declared.
 - For the rule “may this user change **this** product”, declare `model: Product` and `policy: { resource: "products", action: "update" }` on a route with one path parameter. The record is loaded and the policy awaited before the controller is called. A missing record maps to 404 and `PolicyDeniedError` maps to HTTP 403.
   A write that carries `If-Match` is checked against the record; without the
   header it proceeds. Set `requireIfMatch: true` to demand it on a route's writes.
   GET and HEAD use the same authorization without a required precondition.
-- An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(policies, "products", "exportAll")` from `@getstrata/core/auth/policy`. It checks the resource and action against your policy map when the route is declared.
+- An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(ProductPolicy, "exportAll")` from `@getstrata/core/auth/policy`. It checks the action against the policy class when the route is declared.
 
 Custom record actions accept the user and model. A third `RecordPolicyContext`
 argument gives the action the same scoped database session used by the loader
@@ -309,12 +310,12 @@ in the current workspace:
 import type { RecordPolicyContext } from '@getstrata/bootstrap/contracts';
 import { defineRoutes, post } from '@getstrata/bootstrap/routes';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { definePolicies, Policy, recordPolicy } from '@getstrata/core/auth/policy';
+import { Policy, recordPolicy } from '@getstrata/core/auth/policy';
 
 import { ProjectController } from '../controllers/ProjectController.ts';
 import { Project } from '../models/Project.ts';
 
-class ProjectPolicy extends Policy {
+export class ProjectPolicy extends Policy {
 	override viewAny(user: AuthUser | null) {
 		return user !== null;
 	}
@@ -339,24 +340,22 @@ class ProjectPolicy extends Policy {
 	}
 }
 
-export const policies = definePolicies({ projects: new ProjectPolicy() });
-
 export default defineRoutes({
 	archiveProject: post('/projects/:id/archive', [ProjectController, 'archive'], {
 		model: Project,
-		policy: recordPolicy(policies, 'projects', 'archive'),
+		policy: recordPolicy(ProjectPolicy, 'archive'),
 		requireIfMatch: true,
 	}),
 });
 ```
 
 A bound route takes `view`, `update`, `delete` or, for any other method, a
-`recordPolicy()`, which checks the name against your policies. The list controller
-can use `policies.projects.visibleTo(user, database)` before pagination. This keeps
+`recordPolicy()`, which checks the name against the policy class. The list controller
+can use `new ProjectPolicy().visibleTo(user, database)` before pagination. This keeps
 the record membership test and the list constraint in the same policy.
 
 Opaque API tokens use `Authorization: Bearer …` by default. Set
-`defineApp({ auth: { …, apiTokenScheme: 'Token' } })` to use `Authorization: Token …`.
+`defineAuth({ …, apiTokenScheme: 'Token' })` in `src/config/auth.ts` to use `Authorization: Token …`.
 Scheme names are case-insensitive. Session authentication, JWT and SCIM keep their
 own credential formats.
 
@@ -510,7 +509,7 @@ Production checks: [PRODUCTION.md](./PRODUCTION.md).
 
 ## Persisted account state
 
-Generated apps create `users.is_active` and `users.auth_version` in `0001_account_schema.ts` and follow the serialized issuance/SCIM protocol below. An application with its own earlier user schema adds the columns with the factory:
+Generated apps create `users.is_active` and `users.auth_version` in `0002_account_schema.ts` and follow the serialized issuance/SCIM protocol below. An application with its own earlier user schema adds the columns with the factory:
 
 ```ts
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';

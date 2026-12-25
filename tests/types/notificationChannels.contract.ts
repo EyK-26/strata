@@ -1,6 +1,4 @@
-/** Compiled by check; intentionally not executed. */
-import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
-import { ServiceContainer } from '@getstrata/core/contracts/container';
+import type { JobManifestEntry } from '@getstrata/bootstrap';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { MailSender } from '@getstrata/core/mail/mailer';
 import { sendMarkdownMail } from '@getstrata/core/mail/markdownMailable';
@@ -14,6 +12,9 @@ import {
 } from '@getstrata/core/notifications';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+
+/** Compiled by check; intentionally not executed. */
+import { ServiceContainer } from '../../src/core/contracts/container';
 
 export function notificationChannelContracts(): void {
 	const sender: MailSender = {

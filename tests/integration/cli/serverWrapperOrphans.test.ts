@@ -13,6 +13,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { writeFakeApplication } from '../../unit/cli/fakeApplication';
+
 const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
 const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
@@ -183,9 +185,11 @@ for (const signal of ['SIGKILL', 'SIGHUP'] as const) {
 		async () => {
 			const root = await realpath(await mkdtemp(join(tmpdir(), 'strata-dev-typecheck-')));
 
-			await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
-			await writeFile(join(root, 'tsconfig.json'), '{"include":["strata.config.ts"]}');
-			await mkdir(join(root, 'node_modules'));
+			await writeFakeApplication(root);
+			// A file that always type-checks: only the compiler's life is under test.
+			await writeFile(join(root, 'checked.ts'), 'export {};\n');
+			await writeFile(join(root, 'tsconfig.json'), '{"include":["checked.ts"]}');
+			await mkdir(join(root, 'node_modules'), { recursive: true });
 			await symlink(
 				join(import.meta.dir, '../../../node_modules/typescript'),
 				join(root, 'node_modules/typescript'),
@@ -264,7 +268,7 @@ for (const command of ['start', 'dev']) {
 
 		let exited = false;
 
-		await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+		await writeFakeApplication(root);
 		// The generated entrypoint's path: serveApplication over the boot environment's config.
 		// Its owner records the graceful stop; an exit hook records how the process ended.
 		await writeFile(

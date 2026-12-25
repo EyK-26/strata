@@ -30,49 +30,41 @@ test('a bundled application uses explicit discovery without directory imports', 
 		await writeFile(
 			join(root, 'entry.ts'),
 			`
-import {defineApp} from '@getstrata/bootstrap';
-import {createAppSchedule} from '@getstrata/bootstrap/schedule';
-import {createServiceToken} from '@getstrata/core/contracts/token';
+import {buildApplication,bootApplication,defineApplication} from '@getstrata/bootstrap/application';
+import {defineAuth} from '@getstrata/bootstrap/auth/accounts';
+import {defineModel,field} from '@getstrata/core/database/model';
 import {Job} from '@getstrata/core/queue';
+import {resourceService} from '@getstrata/core/contracts/services';
+import {createServiceToken} from '@getstrata/core/contracts/token';
 let handled=0, booted=0;
 class BundledJob extends Job {
  static jobName='bundle.declared';
  async handle(){handled++;}
 }
-const app=defineApp({
- root: process.env.DISCOVERY_ROOT,
- database: ()=>({url:process.env.DATABASE_URL}),
- models:[],migrate:async()=>{},outbox:{listeners:[]},tenancy:'none',frontend:'api',
- discovery:{
+class User extends defineModel({
+ table:'users',
+ fields:{id:field.number(),email:field.string(),name:field.string()},
+ defaultOrderBy:{column:'id',direction:'ASC'},
+}) {}
+const app=defineApplication({
+ name:'bundled',
+ auth:defineAuth({model:User,guards:['api'],mfa:false,emailVerification:false}),
+ register:{
   modules:[{
    name:'bundled', jobs:[BundledJob],
-   commands:{'bundle:report':{description:'Show bundled report',run(){}}},
+   commands:[{name:'bundle:report',description:'Show bundled report',run(){}}],
    schedule(schedule){schedule.task('* * * * *','bundle.task',()=>{});},
-   providers:[{name:'bundled.provider',boot(){booted++;}}]
+   providers:[resourceService(createServiceToken('bundled.probe'),{create:()=>({name:'bundled.probe',open(){booted++;return {ok:true,value:true};},close(){}})})]
   }],
-  jobs:[],listeners:[]
+  jobs:[],listeners:[],models:[User],policies:[],providers:[],schedule(){}
  },
- auth:{
-  token:createServiceToken('bundled.auth'),
-  create:()=>({
-   metadata:()=>({
-    authenticate:async()=>({status:'absent',user:null,credentialSource:null}),
-    memberships:async()=>[],userTenantId:async()=>1,tenant:async()=>null
-   }),
-   config:{
-    signatureSecret:'bundled-signature-secret-long-enough',
-    sessionCookie:{cookieName:'bundle_session',production:false},
-    passwordConfirmation:{
-     secret:'bundled-password-confirmation-secret',cookieName:'bundle_confirm',ttlSeconds:60
-    }
-   }
-  })
- }
 });
-const modules=await app.loadAppModules();
-const commands=Object.keys(modules[0].commands);
+const root=process.env.DISCOVERY_ROOT;
+const modules=await (await buildApplication(app,{root})).loadModules();
+const commands=modules[0].commands.map(({name})=>name);
 if(booted!==0)throw Error('Module discovery started an application provider.');
-const boot=await app.bootstrapApp({
+const boot=await bootApplication(app,{
+ root,
  mode:'command',
  environment:{
   APP_ENV:'testing',CACHE_DRIVER:'array',QUEUE_DRIVER:'sync',TENANCY_DRIVER:'none',
@@ -85,7 +77,7 @@ try {
  const job=boot.registry.create(BundledJob.jobName);
  if(!job)throw Error('Missing bundled job');
  await job.handle({});
- const schedule=createAppSchedule({environment:{},invoke:boot.invoke,auditExport:boot.auditExport,configure:boot.moduleSchedules});
+ const schedule=await boot.schedule();
  const tasks=schedule.tasksList().map(({name})=>name);
  console.log('DISCOVERY_RESULT '+JSON.stringify({handled,booted,commands,tasks}));
 } finally {
@@ -144,7 +136,7 @@ try {
 			handled: 1,
 			booted: 1,
 			commands: ['bundle:report'],
-			tasks: ['bundle.task'],
+			tasks: ['auth-credential-prune', 'bundle.task'],
 		});
 	} finally {
 		await rm(root, { recursive: true, force: true });

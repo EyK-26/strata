@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path';
 
 import { defineModel, field } from '@getstrata/core/database/model';
 
-import { defineApp } from '../../src/bootstrap/application';
+import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { createTestApp } from '../../src/bootstrap/testing';
+import { ownTestApp } from '../../src/bootstrap/testing/httpClient';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
@@ -85,17 +85,18 @@ test(
 			const page: Record<string, unknown> = {};
 
 			const define = (selection: Record<string, unknown>) =>
-				defineApp({
+				composeDefinition({
 					root,
 					frontend: 'react',
 					tenancy: 'rls',
 					database: () => ({ url: environment.APP_DATABASE_URL }),
 					migrations: { directory: '.' },
-					outbox: { listeners: [] },
-					renderPage: (name: string, data: Record<string, unknown>) => {
-						Object.assign(page, data);
+					register: {
+						renderPage: (name: string, data: Record<string, unknown>) => {
+							Object.assign(page, data);
 
-						return name;
+							return name;
+						},
 					},
 					// SCIM provisions into the second workspace, so its account signs in there.
 					publicTenancy: { resolveTenantId: async () => (selection.registration ? 1 : 2) },
@@ -114,7 +115,8 @@ test(
 
 				await app.migrations.migrate(environment);
 
-				return app.createAppServer({
+				return app.boot({
+					mode: 'http',
 					environment,
 					migrate: false,
 					server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -280,9 +282,9 @@ test(
 				] as const) {
 					const settled = { ...environment, ...settings, ENTERPRISE_SSO_REQUIRED: 'true' };
 
-					const client = await createTestApp({
+					const client = await ownTestApp({
 						environment: settled,
-						start: (selected) => sso.createApp({ environment: selected, mode, migrate: false }),
+						start: (selected) => sso.boot({ environment: selected, mode, migrate: false }),
 					});
 
 					try {

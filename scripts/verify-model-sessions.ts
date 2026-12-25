@@ -11,8 +11,6 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
-const phaseAdmission = process.argv.includes('--provider-phase-admission');
-
 const modelWriteHooks = process.argv.includes('--model-write-hooks');
 
 const nativeRouteContracts = process.argv.includes('--native-route-contracts');
@@ -222,21 +220,6 @@ export default migration;
 
 	await mkdir(join(fixture.app, 'src/qualification'));
 	await copyFile(join(import.meta.dir, '../tests/fixtures/modelSessionConsumer.ts'), consumer);
-	const phaseConsumer = join(fixture.app, 'src/qualification/providerPhases.ts');
-
-	if (phaseAdmission) {
-		// The generated app discovers this module, so its provider runs in every boot below.
-		await mkdir(join(fixture.app, 'src/modules/phase-probe'), { recursive: true });
-		await copyFile(
-			join(import.meta.dir, '../tests/fixtures/providerPhaseModule.ts'),
-			join(fixture.app, 'src/modules/phase-probe/index.ts'),
-		);
-		await copyFile(
-			join(import.meta.dir, '../tests/fixtures/providerPhaseConsumer.ts'),
-			phaseConsumer,
-		);
-	}
-
 	await copyFile(
 		join(import.meta.dir, '../tests/fixtures/modelWriteHookConsumer.ts'),
 		join(fixture.app, 'src/qualification/modelWriteHookConsumer.ts'),
@@ -312,10 +295,6 @@ export default migration;
 
 	await run(['run', 'check']);
 	console.log((await run([consumer])).trim());
-
-	if (phaseAdmission) {
-		console.log((await run([phaseConsumer])).trim());
-	}
 
 	if (nativeRouteContracts) {
 		console.log((await run([nativeConsumer])).trim());

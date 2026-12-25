@@ -104,7 +104,7 @@ describe('createPrivilegedTenantResolver', () => {
 			} as never);
 		};
 
-		const read = createPrivilegedTenantResolver(invoke, { activeOnly: true });
+		const read = createPrivilegedTenantResolver(invoke);
 
 		expect(await read(4)).toEqual({ id: 4, slug: 'four' });
 		expect(await read(5)).toBeNull();
@@ -114,8 +114,6 @@ describe('createPrivilegedTenantResolver', () => {
 		expect(calls).toEqual(
 			[4, 5, 6].map((id) => ({ text: `${query} AND "status" = 'active'`, params: [id] })),
 		);
-		await createPrivilegedTenantResolver(invoke, { activeOnly: false })(4);
-		expect(calls[3]).toEqual({ text: query, params: [4] });
 	});
 
 	test('built-in lookup returns HTTP 503 for a lost operations connection and drains cancelled checkout', async () => {
@@ -176,7 +174,7 @@ describe('createPrivilegedTenantResolver', () => {
 		const fromRequest: PersistenceInvocation = (input, work) =>
 			invoke({ ...input, signal: cancel.signal }, work);
 
-		const read = createPrivilegedTenantResolver(fromRequest, { activeOnly: true });
+		const read = createPrivilegedTenantResolver(fromRequest);
 
 		const reservation: PostgresNativeReserved = {
 			unsafe() {
