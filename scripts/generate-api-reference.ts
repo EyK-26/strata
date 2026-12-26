@@ -8,7 +8,7 @@ interface PackageApi {
 const PACKAGE_MANIFESTS = ['packages/strata-framework/package.json'] as const;
 
 const INTRO =
-	'# Public API reference\n\nThis catalog is generated from the published package export maps. Use these import\npaths from an installed application without a framework checkout. Installed TypeScript declarations\nprovide the complete overloads and generic types in your editor.\n\nFor operations and examples, see the [ORM reference](ORM-REFERENCE.md),\n[database guide](DATABASE.md) and [application workflow](BUILDING-APPS.md).\nAn exported module does not change the lifetime or ownership of its capabilities.\n\nRegenerate offline with `bun scripts/generate-api-reference.ts` in the framework\ncheckout. Use `--check` to compare without writing. No package build, network request or\nframework runtime import is required. Do not edit the catalog below by hand.\n';
+	'# API reference\n\nThe import paths of an application. Your editor shows every signature. See the\n[guides](README.md) for examples.\n';
 
 function packageApi(input: unknown): PackageApi {
 	if (
@@ -65,7 +65,7 @@ if (import.meta.main) {
 
 	const output = renderApiReference(packages);
 
-	const target = join(root, 'docs/API-REFERENCE.md');
+	const target = join(root, 'docs/api-reference.md');
 
 	if (process.argv.slice(2).some((argument) => argument !== '--check')) {
 		throw new Error('Usage: bun scripts/generate-api-reference.ts [--check]');

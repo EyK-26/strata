@@ -3,8 +3,8 @@
 /**
  * CI change scope: decide whether a change only touches documentation.
  *
- * A documentation-only pull request runs the build, the static checks and the unit suite, which
- * read the repository docs (links, examples, command lists). The service-backed suites run
+ * A documentation-only pull request runs the build, the static checks, the unit suite and the
+ * compilation of the guides' samples, which read the repository docs. The service-backed suites run
  * for every other change. Anything this script cannot classify runs the full suite.
  */
 
@@ -13,7 +13,10 @@ import { gitEnvironment } from './git-environment';
 type ChangeScope = 'docs' | 'full';
 
 /** Docs that a service-backed or packed-package check reads. Changing one runs everything. */
-const FULL_SCOPE_DOCS: ReadonlySet<string> = new Set(['docs/RUNTIME-METRICS.md']);
+const FULL_SCOPE_DOCS: ReadonlySet<string> = new Set([
+	'docs/getting-started.md',
+	'docs/single-sign-on.md',
+]);
 
 /** Root Markdown files and Markdown under docs/; package, template and test Markdown is code. */
 function isRepositoryDoc(path: string): boolean {

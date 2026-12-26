@@ -29,7 +29,9 @@ test('a refused privilege names the object, the login in use and the guide, neve
 	expect(text).toStartWith('Database operation failed.\n');
 	expect(text).toContain('permission denied for table tenant (SQLSTATE 42501)');
 	expect(text).toContain('login "app_operations" (OPERATIONS_DATABASE_URL)');
-	expect(text).toContain('Externally provisioned databases and roles');
+	expect(text).toContain(
+		'docs/database-roles.md (PostgreSQL provisioning guide, operations login)',
+	);
 	expect(text).toEndWith(HINT);
 	expect(text).not.toContain('hunter2');
 	expect(present(error, 'db:seed')).toContain(

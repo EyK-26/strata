@@ -538,8 +538,8 @@ const NATIVE_REQUESTS = [
 	['/file', 'GET'],
 	['/file', 'POST'],
 	['/file', 'TRACE'],
-	['/docs/PRODUCTION.md', 'GET'],
-	['/docs/PRODUCTION.md', 'DELETE'],
+	['/docs/deployment.md', 'GET'],
+	['/docs/deployment.md', 'DELETE'],
 ] as const;
 
 async function nativeRoutePlan() {
@@ -602,8 +602,8 @@ test('the framework server serves native values as the inventory lists them, in 
 				'GET /file 200',
 				'POST /file 200',
 				'TRACE /file 200',
-				'GET /docs/PRODUCTION.md 200',
-				'DELETE /docs/PRODUCTION.md 200',
+				'GET /docs/deployment.md 200',
+				'DELETE /docs/deployment.md 200',
 			]);
 		} finally {
 			server.stop(true);

@@ -154,7 +154,7 @@ bun run dev
 Run migrations against the intended development database after reviewing the changes.
 db:fresh and db:fresh:test (the test database) are destructive; never use them on shared or
 production data. Demo seeds are
-development-only. Use disposable test data. The [testing guide](https://github.com/EyK-26/strata/blob/main/docs/TESTING.md) covers users, assertions, fakes and isolation.
+development-only. Use disposable test data. The [testing guide](https://github.com/EyK-26/strata/blob/main/docs/testing.md) covers users, assertions, fakes and isolation.
 Use bun run format to apply formatting, then inspect the diff. There is no linter by default:
 bun run check typechecks and bun run format:check checks formatting.
 Inspect package.json for additional commands and add application tests where needed.
@@ -167,11 +167,11 @@ Pin @getstrata/framework to one exact version and commit bun.lock.
 
 ## Framework reference
 
-- [Application workflow](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md)
-- [Models and migrations](https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md)
-- [Authentication](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md)
-- [Tenancy](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md)
-- [Uploads and images](https://github.com/EyK-26/strata/blob/main/docs/MEDIA.md)
+- [The application](https://github.com/EyK-26/strata/blob/main/docs/application.md) and [routing](https://github.com/EyK-26/strata/blob/main/docs/routing.md)
+- [Models](https://github.com/EyK-26/strata/blob/main/docs/models.md) and [migrations](https://github.com/EyK-26/strata/blob/main/docs/migrations.md)
+- [Sign-in](https://github.com/EyK-26/strata/blob/main/docs/auth.md) and [authorization](https://github.com/EyK-26/strata/blob/main/docs/authorization.md)
+- [Workspaces](https://github.com/EyK-26/strata/blob/main/docs/workspaces.md)
+- [Files and images](https://github.com/EyK-26/strata/blob/main/docs/storage.md)
 
 Documentation on main may be newer than the installed release. Keep this app's
 versions and public type contracts authoritative. Adding a feature should not require

@@ -52,10 +52,10 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 		compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['cors-app']))),
 	);
 
-	const docs = await readFile(join(import.meta.dir, '../../../docs/PRODUCTION.md'), 'utf8');
+	const docs = await readFile(join(import.meta.dir, '../../../docs/deployment.md'), 'utf8');
 
 	expect(docs).toContain('CORS_ALLOWED_ORIGINS');
-	expect(docs).toContain('production rejects `*`');
+	expect(docs).toContain('Production refuses `*`');
 	expect(docs).toContain('CORS_ADDITIONAL_ALLOWED_HEADERS');
 	const { resolveHttpResponsePolicy } = await import('../../../src/bootstrap/httpResponsePolicy');
 
@@ -117,13 +117,12 @@ test('CSRF deployment guidance and env example describe the optional public targ
 
 	const env = renderEnvExample('csrf-app', compileStarterFeatures(layers));
 
-	const docs = await readFile(join(import.meta.dir, '../../../docs/PRODUCTION.md'), 'utf8');
+	const docs = await readFile(join(import.meta.dir, '../../../docs/deployment.md'), 'utf8');
 
-	expect(docs).toContain('CSRF_TARGET_ORIGIN=https://app.example.com');
-	expect(docs).toContain('Empty or invalid explicit values refuse kernel construction.');
+	expect(docs).toContain('CSRF_TARGET_ORIGIN');
 	expect(env).toContain('# CSRF_TARGET_ORIGIN=');
 	expect(env).toContain('# Production accepts form origins from APP_URL behind TLS offload.');
-	expect(docs).toContain('in production, the origin of `APP_URL`');
+	expect(docs).toContain('form posts from it are accepted when TLS ends at the proxy');
 	expect(env.split('\n').some((line) => line.startsWith('CSRF_TARGET_ORIGIN='))).toBe(false);
 	const values = await registerConfig(
 		createApplicationConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),

@@ -1,0 +1,111 @@
+# Models
+
+A model is a class for one table. You declare its fields once and get typed reads and writes.
+
+```ts
+// src/models/Article.ts
+import { defineModel, field, type ModelQuery } from '@getstrata/framework/model';
+
+export class Article extends defineModel({
+	table: 'articles',
+	fields: {
+		id: field.number(),
+		title: field.string(),
+		body: field.string(),
+		meta: field.nullable(field.json<{ words: number }>()),
+		deleted_at: field.nullable(field.timestamp()),
+		created_at: field.timestamp(),
+		updated_at: field.timestamp(),
+	},
+	softDeletes: true,
+	defaultOrderBy: { column: 'id', direction: 'ASC' },
+}) {
+	static $fillable = ['title', 'body', 'meta'] as const;
+	static $hidden = ['deleted_at'];
+	static $appends = ['heading'];
+
+	getHeadingAttribute() {
+		return this.get('title').toUpperCase();
+	}
+}
+
+export function titled(query: ModelQuery<Article>, title: string) {
+	return query.where({ title });
+}
+```
+
+```ts
+// src/commands/ArticleDemo.ts
+import type { NamedCommand } from '@getstrata/framework/application';
+
+import { Article, titled } from '../models/Article.ts';
+
+export default {
+	name: 'article:demo',
+	description: 'Create and update an article',
+	async run({ withDatabase }) {
+		await withDatabase(async () => {
+			const article = await Article.create({ title: 'Hello', body: 'First post', meta: null });
+			await article.update({ body: 'Edited' });
+			console.log(JSON.stringify(article));
+			console.log(await titled(Article.query(), 'Hello').count());
+		});
+	},
+} satisfies NamedCommand;
+```
+
+Run it with `bun strata article:demo` after a [migration](migrations.md) creates the table. With workspaces, use `withWorkspace("1", ...)` instead of `withDatabase`.
+
+Generate a model with `bun strata make:model Article -m --fields="title:string,body:text"`. `bun strata model:check` compares every model with its table, and `bun strata model:sync Article` rewrites the fields from the table.
+
+## Declaration
+
+| Option            | Meaning                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `table`, `fields` | Required. Field types: `string`, `number`, `boolean`, `timestamp`, `date`, `json<T>`, `binary`, each inside `nullable()` if the column allows null. |
+| `primaryKey`      | Default `id`.                                                                                                                                       |
+| `softDeletes`     | `true` uses `deleted_at`; `{ column: "archived_at" }` uses another field.                                                                           |
+| `defaultOrderBy`  | Order of queries that set none.                                                                                                                     |
+
+| Static property           | Meaning                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `$fillable` or `$guarded` | Which columns `create`, `update` and `fill` accept. Declare one.                                             |
+| `$casts`                  | `integer`, `boolean`, `date`, `datetime`, `json`, `json-text` (JSON in a text column), `hashed` (passwords). |
+| `$timestamps`             | `true` by default.                                                                                           |
+| `$hidden`, `$visible`     | Which columns JSON output leaves out or keeps.                                                               |
+| `$appends`                | Accessors to add to JSON: `heading` calls `getHeadingAttribute()`.                                           |
+| `$observers`              | Lifecycle hooks, see [events](events.md#observers).                                                          |
+
+## Reads and writes
+
+| Call                                                            | Result                                                                       |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `Article.find(id)`, `findOrFail(id)`                            | A model, or `null` / a "not found" error.                                    |
+| `Article.all()`, `Article.where(...)`                           | See [queries](queries.md).                                                   |
+| `Article.create(values)`                                        | The saved model.                                                             |
+| `firstOrCreate(match, values)`, `updateOrCreate(match, values)` | Add a unique index on the matched columns.                                   |
+| `insertMany(rows)`                                              | Saves many rows without observers.                                           |
+| `article.get("title")`, `set("title", v)`, `save()`             | Read, assign and save. `set` skips `$fillable`; never pass it request input. |
+| `article.update(values)`, `fill(values)`                        | Assign with `$fillable`; `update` also saves.                                |
+| `article.isDirty()`, `wasChanged()`, `refresh()`, `fresh()`     | Inspect and reload.                                                          |
+| `article.increment("views")`, `touch()`, `replicate()`          | Count up, bump `updated_at`, copy.                                           |
+| `article.delete()`, `restore()`                                 | With `softDeletes`, mark and unmark the row.                                 |
+| `article.makeHidden("body")`, `makeVisible("deleted_at")`       | Change JSON output for one instance.                                         |
+
+`JSON.stringify(article)` includes appended and loaded relation values and leaves out hidden columns. For a stable public response, return a [resource](routing.md) with explicit fields. Decimal and bigint columns are read as strings: declare them `field.string()`.
+
+## Factories and seeders
+
+`bun strata make:factory Article` writes `src/db/factories/ArticleFactory.ts`. A factory has `make` (in memory), `create` (saved), `count(n)`, `state(values)`, `sequence(a, b)`, `for(parent)`, `has(childFactory, "article_id")`, `makeMany`, `createMany`, `afterMaking` and `afterCreating`. Seeding is in [migrations](migrations.md#seed).
+
+## What goes wrong
+
+| Message                                                  | Fix                                                                                            |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Mass assignment is not configured for this model.`      | Declare `static $fillable` or `$guarded`.                                                      |
+| `Product 999 not found.`                                 | `findOrFail` found no row. Over HTTP it answers 404.                                           |
+| `Queries require an active model scope.`                 | Run the query in a request, job or scheduled task, or inside `withDatabase` / `withWorkspace`. |
+| `model:check` reports `column stock is not in the model` | Run `bun strata model:sync Product`.                                                           |
+| Type error in a factory after you add a column           | Add the column to the factory's `definition`.                                                  |
+
+Static `scopeX` methods and `$scopes` are not supported. Write a function that takes the query, like `titled` above.

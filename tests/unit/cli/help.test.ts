@@ -141,7 +141,7 @@ describe('list', () => {
 					namespace: 'make',
 					usage: 'bun strata make:model <Name> [options]',
 					arguments: [{ name: 'Name', required: true, variadic: false }],
-					guide: 'https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md',
+					guide: 'https://github.com/EyK-26/strata/blob/main/docs/commands.md',
 				});
 				expect(model.options).toContainEqual({
 					name: 'all',
@@ -263,7 +263,7 @@ describe('help', () => {
 				'--fields <name:type,...>',
 				'(default: id)',
 				'Examples:\n  bun strata make:model Product',
-				'Guide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md',
+				'Guide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md',
 				'--verbose',
 			]) {
 				expect(text).toContain(expected);

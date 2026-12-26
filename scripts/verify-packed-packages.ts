@@ -14,15 +14,15 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node
  * 4. Runtime: under Node.js every path fails with the "requires Bun" message.
  * 5. Application: it boots, builds a hydrating page with `strata build`, types its route names,
  *    and is offered no auto-import of ours but the listed names.
- * 6. Docs samples: the TypeScript blocks of the guides in DOCS_SAMPLE_FILES compile, with the
- *    names they assume declared in DOCS_SAMPLE_PRELUDE, and the imports of every other sample
- *    resolve.
+ * 6. Docs samples: the TypeScript blocks of the guides compile (scripts/docs-samples.ts).
+ *    `--docs-samples` runs this one alone.
  */
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { internalNamesReachable } from './declaration-surface';
+import { docsSampleProblems } from './docs-samples';
 import { autoImportOffers } from './editor-completions';
 import { outdatedBunMessage, unsupportedRuntimeMessage } from './runtime-guard';
 
@@ -165,91 +165,6 @@ export function undeclaredImports(
 		.filter((specifier) => !declared.has(packageOf(specifier)))
 		.filter((specifier) => !code || imported.has(specifier))
 		.map((specifier) => `${specifier} (not a dependency or peer of ${manifest.name})`);
-}
-
-/** Guides whose TypeScript samples are complete enough to compile as they stand. */
-export const DOCS_SAMPLE_FILES = [
-	'docs/RUNTIME-METRICS.md',
-	'docs/application-providers.md',
-	'docs/AUTH.md',
-	'docs/DATABASE-SESSIONS.md',
-	'docs/INITIAL-ADMIN.md',
-	'docs/POSTGRES-PROVISIONING.md',
-] as const;
-
-/** The application's own files that the samples import. */
-const DOCS_SAMPLE_APPLICATION: Readonly<Record<string, string>> = {
-	'src/app.ts': `import { defineApplication } from '@getstrata/framework/application';
-
-export default defineApplication({ name: 'docs' });
-`,
-	'src/models/Note.ts': `import { defineModel, field } from '@getstrata/framework/model';
-
-export default class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
-`,
-	'src/models/User.ts': `import { defineModel, field } from '@getstrata/framework/model';
-
-export class User extends defineModel({
-	table: 'users',
-	fields: {
-		id: field.number(),
-		name: field.string(),
-		email: field.string(),
-		email_lookup: field.string(),
-		password: field.string(),
-		is_admin: field.boolean(),
-		is_active: field.boolean(),
-		auth_version: field.number(),
-		tenant_id: field.number(),
-		mfa_secret: field.nullable(field.string()),
-		mfa_recovery_codes: field.nullable(field.string()),
-		mfa_last_totp_step: field.nullable(field.string()),
-		mfa_enabled: field.boolean(),
-		session_valid_after: field.nullable(field.timestamp()),
-		email_verified_at: field.nullable(field.timestamp()),
-		created_at: field.timestamp(),
-		updated_at: field.timestamp(),
-	},
-}) {}
-`,
-	'src/models/Project.ts': `import { defineModel, field } from '@getstrata/framework/model';
-
-class Membership extends defineModel({
-	table: 'memberships',
-	fields: { id: field.number(), project_id: field.number(), user_id: field.number(), status: field.string() },
-}) {}
-
-export class Project extends defineModel({ table: 'projects', fields: { id: field.number() } }) {
-	memberships() {
-		return this.hasMany(() => Membership, 'project_id');
-	}
-}
-`,
-	'src/controllers/ProjectController.ts': `export class ProjectController {
-	archive() {
-		return { archived: true };
-	}
-}
-`,
-};
-
-/** Application values that the samples assume, typed as a generated application provides them. */
-export const DOCS_SAMPLE_PRELUDE = `declare const environment: Readonly<Record<string, string | undefined>>;
-declare const services: import('@getstrata/framework/application').ModuleServices;
-`;
-
-/** The statements of a sample that import a Strata package. */
-export function strataImports(sample: string): string[] {
-	return [...sample.matchAll(/^[ \t]*import\s[^;]*?from\s+'@getstrata\/[^']*';/gm)].map(
-		([line]) => line,
-	);
-}
-
-/** The `ts` and `typescript` fenced blocks of a Markdown document. */
-export function typeScriptSamples(markdown: string): string[] {
-	return [
-		...markdown.matchAll(/^([ \t]*)(`{3,})(?:ts|typescript)[ \t]*\n([\s\S]*?)^\1\2[ \t]*$/gm),
-	].map(([, , , body]) => body ?? '');
 }
 
 const NAMES_PROBE = `
@@ -456,77 +371,58 @@ async function listedNames(installed: string, specifiers: readonly string[]) {
 	return listed;
 }
 
-/**
- * The guides' samples against an installed application that lists the framework alone: the
- * complete guides compile as they stand, and every other sample's imports resolve.
- */
-async function docsSampleProblems(directory: string, compilerOptions: object): Promise<string[]> {
-	const root = join(directory, 'docs-app');
-
-	const problems: string[] = [];
-
-	const files: string[] = [];
-
-	const write = async (file: string, source: string) => {
-		await mkdir(dirname(join(root, file)), { recursive: true });
-		await writeFile(join(root, file), source);
-	};
-
-	for (const [file, source] of Object.entries(DOCS_SAMPLE_APPLICATION)) {
-		await write(file, source);
-	}
-
-	const guides = ['README.md', ...new Bun.Glob('docs/*.md').scanSync(ROOT)];
-
-	for (const document of guides.filter((guide) => !guide.endsWith('API-REFERENCE.md'))) {
-		const blocks = typeScriptSamples(await readFile(join(ROOT, document), 'utf8'));
-
-		const complete = DOCS_SAMPLE_FILES.some((file) => file === document);
-
-		if (complete && blocks.length === 0) {
-			problems.push(`Missing TypeScript samples in ${document}`);
-		}
-
-		for (const [index, block] of blocks.entries()) {
-			const source = complete
-				? `${DOCS_SAMPLE_PRELUDE}\nexport {};\n${block}`
-				: `${strataImports(block).join('\n')}\nexport {};\n`;
-
-			// A sample that reaches into `src` is a script, and compiles where one lives.
-			const folder = block.includes("from '../src/") ? 'scripts' : 'src/docs';
-
-			const file = `${folder}/${document.replace(/\W+/g, '_')}_${index + 1}.ts`;
-
-			await write(file, source);
-			files.push(file);
-		}
-	}
-
-	await write(
-		'tsconfig.json',
-		JSON.stringify({
-			// The samples import the application's files by their `.ts` names, as it does.
-			compilerOptions: { ...compilerOptions, allowImportingTsExtensions: true },
-			files,
-		}),
-	);
-
-	const compiled = await run([join(directory, 'node_modules/.bin/tsc'), '-p', '.'], root);
-
-	if (files.length === 0 || compiled.exitCode !== 0) {
-		problems.push(`Docs samples do not compile:\n${compiled.output}`);
-	} else {
-		console.log(`${files.length} docs samples compile against the framework package.`);
-	}
-
-	return problems;
-}
-
 /** The public paths as the repository states them: one source file each. */
 async function publicPaths(): Promise<string[]> {
 	const files = await readdir(join(ROOT, 'packages/strata-framework/src'));
 
 	return files.map((file) => file.replace(/\.ts$/, '')).sort();
+}
+
+/** Install the framework tarball in `directory` as an application with these peers. */
+async function installApplication(
+	directory: string,
+	linker: 'hoisted' | 'isolated',
+	tarball: string,
+	peers: Record<string, string>,
+): Promise<string | undefined> {
+	const types = [
+		'typescript',
+		'@types/bun',
+		...(Object.keys(peers).length > 0 ? ['@types/react', '@types/react-dom'] : []),
+	];
+
+	await mkdir(directory, { recursive: true });
+	await writeFile(
+		join(directory, 'package.json'),
+		JSON.stringify({
+			name: 'strata-packed-application',
+			private: true,
+			type: 'module',
+			dependencies: { [PACKAGE]: `file:${tarball}`, ...peers },
+			devDependencies: Object.fromEntries(
+				await Promise.all(types.map(async (name) => [name, await installedVersion(name)])),
+			),
+		}),
+	);
+
+	const installed = await run(['bun', 'install', '--linker', linker], directory);
+
+	return installed.exitCode === 0 ? undefined : `install failed:\n${installed.output}`;
+}
+
+/** The guides' samples alone, which is what a documentation-only change needs. */
+async function samplesProblems(workspace: string): Promise<string[]> {
+	const tarball = await pack(join(ROOT, 'packages/strata-framework'), workspace);
+
+	const { peerDependencies = {} } = JSON.parse(
+		await readFile(join(ROOT, 'packages/strata-framework/package.json'), 'utf8'),
+	) as Manifest;
+
+	const directory = join(workspace, 'samples');
+
+	const failed = await installApplication(directory, 'isolated', tarball, peerDependencies);
+
+	return failed ? [failed] : await docsSampleProblems(directory);
 }
 
 /** What is wrong with a project that lists only the framework package, and its peers or none. */
@@ -545,29 +441,10 @@ async function applicationProblems(
 		await writeFile(join(directory, file), source);
 	};
 
-	const types = [
-		'typescript',
-		'@types/bun',
-		...(complete ? ['@types/react', '@types/react-dom'] : []),
-	];
+	const failed = await installApplication(directory, linker, tarball, peers);
 
-	await write(
-		'package.json',
-		JSON.stringify({
-			name: 'strata-packed-application',
-			private: true,
-			type: 'module',
-			dependencies: { [PACKAGE]: `file:${tarball}`, ...peers },
-			devDependencies: Object.fromEntries(
-				await Promise.all(types.map(async (name) => [name, await installedVersion(name)])),
-			),
-		}),
-	);
-
-	const installed = await run(['bun', 'install', '--linker', linker], directory);
-
-	if (installed.exitCode !== 0) {
-		return [`install failed:\n${installed.output}`];
+	if (failed) {
+		return [failed];
 	}
 
 	const framework = await realpath(join(directory, 'node_modules', PACKAGE));
@@ -745,7 +622,7 @@ async function applicationProblems(
 	}
 
 	if (complete && linker === 'isolated' && problems.length === 0) {
-		problems.push(...(await docsSampleProblems(directory, bundler)));
+		problems.push(...(await docsSampleProblems(directory)));
 	}
 
 	return problems;
@@ -753,6 +630,21 @@ async function applicationProblems(
 
 async function main(): Promise<void> {
 	const workspace = await mkdtemp(join(tmpdir(), 'strata-packed-'));
+
+	if (process.argv.includes('--docs-samples')) {
+		try {
+			const problems = await samplesProblems(workspace);
+
+			if (problems.length > 0) {
+				console.error(problems.join('\n\n'));
+				process.exit(1);
+			}
+		} finally {
+			await rm(workspace, { recursive: true, force: true });
+		}
+
+		return;
+	}
 
 	const failures: string[] = [];
 

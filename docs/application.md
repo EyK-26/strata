@@ -1,0 +1,202 @@
+# The application
+
+`src/app.ts` defines your application. The files you add under `src/` are picked up from their
+folders.
+
+```ts
+// src/app.ts
+import { defineApplication } from '@getstrata/framework/application';
+
+import auth from './config/auth.ts';
+import apiRoutes from './routes/api.ts';
+import webRoutes from './routes/web.ts';
+
+export default defineApplication({
+	name: 'shop',
+	frontend: 'react',
+	auth,
+	routes: { api: apiRoutes, web: webRoutes },
+});
+
+declare module '@getstrata/framework/routes' {
+	interface RouteRegistry {
+		api: typeof apiRoutes;
+		web: typeof webRoutes;
+	}
+}
+```
+
+The `declare module` block lets `url()`, `route()` and `useForm` check route names.
+
+| Option              | What it does                                                                    |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `name`              | Required. Lower-case letters, digits and hyphens.                               |
+| `frontend`          | `'react'` serves pages. Leave it out for a JSON API.                            |
+| `auth`              | Accounts and [sign-in](auth.md). Without it, every visitor is anonymous.        |
+| `tenancy`           | `'rls'` separates [workspaces](workspaces.md). Needs `auth`.                    |
+| `routes`            | `{ api, web }`, see [routing](routing.md).                                      |
+| `environmentSchema` | Your own settings, checked at start.                                            |
+| `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                       |
+| `billing`           | Stripe subscriptions, see [billing](billing.md).                                |
+| `webhooks`          | `true` serves outgoing [webhooks](webhooks.md).                                 |
+| `health`            | A function that receives the database and returns `false` when not ready.       |
+| `http`              | `beforeAuthentication` and `renderError` hooks.                                 |
+| `throttles`         | Your own rate limits, see [routing](routing.md#limits).                         |
+| `metrics`           | Serve metrics, see [observability](observability.md).                           |
+| `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                        |
+| `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).             |
+| `queue`, `tenants`  | Signed [jobs](jobs.md) and [workspace](workspaces.md) lookup.                   |
+| `register`          | List declarations instead of reading the folders, for bundled builds and tests. |
+
+## Folders
+
+| Path                          | A file exports                                         |
+| ----------------------------- | ------------------------------------------------------ |
+| `src/models/`                 | model classes                                          |
+| `src/policies/`               | by default, a class that extends `Policy`              |
+| `src/jobs/`                   | job classes                                            |
+| `src/listeners/`              | by default, a [listener](events.md)                    |
+| `src/commands/`               | by default, a [command](commands.md#your-own-commands) |
+| `src/providers/`              | by default, a service or an array of services          |
+| `src/modules/<name>/index.ts` | by default, an `AppModule`                             |
+| `src/schedule.ts`             | by default, the [schedule](schedule.md)                |
+| `src/db/seed.ts`              | by default, the seed function                          |
+| `src/db/migrations/`          | [migrations](migrations.md)                            |
+
+A folder exists when you add its first file. Subfolders are read too, except inside `modules/`.
+Test files are skipped. Every start imports these files, so keep work out of the top level.
+
+## Services
+
+A service is something you create once and use in many places. Declare it in `src/providers/`:
+
+```ts
+// src/providers/receipts.ts
+import { createServiceToken, ENVIRONMENT_TOKEN, service } from '@getstrata/framework/services';
+
+export const RECEIPTS = createServiceToken<{ title(id: number): string }>('shop.receipts');
+
+export default service(RECEIPTS, {
+	dependencies: [ENVIRONMENT_TOKEN],
+	create: (environment) => ({
+		title: (id) => `${environment.APP_NAME} receipt ${id}`,
+	}),
+});
+```
+
+A controller receives all services in its constructor:
+
+```ts
+// src/http/controllers/ReceiptController.ts
+import type { ModuleServices } from '@getstrata/framework/application';
+import type { Context } from '@getstrata/framework/routes';
+
+import { RECEIPTS } from '../../providers/receipts.ts';
+
+export class ReceiptController {
+	private readonly receipts;
+
+	constructor(services: ModuleServices) {
+		this.receipts = services.resolve(RECEIPTS);
+	}
+
+	show({ params }: Context) {
+		return { title: this.receipts.title(Number(params.id)) };
+	}
+}
+```
+
+`services` also has `cache`, `events`, `logger`, `mail`, `storage`, `queue`, `outbox` and `url`.
+Jobs, listeners, commands and seeds receive the same services.
+
+A service that opens a connection is a `resourceService`: `open` returns `{ ok: true, value }`
+and `close` releases it when the application stops.
+
+## Settings
+
+Settings come from the environment. Locally, Bun reads them from `.env`.
+
+| Setting                                                         | Meaning                                                                                             |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `APP_ENV`                                                       | `local`, `development`, `dev`, `test`, `testing` or `ci`. Anything else, or nothing, is production. |
+| `APP_URL`, `PORT`, `HOST`                                       | The public address and where the server listens.                                                    |
+| `DATABASE_URL`                                                  | The login the application runs with.                                                                |
+| `MIGRATION_DATABASE_URL`                                        | The login that changes the schema. Keep it away from the running server.                            |
+| `REDIS_URL`                                                     | Needed by `CACHE_DRIVER=redis` and `QUEUE_DRIVER=redis`.                                            |
+| `CACHE_DRIVER`, `QUEUE_DRIVER`, `MAIL_DRIVER`, `STORAGE_DRIVER` | Which driver to use.                                                                                |
+| `SESSION_SECRET`, `TOKEN_HASH_PEPPER`, `KMS_ENCRYPTION_KEYRING` | Secrets. Never commit them.                                                                         |
+
+`.env.example` lists every setting. `bun strata env:init` creates `.env` with fresh secrets, or
+adds missing keys and leaves your values. Keep `.env` out of Git, and do not copy
+`.env.example` over it.
+
+Declare your own settings, so that a wrong value stops the start:
+
+```ts
+// src/config/settings.ts
+import { defineEnvSchema } from '@getstrata/framework/config';
+
+export const settings = defineEnvSchema({
+	REPORT_PAGE_SIZE: { integer: true, minimum: 1, default: '50' },
+	REPORT_FROM_ADDRESS: { required: true },
+});
+```
+
+Pass `environmentSchema: settings` to `defineApplication`. Read the typed values in a service
+with `resolveEnv(settings, environment)` from `@getstrata/framework/config`. Read the
+environment through `ENVIRONMENT_TOKEN` (from `@getstrata/framework/services`), not `process.env`, so tests can change it.
+
+`bun strata secrets:check` checks the settings. Run it with your production environment before
+you deploy.
+
+## Modules
+
+Group a larger feature in `src/modules/billing/index.ts`. A module declares its own routes,
+models, policies, abilities, providers, jobs, listeners, commands and schedule:
+
+```ts
+// src/modules/billing/index.ts
+import type { AppModule } from '@getstrata/framework/application';
+import { defineRoutes, get } from '@getstrata/framework/routes';
+
+export default {
+	name: 'billing',
+	routes: defineRoutes({ status: get('/billing/status', () => ({ ok: true })) }),
+} satisfies AppModule;
+```
+
+`bun strata make:module Invoice` writes a module with a model, a controller and a migration.
+To use a module from a package, re-export it: `export { default } from '@acme/billing';`.
+
+## Feature flags
+
+`defineFeatures` turns features on for some users or workspaces. It grants no permission.
+
+```ts
+import { defineFeatures } from '@getstrata/framework/config';
+
+const flags = defineFeatures<{ workspace: number }>()({
+	newEditor: ({ workspace }) => workspace === 12,
+});
+
+export const enabled = await flags.for({ workspace: 12 }).active('newEditor');
+```
+
+## Update the framework
+
+```sh
+bun update --latest @getstrata/framework
+bun run check
+bun test
+```
+
+Then deploy as usual: build, `bun strata migrate`, restart the server and workers.
+
+## When something fails
+
+| Message                                              | What to do                                           |
+| ---------------------------------------------------- | ---------------------------------------------------- |
+| `Invalid environment:` and a list of names           | Set each named variable.                             |
+| `Cannot load src/...: Unexpected ...`                | Fix the syntax error in that file.                   |
+| A start refuses a file that exports nothing expected | Export what the folder table says, or move the file. |
+| `Service "..." is not registered.`                   | Put the declaration in `src/providers/`.             |

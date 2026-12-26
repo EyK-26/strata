@@ -234,15 +234,15 @@ bun strata make:policy ProductPolicy
 bun strata make:test ProductTest
 \`\`\`
 
-Review the model, fillable fields and migration. Add your policy to \`src/policies\` and run \`bun run db:migrate\`. Declare its routes with \`resource("/products", ProductController, { model: Product })\`, which checks your policy before each action. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) covers the bindings, authorization and conditional writes.
+Review the model, fillable fields and migration. Add your policy to \`src/policies\` and run \`bun run db:migrate\`. Declare its routes with \`resource("/products", ProductController, { model: Product })\`, which checks your policy before each action. See [commands](https://github.com/EyK-26/strata/blob/main/docs/commands.md), [routing](https://github.com/EyK-26/strata/blob/main/docs/routing.md) and [authorization](https://github.com/EyK-26/strata/blob/main/docs/authorization.md).
 
 Optional modules in \`src/modules/\` compose features from the same route declarations.
 
 ## Docs
 
-- [Building apps](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md)
-- [Auth choices](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md)
-- [Databases](https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md)
+- [Getting started](https://github.com/EyK-26/strata/blob/main/docs/getting-started.md)
+- [Sign-in](https://github.com/EyK-26/strata/blob/main/docs/auth.md)
+- [Models](https://github.com/EyK-26/strata/blob/main/docs/models.md)
 `;
 }
 
@@ -279,7 +279,7 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 
 ${lines.join('\n')}
 
-See the [integrations guide](${GUIDES}/INTEGRATIONS.md).
+See the [guides](${GUIDES}/README.md) on single sign-on, SCIM, billing, webhooks and metrics.
 `;
 }
 
@@ -321,7 +321,7 @@ Run \`bun run db:seed\` to create the local member \`demo@example.com\` with pas
 
 ${renderInstallers(plan)}
 
-${decisions.apiDocs ? "See the [API guide](docs/API.md) for this app's account routes. " : ''}The [authentication guide](${GUIDES}/AUTH.md) covers the account routes, credentials, MFA and encrypted email.
+${decisions.apiDocs ? "See the [API guide](docs/API.md) for this app's account routes. " : ''}The [sign-in guide](${GUIDES}/auth.md) covers the account routes, credentials, MFA and encrypted email.
 `;
 }
 
@@ -341,7 +341,7 @@ function renderProductionReadme(projectName: string, plan: StarterFeaturePlan): 
 		? `
 - \`DATABASE_URL\` is a \`NOBYPASSRLS\` role (\`${GENERATED_POSTGRES_APP_ROLE}\`, from \`db/ensure-postgres-app-role.sql\`), and \`OPERATIONS_DATABASE_URL\` a separate non-superuser \`BYPASSRLS\` login to the same database.
 - Guest pages run in workspace 1 on the \`APP_URL\` host; a guest request for any other hostname answers 403. Map more hostnames with \`tenants.publicHost\` in \`src/app.ts\`.
-- Reference tenant-owned tables with tenant-scoped keys, and declare shared tables in \`src/db/runtimeGrants.ts\`. See [tenancy](${GUIDES}/TENANCY.md).`
+- Reference tenant-owned tables with tenant-scoped keys, and declare shared tables in \`src/db/runtimeGrants.ts\`. See [workspaces](${GUIDES}/workspaces.md).`
 		: '';
 
 	return `## Deploy
@@ -376,7 +376,7 @@ Run \`APP_ENV=production bun strata secrets:check\` with the deployment environm
 - Keep \`AUTH_DEV_HEADERS=false\` and \`TENANT_DEV_HEADERS=false\`.
 - Routes declared with \`auth: "public-read"\` follow \`FEATURE_PUBLIC_READS\`; the \`false\` default requires login.${tenancy}
 
-Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer and, whenever \`REDIS_URL\` is set, Redis ${GENERATED_REDIS_MINIMUM} or newer (boot refuses an older server); later patch, minor and major releases of each are accepted. See [production](${GUIDES}/PRODUCTION.md) and [provisioning](${GUIDES}/POSTGRES-PROVISIONING.md).
+Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer and, whenever \`REDIS_URL\` is set, Redis ${GENERATED_REDIS_MINIMUM} or newer (boot refuses an older server); later patch, minor and major releases of each are accepted. See [deployment](${GUIDES}/deployment.md) and [database roles](${GUIDES}/database-roles.md).
 `;
 }
 
@@ -467,11 +467,11 @@ A feature test talks HTTP to the application, for example after \`make:resource 
 \`\`\`ts
 ${FEATURE_TEST_EXAMPLE}\`\`\`
 
-\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' Set `TEST_REDIS_URL` to a disposable Redis server, which the tests of the Redis drivers need.' : ''}${layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/TESTING.md).
+\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' Set `TEST_REDIS_URL` to a disposable Redis server, which the tests of the Redis drivers need.' : ''}${layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
 
 ## OpenAPI
 
-\`bun strata openapi:generate\` writes the contract and \`bun strata openapi:check\` verifies it in CI; add \`--sdk\` for a typed client. See [HTTP](${GUIDES}/NATIVE-HTTP.md).
+\`bun strata openapi:generate\` writes the contract and \`bun strata openapi:check\` verifies it in CI; add \`--sdk\` for a typed client. See [commands](${GUIDES}/commands.md#typed-api-client).
 
 ${renderProductionReadme(projectName, plan)}
 ## Reference
@@ -487,7 +487,7 @@ ${renderProductionReadme(projectName, plan)}
 | Mail | \`${layers.mail}\` |
 | Docker Compose | ${dockerLabel} |
 ${extras.length > 0 ? `| Extras | ${extras.join(', ')} |\n` : ''}
-Framework guides: [Building apps](${GUIDES}/BUILDING-APPS.md), [Auth](${GUIDES}/AUTH.md), [Generators](${GUIDES}/GENERATORS.md), [Integrations](${GUIDES}/INTEGRATIONS.md), [Starter](${GUIDES}/STARTER.md).
+Framework guides: [all guides](${GUIDES}/README.md), [getting started](${GUIDES}/getting-started.md), [routing](${GUIDES}/routing.md), [sign-in](${GUIDES}/auth.md), [commands](${GUIDES}/commands.md).
 `;
 }
 

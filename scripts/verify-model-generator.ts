@@ -633,7 +633,7 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedT
 		await writeFile(tsconfigPath, JSON.stringify(tsconfig));
 		await run(['run', 'check']);
 		assert.match(await run(['model-contract.ts']), /"modelAwareResourceRoutes":true/);
-		// GENERATORS.md: a seeder that writes an application model runs from the demo seed.
+		// docs/migrations.md: a seeder that writes an application model runs from the demo seed.
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'src/db/seeders/CatalogSeeder.ts'),

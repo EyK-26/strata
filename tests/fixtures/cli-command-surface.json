@@ -18,7 +18,7 @@
 		},
 		"published about": {
 			"help": [
-				"Description:\n  Show application, Strata and Bun details\n\nUsage:\n  bun strata about\n\nExamples:\n  bun strata about\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Show application, Strata and Bun details\n\nUsage:\n  bun strata about\n\nExamples:\n  bun strata about\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -40,7 +40,7 @@
 		},
 		"published auth:provision-admin": {
 			"help": [
-				"Description:\n  Provision an initial administrator\n\nUsage:\n  bun strata auth:provision-admin --email <address> --name <name> --password-stdin [options]\n\nOptions:\n      --email <address>  The administrator’s email address.\n      --name <name>      The administrator’s name.\n      --password-stdin   Read the password from standard input.\n      --tenant <id>      The workspace, in tenant applications.\n      --local-mfa        Set up MFA here; refused in production and staging.\n\nExamples:\n  bun strata auth:provision-admin --email ada@example.test --name Ada --password-stdin\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/INITIAL-ADMIN.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Provision an initial administrator\n\nUsage:\n  bun strata auth:provision-admin --email <address> --name <name> --password-stdin [options]\n\nOptions:\n      --email <address>  The administrator’s email address.\n      --name <name>      The administrator’s name.\n      --password-stdin   Read the password from standard input.\n      --tenant <id>      The workspace, in tenant applications.\n      --local-mfa        Set up MFA here; refused in production and staging.\n\nExamples:\n  bun strata auth:provision-admin --email ada@example.test --name Ada --password-stdin\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/auth.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"auth:provision-admin requires --email <address> and --name <name> and --password-stdin.\\nUsage: bun strata auth:provision-admin --email <address> --name <name> --password-stdin [options]\\nRun bun strata help auth:provision-admin for details.\"",
@@ -62,7 +62,7 @@
 		},
 		"published auth:reset-mfa": {
 			"help": [
-				"Description:\n  Reset a recovered account’s MFA and revoke its credentials\n\nUsage:\n  bun strata auth:reset-mfa <account-email>\n\nArguments:\n  account-email  The recovered account\n\nExamples:\n  bun strata auth:reset-mfa ada@example.test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/AUTH.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Reset a recovered account’s MFA and revoke its credentials\n\nUsage:\n  bun strata auth:reset-mfa <account-email>\n\nArguments:\n  account-email  The recovered account\n\nExamples:\n  bun strata auth:reset-mfa ada@example.test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/auth.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"auth:reset-mfa requires <account-email>.\\nUsage: bun strata auth:reset-mfa <account-email>\\nRun bun strata help auth:reset-mfa for details.\"",
@@ -84,7 +84,7 @@
 		},
 		"published build": {
 			"help": [
-				"Description:\n  Build the browser scripts of the pages that hydrate into dist/pages\n\nUsage:\n  bun strata build\n\nExamples:\n  bun strata build\n\nNotes:\n  Run it in the production build step. It needs no environment or database.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Build the browser scripts of the pages that hydrate into dist/pages\n\nUsage:\n  bun strata build\n\nExamples:\n  bun strata build\n\nNotes:\n  Run it in the production build step. It needs no environment or database.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/pages.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -106,7 +106,7 @@
 		},
 		"published config:show": {
 			"help": [
-				"Description:\n  Show non-sensitive settings and resolved drivers\n\nUsage:\n  bun strata config:show\n\nExamples:\n  bun strata config:show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Show non-sensitive settings and resolved drivers\n\nUsage:\n  bun strata config:show\n\nExamples:\n  bun strata config:show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/application.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -150,7 +150,7 @@
 		},
 		"published db:seed": {
 			"help": [
-				"Description:\n  Run the development seed or a named seeder\n\nUsage:\n  bun strata db:seed [Group/Name] [options]\n\nArguments:\n  Group/Name  A seeder in src/db/seeders\n\nOptions:\n      --tenant <id>  The workspace a named seeder writes to, in RLS applications.\n\nExamples:\n  bun strata db:seed\n  bun strata db:seed ProductSeeder --tenant 1\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run the development seed or a named seeder\n\nUsage:\n  bun strata db:seed [Group/Name] [options]\n\nArguments:\n  Group/Name  A seeder in src/db/seeders\n\nOptions:\n      --tenant <id>  The workspace a named seeder writes to, in RLS applications.\n\nExamples:\n  bun strata db:seed\n  bun strata db:seed ProductSeeder --tenant 1\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -172,7 +172,7 @@
 		},
 		"published db:show": {
 			"help": [
-				"Description:\n  List public tables readable by the runtime role\n\nUsage:\n  bun strata db:show [options]\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata db:show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List public tables readable by the runtime role\n\nUsage:\n  bun strata db:show [options]\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata db:show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -194,7 +194,7 @@
 		},
 		"published db:table": {
 			"help": [
-				"Description:\n  Inspect a table’s columns, indexes and constraints\n\nUsage:\n  bun strata db:table <table> [options]\n\nArguments:\n  table  A table in the public schema\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata db:table users\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Inspect a table’s columns, indexes and constraints\n\nUsage:\n  bun strata db:table <table> [options]\n\nArguments:\n  table  A table in the public schema\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata db:table users\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"db:table requires <table>.\\nUsage: bun strata db:table <table> [options]\\nRun bun strata help db:table for details.\"",
@@ -216,7 +216,7 @@
 		},
 		"published dev": {
 			"help": [
-				"Description:\n  Run the development server, restarting on changes\n\nUsage:\n  bun strata dev [options]\n\nOptions:\n      --migrate       Apply pending migrations once before starting.\n      --no-typecheck  Do not run the TypeScript compiler.\n\nExamples:\n  bun strata dev\n  bun strata dev --migrate\n  bun strata dev --no-typecheck\n\nNotes:\n  Adding, editing or removing application files restarts the server. Workers run separately. With\n  typescript and a tsconfig.json, type errors are printed as you edit; they never stop the server.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/LIFECYCLE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run the development server, restarting on changes\n\nUsage:\n  bun strata dev [options]\n\nOptions:\n      --migrate       Apply pending migrations once before starting.\n      --no-typecheck  Do not run the TypeScript compiler.\n\nExamples:\n  bun strata dev\n  bun strata dev --migrate\n  bun strata dev --no-typecheck\n\nNotes:\n  Adding, editing or removing application files restarts the server. Workers run separately. With\n  typescript and a tsconfig.json, type errors are printed as you edit; they never stop the server.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -238,7 +238,7 @@
 		},
 		"published doctor": {
 			"help": [
-				"Description:\n  Check configuration, registrations and dependencies\n\nUsage:\n  bun strata doctor [options]\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata doctor\n  bun strata doctor --json\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Check configuration, registrations and dependencies\n\nUsage:\n  bun strata doctor [options]\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata doctor\n  bun strata doctor --json\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/deployment.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -260,7 +260,7 @@
 		},
 		"published down": {
 			"help": [
-				"Description:\n  Enable maintenance mode on this application host\n\nUsage:\n  bun strata down [options]\n\nOptions:\n      --retry <seconds>  The Retry-After value sent to clients. (default: 60)\n\nExamples:\n  bun strata down --retry 120\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Enable maintenance mode on this application host\n\nUsage:\n  bun strata down [options]\n\nOptions:\n      --retry <seconds>  The Retry-After value sent to clients. (default: 60)\n\nExamples:\n  bun strata down --retry 120\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/deployment.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -282,7 +282,7 @@
 		},
 		"published encryption:rotate": {
 			"help": [
-				"Description:\n  Re-encrypt stored account fields under the active KMS key\n\nUsage:\n  bun strata encryption:rotate\n\nExamples:\n  bun strata encryption:rotate\n\nNotes:\n  Reruns skip rows that already use the active key.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/ENCRYPTION-ROTATION.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Re-encrypt stored account fields under the active KMS key\n\nUsage:\n  bun strata encryption:rotate\n\nExamples:\n  bun strata encryption:rotate\n\nNotes:\n  Reruns skip rows that already use the active key.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/encryption.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -304,7 +304,7 @@
 		},
 		"published env:init": {
 			"help": [
-				"Description:\n  Create .env with fresh local secrets, or add missing keys\n\nUsage:\n  bun strata env:init\n\nExamples:\n  bun strata env:init\n\nNotes:\n  Reads .env.example. Keys .env already has are never changed.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create .env with fresh local secrets, or add missing keys\n\nUsage:\n  bun strata env:init\n\nExamples:\n  bun strata env:init\n\nNotes:\n  Reads .env.example. Keys .env already has are never changed.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/application.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -326,7 +326,7 @@
 		},
 		"published event:list": {
 			"help": [
-				"Description:\n  List registered listeners and durable events\n\nUsage:\n  bun strata event:list\n\nExamples:\n  bun strata event:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List registered listeners and durable events\n\nUsage:\n  bun strata event:list\n\nExamples:\n  bun strata event:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/events.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -370,7 +370,7 @@
 		},
 		"published install": {
 			"help": [
-				"Description:\n  Switch a capability on in this application\n\nUsage:\n  bun strata install [capability]\n\nArguments:\n  capability  Without it, list each and whether it is on\n\nExamples:\n  bun strata install\n  bun strata install billing\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Switch a capability on in this application\n\nUsage:\n  bun strata install [capability]\n\nArguments:\n  capability  Without it, list each and whether it is on\n\nExamples:\n  bun strata install\n  bun strata install billing\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -414,7 +414,7 @@
 		},
 		"published make:command": {
 			"help": [
-				"Description:\n  Create a CLI command in src/commands\n\nUsage:\n  bun strata make:command <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:command ReportDaily\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a CLI command in src/commands\n\nUsage:\n  bun strata make:command <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:command ReportDaily\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:command requires <Name>.\\nUsage: bun strata make:command <Name>\\nRun bun strata help make:command for details.\"",
@@ -436,7 +436,7 @@
 		},
 		"published make:controller": {
 			"help": [
-				"Description:\n  Create a controller class, optionally with resource actions\n\nUsage:\n  bun strata make:controller <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --resource                  Add the resource actions.\n      --model <Name|Group/Name>   The model the resource actions read and write; needs --resource.\n      --field <column>            The model column the actions write; needs --model. (default: name)\n      --key-type <number|string>  The model’s key type; needs --model.\n\nExamples:\n  bun strata make:controller Report\n  bun strata make:controller Product --resource --model Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a controller class, optionally with resource actions\n\nUsage:\n  bun strata make:controller <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --resource                  Add the resource actions.\n      --model <Name|Group/Name>   The model the resource actions read and write; needs --resource.\n      --field <column>            The model column the actions write; needs --model. (default: name)\n      --key-type <number|string>  The model’s key type; needs --model.\n\nExamples:\n  bun strata make:controller Report\n  bun strata make:controller Product --resource --model Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:controller requires <Name>.\\nUsage: bun strata make:controller <Name> [options]\\nRun bun strata help make:controller for details.\"",
@@ -458,7 +458,7 @@
 		},
 		"published make:event": {
 			"help": [
-				"Description:\n  Create a domain event\n\nUsage:\n  bun strata make:event <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:event OrderPlaced\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a domain event\n\nUsage:\n  bun strata make:event <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:event OrderPlaced\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:event requires <Name>.\\nUsage: bun strata make:event <Name>\\nRun bun strata help make:event for details.\"",
@@ -480,7 +480,7 @@
 		},
 		"published make:exception": {
 			"help": [
-				"Description:\n  Create an HTTP exception\n\nUsage:\n  bun strata make:exception <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:exception OutOfStock\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an HTTP exception\n\nUsage:\n  bun strata make:exception <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:exception OutOfStock\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:exception requires <Name>.\\nUsage: bun strata make:exception <Name>\\nRun bun strata help make:exception for details.\"",
@@ -502,7 +502,7 @@
 		},
 		"published make:factory": {
 			"help": [
-				"Description:\n  Create a typed model factory\n\nUsage:\n  bun strata make:factory <Name>\n\nArguments:\n  Name  Model name\n\nExamples:\n  bun strata make:factory Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a typed model factory\n\nUsage:\n  bun strata make:factory <Name>\n\nArguments:\n  Name  Model name\n\nExamples:\n  bun strata make:factory Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:factory requires <Name>.\\nUsage: bun strata make:factory <Name>\\nRun bun strata help make:factory for details.\"",
@@ -524,7 +524,7 @@
 		},
 		"published make:job": {
 			"help": [
-				"Description:\n  Create a queue job\n\nUsage:\n  bun strata make:job <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:job SendInvoice\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a queue job\n\nUsage:\n  bun strata make:job <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:job SendInvoice\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:job requires <Name>.\\nUsage: bun strata make:job <Name>\\nRun bun strata help make:job for details.\"",
@@ -546,7 +546,7 @@
 		},
 		"published make:listener": {
 			"help": [
-				"Description:\n  Create an event listener\n\nUsage:\n  bun strata make:listener <Name> --event <dotted.event> [options]\n\nArguments:\n  Name  Listener name\n\nOptions:\n      --event <dotted.event>  The event it listens to.\n      --durable               Deliver through the outbox.\n\nExamples:\n  bun strata make:listener SendReceipt --event order.placed --durable\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an event listener\n\nUsage:\n  bun strata make:listener <Name> --event <dotted.event> [options]\n\nArguments:\n  Name  Listener name\n\nOptions:\n      --event <dotted.event>  The event it listens to.\n      --durable               Deliver through the outbox.\n\nExamples:\n  bun strata make:listener SendReceipt --event order.placed --durable\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:listener requires <Name>.\\nUsage: bun strata make:listener <Name> --event <dotted.event> [options]\\nRun bun strata help make:listener for details.\"",
@@ -568,7 +568,7 @@
 		},
 		"published make:mail": {
 			"help": [
-				"Description:\n  Create a Markdown mail builder\n\nUsage:\n  bun strata make:mail <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:mail Welcome\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a Markdown mail builder\n\nUsage:\n  bun strata make:mail <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:mail Welcome\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:mail requires <Name>.\\nUsage: bun strata make:mail <Name>\\nRun bun strata help make:mail for details.\"",
@@ -590,7 +590,7 @@
 		},
 		"published make:middleware": {
 			"help": [
-				"Description:\n  Create an HTTP middleware\n\nUsage:\n  bun strata make:middleware <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:middleware RequestTimer\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an HTTP middleware\n\nUsage:\n  bun strata make:middleware <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:middleware RequestTimer\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:middleware requires <Name>.\\nUsage: bun strata make:middleware <Name>\\nRun bun strata help make:middleware for details.\"",
@@ -612,7 +612,7 @@
 		},
 		"published make:migration": {
 			"help": [
-				"Description:\n  Create a timestamped migration\n\nUsage:\n  bun strata make:migration <name> [options]\n\nArguments:\n  name  Such as create_products_table\n\nOptions:\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:migration create_products_table --fields name:string\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a timestamped migration\n\nUsage:\n  bun strata make:migration <name> [options]\n\nArguments:\n  name  Such as create_products_table\n\nOptions:\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:migration create_products_table --fields name:string\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:migration requires <name>.\\nUsage: bun strata make:migration <name> [options]\\nRun bun strata help make:migration for details.\"",
@@ -634,7 +634,7 @@
 		},
 		"published make:model": {
 			"help": [
-				"Description:\n  Create a model, optionally with its companion files\n\nUsage:\n  bun strata make:model <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n  -a, --all                       Create a registered CRUD feature; takes only --fields.\n  -m, --migration                 Also create the migration.\n  -f, --factory                   Also create a factory.\n  -s, --seeder                    Also create a seeder.\n  -c, --controller                Also create a controller.\n      --resource                  Create a resource controller.\n      --fields <name:type,...>    Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --from-table <table>        Write the model of an existing table; takes no other option.\n      --table <name>              The table name.\n      --primary-key <column>      The primary key column. (default: id)\n      --key-type <number|string>  The primary key type; UUID keys use string. (default: number)\n\nExamples:\n  bun strata make:model Product -mf --fields name:string,stock:integer=0\n  bun strata make:model Product -a\n  bun strata make:model Invoice --from-table invoices\n\nNotes:\n  Short flags combine, as in -mfsc. Omit -m when reusing an existing migration.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a model, optionally with its companion files\n\nUsage:\n  bun strata make:model <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n  -a, --all                       Create a registered CRUD feature; takes only --fields.\n  -m, --migration                 Also create the migration.\n  -f, --factory                   Also create a factory.\n  -s, --seeder                    Also create a seeder.\n  -c, --controller                Also create a controller.\n      --resource                  Create a resource controller.\n      --fields <name:type,...>    Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --from-table <table>        Write the model of an existing table; takes no other option.\n      --table <name>              The table name.\n      --primary-key <column>      The primary key column. (default: id)\n      --key-type <number|string>  The primary key type; UUID keys use string. (default: number)\n\nExamples:\n  bun strata make:model Product -mf --fields name:string,stock:integer=0\n  bun strata make:model Product -a\n  bun strata make:model Invoice --from-table invoices\n\nNotes:\n  Short flags combine, as in -mfsc. Omit -m when reusing an existing migration.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:model requires <Name>.\\nUsage: bun strata make:model <Name> [options]\\nRun bun strata help make:model for details.\"",
@@ -656,7 +656,7 @@
 		},
 		"published make:module": {
 			"help": [
-				"Description:\n  Create a module with model, controller, routes and migration\n\nUsage:\n  bun strata make:module <Name> [options]\n\nArguments:\n  Name  Module name\n\nOptions:\n      --web                     Also create web routes and pages.\n      --rls                     Scope the table by workspace.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:module Invoice --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a module with model, controller, routes and migration\n\nUsage:\n  bun strata make:module <Name> [options]\n\nArguments:\n  Name  Module name\n\nOptions:\n      --web                     Also create web routes and pages.\n      --rls                     Scope the table by workspace.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:module Invoice --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:module requires <Name>.\\nUsage: bun strata make:module <Name> [options]\\nRun bun strata help make:module for details.\"",
@@ -678,7 +678,7 @@
 		},
 		"published make:notification": {
 			"help": [
-				"Description:\n  Create a mail notification\n\nUsage:\n  bun strata make:notification <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:notification InvoicePaid\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a mail notification\n\nUsage:\n  bun strata make:notification <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:notification InvoicePaid\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:notification requires <Name>.\\nUsage: bun strata make:notification <Name>\\nRun bun strata help make:notification for details.\"",
@@ -700,7 +700,7 @@
 		},
 		"published make:observer": {
 			"help": [
-				"Description:\n  Create a model lifecycle observer\n\nUsage:\n  bun strata make:observer <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:observer Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a model lifecycle observer\n\nUsage:\n  bun strata make:observer <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:observer Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:observer requires <Name>.\\nUsage: bun strata make:observer <Name>\\nRun bun strata help make:observer for details.\"",
@@ -722,7 +722,7 @@
 		},
 		"published make:policy": {
 			"help": [
-				"Description:\n  Create a policy class\n\nUsage:\n  bun strata make:policy <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:policy Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a policy class\n\nUsage:\n  bun strata make:policy <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:policy Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:policy requires <Name>.\\nUsage: bun strata make:policy <Name>\\nRun bun strata help make:policy for details.\"",
@@ -744,7 +744,7 @@
 		},
 		"published make:provider": {
 			"help": [
-				"Description:\n  Create an application provider\n\nUsage:\n  bun strata make:provider <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:provider Billing\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an application provider\n\nUsage:\n  bun strata make:provider <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:provider Billing\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:provider requires <Name>.\\nUsage: bun strata make:provider <Name>\\nRun bun strata help make:provider for details.\"",
@@ -766,7 +766,7 @@
 		},
 		"published make:request": {
 			"help": [
-				"Description:\n  Create a FormRequest class\n\nUsage:\n  bun strata make:request <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:request StoreProductRequest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a FormRequest class\n\nUsage:\n  bun strata make:request <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:request StoreProductRequest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:request requires <Name>.\\nUsage: bun strata make:request <Name>\\nRun bun strata help make:request for details.\"",
@@ -788,7 +788,7 @@
 		},
 		"published make:resource": {
 			"help": [
-				"Description:\n  Create a JSON presenter, or a whole CRUD feature with --crud\n\nUsage:\n  bun strata make:resource <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --crud                    Create the model, migration, controller, policy, routes and tests\n                                too.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --web                     Write web routes and pages too; implies --crud.\n      --parent <value>          With --crud, nest the resource under this existing model.\n\nExamples:\n  bun strata make:resource Product\n  bun strata make:resource Product --crud --fields name:string,price:decimal\n  bun strata make:resource Project --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a JSON presenter, or a whole CRUD feature with --crud\n\nUsage:\n  bun strata make:resource <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --crud                    Create the model, migration, controller, policy, routes and tests\n                                too.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --web                     Write web routes and pages too; implies --crud.\n      --parent <value>          With --crud, nest the resource under this existing model.\n\nExamples:\n  bun strata make:resource Product\n  bun strata make:resource Product --crud --fields name:string,price:decimal\n  bun strata make:resource Project --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:resource requires <Name>.\\nUsage: bun strata make:resource <Name> [options]\\nRun bun strata help make:resource for details.\"",
@@ -811,7 +811,7 @@
 		},
 		"published make:rule": {
 			"help": [
-				"Description:\n  Create a validation rule\n\nUsage:\n  bun strata make:rule <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:rule PostalCode\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a validation rule\n\nUsage:\n  bun strata make:rule <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:rule PostalCode\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:rule requires <Name>.\\nUsage: bun strata make:rule <Name>\\nRun bun strata help make:rule for details.\"",
@@ -833,7 +833,7 @@
 		},
 		"published make:seeder": {
 			"help": [
-				"Description:\n  Create a database seed function\n\nUsage:\n  bun strata make:seeder <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:seeder ProductSeeder\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a database seed function\n\nUsage:\n  bun strata make:seeder <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:seeder ProductSeeder\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:seeder requires <Name>.\\nUsage: bun strata make:seeder <Name>\\nRun bun strata help make:seeder for details.\"",
@@ -855,7 +855,7 @@
 		},
 		"published make:task": {
 			"help": [
-				"Description:\n  Create a scheduled task\n\nUsage:\n  bun strata make:task <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:task PruneReports\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a scheduled task\n\nUsage:\n  bun strata make:task <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:task PruneReports\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:task requires <Name>.\\nUsage: bun strata make:task <Name>\\nRun bun strata help make:task for details.\"",
@@ -877,7 +877,7 @@
 		},
 		"published make:test": {
 			"help": [
-				"Description:\n  Create a feature or unit test\n\nUsage:\n  bun strata make:test <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --unit  Write a unit test to tests/unit.\n\nExamples:\n  bun strata make:test ProductTest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a feature or unit test\n\nUsage:\n  bun strata make:test <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --unit  Write a unit test to tests/unit.\n\nExamples:\n  bun strata make:test ProductTest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:test requires <Name>.\\nUsage: bun strata make:test <Name> [options]\\nRun bun strata help make:test for details.\"",
@@ -899,7 +899,7 @@
 		},
 		"published make:view": {
 			"help": [
-				"Description:\n  Create a server-rendered React page\n\nUsage:\n  bun strata make:view <name>\n\nArguments:\n  name  Page name; group/name[.tsx] nests it\n\nExamples:\n  bun strata make:view reports/summary\n\nNotes:\n  Writes only the page, in resources/js/pages. Add the route yourself.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a server-rendered React page\n\nUsage:\n  bun strata make:view <name>\n\nArguments:\n  name  Page name; group/name[.tsx] nests it\n\nExamples:\n  bun strata make:view reports/summary\n\nNotes:\n  Writes only the page, in resources/js/pages. Add the route yourself.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:view requires <name>.\\nUsage: bun strata make:view <name>\\nRun bun strata help make:view for details.\"",
@@ -921,7 +921,7 @@
 		},
 		"published migrate": {
 			"help": [
-				"Description:\n  Apply pending migrations\n\nUsage:\n  bun strata migrate [options]\n\nOptions:\n      --seed     Run the seed entry afterwards.\n      --test     Use the databases of the TEST_* settings.\n      --pretend  List the pending migrations without applying them.\n\nExamples:\n  bun strata migrate\n  bun strata migrate --seed\n  bun strata migrate --test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Apply pending migrations\n\nUsage:\n  bun strata migrate [options]\n\nOptions:\n      --seed     Run the seed entry afterwards.\n      --test     Use the databases of the TEST_* settings.\n      --pretend  List the pending migrations without applying them.\n\nExamples:\n  bun strata migrate\n  bun strata migrate --seed\n  bun strata migrate --test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -943,7 +943,7 @@
 		},
 		"published migrate:fresh": {
 			"help": [
-				"Description:\n  Reset and migrate the database (development and test only)\n\nUsage:\n  bun strata migrate:fresh [options]\n\nOptions:\n      --seed  Run the seed entry afterwards.\n      --test  Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:fresh --seed\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Reset and migrate the database (development and test only)\n\nUsage:\n  bun strata migrate:fresh [options]\n\nOptions:\n      --seed  Run the seed entry afterwards.\n      --test  Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:fresh --seed\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -965,7 +965,7 @@
 		},
 		"published migrate:rollback": {
 			"help": [
-				"Description:\n  Roll back the most recent migration batch\n\nUsage:\n  bun strata migrate:rollback [options]\n\nOptions:\n      --force         Confirm outside local, development and test environments.\n      --test          Use the databases of the TEST_* settings.\n      --step <count>  Roll back this many migrations instead of the last batch.\n\nExamples:\n  bun strata migrate:rollback\n  bun strata migrate:rollback --step 1\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Roll back the most recent migration batch\n\nUsage:\n  bun strata migrate:rollback [options]\n\nOptions:\n      --force         Confirm outside local, development and test environments.\n      --test          Use the databases of the TEST_* settings.\n      --step <count>  Roll back this many migrations instead of the last batch.\n\nExamples:\n  bun strata migrate:rollback\n  bun strata migrate:rollback --step 1\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -987,7 +987,7 @@
 		},
 		"published migrate:status": {
 			"help": [
-				"Description:\n  List applied, pending, changed and missing migrations\n\nUsage:\n  bun strata migrate:status [options]\n\nOptions:\n      --json   Print JSON for tools.\n      --check  Exit 1 unless every migration is applied.\n      --test   Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:status\n  bun strata migrate:status --check\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List applied, pending, changed and missing migrations\n\nUsage:\n  bun strata migrate:status [options]\n\nOptions:\n      --json   Print JSON for tools.\n      --check  Exit 1 unless every migration is applied.\n      --test   Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:status\n  bun strata migrate:status --check\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1009,7 +1009,7 @@
 		},
 		"published model:check": {
 			"help": [
-				"Description:\n  Compare registered models with their database tables\n\nUsage:\n  bun strata model:check [Model] [options]\n\nArguments:\n  Model  Check this model only\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata model:check\n  bun strata model:check Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Compare registered models with their database tables\n\nUsage:\n  bun strata model:check [Model] [options]\n\nArguments:\n  Model  Check this model only\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata model:check\n  bun strata model:check Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/models.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1031,7 +1031,7 @@
 		},
 		"published model:show": {
 			"help": [
-				"Description:\n  Show a model’s table, fields, relations and tenancy\n\nUsage:\n  bun strata model:show <Model> [options]\n\nArguments:\n  Model  A registered model\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata model:show Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/ORM-REFERENCE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Show a model’s table, fields, relations and tenancy\n\nUsage:\n  bun strata model:show <Model> [options]\n\nArguments:\n  Model  A registered model\n\nOptions:\n      --json  Print JSON for tools.\n\nExamples:\n  bun strata model:show Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/models.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"model:show requires <Model>.\\nUsage: bun strata model:show <Model> [options]\\nRun bun strata help model:show for details.\"",
@@ -1053,7 +1053,7 @@
 		},
 		"published model:sync": {
 			"help": [
-				"Description:\n  Rewrite a model’s fields block to match its table\n\nUsage:\n  bun strata model:sync [Model] [options]\n\nArguments:\n  Model  Rewrite this model only\n\nOptions:\n      --dry-run  Print the change without writing it.\n\nExamples:\n  bun strata model:sync Product --dry-run\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Rewrite a model’s fields block to match its table\n\nUsage:\n  bun strata model:sync [Model] [options]\n\nArguments:\n  Model  Rewrite this model only\n\nOptions:\n      --dry-run  Print the change without writing it.\n\nExamples:\n  bun strata model:sync Product --dry-run\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/models.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1075,7 +1075,7 @@
 		},
 		"published openapi:check": {
 			"help": [
-				"Description:\n  Check that the OpenAPI contract is current\n\nUsage:\n  bun strata openapi:check [options]\n\nOptions:\n      --sdk  Also check the TypeScript SDK.\n\nExamples:\n  bun strata openapi:check --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Check that the OpenAPI contract is current\n\nUsage:\n  bun strata openapi:check [options]\n\nOptions:\n      --sdk  Also check the TypeScript SDK.\n\nExamples:\n  bun strata openapi:check --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1097,7 +1097,7 @@
 		},
 		"published openapi:generate": {
 			"help": [
-				"Description:\n  Generate the OpenAPI contract\n\nUsage:\n  bun strata openapi:generate [options]\n\nOptions:\n      --sdk  Also write the TypeScript SDK.\n\nExamples:\n  bun strata openapi:generate --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Generate the OpenAPI contract\n\nUsage:\n  bun strata openapi:generate [options]\n\nOptions:\n      --sdk  Also write the TypeScript SDK.\n\nExamples:\n  bun strata openapi:generate --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1119,7 +1119,7 @@
 		},
 		"published outbox:failed": {
 			"help": [
-				"Description:\n  List failed deliveries\n\nUsage:\n  bun strata outbox:failed [limit]\n\nArguments:\n  limit  How many rows to list\n\nExamples:\n  bun strata outbox:failed\n  bun strata outbox:failed 20\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List failed deliveries\n\nUsage:\n  bun strata outbox:failed [limit]\n\nArguments:\n  limit  How many rows to list\n\nExamples:\n  bun strata outbox:failed\n  bun strata outbox:failed 20\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/events.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1141,7 +1141,7 @@
 		},
 		"published outbox:prune": {
 			"help": [
-				"Description:\n  Delete a batch of completed events past retention\n\nUsage:\n  bun strata outbox:prune [retention-days] [limit]\n\nArguments:\n  retention-days  Keep events younger than this\n  limit           The largest batch to delete\n\nExamples:\n  bun strata outbox:prune 30 1000\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete a batch of completed events past retention\n\nUsage:\n  bun strata outbox:prune [retention-days] [limit]\n\nArguments:\n  retention-days  Keep events younger than this\n  limit           The largest batch to delete\n\nExamples:\n  bun strata outbox:prune 30 1000\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/events.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1163,7 +1163,7 @@
 		},
 		"published outbox:replay": {
 			"help": [
-				"Description:\n  Requeue one failed delivery\n\nUsage:\n  bun strata outbox:replay <event-id> <listener>\n\nArguments:\n  event-id  The event of the delivery\n  listener  The listener that failed\n\nExamples:\n  bun strata outbox:replay 41 invoice.send\n  bun strata outbox:replay -- -41 -listener\n\nNotes:\n  Arguments after -- are taken literally, even when they start with a dash.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Requeue one failed delivery\n\nUsage:\n  bun strata outbox:replay <event-id> <listener>\n\nArguments:\n  event-id  The event of the delivery\n  listener  The listener that failed\n\nExamples:\n  bun strata outbox:replay 41 invoice.send\n  bun strata outbox:replay -- -41 -listener\n\nNotes:\n  Arguments after -- are taken literally, even when they start with a dash.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/events.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"outbox:replay requires <event-id> and <listener>.\\nUsage: bun strata outbox:replay <event-id> <listener>\\nRun bun strata help outbox:replay for details.\"",
@@ -1185,7 +1185,7 @@
 		},
 		"published outbox:work": {
 			"help": [
-				"Description:\n  Poll SQL for durable listener deliveries\n\nUsage:\n  bun strata outbox:work\n\nExamples:\n  bun strata outbox:work\n\nNotes:\n  Background workers are explicit: dev and start do not start them. Run this command in its own\n  terminal with the same application configuration as HTTP. Idle polling is normal; startup output\n  is not a dependency health check. It needs applied migrations and registered listeners.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Poll SQL for durable listener deliveries\n\nUsage:\n  bun strata outbox:work\n\nExamples:\n  bun strata outbox:work\n\nNotes:\n  Background workers are explicit: dev and start do not start them. Run this command in its own\n  terminal with the same application configuration as HTTP. Idle polling is normal; startup output\n  is not a dependency health check. It needs applied migrations and registered listeners.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/events.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1207,7 +1207,7 @@
 		},
 		"published policy:list": {
 			"help": [
-				"Description:\n  List registered policy resources\n\nUsage:\n  bun strata policy:list\n\nExamples:\n  bun strata policy:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List registered policy resources\n\nUsage:\n  bun strata policy:list\n\nExamples:\n  bun strata policy:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/authorization.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1229,7 +1229,7 @@
 		},
 		"published queue:failed": {
 			"help": [
-				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the exception message of the job; only with APP_ENV=local.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the exception message of the job; only with APP_ENV=local.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1251,7 +1251,7 @@
 		},
 		"published queue:flush-failed": {
 			"help": [
-				"Description:\n  Delete failed jobs\n\nUsage:\n  bun strata queue:flush-failed --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-failed --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete failed jobs\n\nUsage:\n  bun strata queue:flush-failed --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-failed --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:flush-failed requires exactly one --force option to confirm deletion.\\nUsage: bun strata queue:flush-failed --force\\nRun bun strata help queue:flush-failed for details.\"",
@@ -1273,7 +1273,7 @@
 		},
 		"published queue:flush-quarantined": {
 			"help": [
-				"Description:\n  Delete quarantined messages\n\nUsage:\n  bun strata queue:flush-quarantined --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete quarantined messages\n\nUsage:\n  bun strata queue:flush-quarantined --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:flush-quarantined requires exactly one --force option to confirm deletion.\\nUsage: bun strata queue:flush-quarantined --force\\nRun bun strata help queue:flush-quarantined for details.\"",
@@ -1295,7 +1295,7 @@
 		},
 		"published queue:forget-quarantined": {
 			"help": [
-				"Description:\n  Delete one quarantined message by id\n\nUsage:\n  bun strata queue:forget-quarantined <id>\n\nArguments:\n  id  A quarantined message\n\nExamples:\n  bun strata queue:forget-quarantined 0b1c2d3e\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete one quarantined message by id\n\nUsage:\n  bun strata queue:forget-quarantined <id>\n\nArguments:\n  id  A quarantined message\n\nExamples:\n  bun strata queue:forget-quarantined 0b1c2d3e\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:forget-quarantined requires <id>.\\nUsage: bun strata queue:forget-quarantined <id>\\nRun bun strata help queue:forget-quarantined for details.\"",
@@ -1317,7 +1317,7 @@
 		},
 		"published queue:monitor": {
 			"help": [
-				"Description:\n  Inspect shared queue depth and failures\n\nUsage:\n  bun strata queue:monitor [options]\n\nOptions:\n      --max <unfinished>  Fail when more jobs than this are unfinished.\n\nExamples:\n  bun strata queue:monitor --max 100\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Inspect shared queue depth and failures\n\nUsage:\n  bun strata queue:monitor [options]\n\nOptions:\n      --max <unfinished>  Fail when more jobs than this are unfinished.\n\nExamples:\n  bun strata queue:monitor --max 100\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1339,7 +1339,7 @@
 		},
 		"published queue:quarantined": {
 			"help": [
-				"Description:\n  List quarantined queue messages\n\nUsage:\n  bun strata queue:quarantined [limit]\n\nArguments:\n  limit  How many to list from each priority\n\nExamples:\n  bun strata queue:quarantined 20\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List quarantined queue messages\n\nUsage:\n  bun strata queue:quarantined [limit]\n\nArguments:\n  limit  How many to list from each priority\n\nExamples:\n  bun strata queue:quarantined 20\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1361,7 +1361,7 @@
 		},
 		"published queue:recover-quarantined": {
 			"help": [
-				"Description:\n  Record messages quarantined in a storage outage as failed jobs\n\nUsage:\n  bun strata queue:recover-quarantined --force\n\nOptions:\n      --force  Confirm the recovery.\n\nExamples:\n  bun strata queue:recover-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Record messages quarantined in a storage outage as failed jobs\n\nUsage:\n  bun strata queue:recover-quarantined --force\n\nOptions:\n      --force  Confirm the recovery.\n\nExamples:\n  bun strata queue:recover-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:recover-quarantined requires exactly one --force option to confirm deletion.\\nUsage: bun strata queue:recover-quarantined --force\\nRun bun strata help queue:recover-quarantined for details.\"",
@@ -1383,7 +1383,7 @@
 		},
 		"published queue:retry": {
 			"help": [
-				"Description:\n  Retry a failed job by id\n\nUsage:\n  bun strata queue:retry <id>\n\nArguments:\n  id  A failed job\n\nExamples:\n  bun strata queue:retry 12\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Retry a failed job by id\n\nUsage:\n  bun strata queue:retry <id>\n\nArguments:\n  id  A failed job\n\nExamples:\n  bun strata queue:retry 12\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:retry requires <id>.\\nUsage: bun strata queue:retry <id>\\nRun bun strata help queue:retry for details.\"",
@@ -1405,7 +1405,7 @@
 		},
 		"published queue:work": {
 			"help": [
-				"Description:\n  Poll Redis for queued jobs; requires REDIS_URL\n\nUsage:\n  bun strata queue:work\n\nExamples:\n  bun strata queue:work\n\nNotes:\n  Background workers are explicit: dev and start do not start them. Run this command in its own\n  terminal with the same application configuration as HTTP. Idle polling is normal; startup output\n  is not a dependency health check.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Poll Redis for queued jobs; requires REDIS_URL\n\nUsage:\n  bun strata queue:work\n\nExamples:\n  bun strata queue:work\n\nNotes:\n  Background workers are explicit: dev and start do not start them. Run this command in its own\n  terminal with the same application configuration as HTTP. Idle polling is normal; startup output\n  is not a dependency health check.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1427,7 +1427,7 @@
 		},
 		"published route:list": {
 			"help": [
-				"Description:\n  List registered HTTP routes\n\nUsage:\n  bun strata route:list [options]\n\nOptions:\n      --path <fragment>  Show routes whose path contains the fragment.\n      --name <fragment>  Show routes whose name contains the fragment.\n      --json             Print JSON for tools.\n\nExamples:\n  bun strata route:list\n  bun strata route:list --path /api --json\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List registered HTTP routes\n\nUsage:\n  bun strata route:list [options]\n\nOptions:\n      --path <fragment>  Show routes whose path contains the fragment.\n      --name <fragment>  Show routes whose name contains the fragment.\n      --json             Print JSON for tools.\n\nExamples:\n  bun strata route:list\n  bun strata route:list --path /api --json\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/routing.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1449,7 +1449,7 @@
 		},
 		"published route:show": {
 			"help": [
-				"Description:\n  Show one route: its access rules, input, output and source\n\nUsage:\n  bun strata route:show <name>\n\nArguments:\n  name  A route name, as route:list shows it\n\nExamples:\n  bun strata route:show api.projects.show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Show one route: its access rules, input, output and source\n\nUsage:\n  bun strata route:show <name>\n\nArguments:\n  name  A route name, as route:list shows it\n\nExamples:\n  bun strata route:show api.projects.show\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/routing.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"route:show requires <name>.\\nUsage: bun strata route:show <name>\\nRun bun strata help route:show for details.\"",
@@ -1471,7 +1471,7 @@
 		},
 		"published run": {
 			"help": [
-				"Description:\n  Run a TypeScript file in the application\n\nUsage:\n  bun strata run <file> [arguments...]\n\nArguments:\n  file  The script; it receives every argument after it\n\nExamples:\n  bun strata run scripts/backfill.ts --limit 10\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run a TypeScript file in the application\n\nUsage:\n  bun strata run <file> [arguments...]\n\nArguments:\n  file  The script; it receives every argument after it\n\nExamples:\n  bun strata run scripts/backfill.ts --limit 10\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1493,7 +1493,7 @@
 		},
 		"published schedule:list": {
 			"help": [
-				"Description:\n  List registered tasks and next scheduled runs\n\nUsage:\n  bun strata schedule:list\n\nExamples:\n  bun strata schedule:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/SCHEDULER.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List registered tasks and next scheduled runs\n\nUsage:\n  bun strata schedule:list\n\nExamples:\n  bun strata schedule:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/schedule.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1515,7 +1515,7 @@
 		},
 		"published schedule:run": {
 			"help": [
-				"Description:\n  Run due scheduled tasks once\n\nUsage:\n  bun strata schedule:run\n\nExamples:\n  bun strata schedule:run\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/SCHEDULER.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run due scheduled tasks once\n\nUsage:\n  bun strata schedule:run\n\nExamples:\n  bun strata schedule:run\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/schedule.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1537,7 +1537,7 @@
 		},
 		"published secrets:check": {
 			"help": [
-				"Description:\n  Check settings and secrets; production rules in production\n\nUsage:\n  bun strata secrets:check\n\nExamples:\n  bun strata secrets:check\n\nNotes:\n  Uses this environment with the application’s defaults and does not boot the application.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Check settings and secrets; production rules in production\n\nUsage:\n  bun strata secrets:check\n\nExamples:\n  bun strata secrets:check\n\nNotes:\n  Uses this environment with the application’s defaults and does not boot the application.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/deployment.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1559,7 +1559,7 @@
 		},
 		"published start": {
 			"help": [
-				"Description:\n  Run the HTTP server\n\nUsage:\n  bun strata start [options]\n\nOptions:\n      --migrate  Apply pending migrations before starting.\n\nExamples:\n  bun strata start\n  bun strata start --migrate\n\nNotes:\n  Workers run separately.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run the HTTP server\n\nUsage:\n  bun strata start [options]\n\nOptions:\n      --migrate  Apply pending migrations before starting.\n\nExamples:\n  bun strata start\n  bun strata start --migrate\n\nNotes:\n  Workers run separately.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/deployment.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1581,7 +1581,7 @@
 		},
 		"published test": {
 			"help": [
-				"Description:\n  Run Bun tests\n\nUsage:\n  bun strata test [filter...] [options] [-- <bun options>]\n\nArguments:\n  filter  Run the test files whose path contains one of these\n\nOptions:\n      --watch                        Rerun when a file the tests import changes.\n      --bail[=<n>]                   Stop after n failures; one without a number.\n  -t, --test-name-pattern <pattern>  Run only the tests whose name matches the regular expression.\n      --timeout <ms>                 The time limit of one test. (default: 5000)\n  -u, --update-snapshots             Rewrite snapshot files.\n      --coverage                     Report test coverage.\n      --failed                       Run only the test files that failed in the previous run.\n      --database                     Check the isolated TEST_* database settings before running.\n\nExamples:\n  bun strata test Product Order\n  bun strata test -t \"creates a product\" --bail\n  bun strata test --failed\n\nNotes:\n  Arguments after -- go to bun test unchanged.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/TESTING.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run Bun tests\n\nUsage:\n  bun strata test [filter...] [options] [-- <bun options>]\n\nArguments:\n  filter  Run the test files whose path contains one of these\n\nOptions:\n      --watch                        Rerun when a file the tests import changes.\n      --bail[=<n>]                   Stop after n failures; one without a number.\n  -t, --test-name-pattern <pattern>  Run only the tests whose name matches the regular expression.\n      --timeout <ms>                 The time limit of one test. (default: 5000)\n  -u, --update-snapshots             Rewrite snapshot files.\n      --coverage                     Report test coverage.\n      --failed                       Run only the test files that failed in the previous run.\n      --database                     Check the isolated TEST_* database settings before running.\n\nExamples:\n  bun strata test Product Order\n  bun strata test -t \"creates a product\" --bail\n  bun strata test --failed\n\nNotes:\n  Arguments after -- go to bun test unchanged.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/testing.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1603,7 +1603,7 @@
 		},
 		"published tinker": {
 			"help": [
-				"Description:\n  Run code in the booted application\n\nUsage:\n  bun strata tinker [options]\n\nOptions:\n      --execute <code>  Run the code and print its value instead of opening a prompt.\n\nExamples:\n  bun strata tinker\n  bun strata tinker --execute \"await Product.query().count()\"\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run code in the booted application\n\nUsage:\n  bun strata tinker [options]\n\nOptions:\n      --execute <code>  Run the code and print its value instead of opening a prompt.\n\nExamples:\n  bun strata tinker\n  bun strata tinker --execute \"await Product.query().count()\"\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1625,7 +1625,7 @@
 		},
 		"published up": {
 			"help": [
-				"Description:\n  Disable maintenance mode on this application host\n\nUsage:\n  bun strata up\n\nExamples:\n  bun strata up\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Disable maintenance mode on this application host\n\nUsage:\n  bun strata up\n\nExamples:\n  bun strata up\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/deployment.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -1647,7 +1647,7 @@
 		},
 		"published workspace:create": {
 			"help": [
-				"Description:\n  Create a workspace through the operations role\n\nUsage:\n  bun strata workspace:create <slug>\n\nArguments:\n  slug  The new workspace’s slug\n\nExamples:\n  bun strata workspace:create acme\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a workspace through the operations role\n\nUsage:\n  bun strata workspace:create <slug>\n\nArguments:\n  slug  The new workspace’s slug\n\nExamples:\n  bun strata workspace:create acme\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/workspaces.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"workspace:create requires <slug>.\\nUsage: bun strata workspace:create <slug>\\nRun bun strata help workspace:create for details.\"",
@@ -1696,7 +1696,7 @@
 		},
 		"reference make:command": {
 			"help": [
-				"Description:\n  Create a CLI command in src/commands\n\nUsage:\n  bun strata make:command <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:command ReportDaily\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a CLI command in src/commands\n\nUsage:\n  bun strata make:command <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:command ReportDaily\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:command requires <Name>.\\nUsage: bun strata make:command <Name>\\nRun bun strata help make:command for details.\"",
@@ -1718,7 +1718,7 @@
 		},
 		"reference make:controller": {
 			"help": [
-				"Description:\n  Create a controller class, optionally with resource actions\n\nUsage:\n  bun strata make:controller <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --resource                  Add the resource actions.\n      --model <Name|Group/Name>   The model the resource actions read and write; needs --resource.\n      --field <column>            The model column the actions write; needs --model. (default: name)\n      --key-type <number|string>  The model’s key type; needs --model.\n\nExamples:\n  bun strata make:controller Report\n  bun strata make:controller Product --resource --model Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a controller class, optionally with resource actions\n\nUsage:\n  bun strata make:controller <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --resource                  Add the resource actions.\n      --model <Name|Group/Name>   The model the resource actions read and write; needs --resource.\n      --field <column>            The model column the actions write; needs --model. (default: name)\n      --key-type <number|string>  The model’s key type; needs --model.\n\nExamples:\n  bun strata make:controller Report\n  bun strata make:controller Product --resource --model Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:controller requires <Name>.\\nUsage: bun strata make:controller <Name> [options]\\nRun bun strata help make:controller for details.\"",
@@ -1740,7 +1740,7 @@
 		},
 		"reference make:event": {
 			"help": [
-				"Description:\n  Create a domain event\n\nUsage:\n  bun strata make:event <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:event OrderPlaced\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a domain event\n\nUsage:\n  bun strata make:event <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:event OrderPlaced\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:event requires <Name>.\\nUsage: bun strata make:event <Name>\\nRun bun strata help make:event for details.\"",
@@ -1762,7 +1762,7 @@
 		},
 		"reference make:exception": {
 			"help": [
-				"Description:\n  Create an HTTP exception\n\nUsage:\n  bun strata make:exception <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:exception OutOfStock\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an HTTP exception\n\nUsage:\n  bun strata make:exception <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:exception OutOfStock\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:exception requires <Name>.\\nUsage: bun strata make:exception <Name>\\nRun bun strata help make:exception for details.\"",
@@ -1784,7 +1784,7 @@
 		},
 		"reference make:factory": {
 			"help": [
-				"Description:\n  Create a typed model factory\n\nUsage:\n  bun strata make:factory <Name>\n\nArguments:\n  Name  Model name\n\nExamples:\n  bun strata make:factory Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a typed model factory\n\nUsage:\n  bun strata make:factory <Name>\n\nArguments:\n  Name  Model name\n\nExamples:\n  bun strata make:factory Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:factory requires <Name>.\\nUsage: bun strata make:factory <Name>\\nRun bun strata help make:factory for details.\"",
@@ -1806,7 +1806,7 @@
 		},
 		"reference make:job": {
 			"help": [
-				"Description:\n  Create a queue job\n\nUsage:\n  bun strata make:job <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:job SendInvoice\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a queue job\n\nUsage:\n  bun strata make:job <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:job SendInvoice\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:job requires <Name>.\\nUsage: bun strata make:job <Name>\\nRun bun strata help make:job for details.\"",
@@ -1828,7 +1828,7 @@
 		},
 		"reference make:listener": {
 			"help": [
-				"Description:\n  Create an event listener\n\nUsage:\n  bun strata make:listener <Name> --event <dotted.event> [options]\n\nArguments:\n  Name  Listener name\n\nOptions:\n      --event <dotted.event>  The event it listens to.\n      --durable               Deliver through the outbox.\n\nExamples:\n  bun strata make:listener SendReceipt --event order.placed --durable\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an event listener\n\nUsage:\n  bun strata make:listener <Name> --event <dotted.event> [options]\n\nArguments:\n  Name  Listener name\n\nOptions:\n      --event <dotted.event>  The event it listens to.\n      --durable               Deliver through the outbox.\n\nExamples:\n  bun strata make:listener SendReceipt --event order.placed --durable\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:listener requires <Name>.\\nUsage: bun strata make:listener <Name> --event <dotted.event> [options]\\nRun bun strata help make:listener for details.\"",
@@ -1850,7 +1850,7 @@
 		},
 		"reference make:mail": {
 			"help": [
-				"Description:\n  Create a Markdown mail builder\n\nUsage:\n  bun strata make:mail <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:mail Welcome\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a Markdown mail builder\n\nUsage:\n  bun strata make:mail <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:mail Welcome\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:mail requires <Name>.\\nUsage: bun strata make:mail <Name>\\nRun bun strata help make:mail for details.\"",
@@ -1872,7 +1872,7 @@
 		},
 		"reference make:middleware": {
 			"help": [
-				"Description:\n  Create an HTTP middleware\n\nUsage:\n  bun strata make:middleware <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:middleware RequestTimer\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an HTTP middleware\n\nUsage:\n  bun strata make:middleware <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:middleware RequestTimer\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:middleware requires <Name>.\\nUsage: bun strata make:middleware <Name>\\nRun bun strata help make:middleware for details.\"",
@@ -1894,7 +1894,7 @@
 		},
 		"reference make:migration": {
 			"help": [
-				"Description:\n  Create a timestamped migration\n\nUsage:\n  bun strata make:migration <name> [options]\n\nArguments:\n  name  Such as create_products_table\n\nOptions:\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:migration create_products_table --fields name:string\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a timestamped migration\n\nUsage:\n  bun strata make:migration <name> [options]\n\nArguments:\n  name  Such as create_products_table\n\nOptions:\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:migration create_products_table --fields name:string\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:migration requires <name>.\\nUsage: bun strata make:migration <name> [options]\\nRun bun strata help make:migration for details.\"",
@@ -1916,7 +1916,7 @@
 		},
 		"reference make:model": {
 			"help": [
-				"Description:\n  Create a model, optionally with its companion files\n\nUsage:\n  bun strata make:model <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n  -a, --all                       Create a registered CRUD feature; takes only --fields.\n  -m, --migration                 Also create the migration.\n  -f, --factory                   Also create a factory.\n  -s, --seeder                    Also create a seeder.\n  -c, --controller                Also create a controller.\n      --resource                  Create a resource controller.\n      --fields <name:type,...>    Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --from-table <table>        Write the model of an existing table; takes no other option.\n      --table <name>              The table name.\n      --primary-key <column>      The primary key column. (default: id)\n      --key-type <number|string>  The primary key type; UUID keys use string. (default: number)\n\nExamples:\n  bun strata make:model Product -mf --fields name:string,stock:integer=0\n  bun strata make:model Product -a\n  bun strata make:model Invoice --from-table invoices\n\nNotes:\n  Short flags combine, as in -mfsc. Omit -m when reusing an existing migration.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a model, optionally with its companion files\n\nUsage:\n  bun strata make:model <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n  -a, --all                       Create a registered CRUD feature; takes only --fields.\n  -m, --migration                 Also create the migration.\n  -f, --factory                   Also create a factory.\n  -s, --seeder                    Also create a seeder.\n  -c, --controller                Also create a controller.\n      --resource                  Create a resource controller.\n      --fields <name:type,...>    Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --from-table <table>        Write the model of an existing table; takes no other option.\n      --table <name>              The table name.\n      --primary-key <column>      The primary key column. (default: id)\n      --key-type <number|string>  The primary key type; UUID keys use string. (default: number)\n\nExamples:\n  bun strata make:model Product -mf --fields name:string,stock:integer=0\n  bun strata make:model Product -a\n  bun strata make:model Invoice --from-table invoices\n\nNotes:\n  Short flags combine, as in -mfsc. Omit -m when reusing an existing migration.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:model requires <Name>.\\nUsage: bun strata make:model <Name> [options]\\nRun bun strata help make:model for details.\"",
@@ -1938,7 +1938,7 @@
 		},
 		"reference make:module": {
 			"help": [
-				"Description:\n  Create a module with model, controller, routes and migration\n\nUsage:\n  bun strata make:module <Name> [options]\n\nArguments:\n  Name  Module name\n\nOptions:\n      --web                     Also create web routes and pages.\n      --rls                     Scope the table by workspace.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:module Invoice --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a module with model, controller, routes and migration\n\nUsage:\n  bun strata make:module <Name> [options]\n\nArguments:\n  Name  Module name\n\nOptions:\n      --web                     Also create web routes and pages.\n      --rls                     Scope the table by workspace.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n\nExamples:\n  bun strata make:module Invoice --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:module requires <Name>.\\nUsage: bun strata make:module <Name> [options]\\nRun bun strata help make:module for details.\"",
@@ -1960,7 +1960,7 @@
 		},
 		"reference make:notification": {
 			"help": [
-				"Description:\n  Create a mail notification\n\nUsage:\n  bun strata make:notification <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:notification InvoicePaid\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a mail notification\n\nUsage:\n  bun strata make:notification <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:notification InvoicePaid\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:notification requires <Name>.\\nUsage: bun strata make:notification <Name>\\nRun bun strata help make:notification for details.\"",
@@ -1982,7 +1982,7 @@
 		},
 		"reference make:observer": {
 			"help": [
-				"Description:\n  Create a model lifecycle observer\n\nUsage:\n  bun strata make:observer <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:observer Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a model lifecycle observer\n\nUsage:\n  bun strata make:observer <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:observer Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:observer requires <Name>.\\nUsage: bun strata make:observer <Name>\\nRun bun strata help make:observer for details.\"",
@@ -2004,7 +2004,7 @@
 		},
 		"reference make:policy": {
 			"help": [
-				"Description:\n  Create a policy class\n\nUsage:\n  bun strata make:policy <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:policy Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a policy class\n\nUsage:\n  bun strata make:policy <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:policy Product\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:policy requires <Name>.\\nUsage: bun strata make:policy <Name>\\nRun bun strata help make:policy for details.\"",
@@ -2026,7 +2026,7 @@
 		},
 		"reference make:provider": {
 			"help": [
-				"Description:\n  Create an application provider\n\nUsage:\n  bun strata make:provider <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:provider Billing\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create an application provider\n\nUsage:\n  bun strata make:provider <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:provider Billing\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:provider requires <Name>.\\nUsage: bun strata make:provider <Name>\\nRun bun strata help make:provider for details.\"",
@@ -2048,7 +2048,7 @@
 		},
 		"reference make:request": {
 			"help": [
-				"Description:\n  Create a FormRequest class\n\nUsage:\n  bun strata make:request <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:request StoreProductRequest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a FormRequest class\n\nUsage:\n  bun strata make:request <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:request StoreProductRequest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:request requires <Name>.\\nUsage: bun strata make:request <Name>\\nRun bun strata help make:request for details.\"",
@@ -2070,7 +2070,7 @@
 		},
 		"reference make:resource": {
 			"help": [
-				"Description:\n  Create a JSON presenter, or a whole CRUD feature with --crud\n\nUsage:\n  bun strata make:resource <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --crud                    Create the model, migration, controller, policy, routes and tests\n                                too.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --web                     Write web routes and pages too; implies --crud.\n      --parent <value>          With --crud, nest the resource under this existing model.\n\nExamples:\n  bun strata make:resource Product\n  bun strata make:resource Product --crud --fields name:string,price:decimal\n  bun strata make:resource Project --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a JSON presenter, or a whole CRUD feature with --crud\n\nUsage:\n  bun strata make:resource <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --crud                    Create the model, migration, controller, policy, routes and tests\n                                too.\n      --fields <name:type,...>  Columns, such as name:string,price:decimal,author:belongsTo:User.\n      --web                     Write web routes and pages too; implies --crud.\n      --parent <value>          With --crud, nest the resource under this existing model.\n\nExamples:\n  bun strata make:resource Product\n  bun strata make:resource Product --crud --fields name:string,price:decimal\n  bun strata make:resource Project --web\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:resource requires <Name>.\\nUsage: bun strata make:resource <Name> [options]\\nRun bun strata help make:resource for details.\"",
@@ -2093,7 +2093,7 @@
 		},
 		"reference make:rule": {
 			"help": [
-				"Description:\n  Create a validation rule\n\nUsage:\n  bun strata make:rule <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:rule PostalCode\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a validation rule\n\nUsage:\n  bun strata make:rule <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:rule PostalCode\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:rule requires <Name>.\\nUsage: bun strata make:rule <Name>\\nRun bun strata help make:rule for details.\"",
@@ -2115,7 +2115,7 @@
 		},
 		"reference make:seeder": {
 			"help": [
-				"Description:\n  Create a database seed function\n\nUsage:\n  bun strata make:seeder <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:seeder ProductSeeder\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a database seed function\n\nUsage:\n  bun strata make:seeder <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:seeder ProductSeeder\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:seeder requires <Name>.\\nUsage: bun strata make:seeder <Name>\\nRun bun strata help make:seeder for details.\"",
@@ -2137,7 +2137,7 @@
 		},
 		"reference make:task": {
 			"help": [
-				"Description:\n  Create a scheduled task\n\nUsage:\n  bun strata make:task <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:task PruneReports\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a scheduled task\n\nUsage:\n  bun strata make:task <Name>\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nExamples:\n  bun strata make:task PruneReports\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:task requires <Name>.\\nUsage: bun strata make:task <Name>\\nRun bun strata help make:task for details.\"",
@@ -2159,7 +2159,7 @@
 		},
 		"reference make:test": {
 			"help": [
-				"Description:\n  Create a feature or unit test\n\nUsage:\n  bun strata make:test <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --unit  Write a unit test to tests/unit.\n\nExamples:\n  bun strata make:test ProductTest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a feature or unit test\n\nUsage:\n  bun strata make:test <Name> [options]\n\nArguments:\n  Name  Class name; Group/Name nests it in a directory\n\nOptions:\n      --unit  Write a unit test to tests/unit.\n\nExamples:\n  bun strata make:test ProductTest\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:test requires <Name>.\\nUsage: bun strata make:test <Name> [options]\\nRun bun strata help make:test for details.\"",
@@ -2181,7 +2181,7 @@
 		},
 		"reference make:view": {
 			"help": [
-				"Description:\n  Create a server-rendered React page\n\nUsage:\n  bun strata make:view <name>\n\nArguments:\n  name  Page name; group/name[.tsx] nests it\n\nExamples:\n  bun strata make:view reports/summary\n\nNotes:\n  Writes only the page, in resources/js/pages. Add the route yourself.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Create a server-rendered React page\n\nUsage:\n  bun strata make:view <name>\n\nArguments:\n  name  Page name; group/name[.tsx] nests it\n\nExamples:\n  bun strata make:view reports/summary\n\nNotes:\n  Writes only the page, in resources/js/pages. Add the route yourself.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"make:view requires <name>.\\nUsage: bun strata make:view <name>\\nRun bun strata help make:view for details.\"",
@@ -2203,7 +2203,7 @@
 		},
 		"reference migrate": {
 			"help": [
-				"Description:\n  Apply pending migrations\n\nUsage:\n  bun strata migrate [options]\n\nOptions:\n      --seed     Run the seed entry afterwards.\n      --test     Use the databases of the TEST_* settings.\n      --pretend  List the pending migrations without applying them.\n\nExamples:\n  bun strata migrate\n  bun strata migrate --seed\n  bun strata migrate --test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Apply pending migrations\n\nUsage:\n  bun strata migrate [options]\n\nOptions:\n      --seed     Run the seed entry afterwards.\n      --test     Use the databases of the TEST_* settings.\n      --pretend  List the pending migrations without applying them.\n\nExamples:\n  bun strata migrate\n  bun strata migrate --seed\n  bun strata migrate --test\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2225,7 +2225,7 @@
 		},
 		"reference migrate:fresh": {
 			"help": [
-				"Description:\n  Reset and migrate the database (development and test only)\n\nUsage:\n  bun strata migrate:fresh [options]\n\nOptions:\n      --seed  Run the seed entry afterwards.\n      --test  Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:fresh --seed\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Reset and migrate the database (development and test only)\n\nUsage:\n  bun strata migrate:fresh [options]\n\nOptions:\n      --seed  Run the seed entry afterwards.\n      --test  Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:fresh --seed\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2247,7 +2247,7 @@
 		},
 		"reference migrate:status": {
 			"help": [
-				"Description:\n  List applied, pending, changed and missing migrations\n\nUsage:\n  bun strata migrate:status [options]\n\nOptions:\n      --json   Print JSON for tools.\n      --check  Exit 1 unless every migration is applied.\n      --test   Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:status\n  bun strata migrate:status --check\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List applied, pending, changed and missing migrations\n\nUsage:\n  bun strata migrate:status [options]\n\nOptions:\n      --json   Print JSON for tools.\n      --check  Exit 1 unless every migration is applied.\n      --test   Use the databases of the TEST_* settings.\n\nExamples:\n  bun strata migrate:status\n  bun strata migrate:status --check\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/migrations.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2269,7 +2269,7 @@
 		},
 		"reference openapi:check": {
 			"help": [
-				"Description:\n  Check that the OpenAPI contract is current\n\nUsage:\n  bun strata openapi:check [options]\n\nOptions:\n      --sdk  Also check the TypeScript SDK.\n\nExamples:\n  bun strata openapi:check --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Check that the OpenAPI contract is current\n\nUsage:\n  bun strata openapi:check [options]\n\nOptions:\n      --sdk  Also check the TypeScript SDK.\n\nExamples:\n  bun strata openapi:check --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2291,7 +2291,7 @@
 		},
 		"reference openapi:generate": {
 			"help": [
-				"Description:\n  Generate the OpenAPI contract\n\nUsage:\n  bun strata openapi:generate [options]\n\nOptions:\n      --sdk  Also write the TypeScript SDK.\n\nExamples:\n  bun strata openapi:generate --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Generate the OpenAPI contract\n\nUsage:\n  bun strata openapi:generate [options]\n\nOptions:\n      --sdk  Also write the TypeScript SDK.\n\nExamples:\n  bun strata openapi:generate --sdk\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/commands.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2313,7 +2313,7 @@
 		},
 		"reference queue:failed": {
 			"help": [
-				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the exception message of the job; only with APP_ENV=local.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the exception message of the job; only with APP_ENV=local.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2335,7 +2335,7 @@
 		},
 		"reference queue:flush-failed": {
 			"help": [
-				"Description:\n  Delete failed jobs\n\nUsage:\n  bun strata queue:flush-failed --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-failed --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete failed jobs\n\nUsage:\n  bun strata queue:flush-failed --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-failed --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:flush-failed requires exactly one --force option to confirm deletion.\\nUsage: bun strata queue:flush-failed --force\\nRun bun strata help queue:flush-failed for details.\"",
@@ -2357,7 +2357,7 @@
 		},
 		"reference queue:flush-quarantined": {
 			"help": [
-				"Description:\n  Delete quarantined messages\n\nUsage:\n  bun strata queue:flush-quarantined --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete quarantined messages\n\nUsage:\n  bun strata queue:flush-quarantined --force\n\nOptions:\n      --force  Confirm the deletion.\n\nExamples:\n  bun strata queue:flush-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:flush-quarantined requires exactly one --force option to confirm deletion.\\nUsage: bun strata queue:flush-quarantined --force\\nRun bun strata help queue:flush-quarantined for details.\"",
@@ -2379,7 +2379,7 @@
 		},
 		"reference queue:forget-quarantined": {
 			"help": [
-				"Description:\n  Delete one quarantined message by id\n\nUsage:\n  bun strata queue:forget-quarantined <id>\n\nArguments:\n  id  A quarantined message\n\nExamples:\n  bun strata queue:forget-quarantined 0b1c2d3e\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Delete one quarantined message by id\n\nUsage:\n  bun strata queue:forget-quarantined <id>\n\nArguments:\n  id  A quarantined message\n\nExamples:\n  bun strata queue:forget-quarantined 0b1c2d3e\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:forget-quarantined requires <id>.\\nUsage: bun strata queue:forget-quarantined <id>\\nRun bun strata help queue:forget-quarantined for details.\"",
@@ -2401,7 +2401,7 @@
 		},
 		"reference queue:quarantined": {
 			"help": [
-				"Description:\n  List quarantined queue messages\n\nUsage:\n  bun strata queue:quarantined [limit]\n\nArguments:\n  limit  How many to list from each priority\n\nExamples:\n  bun strata queue:quarantined 20\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List quarantined queue messages\n\nUsage:\n  bun strata queue:quarantined [limit]\n\nArguments:\n  limit  How many to list from each priority\n\nExamples:\n  bun strata queue:quarantined 20\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2423,7 +2423,7 @@
 		},
 		"reference queue:recover-quarantined": {
 			"help": [
-				"Description:\n  Record messages quarantined in a storage outage as failed jobs\n\nUsage:\n  bun strata queue:recover-quarantined --force\n\nOptions:\n      --force  Confirm the recovery.\n\nExamples:\n  bun strata queue:recover-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Record messages quarantined in a storage outage as failed jobs\n\nUsage:\n  bun strata queue:recover-quarantined --force\n\nOptions:\n      --force  Confirm the recovery.\n\nExamples:\n  bun strata queue:recover-quarantined --force\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:recover-quarantined requires exactly one --force option to confirm deletion.\\nUsage: bun strata queue:recover-quarantined --force\\nRun bun strata help queue:recover-quarantined for details.\"",
@@ -2445,7 +2445,7 @@
 		},
 		"reference queue:retry": {
 			"help": [
-				"Description:\n  Retry a failed job by id\n\nUsage:\n  bun strata queue:retry <id>\n\nArguments:\n  id  A failed job\n\nExamples:\n  bun strata queue:retry 12\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Retry a failed job by id\n\nUsage:\n  bun strata queue:retry <id>\n\nArguments:\n  id  A failed job\n\nExamples:\n  bun strata queue:retry 12\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 1 \"queue:retry requires <id>.\\nUsage: bun strata queue:retry <id>\\nRun bun strata help queue:retry for details.\"",
@@ -2467,7 +2467,7 @@
 		},
 		"reference queue:work": {
 			"help": [
-				"Description:\n  Poll Redis for queued jobs; requires REDIS_URL\n\nUsage:\n  bun strata queue:work\n\nExamples:\n  bun strata queue:work\n\nNotes:\n  Background workers are explicit: dev and start do not start them. Run this command in its own\n  terminal with the same application configuration as HTTP. Idle polling is normal; startup output\n  is not a dependency health check.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Poll Redis for queued jobs; requires REDIS_URL\n\nUsage:\n  bun strata queue:work\n\nExamples:\n  bun strata queue:work\n\nNotes:\n  Background workers are explicit: dev and start do not start them. Run this command in its own\n  terminal with the same application configuration as HTTP. Idle polling is normal; startup output\n  is not a dependency health check.\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2511,7 +2511,7 @@
 		},
 		"reference route:list": {
 			"help": [
-				"Description:\n  List registered HTTP routes\n\nUsage:\n  bun strata route:list [options]\n\nOptions:\n      --path <fragment>  Show routes whose path contains the fragment.\n      --name <fragment>  Show routes whose name contains the fragment.\n      --json             Print JSON for tools.\n\nExamples:\n  bun strata route:list\n  bun strata route:list --path /api --json\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List registered HTTP routes\n\nUsage:\n  bun strata route:list [options]\n\nOptions:\n      --path <fragment>  Show routes whose path contains the fragment.\n      --name <fragment>  Show routes whose name contains the fragment.\n      --json             Print JSON for tools.\n\nExamples:\n  bun strata route:list\n  bun strata route:list --path /api --json\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/routing.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2533,7 +2533,7 @@
 		},
 		"reference schedule:list": {
 			"help": [
-				"Description:\n  List registered tasks and next scheduled runs\n\nUsage:\n  bun strata schedule:list\n\nExamples:\n  bun strata schedule:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/SCHEDULER.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List registered tasks and next scheduled runs\n\nUsage:\n  bun strata schedule:list\n\nExamples:\n  bun strata schedule:list\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/schedule.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2555,7 +2555,7 @@
 		},
 		"reference schedule:run": {
 			"help": [
-				"Description:\n  Run due scheduled tasks once\n\nUsage:\n  bun strata schedule:run\n\nExamples:\n  bun strata schedule:run\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/SCHEDULER.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  Run due scheduled tasks once\n\nUsage:\n  bun strata schedule:run\n\nExamples:\n  bun strata schedule:run\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/schedule.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",

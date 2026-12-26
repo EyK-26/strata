@@ -14,7 +14,7 @@ import { makeResourceCommand } from './makeResource.ts';
 import { makeTaskCommand } from './makeTask.ts';
 import { makeViewCommand } from './makeView.ts';
 
-const GUIDE = 'GENERATORS.md';
+const GUIDE = 'commands.md';
 
 function named(description: string) {
 	return { name: 'Name', description };

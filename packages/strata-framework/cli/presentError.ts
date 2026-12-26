@@ -8,15 +8,13 @@ import { escapeTerminal } from './scaffold/literals.ts';
 const VERBOSE_HINT = 'Run the command again with --verbose to print the underlying error.';
 
 const PROVISIONING =
-	'https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md (PostgreSQL provisioning guide';
+	'https://github.com/EyK-26/strata/blob/main/docs/database-roles.md (PostgreSQL provisioning guide';
 
 type Login = 'runtime' | 'operations';
 
 /** Where the grants of a login are documented; a generated application has only this address. */
 function grantGuide(login: Login): string {
-	return login === 'operations'
-		? `${PROVISIONING}, "Externally provisioned databases and roles")`
-		: `${PROVISIONING}, "Runtime table and sequence privileges")`;
+	return `${PROVISIONING}, ${login} login)`;
 }
 
 /** Commands that reach the database through the operations login when one is configured. */

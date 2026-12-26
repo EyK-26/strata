@@ -821,7 +821,7 @@ describe('create-strata generate', () => {
 		expect(readme).not.toContain('docker compose up -d');
 		expect(readme).not.toContain('Laravel');
 		expect(readme).not.toContain('—');
-		expect(readme).toContain('docs/INTEGRATIONS.md');
+		expect(readme).toContain('docs/README.md');
 		expect(readme).toContain('openapi:generate');
 		expect(readme).toContain('openapi:check');
 

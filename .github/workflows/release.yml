@@ -1,5 +1,10 @@
 name: Release
 
+# To release: prepare the version with `bun run bump <version> --notes "..."`, push it to main, let CI
+# and Security pass, then push the tag v<version> of that commit. Before tagging, `bun run
+# verify:consumers:built` (after build:packages, with the Compose services) checks the packed
+# consumers; CI does not run it.
+
 on:
   push:
     tags:

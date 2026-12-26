@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface Step {
+	if?: string;
 	uses?: string;
 	run?: string;
 	with?: Record<string, unknown>;
@@ -122,6 +123,17 @@ test('the test gate needs every other CI job, so no job can escape it', async ()
 		Object.keys(config.jobs)
 			.filter((key) => key !== 'test')
 			.sort(),
+	);
+});
+
+test('a documentation-only change still compiles the guide samples', async () => {
+	const config = await workflow('ci.yml');
+
+	const steps = config.jobs.static?.steps ?? [];
+
+	expect(needsOf(config.jobs.static ?? { steps: [] })).toContain('changes');
+	expect(steps.find((step) => step.run === 'bun run verify:docs-samples')?.if).toBe(
+		"needs.changes.outputs.scope == 'docs'",
 	);
 });
 

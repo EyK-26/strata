@@ -14,7 +14,7 @@ test('API catalog is deterministic and reproduces the checked-in public import p
 		PACKAGE_MANIFESTS.map(async (path) => packageApi(await Bun.file(join(root, path)).json())),
 	);
 
-	const expected = await Bun.file(join(root, 'docs/API-REFERENCE.md')).text();
+	const expected = await Bun.file(join(root, 'docs/api-reference.md')).text();
 
 	expect(renderApiReference(packages)).toBe(expected);
 	expect(renderApiReference([...packages].reverse())).toBe(expected);

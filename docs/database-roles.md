@@ -1,0 +1,81 @@
+# Database roles
+
+In production the application connects as a login that cannot change the schema. Without Docker's ready-made roles, you create the logins and grant them their rights.
+
+| Login      | Setting                   | Rights                                                                            |
+| ---------- | ------------------------- | --------------------------------------------------------------------------------- |
+| Owner      | `MIGRATION_DATABASE_URL`  | Owns the database and tables. Only `migrate` uses it.                             |
+| Runtime    | `DATABASE_URL`            | Reads and writes rows. `NOSUPERUSER NOBYPASSRLS`.                                 |
+| Operations | `OPERATIONS_DATABASE_URL` | [Workspaces](workspaces.md) only. A second login with `BYPASSRLS`, same database. |
+
+Never give the server or workers the owner URL. Locally, the generated Compose file creates these logins.
+
+## Create the logins
+
+Run this as a cluster administrator, then set each password with your provider's tools. Skip the operations login without workspaces.
+
+```sql
+CREATE ROLE shop_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+CREATE ROLE shop_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+CREATE ROLE shop_operations LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS;
+CREATE DATABASE shop OWNER shop_owner TEMPLATE template0;
+REVOKE ALL ON DATABASE shop FROM PUBLIC;
+GRANT CONNECT ON DATABASE shop TO shop_runtime, shop_operations;
+```
+
+Then migrate with both URLs set:
+
+```sh
+APP_ENV=production MIGRATION_DATABASE_URL=postgres://shop_owner:..@db/shop DATABASE_URL=postgres://shop_runtime:..@db/shop bun strata migrate
+```
+
+`migrate` grants the runtime login its rights, every time it runs. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates the roles, which needs one. If your database needs an extension, install it as an administrator first.
+
+## Grant the operations login
+
+`migrate` does not grant it anything. Connect as the owner after the first migration:
+
+```sql
+GRANT USAGE ON SCHEMA public TO shop_operations;
+GRANT SELECT (id, slug, status) ON public.tenant TO shop_operations;
+```
+
+Add what you use:
+
+| For                                  | Grant to `shop_operations`                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed jobs                          | `SELECT, INSERT, DELETE ON failed_job`; `USAGE ON SEQUENCE failed_job_id_seq`                                                                                       |
+| Durable events                       | `SELECT ON strata_outbox_event`; `SELECT, UPDATE ON strata_outbox_delivery`                                                                                         |
+| `outbox:prune`                       | `UPDATE, DELETE ON strata_outbox_event`                                                                                                                             |
+| [Audit export](audit.md)             | `SELECT ON audit_log`; `UPDATE (exported_at) ON audit_log`                                                                                                          |
+| `workspace:create`                   | `INSERT (slug) ON tenant`; `USAGE ON SEQUENCE tenant_id_seq`                                                                                                        |
+| First administrator                  | `INSERT, SELECT (id) ON initial_admin_provisioning`; `SELECT, INSERT ON users`; `USAGE ON SEQUENCE users_id_seq`; `SELECT, INSERT, UPDATE ON workspace_memberships` |
+| [Encryption rotation](encryption.md) | `SELECT, INSERT, UPDATE ON strata_encryption_rotation`; `SELECT (id, email, email_lookup, mfa_secret), UPDATE (email, mfa_secret) ON users`                         |
+
+Grant again after you recreate a table. `bun strata doctor` warns when a failed-job grant is missing; a refused command names the table and login.
+
+## What the runtime login gets
+
+Without workspaces, `migrate` grants `SELECT, INSERT, UPDATE, DELETE` on every table, plus its sequences. It never grants `CREATE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`.
+
+With workspaces it grants those rights on tables that force row-level security, and on the tables in [`runtimeGrants`](workspaces.md#shared-tables-and-grants). Framework tables get less: nothing on `tenant`, `failed_job` and `strata_encryption_rotation`, `SELECT` and `INSERT` on `audit_log` and the outbox tables. Never disable row-level security on a table: the next `migrate` takes the rights away.
+
+## Startup checks
+
+With workspaces the server refuses to start when the runtime login is `postgres` or `root`, is a superuser, has `BYPASSRLS`, owns a table with row-level security, or can switch to a role that does. The operations login must be another one, on the same host, port and database. Do not set it without workspaces. It warns when the runtime login can create temporary tables; `REVOKE ALL ON DATABASE ... FROM PUBLIC` above prevents that.
+
+Do not put your runtime or operations login into a role that has more rights. Also review grants to `PUBLIC`, `SECURITY DEFINER` functions and views, see [workspaces](workspaces.md#what-row-level-security-does-not-cover).
+
+## Check the rights
+
+As the runtime login, `CREATE TABLE t (x int);` must fail, and with workspaces `SELECT * FROM users` outside the application must show no rows.
+
+## What goes wrong
+
+| Message                                      | Fix                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| `permission denied for table ...` (42501)    | Grant it, from the table above. For your own table, run `migrate`.         |
+| Password rejected (28P01)                    | Check that login's URL.                                                    |
+| Refusal about the runtime role at startup    | Use a new restricted login.                                                |
+| A migration cannot create a role or database | Do it as a cluster administrator.                                          |
+| `migrate:status` fails on history            | The login needs `CONNECT`, `USAGE` and `SELECT` on `framework_migrations`. |

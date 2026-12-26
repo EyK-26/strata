@@ -48,6 +48,7 @@ jobs:
   # Everything that needs no services: the lockfile gate, the unit suite, types, format,
   # lint, ratchets, versions and the monitoring configuration.
   static:
+    needs: [changes]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -69,6 +70,11 @@ jobs:
 
       - name: Static checks
         run: bun run validate:static
+
+      # The packages job compiles the samples otherwise, and a docs change skips it.
+      - name: Guide samples
+        if: needs.changes.outputs.scope == 'docs'
+        run: bun run verify:docs-samples
 
       - name: Monitoring configuration
         run: bash scripts/validate-monitoring.sh

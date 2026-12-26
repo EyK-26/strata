@@ -111,7 +111,7 @@ test('every Lua script and client command exists in the documented minimum Redis
 test('the documented minimum is the enforced minimum', async () => {
 	const { major, minor } = MINIMUM_REDIS_VERSION;
 
-	const queues = await readFile(join(root, 'docs/QUEUES.md'), 'utf8');
+	const guide = await readFile(join(root, 'docs/deployment.md'), 'utf8');
 
-	expect(queues).toContain(`Strata requires Redis ${major}.${minor} or newer`);
+	expect(guide).toContain(`Redis ${major}.${minor} or newer`);
 });

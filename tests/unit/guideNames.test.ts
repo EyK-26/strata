@@ -18,13 +18,19 @@ const ALLOWED: Readonly<Record<string, string>> = {
 	createClient: 'the generated client, imported from the application’s own file',
 	default: 'a validation rule or a column type',
 	different: 'a validation rule or a column type',
+	distinct: 'a validation rule or a column type',
 	fields: 'a validation rule or a column type',
 	hasMany: 'a relation method of a model',
 	hasManyThrough: 'a relation method of a model',
 	hasOne: 'a relation method of a model',
+	multipleOf: 'a validation rule or a column type',
 	morphMany: 'a relation method of a model',
 	morphOne: 'a relation method of a model',
 	morphTo: 'a relation method of a model',
+	prohibitedIf: 'a validation rule or a column type',
+	requiredIf: 'a validation rule or a column type',
+	requiredUnless: 'a validation rule or a column type',
+	requiredWith: 'a validation rule or a column type',
 	same: 'a validation rule or a column type',
 	text: 'a validation rule or a column type',
 	transformWrite: 'a hook of a model definition',
@@ -68,7 +74,7 @@ test('no guide names an export of core or bootstrap that the framework package l
 
 	const guides = ['README.md', ...new Bun.Glob('docs/*.md').scanSync(root)];
 
-	for (const guide of guides.filter((path) => !path.endsWith('API-REFERENCE.md'))) {
+	for (const guide of guides.filter((path) => !path.endsWith('api-reference.md'))) {
 		const text = await Bun.file(join(root, guide)).text();
 
 		const fence = /^[ \t]*(`{3,})[\s\S]*?^[ \t]*\1/gm;

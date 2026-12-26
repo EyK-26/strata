@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { sampleTrees, typeScriptSamples } from '../../scripts/docs-samples.ts';
 import {
 	rewriteDeclarationSource,
 	rewriteDeclarationTree,
@@ -18,7 +19,6 @@ import {
 	bareImports,
 	exportSpecifiers,
 	packageOf,
-	typeScriptSamples,
 	undeclaredImports,
 } from '../../scripts/verify-packed-packages.ts';
 
@@ -213,24 +213,53 @@ describe('packed package dependency check', () => {
 	});
 });
 
-describe('docs sample extraction', () => {
-	test('compiles only TypeScript blocks, whole and in order', () => {
-		const markdown = [
-			'# Guide',
-			'```ts',
-			'const first = 1;',
-			'```',
-			'```sh',
-			'bun strata dev',
-			'```',
-			'````typescript',
-			'const second = "```";',
-			'````',
-			'```tsx',
-			'const view = <div />;',
-			'```',
-		].join('\n');
+describe('docs samples', () => {
+	const markdown = [
+		'# Guide',
+		'```ts',
+		'// src/jobs/One.ts',
+		'const first = 1;',
+		'```',
+		'```sh',
+		'bun strata dev',
+		'```',
+		'````typescript',
+		'const second = "```";',
+		'````',
+		'```tsx',
+		'// src/jobs/One.ts',
+		'const view = <div />;',
+		'```',
+		'```ts fragment',
+		"import { rule } from '@getstrata/framework/validation';",
+		'name: [rule.string()],',
+		'```',
+	].join('\n');
 
-		expect(typeScriptSamples(markdown)).toEqual(['const first = 1;\n', 'const second = "```";\n']);
+	test('reads TypeScript blocks with their path and whether they are fragments', () => {
+		expect(
+			typeScriptSamples(markdown).map(({ path, extension, fragment }) => [
+				path,
+				extension,
+				fragment,
+			]),
+		).toEqual([
+			['src/jobs/One.ts', 'ts', false],
+			[undefined, 'ts', false],
+			['src/jobs/One.ts', 'tsx', false],
+			[undefined, 'ts', true],
+		]);
+	});
+
+	test('gives a repeated path its own tree and keeps only the imports of a fragment', () => {
+		const trees = sampleTrees('guide', typeScriptSamples(markdown));
+
+		expect(trees.map((tree) => [...tree.keys()])).toEqual([
+			['src/jobs/One.ts', 'src/docs/guide_2.ts'],
+			['src/jobs/One.ts', 'src/docs/guide_2.ts', 'src/docs/guide_4.ts'],
+		]);
+		expect(trees[1]?.get('src/docs/guide_4.ts')).toBe(
+			"import { rule } from '@getstrata/framework/validation';\nexport {};\n",
+		);
 	});
 });

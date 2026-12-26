@@ -195,7 +195,7 @@ async function application(fixture: Fixture, rls: boolean, issuer: string) {
 
 /** Run the guide's statement as the table's owner, a role that row level security applies to. */
 async function removeLinks(fixture: Fixture, workspace: string, account: number) {
-	const guide = await Bun.file(join(import.meta.dir, '../../docs/INTEGRATIONS.md')).text();
+	const guide = await Bun.file(join(import.meta.dir, '../../docs/single-sign-on.md')).text();
 
 	const statement = /```sql\n(BEGIN;\nALTER TABLE auth_external_identities[\s\S]*?)```/.exec(
 		guide,

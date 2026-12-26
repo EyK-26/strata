@@ -4,7 +4,7 @@ import { transportErrorCodes } from '#core/mail/mailer';
 
 /**
  * The oldest supported Redis, by policy the latest stable release; every later release is
- * accepted. Every command Strata sends exists in it. Keep docs/QUEUES.md in step.
+ * accepted. Every command Strata sends exists in it. Keep docs/deployment.md in step.
  */
 const MINIMUM_REDIS_VERSION = Object.freeze({ major: 8, minor: 12 });
 
