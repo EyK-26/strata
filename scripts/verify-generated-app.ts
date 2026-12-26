@@ -39,6 +39,7 @@ let commandSequence = 0;
 const PACKAGE_DIRS = [
 	'packages/strata-core',
 	'packages/strata-bootstrap',
+	'packages/strata-framework',
 	'packages/strata-cli',
 	'packages/strata-starter',
 ];
@@ -192,11 +193,15 @@ async function useTarballs(appDir: string, tarballs: Record<string, string>): Pr
 
 	const manifest = JSON.parse(await readFile(path, 'utf8')) as {
 		dependencies?: Record<string, string>;
+		overrides?: Record<string, string>;
 	};
 
 	for (const [name, tarball] of Object.entries(tarballs)) {
 		if (manifest.dependencies?.[name]) {
 			manifest.dependencies[name] = `file:${tarball}`;
+		} else {
+			// What the listed packages depend on comes from this checkout too.
+			manifest.overrides = { ...manifest.overrides, [name]: `file:${tarball}` };
 		}
 	}
 
@@ -342,6 +347,21 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 			failures.push(
 				`${testCase.name}: published CLI ${command} scaffold failed\n${scaffold.output}`,
 			);
+		}
+	}
+
+	// Nothing generated or scaffolded names the packages behind the framework.
+	for await (const file of new Bun.Glob('**/*').scan({ cwd: appDir, dot: true })) {
+		// The script's own type contracts and the manifest's overrides are not the application.
+		if (
+			file.startsWith('node_modules/') ||
+			/\.contract\.ts$|^(bun\.lock|package\.json)$/.test(file)
+		) {
+			continue;
+		}
+
+		if (/@getstrata\/(core|bootstrap)\b/.test(await Bun.file(join(appDir, file)).text())) {
+			failures.push(`${testCase.name}: ${file} names a package behind @getstrata/framework`);
 		}
 	}
 

@@ -375,7 +375,7 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 
 	const imports = [
 		'import { test } from "bun:test";',
-		'import { useApplication } from "@getstrata/bootstrap/testing";',
+		'import { useApplication } from "@getstrata/framework/testing";',
 		...parents.imports,
 		...(web ? [`import ${web.page.component.name} from ${web.page.component.from};`] : []),
 		...(rls

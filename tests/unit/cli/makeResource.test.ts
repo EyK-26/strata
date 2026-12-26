@@ -8,7 +8,7 @@ import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
 
-const EMPTY_ROUTES = `import { defineRoutes } from "@getstrata/bootstrap/routes";
+const EMPTY_ROUTES = `import { defineRoutes } from "@getstrata/framework/routes";
 
 export default defineRoutes({});
 `;
@@ -44,7 +44,7 @@ test('standalone resource maker still produces one presenter', () =>
 		]);
 		expect(await readFile('src/routes/api.ts', 'utf8')).toBe(EMPTY_ROUTES);
 		expect(await readFile('src/http/resources/ProductResource.ts', 'utf8')).toContain(
-			'ResourceBase.make({ id: record.id })',
+			'export const ProductResource = defineJsonResource<{ id: number }>()({',
 		);
 	}));
 
@@ -77,7 +77,7 @@ test('grouped resource files agree on model, validation, projection and policy',
 		const routes = await readFile('src/routes/api.ts', 'utf8');
 
 		expect(routes).toContain(
-			'import { defineRoutes, resource } from "@getstrata/bootstrap/routes";',
+			'import { defineRoutes, resource } from "@getstrata/framework/routes";',
 		);
 		expect(routes).toContain(
 			'import { ProductController as ShopProductController } from "../http/controllers/Shop/ProductController.ts";',
@@ -102,7 +102,7 @@ test('a second resource extends the routes that are already declared', () =>
 	workspace(async () => {
 		await writeFile(
 			'src/routes/api.ts',
-			`import {defineRoutes, get} from "@getstrata/bootstrap/routes";
+			`import {defineRoutes, get} from "@getstrata/framework/routes";
 
 export default defineRoutes({
   version: get("/version", () => ({ version: 1 })) // kept
@@ -126,15 +126,15 @@ for (const [shape, imports, expected] of [
 		`import {
   defineRoutes, // the file's own
   get // reads
-} from "@getstrata/bootstrap/routes";
+} from "@getstrata/framework/routes";
 `,
 		'get, resource // reads\n} from',
 	],
 	[
 		'an import that only a comment and a string mention',
-		`import { defineRoutes } from "@getstrata/bootstrap/routes"; // used below
+		`import { defineRoutes } from "@getstrata/framework/routes"; // used below
 /*
-import { resource } from "@getstrata/bootstrap/routes";
+import { resource } from "@getstrata/framework/routes";
 */
 const sample = \`
 import x from "y";
@@ -144,15 +144,15 @@ import x from "y";
 	],
 	[
 		'only a type import of the routes module',
-		`import type { Context } from "@getstrata/bootstrap/routes";
-import { defineRoutes } from "@getstrata/bootstrap/routes"
+		`import type { Context } from "@getstrata/framework/routes";
+import { defineRoutes } from "@getstrata/framework/routes"
 `,
 		'import { defineRoutes, resource } from',
 	],
-	['no import at all', '', 'import { resource } from "@getstrata/bootstrap/routes";'],
+	['no import at all', '', 'import { resource } from "@getstrata/framework/routes";'],
 	[
 		'an import that names no module',
-		'import { defineRoutes } from "@getstrata/bootstrap/routes"\nimport Alias = Other.Name;\n',
+		'import { defineRoutes } from "@getstrata/framework/routes"\nimport Alias = Other.Name;\n',
 		'import { defineRoutes, resource } from',
 	],
 ] as const) {
@@ -525,7 +525,7 @@ test('invalid combinations and a second generation leave no partial output', () 
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(before);
 	}));
 
-const PARENT = `import { defineModel, field } from "@getstrata/core/database/model";
+const PARENT = `import { defineModel, field } from "@getstrata/framework/model";
 
 export class Store extends defineModel({
   table: "shop_stores",
@@ -547,7 +547,7 @@ test('--parent nests the routes and takes the foreign key from the route alone',
 		await withParent();
 		await writeFile(
 			'src/routes/api.ts',
-			`import { defineRoutes } from "@getstrata/bootstrap/routes";
+			`import { defineRoutes } from "@getstrata/framework/routes";
 import { Store } from "../models/Store.ts";
 
 export default defineRoutes({});

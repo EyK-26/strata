@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 
 import { dockerImageName } from '../packages/strata-starter/src/renderDocker.ts';
 
-import { candidatePackage } from './candidate-packages';
+import { candidatePackage, useStrataPackages } from './candidate-packages';
 import { dockerProxyCaBuildArgs } from './docker-build-proxy-ca';
 
 const root = join(import.meta.dir, '..');
@@ -211,15 +211,15 @@ try {
 		dependencies: Record<string, string>;
 	};
 
-	for (const part of ['core', 'bootstrap', 'cli'] as const) {
+	await useStrataPackages(manifest, async (part) => {
 		const tarball = await candidatePackage(part, vendor);
 
 		if (!tarball.startsWith(`${vendor}/`)) {
 			await copyFile(tarball, join(vendor, basename(tarball)));
 		}
 
-		manifest.dependencies[`@getstrata/${part}`] = `file:./vendor/${basename(tarball)}`;
-	}
+		return `./vendor/${basename(tarball)}`;
+	});
 
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 	const dockerfilePath = join(app, 'Dockerfile');

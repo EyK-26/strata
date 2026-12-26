@@ -387,6 +387,7 @@ export interface ApplicationAuthServices {
 	/** Every ability a role can hold, where the account services can list them. */
 	readonly grantedAbilities?: readonly string[];
 	readonly config: {
+		readonly enterpriseLinkTarget?: import('../auth/accountCreation').IdentityLinking['target'];
 		readonly signatureSecret: string;
 		readonly sessionEnabled?: boolean;
 		readonly tokenEnabled?: boolean;
@@ -791,7 +792,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 	} = composeMigrationCommands({
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
 		allowMissingDirectory: definition.migrations?.directory === undefined,
-		root: definition.root,
 		tenancy: definition.tenancy,
 		scim: definition.auth.scimSchema === true,
 		database: definition.database,
@@ -1504,6 +1504,12 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 			const services = createModuleServices(context.dependencies);
 
+			const linking = Object.freeze({
+				target: (workspaceId: number, mechanism: 'oidc' | 'saml') =>
+					auth.config.enterpriseLinkTarget?.(workspaceId, mechanism),
+				events: authEvents,
+			});
+
 			const fields = modeAssembly.fields({
 				outbox: coordinator,
 				operations: isolated ? operations : undefined,
@@ -1542,12 +1548,15 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							unmetCapabilities: unconfigured,
 							services,
 							commandScope: createCommandScope({
+								linking,
 								environment: env,
 								invoke: context.invoke,
 								accounts: definition.auth.accounts,
 								resolveTenant: requestTenantResolver,
+								operations: isolated && operations,
 							}),
 							seed: createSeedRunner({
+								linking,
 								environment: env,
 								invoke: context.invoke,
 								rls: !!isolated,

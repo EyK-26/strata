@@ -21,6 +21,7 @@ import {
 } from '../tests/helpers/isolatedPostgres.ts';
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 
+import { useStrataPackages } from './candidate-packages';
 import { loadGeneratedApp } from './generated-app.ts';
 
 const repoRoot = join(import.meta.dir, '..');
@@ -133,10 +134,7 @@ async function main(): Promise<void> {
 			dependencies: Record<string, string>;
 		};
 
-		pkg.dependencies['@getstrata/core'] = `file:${join(repoRoot, 'packages/strata-core')}`;
-		pkg.dependencies['@getstrata/bootstrap'] =
-			`file:${join(repoRoot, 'packages/strata-bootstrap')}`;
-		pkg.dependencies['@getstrata/cli'] = `file:${join(repoRoot, 'packages/strata-cli')}`;
+		await useStrataPackages(pkg, (part) => join(repoRoot, `packages/strata-${part}`));
 		await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		await runChild(['bun', 'install'], app, children);

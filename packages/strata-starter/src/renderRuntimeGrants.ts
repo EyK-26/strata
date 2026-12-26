@@ -1,5 +1,5 @@
 function renderRuntimeGrantsTs(): string {
-	return `import type { PostgresRuntimeGrants } from "@getstrata/core/tenant/enableTenantRls";
+	return `import type { PostgresRuntimeGrants } from "@getstrata/framework/migrations";
 
 /**
  * The runtime role's privileges on this app's own tables, applied after every migration

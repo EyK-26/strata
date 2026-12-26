@@ -28,7 +28,7 @@ trusted context. It opens no connection or transaction and never commits, retrie
 or changes tenant policy. Include it in the transaction containing the domain write:
 
 ```ts
-import { writeAuditEvent } from '@getstrata/core/audit/exportAuditLogs';
+import { writeAuditEvent } from '@getstrata/framework/logging';
 
 return ports.database.transaction(async (transaction) => {
 	const task = await transaction.model(Task).create({ title });
@@ -89,14 +89,6 @@ optional bearer credential in the owning application's environment:
 Set `SIEM_EXPORT_URL`, optional `SIEM_EXPORT_TOKEN`, and `SIEM_EXPORT_FORMAT=json`
 or `cef`. Production endpoints require HTTPS and the normal public-network
 outbound URL policy. Environment policy is captured when the exporter is created.
-
-For a custom consumer, construct `createAuditExporter({ environment, runSql })`.
-`runSql(work, signal?)` must enter the application's authorized persistence
-invocation and await an owned SQL transaction before returning. RLS workers use
-the isolated operations invocation to scan tenants. Tenant-scoped callers can
-supply their tenant transaction; the exporter preserves that policy and never
-commits or releases an outer transaction. Avoid holding caller transactions across
-HTTP when separate SQL scopes are possible.
 
 Each batch releases its owned SQL scope before HTTP and acknowledges only that
 accepted snapshot in one UPDATE. Failed or cancelled delivery remains pending.

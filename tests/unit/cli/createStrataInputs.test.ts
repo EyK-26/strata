@@ -335,7 +335,7 @@ describe('Bun pins', () => {
 });
 
 describe('generated dependency ranges', () => {
-	test('every third-party package stays on its tested major; Strata stays on one major', async () => {
+	test('every third-party package stays on its tested major; Strata is pinned to its release', async () => {
 		const root = await tempDir();
 
 		const app = join(root, 'ranges');
@@ -354,9 +354,8 @@ describe('generated dependency ranges', () => {
 
 		expect(Object.keys(ranges).sort()).toEqual(
 			[
-				'@getstrata/bootstrap',
 				'@getstrata/cli',
-				'@getstrata/core',
+				'@getstrata/framework',
 				'@types/bun',
 				'bun-types',
 				...Object.keys(GENERATED_DEPENDENCY_VERSIONS),
@@ -370,12 +369,9 @@ describe('generated dependency ranges', () => {
 			).json()) as { version: string }
 		).version;
 
-		const nextMajor = `${Number(release.split('.')[0]) + 1}.0.0`;
-
 		for (const [name, range] of Object.entries(ranges)) {
 			if (name.startsWith('@getstrata/')) {
-				expect(range, name).toBe(`^${release}`);
-				expect(Bun.semver.satisfies(nextMajor, range), name).toBe(false);
+				expect(range, name).toBe(release);
 				continue;
 			}
 

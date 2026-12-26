@@ -1,5 +1,5 @@
 /** Every kind of control a form can hold, for comparing what JavaScript posts with a plain form. */
-import { Form, type FormHandle, useForm } from '@getstrata/bootstrap/react';
+import { Form, type FormHandle, useForm } from '@getstrata/framework/react';
 import { useEffect } from 'react';
 
 export const hydrate = true;

@@ -4,7 +4,7 @@ Database/role provisioning and application schema migrations have different priv
 
 ## Role provisioning requires catalog administration
 
-`ensurePostgresAppRole` creates or alters a cluster-wide login role, including its password and role attributes, then grants access in the application database. `ensurePostgresDatabaseAndAppRole` also creates the database when needed. These administrative helpers are not schema-only migration runners.
+Provisioning creates or alters a cluster-wide login role, including its password and role attributes, then grants access in the application database, and creates the database when needed. It is not a schema-only migration runner.
 
 When the generated application provisions a database, specify the runtime login in the runtime URL. In production and staging this must be a restricted login distinct from the migration owner. Set `STRATA_APP_PASSWORD` to match the runtime credential. Provisioning manages the default `strata_app` password across the cluster. For a custom runtime login it creates the role if missing, preserves an existing restricted login's password and rejects privileged logins or memberships. Rotate an existing custom password through your database administrator. Use a separate test cluster if development and test need different passwords for the same login.
 
@@ -102,7 +102,7 @@ administrator or provider's rotation workflow.
 
 ### Read-only migration status
 
-`bun strata migrate:status` reads existing migration history using the configured migration login, or the runtime login when no migration URL is set. Use `--json` for JSON and `--check` for a nonzero exit when any entry is pending, missing or changed. Its PostgreSQL connection needs database CONNECT, schema USAGE and SELECT on `framework_migrations`; it does not need schema CREATE, role administration or the authority to grant runtime privileges. The public `getMigrationStatus()` likewise reads existing history. Missing history or insufficient SELECT access produces the database error without creating a replacement table or treating lost history as an empty migration set. An existing empty history table still reports pending migrations. Initialize a new database through an explicit migration command first; investigate unexpectedly missing history instead of recreating it through status.
+`bun strata migrate:status` reads existing migration history using the configured migration login, or the runtime login when no migration URL is set. Use `--json` for JSON and `--check` for a nonzero exit when any entry is pending, missing or changed. Its PostgreSQL connection needs database CONNECT, schema USAGE and SELECT on `framework_migrations`; it does not need schema CREATE, role administration or the authority to grant runtime privileges. Missing history or insufficient SELECT access produces the database error without creating a replacement table or treating lost history as an empty migration set. An existing empty history table still reports pending migrations. Initialize a new database through an explicit migration command first; investigate unexpectedly missing history instead of recreating it through status.
 
 `bootApplication(app)` applies no migration and provisions nothing unless it is passed `migrate: true`. Production/staging runtime startup already resolves and validates the pre-existing runtime connection without provisioning. A custom migration requiring an extension, role, database or other privileged object still needs an administrator for that operation: the public runner cannot create privileges its connection lacks.
 
@@ -173,12 +173,11 @@ owned by columns on managed tables where runtime can insert.
 ### Application runtime grants
 
 An application declares the runtime privileges of its own tables when they differ
-from the default, and passes the declaration as `runtimeGrants` to `ensureDatabase`
-and `withMigrationDatabase` (`@getstrata/bootstrap/databaseCommands`). A generated
+from the default, and passes the declaration as `runtimeGrants` to `defineApplication`. A generated
 RLS app keeps it in `src/db/runtimeGrants.ts`:
 
 ```ts
-import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
+import type { PostgresRuntimeGrants } from '@getstrata/framework/migrations';
 
 export const runtimeGrants: PostgresRuntimeGrants = {
 	stripe_customer_workspace: { privileges: ['SELECT'], forced: true },

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 type EnvRecord = Record<string, string | undefined>;
 
@@ -64,75 +64,6 @@ function findApplicationRoot(from: string): string | undefined {
 	return directory;
 }
 
-type Manifest = {
-	readonly dependencies?: Readonly<Record<string, string>>;
-	readonly devDependencies?: Readonly<Record<string, string>>;
-	/** A list of patterns, or an object that holds it. */
-	readonly workspaces?: readonly string[] | { readonly packages?: readonly string[] };
-};
-
-function manifestAt(directory: string): Manifest | undefined {
-	const file = join(directory, 'package.json');
-
-	if (!existsSync(file)) {
-		return undefined;
-	}
-
-	try {
-		return JSON.parse(readFileSync(file, 'utf8'));
-	} catch (cause) {
-		throw new Error(`${file} is not valid JSON.`, { cause });
-	}
-}
-
-function hasMember(manifest: Manifest, member: string): boolean {
-	const { workspaces } = manifest;
-
-	const patterns = workspaces && 'packages' in workspaces ? workspaces.packages : workspaces;
-
-	if (!Array.isArray(patterns)) {
-		return false;
-	}
-
-	const matches = (excluded: boolean) =>
-		patterns.some((pattern: string) => {
-			const [, not, path = ''] = /^(!?)(?:\.\/)?(.*?)\/?$/.exec(pattern) ?? [];
-
-			return (not === '!') === excluded && new Bun.Glob(path).match(member);
-		});
-
-	return matches(false) && !matches(true);
-}
-
-/**
- * Whether the application at `root`, or a workspace it is a member of, lists `name` among its
- * dependencies. An installed copy that nothing lists is not one the application uses.
- */
-function dependsOnPackage(root: string, name: string): boolean {
-	const application = resolve(root);
-
-	const lists = (manifest: Manifest) =>
-		name in { ...manifest.dependencies, ...manifest.devDependencies };
-
-	const own = manifestAt(application);
-
-	if (own && lists(own)) {
-		return true;
-	}
-
-	for (let directory = dirname(application); ; directory = dirname(directory)) {
-		const above = manifestAt(directory);
-
-		if (above && hasMember(above, relative(directory, application))) {
-			return lists(above);
-		}
-
-		if (directory === dirname(directory)) {
-			return false;
-		}
-	}
-}
-
 /** True only for the exact string "true". Unset, "false", "0", "FALSE", and "off" are off. */
 function envFlagEnabled(value: string | undefined): boolean {
 	return value === 'true';
@@ -177,7 +108,6 @@ function withoutSecrets(text: string, env: EnvRecord): string {
 
 export type { EnvRecord };
 export {
-	dependsOnPackage,
 	effectiveAppEnv,
 	envFlagEnabled,
 	findApplicationRoot,

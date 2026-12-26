@@ -80,7 +80,7 @@ describe('a rendered page', () => {
 
 	test('posts an account form to its path with the query of the page', async () => {
 		const root = await application({
-			'pages/reset.tsx': `import { Form, useForm } from '@getstrata/bootstrap/react';
+			'pages/reset.tsx': `import { Form, useForm } from '@getstrata/framework/react';
 export default function Reset() {
 	const form = useForm('auth.resetPassword', { password: '' } as never) as any;
 	return <Form form={form}><p>{form.errors.form}</p></Form>;
@@ -212,7 +212,7 @@ export default function Reset() {
 
 	test('fills boxes and lists from the old input of a refused post', async () => {
 		const root = await application({
-			'pages/boxes.tsx': `import { useForm } from '@getstrata/bootstrap/react';
+			'pages/boxes.tsx': `import { useForm } from '@getstrata/framework/react';
 export default function Boxes() {
 	const form = useForm('projects.store', { agree: false, news: true, secret: true, tags: [], color: [] } as never) as any;
 	return <p><input type="checkbox" {...form.field('agree')} /><input type="checkbox" {...form.field('news')} />
@@ -269,7 +269,7 @@ export default function Boxes() {
 
 	test('fails at the first render when a route name is not written in the page', async () => {
 		const root = await application({
-			'pages/go.tsx': `import { route } from '@getstrata/bootstrap/react';\n${page(
+			'pages/go.tsx': `import { route } from '@getstrata/framework/react';\n${page(
 				"<a href={route(['projects', 'create'].join('.'))}>go</a>",
 			)}`,
 		});
@@ -285,7 +285,7 @@ export default function Boxes() {
 			'data.json': '{}',
 			'again.ts': "import './link';\n",
 			'link.tsx':
-				"import { route } from '@getstrata/bootstrap/react';\nexport function Link() { return <a href={route('projects.create')}>new</a>; }\n",
+				"import { route } from '@getstrata/framework/react';\nexport function Link() { return <a href={route('projects.create')}>new</a>; }\n",
 		});
 
 		const html = await (await renderer(root)).render('go', {}, context);
@@ -297,7 +297,7 @@ export default function Boxes() {
 		const root = await application({
 			'pages/go.tsx': `import { Link } from '@/link';\n${page('<Link />')}`,
 			'link.tsx':
-				"import { route } from '@getstrata/bootstrap/react';\nexport function Link() { return <a href={route('projects.create')}>new</a>; }\n",
+				"import { route } from '@getstrata/framework/react';\nexport function Link() { return <a href={route('projects.create')}>new</a>; }\n",
 		});
 
 		await writeFile(

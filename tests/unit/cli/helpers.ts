@@ -1,5 +1,8 @@
 import { test } from 'bun:test';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { candidatePackage, useStrataPackages } from '../../../scripts/candidate-packages';
 
 const repoRoot = join(import.meta.dir, '../../..');
 
@@ -135,6 +138,27 @@ function installGeneratedAppDependencies(app: string): void {
 	}
 }
 
+/**
+ * Install this checkout's packages as tarballs, which resolve to one copy of each. The repository's
+ * fixtures import the packages behind the framework, so the application lists those beside it.
+ */
+async function useRepositoryPackages(
+	manifest: { dependencies: Record<string, string>; overrides?: Record<string, string> },
+	app: string,
+	archives = join(app, '.packages'),
+): Promise<void> {
+	mkdirSync(archives, { recursive: true });
+	await useStrataPackages(manifest, (part) => candidatePackage(part, archives));
+
+	for (const name of ['@getstrata/core', '@getstrata/bootstrap']) {
+		const target = manifest.overrides?.[name];
+
+		if (target) {
+			manifest.dependencies[name] = target;
+		}
+	}
+}
+
 export {
 	appTest,
 	captureConsole,
@@ -144,4 +168,5 @@ export {
 	mockProcessExit,
 	repoRoot,
 	runCli,
+	useRepositoryPackages,
 };

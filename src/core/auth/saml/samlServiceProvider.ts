@@ -286,6 +286,26 @@ function readSamlEnvOptions(
 	};
 }
 
+/**
+ * Whether `subject` names one person for good. Without a subject attribute it is the NameID,
+ * which may then be neither an address nor a one-time value.
+ */
+function isStableSamlSubject(
+	subject: unknown,
+	subjectAttribute: string | undefined,
+	nameIdFormat?: string,
+): subject is string {
+	return (
+		typeof subject === 'string' &&
+		!!subject.trim() &&
+		subject.length <= 255 &&
+		(!!subjectAttribute ||
+			(nameIdFormat !== EMAIL_NAME_ID &&
+				nameIdFormat !== TRANSIENT_NAME_ID &&
+				!subject.includes('@')))
+	);
+}
+
 /** The subset of node-saml's SamlConfig this provider sets. */
 type NodeSamlOptions = {
 	callbackUrl: string;
@@ -505,15 +525,7 @@ class SamlServiceProvider {
 			? readProfileAttribute(profile, subjectAttribute)
 			: profile.nameID;
 
-		if (
-			typeof subject !== 'string' ||
-			!subject.trim() ||
-			subject.length > 255 ||
-			(!subjectAttribute &&
-				(profile.nameIDFormat === EMAIL_NAME_ID ||
-					profile.nameIDFormat === TRANSIENT_NAME_ID ||
-					subject.includes('@')))
-		) {
+		if (!isStableSamlSubject(subject, subjectAttribute, profile.nameIDFormat)) {
 			throw new Error('SAML assertion did not include a stable subject.');
 		}
 
@@ -549,6 +561,7 @@ export {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
 	InMemorySamlAssertionReplayStore,
+	isStableSamlSubject,
 	REPLAY_RETENTION_MS,
 	createMemorySamlRequestCache,
 	createSqlSamlRequestCache,

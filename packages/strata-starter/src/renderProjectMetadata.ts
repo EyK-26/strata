@@ -50,17 +50,15 @@ function renderPackageJson(
 		plan?: StarterFeaturePlan;
 	} = {},
 ): string {
-	// The framework packages ship together and stay on one major; see verify-package-versions.ts.
+	// The framework packages ship together, so an application pins one release of them.
 	const coreDeps: Record<string, string> = options.workspaceDependencies
 		? {
-				'@getstrata/bootstrap': 'workspace:*',
 				'@getstrata/cli': 'workspace:*',
-				'@getstrata/core': 'workspace:*',
+				'@getstrata/framework': 'workspace:*',
 			}
 		: {
-				'@getstrata/bootstrap': '^17.0.0',
-				'@getstrata/cli': '^17.0.0',
-				'@getstrata/core': '^17.0.0',
+				'@getstrata/cli': '17.0.0',
+				'@getstrata/framework': '17.0.0',
 			};
 
 	const devDependencies: Record<string, string> = {

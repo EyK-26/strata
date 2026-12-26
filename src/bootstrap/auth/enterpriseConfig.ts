@@ -6,6 +6,7 @@ import {
 	oidcIdentityScope,
 } from '@getstrata/core/auth/oauth/oidcProvider';
 import {
+	isStableSamlSubject,
 	readSamlEnvOptions,
 	samlIdentityScope,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
@@ -511,6 +512,22 @@ export function createEnterpriseConfig(
 		saml,
 		samlEnabled: Boolean(readSaml),
 		enterpriseSsoRequired: (workspaceId: number) => workspaces.get(workspaceId)?.required === true,
+		/** What linking an identity needs of a workspace's connection; undefined without one. */
+		enterpriseLinkTarget(workspaceId: number, mechanism: EnterpriseMechanism) {
+			const connections = workspaces.get(workspaceId);
+
+			const scope = connections?.[mechanism]?.identityScope;
+
+			return scope === undefined
+				? undefined
+				: {
+						identityScope: scope,
+						/** Whether sign-in could ever present this subject. */
+						acceptsSubject: (subject: string) =>
+							mechanism === 'oidc' ||
+							isStableSamlSubject(subject, connections?.saml?.options.subjectAttribute),
+					};
+		},
 		enterpriseConnection: selectedConnection,
 		enterpriseLoginAllowed: (
 			request: Request,

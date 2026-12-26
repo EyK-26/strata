@@ -3,7 +3,6 @@ import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { ComposedApplication } from '@getstrata/bootstrap/application';
-import { dependsOnPackage } from '@getstrata/core/runtime/appEnv';
 
 import type { StrataAppConfig } from './types.ts';
 
@@ -58,12 +57,8 @@ async function frameworkOf(root: string): Promise<string> {
  * application asks here, which is where a framework package of another version is refused.
  */
 async function bootstrapDirectory(root: string): Promise<string | undefined> {
-	if (dependsOnPackage(root, '@getstrata/framework')) {
-		return frameworkOf(root);
-	}
-
 	// Resolving a package that is not installed would make Bun fetch one.
-	return isInstalled('@getstrata/bootstrap', root) ? root : undefined;
+	return isInstalled('@getstrata/framework', root) ? frameworkOf(root) : undefined;
 }
 
 function moduleAt(name: string, from: string): string {

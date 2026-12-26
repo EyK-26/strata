@@ -63,7 +63,7 @@ optional directories need not exist in a new app. Domain modules are available
 when a larger application benefits from grouping a feature together.
 
 ```ts
-import { defineModel, field } from '@getstrata/core/database/model';
+import { defineModel, field } from '@getstrata/framework/model';
 
 export class Note extends defineModel({
 	table: 'notes',
@@ -80,8 +80,8 @@ Use `Note.where({ body: 'draft' }).get()` for a collection. In a tenant applicat
 the workspace policy selects the transaction first. See the [database guide](docs/DATABASE.md)
 for explicit session selection.
 
-Start with [building an application](docs/BUILDING-APPS.md). Prefer focused package
-imports such as `@getstrata/core/database/model` over the root barrel.
+Start with [building an application](docs/BUILDING-APPS.md). An application imports the framework from `@getstrata/framework/<area>`, such as
+`@getstrata/framework/model`.
 
 ## Guides
 
@@ -105,14 +105,13 @@ Package version: **17.0.0** (this checkout; publication is tracked on npm).
 
 | Package                | Purpose                                                          |
 | ---------------------- | ---------------------------------------------------------------- |
-| `@getstrata/core`      | Runtime, HTTP, authentication, database, jobs, storage and media |
-| `@getstrata/bootstrap` | Application composition, providers and HTTP startup              |
+| `@getstrata/framework` | What an application imports: models, routes, auth, jobs and more |
 | `@getstrata/cli`       | Application lifecycle, migrations, workers and scaffolding       |
 | `@getstrata/starter`   | Configurable application generator                               |
 | `create-strata`        | Convenient generator entrypoint for `bunx`                       |
 
-The five packages use one coordinated version. See their changelogs for the next
-release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions.
+The packages use one coordinated version. See their changelogs for the next
+release and [npm](https://www.npmjs.com/package/@getstrata/framework) for published versions.
 Installing an update does not rewrite an existing application's generated files.
 
 Published libraries use caret ranges for runtime dependencies and peers, starting

@@ -1,5 +1,5 @@
 /** `resources/js/components/field.tsx`: the one labelled control every generated form uses. */
-const FIELD_COMPONENT = `import type { FormHandle } from "@getstrata/bootstrap/react";
+const FIELD_COMPONENT = `import type { FormHandle } from "@getstrata/framework/react";
 
 /** A labelled control of a form, with the message that refused it. */
 export function Field<Fields extends object>({

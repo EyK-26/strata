@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dir, '..');
 
-const PARTS = ['core', 'bootstrap', 'cli'] as const;
+const PARTS = ['core', 'bootstrap', 'framework', 'cli'] as const;
 
 type Part = (typeof PARTS)[number];
 
@@ -159,4 +159,31 @@ async function candidatePackage(part: Part, destination: string): Promise<string
 	return file;
 }
 
-export { candidatePackage, prepareCandidatePackages };
+type InstallManifest = {
+	dependencies: Record<string, string>;
+	overrides?: Record<string, string>;
+};
+
+/**
+ * Point an application's manifest at the given packages. It lists only some of them; the ones
+ * those depend on are overrides, so that no published copy is installed.
+ */
+async function useStrataPackages(
+	manifest: InstallManifest,
+	locate: (part: Part) => string | Promise<string>,
+): Promise<void> {
+	for (const part of PARTS) {
+		const name = `@getstrata/${part}`;
+
+		const target = `file:${await locate(part)}`;
+
+		if (name in manifest.dependencies) {
+			manifest.dependencies[name] = target;
+		} else {
+			manifest.overrides = { ...manifest.overrides, [name]: target };
+		}
+	}
+}
+
+export type { Part };
+export { candidatePackage, PARTS, prepareCandidatePackages, useStrataPackages };

@@ -6,7 +6,7 @@ its real routes, middleware, credentials and database.
 ```ts
 import { test } from 'bun:test';
 
-import { useApplication } from '@getstrata/bootstrap/testing';
+import { useApplication } from '@getstrata/framework/testing';
 
 const app = useApplication();
 

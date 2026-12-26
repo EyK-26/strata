@@ -200,8 +200,8 @@ type ${modelName}Record = ${modelName}Attributes[Key] extends number
 `
 		: '';
 
-	const content = `import { createFactory } from "@getstrata/core/database/factory";
-import type { ${defaults ? '' : 'ClassModelKey, '}ModelAttributes } from "@getstrata/core/database/model";
+	const content = `import { createFactory } from "@getstrata/framework/model";
+import type { ${defaults ? '' : 'ClassModelKey, '}ModelAttributes } from "@getstrata/framework/model";
 import { ${imported} } from "${recordImport}";
 
 ${declaration}// Use make() for attributes in memory. Call create() for a model in the current scope.${defaults ? `\n${factoryMarker(defaults)}` : ''}

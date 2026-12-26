@@ -143,12 +143,13 @@ async function bootCommandContext(
 
 	const context: Pick<
 		Parameters<ApplicationCommand['run']>[0],
-		'app' | 'services' | 'withDatabase' | 'withWorkspace'
+		'app' | 'services' | 'withDatabase' | 'withWorkspace' | 'forEachWorkspace'
 	> = {
 		app: { config, invoke, operations, outbox, queue, url },
 		services,
 		withDatabase: (work) => commandScope.withDatabase(work, signal?.()),
 		withWorkspace: (workspaceId, work) => commandScope.withWorkspace(workspaceId, work, signal?.()),
+		forEachWorkspace: (work) => commandScope.forEachWorkspace(work, signal?.()),
 	};
 
 	return { application, context };

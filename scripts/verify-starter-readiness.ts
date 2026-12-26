@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { replaceFixtureLoopbackPort } from '../tests/helpers/fixtureLoopbackPort';
 
-import { candidatePackage } from './candidate-packages';
+import { candidatePackage, useStrataPackages } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 
 const repo = join(import.meta.dir, '..');
@@ -240,9 +240,7 @@ try {
 	await writeFile(join(app, '.env'), text);
 	const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-	for (const part of ['core', 'bootstrap', 'cli'] as const) {
-		manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, root)}`;
-	}
+	await useStrataPackages(manifest, (part) => candidatePackage(part, root));
 
 	await writeFile(join(app, 'package.json'), JSON.stringify(manifest));
 	await command([process.execPath, 'install'], app, 0, 180000, installerEnv);

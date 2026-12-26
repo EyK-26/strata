@@ -67,6 +67,8 @@ type RequestMeta = {
 	/** Set only for a local or development application: unexpected failures are described. */
 	developmentErrors?: { readonly root: string };
 	flash?: { level: string; message: string } | null;
+	/** How a web route signs the message of its redirect. */
+	flashOptions?: import('./flashSession').FlashSessionOptions;
 	/** How this application answers a refused form post; absent where it renders no pages. */
 	forms?: FormRequestOptions;
 	csrfToken?: string;

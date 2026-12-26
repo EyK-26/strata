@@ -33,7 +33,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 		const bootstrap = renderApplicationTs('shop', plan);
 
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(bootstrap)).not.toThrow();
-		expect(bootstrap).toContain('from "@getstrata/bootstrap/application"');
+		expect(bootstrap).toContain('from "@getstrata/framework/application"');
 		expect(bootstrap.includes('tenancy: "rls"')).toBe(tenancy === 'rls');
 		expect(bootstrap).not.toContain('new SqlOutbox');
 	});

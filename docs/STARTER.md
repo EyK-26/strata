@@ -222,7 +222,7 @@ Keep authentication, resource permissions and tenant filters explicit. See [auth
 ### The framework schema
 
 `src/db/migrations/0001_framework.ts` calls `createFrameworkSchemaMigration` from
-`@getstrata/core/database/migrations`. It creates the tables the framework writes:
+`@getstrata/framework/migrations`. It creates the tables the framework writes:
 `failed_job`, `audit_log` and the two outbox tables, isolated per workspace when
 `rls` is `true`. Rollback refuses while they hold failed jobs, audit entries or
 undelivered events; `migrate:fresh` drops them.
@@ -239,7 +239,7 @@ The schema holds every account table, so a capability switched on in
 `src/config/auth.ts` needs no migration. The exception is SCIM in an app without
 tenancy generated without it: it has no workspace table. Add a migration
 `createScimSchemaMigration("<file name>")` from
-`@getstrata/bootstrap/auth/accountSchema` and declare `tenant_id: field.number()`
+`@getstrata/framework/migrations` and declare `tenant_id: field.number()`
 on the users model.
 
 ## Test databases

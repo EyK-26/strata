@@ -20,7 +20,7 @@ for (const args of [
 
 		const redis = plan.decisions.redisQueue || plan.layers.cache === 'redis';
 
-		expect(example).toContain('@getstrata/bootstrap/testing');
+		expect(example).toContain('@getstrata/framework/testing');
 		expect(example).toContain(redis ? 'useApplication({ redis: true })' : 'useApplication()');
 		expect(example).toContain('await app.user()');
 		expect(example).toContain('.assertInvalid("email", "password")');

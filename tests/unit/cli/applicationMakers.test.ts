@@ -135,9 +135,7 @@ test('generated HTTP components preserve the response and expose only selected f
 		expect(await TraceMiddleware(new Request('https://example.com'), async () => response)).toBe(
 			response,
 		);
-		expect(OrderResource({ id: 7, privateData: 'hidden' }).toResponse()).toEqual({
-			data: { id: 7 },
-		});
+		expect(OrderResource({ id: 7, privateData: 'hidden' })).toEqual({ id: 7 });
 		expect(new InvalidOrderException().status).toBe(400);
 		expect(ReferenceRule('ref', ' ', {})).toContain('ref');
 		expect(ReferenceRule('ref', 'SKU', {})).toBeUndefined();
@@ -266,8 +264,21 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 
 		await expect(
 			runApplicationCommand(configuration, plain, { args: {}, options: {} }),
-		).rejects.toThrow('expected a selected tenant database');
+			// The stand-in is no session, so models cannot be scoped to it; no workspace is selected.
+		).rejects.toThrow('Database transaction scope is not active.');
 		expect(calls.slice(-2)).toEqual([{ kind: 'command' }, 'disposed']);
+		calls.splice(0);
+		await runApplicationCommand(
+			configuration,
+			{
+				description: 'Visit every workspace',
+				async run({ forEachWorkspace }) {
+					await forEachWorkspace(() => {});
+				},
+			},
+			{ args: {}, options: {} },
+		);
+		expect(calls).toContainEqual({ kind: 'tenant', tenantId: 1 });
 		let given: unknown;
 
 		await runApplicationCommand(

@@ -43,9 +43,8 @@ describe('frontend toolchain', () => {
 				expect(manifest.scripts['frontend:dev']).toBeUndefined();
 				// The React starter includes the page renderer and the authenticator setup QR code.
 				expect(Object.keys(manifest.dependencies).sort()).toEqual([
-					'@getstrata/bootstrap',
 					'@getstrata/cli',
-					'@getstrata/core',
+					'@getstrata/framework',
 					...(mode === 'react' ? ['qrcode.react', 'react', 'react-dom'] : []),
 				]);
 				expect(Object.keys(manifest.devDependencies).sort()).toEqual([

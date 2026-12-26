@@ -57,7 +57,7 @@ function durableListener(
 	event: string,
 	linked?: { file: string; type: string },
 ): string {
-	return `import { defineDurableListener } from "@getstrata/bootstrap/listeners";
+	return `import { defineDurableListener } from "@getstrata/framework/listeners";
 ${
 	linked
 		? `import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
@@ -138,7 +138,7 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 	if (durable) {
 		content = durableListener(toKebabCase(parts.join('-')), optionValue, linked);
 	} else if (linked) {
-		content = `import { defineEventListener } from "@getstrata/bootstrap/listeners";
+		content = `import { defineEventListener } from "@getstrata/framework/listeners";
 import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
 
 export default defineEventListener(${linked.type}, async (payload, { signal }) => {
@@ -174,7 +174,7 @@ export default defineEventListener(${linked.type}, async (payload, { signal }) =
 			);
 		}
 
-		content = `import { defineModelListener } from "@getstrata/bootstrap/listeners";
+		content = `import { defineModelListener } from "@getstrata/framework/listeners";
 import { ${modelName} } from "${relativeImport(directory, modelPath)}";
 
 export default defineModelListener(${modelName}, ${JSON.stringify(action)}, async (record, { execution }) => {
@@ -184,7 +184,7 @@ export default defineModelListener(${modelName}, ${JSON.stringify(action)}, asyn
 });
 `;
 	} else {
-		content = `import { defineEventListener } from "@getstrata/bootstrap/listeners";
+		content = `import { defineEventListener } from "@getstrata/framework/listeners";
 
 export default defineEventListener(${JSON.stringify(optionValue)}, async (payload, { signal }) => {
   signal.throwIfAborted();

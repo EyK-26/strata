@@ -5,7 +5,7 @@
  * - framework source, the starter and the tests use granular subpaths, never the root
  *   `@getstrata/core` entry (outside the public API) or the database/HTTP barrels;
  * - an application generated from each example profile (server source, React pages and tests)
- *   reaches the framework only through public subpaths, never checkout paths.
+ *   reaches the framework only through @getstrata/framework, never core, bootstrap or checkout paths.
  * A missing or empty scan root fails the gate.
  */
 import { join } from 'node:path';

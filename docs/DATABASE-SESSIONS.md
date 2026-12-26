@@ -1,76 +1,90 @@
-# Application-owned SQL sessions
+# Transactions and SQL sessions
 
-`createDatabaseBindings` declares one application resource per named connection.
-Starting the application opens those resources; stopping it drains admitted work
-before closing them. Configuration is copied and validated before native effects.
-The bindings do not read environment variables.
+The application opens its database when it boots and closes it when it stops, after
+admitted work has drained. Models run on the session of the current request, job or task.
+`DB.transaction` runs a callback in one transaction, and model queries inside it follow that
+transaction:
 
 ```ts
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { DB } from '@getstrata/framework/database';
 
-const app = createApplication({
-	providers: [],
-	services: createDatabaseBindings({
-		default: 'primary',
-		connections: {
-			primary: { url: 'postgresql://app@localhost:5432/app' },
-		},
-	}),
+await DB.transaction(async (tx) => {
+	await tx.execute({ text: 'INSERT INTO purchases (id) VALUES ($1)', params: [1] });
+	tx.afterCommit(async () => {
+		console.log('Purchase committed');
+	});
 });
+```
 
-await app.start();
+SQL text uses PostgreSQL placeholders (`$1`). The framework captures the statement text and
+parameter array before dispatch.
+
+## Scripts and commands
+
+A script or command has no request to take a session from. Inside `withDatabase`, models and
+`DB` use the application's session. A script gets it from the booted application, and runs with
+`bun strata run scripts/count.ts`:
+
+```ts
+import { bootApplication } from '@getstrata/framework/application';
+
+import app from '../src/app.ts';
+import Note from '../src/models/Note.ts';
+
+const boot = await bootApplication(app);
 try {
-	await app.run(async (scope) => {
-		const db = scope.resolve(DATABASE_SESSION_TOKEN);
-		await db.execute({
-			text: 'CREATE TABLE IF NOT EXISTS purchases (id INTEGER PRIMARY KEY)',
-			params: [],
-		});
-		await db.transaction(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO purchases (id) VALUES ($1)', params: [1] });
-			tx.afterCommit(async () => {
-				await db.execute({ text: 'SELECT id FROM purchases', params: [] });
-			});
-		});
+	await boot.commandScope.withDatabase(async () => {
+		console.log(await Note.query().count());
 	});
 } finally {
-	await app.stop();
+	await boot.application.stop({ reason: 'SCRIPT_DONE' });
 }
 ```
 
-A connection is `{ url }` with a `postgres://` or `postgresql://` URL (there is no
-`driver` key) and accepts a positive integer `max` pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
-`connectionTimeout` durations in seconds. Defaults follow the native adapters.
-Select another configured connection with `db.connection(name)` before entering a
-transaction. A transaction cannot switch pools.
-
-`DatabaseSession`, `TransactionSession`, `SqlStatement`, connection options and
-capability types are exported from `@getstrata/core/database/session`.
-SQL text uses the selected driver's placeholders. The framework captures the
-statement text and parameter array before dispatch; native bind-value codecs
-retain their existing semantics. Dialect and capability descriptions are frozen.
-
-## Explicit SQL compilation
-
-Dialect-dependent helpers from `@getstrata/core/database/query` require a
-`SqlDialect` as their first argument. Pass the executing session's `dialect`:
+A command receives `withDatabase` and `withWorkspace` in the argument of `run`. With row level
+security, tenant rows are visible only inside `withWorkspace(id, ...)`, which is one
+transaction. A command takes the id of one workspace:
 
 ```ts
-import { buildSelectQuery } from '@getstrata/core/database/query';
+import type { NamedCommand } from '@getstrata/framework/application';
 
-const statement = buildSelectQuery(db.dialect, notesTable, { where: { id: 42 } });
-const rows = await db.execute(statement);
+import Note from '../models/Note.ts';
+
+export default {
+	name: 'notes:count',
+	description: 'Count the notes of one workspace',
+	arguments: [{ name: 'workspace', description: 'Workspace id' }],
+	async run({ args, withWorkspace }) {
+		await withWorkspace(args.workspace, async () => {
+			console.log(await Note.query().count());
+		});
+	},
+} satisfies NamedCommand;
 ```
 
-The compiler uses the supplied descriptor throughout nested conditions and relation queries;
-it never selects a connection or reads an ambient dialect.
-`parseQualifiedColumn` and `resolveSoftDeleteColumn` are independent of dialect.
-Pass the dialect as the second argument to `assertSafeProjectionExpression` so it
-validates the same identifier quoting the compiler uses. Table and
-model queries use the dialect of their session. Compiling a query does not
-acquire a connection or confer execution authority.
+For every active workspace, use `forEachWorkspace`, which a script has as
+`boot.commandScope.forEachWorkspace`. It lists them over the operations connection
+(`app.operations`), since the role the application runs as cannot, and runs `work` for one after
+the other, each in its own transaction:
+
+```ts
+import type { NamedCommand } from '@getstrata/framework/application';
+
+import Note from '../models/Note.ts';
+
+export default {
+	name: 'notes:count-all',
+	description: 'Count the notes of every workspace',
+	async run({ forEachWorkspace }) {
+		await forEachWorkspace(async (_database, _accounts, workspaceId) => {
+			console.log(workspaceId, await Note.query().count());
+		});
+	},
+} satisfies NamedCommand;
+```
+
+It stops at the first workspace whose work fails, names it and rethrows the error. The workspaces
+before it stay committed. Without row level security it runs once, for workspace `1`.
 
 ## Transaction work and outcomes
 
@@ -87,38 +101,31 @@ the callback's result, including `undefined`, `false`, zero and an empty string.
 Returning an error-shaped value does not request rollback.
 
 Only SQL that preserves the framework-managed transaction belongs inside these
-callbacks. Explicit transaction-control SQL is unsupported there. Run schema work through an execution
-session outside a transaction. The session API is not a SQL parser or sandbox;
+callbacks. Explicit transaction-control SQL is unsupported there. Run schema work in migrations. The session API is not a SQL parser or sandbox;
 its disposition reports describe the framework's control protocol under this
 statement contract.
 
 Commit waits for admitted descendant operations and their pre-commit cleanup.
-A captured outer command scope's `spawn` creates a sibling, so it cannot borrow a
-transaction session. Execution and transaction capabilities reject use from the
+Execution and transaction capabilities reject use from the
 wrong run or after their owning work closes. Ignoring a waiter does not detach
 the underlying query or allow shutdown to close its connection early.
 
 Cancellation stops new admission and [cancels the running statement](#statement-cancellation).
 It does not roll back successful work merely because its caller's signal changed.
-Explicit acquisition cancellation and metrics are available only when the selected
-driver advertises those capabilities; the PostgreSQL driver advertises both. A custom
-driver without them rejects those acquisition options before checkout.
 
 ## Statement cancellation
 
-When the execution context's signal aborts, because a request is aborted or a deadline
-passes, the PostgreSQL driver asks the server to cancel the statement that is running,
+When the signal of a request, job or task aborts, because a request is aborted or a deadline
+passes, the framework asks the server to cancel the statement that is running,
 pooled or in a transaction. The statement's transaction rolls back. `BEGIN`, `COMMIT`,
-`ROLLBACK` and the statements of post-commit callbacks are left to finish. That exemption
-follows the callback's own execution: a nested `run` that is given the callback's `signal`
-is cancelled when it aborts.
+`ROLLBACK` and the statements of post-commit callbacks are left to finish.
 
 Work that the signal stopped, whether a statement, a transaction or a wait for the pool,
 rejects with `signal.reason` itself. A failure of the database's own that only coincides
 with an abort is still reported as a `PersistenceError`.
 
 When the server does not answer a cancel request by cancelling the statement, the request
-may still be on its way. The driver then closes the connection instead of returning it to
+may still be on its way. The framework then closes the connection instead of returning it to
 the pool, and a transaction on it rolls back instead of committing. A `statement_timeout`
 that ends a statement just as its cancel request is sent reports the same code as an
 answered request, so that connection stays pooled and the request could, in that rare case,
@@ -137,14 +144,11 @@ descendants finish before the next callback starts or the transaction promise
 completes. An observer failure stops later observers and reports committed data;
 it does not retry business work or claim rollback.
 
-Inside a post-commit callback, the execution context exposes the observer’s own
-`signal` and `deadlineAtMs`. Read the signal inside the callback, pass it to I/O,
-and return promptly on cancellation. A captured command scope’s `signal` stays
-with its own `acquire` and `spawn` operations. The runtime logs a warning when
+Post-commit callbacks have their own time budget. The runtime logs a warning when
 joined observer work exceeds `POST_COMMIT_TIMEOUT_MS` and waits for it to settle.
 
-Persistence failures use the canonical `PersistenceError` from
-`@getstrata/core/database/errors`, also exported by the core root. Its `code` is
+Persistence failures use `PersistenceError` from
+`@getstrata/framework/errors`. Its `code` is
 transport-neutral. Transaction failures can expose `data` as `not-started`,
 `committed`, `rolled-back` or `unknown`, plus a tagged observation of the actual
 callback result. Opaque `cause` and `result` fields are non-enumerable and preserve
@@ -159,24 +163,19 @@ no automatic COMMIT retry or transaction replay.
 
 ## Pool admission and PostgreSQL deadlines
 
-Pool capacity belongs to each configured connection in each process. The application
-environment adapter resolveDatabaseOptions accepts these validated settings, in seconds
-except for the connection count:
+Pool capacity belongs to each process. The application reads these validated settings, in
+seconds except for the connection count:
 
-| Variable              | Default | Meaning                                                                |
-| --------------------- | ------: | ---------------------------------------------------------------------- |
-| DB_POOL_MAX           |       5 | Maximum native pool connections per configured connection and process. |
-| DB_POOL_IDLE_TIMEOUT  |      30 | Native idle-connection retirement interval.                            |
-| DB_POOL_MAX_LIFETIME  |    3600 | Native connection lifetime.                                            |
-| DB_CONNECTION_TIMEOUT |      10 | Native connection-establishment deadline.                              |
-| DATABASE_POOL_TIMEOUT |      10 | Framework acquisition deadline for transactions and ordinary SQL.      |
+| Variable              | Default | Meaning                                                           |
+| --------------------- | ------: | ----------------------------------------------------------------- |
+| DB_POOL_MAX           |       5 | Maximum native pool connections per process.                      |
+| DB_POOL_IDLE_TIMEOUT  |      30 | Native idle-connection retirement interval.                       |
+| DB_POOL_MAX_LIFETIME  |    3600 | Native connection lifetime.                                       |
+| DB_CONNECTION_TIMEOUT |      10 | Native connection-establishment deadline.                         |
+| DATABASE_POOL_TIMEOUT |      10 | Framework acquisition deadline for transactions and ordinary SQL. |
 
-The environment adapter requires integer values; pool size and acquisition timeout must
-be positive. Other durations accept zero and pass it through to Bun. Low-level connection
-definitions accept poolTimeout in seconds, including fractional values from 0.001 to
-2147483.647. Low-level native construction defaults to max: 10; the application
-environment adapter explicitly supplies its documented default of 5. Set capacity
-explicitly when mixing construction paths.
+The settings are integers; pool size and acquisition timeout must be positive. The other
+durations accept zero and pass it through to Bun.
 
 An acquisition timeout ends the caller's wait and prevents that attempt from admitting
 SQL later. The framework still owns a native reservation that ignores cancellation:
@@ -202,7 +201,7 @@ provider's policy before setting it.
 A transaction can set a more specific budget without leaving session state for another
 borrower:
 
-    await db.transaction(async (tx) => {
+    await DB.transaction(async (tx) => {
         await tx.execute({ text: "SET LOCAL statement_timeout = '2s'", params: [] });
         await tx.execute({ text: "SET LOCAL lock_timeout = '250ms'", params: [] });
         await tx.execute({
@@ -214,54 +213,3 @@ borrower:
 A server cancellation remains a real SQL failure. Let the transaction roll back; a caught
 SQL error does not repair it. A timeout or connection loss around COMMIT is not proof of
 rollback, and automatic replay can duplicate committed work.
-
-## Pool observations
-
-Every framework PostgreSQL pool observes ordinary SQL and transaction checkouts. Resolve
-DATABASE_POOL_METRICS_TOKEN from the owning application's services when assembling
-routes, then borrow that capability:
-
-    import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-    import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
-
-    const routes = createMetricsRoutes({
-        authorization: { production: true, token: metricsToken },
-        databasePools: scope.resolve(DATABASE_POOL_METRICS_TOKEN),
-    });
-
-The same databasePools option is accepted by createMetricsRuntime. It does not own or
-close pools. Scraping copies process-local counters; it never reserves a connection,
-executes SQL, initializes another pool or resets counters.
-
-Each series has the configured connection name, never an automatically derived URL,
-query, user identifier or error message. Values are per application pool instance in the
-current process:
-
-- strata_database_pool_inflight: native reservations held until release or discard is
-  acknowledged. An idle transaction still holds its slot; this is not a running-query count.
-  A disposal without acknowledgement remains visible rather than being reported as free.
-- strata_database_pool_waiting: admitted acquisitions whose caller is still waiting.
-  This includes connection establishment as well as native pool queuing.
-- strata_database_pool_native_unsettled: native reserve promises awaiting settlement,
-  including abandoned requests when the native client ignores cancellation.
-- strata_database_pool_acquisition_duration_seconds: cumulative checkout histogram,
-  with fixed outcome labels acquired, failed, aborted, timed_out and closed.
-  Duration ends when the framework acquisition settles, not when late cleanup finishes.
-
-An acquired slot can subsequently execute failing SQL; that does not change its checkout
-outcome. Existing opt-in transaction acquisition metrics remain separate and cover only
-explicitly instrumented transactions. Raw createBunSqlPool calls outside the framework
-wrapper are not included.
-
-A sustained waiting count or rising acquisition duration indicates admission pressure.
-Compare it with configured capacity, query latency, lock waits and worker concurrency
-before increasing pool size. Sum the capacity of every named pool across web processes,
-workers and other deployed processes; leave PostgreSQL capacity for operations, migrations
-and administration. The wrapper does not invent physical server counts or a capacity ratio
-for an externally supplied native pool. PostgreSQL and external poolers need their own
-observations.
-
-Custom pool adapters may omit the observation port. If a configured pool cannot be
-observed, the collector reports strata_database_pool_collector_success 0 and omits pool
-samples for that scrape; it does not fabricate zero utilization. Keep the metrics
-endpoint authenticated when exposing operational data.

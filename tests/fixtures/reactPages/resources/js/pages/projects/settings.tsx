@@ -1,5 +1,5 @@
 /** A page that does not hydrate: its form posts as plain HTML. */
-import { Form, useForm } from '@getstrata/bootstrap/react';
+import { Form, useForm } from '@getstrata/framework/react';
 
 export default function Settings({ project }: { project: { id: number; name: string } }) {
 	const form = useForm(

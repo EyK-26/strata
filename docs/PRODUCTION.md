@@ -41,8 +41,8 @@ FEATURE_PUBLIC_READS=false
 ```
 
 Every boot first checks the typed variables the framework reads (drivers, modes, integers and
-`true`/`false` flags) against `frameworkEnvSchema` from `@getstrata/bootstrap`, before the
-secrets checks, provisioning, migrations or any connection. One `EnvValidationError` lists every
+`true`/`false` flags) against the framework's schema, before the
+secrets checks, provisioning, migrations or any connection. One error lists every
 invalid value, for example:
 
 ```text
@@ -63,7 +63,7 @@ in production, including schema defaults and URL-encoded credentials in a connec
 string. Diagnostics name the field and omit its value. Use `required` for credentials
 that must be present. The framework cannot infer every application's secret names.
 
-Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`. Check configuration before promotion from inside the app, with the environment the deployment uses:
+Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup checks the production secrets. Check configuration before promotion from inside the app, with the environment the deployment uses:
 
 ```bash
 APP_ENV=production bun strata secrets:check
@@ -166,7 +166,7 @@ bun run outbox:work
 
 Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require `QUEUE_DRIVER=redis` and `REDIS_URL`. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
 
-Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (default 30 seconds). The acceptance Compose stack sets `STOP_GRACE_PERIOD` to 35 seconds by default for its HTTP and worker services. Increase the grace period when you raise the application budget. The CLI forwards SIGINT/SIGTERM. A signal sent to the whole process group (Ctrl-C, systemd's default `KillMode=control-group`, GNU `timeout`) reaches each process more than once within milliseconds; every delivery within one second of the first counts as one request and drains. A second signal a second or more later forces exit code 1. If the `strata start` or `strata dev` wrapper is killed outright (SIGKILL), its server notices within 250 ms that its parent is gone and shuts down as on SIGTERM, within `SHUTDOWN_TIMEOUT_MS`. The same holds one level up: when the `bun run` or `bun strata` runner that started `strata start`, `queue:work`, `outbox:work` or `schedule:run` is killed outright, the command shuts down gracefully (see [lifecycle](LIFECYCLE.md)). A wrapper started under a Bun `--no-orphans` ancestor inherits that mode (`BUN_FEATURE_FLAG_NO_ORPHANS`), and Bun then kills the server outright when the wrapper dies, without this graceful stop. Application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes. `bun strata migrate:rollback` runs outside `local`, `development` and `test` (including staging and any unrecognised `APP_ENV`) only with `--force`. The application's `migrations.rollback(environment, { force: true })`, which `buildApplication` returns and the command calls, applies the same rule to the environment it is given.
+Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (default 30 seconds). The acceptance Compose stack sets `STOP_GRACE_PERIOD` to 35 seconds by default for its HTTP and worker services. Increase the grace period when you raise the application budget. The CLI forwards SIGINT/SIGTERM. A signal sent to the whole process group (Ctrl-C, systemd's default `KillMode=control-group`, GNU `timeout`) reaches each process more than once within milliseconds; every delivery within one second of the first counts as one request and drains. A second signal a second or more later forces exit code 1. If the `strata start` or `strata dev` wrapper is killed outright (SIGKILL), its server notices within 250 ms that its parent is gone and shuts down as on SIGTERM, within `SHUTDOWN_TIMEOUT_MS`. The same holds one level up: when the `bun run` or `bun strata` runner that started `strata start`, `queue:work`, `outbox:work` or `schedule:run` is killed outright, the command shuts down gracefully (see [lifecycle](LIFECYCLE.md)). A wrapper started under a Bun `--no-orphans` ancestor inherits that mode (`BUN_FEATURE_FLAG_NO_ORPHANS`), and Bun then kills the server outright when the wrapper dies, without this graceful stop. Application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes. `bun strata migrate:rollback` runs outside `local`, `development` and `test` (including staging and any unrecognised `APP_ENV`) only with `--force`.
 
 See [lifecycle](LIFECYCLE.md), [queues](QUEUES.md), and [scheduler ownership](SCHEDULER.md). Production scheduling uses Redis coordination by default; effects still require application idempotency, and leases do not supply database fencing or automatic catch-up.
 

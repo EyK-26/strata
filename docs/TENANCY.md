@@ -206,14 +206,8 @@ Opaque token issuance uses this same policy. Requests intersect the stored
 scopes with current grants, so a downgrade takes effect immediately.
 Restoring membership cannot enlarge the original token scopes.
 
-Inside a trusted tenant transaction, use the helpers from
-`@getstrata/bootstrap/membershipService`. Call `changeWorkspaceMember` with
-the authenticated actor and the desired action. An owner may change another
-member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
-account under its identified-account policy, as the generated accept route does.
-
 A request that stores another account's id, an assignee for instance, checks it with the
-`activeWorkspaceMember()` database rule from the same module. It accepts the id of an active
+`activeWorkspaceMember()` database rule from `@getstrata/framework/auth`. It accepts the id of an active
 account (`users.is_active`) with an active membership of the current workspace and refuses
 everything else with one message. Account ids are integers. The rule exists only for workspace
 (RLS) tenancy, so generators omit it with `--tenancy=none`. It takes no row lock: an application
@@ -300,64 +294,36 @@ operation before dispatch and recheck permissions for user-dependent work.
 Configure the same application prefix and token pepper on producers and
 workers. Strata derives a separate signing key for the queue. Changing the
 prefix or rotating the pepper invalidates outstanding signatures. Drain
-queued and failed jobs before either change. Supplying a custom
-`queue.identity` replaces automatic signing with your own admission policy.
+queued and failed jobs before either change.
 
-For a user-authorized job configure `queue.identity.handoff` using
-`createQueueHandoff` from `@getstrata/core/queue/createAppQueue`. Use
-`createIdentityQueue` to sign the selected tenant and principal from the
-established request. Carry the account `id`, `authVersion`, current `abilities`
-and any `tokenId`. Allow unsigned application jobs only by name in
-`queue.identity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
-always admitted. Keep system actors separate from user actions.
-
-For example, set the identity with a dedicated application key and stable audience:
+A job that acts for a user carries that user's id. Before acting, the handler checks the
+permission again, because it may have changed between dispatch and execution.
+`activeWorkspaceMember()` passes an active account with an active membership of the job's
+workspace; check what the action needs of your own records in the same transaction:
 
 ```ts
-import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
+import { activeWorkspaceMember } from '@getstrata/framework/auth';
+import { defineJob } from '@getstrata/framework/queue';
 
-export default defineApplication({
-	name: 'orders',
-	auth,
-	queue: {
-		identity: {
-			handoff: createQueueHandoff({ key: queueSigningKey, audience: 'orders' }),
-			systemJobs: ['orders.expire'],
-		},
+export const archiveProject = defineJob({
+	name: 'projects.archive',
+	tenantScope: 'database',
+	async handle(payload: { projectId: number; userId: number }, context) {
+		if ((await activeWorkspaceMember()(payload.userId)) !== undefined) {
+			return;
+		}
+
+		await context.tenantDatabase!.execute({
+			text: 'UPDATE projects SET archived = true WHERE id = $1 AND owner_id = $2',
+			params: [payload.projectId, payload.userId],
+		});
 	},
 });
 ```
 
-Obtain `queueSigningKey` from your deployment secrets and use the same bytes and audience
-in all producers and workers.
-
-Inside an ordinary job handler pass its verified context to the following
-helper. A command supplies its trusted principal and tenant alongside its
-database and policy ports. Never take authority from an action payload.
-
-```ts
-await runWorkspaceAction(
-	context,
-	workspace,
-	{
-		role: 'admin',
-		ability: 'workspace:manage',
-	},
-	(tx, actor) =>
-		changeWorkspaceMember(tx, actor, {
-			action: 'invite',
-			emailLookup: services.accounts.emailIdentifier(email),
-			storedEmail: services.accounts.emailColumns(email).email,
-			role: 'member',
-		}),
-);
-```
-
-The helper records the invitation and returns whether the address is due an email. It
-sends nothing: only the membership route emails invitations. Here `services` is the
-application's account services and `workspace` is the same `createWorkspacePolicy` instance used for HTTP.
-The helper owns the tenant transaction and locks the live account, optional
-token and membership through the write. Use an ordinary job context so the helper can open a short scoped transaction.
+Take the user's id from the signed-in request that dispatches the job, never from a request
+body. The job sees a role changed after dispatch only if the handler checks the role,
+and revoking the user's token does not stop it.
 
 ## Default tenant for anonymous requests
 
@@ -367,7 +333,7 @@ Anonymous tenant selection is independent of public-read admission. `FEATURE_PUB
 
 ## Background jobs
 
-Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. Execution envelopes name a tenant by id only (`tenant: { id }`, a `TenantRef`); a `slug` or any other field is rejected at admission. A job whose verified envelope carries a tenant id has that tenant resolved through the application's `tenants.resolve` before the attempt starts, and runs inside the resolved `TenantContext`, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be established, the attempt fails before the job is constructed. A missing or mismatched tenant, or an answer that cannot be copied (a throwing property getter, or metadata `structuredClone` rejects), is recorded as a failed job at once. A resolver that throws is retried within the queue retry policy, then recorded. `context.tenant` is a frozen copy of the resolved `TenantContext`, so later changes to the resolver's object (a cached one, for example) cannot move the running job to another tenant. Outbox listeners get the same copy. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant-signed jobs receive no unscoped session. With a configured policy, use `await context.withTenantDatabase(work)` for a short transaction restricted to that verified tenant. Keep external calls outside the callback. A retry resolves the tenant again and opens fresh transactions. System jobs without a tenant get the application session and run outside the caller's tenant cache partition, including inline dispatch.
+A job touching RLS tables runs in a fresh execution of its own. A tenant ID in arbitrary queue payload data is not trusted identity. The signature binds the application, job name and payload. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. A signature names a tenant by id only. A job that carries a tenant id has that tenant resolved through the application's `tenants.resolve` before the attempt starts, and runs inside the resolved workspace, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be established, the attempt fails before the job is constructed. A missing or mismatched tenant, or an answer that cannot be copied (a throwing property getter, or metadata `structuredClone` rejects), is recorded as a failed job at once. A resolver that throws is retried within the queue retry policy, then recorded. `context.tenant` is a frozen copy of the resolved workspace, so later changes to the resolver's object (a cached one, for example) cannot move the running job to another tenant. Outbox listeners get the same copy. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant-signed jobs receive no unscoped session. Use `await context.withTenantDatabase(work)` for a short transaction restricted to that verified tenant. Keep external calls outside the callback. A retry resolves the tenant again and opens fresh transactions. System jobs without a tenant get the application session and run outside the caller's tenant cache partition, including inline dispatch.
 
 To have the framework do that for a whole job, set `tenantScope: 'database'`:
 
@@ -385,10 +351,10 @@ const RebuildReport = defineJob({
 });
 ```
 
-- Each attempt runs inside `runWithTenantDatabase` for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
+- Each attempt runs in one transaction for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
 - The attempt is one transaction: its writes commit together or roll back together, and a retried attempt starts clean. Keep such jobs short, and avoid slow external calls inside them, since the transaction holds a connection for the whole attempt.
 - A scoped job dispatched without a tenant fails and is recorded as a failed job.
-- Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
+- It needs PostgreSQL row-level security (`tenancy: 'rls'`).
 
 The generated `webhook.dispatch` job reads its subscription and records the delivery through `context.withTenantDatabase` when a tenant dispatched it, and through the job's owned `context.database` otherwise. A blocked outbound URL is recorded as a failed delivery and retried within the queue's bound; it never fails the write that dispatched it, because dispatch happens after commit.
 
@@ -396,14 +362,13 @@ Owned session transactions defer after-commit model effects until durability. A 
 
 ## Tenant context shape
 
-`TenantContext` is `{ id, slug, metadata? }`. It has no index signature: put application
+A workspace in context is `{ id, slug, metadata? }`. It has no index signature: put application
 fields (plan, region, locale) in `metadata`, which your `tenants.resolve` fills from the
 tenant row. HTTP keeps only these three fields when it snapshots the resolved tenant.
 
 ## Tenant-scoped cache
 
-When RLS is enabled, the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. `createCacheStore` wraps every driver
-(array or Redis) in a `ScopedCacheStore`. On each call it resolves the active tenant
+When RLS is enabled, the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. Every cache driver (array or Redis) resolves the active tenant on each call
 from the tenant context that middleware, owned executions and the outbox worker set.
 Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one tenant
 can neither read nor flush another tenant's entries. Application-wide keys and tags are
@@ -421,58 +386,32 @@ cached reads too.
   `clear()` removes every entry, all tenants included. `size()` always reports the
   whole store.
 - Automatic model-cache invalidation records the writer's partition in the
-  `cache.invalidate-tags` job payload as `scope`. The system job flushes that partition
-  through `runInCacheScope`, even though the system job carries no tenant context.
+  `cache.invalidate-tags` job payload as `scope`. The system job flushes that partition, even though the system job carries no tenant context.
   A payload must carry `scope` (`null` outside any tenant); the job rejects one without it.
 - A scoped entry stores each application tag twice (in its partition and as a
   cross-partition alias) plus one membership tag. Every driver allows 32 tags per entry,
   which leaves 15 application tags per scoped entry.
 
-Commands and scheduled tasks are application-wide work: they run outside any tenant, even
-when the execution envelope names one. To do per-tenant work in a command or scheduled task,
-import `runWithTenantDatabase` from `@getstrata/core/tenant/tenantDatabaseScope` and
-call it with `(database, policy, tenant, work)`. It establishes the tenant database scope and the tenant context together, so cache reads and
-writes inside it use that tenant's partition. Without it, they use the application-wide
-cache.
+Commands and scheduled tasks start outside any tenant and use the application-wide cache. A
+command or script enters one workspace with `withWorkspace(id, ...)`, which gives the work that
+workspace's transaction and cache partition (see
+[scripts and commands](DATABASE-SESSIONS.md#scripts-and-commands)). For every workspace on a
+schedule, use `schedule.forEachTenant` (see [scheduler](SCHEDULER.md)).
 
-A command or job whose envelope has a system actor and no tenant
-(`{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } }`, or
-`kind: 'job'` in a scheduled task) may enter any tenant, one after another:
-
-```typescript
-await app.invoke(
-	{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } },
-	async ({ database, policy }) => {
-		for (const tenant of tenants) {
-			await runWithTenantDatabase(database, policy, tenant, (tx) => buildReport(tx));
-		}
-	},
-);
-```
-
-Each scope is its own transaction. Entering a different tenant inside another tenant's
-transaction is refused. An envelope that names a tenant, a request, and an execution
-without a system actor can enter only the envelope's tenant (`Established tenant identity
-mismatch.`).
-
-To share one cache across tenants, opt out: `cache: { tenantScoped: false }` in `defineApplication`,
-or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
+To share one cache across tenants, opt out: `cache: { tenantScoped: false }` in `defineApplication`. Do this only if
 every key and tag your application uses is already tenant-qualified or genuinely
-global. If code must target a known partition, wrap it in
-`runInCacheScope(tenantCacheScope(tenant), work)` from
-`@getstrata/core/cache/tenantCacheScope`. Pass `null` instead to target the
-application-wide cache.
+global.
 
 ### Application metadata and quota policies
 
-Core tenant context requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
+Core tenant context requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. The default resolver selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
 
 With tenancy enabled, supply an asynchronous application resolver as `tenants.resolve` (see [shared tenant lookups](#shared-tenant-lookups-across-adapters)). It must return the ID it was asked for. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers use the same `tenants.resolve`.
 
-Set a synchronous quota function as `throttles.api.quota` in `defineApplication` for the throttled API routes, or pass `quotaPolicy` directly to `createThrottleMiddleware` / `createMemoryThrottleMiddleware`:
+Set a synchronous quota function as `throttles.api.quota` in `defineApplication` for the throttled API routes:
 
 ```ts
-import { defineApplication } from '@getstrata/bootstrap/application';
+import { defineApplication } from '@getstrata/framework/application';
 
 export default defineApplication({
 	name: 'campus',
@@ -487,15 +426,15 @@ export default defineApplication({
 
 The policy receives the request, current tenant, framework-resolved user/token/client identity, registered route template (or `__unmatched__`) and configured base limit. It returns a non-negative safe integer: zero denies every request. Missing/unknown metadata should use an application-defined conservative limit. The policy runs before store consumption; invalid results or exceptions produce a secret-safe 503. Keep it fast and synchronous: load metadata in the trusted tenant resolver, rather than making provider calls in the policy. The fixed window (`decaySeconds`) and bucket namespace/tenant/method/route/identity remain framework mechanisms. Changing a quota does not reset its current counter. Redis increment and expiry stay atomic; Redis failures still produce 503 without a local fallback. All replicas must deploy the same policy and window configuration.
 
-Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota does not loosen them. Explicit local throttles can use the same policy; their counters stay in one process (see [below](#bounded-process-local-throttles)).
+Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota does not loosen them.
 
 Without a quota policy, tenant metadata never changes a limit: plan-based limits come from an application policy and metadata resolver. Generated tenant seeds insert only the slug.
 
 ### Bounded process-local throttles
 
-The memory throttle store uses a fixed window for each scope and window length. Each pair retains up to 10,000 hashed identity buckets by default (`maxBuckets`, configurable from 1 to 1,000,000). Each attempt prunes up to 32 expired buckets (`pruneBatchSize`, from 1 to 1024) plus its own expired entry. Expiry uses a monotonic clock. The store needs no background timer. Windows must be finite, non-negative and at most 2,147,483,647 milliseconds.
+Without Redis, throttles use a memory store with a fixed window for each scope and window length. Each pair retains up to 10,000 hashed identity buckets by default (`maxBuckets`, configurable from 1 to 1,000,000). Each attempt prunes up to 32 expired buckets (`pruneBatchSize`, from 1 to 1024) plus its own expired entry. Expiry uses a monotonic clock. The store needs no background timer. Windows must be finite, non-negative and at most 2,147,483,647 milliseconds.
 
-A full store rejects new identities with the framework's 503/Retry-After response, except for the kernel's API limit: there, later identities share one overflow bucket per limit, sized for `overflowIdentities` identities (default 100), and past 1,024 distinct limits per window it answers 503. Login, registration and SCIM never overflow, so a flood of identities cannot raise the attempts allowed against one account. Existing identities keep their counters, including lockouts: eviction of live buckets would allow identity flooding to reset those limits. Bounds apply per scope (API, login, registration, or a custom `keyPrefix`) and window length within a store, at most 64 such pairs per store; a middleware with its own store has its own bounds. Expose `stats()` for retained bucket count, last bounded pruning batch and disposal state; call `dispose()` to clear owned state and reject subsequent use. These stores remain local to one process and do not provide cross-replica rate limits.
+A full store rejects new identities with the framework's 503/Retry-After response, except for the kernel's API limit: there, later identities share one overflow bucket per limit, sized for `overflowIdentities` identities (default 100), and past 1,024 distinct limits per window it answers 503. Login, registration and SCIM never overflow, so a flood of identities cannot raise the attempts allowed against one account. Existing identities keep their counters, including lockouts: eviction of live buckets would allow identity flooding to reset those limits. Bounds apply per scope (API, login, registration, or a custom `keyPrefix`) and window length within a store, at most 64 such pairs per store; a middleware with its own store has its own bounds. These stores remain local to one process and do not provide cross-replica rate limits.
 
 Local and Redis throttles group attempts by application namespace, tenant, method, registered route and trusted identity. Unknown paths share `__unmatched__`. Login attempts also use normalized email. SCIM counts a bearer token that resolves to a tenant under that tenant and a hash of the token. A missing token, or one that resolves to no tenant, is counted under the client address, so guessed tokens share one bucket per address instead of creating a bucket per guess.
 
@@ -505,15 +444,13 @@ An application's routes share one throttle store. The application opens it on fi
 
 A throttled route counts each request once. A request whose bearer token, Basic credential or session cookie is not accepted counts against the client address, like an anonymous request, and answers 401 until that limit is spent, then 429. The framework applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. Every API route is under the request limit, shown as `throttle:api` in the route inventory, unless it names a throttle of its own; a web route takes it with `throttle: "api"`, as the framework's single sign-on routes do. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. An application names its own limits in the same setting, `throttles: { uploads: { maxAttempts: 10, decaySeconds: 60 } }` of `defineApplication`, and selects one with `throttle: "uploads"`. A named throttle replaces the API quota on its route and counts per route, tenant and caller under its own `route-throttle:<name>` key prefix, so it never shares counters with the API, credential or SCIM limits. An undeclared name fails when the route is declared. `api` takes only `quota`, and `login` and `register` cannot be set. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
 
-The application disposes its throttles after HTTP drain and telemetry flush. Direct middleware users call `dispose()` themselves.
+The application disposes its throttles after HTTP drain and telemetry flush.
 
 Distributed throttles do not fall back to memory during a Redis outage.
 
 ### Distributed throttle ownership
 
 Redis throttles use one atomic increment and expiry operation. The SCIM limiter looks up a valid token’s tenant before authentication enters its RLS scope. Unrecognized credentials are counted per client address outside any tenant. SCIM has a separate quota and returns JSON with status 429 at the limit. Malformed counters, connection failures and command timeouts return 503 with `Retry-After`.
-
-For standalone SCIM middleware, `createScimThrottleMiddleware()` accepts `commandTimeoutMs`, `redisClient` and `keyPrefix`. You can also supply an existing `store`. Disposing the middleware leaves an injected store or client open for its owner to close. When the application shuts down, it drains admitted HTTP requests before closing its resources.
 
 Use the same application namespace and bucket configuration on every replica. The default SCIM key prefix is `scim-throttle`.
 
@@ -545,11 +482,10 @@ abort signal cancels the lookup; outside HTTP, cancellation follows that signal 
 application lifecycle. Without it, production serves workspace 1 on the `APP_URL` host
 only, and a production boot (and `bun strata secrets:check`) prints a warning that says so.
 Proxy trust comes from the boot's `TRUSTED_PROXIES` and `TRUST_FORWARDED_HOST`.
-`CORE_PUBLIC_TENANCY_TOKEN` and HTTP admission use the same resolver.
 
-The application owns the approved-domain directory, its uniqueness, administrative changes and persistence. The framework passes only a normalized hostname (case folded, IDNA encoded, one terminal dot removed, port omitted), validates the positive safe-integer identity, then uses the ordinary tenant resolver and RLS scope. Use the exported `normalizeTenantHostname` for domain storage. Unknown hosts or missing tenants return 403, with no default-tenant fallback. Resolver outages propagate through the normal error boundary and never select another tenant. Production/staging anonymous requests without a public resolver are denied, including login pages; single-tenant `TENANCY_DRIVER=none` retains its existing synthetic identity.
+The application owns the approved-domain directory, its uniqueness, administrative changes and persistence. The framework passes only a normalized hostname (case folded, IDNA encoded, one terminal dot removed, port omitted), validates the positive safe-integer identity, then uses the ordinary tenant resolver and RLS scope. Store domains in that form. Unknown hosts or missing tenants return 403, with no default-tenant fallback. Resolver outages propagate through the normal error boundary and never select another tenant. Production/staging anonymous requests without a public resolver are denied, including login pages; single-tenant `TENANCY_DRIVER=none` retains its existing synthetic identity.
 
-The native server records the immediate socket peer separately from the forwarded/client address. `X-Forwarded-Host` is believed only when `TRUST_FORWARDED_HOST=true` and the socket peer is listed in `TRUSTED_PROXIES` (addresses or CIDR ranges, maximum 128; the same list that names the client address). Listing a proxy for client addresses alone does not let it choose the host. Absent/unknown peers, `TRUSTED_PROXY_HOPS` and untrusted forwarded headers cannot affect selection. A trusted proxy must overwrite that header with a single original authority, reject unexpected public hosts at ingress, and restrict backend reachability. Comma-separated/malformed forwarded authorities fail closed. The `Forwarded` header is not a host-trust input. Custom transports must set `RequestMeta.ipAddress`, `RequestMeta.peerAddress` and `RequestMeta.forwardedHostTrusted` from their actual socket (`createProxyTrust` computes the first and last); never derive the peer from a header. Missing peer metadata never grants proxy trust. Unix socket transports can use a preserved direct Host without forwarded-host trust.
+The native server records the immediate socket peer separately from the forwarded/client address. `X-Forwarded-Host` is believed only when `TRUST_FORWARDED_HOST=true` and the socket peer is listed in `TRUSTED_PROXIES` (addresses or CIDR ranges, maximum 128; the same list that names the client address). Listing a proxy for client addresses alone does not let it choose the host. Absent/unknown peers, `TRUSTED_PROXY_HOPS` and untrusted forwarded headers cannot affect selection. A trusted proxy must overwrite that header with a single original authority, reject unexpected public hosts at ingress, and restrict backend reachability. Comma-separated/malformed forwarded authorities fail closed. The `Forwarded` header is not a host-trust input. Missing peer metadata never grants proxy trust. Unix socket transports can use a preserved direct Host without forwarded-host trust.
 
 Host selection applies to signed-in requests as well as anonymous requests. Changing hosts rechecks workspace membership. SCIM uses its separate provisioning credential and tenant selection. Keep the canonical URL for signed links.
 
@@ -566,17 +502,9 @@ The built-in workspace lookup refuses a suspended workspace; a custom one owns t
 
 Core tenant and account lookups use typed queries with bound identifiers. Under RLS, keep tenant-specific work on the database session supplied to the request or job.
 
-### Development identities without account tables
-
-`GuestGuard` marks an enabled local header identity with the trusted `guest` credential source. Its workspace comes from the approved host, or from the development tenant header, like anyone else's. `TENANT_DEV_HEADERS=true` is still required for local `x-tenant-id` selection. Otherwise local requests use the default tenant or an approved host. In production/staging, missing or unknown host mappings fail closed; a development identity's role does not grant a tenant-header override. The ordinary `GuestGuard` production refusal remains in effect.
-
-Such a user has no account and so no membership: under `tenancy: "rls"` it is refused wherever a signed-in request needs one.
-
 An unavailable membership database is an error. Never fall back to the default tenant.
 
 For tenant-owned resources, set ownership from the request’s tenant context and define a policy for each permitted action. Use [the RLS module generator](BUILDING-APPS.md) to create the table policies and model together.
-
-When registering `GuestGuard` under a named or default guard, preserve its `guest` credential source. See [authentication](AUTH.md) for CSRF behavior.
 
 ### Files and identifiers
 

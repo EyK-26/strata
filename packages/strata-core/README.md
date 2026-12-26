@@ -1,38 +1,20 @@
 # @getstrata/core
 
-Database models, HTTP utilities, authentication, queues, mail, storage, and security for [Strata](https://github.com/EyK-26/strata/blob/main/README.md) applications. Requires Bun >=1.5.0.
+A part of [Strata](https://github.com/EyK-26/strata/blob/main/README.md) that
+`@getstrata/framework` is built on. Requires Bun >=1.5.0.
 
-Start an application with the generator:
+An application does not list or import this package. It depends on the framework and the command
+line:
+
+```bash
+bun add @getstrata/framework @getstrata/cli
+```
+
+Start a new application with the generator:
 
 ```bash
 bunx create-strata my-app
 ```
-
-To add the runtime library to an existing project:
-
-```bash
-bun add @getstrata/core
-```
-
-Use focused public subpaths. Ordinary models extend `defineModel`; fields supply both runtime metadata and inferred attribute types:
-
-```typescript
-import { defineModel, field } from '@getstrata/core/database/model';
-
-export class Note extends defineModel({
-	table: 'notes',
-	fields: { id: field.number(), body: field.string() },
-}) {
-	static $fillable = ['body'] as const;
-	static $timestamps = false;
-}
-```
-
-Register the class with the application, then query through the current execution's `database.model(Note)`. Inside a transaction, use its supplied database session. Schema changes belong in migrations.
-
-Other public APIs include `FormRequest` from `@getstrata/core/http/formRequest`, `Policy` from `@getstrata/core/auth/policy`, and response helpers from `@getstrata/core/http/response`. For application tests, `@getstrata/bootstrap/testing` provides `useApplication`; see the testing guide.
-
-See the [project README](https://github.com/EyK-26/strata/blob/main/README.md) and the guides for [databases](https://github.com/EyK-26/strata/blob/main/docs/DATABASE.md), [authentication](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md), [tenancy](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md), [queues](https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md), [storage](https://github.com/EyK-26/strata/blob/main/docs/STORAGE.md), and [media](https://github.com/EyK-26/strata/blob/main/docs/MEDIA.md).
 
 ## Package build layout
 
@@ -50,5 +32,3 @@ public entry does not install or activate them.
 Run bun run build:framework and bun run verify:framework for the emitted graph, public
 identities, optional-peer checks and cold installed-layout imports. The generated-app
 verification additionally checks installed tarballs and TypeScript declarations.
-
-Use the [ORM reference](https://github.com/EyK-26/strata/blob/main/docs/ORM-REFERENCE.md) for query, schema and relationship options, and the [public API catalog](https://github.com/EyK-26/strata/blob/main/docs/API-REFERENCE.md) for import paths. The installed declaration files provide complete generic signatures; no framework source checkout is required.

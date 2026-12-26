@@ -50,7 +50,7 @@ A connection can fail after commit before the operator receives success. Inspect
 `bun strata auth:provision-admin` validates its input within bounds, reports failures without credentials and calls the `accountCommands.provisionInitialAdmin` of an application whose `auth` has accounts. It writes the account directory's user columns and the transactional claim. For a custom identity schema or administrator policy, register a distinct command such as `ops:provision-admin` in `src/commands`. Built-in command names are reserved. `withDatabase` and `withWorkspace` pass a command the `accounts` helper that seeds have: it hashes the password, stores the address the way sign-in looks it up and, under RLS, adds the workspace membership. It leaves an address that already has an account as it is, and enforces no password rule of its own.
 
 ```ts
-import type { NamedCommand } from '@getstrata/bootstrap/contracts';
+import type { NamedCommand } from '@getstrata/framework/application';
 
 export default {
 	name: 'ops:provision-admin',

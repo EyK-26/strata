@@ -20,7 +20,7 @@ async function makeJobCommand(...args: string[]): Promise<void> {
 
 	const payloadType = `${baseName}Payload`;
 
-	const content = `import { defineJob } from "@getstrata/bootstrap/jobs";
+	const content = `import { defineJob } from "@getstrata/framework/queue";
 
 interface ${payloadType} {
   readonly id: number;

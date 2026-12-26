@@ -39,7 +39,7 @@ const table = (name: string, columns: ReturnType<typeof column>[], readable = tr
 	constraints: [],
 });
 
-const SHOP = `import { defineModel, field } from "@getstrata/core/database/model";
+const SHOP = `import { defineModel, field } from "@getstrata/framework/model";
 
 export class Shop extends defineModel({
   table: "shops",
@@ -47,7 +47,7 @@ export class Shop extends defineModel({
 }) {}
 `;
 
-const PRODUCT = `import { defineModel, field } from "@getstrata/core/database/model";
+const PRODUCT = `import { defineModel, field } from "@getstrata/framework/model";
 import { Shop } from "./Shop.ts";
 
 export class Product extends defineModel({
@@ -102,7 +102,7 @@ async function application(register = 'export const models = [Product, Shop];', 
 import { UNOPENED_POSTGRES } from ${JSON.stringify(resolve(harness, '../isolatedPostgres.ts'))};
 import { Product } from "./models/Product.ts";
 import { Shop } from "./models/Shop.ts";
-import { defineModel, field } from "@getstrata/core/database/model";
+import { defineModel, field } from "@getstrata/framework/model";
 
 ${extra}
 ${extra ? 'export const models = [Product, Shop, Comment];' : register}
@@ -664,12 +664,12 @@ test('model:sync prints the lines that expose a column and where a removed one i
 	const stamp = 'added: [rule.nullable(), rule.timestamp()],';
 
 	for (const line of [
-		'src/http/requests/StoreProductRequest.ts, in the rules (import rule from "@getstrata/core/validation/rules"):\n    ' +
+		'src/http/requests/StoreProductRequest.ts, in the rules (import rule from "@getstrata/framework/validation"):\n    ' +
 			stamp,
-		'src/http/requests/UpdateProductRequest.ts, in the rules (import rule from "@getstrata/core/validation/rules"):\n    added: [rule.sometimes(), rule.nullable(), rule.timestamp()],',
+		'src/http/requests/UpdateProductRequest.ts, in the rules (import rule from "@getstrata/framework/validation"):\n    added: [rule.sometimes(), rule.nullable(), rule.timestamp()],',
 		'src/db/factories/ProductFactory.ts, in the definition:\n    added: null,',
 		'src/db/seeders/ProductSeeder.ts, in the values passed to create():\n    added: null,',
-		'src/http/resources/ProductResource.ts, in the resource (import serializeDate from "@getstrata/core/http/resources"):\n    added: { schema: ',
+		'src/http/resources/ProductResource.ts, in the resource (import serializeDate from "@getstrata/framework/http"):\n    added: { schema: ',
 		'tests/feature/ProductResource.test.ts, in const values:\n    added: ',
 		'tests/feature/ProductResource.test.ts, in const changes:\n    added: ',
 		'  gone is still named here:\n    src/http/resources/ProductResource.ts:1: const shown = (record) => record.gone;',

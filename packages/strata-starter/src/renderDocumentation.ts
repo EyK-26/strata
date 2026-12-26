@@ -18,7 +18,7 @@ const GUIDES = 'https://github.com/EyK-26/strata/blob/main/docs';
 
 /** The first feature test an author reads, in the README and in AGENTS.md. */
 export const FEATURE_TEST_EXAMPLE = `import { test } from "bun:test";
-import { useApplication } from "@getstrata/bootstrap/testing";
+import { useApplication } from "@getstrata/framework/testing";
 
 const app = useApplication();
 
@@ -433,7 +433,7 @@ bun strata route:list --path=products
 This writes a model, migration, validated controller, resource presenter and policy. The policy allows ${decisions.rls ? 'the administrators of the workspace' : 'administrators'} only until you change it. In your own code:
 
 \`\`\`ts
-import { DB } from "@getstrata/core/database/model";
+import { DB } from "@getstrata/framework/database";
 import { Product } from "./models/Product.ts";
 
 const products = await Product.where({ name: "Notebook" }).get();

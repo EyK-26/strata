@@ -15,8 +15,9 @@
  * 3. Dependencies: every bare import in published `.js` and `.d.ts` files is the package itself,
  *    a declared dependency or peer, a Bun or Node builtin, or a public subpath of a peer.
  * 4. Runtime: under Node.js every entry fails with the package's "requires Bun" message.
- * 5. Docs samples: the TypeScript blocks of the guides in DOCS_SAMPLE_FILES compile against the
- *    installed packages, with the application names they assume declared in DOCS_SAMPLE_PRELUDE.
+ * 5. Docs samples, in the isolated application of 6: the TypeScript blocks of the guides in
+ *    DOCS_SAMPLE_FILES compile, with the names they assume declared in DOCS_SAMPLE_PRELUDE, and
+ *    the imports of every other sample resolve from the framework package.
  * 6. Application: a project that depends only on @getstrata/framework and cli, installed both
  *    hoisted and isolated, gets one copy of core and bootstrap, builds a hydrating page with
  *    `strata build`, compiles and imports every framework path, types its route names through @getstrata/framework/routes, and is offered
@@ -98,11 +99,21 @@ export function packageOf(specifier: string): string {
 	return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
 }
 
+/**
+ * The package applications import. Nothing beneath it can import it, so a module that only writes
+ * its name, in generated code or a message, imports nothing.
+ */
+const APPLICATION_PACKAGE = '@getstrata/framework';
+
+const transpiler = new Bun.Transpiler({ loader: 'ts' });
+
 /** Problems with one file's bare imports against its package's declared dependencies. */
 export function undeclaredImports(
 	manifest: Pick<Manifest, 'name' | 'dependencies' | 'peerDependencies'>,
 	source: string,
 	peerExports: ReadonlyMap<string, ReadonlySet<string>>,
+	/** Published code, not declarations, whose imports a parser can tell from text. */
+	code = false,
 ): string[] {
 	const declared = new Set([
 		manifest.name,
@@ -123,12 +134,20 @@ export function undeclaredImports(
 
 	const problems: string[] = [];
 
+	const imported = new Set(
+		code ? transpiler.scanImports(source.replace(/^#!.*/, '')).map(({ path }) => path) : [],
+	);
+
 	for (const specifier of bareImports(source)) {
 		if (builtins.has(specifier) || specifier.startsWith('node:')) {
 			continue;
 		}
 
 		const name = packageOf(specifier);
+
+		if (code && name === APPLICATION_PACKAGE && !imported.has(specifier)) {
+			continue;
+		}
 
 		if (!declared.has(name)) {
 			problems.push(`${specifier} (not a dependency or peer of ${manifest.name})`);
@@ -149,16 +168,27 @@ export function undeclaredImports(
  * Export names that two packages define on purpose with different values. Each entry names the
  * specifiers that own a distinct value; any other duplicate is a module bundled twice.
  */
-/** Guides whose TypeScript samples are complete enough to compile against the packages. */
+/** Guides whose TypeScript samples are complete enough to compile as they stand. */
 export const DOCS_SAMPLE_FILES = [
 	'docs/RUNTIME-METRICS.md',
 	'docs/application-providers.md',
 	'docs/AUTH.md',
+	'docs/DATABASE-SESSIONS.md',
+	'docs/INITIAL-ADMIN.md',
+	'docs/POSTGRES-PROVISIONING.md',
 ] as const;
 
 /** The application's own files that the samples import. */
 const DOCS_SAMPLE_APPLICATION: Readonly<Record<string, string>> = {
-	'src/models/User.ts': `import { defineModel, field } from '@getstrata/core/database/model';
+	'src/app.ts': `import { defineApplication } from '@getstrata/framework/application';
+
+export default defineApplication({ name: 'docs' });
+`,
+	'src/models/Note.ts': `import { defineModel, field } from '@getstrata/framework/model';
+
+export default class Note extends defineModel({ table: 'notes', fields: { id: field.number() } }) {}
+`,
+	'src/models/User.ts': `import { defineModel, field } from '@getstrata/framework/model';
 
 export class User extends defineModel({
 	table: 'users',
@@ -183,7 +213,7 @@ export class User extends defineModel({
 	},
 }) {}
 `,
-	'src/models/Project.ts': `import { defineModel, field } from '@getstrata/core/database/model';
+	'src/models/Project.ts': `import { defineModel, field } from '@getstrata/framework/model';
 
 class Membership extends defineModel({
 	table: 'memberships',
@@ -205,12 +235,16 @@ export class Project extends defineModel({ table: 'projects', fields: { id: fiel
 };
 
 /** Application values that the samples assume, typed as a generated application provides them. */
-export const DOCS_SAMPLE_PRELUDE = `import type { DatabaseSession } from '@getstrata/core/database/session';
-
-declare const environment: Readonly<Record<string, string | undefined>>;
-declare const database: DatabaseSession;
-declare const services: import('@getstrata/bootstrap/routes').ModuleServices;
+export const DOCS_SAMPLE_PRELUDE = `declare const environment: Readonly<Record<string, string | undefined>>;
+declare const services: import('@getstrata/framework/application').ModuleServices;
 `;
+
+/** The statements of a sample that import a Strata package. */
+export function strataImports(sample: string): string[] {
+	return [...sample.matchAll(/^[ \t]*import\s[^;]*?from\s+'@getstrata\/[^']*';/gm)].map(
+		([line]) => line,
+	);
+}
 
 /** The `ts` and `typescript` fenced blocks of a Markdown document. */
 export function typeScriptSamples(markdown: string): string[] {
@@ -524,6 +558,80 @@ async function applicationProblems(
 	return problems;
 }
 
+/**
+ * The guides' samples against an installed application that lists the framework alone: the
+ * complete guides compile as they stand, and every other sample's imports resolve.
+ */
+async function docsSampleProblems(directory: string, compilerOptions: object): Promise<string[]> {
+	const root = join(directory, 'docs-app');
+
+	const problems: string[] = [];
+
+	const files: string[] = [];
+
+	const write = async (file: string, source: string) => {
+		await mkdir(dirname(join(root, file)), { recursive: true });
+		await writeFile(join(root, file), source);
+	};
+
+	for (const [file, source] of Object.entries(DOCS_SAMPLE_APPLICATION)) {
+		await write(file, source);
+	}
+
+	const guides = ['README.md', ...new Bun.Glob('docs/*.md').scanSync(ROOT)];
+
+	for (const document of guides.filter((guide) => !guide.endsWith('API-REFERENCE.md'))) {
+		const blocks = typeScriptSamples(await readFile(join(ROOT, document), 'utf8'));
+
+		const complete = DOCS_SAMPLE_FILES.some((file) => file === document);
+
+		if (complete && blocks.length === 0) {
+			problems.push(`Missing TypeScript samples in ${document}`);
+		}
+
+		for (const [index, block] of blocks.entries()) {
+			const source = complete
+				? `${DOCS_SAMPLE_PRELUDE}\nexport {};\n${block}`
+				: `${strataImports(block).join('\n')}\nexport {};\n`;
+
+			const internal = strataImports(block).filter((line) =>
+				/@getstrata\/(core|bootstrap)\b/.test(line),
+			);
+
+			if (internal.length > 0) {
+				problems.push(`${document} imports a package behind the framework:\n${internal}`);
+			}
+
+			// A sample that reaches into `src` is a script, and compiles where one lives.
+			const folder = block.includes("from '../src/") ? 'scripts' : 'src/docs';
+
+			const file = `${folder}/${document.replace(/\W+/g, '_')}_${index + 1}.ts`;
+
+			await write(file, source);
+			files.push(file);
+		}
+	}
+
+	await write(
+		'tsconfig.json',
+		JSON.stringify({
+			// The samples import the application's files by their `.ts` names, as it does.
+			compilerOptions: { ...compilerOptions, allowImportingTsExtensions: true },
+			files,
+		}),
+	);
+
+	const compiled = await run([join(directory, 'node_modules/.bin/tsc'), '-p', '.'], root);
+
+	if (files.length === 0 || compiled.exitCode !== 0) {
+		problems.push(`Docs samples do not compile:\n${compiled.output}`);
+	} else {
+		console.log(`${files.length} docs samples compile against the framework package.`);
+	}
+
+	return problems;
+}
+
 async function main(): Promise<void> {
 	const workspace = await mkdtemp(join(tmpdir(), 'strata-packed-'));
 
@@ -678,53 +786,6 @@ export class Checkout extends FormRequest.rules({
 			}
 		}
 
-		const samples: string[] = [];
-
-		await mkdir(join(consumer, 'src/docs'), { recursive: true });
-
-		for (const [file, source] of Object.entries(DOCS_SAMPLE_APPLICATION)) {
-			await mkdir(dirname(join(consumer, file)), { recursive: true });
-			await writeFile(join(consumer, file), source);
-		}
-
-		for (const document of DOCS_SAMPLE_FILES) {
-			const blocks = typeScriptSamples(await readFile(join(ROOT, document), 'utf8'));
-
-			if (blocks.length === 0) {
-				failures.push(`Missing TypeScript samples in ${document}`);
-			}
-
-			for (const [index, block] of blocks.entries()) {
-				const file = `src/docs/${document.replace(/\W+/g, '_')}_${index + 1}.ts`;
-
-				await writeFile(join(consumer, file), `${DOCS_SAMPLE_PRELUDE}\nexport {};\n${block}`);
-				samples.push(file);
-			}
-		}
-
-		const samplesConfig = join(consumer, 'tsconfig.docs.json');
-
-		await writeFile(
-			samplesConfig,
-			JSON.stringify({
-				// The samples import the application's files by their `.ts` names, as it does.
-				compilerOptions: { ...profiles.bundler, allowImportingTsExtensions: true },
-				files: samples,
-			}),
-		);
-		const samplesCompiled = await run(
-			[join(consumer, 'node_modules/.bin/tsc'), '-p', samplesConfig],
-			consumer,
-		);
-
-		if (samples.length === 0 || samplesCompiled.exitCode !== 0) {
-			failures.push(
-				`Docs samples (${DOCS_SAMPLE_FILES.join(', ')}) do not compile against the packages:\n${samplesCompiled.output}`,
-			);
-		} else {
-			console.log(`${samples.length} docs samples compile against the packages.`);
-		}
-
 		const identity = await run(['bun', '-e', IDENTITY_PROBE, JSON.stringify(specifiers)], consumer);
 
 		const identityResult = JSON.parse(identity.output.trim().split('\n').at(-1) ?? '{}') as {
@@ -780,6 +841,15 @@ export class Checkout extends FormRequest.rules({
 				{ ...profiles.bundler, jsx: 'react-jsx' },
 			);
 
+			if (linker === 'isolated' && problems.length === 0) {
+				problems.push(
+					...(await docsSampleProblems(join(workspace, `application-${linker}`), {
+						...profiles.bundler,
+						jsx: 'react-jsx',
+					})),
+				);
+			}
+
 			if (problems.length > 0) {
 				failures.push(`Application (${linker}):\n${problems.join('\n')}`);
 			} else {
@@ -807,6 +877,7 @@ export class Checkout extends FormRequest.rules({
 					manifest,
 					await readFile(join(installedPackage, path), 'utf8'),
 					peerExports,
+					!path.endsWith('.d.ts'),
 				)) {
 					failures.push(`${manifest.name}/${path} imports ${problem}`);
 				}

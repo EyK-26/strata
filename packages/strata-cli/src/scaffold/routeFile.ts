@@ -13,13 +13,13 @@ interface RouteImport {
 
 interface RouteEntry {
 	readonly key: string;
-	/** The builder of `@getstrata/bootstrap/routes` the declaration calls. */
+	/** The builder of `@getstrata/framework/routes` the declaration calls. */
 	readonly builder: string;
 	readonly declaration: string;
 	readonly imports: readonly RouteImport[];
 }
 
-const ROUTES_MODULE = '@getstrata/bootstrap/routes';
+const ROUTES_MODULE = '@getstrata/framework/routes';
 
 const OPEN = new Set(['{', '[', '(']);
 

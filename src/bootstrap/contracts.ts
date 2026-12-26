@@ -108,6 +108,17 @@ interface ApplicationCommand {
 				accounts: import('./auth/accountCreation').SeedAccounts,
 			) => T | Promise<T>,
 		): Promise<T>;
+		/**
+		 * As `withWorkspace`, for every active workspace in turn, each in a transaction of its own.
+		 * It stops at the first failure. Without row-level security it runs once, for workspace 1.
+		 */
+		forEachWorkspace(
+			work: (
+				database: import('@getstrata/core/database/session').TransactionSession,
+				accounts: import('./auth/accountCreation').SeedAccounts,
+				workspaceId: number,
+			) => unknown,
+		): Promise<void>;
 		readonly app: Pick<
 			import('./application').CommandBootstrappedApp,
 			'invoke' | 'operations' | 'queue' | 'outbox' | 'url' | 'config'

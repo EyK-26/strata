@@ -12,7 +12,7 @@ import {
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
-import { createSeedAccounts, NO_ACCOUNTS } from './auth/accountCreation';
+import { createSeedAccounts, type IdentityLinking, NO_ACCOUNTS } from './auth/accountCreation';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import type { ModuleServices, SeedContext } from './contracts';
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
@@ -22,6 +22,7 @@ interface SeedRunnerOptions {
 	readonly invoke: PersistenceInvocation;
 	readonly rls: boolean;
 	readonly accounts?: AccountDirectoryDefinition;
+	readonly linking: IdentityLinking;
 	readonly services: ModuleServices;
 	/**
 	 * The lookup requests resolve a workspace with, outside any tenant scope: the runtime role
@@ -67,7 +68,7 @@ async function requireWorkspace(
 }
 
 function createSeedRunner(options: SeedRunnerOptions) {
-	const { environment, invoke, rls, accounts, services, resolveTenant } = options;
+	const { environment, invoke, rls, accounts, linking, services, resolveTenant } = options;
 
 	return async (
 		run: (context: SeedContext) => unknown,
@@ -112,7 +113,7 @@ function createSeedRunner(options: SeedRunnerOptions) {
 						database,
 						services,
 						accounts: accounts
-							? createSeedAccounts(database, { accounts, environment }, tenantId, (line) =>
+							? createSeedAccounts(database, { accounts, environment, linking }, tenantId, (line) =>
 									reports.push(line),
 								)
 							: NO_ACCOUNTS,

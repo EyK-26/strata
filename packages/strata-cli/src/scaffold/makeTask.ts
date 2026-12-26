@@ -14,7 +14,7 @@ async function makeTaskCommand(...args: string[]): Promise<void> {
 
 	const rls = (await scaffoldChoices())?.tenancy === 'rls';
 
-	const content = `import type { ApplicationSchedule } from "@getstrata/bootstrap/schedule";
+	const content = `import type { ApplicationSchedule } from "@getstrata/framework/schedule";
 
 export function register${name}(schedule: ApplicationSchedule): void {
   schedule.${rls ? 'forEachTenant' : 'task'}("@daily", "${task}", async ({ database, signal }) => {

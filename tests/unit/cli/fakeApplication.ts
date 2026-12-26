@@ -1,6 +1,8 @@
 import { lstat, mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
+import { version } from '../../../packages/strata-cli/package.json';
+
 /** Turns a linked directory into one of its own that links each entry, so writes stay here. */
 async function ownDirectory(path: string): Promise<void> {
 	if (!(await lstat(path).catch(() => undefined))?.isSymbolicLink()) {
@@ -28,24 +30,39 @@ export async function writeFakeApplication(
 	module?: string,
 	choices = '',
 ): Promise<string> {
-	const framework = join(root, 'node_modules/@getstrata/bootstrap');
+	const bootstrap = join(root, 'node_modules/@getstrata/bootstrap');
 
 	await ownDirectory(join(root, 'node_modules'));
 	await ownDirectory(join(root, 'node_modules/@getstrata'));
 	// Never write through a link into the repository's own packages.
-	await rm(framework, { recursive: true, force: true });
-	await mkdir(framework, { recursive: true });
+	await rm(bootstrap, { recursive: true, force: true });
+	await mkdir(bootstrap, { recursive: true });
 	await mkdir(join(root, 'src'), { recursive: true });
 	await writeFile(
-		join(framework, 'package.json'),
+		join(bootstrap, 'package.json'),
 		JSON.stringify({
 			name: '@getstrata/bootstrap',
 			type: 'module',
 			exports: { './application': './application.js' },
 		}),
 	);
+	// The command line takes bootstrap from beside the application's framework package.
+	const published = join(root, 'node_modules/@getstrata/framework');
+
+	await rm(published, { recursive: true, force: true });
+	await mkdir(published, { recursive: true });
 	await writeFile(
-		join(framework, 'application.js'),
+		join(published, 'package.json'),
+		JSON.stringify({
+			name: '@getstrata/framework',
+			version,
+			type: 'module',
+			exports: { './application': './application.js' },
+		}),
+	);
+	await writeFile(join(published, 'application.js'), 'export {};\n');
+	await writeFile(
+		join(bootstrap, 'application.js'),
 		`import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -82,7 +99,8 @@ export async function buildApplication(application, { root }) {
 		const paths = config.compilerOptions?.paths;
 
 		if (paths) {
-			paths['@getstrata/bootstrap/application'] = [join(framework, 'application.js')];
+			paths['@getstrata/bootstrap/application'] = [join(bootstrap, 'application.js')];
+			paths['@getstrata/framework/application'] = [join(published, 'application.js')];
 			await writeFile(join(root, 'tsconfig.json'), JSON.stringify(config));
 		}
 	}

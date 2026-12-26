@@ -56,7 +56,7 @@ test('make:model generates a concise model class without companion files or migr
 		await command('Invoice');
 		const code = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
 
-		expect(code).toContain('from "@getstrata/core/database/model"');
+		expect(code).toContain('from "@getstrata/framework/model"');
 		expect(code).toContain('class Invoice extends defineModel({');
 		expect(code).toContain('table: "invoices"');
 		expect(code).toContain('id: field.number()');

@@ -307,7 +307,7 @@ describe('makeMigrationCommand', () => {
 			expect(files[0]).toMatch(/_add_widgets_table\.ts$/);
 			const source = await Bun.file(join(migrationsRoot, files[0] ?? '')).text();
 
-			expect(source).toContain('from "@getstrata/core/database/migrations"');
+			expect(source).toContain('from "@getstrata/framework/database"');
 			expect(source).toContain('defineMigration({');
 			expect(source).toMatch(/_add_widgets_table",(?:\s*)up\(_schema\) \{/);
 			expect(source).toContain('down(_schema)');
@@ -357,7 +357,7 @@ describe('makeFactoryCommand', () => {
 			expect(await Bun.file(factoryPath).exists()).toBe(true);
 			const factorySource = await Bun.file(factoryPath).text();
 
-			expect(factorySource).toContain('from "@getstrata/core/database/factory"');
+			expect(factorySource).toContain('from "@getstrata/framework/model"');
 			expect(factorySource).toContain('definition: () => WidgetRecord');
 			expect(factorySource).toContain('return createFactory<WidgetRecord, Widget>({');
 			expect(factorySource).toContain('persist: (values) => Widget.create({}, values)');
@@ -397,7 +397,7 @@ describe('makeJobCommand', () => {
 			expect(await Bun.file(jobPath).exists()).toBe(true);
 			const jobSource = await Bun.file(jobPath).text();
 
-			expect(jobSource).toContain('from "@getstrata/bootstrap/jobs"');
+			expect(jobSource).toContain('from "@getstrata/framework/queue"');
 			expect(jobSource).toContain('name: "send-invoice"');
 			expect(output.logs[0]).toBe('Created job in: src/jobs/SendInvoiceJob.ts');
 		});
@@ -433,7 +433,7 @@ describe('makePolicyCommand', () => {
 
 			const source = await Bun.file(path).text();
 
-			expect(source).toContain('from "@getstrata/core/auth/policy"');
+			expect(source).toContain('from "@getstrata/framework/auth"');
 			expect(source).toContain('class InventoryPolicy extends Policy');
 			expect(source).not.toContain('return true;');
 			expect(source).toContain('return isGlobalAdmin(user);');
@@ -480,7 +480,7 @@ describe('makeRequestCommand', () => {
 
 			const source = await Bun.file(path).text();
 
-			expect(source).toContain('from "@getstrata/core/http/formRequest"');
+			expect(source).toContain('from "@getstrata/framework/validation"');
 			expect(source).toContain('class StoreCatalogRequest extends FormRequest.rules(');
 			await expect(makeRequestCommand('StoreCatalogRequest')).rejects.toThrow('already exists');
 			expect(await Bun.file(path).text()).toBe(source);
@@ -553,9 +553,10 @@ test('make:model emits an executable class usable through session registration a
 		// Point this temporary consumer at the real source, independent of installed workspace links.
 		await writeFile(
 			path,
-			source
-				.replace('@getstrata/core/database/model', join(repoRoot, 'src/core/database/model.ts'))
-				.replace('@getstrata/core/database/table', join(repoRoot, 'src/core/database/table.ts')),
+			source.replace(
+				'@getstrata/framework/model',
+				join(repoRoot, 'packages/strata-framework/src/model.ts'),
+			),
 		);
 		const { defineModel, field } = await import('../../../src/core/database/model');
 

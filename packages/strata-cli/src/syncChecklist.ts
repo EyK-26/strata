@@ -217,7 +217,7 @@ function addedChecklist(
 			file,
 			'in the rules',
 			rules.map(({ name, list }) => `${name}: [${list.join(', ')}],`),
-			{ names: ['rule'], from: '@getstrata/core/validation/rules' },
+			{ names: ['rule'], from: '@getstrata/framework/validation' },
 		);
 
 		const members = rls
@@ -235,7 +235,7 @@ function addedChecklist(
 					? members.map((name) => `${name}: activeWorkspaceMember(),`)
 					: [memberRules(members).replace(/^ {2}/gm, '')]
 				: [],
-			{ names: ['activeWorkspaceMember'], from: '@getstrata/bootstrap/membershipService' },
+			{ names: ['activeWorkspaceMember'], from: '@getstrata/framework/auth' },
 		);
 	}
 
@@ -299,7 +299,7 @@ function addedChecklist(
 		'in the resource',
 		presented.map(({ entry }) => entry.trim()),
 		presented.some(({ dates }) => dates)
-			? { names: ['serializeDate'], from: '@getstrata/core/http/resources' }
+			? { names: ['serializeDate'], from: '@getstrata/framework/http' }
 			: undefined,
 	);
 

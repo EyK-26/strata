@@ -18,8 +18,9 @@ test('API catalog is deterministic and reproduces the checked-in public import p
 
 	expect(renderApiReference(packages)).toBe(expected);
 	expect(renderApiReference([...packages].reverse())).toBe(expected);
-	expect(expected).toContain('@getstrata/core/database/model');
-	expect(expected).toContain('@getstrata/bootstrap/application');
+	expect(expected).toContain('@getstrata/framework/model');
+	expect(expected).toContain('@getstrata/framework/application');
+	expect(expected).not.toMatch(/@getstrata\/(core|bootstrap)/);
 	expect(expected).not.toContain('dist/');
 	expect(expected).not.toContain('../src/');
 });

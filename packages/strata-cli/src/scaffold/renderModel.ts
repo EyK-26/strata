@@ -72,7 +72,7 @@ function renderModel(options: ModelSourceOptions): string {
 		)
 		.join('');
 
-	return `import { defineModel, field } from "@getstrata/core/database/model";
+	return `import { defineModel, field } from "@getstrata/framework/model";
 ${imports.map((line) => `${line}\n`).join('')}
 export class ${options.className} extends defineModel({
   table: ${tsString(options.table)},${options.key === 'id' ? '' : `\n  primaryKey: ${tsString(options.key)},`}

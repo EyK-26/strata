@@ -88,7 +88,7 @@ try {
 		assert.ok(existsSync(join(app, 'src/app.ts')), 'Application must be generated');
 		const generated = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		assert.equal(generated.dependencies['@getstrata/core'], `^${manifest.version}`);
+		assert.equal(generated.dependencies['@getstrata/framework'], manifest.version);
 		const agents = await readFile(join(app, 'AGENTS.md'), 'utf8');
 
 		assert.ok(agents.includes(`frontend=${frontend}; database=postgres; auth=${auth};`));

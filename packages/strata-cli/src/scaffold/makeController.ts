@@ -65,10 +65,9 @@ function renderModelController(className: string, segments: string[], model: Res
 
 	const keyType = model.stringKey ? 'string' : 'integer';
 
-	return `import type { Context } from "@getstrata/bootstrap/routes";
-import { FormRequest } from "@getstrata/core/http/formRequest";
-import { defineJsonResource } from "@getstrata/core/http/resources";
-import { rule } from "@getstrata/core/validation/rules";
+	return `import type { Context } from "@getstrata/framework/routes";
+import { FormRequest, rule } from "@getstrata/framework/validation";
+import { defineJsonResource } from "@getstrata/framework/http";
 import ${imported} from ${JSON.stringify(modelImport)};
 
 export class ${request} extends FormRequest.rules({

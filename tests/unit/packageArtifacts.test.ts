@@ -250,6 +250,21 @@ describe('packed package dependency check', () => {
 		]);
 	});
 
+	test('code that only writes the framework package name does not import it', () => {
+		const manifest = { name: '@getstrata/cli' };
+
+		const written = `const file = "import { z } from '@getstrata/framework/http';";`;
+
+		const imported = `import { z } from '@getstrata/framework/http';\nz();`;
+
+		const missing = ['@getstrata/framework/http (not a dependency or peer of @getstrata/cli)'];
+
+		expect(undeclaredImports(manifest, written, peers, true)).toEqual([]);
+		expect(undeclaredImports(manifest, imported, peers, true)).toEqual(missing);
+		// A declaration keeps the specifiers it names.
+		expect(undeclaredImports(manifest, written, peers)).toEqual(missing);
+	});
+
 	test('every export key becomes an import specifier', () => {
 		expect(
 			exportSpecifiers({ name: '@getstrata/cli', exports: { '.': {}, './initialAdmin': {} } }),

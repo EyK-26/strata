@@ -69,3 +69,24 @@ describe('flashSession', () => {
 		}
 	});
 });
+
+test('a message whose cookie a browser would drop is refused', () => {
+	const options = {
+		cookieName: 'f',
+		secret: 'flash-secret-of-sufficient-length',
+		production: true,
+	};
+
+	const cookie = (cookieName: string, message: string) =>
+		createFlashCookie({ level: 'success', message }, { ...options, cookieName });
+
+	const message = 'x'.repeat(2800);
+
+	// Lengthen the name to meet the limit exactly, then pass it by one byte.
+	const spare = 4096 - Buffer.byteLength(cookie('f', message));
+
+	const name = 'f'.repeat(spare + 1);
+
+	expect(Buffer.byteLength(cookie(name, message))).toBe(4096);
+	expect(() => cookie(`${name}f`, message)).toThrow('The flash message is too long for a cookie');
+});

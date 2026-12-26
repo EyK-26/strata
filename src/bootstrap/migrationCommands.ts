@@ -35,8 +35,6 @@ interface MigrationCommandOptions {
 	/** The conventional directory is optional when an application has no file migrations. */
 	readonly allowMissingDirectory?: boolean;
 	readonly tenancy: 'none' | 'rls';
-	/** The application's directory. */
-	readonly root?: string;
 	/** The auth configuration selects SCIM, whose tables the migrations have to write. */
 	readonly scim?: boolean;
 	readonly database: (environment: Environment) => DatabaseConnectionOptions;
@@ -167,7 +165,6 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		assertAccountSchemaMatches(migrations, {
 			tenancy,
 			scim: options.scim === true,
-			root: options.root,
 		});
 
 		return Object.freeze(migrations);

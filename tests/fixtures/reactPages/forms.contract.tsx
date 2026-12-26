@@ -1,5 +1,5 @@
 /** What the compiler accepts from `useForm`, `route` and a page's data. */
-import { route, useForm } from '@getstrata/bootstrap/react';
+import { route, useForm } from '@getstrata/framework/react';
 
 import { view } from '../../../src/bootstrap/routes';
 

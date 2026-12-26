@@ -1,6 +1,6 @@
 import { parseStableVersion } from './stable-version.ts';
 
-/** A version of one of our packages: exact between the packages, a caret in a generated app. */
+/** A version of one of our packages: exact between the packages and in a generated app. */
 const STRATA_PIN_PATTERN =
 	/((["'])(?:@getstrata\/[a-z-]+|create-strata)\2[^\n]{0,40}?(["'])\^?)\d+\.\d+\.\d+(\3)/g;
 

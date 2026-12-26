@@ -14,6 +14,7 @@ function runner(environment: Record<string, string>) {
 		}) as never,
 		rls: false,
 		services: {} as never,
+		linking: {} as never,
 		resolveTenant: undefined,
 	});
 }
@@ -51,6 +52,7 @@ test('an RLS seed is refused when requests run as a role that bypasses the polic
 			Promise.resolve(work({ database: { execute: async () => [role] } }))) as never,
 		rls: true,
 		services: {} as never,
+		linking: {} as never,
 		resolveTenant: async () => ({ id: 1, slug: 'default' }),
 	});
 
@@ -96,6 +98,7 @@ function rlsRunner(workspace: { id: number; slug: string } | null, journal: stri
 		rls: true,
 		accounts: {} as never,
 		services: {} as never,
+		linking: {} as never,
 		resolveTenant: async () => workspace,
 	});
 }
@@ -114,6 +117,7 @@ test('the accounts of a seed are reported only once it has committed', async () 
 
 	const accounts = spyOn(accountCreation, 'createSeedAccounts').mockImplementation(
 		(_database, _storage, _tenantId, report) => ({
+			linkIdentity: async () => ({ linked: true }),
 			create: async () => {
 				report('Created owner@example.test.');
 

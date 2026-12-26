@@ -124,9 +124,12 @@ try {
 		project.dependencies[name] = archive;
 	}
 
+	// The packages those depend on come from this checkout too.
+	project.overrides = { ...project.overrides, ...candidates.overrides };
+
 	await Bun.write(manifest, JSON.stringify(project));
 	run(shop, ['bun', 'install', '--prefer-offline'], installEnv);
-	for (const name of ['core', 'bootstrap', 'cli']) {
+	for (const name of ['core', 'bootstrap', 'framework', 'cli']) {
 		const installed = await Bun.file(
 			join(shop, 'node_modules/@getstrata', name, 'package.json'),
 		).json();

@@ -128,6 +128,8 @@ for (const baseline of baselines) {
 
 						const contents = await readFile(full);
 
+						// An application imports the framework package alone.
+						expect(contents.toString(), relative).not.toMatch(/@getstrata\/(core|bootstrap)\b/);
 						actual[relative] = createHash('sha256')
 							.update(withoutStarterVersion(relative, contents))
 							.digest('hex');

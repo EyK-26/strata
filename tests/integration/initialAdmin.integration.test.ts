@@ -16,7 +16,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
-import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { candidatePackage, useStrataPackages } from '../../scripts/candidate-packages.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
@@ -52,9 +52,7 @@ async function exercise(
 	});
 	const manifest = await Bun.file(join(app, 'package.json')).json();
 
-	for (const part of ['core', 'bootstrap', 'cli'] as const) {
-		manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, directory)}`;
-	}
+	await useStrataPackages(manifest, (part) => candidatePackage(part, directory));
 
 	await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
 	installGeneratedAppDependencies(app);
@@ -71,7 +69,7 @@ async function exercise(
 		);
 		await Bun.write(join(provenance, 'bun.lock'), await Bun.file(join(app, 'bun.lock')).text());
 		const installed = Object.fromEntries(
-			['core', 'bootstrap', 'cli'].map((part) => [
+			['framework', 'cli'].map((part) => [
 				part,
 				// The command line package exports nothing: an application runs its binary.
 				part === 'cli'

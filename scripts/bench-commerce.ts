@@ -114,9 +114,9 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 
 	const prefix = `shop-${crypto.randomUUID()}`;
 
-	const [core, bootstrap, cliArchive] = runtime;
+	const [core, bootstrap, framework, cliArchive] = runtime;
 
-	assert(core && bootstrap && cliArchive);
+	assert(core && bootstrap && framework && cliArchive);
 	const fixture = await createGeneratedSecurityApp(
 		tenancy,
 		['--cache=redis', '--queue=redis', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
@@ -127,6 +127,7 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 				archives: {
 					core: core.archive,
 					bootstrap: bootstrap.archive,
+					framework: framework.archive,
 					cli: cliArchive.archive,
 				},
 			},

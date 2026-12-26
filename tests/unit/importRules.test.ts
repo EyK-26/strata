@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import {
 	checkImportRules,
 	formatViolation,
+	FRAMEWORK_INTERNALS,
 	GENERATED_APP_RULES,
 	GENERATED_APP_SCOPES,
 	type ImportScope,
@@ -144,7 +145,7 @@ describe('rules', () => {
 		expect(GENERATED_APP_SCOPES).toEqual([
 			{
 				roots: ['src', 'resources', 'tests'],
-				rules: [OUTSIDE_APPLICATION, ROOT_ENTRY, SHARED_BARREL],
+				rules: [OUTSIDE_APPLICATION, FRAMEWORK_INTERNALS],
 			},
 		]);
 	});
@@ -182,7 +183,7 @@ describe('checkImportRules', () => {
 			'src/pages/Dynamic.tsx':
 				"export default async () => <p>{(await import('@getstrata/core/http')).name}</p>;\n",
 			'src/clean.tsx':
-				"import { response } from '@getstrata/core/http/response';\nexport default () => <p>{String(response)}</p>;\n",
+				"import { jsonResponse } from '@getstrata/framework/http';\nexport default () => <p>{String(jsonResponse)}</p>;\n",
 			'src/exempt.ts': "export * from '@getstrata/core';\n",
 			'src/node_modules/ignored.ts': "export * from '@getstrata/core';\n",
 			'src/dist/ignored.ts': "export * from '@getstrata/core';\n",
@@ -192,11 +193,11 @@ describe('checkImportRules', () => {
 
 		expect(result.scanned).toBe(7);
 		expect(result.violations.map(formatViolation).sort()).toEqual([
-			"src/barrel.ts: '@getstrata/core/database' (type-import) shared-barrel: import granular @getstrata/core/database/* or @getstrata/core/http/* subpaths, not the barrel",
-			"src/pages/Dynamic.tsx: '@getstrata/core/http' (dynamic-import) shared-barrel: import granular @getstrata/core/database/* or @getstrata/core/http/* subpaths, not the barrel",
-			"src/relative.ts: '../../src/bootstrap/application' (import-statement) outside-application: import a public @getstrata/core/* or @getstrata/bootstrap/* subpath, not a path outside the application",
-			"src/root.ts: '@getstrata/core' (import-statement) root-entry: import a concrete @getstrata/core/* subpath, not the root @getstrata/core entry",
-			"src/rootType.ts: '@getstrata/core' (type-import) root-entry: import a concrete @getstrata/core/* subpath, not the root @getstrata/core entry",
+			"src/barrel.ts: '@getstrata/core/database' (type-import) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes, not @getstrata/core or @getstrata/bootstrap",
+			"src/pages/Dynamic.tsx: '@getstrata/core/http' (dynamic-import) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes, not @getstrata/core or @getstrata/bootstrap",
+			"src/relative.ts: '../../src/bootstrap/application' (import-statement) outside-application: import from @getstrata/framework/<area>, not a path outside the application",
+			"src/root.ts: '@getstrata/core' (import-statement) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes, not @getstrata/core or @getstrata/bootstrap",
+			"src/rootType.ts: '@getstrata/core' (type-import) framework-internals: import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes, not @getstrata/core or @getstrata/bootstrap",
 		]);
 	});
 

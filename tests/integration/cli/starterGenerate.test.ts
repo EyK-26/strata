@@ -104,7 +104,6 @@ import {
 	resolveStarterPlan,
 } from '../../../packages/strata-starter/src/prompt.ts';
 import { collectSpawnOutput } from '../../../scripts/bun-test-output.ts';
-import { candidatePackage } from '../../../scripts/candidate-packages.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
@@ -123,7 +122,12 @@ import {
 	parseFixtureArgs,
 	publishedStarterArgs,
 } from '../../helpers/starterFixture.ts';
-import { appTest, installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
+import {
+	appTest,
+	installGeneratedAppDependencies,
+	repoRoot,
+	useRepositoryPackages,
+} from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
 
@@ -239,20 +243,17 @@ async function installPackedGeneratedApp(app: string): Promise<void> {
 
 	const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-	for (const part of ['core', 'bootstrap', 'cli'] as const) {
-		pkg.dependencies[`@getstrata/${part}`] =
-			`file:${await candidatePackage(part, archiveDirectory)}`;
-	}
+	await useRepositoryPackages(pkg, app, archiveDirectory);
 
 	await writeFile(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
 	installGeneratedAppDependencies(app);
 	const installed = Object.fromEntries(
-		['core', 'bootstrap', 'cli'].map((part) => {
+		['framework', 'cli'].map((part) => {
 			// The command line package exports nothing: an application runs its binary.
 			const path =
 				part === 'cli'
 					? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
-					: createRequire(packagePath).resolve(`@getstrata/${part}`);
+					: createRequire(packagePath).resolve('@getstrata/framework/application');
 
 			expect(path.startsWith(join(app, 'node_modules/'))).toBe(true);
 
@@ -829,7 +830,7 @@ describe('create-strata generate', () => {
 
 		const bootstrap = await readFile(join(app, 'src/app.ts'), 'utf8');
 
-		expect(bootstrap).toContain('from "@getstrata/bootstrap/application"');
+		expect(bootstrap).toContain('from "@getstrata/framework/application"');
 		expect(bootstrap).toContain('defineApplication({');
 		// An API application without tenancy or metrics names none of them.
 		expect(bootstrap).not.toContain('frontend:');
@@ -844,7 +845,7 @@ describe('create-strata generate', () => {
 			scripts: Record<string, string>;
 		};
 
-		expect(pkg.dependencies['@getstrata/core']).toBe('^17.0.0');
+		expect(pkg.dependencies['@getstrata/framework']).toBe('17.0.0');
 		expect(pkg.scripts.dev).toBe('strata dev');
 		expect(pkg.scripts['queue:work']).toBeUndefined();
 
@@ -1725,15 +1726,11 @@ describe('create-strata CLI', () => {
 			'--yes',
 		]);
 
-		const repo = repoRoot;
-
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
 		};
 
-		pkg.dependencies['@getstrata/core'] = `file:${join(repo, 'packages/strata-core')}`;
-		pkg.dependencies['@getstrata/bootstrap'] = `file:${join(repo, 'packages/strata-bootstrap')}`;
-		pkg.dependencies['@getstrata/cli'] = `file:${join(repo, 'packages/strata-cli')}`;
+		await useRepositoryPackages(pkg, app);
 		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		const probeDir = join(app, 'src/modules/probe');
@@ -1813,9 +1810,7 @@ export default probeModule;
 
 		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-		for (const name of ['core', 'bootstrap', 'cli']) {
-			pkg.dependencies[`@getstrata/${name}`] = `file:${join(repoRoot, `packages/strata-${name}`)}`;
-		}
+		await useRepositoryPackages(pkg, app);
 
 		await writeFile(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
 		installGeneratedAppDependencies(app);
@@ -1890,15 +1885,11 @@ export default probeModule;
 
 		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--auth=token', '--yes']);
 
-		const repo = repoRoot;
-
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
 		};
 
-		pkg.dependencies['@getstrata/core'] = `file:${join(repo, 'packages/strata-core')}`;
-		pkg.dependencies['@getstrata/bootstrap'] = `file:${join(repo, 'packages/strata-bootstrap')}`;
-		pkg.dependencies['@getstrata/cli'] = `file:${join(repo, 'packages/strata-cli')}`;
+		await useRepositoryPackages(pkg, app);
 		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		installGeneratedAppDependencies(app);
@@ -2042,9 +2033,7 @@ export default probeModule;
 
 		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-		for (const name of ['core', 'bootstrap', 'cli']) {
-			pkg.dependencies[`@getstrata/${name}`] = `file:${join(repoRoot, `packages/strata-${name}`)}`;
-		}
+		await useRepositoryPackages(pkg, app);
 
 		await writeFile(packagePath, JSON.stringify(pkg));
 		await installPackedGeneratedApp(app);
@@ -2289,10 +2278,7 @@ export default probeModule;
 
 				const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-				for (const name of ['core', 'bootstrap', 'cli']) {
-					pkg.dependencies[`@getstrata/${name}`] =
-						`file:${join(repoRoot, `packages/strata-${name}`)}`;
-				}
+				await useRepositoryPackages(pkg, app);
 
 				await writeFile(packagePath, JSON.stringify(pkg));
 				await installPackedGeneratedApp(app);
@@ -2728,10 +2714,7 @@ export default probeModule;
 
 			const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-			for (const name of ['core', 'bootstrap', 'cli']) {
-				pkg.dependencies[`@getstrata/${name}`] =
-					`file:${join(repoRoot, `packages/strata-${name}`)}`;
-			}
+			await useRepositoryPackages(pkg, app);
 
 			await writeFile(packagePath, JSON.stringify(pkg));
 			installGeneratedAppDependencies(app);
@@ -3165,10 +3148,7 @@ export default probeModule;
 
 			const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-			for (const name of ['core', 'bootstrap', 'cli']) {
-				pkg.dependencies[`@getstrata/${name}`] =
-					`file:${join(repoRoot, `packages/strata-${name}`)}`;
-			}
+			await useRepositoryPackages(pkg, app);
 
 			await writeFile(packagePath, JSON.stringify(pkg));
 			installGeneratedAppDependencies(app);
@@ -3542,15 +3522,11 @@ export default probeModule;
 			'--yes',
 		]);
 
-		const repo = repoRoot;
-
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
 		};
 
-		pkg.dependencies['@getstrata/core'] = `file:${join(repo, 'packages/strata-core')}`;
-		pkg.dependencies['@getstrata/bootstrap'] = `file:${join(repo, 'packages/strata-bootstrap')}`;
-		pkg.dependencies['@getstrata/cli'] = `file:${join(repo, 'packages/strata-cli')}`;
+		await useRepositoryPackages(pkg, app);
 		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 		await installPackedGeneratedApp(app);
 
@@ -3774,15 +3750,11 @@ export default probeModule;
 
 		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
 
-		const repo = repoRoot;
-
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
 		};
 
-		pkg.dependencies['@getstrata/core'] = `file:${join(repo, 'packages/strata-core')}`;
-		pkg.dependencies['@getstrata/bootstrap'] = `file:${join(repo, 'packages/strata-bootstrap')}`;
-		pkg.dependencies['@getstrata/cli'] = `file:${join(repo, 'packages/strata-cli')}`;
+		await useRepositoryPackages(pkg, app);
 		await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 		installGeneratedAppDependencies(app);
 

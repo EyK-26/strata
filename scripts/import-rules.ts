@@ -65,8 +65,7 @@ export const SHARED_BARREL: ImportRule = {
 /** A relative import that resolves outside the scanned base, such as framework checkout source. */
 export const OUTSIDE_APPLICATION: ImportRule = {
 	name: 'outside-application',
-	message:
-		'import a public @getstrata/core/* or @getstrata/bootstrap/* subpath, not a path outside the application',
+	message: 'import from @getstrata/framework/<area>, not a path outside the application',
 	forbids: (specifier, file) =>
 		specifier.startsWith('.') &&
 		posix.normalize(posix.join(posix.dirname(file), specifier)).startsWith('../'),
@@ -86,15 +85,22 @@ export const REPOSITORY_SCOPES: readonly ImportScope[] = [
 	},
 ];
 
+/** What the framework package is made of; an application names none of it. */
+export const FRAMEWORK_INTERNALS: ImportRule = {
+	name: 'framework-internals',
+	message:
+		'import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes, not @getstrata/core or @getstrata/bootstrap',
+	forbids: (specifier) => /^@getstrata\/(core|bootstrap)(\/|$)/.test(specifier),
+};
+
 export const GENERATED_APP_RULES: readonly ImportRule[] = [
 	OUTSIDE_APPLICATION,
-	ROOT_ENTRY,
-	SHARED_BARREL,
+	FRAMEWORK_INTERNALS,
 ];
 
 /**
  * A generated application (server source, React pages and tests) reaches the framework only
- * through public subpaths.
+ * through the framework package.
  */
 export const GENERATED_APP_SCOPES: readonly ImportScope[] = [
 	{ roots: ['src', 'resources', 'tests'], rules: GENERATED_APP_RULES },

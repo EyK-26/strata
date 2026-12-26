@@ -6,10 +6,12 @@ import { join } from 'node:path';
 import { parseOptions } from '../../scripts/bench-commerce-options';
 import {
 	extractCommit,
+	generatorNames,
 	packageIdentity,
 	packageNames,
 	packedArtifact,
 	resolveCommit,
+	runtimeNames,
 	validatePackageVersion,
 	verifyInstall,
 	verifyPackageLock,
@@ -177,4 +179,19 @@ describe('commerce package identity', () => {
 			await rm(root, { force: true, recursive: true });
 		}
 	});
+});
+
+test('the validator of the samples expects the packages the runner packs', async () => {
+	const validator = await Bun.file(join(import.meta.dir, '../../scripts/bench-commerce.py')).text();
+
+	for (const [list, names] of [
+		['RUNTIME_PACKAGES', runtimeNames],
+		['GENERATOR_PACKAGES', generatorNames],
+	] as const) {
+		const listed = new RegExp(`^${list} = \\{([^}]*)\\}`, 'm').exec(validator)?.[1] ?? '';
+
+		expect([...listed.matchAll(/"([^"]+)"/g)].map(([, name]) => name).sort()).toEqual(
+			[...names].sort(),
+		);
+	}
 });

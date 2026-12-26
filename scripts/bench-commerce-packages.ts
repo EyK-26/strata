@@ -10,12 +10,18 @@ import { checkReleaseReadiness } from './release-readiness';
 export const packageFolders = {
 	'@getstrata/core': 'strata-core',
 	'@getstrata/bootstrap': 'strata-bootstrap',
+	'@getstrata/framework': 'strata-framework',
 	'@getstrata/cli': 'strata-cli',
 	'@getstrata/starter': 'strata-starter',
 	'create-strata': 'create-strata',
 } as const;
 
-export const runtimeNames = ['@getstrata/core', '@getstrata/bootstrap', '@getstrata/cli'] as const;
+export const runtimeNames = [
+	'@getstrata/core',
+	'@getstrata/bootstrap',
+	'@getstrata/framework',
+	'@getstrata/cli',
+] as const;
 
 export const generatorNames = ['@getstrata/starter', 'create-strata'] as const;
 

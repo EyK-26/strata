@@ -47,7 +47,7 @@ const ASSET_IMPORT = /\.(?:css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|wo
 const ROUTE_NAME = /(["'`])([A-Za-z][\w-]*(?:\.[\w-]+)*)\1/g;
 
 /** What page code imports from the framework. */
-const CLIENTS = ['@getstrata/framework/react', '@getstrata/bootstrap/react'];
+const CLIENT = '@getstrata/framework/react';
 
 /** A file name of its own for each page: no two page names give the same one. */
 function entryName(page: string): string {
@@ -177,12 +177,12 @@ function refusedImport(root: string, path: string, importer: string): string | u
 		return 'Pages import no stylesheet or asset files: put them in public/ and link them from resources/js/layout.tsx.';
 	}
 
-	if (CLIENTS.includes(path)) {
+	if (path === CLIENT) {
 		return undefined;
 	}
 
 	if (path.startsWith('@getstrata/')) {
-		return `Page code imports only ${CLIENTS[0]} from the framework; use "import type" for types.`;
+		return `Page code imports only ${CLIENT} from the framework; use "import type" for types.`;
 	}
 
 	const resolved = Bun.resolveSync(path, dirname(importer));

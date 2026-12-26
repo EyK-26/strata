@@ -8,8 +8,7 @@ transaction-local workspace and identifier settings to enter its authorized
 RLS scope. Keep raw SQL text under application control, bind all data as
 parameters, and use the selected transaction from the request or invocation.
 Record bindings return 404 for both a missing record and a record denied by
-its policy. Use `conceal: false` on a route, `securedBindRouteModel`
-or `securedBindRouteModelByKey` only when callers may learn that the record
+its policy. Use `conceal: false` on a route only when callers may learn that the record
 exists. This choice applies to record policy decisions. Authentication, route
 permissions and list visibility have their own rules.
 
@@ -28,12 +27,11 @@ row locks are available everywhere.
 
 A generated application's definition captures connection configuration from the
 environment; framework bindings receive explicit configuration rather than reading
-`.env`. Choose one primary database for a feature. Named connections can support
-separate stores, but a transaction cannot atomically commit across them.
+`.env`.
 
 PostgreSQL is the only engine, so a connection names no driver: it is `{ url }` with a
 `postgres://` or `postgresql://` URL, and any other key is refused. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
-in seconds. See [session configuration](DATABASE-SESSIONS.md).
+in seconds. See [transactions and SQL sessions](DATABASE-SESSIONS.md).
 
 Use explicit database paths and separate migration, runtime and operations logins.
 Administrative commands check the live database before schema changes. Provisioning
@@ -51,7 +49,7 @@ memory use with your largest tenant before deploying.
 ## Declare a model
 
 ```ts
-import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
+import { defineModel, field, type ModelAttributes } from '@getstrata/framework/model';
 
 export class Category extends defineModel({
 	table: 'categories',
@@ -85,8 +83,7 @@ export class Note extends defineModel({
 export type NoteRecord = ModelAttributes<Note>;
 ```
 
-Boot registers both because `src/models` exports them. In lower-level application composition, pass `models: [Note,
-Category]` to `createDatabaseBindings`. Each application snapshots the declarations before serving
+Boot registers both because `src/models` exports them. Each application snapshots the declarations before serving
 work. The class supplies the field types, table and construction rules.
 
 The primary key defaults to `id`; set `primaryKey` for another declared field.
@@ -130,21 +127,6 @@ first. See [application ownership](APPLICATION-OWNERSHIP.md#persistence-tasks-an
 for the entry points. Identifier lookups, after-commit callbacks and cleanup
 have no implicit business session. A static call without a session throws.
 
-In a low-level execution, use `database.model(Note)` or import `DB` from
-`@getstrata/core/database/model` and select a live session for a callback.
-For example, with a configured reporting connection and no open transaction,
-
-```ts
-import { DB } from '@getstrata/core/database/model';
-
-const reporting = database.connection('reporting');
-const total = await DB.run(reporting, () => Note.count());
-```
-
-`DB.run` does not grant tenant access or open a connection of its own.
-An explicit `database.transaction` entered without a model scope gives you
-`tx.model(Note)`. To use static calls there, select `DB.run(tx, work)`.
-
 Do not retain a
 session, bound facade, query, model or persistence-backed factory after its
 execution ends. Expired capabilities reject instead of selecting another pool.
@@ -173,7 +155,7 @@ also emit save/update hooks. Raw table and bulk-query writes do not run per-mode
 
 For commit-aware effects, declare `defineModelListener(Model, 'restored', handler)` or
 `defineModelListener(Model, 'force-deleted', handler)` from
-`@getstrata/bootstrap/listeners`, and include the returned declarations in application
+`@getstrata/framework/listeners`, and include the returned declarations in application
 discovery. These listeners run after commit and are discarded on rollback. A force-deleted
 listener receives only the deleted primary key as `{ id }`. Transactional model listeners
 remain inside the explicit transaction, before the model's after observer.
@@ -181,7 +163,7 @@ remain inside the explicit transaction, before the model's after observer.
 ## Query and project
 
 ```ts
-import { op } from '@getstrata/core/database/model';
+import { op } from '@getstrata/framework/model';
 
 const page = await Note.query()
 	.where({ category_id: categoryId })
@@ -203,7 +185,7 @@ runtime validation and database constraints remain necessary.
 Use `op` for `eq`, `ne`, `in`, `notIn`, comparison, `isNull`, `ilike` and `tsMatch` filters.
 Order items accept `nulls: "first" | "last"`.
 
-Undefined predicate values raise `QueryInputError`, including undefined operator
+Undefined predicate values are refused, including undefined operator
 operands and sparse/undefined array entries. Omit an optional filter deliberately
 or use null explicitly; reject missing ownership identifiers rather than broadening
 the query. See [filter rules](ORM-REFERENCE.md#query-builder).
@@ -225,11 +207,10 @@ and cursor limits, consult
 
 ## Validate form input
 
-A schema-based request infers its output from the same rules used by `validateObject`.
+A schema-based request infers its output from the same rules that validate it.
 
 ```ts
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { FormRequest, rule } from '@getstrata/framework/validation';
 
 class SaveNote extends FormRequest.rules({
 	title: { label: 'Title', rules: [rule.required(), rule.string()] },
@@ -242,7 +223,7 @@ const values = await new SaveNote().validate(request);
 Use `message(rule, text)` to customize a rule message. Validation reports the
 first failed rule per field. For database-backed checks, override `databaseRules()`
 and return `exists(value => query)` or `unique(value => query)` for the field.
-Build the query from the current `DatabaseSession` so it uses the request's tenant
+Build the query from the session `DB.transaction` gives you, so it uses the request's tenant
 and transaction. Enforce uniqueness at the database as well to handle concurrent writes.
 
 ## Conditional model requests
@@ -293,9 +274,7 @@ relation counts without loading the related rows. Other builders include
 [relationship reference](ORM-REFERENCE.md#relationship-methods) specifies their keys and pivot options.
 Class-reference relationships preserve the related subclass. `note.loaded('category')`
 reads the eager-loaded model without querying. It returns `undefined` when there is
-no loaded model, including an eager lookup without a matching row. Use
-`ModelQueryResult<Note, 'comments_count'>` to name
-an eager count result in a function signature. Heterogeneous
+no loaded model, including an eager lookup without a matching row. Heterogeneous
 `morphTo` maps retain less specific typing. Eager loads take the relation and
 parent key from a single snapshot when the query runs. Eager child queries do
 not inherit a parent row lock. Relationships do not replace ownership checks
@@ -304,7 +283,7 @@ or database RLS.
 ## Transactions and tenancy
 
 ```ts
-import { DB } from '@getstrata/core/database/model';
+import { DB } from '@getstrata/framework/database';
 
 await DB.transaction(async () => {
 	const note = await Note.findOrFail(noteId);
@@ -345,7 +324,7 @@ Generate a file with `bun strata make:migration create_categories`, then keep it
 generated name and fill in its schema callbacks:
 
 ```ts
-import { defineMigration } from '@getstrata/core/database/migrations';
+import { defineMigration } from '@getstrata/framework/database';
 
 export default defineMigration({
 	name: '0010_categories',
@@ -406,8 +385,8 @@ specified more than once`. The SQL text, parameters and row detail are left out.
 and stack.
 
 `defineMigration` executes the accumulated schema plan after its callback resolves.
-Raw `db.unsafe(...)` calls run immediately: use a later migration or explicit
-`Schema.run` before data changes that depend on newly created tables. The migration
+Raw `db.unsafe(...)` calls run immediately: put data changes that depend on newly
+created tables in a later migration. The migration
 runner uses an advisory lock when it checks migration history and defaults to a
 transaction for each migration. A failed transactional migration rolls back its
 schema and history changes. Previous successful migrations stay applied.
@@ -482,8 +461,7 @@ new chain. `defineTable` snapshots the column list and options. A table needs
 no application registration.
 
 ```ts
-import { DB } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { DB, defineTable } from '@getstrata/framework/database';
 
 type Stock = { id: number; workspace_id: number; quantity: number };
 const stock = defineTable<Stock, 'id'>({
@@ -515,16 +493,10 @@ Keep lock order consistent.
 
 Raw `execute({ text, params })` uses PostgreSQL placeholders (`$1`, `$2`, ...).
 Bind values instead of interpolating request data.
-Identifiers must be trusted declared names. Select a named connection with
-`database.connection("reporting")` before opening a transaction; unknown names and
-cross-pool transaction switches reject.
+Identifiers must be trusted declared names.
 
 Use UTC timestamps consistently; `timestamptz` columns store instants and read back
 as `Date`. Use explicit domain conversion and JSON encoding.
-
-For advanced construction, import `defineModel` from
-`@getstrata/core/database/model`. See the [public API catalog](API-REFERENCE.md).
-Explicit native clients own their cleanup.
 
 ## Factories
 
@@ -610,28 +582,6 @@ session-dependent temporary tables and other state spanning transactions need a 
 pooling mode or a direct connection. Role defaults must apply to the backend identity the
 pooler actually uses. Refresh existing backend sessions after changing those defaults.
 
-Framework pool gauges describe the application's frontend reservations and waiters, not
-PgBouncer backend utilization or PostgreSQL's max_connections. Observe the pooler's
-administrative statistics separately. See [pool admission and observations](DATABASE-SESSIONS.md)
-for connection limits, deadlines, ownership and metric definitions.
-
-Named connections provide explicit read-replica selection:
-
-    const connections = {
-        primary: { url: primaryUrl, max: 5 },
-        read: { url: replicaUrl, max: 5 },
-    };
-
-    // Declare both in createDatabaseBindings, with default: 'primary'.
-    const rows = await db.connection('read').execute({
-        text: 'SELECT id, title FROM notes WHERE category_id = $1',
-        params: [categoryId],
-    });
-
-Strata does not automatically route reads, promote replicas or provide cross-pool atomic
-transactions. Select the connection before opening a transaction; that transaction stays
-on its one pool. Use the primary for writes, authorization state requiring current data,
-and read-after-write consistency unless the application explicitly tolerates replication
-lag. Configure replica roles and server read-only enforcement; naming a connection read
-does not itself prevent writes. Each named connection has its own pool and observations,
-and each counts toward the deployment's connection budget.
+Observe the pooler's administrative statistics separately. See
+[pool admission](DATABASE-SESSIONS.md#pool-admission-and-postgresql-deadlines) for connection
+limits and deadlines.

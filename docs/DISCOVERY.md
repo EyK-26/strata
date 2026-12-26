@@ -62,7 +62,7 @@ constructs it with the application's read-only services as its only constructor 
 classes with one `jobName` fail before any of them is registered.
 
 For in-process listeners use `defineModelListener` or `defineEventListener` from
-`@getstrata/bootstrap/listeners`, and for durable ones `defineDurableListener` from the same
+`@getstrata/framework/listeners`, and for durable ones `defineDurableListener` from the same
 module. Each handler receives
 [`services`](application-providers.md#injecting-services-into-handlers). On each model,
 repeated registrations of the same observer token run once.

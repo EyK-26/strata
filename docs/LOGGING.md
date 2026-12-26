@@ -6,7 +6,7 @@ before context serialization. Changing the process environment after boot does n
 an application's logger.
 
 ```ts
-import { appLogger } from '@getstrata/core/logging/logger';
+import { appLogger } from '@getstrata/framework/logging';
 
 appLogger.info('Invoice completed', { count: 1 });
 appLogger.error('Invoice operation failed', { error });
@@ -15,10 +15,8 @@ appLogger.error('Invoice operation failed', { error });
 Inside framework HTTP handlers, application persistence invocations, scheduled tasks and
 queue/outbox workers, `appLogger` forwards to that application's logger. Separate applications
 keep separate filters and buffers. Outside an installed application logging scope it uses a
-synchronous console fallback. Direct application execution consumers can inject
-`LOGGER_TOKEN` from `@getstrata/core/contracts/serviceTokens`, or install an explicitly
-owned logger with `runWithLogger(logger, work)`. The logger context carries diagnostics only;
-it grants no application or database authority.
+synchronous console fallback. A service can take the same logger as a dependency: `LOGGER_TOKEN` from
+`@getstrata/framework/services`.
 
 Each JSON line includes its level, channel, message and timestamp. Available correlation
 fields are `requestId`, `traceId`, `spanId`, `tenantId` and `route`. The route is the
@@ -80,11 +78,3 @@ retains that lifetime. The application still flushes its own buffer and calls th
 A deadline or output failure is reported through application teardown rather than hanging
 shutdown. An uncooperative external write cannot be cancelled by a generic sink interface;
 provide an owned close operation that releases blocked writes.
-
-For direct use, `BufferedLogSink` exposes `snapshot()`: pending entry/byte counts, written,
-dropped, failed and closed state. `flush()` and `close()` are bounded; close is idempotent.
-A standalone `Logger` accepts `{ level, sink, errorDetails }` and exposes `failedWrites`
-for synchronous or asynchronous sink failures. A buffered logger's output failures belong
-to its buffer's snapshot. Closing the buffer stops admission; subsequent lines are counted
-as dropped. Applications that construct loggers/buffers directly must attach their flush
-and close to their own application resource lifecycle.

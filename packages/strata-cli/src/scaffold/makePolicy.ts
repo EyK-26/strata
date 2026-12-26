@@ -4,15 +4,13 @@ import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffol
 import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 /** What makes someone an administrator of the place a record lives in. */
-function administrator(rls: boolean) {
-	return rls
-		? { name: 'isWorkspaceAdmin', from: '@getstrata/core/auth/membershipContext' }
-		: { name: 'isGlobalAdmin', from: '@getstrata/core/auth/accessControl' };
+function administrator(rls: boolean): string {
+	return rls ? 'isWorkspaceAdmin' : 'isGlobalAdmin';
 }
 
 /** The five actions, each allowed to administrators: one line per action to change. */
 function policyActions(rls: boolean, collection = 'the resource', record = 'unknown'): string {
-	const { name } = administrator(rls);
+	const name = administrator(rls);
 
 	return `  /** Collection routes: may this user list ${collection} at all? */
   override viewAny(user: AuthUser | null): boolean {
@@ -40,11 +38,9 @@ function policyActions(rls: boolean, collection = 'the resource', record = 'unkn
 
 /** The imports a policy with `policyActions` needs. */
 function policyImports(rls: boolean): string {
-	const { name, from } = administrator(rls);
+	const name = administrator(rls);
 
-	return `import { ${name} } from "${from}";
-import type { AuthUser } from "@getstrata/core/auth/authContext";
-import { Policy } from "@getstrata/core/auth/policy";`;
+	return `import { type AuthUser, ${name}, Policy } from "@getstrata/framework/auth";`;
 }
 
 /** `resource` names one the class name does not give. */

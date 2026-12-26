@@ -9,7 +9,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
-import { candidatePackage } from '../../scripts/candidate-packages';
+import { candidatePackage, type Part, useStrataPackages } from '../../scripts/candidate-packages';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 
@@ -34,7 +34,7 @@ export async function createGeneratedSecurityApp(
 	extraFlags: readonly string[] = [],
 	options: {
 		/** An installed public CLI and the runtime archives to install, for comparisons. */
-		installed?: { generator: string; archives: Record<'core' | 'bootstrap' | 'cli', string> };
+		installed?: { generator: string; archives: Record<Part, string> };
 		parentDirectory?: string;
 		reference?: 'work-tracker';
 		publicProfile?: boolean;
@@ -164,12 +164,11 @@ export async function createGeneratedSecurityApp(
 			manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
 		}
 
-		for (const part of ['core', 'bootstrap', 'cli'] as const) {
+		await useStrataPackages(manifest, async (part) => {
 			owner.admit();
-			const archive = options.installed?.archives[part] ?? (await candidatePackage(part, root));
 
-			manifest.dependencies[`@getstrata/${part}`] = `file:${archive}`;
-		}
+			return options.installed?.archives[part] ?? (await candidatePackage(part, root));
+		});
 
 		owner.admit();
 		await writeFile(manifestPath, JSON.stringify(manifest));

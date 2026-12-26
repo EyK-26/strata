@@ -14,6 +14,7 @@ import {
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
+import { forEachActiveWorkspace } from './activeWorkspaces';
 import {
 	type AuthCredentialPruningOptions,
 	createAuthCredentialPruner,
@@ -80,22 +81,15 @@ class ApplicationSchedule extends Schedule {
 		return this.command(
 			expression,
 			name,
-			async (context) => {
-				let cursor = 0;
-
-				for (;;) {
-					context.signal.throwIfAborted();
-					await context.assertOwnership();
-					const tenants = await operations(taskEnvelope(context), ({ database }) =>
-						database.execute<{ id: number; slug: string }>({
-							text: "SELECT id, slug FROM tenant WHERE status = 'active' AND id > $1 ORDER BY id LIMIT 100",
-							params: [cursor],
-						}),
-					);
-
-					for (const row of tenants) {
+			(context) =>
+				forEachActiveWorkspace(
+					operations,
+					taskEnvelope(context),
+					async () => {
 						context.signal.throwIfAborted();
 						await context.assertOwnership();
+					},
+					async (row) => {
 						const tenant = Object.freeze({ id: row.id, slug: row.slug });
 
 						await this.invoke(taskEnvelope(context, tenant), ({ database, policy }) =>
@@ -105,14 +99,8 @@ class ApplicationSchedule extends Schedule {
 								await context.assertOwnership();
 							}),
 						);
-						cursor = row.id;
-					}
-
-					if (tenants.length < 100) {
-						return;
-					}
-				}
-			},
+					},
+				),
 			options,
 		);
 	}

@@ -33,8 +33,8 @@ writes users itself gets the column values from the account services:
 `services.accounts.emailColumns(email)` for an insert or update, `emailWhere(email)` for a
 query and `emailIdentifier(email)` for `withAuthIdentifier`. Both columns are `NOT NULL`, so a
 write that skips them fails instead of storing an address no lookup finds.
-`defineAccountDirectory({ ..., emailLookup: true })` declares the column; an account
-directory without it refuses to boot while email encryption is on.
+`emailLookup: true` in the account definition declares the column; an account
+definition without it refuses to boot while email encryption is on.
 
 ### Turning email encryption on
 
@@ -55,7 +55,7 @@ To leave encryption, restore a plaintext backup taken before step 2.
 
 ## Encryption and lookup contracts
 
-The `@getstrata/core/crypto/fieldEncryption` subpath provides `createFieldEncryptionKeyring` and owner-local email codecs. The primitive takes 1–32 retained AES-256 keys as 32-byte Uint8Arrays, an active key ID and the distinct lookup key. It copies key bytes at construction and returns an immutable API. IDs and purposes contain 1–64 ASCII letters, digits, underscores or hyphens. Never reuse an ID for different material. Environment changes after construction do not change a running owner's keys.
+`resolveFieldEncryptionKeyring` from `@getstrata/framework/migrations` reads the keyring from the environment. It holds 1–32 retained AES-256 keys, an active key ID and the distinct lookup key, and copies them at construction. IDs and purposes contain 1–64 ASCII letters, digits, underscores or hyphens. Never reuse an ID for different material. Environment changes after construction do not change a running owner's keys.
 
 Writes use `enc:v2:<key-id>:<base64 payload>`, a random 96-bit nonce and a full 128-bit AES-256-GCM tag. Associated data is `strata:field:v2:<key-id>:<purpose>`. Email uses purpose `email`; MFA uses `mfa`. Key ID, purpose, IV, ciphertext and tag are authenticated. Reads select only the identified retained key; there is no key guessing. Unknown versions, missing keys, noncanonical/truncated payloads and authentication failures reject with sanitized errors.
 
@@ -67,12 +67,12 @@ Generate a new encryption key under a new ID, retain all keys needed for existin
 
 ## Explicit maintenance tooling
 
-The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` of an application with `auth`. For another table, follow the same steps.
+`@getstrata/framework/migrations` exports `createFieldEncryptionRotationMigration(name, { rls? })` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` of an application with `auth`. For another table, follow the same steps.
 
 1. Add the checkpoint table in a migration:
 
    ```ts
-   import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
+   import { createFieldEncryptionRotationMigration } from '@getstrata/framework/migrations';
 
    export default createFieldEncryptionRotationMigration('0015_encryption_rotation');
    ```
@@ -85,10 +85,12 @@ The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFiel
    policies govern access to both the target and checkpoint tables.
 
 ```ts
-import { bootApplication } from '@getstrata/bootstrap/application';
-import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import { runFieldEncryptionRotationBatch } from '@getstrata/core/crypto/fieldEncryptionRotation';
-import { defineTable } from '@getstrata/core/database/table';
+import { bootApplication } from '@getstrata/framework/application';
+import { defineTable } from '@getstrata/framework/database';
+import {
+	resolveFieldEncryptionKeyring,
+	runFieldEncryptionRotationBatch,
+} from '@getstrata/framework/migrations';
 
 import app from '../app.ts';
 

@@ -16,7 +16,7 @@ function renderAuthConfig(plan: StarterFeaturePlan): string {
 		`scim: ${d.scim},`,
 	];
 
-	return `import { defineAuth } from "@getstrata/bootstrap/auth/accounts";
+	return `import { defineAuth } from "@getstrata/framework/auth";
 import { User } from "../models/User.ts";
 
 /**

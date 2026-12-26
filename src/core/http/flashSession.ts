@@ -10,6 +10,9 @@ const FLASH_COOKIE = 'strata_flash';
 
 const FLASH_TTL_MS = 60 * 1000;
 
+/** Browsers keep no larger cookie, name, value and attributes together. */
+const MAX_COOKIE_BYTES = 4096;
+
 export interface FlashSessionOptions {
 	readonly cookieName: string;
 	readonly secret: string;
@@ -112,7 +115,13 @@ function createFlashCookie(message: FlashMessage, options: FlashSessionOptions):
 
 	const secure = options.production ? '; Secure' : '';
 
-	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=60${secure}`;
+	const cookie = `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=60${secure}`;
+
+	if (Buffer.byteLength(cookie) > MAX_COOKIE_BYTES) {
+		throw new RangeError('The flash message is too long for a cookie: shorten it.');
+	}
+
+	return cookie;
 }
 
 function clearFlashCookie(options: FlashSessionOptions): string {
@@ -150,7 +159,14 @@ function flashResponse(
 	});
 }
 
+/** Consumes the message just read, unless the response sets the next one. */
 function withFlashClear(response: Response, options: FlashSessionOptions): Response {
+	const cookie = `${browserCookieName(options.cookieName, options.production)}=`;
+
+	if (response.headers.getSetCookie().some((value) => value.startsWith(cookie))) {
+		return response;
+	}
+
 	const headers = new Headers(response.headers);
 
 	headers.append('set-cookie', clearFlashCookie(options));

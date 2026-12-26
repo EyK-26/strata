@@ -17,25 +17,14 @@ afterAll(async () => {
 });
 
 /** A project with the framework package installed, its bootstrap where the package finds it. */
-async function project(frameworkVersion: string, depends = true): Promise<string> {
-	const root = await realpath(await mkdtemp(join(tmpdir(), 'strata-load-')));
-
-	made.push(root);
+async function project(frameworkVersion: string): Promise<string> {
+	const root = await empty();
 
 	const framework = join(root, 'node_modules/@getstrata/framework');
 
 	const bootstrap = join(framework, 'node_modules/@getstrata/bootstrap');
 
 	const files: Record<string, string> = {
-		[join(root, 'package.json')]: JSON.stringify({
-			dependencies: depends ? { '@getstrata/framework': frameworkVersion } : {},
-		}),
-		[join(root, 'node_modules/@getstrata/bootstrap/package.json')]: JSON.stringify({
-			name: '@getstrata/bootstrap',
-			exports: { './application': './application.js' },
-		}),
-		[join(root, 'node_modules/@getstrata/bootstrap/application.js')]:
-			"export const from = 'the application';\n",
 		[join(framework, 'package.json')]: JSON.stringify({
 			name: '@getstrata/framework',
 			version: frameworkVersion,
@@ -58,6 +47,14 @@ async function project(frameworkVersion: string, depends = true): Promise<string
 	return root;
 }
 
+async function empty(): Promise<string> {
+	const root = await realpath(await mkdtemp(join(tmpdir(), 'strata-load-')));
+
+	made.push(root);
+
+	return root;
+}
+
 describe('the framework an application runs', () => {
 	test('is the one its framework package depends on', async () => {
 		const bootstrap = await bootstrapOf(await project(version));
@@ -65,50 +62,12 @@ describe('the framework an application runs', () => {
 		expect(Reflect.get(bootstrap, 'from')).toBe('the framework package');
 	});
 
-	test('is its own where it does not depend on the installed framework package', async () => {
-		const bootstrap = await bootstrapOf(await project('0.0.1', false));
+	test('is found from a directory above, where a workspace installs it', async () => {
+		const root = join(await project(version), 'apps/shop');
 
-		expect(Reflect.get(bootstrap, 'from')).toBe('the application');
-	});
+		await mkdir(root, { recursive: true });
 
-	test.each([
-		[['apps/*'], true],
-		[['./apps/*'], true],
-		[['./apps/shop/'], true],
-		[['packages/*'], false],
-		[['!apps/old', 'packages/*'], false],
-		[['apps/*', '!./apps/shop'], false],
-	])(
-		'is found where a workspace root of %p declares the framework package: %p',
-		async (workspaces, member) => {
-			const top = await project('0.0.1', false);
-
-			await writeFile(
-				join(top, 'package.json'),
-				JSON.stringify({ workspaces, devDependencies: { '@getstrata/framework': '0.0.1' } }),
-			);
-
-			const root = join(top, 'apps/shop');
-
-			await mkdir(root, { recursive: true });
-			await writeFile(join(root, 'package.json'), '{}');
-
-			const loaded = bootstrapOf(root).then(
-				() => 'its own',
-				(error: Error) => error.message,
-			);
-
-			expect(await loaded).toStartWith(member ? '@getstrata/framework is 0.0.1' : 'its own');
-		},
-	);
-
-	test('names the manifest it cannot read', async () => {
-		const root = await project('0.0.1');
-
-		await writeFile(join(root, 'package.json'), '{');
-		await expect(bootstrapOf(root)).rejects.toThrow(
-			`${join(root, 'package.json')} is not valid JSON.`,
-		);
+		expect(Reflect.get(await bootstrapOf(root), 'from')).toBe('the framework package');
 	});
 
 	test('is checked by the page build too', async () => {
@@ -125,14 +84,6 @@ describe('the framework an application runs', () => {
 		);
 	});
 
-	test('is its own where it has no manifest', async () => {
-		const root = await project('0.0.1');
-
-		await rm(join(root, 'package.json'));
-
-		expect(Reflect.get(await bootstrapOf(root), 'from')).toBe('the application');
-	});
-
 	test('builds the pages its framework package serves', async () => {
 		expect(Reflect.get(await pageBuildOf(await project(version)), 'from')).toBe(
 			'the framework package',
@@ -140,11 +91,7 @@ describe('the framework an application runs', () => {
 	});
 
 	test('builds pages with its own copy where the project installed none', async () => {
-		const root = await realpath(await mkdtemp(join(tmpdir(), 'strata-load-')));
-
-		made.push(root);
-
-		expect((await pageBuildOf(root)).writePageBuild).toBeFunction();
+		expect((await pageBuildOf(await empty())).writePageBuild).toBeFunction();
 	});
 
 	test.each([

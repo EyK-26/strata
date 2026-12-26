@@ -1,8 +1,7 @@
 # ORM API reference
 
-Import model APIs from `@getstrata/core/database/model`, schema APIs from
-`@getstrata/core/database/schema`, and factories from
-`@getstrata/core/database/factory`. Use the [database guide](DATABASE.md) for a
+Import model APIs and factories from `@getstrata/framework/model`, and `DB`, `defineTable` and
+`defineMigration` from `@getstrata/framework/database`. Use the [database guide](DATABASE.md) for a
 complete model/migration example and the [public API catalog](API-REFERENCE.md)
 for other import paths. The installed declarations provide precise generic types.
 
@@ -19,8 +18,8 @@ inherit that selection. Outside a model scope, static calls throw. There is no
 fallback connection.
 
 For the automatic entry points, see [application ownership](APPLICATION-OWNERSHIP.md#persistence-tasks-and-cleanup).
-For explicitly scoped work, use `DB.run(database, work)`
-from `@getstrata/core/database/model` with an existing session. It does not
+For explicitly scoped work, use `DB.run(session, work)`
+from `@getstrata/framework/database` with a transaction session. It does not
 establish a tenant. For tenant work, use the established tenant policy callback.
 Use `DB.transaction(async () => { ... })` inside a scope to select the transaction
 or savepoint for new static queries. Finish queries inside the callback.
@@ -157,10 +156,10 @@ plans. Each terminal captures its inputs when called.
 | `whereDynamic(...)`, `whereExists(sql, params)`                       | Explicit advanced escape hatches; validate names and bind values.                                   |
 
 Pass ordinary scalar values to `where({ column: value })` for equality. Build
-other comparisons with `op` from `@getstrata/core/database/model`.
+other comparisons with `op` from `@getstrata/framework/model`.
 
 ```ts
-import { escapeLike, op } from '@getstrata/core/database/model';
+import { escapeLike, op } from '@getstrata/framework/model';
 
 const rows = await Note.query()
 	.where({ id: op({ in: selectedIds }), priority: op({ gte: 1, lte: 5 }) })
@@ -182,7 +181,7 @@ Use `op({ json: value })` for JSONB equality and `op({ array: values })` for
 PostgreSQL array equality. For a JSONB column, `op({ json: null })` matches a
 stored JSON null. A PostgreSQL array operand takes scalar members in order,
 including null elements. Direct object and array values in a filter throw
-`QueryInputError`. `find` and `findOrFail` require scalar primary keys.
+a query input error. `find` and `findOrFail` require scalar primary keys.
 
 **Numbers must be exact.** A JavaScript number is sent as a 64-bit integer when it
 is a safe integer and as a double otherwise. An integer beyond
@@ -190,7 +189,7 @@ is a safe integer and as a double otherwise. An integer beyond
 double it equals every neighbouring `BIGINT`, so `where({ big: 2 ** 60 })` could
 match, update or delete rows it does not name. Filters, row comparisons,
 `whereExists` parameters, written values, increments and pivot keys therefore
-reject such integers, `NaN` and `Infinity` with a `QueryInputError` before SQL
+reject such integers, `NaN` and `Infinity` with a query input error before SQL
 execution. Pass a bigint (`2n ** 60n`) or a decimal string (`'1152921504606846976'`)
 instead; PostgreSQL's native driver returns `BIGINT` and `NUMERIC` values as
 text, so read values round-trip as strings. A fractional number is sent as a
@@ -198,9 +197,9 @@ double, and PostgreSQL keeps 15 significant digits when it stores a double in a
 `NUMERIC` column, so write exact decimals (money, for one) as strings.
 
 **Text cannot contain U+0000.** PostgreSQL text rejects the NUL character, so a
-bound string that holds one throws `QueryInputError` before SQL execution. The
+bound string that holds one is refused before SQL execution. The
 same checks reject ill-formed Unicode. HTTP maps query input errors to 400 and
-reports field errors from `rule.string()` and `readRequiredString` as 422.
+reports field errors from `rule.string()` as 422.
 Supported PostgreSQL value errors, such as a VARCHAR length violation or an
 invalid date, retain their driver cause and map to a neutral 400 response.
 `limit` and `offset` accept non-negative safe integers. `limit(0)` selects zero rows, including single-record reads, projections,
@@ -240,7 +239,7 @@ operands, so convert a Date to the column's representation (for example
 
 **Undefined is an error, never an omitted predicate.** This includes object values,
 operator operands, array members, sparse arrays and row-comparison values.
-`where({ owner_id: undefined })` throws `QueryInputError` before SQL execution.
+`where({ owner_id: undefined })` is refused before SQL execution.
 Build optional filters explicitly:
 
 ```ts
@@ -363,7 +362,7 @@ before the owning execution ends.
 For class models, reusable query functions provide local scopes:
 
 ```ts
-import type { ModelQuery } from '@getstrata/core/database/model';
+import type { ModelQuery } from '@getstrata/framework/model';
 
 function inCategory(query: ModelQuery<Note>, categoryId: number) {
 	return query.where({ category_id: categoryId });
@@ -443,7 +442,7 @@ Relation writes and application authorization are separate concerns.
 
 ## Schema and migrations
 
-Use `defineMigration` from `@getstrata/core/database/migrations`.
+Use `defineMigration` from `@getstrata/framework/database`.
 Its `up(schema)` and `down(schema)` callbacks build a plan, which executes after
 the callback completes. The runner defaults to one PostgreSQL transaction per
 migration, with a transaction advisory lock and a state recheck before applying.
@@ -498,14 +497,13 @@ Table methods include `primary(columns)` for composite keys, `unique(columns, na
 Use `dropColumn`, `dropIndex`, `dropSoftDeletes` in alter plans.
 `schema.create`, `schema.table`, `schema.drop` enqueue table operations.
 Drop uses CASCADE. Review dependent data before rollback. Unsupported alteration
-plans reject. For raw DDL, await `Schema.run(db, callback)` before data
-changes that depend on the new schema.
+plans reject. Put data changes that depend on new schema from raw DDL in a later
+migration.
 
 ## Factories
 
-`defineFactory` declares construction. `Factory.from(definition, dependencies?)`
-builds the factory. For a fixture definition with a persistence callback, use
-`createFactory({ definition, persist })`.
+`createFactory({ definition, persist })` builds a factory from a definition and a persistence
+callback.
 
 `make(overrides?)` returns in-memory attributes. `create(overrides?)` returns
 the result of the persistence callback and awaits child creation and
@@ -543,10 +541,10 @@ Only a successful callback triggers an assertion. Original exceptions propagate.
 A failing diagnostic does not undo committed writes. Use these in tests or
 during development, outside user-facing write paths.
 
-`detectNPlusOne(work, threshold = 3)` flags a repeated SELECT statement shape
+`DB.detectNPlusOne(work, threshold = 3)` flags a repeated SELECT statement shape
 within the callback. It tracks the first 1,024 distinct SELECT texts during the callback
 without inspecting parameter values or printing SQL. Intentional repeats can also trigger it; different SQL
 shapes and queries outside Strata sessions may escape detection.
-`preventLazyLoading` refuses implicit loads such as `await product.reviews()`.
+`DB.preventLazyLoading` refuses implicit loads such as `await product.reviews()`.
 Properties never issue queries. Explicit `.get()` or `.load()` remain available.
 Prefer `.with('reviews')` for batches and `product.loaded('reviews')` in views.

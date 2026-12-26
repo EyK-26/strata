@@ -141,7 +141,7 @@ async function makeMigrationCommand(...input: string[]): Promise<void> {
 					timestamps: true,
 					tenantKey,
 				})
-			: `import { defineMigration } from "@getstrata/core/database/migrations";
+			: `import { defineMigration } from "@getstrata/framework/database";
 
 export default defineMigration({
   name: "${fileBaseName}",

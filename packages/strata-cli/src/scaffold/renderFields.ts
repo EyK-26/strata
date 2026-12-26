@@ -344,9 +344,8 @@ function renderRequest(
 	// A web request also takes the fields of an HTML form.
 	const base = web ? 'WebFormRequest' : 'FormRequest';
 
-	return `import { ${base} } from "@getstrata/core/http/${web ? 'webFormRequest' : 'formRequest'}";
-${members.length ? 'import { activeWorkspaceMember } from "@getstrata/bootstrap/membershipService";\n' : ''}import { rule } from "@getstrata/core/validation/rules";
-
+	return `import { ${base}, rule } from "@getstrata/framework/validation";
+${members.length ? 'import { activeWorkspaceMember } from "@getstrata/framework/auth";\n' : ''}
 ${named ? 'export ' : ''}class ${className} extends ${base}.rules({
 ${rules.map(({ name, list }) => `  ${name}: [${list.join(', ')}],`).join('\n')}
 }) {${members.length ? `\n${memberRules(members)}\n` : ''}}

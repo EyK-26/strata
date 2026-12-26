@@ -14,7 +14,7 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
-import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { candidatePackage, useStrataPackages } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -112,9 +112,7 @@ for (const [frontend, auth, tenancy] of [
 
 				const manifest = await Bun.file(join(app, 'package.json')).json();
 
-				for (const part of ['core', 'bootstrap', 'cli'] as const) {
-					manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, dir)}`;
-				}
+				await useStrataPackages(manifest, (part) => candidatePackage(part, dir));
 
 				await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
 				installGeneratedAppDependencies(app);
@@ -184,7 +182,7 @@ for (const [frontend, auth, tenancy] of [
 						await Bun.file(join(app, 'bun.lock')).text(),
 					);
 					const installed = Object.fromEntries(
-						['core', 'bootstrap', 'cli'].map((part) => [
+						['framework', 'cli'].map((part) => [
 							part,
 							// The command line package exports nothing: an application runs its binary.
 							part === 'cli'

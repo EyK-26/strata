@@ -28,7 +28,7 @@ function renderApplicationTs(projectName: string, plan: StarterFeaturePlan): str
 		decisions.rls ? 'runtimeGrants,' : undefined,
 	].filter((entry) => entry !== undefined);
 
-	return `import { defineApplication } from "@getstrata/bootstrap/application";
+	return `import { defineApplication } from "@getstrata/framework/application";
 import auth from "./config/auth.ts";
 ${decisions.rls ? 'import { runtimeGrants } from "./db/runtimeGrants.ts";\n' : ''}import apiRoutes from "./routes/api.ts";
 ${decisions.serverViews ? 'import webRoutes from "./routes/web.ts";\n' : ''}
@@ -37,7 +37,7 @@ ${entries.map((entry) => `  ${entry}`).join('\n')}
 });
 
 // url(), route() and useForm check these names; a module lists its own in its index.ts.
-declare module "@getstrata/bootstrap/routes" {
+declare module "@getstrata/framework/routes" {
   interface RouteRegistry {
     api: typeof apiRoutes;
 ${decisions.serverViews ? '    web: typeof webRoutes;\n' : ''}  }

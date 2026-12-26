@@ -324,7 +324,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		{
 			label: 'Presenter',
 			segments: presenter,
-			content: `import { defineJsonResource${presented.dates ? ', serializeDate' : ''} } from "@getstrata/core/http/resources";
+			content: `import { defineJsonResource${presented.dates ? ', serializeDate' : ''} } from "@getstrata/framework/http";
 import type { ${model.name} as ResourceModel } from ${importPath(presenter, model.segments)};
 
 export const ${presenterName} = defineJsonResource<ResourceModel>()({
@@ -335,7 +335,7 @@ ${presented.entries}
 		{
 			label: 'Controller',
 			segments: controller,
-			content: `import type { Context } from "@getstrata/bootstrap/routes";
+			content: `import type { Context } from "@getstrata/framework/routes";
 import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};${
 				nesting
 					? `\nimport type { ${nesting.model} } from ${importPath(controller, nesting.segments)};`

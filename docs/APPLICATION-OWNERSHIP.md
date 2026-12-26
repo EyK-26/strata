@@ -1,49 +1,27 @@
 # Application and execution ownership
 
-Generated applications use `defineApplication` from
-`@getstrata/bootstrap/application`. Lower-level integrations can use
-`createApplication` directly:
+An application is defined with `defineApplication` from
+`@getstrata/framework/application` and owns everything it opens.
 
-```ts
-import { createApplication } from '@getstrata/core/runtime/application';
-
-const app = createApplication({
-	config: { applicationName: 'orders' },
-	providers: [],
-});
-
-await app.start();
-const name = await app.run((scope) => scope.config.applicationName);
-const stopped = await app.stop();
-if (!stopped.successful) {
-	// Inspect framework-owned disposition fields. Error payloads remain opaque.
-	console.error(stopped.snapshot.cleanup, stopped.snapshot.retainedResources);
-}
-```
-
-Construction validates declarations without opening resources. `start()` initializes
-application services and providers. `run()` admits an owned execution with its own
-services, identity and cancellation. `stop()` closes admission, drains work and
+Construction validates declarations without opening resources. A boot initializes
+application services. Each request, job, delivery, command and task runs as an owned execution with its own
+identity and cancellation. `stop()` closes admission, drains work and
 releases resources in dependency order. An application cannot restart after stopping.
 
 ## Services and providers
 
-Use `createServiceToken` from `@getstrata/core/contracts/token` and `service` or
-`valueService` from `@getstrata/core/contracts/services`. Import a token constant
-where needed; recreating its diagnostic name does not recreate its identity.
-Factories declare their dependencies and lifetime explicitly:
+Use `createServiceToken`, `service` and `valueService` from `@getstrata/framework/services`.
+Import a token constant where needed; recreating its diagnostic name does not recreate
+its identity. Factories declare their dependencies explicitly:
 
-- Application services may retain stable configuration and infrastructure capabilities.
-- Execution services may retain their own request identity, scoped policy or database
-  session. They must not escape that execution or become singleton dependencies.
+- Services may retain stable configuration and infrastructure capabilities.
 - Controllers receive narrow capabilities. Resolve dependencies in composition code;
-  do not pass the container or the entire bootstrap context into business code.
-- Providers declare dependencies and register before boot. See
-  [application providers](application-providers.md).
+  do not pass the container into business code.
+- See [application services](application-providers.md).
 
-The service graph validates missing dependencies, duplicates, cycles and invalid
-lifetime edges before factories run. Treat configuration as an immutable startup
-snapshot. Read environment variables in composition, not on every request.
+The service graph validates missing dependencies, duplicates and cycles before factories
+run. Treat configuration as an immutable startup snapshot. Read environment variables in
+composition, not on every request.
 
 ## Persistence, tasks and cleanup
 
@@ -55,11 +33,7 @@ once the tenant policy has been applied. This includes HTTP business handlers,
 `schedule.forEachTenant` callbacks, tenant outbox listeners, and the tenant database
 scope of a job.
 
-Use `DB.run(database, work)` to select an active session explicitly, for example on
-a named connection or in a low-level `application.run` callback. When a transaction
-starts on the selected connection, static models follow that transaction and its
-savepoints. An explicit transaction started without a model selection provides
-`tx.model(Product)`; use `DB.run(tx, work)` to select it for static queries.
+When a transaction starts, static models follow that transaction and its savepoints.
 
 The selection ends with its callback. A separate persistence invocation starts with
 its own database authority and uses the application-wide cache until it enters a
@@ -78,15 +52,6 @@ An abort signal or deadline does not prove an underlying operation stopped. Insp
 stop results and eventual completion when work cannot settle within the shutdown
 budget. Do not await an operation's own parent completion or call application stop
 from a callback whose completion stop is waiting for.
-
-For extension interfaces, read the public runtime and contract types rather than
-copying internal registries or lifecycle state machines into an application:
-
-- `@getstrata/core/runtime/application`
-- `@getstrata/core/contracts/application`
-- `@getstrata/core/contracts/services`
-- `@getstrata/core/contracts/executionContext`
-- `@getstrata/core/contracts/executionOperations`
 
 See [lifecycle](LIFECYCLE.md) for server shutdown and
 [production](PRODUCTION.md) for deployment concerns.

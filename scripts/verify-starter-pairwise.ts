@@ -16,7 +16,7 @@ import {
 } from '../tests/helpers/starterPairwiseDatabase';
 import { createStarterPairwiseInventory } from '../tests/helpers/starterPairwiseProfiles';
 
-import { candidatePackage } from './candidate-packages';
+import { candidatePackage, useStrataPackages } from './candidate-packages';
 /** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
@@ -178,9 +178,7 @@ try {
 
 		const manifest = JSON.parse(await readFile(file, 'utf8'));
 
-		for (const part of ['core', 'bootstrap', 'cli'] as const) {
-			manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, root)}`;
-		}
+		await useStrataPackages(manifest, (part) => candidatePackage(part, root));
 
 		await writeFile(file, JSON.stringify(manifest));
 		// Exact semantic equality, including overrides and dev dependencies, before sharing resolution.

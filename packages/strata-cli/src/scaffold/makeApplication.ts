@@ -40,7 +40,7 @@ const seederScaffold = template(
 	'Seeder',
 	'src/db/seeders',
 	(name) =>
-		`import type { SeedContext } from "@getstrata/bootstrap/contracts";
+		`import type { SeedContext } from "@getstrata/framework/application";
 
 /** Development data: one transaction, with models ready and accounts to create. */
 export default async function ${name}(_context: SeedContext): Promise<void> {
@@ -55,7 +55,9 @@ const templates = {
 		'Middleware',
 		'src/http/middleware',
 		(name) =>
-			`import type { Middleware as MiddlewareHandler } from "@getstrata/core/http/middleware";
+			`import type {
+  Middleware as MiddlewareHandler,
+} from "@getstrata/framework/http";
 
 export const ${name}: MiddlewareHandler = (_request, next) => {
   return next();
@@ -66,9 +68,8 @@ export const ${name}: MiddlewareHandler = (_request, next) => {
 		'Event',
 		'src/events',
 		(name, key) =>
-			`import type { TransactionSession } from "@getstrata/core/database/session";
-import type { EventDispatcher } from "@getstrata/core/events";
-import type { SqlOutbox } from "@getstrata/core/events/outbox";
+			`import type { ModuleServices } from "@getstrata/framework/application";
+import type { TransactionSession } from "@getstrata/framework/database";
 
 export const ${name} = "${key.replaceAll('-', '.')}" as const;
 
@@ -81,11 +82,11 @@ export function is${name}Payload(payload: unknown): payload is ${name}Payload {
     "id" in payload && typeof payload.id === "number" && Number.isSafeInteger(payload.id);
 }
 
-export function dispatch${name}(bus: EventDispatcher, payload: ${name}Payload): Promise<void> {
+export function dispatch${name}(bus: ModuleServices["events"], payload: ${name}Payload): Promise<void> {
   return bus.dispatch(${name}, payload);
 }
 
-export function publish${name}(outbox: Pick<SqlOutbox, "publish">, transaction: TransactionSession, payload: ${name}Payload) {
+export function publish${name}(outbox: ModuleServices["outbox"], transaction: TransactionSession, payload: ${name}Payload) {
   return outbox.publish(transaction, ${name}, payload);
 }
 `,
@@ -95,7 +96,7 @@ export function publish${name}(outbox: Pick<SqlOutbox, "publish">, transaction: 
 		'Notification',
 		'src/notifications',
 		(name) =>
-			`import { Notification as NotificationBase } from "@getstrata/core/notifications";
+			`import { Notification as NotificationBase } from "@getstrata/framework/mail";
 
 export class ${name} extends NotificationBase {
   constructor(readonly subject: string, readonly body: string) {
@@ -116,7 +117,7 @@ export class ${name} extends NotificationBase {
 		'Mail',
 		'src/mail',
 		(name) =>
-			`import { buildMarkdownMailMessage } from "@getstrata/core/mail/markdownMailable";
+			`import { buildMarkdownMailMessage } from "@getstrata/framework/mail";
 
 export function ${name}(to: string, appName: string) {
   return buildMarkdownMailMessage({
@@ -132,8 +133,7 @@ export function ${name}(to: string, appName: string) {
 		'Provider',
 		'src/providers',
 		(name, key) =>
-			`import { service } from "@getstrata/core/contracts/services";
-import { createServiceToken } from "@getstrata/core/contracts/token";
+			`import { createServiceToken, service } from "@getstrata/framework/services";
 
 export const ${name}Token = createServiceToken<Readonly<{ name: string }>>("${key}");
 
@@ -147,7 +147,7 @@ export default service(${name}Token, {
 		'Command',
 		'src/commands',
 		(_name, key, _depth, _unit, rls) =>
-			`import type { NamedCommand } from "@getstrata/bootstrap/contracts";
+			`import type { NamedCommand } from "@getstrata/framework/application";
 
 export default {
   name: "${key}",
@@ -171,11 +171,11 @@ export default {
 		'Resource',
 		'src/http/resources',
 		(name) =>
-			`import { JsonResource as ResourceBase } from "@getstrata/core/http/resources";
+			`import { defineJsonResource } from "@getstrata/framework/http";
 
-export function ${name}(record: { id: number | string }) {
-  return ResourceBase.make({ id: record.id });
-}
+export const ${name} = defineJsonResource<{ id: number }>()({
+  id: { schema: { type: "integer", minimum: 1 }, read: (record) => record.id },
+});
 `,
 	),
 	'make:test': template(
@@ -191,7 +191,7 @@ test("${name}", () => {
 });
 `
 				: `import { test } from "bun:test";
-import { useApplication } from "@getstrata/bootstrap/testing";
+import { useApplication } from "@getstrata/framework/testing";
 
 const app = useApplication();
 
@@ -206,7 +206,9 @@ test("${name}", async () => {
 		'Rule',
 		'src/rules',
 		(name) =>
-			`import type { ValidationRule as RuleHandler } from "@getstrata/core/validation/rules";
+			`import type {
+  ValidationRule as RuleHandler,
+} from "@getstrata/framework/validation";
 
 export const ${name}: RuleHandler = (field, value) => {
   return typeof value === "string" && value.trim() !== "" ? undefined : field + " must contain text.";
@@ -217,7 +219,7 @@ export const ${name}: RuleHandler = (field, value) => {
 		'Exception',
 		'src/exceptions',
 		(name) =>
-			`import { HttpError } from "@getstrata/core/errors/http";
+			`import { HttpError } from "@getstrata/framework/errors";
 
 export class ${name} extends HttpError {
   constructor() {
@@ -230,9 +232,10 @@ export class ${name} extends HttpError {
 		'Observer',
 		'src/observers',
 		(name, key) =>
-			`import { valueService } from "@getstrata/core/contracts/services";
-import { createServiceToken } from "@getstrata/core/contracts/token";
-import type { ModelObserver as LifecycleHooks } from "@getstrata/core/database/definitions";
+			`import { createServiceToken, valueService } from "@getstrata/framework/services";
+import type {
+  ModelObserver as LifecycleHooks,
+} from "@getstrata/framework/model";
 
 export const ${name} = createServiceToken<LifecycleHooks<unknown>>("${key}");
 

@@ -1,4 +1,6 @@
 /** Return values the framework turns into responses with the request at hand. */
+import type { FlashMessage } from '@getstrata/core/http/flashSession';
+
 import type { NoExtra } from './pageTypes';
 import type { ViewOptions } from './types';
 
@@ -16,6 +18,7 @@ class RedirectResult {
 	constructor(
 		readonly location: string,
 		readonly status: number,
+		readonly flash?: FlashMessage,
 	) {
 		Object.freeze(this);
 	}
@@ -34,9 +37,30 @@ function view<Props, Data>(
 	return new ViewResult(page, Object(data), options);
 }
 
+type RedirectStatus = 301 | 302 | 303 | 307 | 308;
+
+interface RedirectOptions {
+	/** What the next page's layout shows once. A string is a success message. */
+	readonly flash: string | FlashMessage;
+	readonly status?: RedirectStatus;
+}
+
 /** Send the visitor to a path of this application. */
-function redirect(location: string, status: 301 | 302 | 303 | 307 | 308 = 303): RedirectResult {
-	return new RedirectResult(location, status);
+function redirect(
+	location: string,
+	options: RedirectStatus | RedirectOptions = 303,
+): RedirectResult {
+	if (typeof options === 'number') {
+		return new RedirectResult(location, options);
+	}
+
+	const { flash, status = 303 } = options;
+
+	return new RedirectResult(
+		location,
+		status,
+		typeof flash === 'string' ? { level: 'success', message: flash } : flash,
+	);
 }
 
 export { RedirectResult, redirect, ViewResult, view };

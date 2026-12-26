@@ -1,4 +1,4 @@
-import { route } from '@getstrata/bootstrap/react';
+import { route } from '@getstrata/framework/react';
 import type { ReactNode } from 'react';
 
 export default function Layout({

@@ -179,7 +179,7 @@ export default function ErrorPage({ title, message, errors, membershipRequired }
 
 /** The layout alone is given what the request knows; no page is. */
 function renderLayout(project: string, auth: boolean): string {
-	return `import ${auth ? '{ Form, useForm } from "@getstrata/bootstrap/react";\nimport ' : ''}type { ReactNode } from "react";
+	return `import ${auth ? '{ Form, useForm } from "@getstrata/framework/react";\nimport ' : ''}type { ReactNode } from "react";
 
 interface LayoutProps {
   title?: string;
@@ -324,7 +324,7 @@ function renderAccountPages(plan: StarterFeaturePlan): Record<string, string> {
 	const files: Record<string, string> = {
 		'resources/js/components/auth-form.tsx': AUTH_FORM,
 		'resources/js/components/field.tsx': FIELD_COMPONENT,
-		'resources/js/pages/auth/login.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+		'resources/js/pages/auth/login.tsx': `import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -370,7 +370,7 @@ export default function Login({ enterpriseSsoRequired, registrationEnabled, pass
   );
 }
 `,
-		'resources/js/pages/auth/register.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+		'resources/js/pages/auth/register.tsx': `import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -389,7 +389,7 @@ export default function Register({ passwordHelp }: { passwordHelp: string }) {
   );
 }
 `,
-		'resources/js/pages/auth/forgot-password.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+		'resources/js/pages/auth/forgot-password.tsx': `import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -406,7 +406,7 @@ export default function ForgotPassword() {
   );
 }
 `,
-		'resources/js/pages/auth/reset-password.tsx': `import { Form, useForm } from "@getstrata/bootstrap/react";
+		'resources/js/pages/auth/reset-password.tsx': `import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -427,7 +427,7 @@ export default function ResetPassword({ passwordHelp }: { passwordHelp: string }
 
 	if (plan.decisions.cookie) {
 		files['resources/js/pages/auth/mfa-challenge.tsx'] =
-			`import { Form, useForm } from "@getstrata/bootstrap/react";
+			`import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -445,7 +445,7 @@ export default function MfaChallenge() {
 }
 `;
 		files['resources/js/pages/auth/confirm-password.tsx'] =
-			`import { Form, useForm } from "@getstrata/bootstrap/react";
+			`import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
 
@@ -482,7 +482,7 @@ export default function ConfirmPassword({ passwordless, providers = [] }: Props)
 }
 `;
 		files['resources/js/pages/auth/mfa-setup.tsx'] =
-			`import { Form, useForm } from "@getstrata/bootstrap/react";
+			`import { Form, useForm } from "@getstrata/framework/react";
 import { QRCodeSVG } from "qrcode.react";
 import { AuthCard } from "../../components/auth-form";
 import { Field } from "../../components/field";
@@ -544,7 +544,7 @@ export default function MfaSetup({ mfaEnabled, recoveryCodesRemaining, recoveryC
 	}
 
 	files['resources/js/pages/auth/verify-email.tsx'] =
-		`import { Form, useForm } from "@getstrata/bootstrap/react";
+		`import { Form, useForm } from "@getstrata/framework/react";
 import { AuthCard } from "../../components/auth-form";
 
 export default function VerifyEmail() {

@@ -1,12 +1,12 @@
 # Scheduled occurrences and ownership
 
-`Schedule.command(expression, name, handler)` registers a five-field cron expression (minute, hour, day of month, month, day of week), checked against Bun's cron parser at registration. Fields take numbers, `*`, ranges, lists, steps and month or weekday names (three letters or full), and `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly` and their aliases. When both day fields are restricted, either one matching is enough. A task is due in a minute when its expression matches that minute on the wall clock of the process time zone (see [Daylight saving time](#daylight-saving-time)). Names are trimmed, nonempty, unique within a schedule and at most 200 characters; a schedule supports at most 4,096 tasks. Keep names stable across deployments. Changing the expression does not change a task's ownership identity; changing its name or coordination namespace does. All replicas must share schedule definitions, namespace, cron timezone and synchronized clocks.
+`schedule.command(expression, name, handler)` registers a five-field cron expression (minute, hour, day of month, month, day of week), checked against Bun's cron parser at registration. Fields take numbers, `*`, ranges, lists, steps and month or weekday names (three letters or full), and `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly` and their aliases. When both day fields are restricted, either one matching is enough. A task is due in a minute when its expression matches that minute on the wall clock of the process time zone (see [Daylight saving time](#daylight-saving-time)). Names are trimmed, nonempty, unique within a schedule and at most 200 characters; a schedule supports at most 4,096 tasks. Keep names stable across deployments. Changing the expression does not change a task's ownership identity; changing its name or coordination namespace does. All replicas must share schedule definitions, namespace, cron timezone and synchronized clocks.
 
-`runDueScheduledTasks(schedule, now, options)` returns the number of tasks it successfully ran and completed. It reads no environment and opens no connection: `options` must name the `coordination` and the `namespace`, and Redis coordination needs a `leaseStore` (see below). Missing or invalid settings reject the call even when nothing is due. A task claimed, completed or failed by another runner for that minute, or blocked by overlap, is skipped. `onTaskStart({ name, scheduledAt })`, when given, is called for each task this run claims, just before its handler; a throw there fails the task. A handler exception or coordination failure rejects the run; it does not silently fall back to local execution. Zero-argument callbacks remain valid. The public `ScheduledTask.run` contract now takes a context: code invoking callbacks directly must supply one; normal applications should use the runner, which establishes ownership.
+A task claimed, completed or failed by another runner for that minute, or blocked by overlap, is skipped. A handler exception or coordination failure fails the run; it does not silently fall back to local execution. An idle schedule acquires no leases and opens no job scopes.
 
-The application registers `audit-export` every minute only when `FEATURE_SIEM_EXPORT=true` at schedule creation. Credential pruning runs independently every 15 minutes when configured. There is no default heartbeat. An idle schedule acquires no leases and opens no job scopes.
+The application registers `audit-export` every minute only when `FEATURE_SIEM_EXPORT=true` at schedule creation. Credential pruning runs independently every 15 minutes when configured. There is no default heartbeat.
 
-The runner continues with later due tasks after an individual task fails. At the end it throws a `SchedulerRunError`, an `AggregateError` subclass. Import it from `@getstrata/core` or `@getstrata/core/scheduler/schedule` and narrow it with `instanceof`. Its frozen, non-enumerable `failedTasks` array pairs each `failedTasks[i]` with the original `errors[i]`. If recording a failed task also fails, that task name appears twice. The error message names the failed tasks, for example `Scheduled tasks failed: export, prune.` In-process cron logs these identifiers separately from redacted error details. Use stable task names free of sensitive data. Custom callback errors cannot supply their own `failedTasks` log field.
+The runner continues with later due tasks after an individual task fails. At the end the run fails with an error that names the failed tasks, for example `Scheduled tasks failed: export, prune.` In-process cron logs these names separately from redacted error details. Use stable task names free of sensitive data.
 
 ## Application tasks
 
@@ -14,7 +14,7 @@ Use the calendar helpers wherever a cron string is accepted. These compile to or
 five-field expressions at registration and use the same lease and daylight saving rules.
 
 ```ts
-import { every } from '@getstrata/core/scheduler/schedule';
+import { every } from '@getstrata/framework/schedule';
 
 schedule.task(every.weekdayAt('09:15'), 'digest', sendDigest);
 schedule.forEachTenant(every.minutes(15), 'orders.expire', expireOrders);
@@ -41,38 +41,19 @@ schedule.forEachTenant(
 
 Design the work to be idempotent by workspace and occurrence. A failure stops iteration. Earlier workspaces may already have committed. Ownership is checked before each workspace and before its transaction commits. For external effects, use a durable outbox. Logs identify the failure stage and transport codes without recording arbitrary task messages.
 
-With Redis, the optional fourth argument on `task`, `forEachTenant` or `command` can include `catchUpMinutes` from 0 to 60. Each tick also checks those preceding minutes against the same occurrence records, oldest first for each task. This includes minutes before first deployment. Retain completion records longer than the entire window. A manual failed-occurrence retry targets only the supplied minute.
+With Redis, the optional fourth argument on `task`, `forEachTenant` or `command` can include `catchUpMinutes` from 0 to 60. Each tick also checks those preceding minutes against the same occurrence records, oldest first for each task. This includes minutes before first deployment. Retain completion records longer than the entire window.
 
 ## Redis coordination
 
 `schedule:run` and the in-process cron read the settings from the environment they are given: `SCHEDULER_COORDINATION` (Redis in production, one runner elsewhere), `REDIS_URL`, and the namespace `<APP_KEY_PREFIX>:schedule`. `schedule:run` requires `REDIS_URL` when there is due work; the in-process cron requires it when it is built. Namespaces are trimmed, nonempty and at most 512 characters.
 
-A caller that runs a schedule itself builds the lease store from the same settings and closes it after its runs:
-
-```ts
-import {
-	createSchedulerLeaseStore,
-	runDueScheduledTasks,
-} from '@getstrata/core/scheduler/schedule';
-
-const settings = { coordination: 'redis', namespace: 'shop:schedule', redisUrl } as const;
-const leaseStore = createSchedulerLeaseStore(settings); // undefined for 'single-runner'
-try {
-	await runDueScheduledTasks(schedule, new Date(), { ...settings, leaseStore });
-} finally {
-	leaseStore?.close();
-}
-```
-
-Other `leaseStore` implementations remain the caller's to close; they must implement the same atomic acquire/renew/complete/fail/release contract and their own bounded command deadlines.
-
-When a Redis command fails or times out, the built-in store discards the affected connection and opens a fresh one for the next command, including within the same minute. It never retries the uncertain command. A timed-out claim may still be active in Redis, so the handler stays skipped for that attempt. Applications supplying a borrowed Redis client own its recovery.
+When a Redis command fails or times out, the scheduler discards the affected connection and opens a fresh one for the next command, including within the same minute. It never retries the uncertain command. A timed-out claim may still be active in Redis, so the handler stays skipped for that attempt.
 
 Each task has an active overlap lease, a minute occurrence lease, and a record for that occurrence: completed or failed. Lua atomically claims both leases only if neither is owned and the occurrence has no record. Random ownership tokens guard renewal, completion and release. All keys for a task share a Redis Cluster hash slot. Keys have TTLs; no KEYS/SCAN operations or permanent completion history are used. Wrong key types fail before script mutation.
 
-Defaults are 30-second leases, renewal every 10 seconds, command timeout one second, and retention of completed and failed records seven days. `leaseMs` supports 100–3,600,000 ms; `renewalMs` and `commandTimeoutMs` must be positive integers no greater than one third of the lease. Completion retention must be at least the lease and at most 2,147,483,647 ms. `commandTimeoutMs` is a setting of `createSchedulerLeaseStore`, checked against the `leaseMs` given there; the others are `SchedulerRunOptions`. Choose budgets with enough headroom for event-loop pauses and infrastructure latency. Deduplication ends when the record's TTL expires. Use durable application idempotency for longer-lived effects.
+Leases last 30 seconds and are renewed every 10, a command times out after one second, and records of completed and failed occurrences are kept for seven days. Deduplication ends when the record's TTL expires. Use durable application idempotency for longer-lived effects.
 
-Run multiple schedulers against the same Redis coordination store and namespace. A task holding its overlap lease excludes later minute occurrences until it completes, fails or loses ownership. Skipped overlapping minutes are not queued. By default the scheduler skips missed minutes after a restart. A handler failure records the occurrence as failed and frees the overlap lease: no runner starts that occurrence again, however late it reaches the task, and the next minute runs as usual. To retry a failed occurrence deliberately, an operator or recovery process calls the runner with the original `now` and `retryFailed: true`; only failed occurrences run again, and the record becomes completed or stays failed. An occurrence whose runner died, or whose lease expired, has no record and can be claimed again by a runner with that `now`. The ordinary next tick evaluates the new current minute.
+Run multiple schedulers against the same Redis coordination store and namespace. A task holding its overlap lease excludes later minute occurrences until it completes, fails or loses ownership. Skipped overlapping minutes are not queued. By default the scheduler skips missed minutes after a restart. A handler failure records the occurrence as failed and frees the overlap lease: no runner starts that occurrence again, however late it reaches the task, and the next minute runs as usual. An occurrence whose runner died, or whose lease expired, has no record and can be claimed again, within a task's `catchUpMinutes`. The ordinary next tick evaluates the new current minute.
 
 ## Handler contract and replay
 
@@ -106,10 +87,8 @@ All replicas must use the same time zone.
 
 ## Explicit single-runner mode
 
-`coordination: "single-runner"` or `SCHEDULER_COORDINATION=single-runner` selects one-process operation; the commands default to it outside production. Each Schedule instance retains an active lease, a high-water mark of attempted minutes and the last failed minute per registered task, bounded by the task limit. It suppresses same/older minutes and overlap in that instance, but state is lost on restart. Separate Schedule instances/processes do not coordinate. Configure this explicitly in production only when the deployment truly has one scheduler process. It is never a Redis outage fallback.
+`SCHEDULER_COORDINATION=single-runner` selects one-process operation; the commands default to it outside production. The process retains an active lease, a high-water mark of attempted minutes and the last failed minute per registered task, bounded by the task limit. It suppresses same/older minutes and overlap in that process, but state is lost on restart. Separate processes do not coordinate. Configure this explicitly in production only when the deployment truly has one scheduler process. It is never a Redis outage fallback.
 
-Published root and scheduler subpath exports share class identity. Create a `Schedule` for each application and pass it to `runDueScheduledTasks`. CLI `schedule:run` and the in-process cron runner use the same coordination policy and preserve phased drain/flush/close behavior. Configure coordination before launching them; workers and HTTP replicas do not select independent scheduler namespaces.
-
-Tests include three actual Bun runners against Redis, owner SIGKILL/replay, repeated ticks, slow renewal across minute boundaries, stale-owner checks, application namespace isolation, handler failure without peer re-runs, deliberate retry of failed occurrences, daylight-saving transitions, lease-loss cancellation and admission shutdown during an outstanding claim.
+`schedule:run` and the in-process cron use the same coordination policy and drain before closing. Configure coordination before launching them; workers and HTTP replicas do not select independent scheduler namespaces.
 
 References: [Redis distributed lease ownership](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/), [Bun cron](https://bun.com/docs/runtime/cron).

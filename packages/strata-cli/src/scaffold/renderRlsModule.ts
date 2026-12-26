@@ -35,7 +35,7 @@ function renderRlsModuleScaffold(
 	const files = new Map([
 		[
 			`models/${moduleName}.ts`,
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "@getstrata/framework/model";
 
 export class ${moduleName} extends defineModel({
   table: "${table}",

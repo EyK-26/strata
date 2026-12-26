@@ -152,7 +152,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		migration: {
 			suffix: 'scim_schema',
 			factory: 'createScimSchemaMigration',
-			from: '@getstrata/bootstrap/auth/accountSchema',
+			from: '@getstrata/framework/migrations',
 		},
 	},
 	{
@@ -168,7 +168,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		migration: {
 			suffix: 'billing_schema',
 			factory: 'createBillingSchemaMigration',
-			from: '@getstrata/bootstrap/integrations/schema',
+			from: '@getstrata/framework/migrations',
 		},
 	},
 	{
@@ -185,7 +185,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		migration: {
 			suffix: 'webhooks_schema',
 			factory: 'createWebhooksSchemaMigration',
-			from: '@getstrata/bootstrap/integrations/schema',
+			from: '@getstrata/framework/migrations',
 		},
 	},
 ];

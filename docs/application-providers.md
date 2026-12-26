@@ -1,50 +1,14 @@
-# Authoring application providers
+# Application services
 
-Use `defineProvider` to group service declarations with startup work. It produces the `ProviderDefinition` accepted by `createApplication`'s `providers`. An application defined with `defineApplication` declares plain services instead: see [application services](#application-services).
-
-```ts
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createApplication, defineProvider, service } from '@getstrata/core/runtime/application';
-
-const GREETING = createServiceToken<{ text: string }>('greeting');
-const greetingProvider = defineProvider({
-	name: 'app.greeting',
-	services: [
-		service(GREETING, {
-			lifetime: 'application',
-			dependencies: [],
-			create: () => ({ text: 'Hello' }),
-		}),
-	],
-	setup(scope) {
-		console.log(scope.resolve(GREETING).text);
-	},
-	boot(scope) {
-		// All provider setup hooks have completed here.
-		console.log(`Ready to start transports for ${scope.applicationId}`);
-	},
-});
-
-const app = createApplication({ providers: [greetingProvider] });
-await app.start();
-await app.stop();
-```
-
-Bindings are declarations, not imperative registration calls. The application's service graph compiles all top-level and provider bindings together when constructing the application, validates duplicates, dependency cycles and lifetimes, and initializes application bindings before provider setup. `overrides` replaces bindings only where it names them explicitly. Provider arrays and hooks are snapshotted; service payload objects remain caller-owned.
-
-Startup runs all provider `setup` hooks in `requires` order, then all provider `boot` hooks in that order, then transports. A failed setup skips every boot hook. A failed boot skips transports. Transport definitions may also declare a boot hook, which follows that transport's setup. `requires` orders startup hooks; service `dependencies` separately declares the typed service graph. Neither ordering mechanism introduces lazy resolution or request-time reflection.
-
-Each hook receives a fresh leased `ProviderScope`. Its `resolve` and `acquire` access expires when that hook settles. Use `resourceService` for owned service bindings or `scope.acquire` for startup resources; cleanup, cancellation, retained ownership and shutdown ordering stay with the application that owns the provider. Never open resources inside a pure service factory. Long-running servers and workers belong in transports. Resources acquired by setup and boot share the provider's resource group.
-
-## Application services
-
-A file in `src/providers` exports by default one service declaration, or an array of them: `service`, `resourceService`, `valueService` or `aliasService`. A service is a token and a `create`; `dependencies` lists the tokens `create` receives, and the lifetime is the application's, the only one `providers` accepts. Use `resourceService` when the service must be opened or shut down: the application calls its `stop`, `drain`, `flush` and `close`, each service before those it depends on.
+A file in `src/providers` exports by default one service declaration, or an array of them: `service`, `resourceService` or `valueService`. A service is a token and a `create`; `dependencies` lists the tokens `create` receives, and the lifetime is the application's, the only one `providers` accepts. Use `resourceService` when the service must be opened or shut down: the application calls its `stop`, `drain`, `flush` and `close`, each service before those it depends on.
 
 ```ts
-import { ENVIRONMENT_TOKEN } from '@getstrata/bootstrap/application';
-import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import {
+	createServiceToken,
+	ENVIRONMENT_TOKEN,
+	MAIL_TOKEN,
+	service,
+} from '@getstrata/framework/services';
 
 export const WELCOME = createServiceToken<(to: string) => Promise<void>>('shop.welcome');
 
@@ -61,20 +25,20 @@ A token has one owner: a boot refuses a declaration for a token that the framewo
 
 ### Framework services
 
-| Token                | Service                                                            | Import from                               |
-| -------------------- | ------------------------------------------------------------------ | ----------------------------------------- |
-| `MAIL_TOKEN`         | `MailSender`, also used for account mail                           | `@getstrata/core/contracts/serviceTokens` |
-| `CACHE_TOKEN`        | The application cache                                              | `@getstrata/core/contracts/serviceTokens` |
-| `STORAGE_TOKEN`      | `Storage`                                                          | `@getstrata/core/contracts/serviceTokens` |
-| `QUEUE_TOKEN`        | `QueueDispatcher`                                                  | `@getstrata/core/contracts/serviceTokens` |
-| `EVENTS_TOKEN`       | `EventDispatcher` for in-process events                            | `@getstrata/core/contracts/serviceTokens` |
-| `LOGGER_TOKEN`       | `LogWriter`                                                        | `@getstrata/core/contracts/serviceTokens` |
-| `OUTBOX_TOKEN`       | `publish` durable events                                           | `@getstrata/bootstrap/application`        |
-| `APPLICATION_INVOKE` | Run one unit of database work under the application's access rules | `@getstrata/bootstrap/application`        |
-| `ENVIRONMENT_TOKEN`  | The frozen environment of this boot                                | `@getstrata/bootstrap/application`        |
-| `URL_TOKEN`          | The URL of a named route, outside a request                        | `@getstrata/bootstrap/application`        |
+Each token is exported by `@getstrata/framework/services`.
 
-A service may keep `APPLICATION_INVOKE` and call it while the application serves, but not in its `open`, `stop`, `drain`, `flush` or `close`.
+| Token               | Service                                                   |
+| ------------------- | --------------------------------------------------------- |
+| `MAIL_TOKEN`        | The mail sender, also used for account mail               |
+| `CACHE_TOKEN`       | The application cache                                     |
+| `STORAGE_TOKEN`     | File storage                                              |
+| `QUEUE_TOKEN`       | Job dispatch                                              |
+| `EVENTS_TOKEN`      | In-process events                                         |
+| `LOGGER_TOKEN`      | The application log                                       |
+| `OUTBOX_TOKEN`      | `publish` durable events                                  |
+| `ENVIRONMENT_TOKEN` | The frozen environment of this boot                       |
+| `URL_TOKEN`         | The URL of a named route, outside a request               |
+| `BILLING_TOKEN`     | Whether billing is enabled, and the Stripe webhook secret |
 
 A test replaces any registered service by its token: `useApplication({ services: [valueService(TOKEN, fake)] })`. A token no service registers fails the boot. The logger is the exception: framework log lines do not go through `LOGGER_TOKEN`, so capture them with `logging.sink` in `defineApplication`.
 
@@ -82,9 +46,8 @@ A module in `src/modules` declares the services of its feature the same way, in 
 `providers`:
 
 ```ts
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { AppModule } from '@getstrata/framework/application';
+import { createServiceToken, resourceService } from '@getstrata/framework/services';
 
 const FEED = createServiceToken<{ connected: boolean }>('billing.feed');
 
@@ -117,9 +80,9 @@ its tokens in its constructor. The handlers of `defineJob`, `defineModelListener
 argument and resolve a token with `services.resolve(token)`, typed by the token.
 
 ```ts
-import { type Context, defineRoutes, get, type ModuleServices } from '@getstrata/bootstrap/routes';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { type ModuleServices } from '@getstrata/framework/application';
+import { type Context, defineRoutes, get } from '@getstrata/framework/routes';
+import { createServiceToken, service } from '@getstrata/framework/services';
 
 export const RECEIPTS = createServiceToken<{ format(id: string): string }>('shop.receipts');
 
@@ -144,13 +107,10 @@ export const receiptRoutes = defineRoutes({
 });
 ```
 
-Business routes and workers resolve services in their admitted execution.
 Model listeners resolve them in the post-commit callback and use
 `context.execution.signal` for its cancellation budget. Use the context's
 selected database capability for persistence. The application owns the lifetime
-of every declared service and closes execution-scoped resources after the
-request, attempt or delivery settles. Execution-scoped services belong to
-`createApplication` compositions.
+of every declared service.
 
 In-process listeners declared with `defineEventListener` subscribe during
 application startup and resolve application-lifetime services. They run in

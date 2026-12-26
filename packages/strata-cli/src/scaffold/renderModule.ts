@@ -25,8 +25,7 @@ const routeKey = (collection: string) =>
 function renderModuleFormRequest(moduleName: string, action: 'Store' | 'Update'): string {
 	const store = action === 'Store';
 
-	return `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { rule } from "@getstrata/core/validation/rules";
+	return `import { FormRequest, rule } from "@getstrata/framework/validation";
 
 export class ${action}${moduleName}Request extends FormRequest.rules({
   name: [${store ? '' : 'rule.sometimes(), '}rule.required(), rule.string(), rule.maxLength(255)],
@@ -51,7 +50,7 @@ function renderModuleHttp(
 		[`http/requests/Update${moduleName}Request.ts`, renderModuleFormRequest(moduleName, 'Update')],
 		[
 			'resources.ts',
-			`import { defineJsonResource } from "@getstrata/core/http/resources";
+			`import { defineJsonResource } from "@getstrata/framework/http";
 import type { ${moduleName} } from "./models/${moduleName}.ts";
 
 export const to${moduleName}Resource = defineJsonResource<${moduleName}>()({
@@ -62,7 +61,7 @@ export const to${moduleName}Resource = defineJsonResource<${moduleName}>()({
 		],
 		[
 			`http/controllers/${moduleName}Controller.ts`,
-			`import type { Context } from "@getstrata/bootstrap/routes";
+			`import type { Context } from "@getstrata/framework/routes";
 import { ${controllerModel.imported} } from "../../models/${moduleName}.ts";
 import type { Store${moduleName}Request } from "../requests/Store${moduleName}Request.ts";
 import type { Update${moduleName}Request } from "../requests/Update${moduleName}Request.ts";
@@ -92,7 +91,7 @@ export class ${moduleName}Controller {
 		],
 		[
 			'routes.ts',
-			`import { defineRoutes, resource } from "@getstrata/bootstrap/routes";
+			`import { defineRoutes, resource } from "@getstrata/framework/routes";
 import { ${moduleName}Controller } from "./http/controllers/${moduleName}Controller.ts";
 import { Store${moduleName}Request } from "./http/requests/Store${moduleName}Request.ts";
 import { Update${moduleName}Request } from "./http/requests/Update${moduleName}Request.ts";
@@ -121,8 +120,8 @@ function renderModuleManifest(
 ): string {
 	const model = moduleModelImport(moduleName, ['AppModule']);
 
-	return `import type { AppModule } from "@getstrata/bootstrap/contracts";
-import { resourceAbilities } from "@getstrata/core/http/resources";
+	return `import type { AppModule } from "@getstrata/framework/application";
+import { resourceAbilities } from "@getstrata/framework/auth";
 import { ${model.imported} } from "./models/${moduleName}.ts";
 import ${moduleName}Policy from "./policies/${moduleName}Policy.ts";
 import { routes } from "./routes.ts";${withWeb ? `\nimport { webRoutes } from "./webRoutes.ts";` : ''}
@@ -140,7 +139,7 @@ ${extra}  // Members may be issued API tokens with these abilities; ${moduleName
 export default module;
 
 // url(), route() and useForm check these names.
-declare module "@getstrata/bootstrap/routes" {
+declare module "@getstrata/framework/routes" {
   interface RouteRegistry {
     "api:${moduleSlug}": typeof routes;${withWeb ? `\n    "web:${moduleSlug}": typeof webRoutes;` : ''}
   }
@@ -160,7 +159,7 @@ function renderModuleScaffold(options: ModuleRenderOptions) {
 	const files = new Map<string, string>([
 		[
 			`models/${moduleName}.ts`,
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "@getstrata/framework/model";
 
 export class ${moduleName} extends defineModel({
   table: "${tableName}",
@@ -240,7 +239,7 @@ export default function ${moduleName}Index({ records }: { records: readonly Retu
 
 		webFiles.set(
 			`http/controllers/${moduleName}WebController.ts`,
-			`import { type Context, view } from "@getstrata/bootstrap/routes";
+			`import { type Context, view } from "@getstrata/framework/routes";
 import Index from "../../../../../resources/js/pages/${pluralSlug}/index.tsx";
 import { ${model.imported} } from "../../models/${moduleName}.ts";
 import { to${moduleName}Resource } from "../../resources.ts";
@@ -257,7 +256,7 @@ export class ${moduleName}WebController {
 
 		webFiles.set(
 			'webRoutes.ts',
-			`import { defineRoutes, get } from "@getstrata/bootstrap/routes";
+			`import { defineRoutes, get } from "@getstrata/framework/routes";
 import { ${moduleName}WebController } from "./http/controllers/${moduleName}WebController.ts";
 
 export const webRoutes = defineRoutes({

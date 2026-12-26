@@ -13,7 +13,7 @@ import {
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
-import { installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
+import { installGeneratedAppDependencies, useRepositoryPackages } from '../../unit/cli/helpers';
 
 const adminSource = process.env.MIGRATION_DATABASE_URL;
 
@@ -202,10 +202,7 @@ for (const mode of ['token', 'cookie', 'cookie-token']) {
 				});
 				const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-				for (const part of ['core', 'bootstrap', 'cli']) {
-					manifest.dependencies[`@getstrata/${part}`] =
-						`file:${join(repoRoot, `packages/strata-${part}`)}`;
-				}
+				await useRepositoryPackages(manifest, app);
 
 				await writeFile(join(app, 'package.json'), JSON.stringify(manifest));
 				installGeneratedAppDependencies(app);

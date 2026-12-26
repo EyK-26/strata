@@ -112,9 +112,9 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 
 		patch(
 			routes,
-			/import \{ ([^}]*) \} from "@getstrata\/bootstrap\/routes";\n/,
+			/import \{ ([^}]*) \} from "@getstrata\/framework\/routes";\n/,
 			(_line: string, names: string) =>
-				`import { ${[...new Set([...names.split(', '), 'get', 'post'])].join(', ')} } from "@getstrata/bootstrap/routes";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\n`,
+				`import { ${[...new Set([...names.split(', '), 'get', 'post'])].join(', ')} } from "@getstrata/framework/routes";\nimport { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";\n`,
 		);
 		patch(
 			routes,

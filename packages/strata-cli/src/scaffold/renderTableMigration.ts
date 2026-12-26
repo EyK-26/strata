@@ -18,7 +18,7 @@ interface TableMigration {
 }
 
 function defineMigrationSource(name: string, up: string, down: string): string {
-	return `import { defineMigration } from "@getstrata/core/database/migrations";
+	return `import { defineMigration } from "@getstrata/framework/database";
 
 export default defineMigration({
   name: "${name}",

@@ -31,7 +31,7 @@ function fullStarterArgs(name: string, tenancy: Tenancy): string[] {
 	];
 }
 
-const frameworkSpecifier = /"(@getstrata\/(?:core|bootstrap)\/[^"]+)"/g;
+const frameworkSpecifier = /"(@getstrata\/(?:core|bootstrap|framework)\/[^"]+)"/g;
 
 /** Generated migration sources import the published package; resolve it to this checkout. */
 async function importMigration(file: string, root: string): Promise<Migration> {

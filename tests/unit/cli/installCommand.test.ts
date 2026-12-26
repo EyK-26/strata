@@ -383,20 +383,20 @@ describe('strata install scim and the users model', () => {
 
 	test('declares it on an account model without columns of its own', async () => {
 		const generated =
-			'import { defineAccountModel, type ModelAttributes } from "@getstrata/core/database/model";\n\nclass User extends defineAccountModel({ fields: {} }) {}\n';
+			'import { defineAccountModel, type ModelAttributes } from "@getstrata/framework/model";\n\nclass User extends defineAccountModel({ fields: {} }) {}\n';
 
 		const app = application({ 'src/models/User.ts': generated });
 
 		await app.run('scim');
 
 		expect(app.read('src/models/User.ts')).toBe(
-			'import {\n  defineAccountModel,\n  field,\n  type ModelAttributes,\n} from "@getstrata/core/database/model";\n\nclass User extends defineAccountModel({\n  fields: { tenant_id: field.number() },\n}) {}\n',
+			'import {\n  defineAccountModel,\n  field,\n  type ModelAttributes,\n} from "@getstrata/framework/model";\n\nclass User extends defineAccountModel({\n  fields: { tenant_id: field.number() },\n}) {}\n',
 		);
 	});
 
 	test('leaves an import that already has field', async () => {
 		const owning =
-			'import { defineAccountModel, field } from "@getstrata/core/database/model";\n\nclass User extends defineAccountModel({\n  fields: {\n    name: field.string(),\n  },\n}) {}\n';
+			'import { defineAccountModel, field } from "@getstrata/framework/model";\n\nclass User extends defineAccountModel({\n  fields: {\n    name: field.string(),\n  },\n}) {}\n';
 
 		const app = application({ 'src/models/User.ts': owning });
 

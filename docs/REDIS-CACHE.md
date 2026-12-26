@@ -74,8 +74,7 @@ Ordinary reads, writes and invalidations never scan.
 
 ## Options and bounds
 
-`RedisCacheStore` takes `(redisUrl, ttlMs, options?, namespace?)`.
-`normalizeRedisCacheOptions` takes `(ttlMs, options?)`.
+The Redis store runs with these bounds:
 
 | Option                  | Default  |
 | ----------------------- | -------- |

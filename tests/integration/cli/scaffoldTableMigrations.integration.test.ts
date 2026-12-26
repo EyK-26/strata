@@ -24,7 +24,7 @@ async function load(directory: string, migration: TableMigration): Promise<Migra
 	await writeFile(
 		file,
 		renderTableMigration(migration).replace(
-			'"@getstrata/core/database/migrations"',
+			'"@getstrata/framework/database"',
 			JSON.stringify(join(repoRoot, 'src/core/database/migrations/declaration.ts')),
 		),
 	);

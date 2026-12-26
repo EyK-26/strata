@@ -1,7 +1,9 @@
 /** Turns what a handler returned into the response of its surface. */
 import { Model } from '@getstrata/core/database/model';
 import { etagFromModel } from '@getstrata/core/http/etag';
+import { flashResponse } from '@getstrata/core/http/flashSession';
 import { readFormState } from '@getstrata/core/http/formState';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { redirectResponse } from '@getstrata/core/view';
 
 import { isPlain } from './snapshot';
@@ -215,7 +217,19 @@ function respond(
 	}
 
 	if (value instanceof RedirectResult) {
-		return redirectResponse(value.location, value.status);
+		const response = redirectResponse(value.location, value.status);
+
+		if (!value.flash) {
+			return response;
+		}
+
+		const options = currentRequestMeta().flashOptions;
+
+		if (!options) {
+			throw refusal(plan, 'flashes a message, which only a web route shows.');
+		}
+
+		return flashResponse(response, value.flash, options);
 	}
 
 	if (plan.surface === 'web') {

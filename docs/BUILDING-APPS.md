@@ -27,7 +27,7 @@ response fields, migration and access policies before exposing the routes.
 
 For library authors, the [API reference](API-REFERENCE.md) lists package entry
 points. Prefer the narrow imports shown in generated files. For example, an
-application model only needs `@getstrata/core/database/model`.
+application model only needs `@getstrata/framework/model`.
 
 ## Scaffold
 
@@ -62,7 +62,7 @@ pass. A type error never stops or restarts the server. This needs `typescript`
 installed and a `tsconfig.json`; `bun strata dev --no-typecheck` turns it off.
 
 Tests and programs call `bootApplication(app, { environment })` from
-`@getstrata/bootstrap/application`, where `app` is what `src/app.ts` exports. Strata copies
+`@getstrata/framework/application`, where `app` is what `src/app.ts` exports. Strata copies
 the environment before startup and validates the resulting configuration. When omitted, it
 uses `process.env`, which holds what Bun loads from `.env`. A boot needs `APP_DATABASE_URL`
 or `DATABASE_URL`; supply `MIGRATION_DATABASE_URL` too if the app uses a separate migration
@@ -74,12 +74,12 @@ the program runs elsewhere.
 type, and the shared fields (`application`, `invoke`, `queue`, `queueCapabilities`,
 `outbox` and the rest) are on all of them:
 
-| `mode`                            | Result type                   | Own fields                                                         |
-| --------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
-| `'command'` (default)             | `CommandBootstrappedApp`      | `outboxOperations`; `operations` with an operations database (RLS) |
-| `'http'` (`strata start`)         | `HttpBootstrappedApp`         | `server`, listening once the boot resolves                         |
-| `'worker'` (`queue:work`)         | `WorkerBootstrappedApp`       | `worker`, acquired and not yet polling; needs `REDIS_URL`          |
-| `'outbox-worker'` (`outbox:work`) | `OutboxWorkerBootstrappedApp` | `outboxWorker`, acquired and not yet polling                       |
+| `mode`                            | Own fields                                                         |
+| --------------------------------- | ------------------------------------------------------------------ |
+| `'command'` (default)             | `outboxOperations`; `operations` with an operations database (RLS) |
+| `'http'` (`strata start`)         | `server`, listening once the boot resolves                         |
+| `'worker'` (`queue:work`)         | `worker`, acquired and not yet polling; needs `REDIS_URL`          |
+| `'outbox-worker'` (`outbox:work`) | `outboxWorker`, acquired and not yet polling                       |
 
 A literal `mode` gives the matching type. A `BootstrappedApp` from a mode chosen at run
 time is their union: narrow it by `app.mode` to reach a mode's own fields.
@@ -109,7 +109,7 @@ shuts down with itself. See
 Declare an application setting in `src/config/settings.ts`:
 
 ```ts
-import { defineEnvSchema } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema } from '@getstrata/framework/config';
 
 export const settings = defineEnvSchema({
 	REPORT_PAGE_SIZE: { integer: true, minimum: 1, default: '50' },
@@ -221,7 +221,7 @@ page when the application has views enabled. API paths follow `API_PREFIX`.
 Edit `src/models/Task.ts`:
 
 ```ts
-import { defineModel, field } from '@getstrata/core/database/model';
+import { defineModel, field } from '@getstrata/framework/model';
 
 export class Task extends defineModel({
 	table: 'tasks',
@@ -291,8 +291,7 @@ Write serializers and hydration hooks do not replace these access controls.
 Edit `src/http/requests/StoreTaskRequest.ts`:
 
 ```ts
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { FormRequest, rule } from '@getstrata/framework/validation';
 
 export default class StoreTaskRequest extends FormRequest.rules({
 	title: [rule.required(), rule.string(), rule.maxLength(120)],
@@ -318,7 +317,7 @@ cannot describe, such as scoped uniqueness. A custom `FormRequest` can expose
 its own static `schema` when its parser requires an explicit contract.
 
 `FormRequest` reads JSON. Use `WebFormRequest` from
-`@getstrata/core/http/webFormRequest` for HTML forms or JSON.
+`@getstrata/framework/validation` for HTML forms or JSON.
 `WebFormRequest.rules(...)` takes the same rules and reads the shape of each form
 field from them.
 
@@ -359,7 +358,7 @@ The hidden input is optional, since an unchecked box already means `false`.
 A page writes a form with `useForm` and `<Form>`, naming the route that receives it:
 
 ```tsx
-import { Form, useForm } from '@getstrata/bootstrap/react';
+import { Form, useForm } from '@getstrata/framework/react';
 
 export default function CreateTask() {
 	const form = useForm('tasks.store', { title: '', done: false });
@@ -394,7 +393,8 @@ create() {
 async store({ input }: Context<{ input: typeof StoreTaskRequest }>) {
 	await Task.create(input);
 
-	return redirect('/tasks');
+	// The next page's layout shows it once. `{ level: 'error', message }` for another level.
+	return redirect('/tasks', { flash: 'Task created.' });
 }
 ```
 
@@ -419,7 +419,7 @@ class OpenAccount extends WebFormRequest.rules({ iban: [rule.required(), rule.st
 
 `errors.form` is the message about the form as a
 whole. A handler may refuse a post itself, for a check the input class cannot make, by throwing
-`ValidationError` from `@getstrata/core/errors/http` with messages by field.
+`ValidationError` from `@getstrata/framework/errors` with messages by field.
 
 Without JavaScript in the page the post is an ordinary one: the framework redirects back to the
 page with the errors in a short-lived encrypted cookie. In a page with `export const hydrate =
@@ -547,7 +547,7 @@ generated application declares in `src/app.ts` for its route files, and each mod
 `index.ts`.
 
 ```ts
-import { defineRoutes, get, group, resource } from '@getstrata/bootstrap/routes';
+import { defineRoutes, get, group, resource } from '@getstrata/framework/routes';
 
 import { ReportController } from '../http/controllers/ReportController';
 import { TaskController } from '../http/controllers/TaskController';
@@ -574,12 +574,12 @@ A handler is a function or `[Controller, 'method']`, where the method is one of 
 function held in a field: listing routes checks it without constructing the controller. A
 controller is constructed once per application with its services (`cache`, `events`, `logger`, `mail`, `storage`, `queue`,
 `outbox`, `url`, `views`, `resolve(token)`), typed as `ModuleServices` of
-`@getstrata/bootstrap/routes`. Each action receives the request context:
+`@getstrata/framework/application`. Each action receives the request context:
 `request`, `params`, `input`, `query`, `record`, `parent`, `page`, `url`, `user`, `visitor`,
 `tenant`, `database` and `authorize()`. Name what a method uses in its type.
 
 ```ts
-import type { Context } from '@getstrata/bootstrap/routes';
+import type { Context } from '@getstrata/framework/routes';
 
 export class TaskController {
 	index({ page }: Context) {
@@ -612,8 +612,7 @@ export class TaskController {
 Values are text, as in a form, and a field that was not sent stays absent:
 
 ```ts
-import { QueryFormRequest } from '@getstrata/core/http/formRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { QueryFormRequest, rule } from '@getstrata/framework/validation';
 
 class SearchTasks extends QueryFormRequest.rules({
 	term: [rule.sometimes(), rule.string()],
@@ -663,7 +662,7 @@ limits bearer and API tokens; a session is limited by the policy alone, which
 decides for every credential. Say who may be issued such tokens in the module:
 
 ```ts
-import { resourceAbilities } from '@getstrata/core/http/resources';
+import { resourceAbilities } from '@getstrata/framework/auth';
 
 export default {
 	name: 'tasks',
@@ -753,8 +752,7 @@ ability to some workspace roles only, name it under `workspaceGrants` in `src/co
 instead. A bearer login also requests those names in `abilities`. Register `TaskPolicy` (from `make:policy`) under the `tasks` resource: without a policy,
 every check denies. See [authentication and policies](AUTH.md).
 
-To call a handler of a booted application's `routes`, use
-`routeHandler(routes, '/x', 'GET')` from `@getstrata/bootstrap/testing`.
+To send requests to a booted application, see [testing](TESTING.md).
 Use transactions for multi-write workflows. See [databases](DATABASE.md).
 
 ## Views and errors
@@ -775,7 +773,7 @@ component's prop types. The options also take `status`, `headers` and `layout: f
 `resources/js/layout.tsx`, when present, wraps every page. It receives `children`, the
 `layout` options of `view()` and the request's shared data: `currentUser`, `flash`,
 `csrfToken`, `cspNonce` and `appName`. No page sees them; pass a page what it shows.
-`route(name, params)` from `@getstrata/bootstrap/react` gives the URL of a named route to a
+`route(name, params)` from `@getstrata/framework/react` gives the URL of a named route to a
 page or the layout.
 
 Pages render to HTML on the server, so links, forms and CSS work as they are. React event
@@ -884,12 +882,12 @@ production errors must not expose secrets or stacks. Authenticated HTML and
 responses that set cookies default to `Cache-Control: private, no-store`.
 Account pages use the same policy for signed-out visitors. Explicit response
 cache headers take precedence, and HTML varies on `Cookie` and `Authorization`.
-See [native HTTP](NATIVE-HTTP.md) for body limits, WebSockets and streaming.
+See [HTTP behaviour](NATIVE-HTTP.md) for body limits and streaming.
 
 HTML forms support native GET and POST. Use a POST action for a browser write,
 and register PUT, PATCH and DELETE for clients that can send those methods.
 Render the same form with a 422, field errors and safe submitted values when
-validation fails. Use `flashResponse` for a short message across a redirect.
+validation fails.
 Cookie authentication uses the session expiration policy, and account forms keep
 passwords out of rendered values. The framework has no default method-override,
 remember-me, or locale negotiation conventions. Form parsers expose
@@ -944,7 +942,7 @@ await publishTaskCreated(services.outbox, transaction, { id: task.id });
 The transaction supplies tenant ownership. An explicit `tenantId` option on
 `outbox.publish` asserts that it matches the transaction. Register a listener for
 `tasks.created` and pass stable identifiers to the job it dispatches. Use
-`MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens` to resolve the
+`MAIL_TOKEN` from `@getstrata/framework/services` to resolve the
 application mail sender in a listener or job. See [testing](TESTING.md) to assert
 that the committed event delivered its effects.
 
@@ -1032,7 +1030,7 @@ database explicitly and always await application shutdown.
 
 ## Conditional input and live validation
 
-Every built-in rule is a member of `rule`, from `@getstrata/core/validation/rules`; a rule of your own is a function. Sibling checks use
+Every built-in rule is a member of `rule`, from `@getstrata/framework/validation`; a rule of your own is a function. Sibling checks use
 the original, explicitly supplied values and strict equality. Pair a condition with a
 type rule. `rule.sometimes()` skips all checks and defaults only for an absent key.
 `rule.present()` requires any value but an absent one or `null`: `[]`, `""`, `0` and `false` pass,
@@ -1046,7 +1044,7 @@ Use `same`, `different`, `before` and `after` for confirmation and ISO dates.
 
 `databaseRules(request)` on a form request returns rules that query, run after the others:
 `exists(lookup)`, `unique(lookup)` and, in an application with workspace (RLS) tenancy,
-`activeWorkspaceMember()` from `@getstrata/bootstrap/membershipService`. It accepts a value only
+`activeWorkspaceMember()` from `@getstrata/framework/auth`. It accepts a value only
 when it is the id of an active account with an active membership of the current workspace (see
 [tenancy](TENANCY.md#authentication-before-tenant-resolution)). A suspended or deactivated
 member, an account of another workspace, no account and a malformed id all get the same message.
@@ -1085,19 +1083,14 @@ class StoreOrder extends FormRequest.rules({
 ```
 
 For live feedback, mount `validationEndpoint(StoreOrder)` from
-`@getstrata/core/http/formRequest` on a separate POST route with the same
+`@getstrata/framework/validation` on a separate POST route with the same
 authorization, request limits, CSRF and throttling as the write. A valid request
 returns 204. Invalid input uses the usual 422 response. No write handler runs.
 Both routes call `authorize`, `prepareForValidation(payload, request)`, the parser,
 database checks and `afterValidation(values, request)` in order. Keep hooks
 side-effect free. The actual write must still validate and enforce database constraints.
 
-Use `createTranslator({ en, fr }, 'en')` with application-owned translation files
-containing flat message dictionaries. Select a locale for each request and pass
-`rule.message(rule.required(), translate(locale)('required', { field: 'name' }))` to the rule
-set. The translator replaces `:field`, tries the region, language and fallback
-catalogs in order and returns the key for an unknown message. Escape output in HTML.
-For uploads, use `validateUploadFile` with a bounded policy, then
+For uploads, use `imageReader` or `fileReader` with a bounded policy, then
 `transformImageContents` with the declared content type to decode and validate the
 actual image before persisting its normalized bytes.
 
@@ -1113,7 +1106,7 @@ Strata never scans dependencies or runs unlisted package initialization code on 
 Use a typed rollout policy independent of access control.
 
 ```ts
-import { defineFeatures } from '@getstrata/core/config/features';
+import { defineFeatures } from '@getstrata/framework/config';
 
 const flags = defineFeatures<{ workspace: number }>()({
 	newEditor: ({ workspace }) => workspace === 12,

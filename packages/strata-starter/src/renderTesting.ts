@@ -12,12 +12,10 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 		serverViews || redis
 			? 'import { expect, test } from "bun:test";'
 			: 'import { test } from "bun:test";',
-		...(redisQueue ? ['import { bootApplication } from "@getstrata/bootstrap/application";'] : []),
-		'import { useApplication } from "@getstrata/bootstrap/testing";',
-		...(redisCache
-			? ['import { CACHE_TOKEN } from "@getstrata/core/contracts/serviceTokens";']
-			: []),
-		...(redisQueue ? ['import { defineJob } from "@getstrata/bootstrap/jobs";'] : []),
+		...(redisQueue ? ['import { bootApplication } from "@getstrata/framework/application";'] : []),
+		'import { useApplication } from "@getstrata/framework/testing";',
+		...(redisCache ? ['import { CACHE_TOKEN } from "@getstrata/framework/services";'] : []),
+		...(redisQueue ? ['import { defineJob } from "@getstrata/framework/queue";'] : []),
 		...(redisQueue ? ['import application from "../src/app.ts";'] : []),
 		'',
 		redis

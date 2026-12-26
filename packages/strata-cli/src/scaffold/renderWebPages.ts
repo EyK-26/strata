@@ -107,7 +107,7 @@ interface WebNames {
 }
 
 function renderFieldsComponent(names: WebNames, fields: readonly FieldSpec[]): string {
-	return `import type { FormFields, FormHandle } from "@getstrata/bootstrap/react";
+	return `import type { FormFields, FormHandle } from "@getstrata/framework/react";
 import { Field } from "./field";
 
 /** The inputs the create and edit pages of ${names.route} share. */
@@ -124,7 +124,7 @@ ${fields.map(fieldBlock).join('\n')}
 function renderCreatePage(names: WebNames, fields: readonly FieldSpec[]): string {
 	const { leaf, route } = names;
 
-	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
+	return `import { Form, route, useForm } from "@getstrata/framework/react";
 import { ${leaf}Fields } from "${names.componentFrom}";
 
 // Runs in the browser, so that nothing typed is lost when a post is refused.
@@ -152,7 +152,7 @@ ${fields.map((spec) => `    ${spec.name}: ${startValue(spec)},`).join('\n')}
 function renderEditPage(names: WebNames, fields: readonly FieldSpec[]): string {
 	const { leaf, route, record, presenter } = names;
 
-	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
+	return `import { Form, route, useForm } from "@getstrata/framework/react";
 import type { ${presenter} } from "${names.presenterFrom.page}";
 import { ${leaf}Fields } from "${names.componentFrom}";
 
@@ -187,7 +187,7 @@ function renderIndexPage(names: WebNames, fields: readonly FieldSpec[]): string 
 
 	const shown = fields.find(({ type }) => type !== 'json')?.name ?? 'id';
 
-	return `import { Form, route, useForm } from "@getstrata/bootstrap/react";
+	return `import { Form, route, useForm } from "@getstrata/framework/react";
 import type { ${presenter} } from "${names.presenterFrom.page}";
 
 function Delete({ id }: { id: number }) {
@@ -242,7 +242,7 @@ function renderWebController(
 	{ leaf, path, route, record, presenter }: WebNames,
 	{ lines, controller, store, owner }: ControllerImports,
 ): string {
-	return `import { type Context, redirect, view } from "@getstrata/bootstrap/routes";
+	return `import { type Context, redirect, view } from "@getstrata/framework/routes";
 ${lines.join('\n')}
 
 export class ${controller} {
@@ -280,7 +280,7 @@ export class ${controller} {
   async store({ input${owner ? ', user' : ''} }: Context<{ input: typeof ${store} }>) {
     await ResourceModel.create(input${owner ? `, { ${owner} }` : ''});
 
-    return redirect("/${path}");
+    return redirect("/${path}", { flash: "${label(leaf)} created." });
   }
 
   edit({ record }: Context<{ record: ResourceModel }>) {
@@ -290,13 +290,13 @@ export class ${controller} {
   async update({ record, input }: Context<{ record: ResourceModel; input: typeof ${store} }>) {
     await record.update(input);
 
-    return redirect("/${path}");
+    return redirect("/${path}", { flash: "${label(leaf)} updated." });
   }
 
   async destroy({ record }: Context<{ record: ResourceModel }>) {
     await record.delete();
 
-    return redirect("/${path}");
+    return redirect("/${path}", { flash: "${label(leaf)} deleted." });
   }
 }
 `;

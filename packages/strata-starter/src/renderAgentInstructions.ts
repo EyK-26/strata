@@ -47,7 +47,7 @@ boot refuses older servers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 - src/db/seed.ts: development data; accounts.create adds an account once per email.
 - src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.
-${decisions.serverViews ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/bootstrap/react.\n' : ''}
+${decisions.serverViews ? '- resources/js/pages/ contains the React pages rendered by Bun, and resources/js/layout.tsx surrounds them. A route returns view(Page, data); the page gets exactly that data. Write forms with useForm and Form from @getstrata/framework/react.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
@@ -76,7 +76,7 @@ bun strata make:policy ProductPolicy
 \`\`\`
 
 1. Declare model fields once with defineModel and field from
-   @getstrata/core/database/model. Infer row types with ModelAttributes when needed.
+   @getstrata/framework/model. Infer row types with ModelAttributes when needed.
    Put relationships on the model class, for example
    category() { return this.belongsTo(Category, "category_id"); }.
 2. Review the generated migration, including columns, indexes and rollback. Model declarations
@@ -90,12 +90,12 @@ bun strata make:policy ProductPolicy
 5. Use scoped class queries such as Product.where({ name: "Draft" }).get() in business
    controllers. Use DB.transaction(() => Product.create(values)) for related writes.
    In an owned command, use DB.run(database, work) or select database.model(Product) explicitly.
-   Import DB from @getstrata/core/database/model. Never cache a session, identity or
+   Import DB from @getstrata/framework/database. Never cache a session, identity or
    hydrated model across executions.
 6. Add focused tests for successful, denied and invalid operations. Check persisted
    outcomes and rollback when a feature changes data.
 
-Use @getstrata/core/... and @getstrata/bootstrap/... public subpaths. Inspect installed
+Import the framework from @getstrata/framework/<area>, such as model, routes or validation. Inspect installed
 types and neighboring app code before inventing an API. A controller is constructed once from
 the application's services; each action receives the request context. Never retain the
 context across requests. Prefer native Bun HTTP, SQL, streaming
@@ -163,7 +163,7 @@ Keep changes small and inspect the diff. Avoid reading unrelated files or repeat
 running full suites. Recheck affected behavior after edits; report what ran and what
 remains unverified. Do not replace a failed check with a weaker assertion. Keep new
 dependencies, public APIs and infrastructure proportional to the product requirement.
-Use a caret range beginning at the release you tested and commit bun.lock. Keep the @getstrata packages together on one ^ major.
+Pin @getstrata/framework and @getstrata/cli to one exact version, which release together, and commit bun.lock.
 
 ## Framework reference
 

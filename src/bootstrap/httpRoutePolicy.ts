@@ -92,7 +92,7 @@ function routePolicyCheck(policy: RoutePolicy): { resource: string; action: stri
 
 	if (!isCheckedRoutePolicy(policy) && RECORD_POLICY_ACTIONS.has(action)) {
 		throw new TypeError(
-			`Route policy action "${action}" needs a record: use "viewAny" for collections and securedBindRouteModel for one record.`,
+			`Route policy action "${action}" needs a record: use "viewAny" for collections and declare "model" on the route for one record.`,
 		);
 	}
 

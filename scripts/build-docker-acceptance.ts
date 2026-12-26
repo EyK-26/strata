@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../packages/strata-starter/src/presets.ts';
 
+import { useStrataPackages } from './candidate-packages';
+
 // Build input for the framework's acceptance image, never a deployable product demo.
 const app = resolve(process.argv[2] ?? '/opt/strata-acceptance');
 
@@ -20,7 +22,7 @@ const manifestPath = join(app, 'package.json');
 
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 
-for (const part of ['core', 'bootstrap', 'cli']) {
+await useStrataPackages(manifest, (part) => {
 	const pack = Bun.spawnSync(
 		['bun', 'pm', 'pack', '--quiet', '--ignore-scripts', '--destination', packs],
 		{
@@ -41,8 +43,8 @@ for (const part of ['core', 'bootstrap', 'cli']) {
 		throw new Error(`Missing ${part} tarball`);
 	}
 
-	manifest.dependencies[`@getstrata/${part}`] = `file:${resolve(packs, filename)}`;
-}
+	return resolve(packs, filename);
+});
 
 await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 const install = Bun.spawnSync(['bun', 'install', '--production', '--ignore-scripts'], {

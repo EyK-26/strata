@@ -1,6 +1,7 @@
 import { expect } from 'bun:test';
 
 import { workspaceQueueIdentity } from '../../src/bootstrap/application/services';
+import { activeWorkspaceMember } from '../../src/bootstrap/membershipService';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '../../src/core/database/bindings';
 import { Job, type JobContext } from '../../src/core/queue/index';
@@ -23,6 +24,9 @@ postgresAdminTest(
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
 				`CREATE TABLE scoped_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO scoped_entries VALUES(1,1,0),(2,1,0),(3,2,0); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+			);
+			await fixture.admin.unsafe(
+				`CREATE TABLE users(id INTEGER PRIMARY KEY,is_active BOOLEAN NOT NULL); CREATE TABLE workspace_memberships(tenant_id INTEGER NOT NULL,user_id INTEGER NOT NULL,role TEXT NOT NULL,status TEXT NOT NULL); INSERT INTO users VALUES(10,true),(11,true); INSERT INTO workspace_memberships VALUES(1,10,'member','active'),(2,11,'member','active')`,
 			);
 			await fixture.admin.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
 			await fixture.admin.unsafe(
@@ -56,6 +60,9 @@ postgresAdminTest(
 
 				const seen: { visible: number; hasRootDatabase: boolean }[] = [];
 
+				// A handler rechecks the dispatching user with the public membership rule.
+				const members: number[][] = [];
+
 				class Increment extends Job<Payload> {
 					override readonly tenantScope = 'database' as const;
 					override readonly maxAttempts = 1;
@@ -73,6 +80,15 @@ postgresAdminTest(
 						});
 
 						seen.push({ visible: row?.visible ?? -1, hasRootDatabase: 'database' in context });
+						const passed: number[] = [];
+
+						for (const id of [10, 11]) {
+							if ((await activeWorkspaceMember()(id)) === undefined) {
+								passed.push(id);
+							}
+						}
+
+						members.push(passed);
 						await tx.execute({ text: 'UPDATE scoped_entries SET value=value+1', params: [] });
 
 						if (payload.fail) {
@@ -104,6 +120,7 @@ postgresAdminTest(
 				await dispatch({});
 				await expect(dispatch({ fail: true })).rejects.toThrow('fail after writing');
 
+				expect(members).toEqual([[10], [10]]);
 				// Tenant 1 has two rows; tenant 2's row is invisible to the scoped transaction.
 				expect(seen).toEqual([
 					{ visible: 2, hasRootDatabase: false },

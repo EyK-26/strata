@@ -1,6 +1,6 @@
 # Integrations
 
-Strata ships hooks for SCIM, billing webhooks, SIEM export, and SSO. Core routes and jobs exist. Provider SDKs and IdP-specific behavior are yours to finish in small adapters in **your app**. Keep vendor SDKs out of `src/core/` when you can.
+Strata ships hooks for SCIM, billing webhooks, SIEM export, and SSO. Core routes and jobs exist. Provider SDKs and IdP-specific behavior are yours to finish in small adapters in **your app**.
 
 Password-authenticated starters include email verification and MFA enrollment. Ordinary users can choose whether to enroll. Administrator access requires both verified email and MFA. See [authentication](AUTH.md) for the account workflows.
 
@@ -69,11 +69,11 @@ await outbox.publish(transaction, 'webhook.publish', {
 });
 ```
 
-The outbox derives the workspace identity from the transaction. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. For effects already past their commit boundary, resolve `APPLICATION_WEBHOOKS` in a route or listener and call `webhooks.dispatch(database, queue, event, data)`. The test route uses this method. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
+The outbox derives the workspace identity from the transaction. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
 
 A durable event yields a stable delivery id per matching subscription. Queue retries and operator replay use the original delivery id and verified workspace. The receiver can deduplicate attempts with that id. Inspect permanent failures with `bun strata queue:failed` and retry through `bun strata queue:retry`. Delivery is at least once, so a receiver can see the same id again after a crash or when overlapping attempts complete.
 
-The `WEBHOOK_SIGNATURE_HEADER` header defaults to `x-<APP_KEY_PREFIX>-signature` and contains `t=<unix seconds>,id=<delivery id>,v1=<signature>`. The signature is a hex HMAC-SHA256 of `<t>.<id>.<raw body>`. Receivers can call `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` and deduplicate successful deliveries by id. The sender uses `APP_USER_AGENT` or the application key prefix in its user agent. Delivery checks destination addresses at attempt time and follows no redirects. Local receivers require `WEBHOOK_ALLOW_PRIVATE=true` in a non-production environment. Production destinations use HTTPS on public addresses.
+The `WEBHOOK_SIGNATURE_HEADER` header defaults to `x-<APP_KEY_PREFIX>-signature` and contains `t=<unix seconds>,id=<delivery id>,v1=<signature>`. The signature is a hex HMAC-SHA256 of `<t>.<id>.<raw body>`. Receivers can call `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/framework/http` and deduplicate successful deliveries by id. The sender uses `APP_USER_AGENT` or the application key prefix in its user agent. Delivery checks destination addresses at attempt time and follows no redirects. Local receivers require `WEBHOOK_ALLOW_PRIVATE=true` in a non-production environment. Production destinations use HTTPS on public addresses.
 
 ## SIEM / audit export (`FEATURE_SIEM_EXPORT=true`)
 
@@ -83,7 +83,7 @@ The `WEBHOOK_SIGNATURE_HEADER` header defaults to `x-<APP_KEY_PREFIX>-signature`
 
 ## GitHub OAuth / OIDC / SAML
 
-`--oauth-github` (cookie HTML only) selects `GET /auth/github` and `GET /auth/github/callback`, a login link, and JIT user creation with the same MFA gate as SAML ACS. Set `github: true` in `src/config/auth.ts`, then `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_REDIRECT_URI`. Production also wants `OAUTH_STATE_SECRET`. GitHub sign-in uses PKCE (RFC 7636, `S256`). The start route signs fresh state with `createOAuthState()`, calls `GitHubOAuthProvider.createAuthorization()` and stores the state and code verifier with `sealOAuthPkceCookie()` in the AES-256-GCM encrypted, HttpOnly, SameSite=Lax `oauth_pkce` cookie (`__Host-oauth_pkce` and Secure in production; ten minutes). The callback checks the signed state, reads the verifier with `readOAuthPkceCookie()` (which also binds the state to the browser), passes it to `exchangeCode(code, redirectUri, { codeVerifier })` and clears the cookie on success or rejection. `exchangeCode()` refuses to run without the verifier. GitHub OAuth uses `safeFetch`, always reads `/user/emails`, and throws unless a verified address exists (no `{login}@users.noreply.github.com`, and an unverified `profile.email` is ignored). Callback failures are JSON (`Invalid GitHub OAuth state.` / `Invalid GitHub OAuth response.`), without rendering the login page.
+`--oauth-github` (cookie HTML only) selects `GET /auth/github` and `GET /auth/github/callback`, a login link, and JIT user creation with the same MFA gate as SAML ACS. Set `github: true` in `src/config/auth.ts`, then `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_REDIRECT_URI`. Production also wants `OAUTH_STATE_SECRET`. GitHub sign-in uses PKCE (RFC 7636, `S256`). The start route signs fresh state and stores it with the code verifier in the AES-256-GCM encrypted, HttpOnly, SameSite=Lax `oauth_pkce` cookie (`__Host-oauth_pkce` and Secure in production; ten minutes). The callback checks the signed state, reads the verifier from that cookie (which also binds the state to the browser), exchanges the code with it and clears the cookie on success or rejection. There is no exchange without the verifier. GitHub OAuth calls go through the outbound request guard, always reads `/user/emails`, and throws unless a verified address exists (no `{login}@users.noreply.github.com`, and an unverified `profile.email` is ignored). Callback failures are JSON (`Invalid GitHub OAuth state.` / `Invalid GitHub OAuth response.`), without rendering the login page.
 
 ### OIDC
 
@@ -171,7 +171,27 @@ Set `required` to `true` after making the workspace's SSO connection available. 
 
 OIDC binds the issuer and client ID to the verified `sub`. SAML binds the IdP issuer, SP entity ID and subject-attribute selection to the verified subject. Both store a durable mapping to the account in `auth_external_identities`, scoped to the configured workspace. Email is profile data used for initial provisioning. Existing bindings keep their account when the IdP address changes. When registration is enabled an unbound identity can create an account with an available email. In an RLS app the new account receives an invitation for the configured workspace and follows the ordinary membership admission flow. Local password recovery and existing MFA use the same account data.
 
-To link an existing account, including one created through SCIM, a trusted operator must verify ownership of both the application account and the immutable provider subject. Use `enterpriseIdentityBinding` from `@getstrata/bootstrap/auth/accounts` to compute the `binding_key` and `provider_key`. Pass the workspace ID, `oidc` or `saml`, the provider scope and the exact subject. The OIDC scope is `JSON.stringify([issuer, clientId, namespace])` and the SAML scope is `JSON.stringify([idpIssuer, spEntityId, subjectAttribute, namespace])`. Use empty strings for optional values. Insert those keys with the `workspace_id` and verified `user_id` using the administrative connection. The runtime can look up or create a binding. Only administrative maintenance can reassign an existing link. Keep SCIM directory IDs separate from SSO identifiers unless the provider guarantees their relationship and the operator has checked it.
+An account that already exists is bound to a subject by a command of the application, for the workspace's configured connection:
+
+```ts
+await withWorkspace(args['workspace-id'], (_database, accounts) =>
+	accounts.linkIdentity({ email, provider: 'oidc', subject }),
+);
+```
+
+In an application without workspaces the workspace is `1`. Before running it, verify that the person owns both the account and the subject at the provider: the binding signs that subject in to the account. A SCIM directory's `externalId` and resource ids are not SSO subjects; use the `sub` claim or the SAML subject. Linking the same pair again changes nothing. A subject bound to another account, an account already bound to another subject of that provider, an email with no account in the workspace, a subject with surrounding whitespace and a SAML subject that sign-in would refuse are refused.
+
+A wrong subject signs the wrong person in to the account and keeps the right one out. The application's database role cannot remove a link. Over the administrative connection, with the role that owns the tables, run this for the workspace and the account, whose `users.id` the command prints:
+
+```sql
+BEGIN;
+ALTER TABLE auth_external_identities NO FORCE ROW LEVEL SECURITY;
+DELETE FROM auth_external_identities WHERE workspace_id = 1 AND user_id = 42;
+ALTER TABLE auth_external_identities FORCE ROW LEVEL SECURITY;
+COMMIT;
+```
+
+An application without workspaces runs only the `DELETE`. It removes every link of the account, so link the right subjects again. Sessions already signed in stay: end them with `sessionRevision`, below.
 
 Certificate and client-secret rotations preserve the identity namespace. A different issuer, client, SP entity ID or subject mapping creates a new namespace. If replacing an identity authority under the same identifiers, set a fresh `OIDC_IDENTITY_NAMESPACE` or `SAML_IDENTITY_NAMESPACE` and establish new verified links before using it. To remove an identity authority, disable its connection and revoke the application credentials issued to its accounts. Workspace enterprise sessions are bound to their connection, including its workspace and callback authority. `sessionMaxAgeSeconds` sets their local absolute lifetime in seconds and defaults to the application's 14-day maximum. The application session stays valid until its local lifetime, idle limit or revocation policy ends it. The starter has no IdP-initiated logout listener or remote session polling.
 
@@ -204,11 +224,11 @@ Browser logout always revokes the application session. Enable `OIDC_RP_INITIATED
 
 Outbound URL helpers resolve DNS, reject blocked answers, and fetch the resolved IP with the original Host and TLS server name. `allowPrivate: true` is ignored in production.
 
-The same address policy applies to URL literals and to every DNS answer (`@getstrata/core/security/safeUrl`). Blocked IPv4: the IANA special-purpose ranges that are not globally reachable (`0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`), multicast `224/4`, and `240/4` including broadcast `255.255.255.255`. IPv6 must be global unicast (`2000::/3`), excluding `2001::/23` (Teredo, benchmarking and other protocol assignments), `2001:db8::/32` and `3fff::/20`; this rejects loopback, unique-local `fc00::/7`, link-local `fe80::/10`, site-local `fec0::/10`, multicast `ff00::/8`, local-use NAT64 `64:ff9b:1::/48` and discard-only `100::/64`. Transition addresses are judged by the IPv4 address they carry: IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, IPv4-translated `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96` and 6to4 `2002::/16`. For example `64:ff9b::a9fe:a9fe` (169.254.169.254) is rejected and `64:ff9b::808:808` (8.8.8.8) is allowed. Hostnames are judged without a trailing root dot (`localhost.`).
+The same address policy applies to URL literals and to every DNS answer . Blocked IPv4: the IANA special-purpose ranges that are not globally reachable (`0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`), multicast `224/4`, and `240/4` including broadcast `255.255.255.255`. IPv6 must be global unicast (`2000::/3`), excluding `2001::/23` (Teredo, benchmarking and other protocol assignments), `2001:db8::/32` and `3fff::/20`; this rejects loopback, unique-local `fc00::/7`, link-local `fe80::/10`, site-local `fec0::/10`, multicast `ff00::/8`, local-use NAT64 `64:ff9b:1::/48` and discard-only `100::/64`. Transition addresses are judged by the IPv4 address they carry: IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, IPv4-translated `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96` and 6to4 `2002::/16`. For example `64:ff9b::a9fe:a9fe` (169.254.169.254) is rejected and `64:ff9b::808:808` (8.8.8.8) is allowed. Hostnames are judged without a trailing root dot (`localhost.`).
 
 ## Design rule
 
-Keep vendor SDKs outside `src/core/`. Wrap them in your application’s `src/modules/...` adapters so the framework stays usable without Stripe or a specific IdP.
+Wrap vendor SDKs in adapters under your application’s `src/modules/...`, so that nothing else depends on Stripe or a specific IdP.
 
 ## Outbound request lifecycle
 
@@ -216,11 +236,11 @@ Keep vendor SDKs outside `src/core/`. Wrap them in your application’s `src/mod
 
 ## Mail provider extensions
 
-`MailDriver` is a public provider extension, including for HTTPS providers. Import `MailDriver`, `MailMessage` and `Mailer` from `@getstrata/core/mail/mailer`. A driver implements `send(message: MailMessage): Promise<void>`; the message contains `to`, `subject`, `body`, optional `html` and optional `signal`. `new Mailer(driver)` validates the recipient/subject, forwards the original message (including the signal), and propagates driver failures. This path does not require SMTP.
+`MailDriver` is a public provider extension, including for HTTPS providers. Import the `MailDriver` and `MailMessage` types from `@getstrata/framework/mail`. A driver implements `send(message: MailMessage): Promise<void>`; the message contains `to`, `subject`, `body`, optional `html` and optional `signal`. The framework validates the recipient and subject, forwards the original message (including the signal), and propagates driver failures. This path does not require SMTP.
 
-Drivers own provider authentication, request serialization, acceptance/error interpretation, deadlines and cancellation. For an HTTP provider, compose the caller signal with a finite whole-send deadline, pass it to `fetch`, and consume or cancel the response body within that deadline. Preserve cancellation reasons and release timers/listeners in `finally`. Apply the same rules to an injected `SmtpTransport(config, message)`; only the default native SMTP implementation supplies them automatically.
+Drivers own provider authentication, request serialization, acceptance/error interpretation, deadlines and cancellation. For an HTTP provider, compose the caller signal with a finite whole-send deadline, pass it to `fetch`, and consume or cancel the response body within that deadline. Preserve cancellation reasons and release timers/listeners in `finally`. Only the default native SMTP implementation supplies these automatically.
 
-Provider-specific headers, including an idempotency key, can be constructor/factory configuration on an application driver. Bind the key to its logical message and follow the provider's deduplication contract; do not reuse a singleton key for unrelated mail. A fixed configured HTTPS endpoint belongs to trusted deployment configuration, not a submitted URL. Keep secrets out of logs. `createMailDriver(environment)` selects only the stock log/SMTP drivers; an arbitrary `MAIL_DRIVER` value does not register a provider. To use an application-owned driver, pass a factory to `defineApplication`:
+Provider-specific headers, including an idempotency key, can be constructor/factory configuration on an application driver. Bind the key to its logical message and follow the provider's deduplication contract; do not reuse a singleton key for unrelated mail. A fixed configured HTTPS endpoint belongs to trusted deployment configuration, not a submitted URL. Keep secrets out of logs. `MAIL_DRIVER` selects only the stock log and SMTP drivers; an arbitrary `MAIL_DRIVER` value does not register a provider. To use an application-owned driver, pass a factory to `defineApplication`:
 
 ```ts
 export default defineApplication({
@@ -229,17 +249,17 @@ export default defineApplication({
 });
 ```
 
-The factory runs once per boot with that boot's environment, before migrations or any connection, and a result without `send` refuses the boot. Every boot mode binds the resulting `Mailer` to `MAIL_TOKEN`, and the account services receive the same sender (`ApplicationAuthOptions.mail`), so verification, password reset and every other account mail go through the application's driver. Without `mail`, the boot builds the `MAIL_DRIVER` driver with `createMailDriver(environment)`. The production guard still reads `MAIL_DRIVER`: with an application driver, keep `MAIL_DRIVER=smtp`, or `MAIL_DRIVER=log` with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`. Compositions without `defineApplication` can bind a driver with `createMailBindings({ driver: 'custom', mail: driver })` from `@getstrata/bootstrap`.
+The factory runs once per boot with that boot's environment, before migrations or any connection, and a result without `send` refuses the boot. Every boot mode binds the resulting sender to `MAIL_TOKEN`, and the account services receive the same sender , so verification, password reset and every other account mail go through the application's driver. Without `mail`, the boot builds the `MAIL_DRIVER` driver. The production guard still reads `MAIL_DRIVER`: with an application driver, keep `MAIL_DRIVER=smtp`, or `MAIL_DRIVER=log` with `MAIL_ALLOW_LOG_IN_PRODUCTION=true`.
 
 `MailMessage` has no arbitrary custom-header field. Stock SMTP therefore does not promise parity with an HTTPS provider's idempotency headers. Retaining a provider-specific HTTPS driver is supported native framework usage, not a workaround that must be removed after an upgrade. It remains the driver's responsibility to honor `message.signal`; a private timeout alone does not implement caller cancellation.
 
 Resolving `send()` means the driver's acceptance contract completed, not that a message reached an inbox. A timeout or lost response may follow a real provider effect. Strata does not automatically retry custom drivers, classify every failure as definitely unsent, or guarantee exactly-once delivery. Keep uncertain outcomes and retry policy explicit in the application. Controlled loopback HTTP and SMTP tests qualify these boundaries without contacting a live provider; provider credentials, domain eligibility, production egress and delivery still require separate application verification.
 
-Mail bindings belong to an application; there is no process-wide `mailer()` singleton. `defineApplication` and `createMailBindings` provide an application-lifetime `MailSender` through `MAIL_TOKEN`. SMTP configuration is validated and copied during binding assembly; sockets open only when sending. `createMailDriver(environment)` also rejects a missing SMTP host/sender rather than falling back to logged delivery. Configure the selected driver before assembly; updating environment variables does not reconfigure an existing driver.
+Each application has one mail sender, resolved through `MAIL_TOKEN`. SMTP configuration is validated and copied at boot; sockets open only when sending. A missing SMTP host or sender fails the boot rather than falling back to logged delivery. Updating environment variables does not reconfigure a running driver.
 
 ## Native SMTP transport
 
-`MAIL_DRIVER=smtp` uses Bun TCP sockets. `MAIL_SECURE=true` selects verified **implicit TLS** (normally port 465). With `MAIL_SECURE=false`, the transport requires the server to advertise STARTTLS, upgrades the socket, verifies its certificate and sends EHLO again before authentication or message delivery (normally port 587). Missing STARTTLS or failed TLS verification rejects the send; there is no plaintext fallback. Do not point implicit TLS at a STARTTLS-only endpoint. The public `SmtpConfig.tls` accepts an explicit trusted CA and server name for private relays; certificate verification remains enabled.
+`MAIL_DRIVER=smtp` uses Bun TCP sockets. `MAIL_SECURE=true` selects verified **implicit TLS** (normally port 465). With `MAIL_SECURE=false`, the transport requires the server to advertise STARTTLS, upgrades the socket, verifies its certificate and sends EHLO again before authentication or message delivery (normally port 587). Missing STARTTLS or failed TLS verification rejects the send; there is no plaintext fallback. Do not point implicit TLS at a STARTTLS-only endpoint. Certificate verification is always on.
 
 For a local unauthenticated Mailpit relay, set `MAIL_ALLOW_INSECURE_LOCAL=true` with `MAIL_SECURE=false` and a loopback host such as `localhost`. The exception rejects credentials, non-loopback hosts and implicit TLS; environment configuration also rejects it in production. Generated SMTP examples use this explicit local exception on port 1025. Remove the exception and configure the provider’s TLS mode and credentials for deployment.
 
@@ -314,7 +334,7 @@ SAML response envelope admission independently requires a root `Response` in the
 
 ## Application notification channels
 
-Import `NotificationChannel`, `NotificationChannels`, `Notification`, and `createNotificationDispatcher` from `@getstrata/core/notifications`. The dispatcher accepts an application-owned channel map as its third argument; the first two arguments retain the mail sender and optional database store convenience API. A handler implements `send(notifiable, notification): Promise<void>`. Custom notification subclasses return their channel names from `via()` and expose their own payload methods or fields; handlers can narrow the notification with `instanceof` to access those fields.
+Import `NotificationChannel`, `Notification` and `createNotificationDispatcher` from `@getstrata/framework/mail`. The dispatcher accepts an application-owned channel map as its third argument; the first two arguments retain the mail sender and optional database store convenience API. A handler implements `send(notifiable, notification): Promise<void>`. Custom notification subclasses return their channel names from `via()` and expose their own payload methods or fields; handlers can narrow the notification with `instanceof` to access those fields.
 
 ```ts
 const sms: NotificationChannel = {
@@ -332,75 +352,19 @@ const notifications = createNotificationDispatcher(mailSender, databaseStore, { 
 
 Registrations are snapshotted per dispatcher, with no global registry. Explicit registrations can replace built-in channel handlers. The dispatcher validates all requested channel names before delivery; an unknown name or an unconfigured database channel rejects instead of silently discarding delivery. Handlers execute in `via()` order, and a delivery failure rejects the send and stops later channels. Earlier successful deliveries are not rolled back. Built-in mail still skips a null route or null `toMail()` result, and database delivery skips a null `toDatabase()` result. Non-markdown mail preserves `html` alongside its text body. Built-in database delivery requires a positive safe-integer numeric user ID, supplied as a number or a decimal digit string; malformed or unsafe IDs reject before the store is called. Applications using UUIDs or other identifiers can register their own database handler.
 
-Consumers can depend on `MailSender` from `@getstrata/core/mail/mailer`, which exposes only `send(MailMessage): Promise<void>`. `Mailer`, `MailDriver`, the notification dispatcher, `sendMarkdownMail`, and `MAIL_TOKEN` share that capability, so application-owned senders need no concrete `Mailer` dependency.
-
-The same module exports `MailDeliveryUnavailableError`. An explicit verification resend wraps a delivery failure in this error, retaining only allowlisted transport codes in `codes` and discarding the provider message and cause. HTTP clients receive 503 if delivery was the only failure. Ordinary `MailSender.send()` calls keep the provider's error behavior.
+The dispatcher, the account mail and `MAIL_TOKEN` share one sending capability, so a sender of your own needs no concrete mailer class.
 
 ### Queued notification channels
 
-`send(recipient, notification)` remains immediate and ordered. Use `queue()` explicitly to dispatch one job per distinct channel from `via()`. A channel job delivers only its stored channel: a database-channel retry or manual failed-job replay does not send an already successful mail sibling again. With the sync application queue, these jobs run immediately before `queue()` resolves.
-
-Bind a typed delivery factory in each producer and worker application. Only its plain payload and selected channel enter the queue; notification instances, recipients, database sessions and channel services do not. Resolve current recipients and services from the attempt's `JobContext`, rather than retaining a request's model or session.
-
-```ts
-import { createNotificationDelivery } from '@getstrata/core/notifications';
-
-const delivery = createNotificationDelivery<{
-	notificationId: string;
-	userId: number;
-	message: string;
-}>({
-	name: 'notifications.order-shipped',
-	registry, // This application's JobRegistry, shared with its queue.
-	retryPolicy: { maxAttempts: 3, backoffMs: 1000 },
-	async resolve(data, context) {
-		const recipient = await loadNotifiable(data.userId, context);
-		return {
-			dispatcher: notificationsFor(context, data.notificationId),
-			notifiable: recipient,
-			notification: new OrderShippedNotification(data.message),
-		};
-	},
-});
-
-await notifications.queue(user, new OrderShippedNotification(message), {
-	queue: identityQueue,
-	delivery,
-	payload: { notificationId, userId: user.id, message },
-});
-```
-
-Here `loadNotifiable` and `notificationsFor` are application-owned functions. Use the existing identity-bound queue for authenticated work: its handoff signs the channel and payload with the actor and tenant. The worker's matching verifier admits that identity before the delivery resolver runs. Tenant context is retained; database lookups and writes must still enter the tenant policy through the attempt's `database`, `policy` and `tenant` capabilities. The resolver is called anew on every attempt, and receives a frozen payload snapshot. It must not depend on a request object or a global notification registry.
-
-The binding registers its factory in the supplied registry and rejects an occupied job name. Create the matching binding during worker assembly as well as producer assembly. Its `delivery.job` descriptor is accepted by `register: { jobs: [delivery.job] }`; it is a factory descriptor, not a no-argument class for directory discovery. Separate application registries do not accept each other's private producer job merely because the job names match. Omit `retryPolicy` to inherit the owning queue's retry settings.
-
-All selected channels and the plain payload are validated before enqueueing begins. Fan-out is sequential and **not atomic**. If the second enqueue rejects after the first succeeds, `NotificationEnqueueError.acceptedChannels` identifies the confirmed earlier acceptances and `failedChannel` identifies the rejected call; its original error is retained as a non-enumerable `cause`. A transport failure may leave even the rejected call accepted by Redis. Do not blindly retry the full fan-out: reconcile that uncertainty and use application idempotency before enqueueing a remaining subset through `delivery.enqueue(queue, channels, payload)`.
-
-Each channel still has at-least-once delivery. A crash after sending but before acknowledgement can repeat that channel, and repeated producer calls create new jobs. Use a stable business notification ID plus channel name for provider/database deduplication where needed; per-channel jobs isolate siblings but do not make external effects exactly once.
+`send(recipient, notification)` is immediate and ordered. To send from a queue worker, define a job that carries the ids the notification needs, load the recipient in the handler and call `send` there. A job repeats on retry, so give each channel its own job when a repeated delivery matters, and deduplicate with a stable business id.
 
 ## Outbound JSON client
 
 Use `httpClient('https://api.example.com').withHeaders({accept: 'application/json'}).retry(2)`
-from `@getstrata/core/http/client`. Pass a path and an optional cancellation signal to
+from `@getstrata/framework/http`. Pass a path and an optional cancellation signal to
 `get` or `delete`, or a path, JSON value and optional signal to `post`, `put` or `patch`.
 Each configuration produces an independent client. Read or cancel the returned Response.
 Credentials stay on the configured origin. The guarded transport checks DNS for each
 attempt and never follows redirects. Only GET retries 502, 503 or 504 without Retry-After,
 at most three total attempts under one deadline. Writes and transport errors propagate
 without replay. Use the existing outbound lifecycle context for cancellation.
-
-## Private broadcasts
-
-`privateBroadcast<Event>({ origin, authorize })` from `@getstrata/core/events/broadcast`
-uses Bun's local WebSocket topics. Supply the exact browser origin, mount
-`hub.upgrade` on a dedicated authenticated GET route, and pass `hub.websocket` to
-the server's native options. Use `BroadcastSocketData` for its socket type.
-The authorizer must verify membership and return a server-selected
-`{ tenant, channel, revoked }` or null. Use an AbortSignal tied to logout, loss
-of access and a bounded session lifetime. The request signal alone is insufficient.
-Do not use a client-supplied tenant as proof of membership.
-
-Call `hub.publish(server, { tenant, channel }, event)` after commit. This is
-process-local, read-only fanout of JSON up to 64 KiB. Arrange cross-worker delivery
-through a trusted external broker if needed. Do not send secrets or rely on reliable
-delivery. Client messages close the connection.

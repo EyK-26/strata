@@ -1,4 +1,4 @@
-import { Form, useForm } from '@getstrata/bootstrap/react';
+import { Form, useForm } from '@getstrata/framework/react';
 
 export const hydrate = true;
 

@@ -1,11 +1,18 @@
 /** What a command of the application, and the tinker prompt, reach the database through. */
 
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { DB } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
-import { createSeedAccounts, NO_ACCOUNTS, type SeedAccounts } from './auth/accountCreation';
+import { forEachActiveWorkspace } from './activeWorkspaces';
+import {
+	createSeedAccounts,
+	type IdentityLinking,
+	NO_ACCOUNTS,
+	type SeedAccounts,
+} from './auth/accountCreation';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import { requireWorkspace } from './seeding';
 
@@ -20,18 +27,25 @@ interface CommandScope {
 		work: (database: TransactionSession, accounts: SeedAccounts) => T | Promise<T>,
 		signal?: AbortSignal,
 	): Promise<T>;
+	forEachWorkspace(
+		work: (database: TransactionSession, accounts: SeedAccounts, workspaceId: number) => unknown,
+		signal?: AbortSignal,
+	): Promise<void>;
 }
 
 interface CommandScopeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly invoke: PersistenceInvocation;
 	readonly accounts?: AccountDirectoryDefinition;
+	readonly linking: IdentityLinking;
 	/** As for seeds: present in an RLS application. */
 	readonly resolveTenant: ((id: number) => Promise<TenantContext | null>) | undefined;
+	/** What lists the workspaces: present in an RLS application. */
+	readonly operations?: PersistenceInvocation;
 }
 
 function createCommandScope(options: CommandScopeOptions): CommandScope {
-	const { environment, invoke, accounts, resolveTenant } = options;
+	const { environment, invoke, accounts, linking, resolveTenant, operations } = options;
 
 	/** Accounts written through `session`, one transaction each. */
 	function accountsOf(
@@ -43,67 +57,114 @@ function createCommandScope(options: CommandScopeOptions): CommandScope {
 			return NO_ACCOUNTS;
 		}
 
-		return Object.freeze<SeedAccounts>({
-			async create(account) {
-				if (tenantId === undefined && resolveTenant) {
-					throw new Error('Create accounts inside a workspace, with withWorkspace(id, ...).');
-				}
+		const directory = accounts;
 
-				const reports: string[] = [];
-
-				const created = await session.transaction((db) =>
-					createSeedAccounts(db, { accounts, environment }, tenantId ?? 1, (line) =>
-						reports.push(line),
-					).create(account),
-				);
-
-				for (const line of reports) {
-					report(line);
-				}
-
-				return created;
-			},
-		});
-	}
-
-	return Object.freeze<CommandScope>({
-		withDatabase: (work, signal) =>
-			invoke({ kind: 'command', signal }, ({ database }) =>
-				// Each account is committed when it is created, whatever the command does next.
-				work(database, accountsOf(database, undefined, console.log)),
-			),
-		async withWorkspace(workspaceId, work, signal) {
-			const id = Number(workspaceId);
-
-			if (!workspaceId || !/^[1-9]\d*$/.test(workspaceId) || !Number.isSafeInteger(id)) {
-				throw new Error('workspace-id must be a positive integer.');
+		/** One account operation: its own transaction, and its lines once that is done. */
+		async function write<T>(work: (writer: SeedAccounts) => Promise<T>): Promise<T> {
+			if (tenantId === undefined && resolveTenant) {
+				throw new Error('Write accounts inside a workspace, with withWorkspace(id, ...).');
 			}
-
-			const tenant = resolveTenant ? await requireWorkspace(resolveTenant, id) : undefined;
 
 			const reports: string[] = [];
 
-			const run = (db: TransactionSession) =>
+			const result = await session.transaction((db) =>
 				work(
-					db,
-					accountsOf(db, id, (line) => reports.push(line)),
-				);
-
-			const result = await invoke(
-				{ kind: 'command', tenant: { id }, signal },
-				({ database, policy }) =>
-					tenant
-						? runWithTenantDatabase(database, policy, tenant, run)
-						: policy.run(database, { kind: 'tenant', tenantId: id }, run),
+					createSeedAccounts(
+						db,
+						{ accounts: directory, environment, linking },
+						tenantId ?? 1,
+						(line) => reports.push(line),
+					),
+				),
 			);
 
-			// Only now is the transaction the accounts belong to committed.
 			for (const line of reports) {
-				console.log(line);
+				report(line);
 			}
 
 			return result;
+		}
+
+		return Object.freeze<SeedAccounts>({
+			create: (account) => write((writer) => writer.create(account)),
+			linkIdentity: (link) => write((writer) => writer.linkIdentity(link)),
+		});
+	}
+
+	const withWorkspace: CommandScope['withWorkspace'] = async (workspaceId, work, signal) => {
+		const id = Number(workspaceId);
+
+		if (!workspaceId || !/^[1-9]\d*$/.test(workspaceId) || !Number.isSafeInteger(id)) {
+			throw new Error('workspace-id must be a positive integer.');
+		}
+
+		const tenant = resolveTenant ? await requireWorkspace(resolveTenant, id) : undefined;
+
+		const reports: string[] = [];
+
+		const run = (db: TransactionSession) =>
+			work(
+				db,
+				accountsOf(db, id, (line) => reports.push(line)),
+			);
+
+		const result = await invoke(
+			{ kind: 'command', tenant: { id }, signal },
+			({ database, policy }) =>
+				tenant
+					? runWithTenantDatabase(database, policy, tenant, run)
+					: policy.run(database, { kind: 'tenant', tenantId: id }, run),
+		);
+
+		// Only now is the transaction the accounts belong to committed.
+		for (const line of reports) {
+			console.log(line);
+		}
+
+		return result;
+	};
+
+	return Object.freeze<CommandScope>({
+		withWorkspace,
+		async forEachWorkspace(work, signal) {
+			const visit = async (id: number) => {
+				await withWorkspace(
+					String(id),
+					(database, accounts) => work(database, accounts, id),
+					signal,
+				);
+			};
+
+			// Without row-level security the application has one workspace.
+			if (!resolveTenant) {
+				return visit(1);
+			}
+
+			if (!operations) {
+				throw new Error(
+					'forEachWorkspace lists the workspaces over app.operations, which this application has not configured.',
+				);
+			}
+
+			await forEachActiveWorkspace(
+				operations,
+				{ kind: 'command', signal, actor: { kind: 'system', policy: 'command.workspaces' } },
+				() => signal?.throwIfAborted(),
+				async ({ id }) => {
+					try {
+						await visit(id);
+					} catch (error) {
+						console.error(`forEachWorkspace stopped at workspace ${id}.`);
+						throw error;
+					}
+				},
+			);
 		},
+		withDatabase: (work, signal) =>
+			invoke({ kind: 'command', signal }, ({ database }) =>
+				// Models and `DB` use this session; each account is committed when it is created.
+				DB.run(database, () => work(database, accountsOf(database, undefined, console.log))),
+			),
 	});
 }
 

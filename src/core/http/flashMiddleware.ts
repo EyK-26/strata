@@ -8,15 +8,18 @@ function createFlashMiddleware(options: import('./flashSession').FlashSessionOpt
 
 		const meta = currentRequestMeta();
 
-		return await runWithRequestMeta({ ...meta, request, flash }, async () => {
-			const response = await next();
+		return await runWithRequestMeta(
+			{ ...meta, request, flash, flashOptions: options },
+			async () => {
+				const response = await next();
 
-			if (flash) {
-				return withFlashClear(response, options);
-			}
+				if (flash) {
+					return withFlashClear(response, options);
+				}
 
-			return response;
-		});
+				return response;
+			},
+		);
 	};
 }
 

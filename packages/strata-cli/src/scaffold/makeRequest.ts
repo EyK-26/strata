@@ -2,8 +2,7 @@ import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffol
 import { toPascalCase } from './utils';
 
 function requestScaffold(groups: string[], className: string) {
-	const content = `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { rule } from "@getstrata/core/validation/rules";
+	const content = `import { FormRequest, rule } from "@getstrata/framework/validation";
 
 class ${className} extends FormRequest.rules({
   name: [rule.required(), rule.string(), rule.minLength(1), rule.maxLength(255)],

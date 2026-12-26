@@ -361,7 +361,7 @@ allow. Every command, argument and option needs a description; a command without
 refused by name.
 
 ```ts
-import type { NamedCommand } from '@getstrata/bootstrap/contracts';
+import type { NamedCommand } from '@getstrata/framework/application';
 
 export default {
 	name: 'catalog:refresh',

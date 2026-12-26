@@ -197,7 +197,7 @@ function modelSeeder(
 
 	return {
 		...file,
-		content: `import type { SeedContext } from "@getstrata/bootstrap/contracts";
+		content: `import type { SeedContext } from "@getstrata/framework/application";
 ${imports.join('\n')}
 
 export default async function ${fn}(_context: SeedContext): Promise<void> {

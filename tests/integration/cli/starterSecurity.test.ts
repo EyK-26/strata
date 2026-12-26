@@ -23,7 +23,12 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/iso
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
-import { appTest, installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
+import {
+	appTest,
+	installGeneratedAppDependencies,
+	repoRoot,
+	useRepositoryPackages,
+} from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
 
@@ -142,9 +147,7 @@ async function installWorkspaceApp(app: string): Promise<void> {
 		dependencies: Record<string, string>;
 	};
 
-	pkg.dependencies['@getstrata/core'] = `file:${join(repoRoot, 'packages/strata-core')}`;
-	pkg.dependencies['@getstrata/bootstrap'] = `file:${join(repoRoot, 'packages/strata-bootstrap')}`;
-	pkg.dependencies['@getstrata/cli'] = `file:${join(repoRoot, 'packages/strata-cli')}`;
+	await useRepositoryPackages(pkg, app);
 	await Bun.write(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 	installGeneratedAppDependencies(app);
 }

@@ -21,7 +21,11 @@ import { postgresAdminTest } from '../helpers/infrastructure';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
-import { installGeneratedAppDependencies, repoRoot } from '../unit/cli/helpers';
+import {
+	installGeneratedAppDependencies,
+	repoRoot,
+	useRepositoryPackages,
+} from '../unit/cli/helpers';
 
 const original = { ...process.env };
 
@@ -169,9 +173,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 		});
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		for (const part of ['core', 'bootstrap', 'cli']) {
-			pkg.dependencies[`@getstrata/${part}`] = `file:${join(repoRoot, `packages/strata-${part}`)}`;
-		}
+		await useRepositoryPackages(pkg, app);
 
 		await writeFile(join(app, 'package.json'), JSON.stringify(pkg));
 		installGeneratedAppDependencies(app);

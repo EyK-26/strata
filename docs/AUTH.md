@@ -116,7 +116,7 @@ password.
 capability:
 
 ```ts
-import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
+import { defineAuth } from '@getstrata/framework/auth';
 
 import { User } from '../models/User.ts';
 
@@ -158,7 +158,7 @@ also accept a function of the environment each boot receives, so one build can
 differ between deployments:
 
 ```ts
-import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
+import { defineAuth } from '@getstrata/framework/auth';
 
 import { User } from '../models/User.ts';
 
@@ -188,33 +188,7 @@ the other production secret rules apply to every boot.
 Browser routes render the pages under `resources/js/pages/auth`, and the boot
 stops with the list of missing page files when a selected capability has none.
 
-`accountsOf(app)` from `@getstrata/bootstrap/application` returns `accounts` (the account
-directory) and `accountServices`, the token that resolves the account services:
-`boot.context.container.resolve(accountServices)`.
 Services authenticate with API tokens, each with its own abilities and expiry.
-
-### Account services and workflows
-
-`createAccountServices(options, config, directory)` from `@getstrata/bootstrap/auth/accounts`
-returns the account capabilities the selected guards need, and only those. `session` exists
-with the cookie guard, `flash` with server views, `workspace` with row-level security, `oidc`
-when OIDC is selected and `saml` when SAML is selected; the type of an unselected capability
-is `never`, so callers need no non-null assertions. `workspace` without `workspaceGrants` is
-typed optional instead: the configuration does not say whether the accounts are under
-row-level security. `services.accounts` is the one account
-store (directory, email columns and the locked-account protocol), built from the directory
-with the required token pepper: a missing or blank `TOKEN_HASH_PEPPER` fails at composition.
-`defineAccountDirectory` requires `oneTimeTokenModel` (the model of `auth_one_time_tokens`)
-and declares the optional schema the workflows use: `mfa`, `tenantColumn` and `passkeys`.
-`options.mail` (the application's mail sender), `options.dispatchPasswordReset` and
-`options.runInTenant` (account work in a workspace after a request's transaction) are
-required; an application with `auth` passes all three.
-
-`services.workflows` holds the account flows: password, token and browser sign-in, the MFA
-challenge, browser SSO completion, registration, password reset, email verification, MFA
-enrollment, password confirmation and credential management. Each returns a typed outcome
-(for example `refused`, `denied`, `challenge` or `signed-in`) and owns credential admission,
-the account lock, transactions, one-time tokens, security events and mail after commit.
 
 ### Customize account routes
 
@@ -226,21 +200,10 @@ tables.
 - Select capabilities in `src/config/auth.ts`. Account routes keep their
   account scope, validation, throttling and CSRF or signed-link requirements.
 - Add an app-specific action in your own controller and register it in
-  `src/routes/api.ts` or `src/routes/web.ts`, on a path the framework does not
-  serve. Use the existing workflow for credential operations.
-  Call the selected workspace's provider through its request-scoped resolver.
+  `src/routes/api.ts` or `src/routes/web.ts`, on a path the framework does not serve. Credential operations stay with the account routes.
   See [enterprise sign-in](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration).
 
-The building blocks the framework's passkey routes compose
-(`withAccount`, `withPasswordAccount`, `authenticatePassword`, `checkSecondFactor`,
-`persistSecondFactor`, `startSession`, `createApiToken`, `recordSuccess`) are part of the
-same object.
-
-Default role abilities are immutable declarations from
-`@getstrata/core/auth/abilityCatalog`; the catalog has no process-wide state. Supply application-specific ability
-resolution through the owning auth directory/guard and `CORE_ABILITY_CHECKER_TOKEN`;
-register policies through that application's policy gate. One application's choices
-must not change another application's authorization.
+Default role abilities are immutable and have no process-wide state. One application's choices do not change another application's authorization.
 
 Opaque API tokens still store their own ability list on the `api_tokens` row.
 
@@ -275,7 +238,7 @@ The starter rejects wildcard token requests. Issued abilities are bounded by cur
 
 Opaque token issuance stores the explicitly requested and authorized abilities. Omitted abilities produce `[]`.
 
-Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not the same as a token ability.
+Use policies (`Policy`) for resource authorization. That is not the same as a token ability.
 
 ### Route abilities, resource policies and administrators
 
@@ -284,11 +247,11 @@ A route's `ability` requires authentication and that ability. It is required of 
 The default export of a file in `src/policies`, a `Policy` subclass, is registered at boot under the plural of its name (`ProductPolicy` decides for `products`, `AuditLogPolicy` for `audit-logs`), or under its `static resource`. It decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
 
 - A route's `policy` option checks a record-less action, because the route runs before anything is loaded: `policy: { resource: "products", action: "viewAny" }` on a collection, `action: "create"` on a creation route. The record actions `view`, `update` and `delete` are refused there when the route is declared.
-- For the rule “may this user change **this** product”, declare `model: Product` and `policy: { resource: "products", action: "update" }` on a route with one path parameter. The record is loaded and the policy awaited before the controller is called. A missing record maps to 404 and `PolicyDeniedError` maps to HTTP 403.
+- For the rule “may this user change **this** product”, declare `model: Product` and `policy: { resource: "products", action: "update" }` on a route with one path parameter. The record is loaded and the policy awaited before the controller is called. A missing record maps to 404 and a refusal maps to HTTP 403.
   A write that carries `If-Match` is checked against the record; without the
   header it proceeds. Set `requireIfMatch: true` to demand it on a route's writes.
   GET and HEAD use the same authorization without a required precondition.
-- An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(ProductPolicy, "exportAll")` from `@getstrata/core/auth/policy`. It checks the action against the policy class when the route is declared.
+- An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(ProductPolicy, "exportAll")` from `@getstrata/framework/auth`. It checks the action against the policy class when the route is declared.
 
 Custom record actions accept the user and model. A third `RecordPolicyContext`
 argument gives the action the same scoped database session used by the loader
@@ -296,10 +259,9 @@ and controller. For example, a project policy can consult an active membership
 in the current workspace:
 
 ```ts
-import type { RecordPolicyContext } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, post } from '@getstrata/bootstrap/routes';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { Policy, recordPolicy } from '@getstrata/core/auth/policy';
+import type { AuthUser, RecordPolicyContext } from '@getstrata/framework/auth';
+import { Policy, recordPolicy } from '@getstrata/framework/auth';
+import { defineRoutes, post } from '@getstrata/framework/routes';
 
 import { ProjectController } from '../controllers/ProjectController.ts';
 import { Project } from '../models/Project.ts';
@@ -389,7 +351,7 @@ hash holding its count and a random window token, under keys that start with
 reserved in. Credential throttling, like the rest of Strata, needs Redis 8.12 or
 newer.
 
-The framework service `requestAccountMail` checks the current account under a
+The account mail flow checks the current account under a
 row lock. Only the newest link for each account and purpose works, even when
 requests overlap. Delivery runs after commit. A mail failure can require a
 new request. Verification checks a keyed digest of the current email address
@@ -407,21 +369,21 @@ The account cookies are the session cookie, `<APP_KEY_PREFIX>_csrf`, `<APP_KEY_P
 
 SAML start issues one HttpOnly cookie per browser flow. Its name is `saml_state_<RelayState>` in development and `__Host-saml_state_<RelayState>` in production. The short RelayState identifies the flow. ACS checks the cookie proof against it using a dedicated SAML signing key before verifying the assertion. The cookie uses `SameSite=None; Secure` for cross-site IdP POSTs, so browser SAML login requires HTTPS even in development. ACS clears the matching flow cookie on success or rejection when the state identifies a flow. Replay stores assertion IDs in `auth_saml_assertions` by default (SQL unique insert). Tests may use an in-memory store. Both drop IDs after one hour. ACS requires each matching bearer confirmation to expire within that hour, including the five-second clock allowance. ACS also checks `profile.issuer` against `SAML_IDP_ISSUER`. By default both the assertion and the response must be signed. For an IdP that signs only assertions, set `SAML_WANT_RESPONSE_SIGNED=false`. For one that signs only responses, set `SAML_WANT_ASSERTION_SIGNED=false`. At least one signature is mandatory in every environment. `SAML_IDP_ISSUER` is required. JIT is skipped unless `registration: true`. New users and SAML JIT use the established tenant from the explicit request ports. If the account already has MFA enrolled, ACS redirects to `/login/mfa` instead of creating a session.
 
-Browser state lasts ten minutes, validates canonical encodings and rejects issuance more than sixty seconds in the future. OIDC PKCE encrypts the bound state, nonce and verifier together with issuance/expiry timestamps under a separate purpose key and fresh nonce. Production issue/read/clear helpers use the same host-only cookie names; a cookie under the unprefixed name is ignored. Pass the returned RelayState and the same options used for issue and verification to `clearSamlStateCookie(relayState, options)`. Append the returned header only when defined. A malformed state cannot identify a cookie to clear. The encrypted state is the only PKCE format read.
+Browser state lasts ten minutes, validates canonical encodings and rejects issuance more than sixty seconds in the future. OIDC PKCE encrypts the bound state, nonce and verifier together with issuance/expiry timestamps under a separate purpose key and fresh nonce. Production uses host-only cookie names; a cookie under the unprefixed name is ignored. A malformed state cannot identify a cookie to clear. The encrypted state is the only PKCE format read.
 
 ## Single-use MFA recovery codes
 
-`completePasswordLogin` validates the submitted TOTP/recovery code against a user snapshot. When it returns `consumedRecoveryHash`, await `persistConsumedRecoveryHash` before creating a session/token or accepting the request. The persistence helper conditionally updates the exact validated recovery-code snapshot and requires one affected row. Stale, missing or inaccessible rows reject with an `UnprocessableEntityError` whose `code` is `mfa_invalid`; database failures propagate. The helper returns `Promise<void>`, so an awaited call fails closed without a boolean check.
+Signing in with a recovery code claims it before a session or token is created: the claim conditionally updates the exact recovery-code snapshot that was validated and requires one affected row. A stale, missing or inaccessible row is refused with a 422 whose code is `mfa_invalid`.
 
 Only the winning request may proceed. A competing request, including one using another code from a now-stale snapshot, must reload/authenticate again; the helper does not retry stale decisions. A rejected stale write cannot reintroduce previously consumed hashes. Hashes and plaintext recovery codes are never included in rejection details. Ordinary TOTP and non-MFA logins perform no recovery-code write. Basic authentication maps rejected claims to no authenticated user and uses the verified user identifier's RLS scope, restoring the caller's scope afterwards.
 
-This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Custom callers keep the generated order: await the claim, then issue. TOTP replay prevention is enforced with `users.mfa_last_totp_step`; a previously accepted time step cannot be accepted again.
+This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. TOTP replay prevention is enforced with `users.mfa_last_totp_step`; a previously accepted time step cannot be accepted again.
 
 ## Basic authentication within one HTTP request
 
 In generated apps with bearer authentication, HTTP Basic is disabled by default. To enable it, set `AUTH_BASIC_ENABLED=true` and serve requests over HTTPS.
 
-`AuthManager` reuses Basic credential resolution for the same native `Request` while its Authorization and `x-mfa-code` headers remain unchanged. Middleware and controller calls to `user`, `check`, `requireUser` or `resolveWithSource` therefore do not consume a recovery proof repeatedly. Concurrent lookups on that request share the in-flight resolution. A later HTTP request always authenticates again, even with identical headers; spent recovery codes remain rejected.
+The application reuses Basic credential resolution for the same native `Request` while its Authorization and `x-mfa-code` headers remain unchanged. Middleware and controller calls to `user`, `check`, `requireUser` or `resolveWithSource` therefore do not consume a recovery proof repeatedly. Concurrent lookups on that request share the in-flight resolution. A later HTTP request always authenticates again, even with identical headers; spent recovery codes remain rejected.
 
 Results use weak Request keys rather than a credential/global-user cache. Changing either credential header, switching authorization schemes or registering a guard invalidates reuse. Infrastructure errors are not retained, and an older failed resolution cannot remove a newer credential result. Basic reuse does not apply to bearer or session credentials or to the auth-context lookup made without a `request`. Treat an admitted Basic principal as that request's authentication snapshot; this is not cross-request caching or a revocation bypass for later requests.
 
@@ -452,23 +414,14 @@ Generated RLS apps run this task through the command application's separately va
 
 Generated apps emit structured outcomes for password and MFA login, Basic proofs, browser SSO completion and account claims, logout, signed account actions, MFA enrollment, and SCIM provisioning, email changes, suspension, reactivation, deletion and refused SCIM credentials. Denied global-admin checks use the same event path. Ordinary bearer and session reads use the normal request logs. Successful credential changes inside a transaction are recorded after commit.
 
-`AuthEvents` sends a stable event name, outcome and optional mechanism to its injected logger. Framework events omit account IDs, emails, addresses, user agents, URLs, credentials and error details. A logging failure does not alter the auth result. To use a separate sink, pass a logger with `info` and `warn` as `authEventLogger` when booting the app.
-
-## What not to copy from core
-
-Use the components selected by your starter. Check these differences before adapting examples from core.
-
-- `GuestGuard` for development headers only.
-- The generic HMAC `SessionGuard`. The starter uses database-backed cookie sessions for HTML login.
-- `MembershipService` and organization membership tables. Generated RLS apps use [workspace memberships](TENANCY.md) for access.
-- Fixture table `api_token` (generated apps use `api_tokens`)
+Each event sends a stable event name, outcome and optional mechanism to its injected logger. Framework events omit account IDs, emails, addresses, user agents, URLs, credentials and error details. A logging failure does not alter the auth result. To use a separate sink, pass a logger with `info` and `warn` as `authEventLogger` when booting the app.
 
 ## Environment
 
 | Variable                        | Meaning                                                                                                                                                                                                   |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SESSION_SECRET`                | Required for React flash messages or cookie authentication. Use at least 32 characters.                                                                                                                   |
-| `AUTH_DEV_HEADERS`              | `GuestGuard`: production (`isProductionEnv`, including staging) is always null. Local `AUTH_DEV_HEADERS=true` still reads request headers.                                                                |
+| `AUTH_DEV_HEADERS`              | Local `AUTH_DEV_HEADERS=true` reads identity headers of requests. Production and staging never do.                                                                                                        |
 | Identity response headers       | Never set. `x-authenticated-user-id`, `x-tenant-id`, and `x-tenant-region` are not written on responses. CORS still allowlists `X-Authenticated-User-Id`, `X-Authenticated-User-Role`, and `X-Tenant-Id`. |
 | `TOKEN_HASH_PEPPER`             | Required in production for every app, 32+ characters: it keys API tokens, reset and verification tokens and MFA recovery codes                                                                            |
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Required in production when token auth is on                                                                                                                                                              |
@@ -476,7 +429,7 @@ Use the components selected by your starter. Check these differences before adap
 MFA, email verification, registration and the sign-in providers are selected in
 [`src/config/auth.ts`](#guards-and-capabilities). With `mfa`, cookie apps get `/login/mfa`
 and `/account/mfa`. Password login (HTML MFA, token and Basic mint) goes
-through `completePasswordLogin` when the user is enrolled. Enrollment is
+through the second-factor check when the user is enrolled. Enrollment is
 optional. The boot requires
 `KMS_ENCRYPTION_KEYRING`, even locally. Version 2 of the keyring writes
 authenticated `enc:v2:` envelopes with separate encryption and lookup keys,
@@ -493,7 +446,7 @@ Production checks: [PRODUCTION.md](./PRODUCTION.md).
 Generated apps create `users.is_active` and `users.auth_version` in `0002_account_schema.ts` and follow the serialized issuance/SCIM protocol below. An application with its own earlier user schema adds the columns with the factory:
 
 ```ts
-import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
+import { createAccountStateMigration } from '@getstrata/framework/migrations';
 
 export default createAccountStateMigration('0006_account_state', {
 	sessions: true, // only when this app has the standard database-cookie sessions table
@@ -504,15 +457,13 @@ The factory adds non-null `users.is_active = true` and `users.auth_version = 0`;
 
 ### Admission, issuance and revocation
 
-`AuthUserRecord.is_active: boolean` and `auth_version: number` are required, for the built-in directory and custom ones alike. A custom directory's records are still checked at runtime: only `is_active === true` with an epoch that is a non-negative safe integer admits. A record without either value, or with a value of another type, fails closed on every path: signed and database cookie sessions and Basic authenticate no one, `completePasswordLogin` returns `{ ok: false, error: 'account_inactive' }`, and the cookie session store refuses to create a session (`UnauthorizedError`). The built-in directory reads such a row as an inactive account whose epoch, when itself invalid, is `-1` (no credential carries it), so every path denies it exactly as it denies a deactivated account: password sign-in reports `account_inactive` only once the password verifies (a wrong password reads as an unknown account), existing sessions, tokens and Basic credentials authenticate no one (401), SSO is denied, password reset stays neutral and sends nothing, passkey login treats it as unknown, and nothing is issued. No path answers with a server error. Signed-session guards load current directory state and match the credential's `authVersion`; a credential without one is refused. `createSessionCookie(id, { authVersion, remember? }, options)` requires the epoch and writes the one signed-session format `v2.<id>.<issuedAt>.<ttlSeconds>.<authVersion>.<signature>`. The reader takes the lifetime from the signed payload, so `createSessionReader` needs only the cookie name and secret; a cookie in any other format is ignored and its holder signs in again. Database-cookie sessions compare their persisted version with the current account version. Every principal carries the required `AuthUser.isActive` and `authVersion`. The built-in guards project them from the account record; `resolveUserFromToken`, `verifyCredentials` and a cookie session `mapUser` must project them from live, trusted state (a token-carried status is not a live lookup). A principal without `isActive === true` and an epoch that is a non-negative safe integer is refused as an invalid credential on every path, including the request-less `AuthManager` lookup of the installed auth context. The development header guard projects `isActive: true` and epoch `0`. Expiration remains enforced. The epoch is the only revocation readers compare; `session_valid_after` is still written but no guard reads it, so a timestamp-only custom write revokes nothing. Every security revocation must advance the epoch.
+A user record’s `is_active: boolean` and `auth_version: number` are required, for the built-in directory and custom ones alike. A custom directory's records are still checked at runtime: only `is_active === true` with an epoch that is a non-negative safe integer admits. A record without either value, or with a value of another type, fails closed on every path: signed and database cookie sessions and Basic authenticate no one, password sign-in answers `account_inactive`, and the cookie session store refuses to create a session (`UnauthorizedError`). The built-in directory reads such a row as an inactive account whose epoch, when itself invalid, is `-1` (no credential carries it), so every path denies it exactly as it denies a deactivated account: password sign-in reports `account_inactive` only once the password verifies (a wrong password reads as an unknown account), existing sessions, tokens and Basic credentials authenticate no one (401), SSO is denied, password reset stays neutral and sends nothing, passkey login treats it as unknown, and nothing is issued. No path answers with a server error. Signed-session guards load current directory state and match the credential's `authVersion`; a credential without one is refused. The one signed-session cookie format is `v2.<id>.<issuedAt>.<ttlSeconds>.<authVersion>.<signature>`, and its lifetime is read from the signed payload. A cookie in any other format is ignored and its holder signs in again. Database-cookie sessions compare their persisted version with the current account version. Every principal carries the required `AuthUser.isActive` and `authVersion`. The built-in guards project them from the account record; `resolveUserFromToken`, `verifyCredentials` and a cookie session `mapUser` must project them from live, trusted state (a token-carried status is not a live lookup). A principal without `isActive === true` and an epoch that is a non-negative safe integer is refused as an invalid credential on every path, including the request-less lookup of the installed auth context. Development header identities carry `isActive: true` and epoch `0`. Expiration remains enforced. The epoch is the only revocation readers compare; `session_valid_after` is still written but no guard reads it, so a timestamp-only custom write revokes nothing. Every security revocation must advance the epoch.
 
-The account store's `runWithLockedAuthUser` reloads the account under identified-user bypass and an explicit transaction, using `lockForUpdate`. Password verification and cookie/API issuance, pending MFA completion, SSO issuance and password confirmation participate in this protocol. Enterprise SSO loads a durable provider binding, then issuance checks the bound account under its row lock. Password login (`withLoginAccount`) takes the same email lookup, password hash and locked read whether or not the email belongs to an account: a missing account locks an id no account uses, so response time does not reveal registered emails. SCIM locks the same tenant-scoped user row. Thus issuance either commits before suspension and is revoked by it, or reads the new state after suspension and refuses issuance. Already admitted requests are not cancelled globally. MFA configuration compares the admission epoch and a conditional snapshot so an old in-flight request cannot replace security state after a status transition.
-
-`revokeUserSessions(sql, id)` increments the epoch and updates the timestamp watermark in one UPDATE, then deletes stored sessions and (by default) API tokens. It does not open a transaction: call inside the **same transaction/account lock** as status/password changes. Real deletion errors propagate and roll everything back. Optional missing Postgres credential tables are checked without aborting the transaction; concurrent DDL failures still propagate. Every call advances the epoch, so it requires the account-state migration. Custom issuers and custom revocation flows must follow the same protocol.
+The account store reloads the account under identified-user bypass and an explicit transaction, using `lockForUpdate`. Password verification and cookie/API issuance, pending MFA completion, SSO issuance and password confirmation participate in this protocol. Enterprise SSO loads a durable provider binding, then issuance checks the bound account under its row lock. Password login takes the same email lookup, password hash and locked read whether or not the email belongs to an account: a missing account locks an id no account uses, so response time does not reveal registered emails. SCIM locks the same tenant-scoped user row. Thus issuance either commits before suspension and is revoked by it, or reads the new state after suspension and refuses issuance. Already admitted requests are not cancelled globally. MFA configuration compares the admission epoch and a conditional snapshot so an old in-flight request cannot replace security state after a status transition.
 
 ### Enterprise SSO identity links
 
-OIDC and SAML sign in the account already bound to the workspace, trusted provider and stable subject. Just-in-time registration creates a new account only when the email is available. To attach an existing account, verify both identities before creating an administrative link. [Enterprise integration settings](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration)
+OIDC and SAML sign in the account already bound to the workspace, trusted provider and stable subject. Just-in-time registration creates a new account only when the email is available. An operator attaches an existing account with `accounts.linkIdentity({ email, provider, subject })` in a command's `withWorkspace`, after verifying ownership of both the account and the provider's subject. A SCIM directory id is not an SSO subject. [Enterprise integration settings](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration)
 
 The GitHub integration uses its verified primary address. When it claims an unverified local account, it removes the previous password and revokes sessions, API tokens, one-time tokens, passkeys and MFA. The claim is recorded as `auth.account-claim`.
 
@@ -520,15 +471,15 @@ The GitHub integration uses its verified primary address. When it claims an unve
 
 The SCIM service accepts boolean `active` and Entra's `"True"` and `"False"` strings on create, PUT and PATCH. Omitted status retains the current value on updates. Each actual transition advances the epoch and revokes stored credentials atomically, including API tokens the account issued in other workspaces. Changing the selected login email clears address verification and revokes credentials as well. Reactivation allows fresh credentials. A deleted SCIM resource remains a reserved inactive account for retention and ownership purposes. [SCIM provisioning](INTEGRATIONS.md#scim-20)
 
-`@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The account workflows delegate to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. A password confirmation always carries the account epoch: `createPasswordConfirmCookie(id, authVersion, options)` requires a non-negative safe integer and writes the one format `v2.<id>.<confirmedAt>.<authVersion>.<signature>`; `createPasswordConfirmToken` signs the same format for the `X-Password-Confirmation` header. The official confirmation middleware matches it against the admitted principal's epoch, so an old confirmation cannot authorize a fresh post-reactivation session. A cookie without an epoch, with a stale one or in any other format is not a confirmation: the user confirms the password again. The HMAC is bound to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
+The pending MFA proof is bound to its purpose, the account and the session secret, and expires after ten minutes. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. A password confirmation always carries the account epoch, and the confirmation middleware matches it against the signed-in account's epoch, so an old confirmation cannot authorize a fresh post-reactivation session. A confirmation in any other format is not a confirmation: the user confirms the password again. It is bound to the password-confirmation purpose, so a signed session cannot substitute for one. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
 
 Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. The starter binds password confirmation to the credential the guard authenticated. A fresh browser session or a different API token requires a fresh confirmation. Successful browser sign-in, including a separate MFA challenge, redirects to the sanitized path saved when authentication was required and clears that destination.
 
 ### Explicit cache privacy for authentication responses
 
-Generated auth routes use `privateJsonResponse` from `@getstrata/core/http/response` for identity, credentials, CSRF and handled auth JSON responses. It preserves payloads, status and supplied headers/cookies, and sets `Cache-Control: private, no-store` even if a conflicting cache header was supplied. Ordinary `jsonResponse` does not set it.
+Generated auth routes use `privateJsonResponse` from `@getstrata/framework/http` for identity, credentials, CSRF and handled auth JSON responses. It preserves payloads, status and supplied headers/cookies, and sets `Cache-Control: private, no-store` even if a conflicting cache header was supplied. Ordinary `jsonResponse` does not set it.
 
-Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })`. Namespace defaults are copied when the namespace is created; rendering remains explicit. Per-render headers override defaults with the same name, including replacing the complete Set-Cookie list. Other defaults survive and multiple cookies remain separate. Applications own their public/private page policy; no controller-name inference or global successful-response policy is introduced. Explicit redirects and arbitrary native responses keep the headers they set. The auth controllers are generated application code, so package updates do not change them; the workflows they call ship with `@getstrata/bootstrap`.
+Rendered auth pages are sent with `Cache-Control: private, no-store` too. Applications own their public and private page policy. The auth controllers are generated application code, so package updates do not change them.
 
 ## JSON cookie account lifecycle
 
@@ -596,9 +547,9 @@ React apps with cookie authentication also include forms and redirects for brows
 ### Explicit development header identities
 
 Starters do not generate a header-only auth stack. With `AUTH_DEV_HEADERS=true` outside
-production and staging, the application's `AuthManager` also reads the `x-authenticated-user-*`
-headers through `GuestGuard`, and reports `guest` as their credential source.
+production and staging, the application also reads the `x-authenticated-user-*`
+headers, and reports `guest` as their credential source.
 
-A non-null guest-source identity is a non-cookie development proof only when `AUTH_DEV_HEADERS` is exactly `true` and the environment is outside production/staging. Such resource writes do not need an account/CSRF endpoint. Anonymous requests, cookie sessions, disabled or malformed flags, forged source headers and production/staging guest contexts retain CSRF admission. This exemption does not authenticate an otherwise missing identity. `GuestGuard` itself continues to refuse production/staging, even when the dev flag is true.
+A non-null guest-source identity is a non-cookie development proof only when `AUTH_DEV_HEADERS` is exactly `true` and the environment is outside production/staging. Such resource writes do not need an account/CSRF endpoint. Anonymous requests, cookie sessions, disabled or malformed flags, forged source headers and production/staging guest contexts retain CSRF admission. This exemption does not authenticate an otherwise missing identity. Production and staging never read these headers, even when the dev flag is true.
 
 Browser requests that carry identity headers across origins require a CORS preflight. Use an account or credential guard in production.

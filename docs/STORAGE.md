@@ -3,7 +3,7 @@
 For controller upload workflows, bounded multipart streams and native Bun image
 transforms, see [Uploads and images](MEDIA.md).
 
-Application dependencies and `STORAGE_TOKEN` expose the structural `Storage`
+Application dependencies and `STORAGE_TOKEN` expose the same
 consumer interface (`put`, `get`, `delete`, `exists`). The application binds both to the same
 storage in every boot mode. Custom adapters need no manager internals. Missing reads return
 `null`; deletion is idempotent; other failures reject.
@@ -24,11 +24,9 @@ backend the factory uses.
 ## Drivers
 
 Every `StorageDriver` implements `put`, `get`, `delete`, `exists`, `readStream` and
-`writeStream`. `StorageManager`, the `storage` factory of `defineApplication` and the custom bindings
-(`createStorageBindings({ driver: 'custom', storage })`) reject a
-driver that lacks one of them when it is supplied, with
+`writeStream`. The application and the `storage` factory of `defineApplication` reject a driver that lacks one of them when it is supplied, with
 `Storage requires put, get, delete, exists, readStream, and writeStream capabilities.`
-`assertStorageDriver` applies the same check. The native local and S3 drivers pass one
+The native local and S3 drivers pass one
 contract suite (`tests/integration/storageDriverContract.integration.test.ts`); a new driver
 joins its list.
 
@@ -55,11 +53,11 @@ Production startup warns when local storage is selected or falls back to the def
 
 ## Streaming
 
-Every driver, and so `StorageManager`, implements `StreamingStorage`. The consumer port
-does not, so narrow it when a transfer needs streams:
+Every driver can stream. The consumer interface does not say so, so narrow it when a
+transfer needs streams:
 
 ```ts
-import { requireStreamingStorage } from '@getstrata/core/storage/storage';
+import { requireStreamingStorage } from '@getstrata/framework/storage';
 
 const storage = requireStreamingStorage(context.dependencies.storage);
 await storage.writeStream('reports/export.csv', exportStream);
@@ -83,13 +81,13 @@ memory benchmarks.
 
 ## Temporary URLs
 
-Presigned read URLs are a separate capability, `TemporaryUrlStorage`. Only the S3 driver
+Presigned read URLs are a separate capability. Only the S3 driver
 has it; local storage cannot sign a URL and has no `temporaryUrl` member.
 `temporaryUrlStorage(storage)` returns the capability, or `null` when the driver behind
 the storage cannot sign, so callers choose a fallback instead of catching an error:
 
 ```ts
-import { temporaryUrlStorage } from '@getstrata/core/storage/storage';
+import { temporaryUrlStorage } from '@getstrata/framework/storage';
 
 const signer = temporaryUrlStorage(context.dependencies.storage);
 const href =
@@ -98,7 +96,6 @@ const href =
 		: await signer.temporaryUrl(key, { expiresIn: 300 });
 ```
 
-`StorageManager#temporaryUrls()` returns the same capability, captured when the manager
-is built. It normalizes the key and checks the signal before the driver signs. The
+The capability is captured when the application builds its storage. It normalizes the key and checks the signal before the driver signs. The
 lifetime is an integer number of seconds from 1 to 604800 (seven days) and defaults to
 900; other values reject with a `TypeError`. Signing makes no request to the bucket.

@@ -216,7 +216,7 @@ const USER_MODEL = 'src/models/User.ts';
 /** The import with `field` among its names, laid out as the application's format check wants it. */
 function importingField(model: string): string {
 	return model.replace(
-		/import\s*\{([^}]*)\}\s*from\s*["']@getstrata\/core\/database\/model["'];/,
+		/import\s*\{([^}]*)\}\s*from\s*["']@getstrata\/framework\/model["'];/,
 		(statement, list: string) => {
 			const names = list.split(',').flatMap((name) => name.trim() || []);
 
@@ -226,7 +226,7 @@ function importingField(model: string): string {
 
 			names.splice(names.indexOf('defineAccountModel') + 1, 0, 'field');
 
-			const from = '} from "@getstrata/core/database/model";';
+			const from = '} from "@getstrata/framework/model";';
 
 			const line = `import { ${names.join(', ')} ${from}`;
 

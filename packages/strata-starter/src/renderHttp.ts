@@ -1,13 +1,13 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
-const API_ROUTES = `import { defineRoutes } from "@getstrata/bootstrap/routes";
+const API_ROUTES = `import { defineRoutes } from "@getstrata/framework/routes";
 
 /** Your API endpoints. Account routes come from config/auth.ts. */
 export default defineRoutes({});
 `;
 
 function renderWebRoutes(auth: boolean): string {
-	return `import { defineRoutes, get, view } from "@getstrata/bootstrap/routes";
+	return `import { defineRoutes, get, view } from "@getstrata/framework/routes";
 import Home from "../../resources/js/pages/home.tsx";
 
 const layout = {
