@@ -1,4 +1,4 @@
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { isProductionEnv } from '#core/runtime/appEnv';
 
 type SchemaTarget = 'app' | 'fixture';
 

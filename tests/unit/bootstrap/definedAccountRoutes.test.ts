@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, post, resource } from '@getstrata/bootstrap/routes';
-import { Policy } from '@getstrata/core/auth/policy';
-import { defineModel, field } from '@getstrata/core/database/model';
+import type { AppModule } from '#bootstrap/contracts';
+import { defineRoutes, post, resource } from '#bootstrap/routes';
+import { Policy } from '#core/auth/policy';
+import { defineModel, field } from '#core/database/model';
 
 import { applicationRoutes, composeDefinition } from '../../../src/bootstrap/application/compose';
 import { scimRoutes } from '../../../src/bootstrap/auth/accountApiRoutes';

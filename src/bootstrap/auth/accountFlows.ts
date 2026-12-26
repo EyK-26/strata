@@ -1,11 +1,11 @@
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import type { IntendedUrlCookieOptions } from '@getstrata/core/auth/intendedUrlCookie';
-import { hasFreshPasswordConfirmation } from '@getstrata/core/auth/passwordConfirmCookie';
-import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import type { CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
-import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
-import type { MailSender } from '@getstrata/core/mail/mailer';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+import type { AuthUser } from '#core/auth/authContext';
+import type { IntendedUrlCookieOptions } from '#core/auth/intendedUrlCookie';
+import { hasFreshPasswordConfirmation } from '#core/auth/passwordConfirmCookie';
+import type { MfaSecretCodec } from '#core/crypto/mfaSecret';
+import type { CsrfTokenOptions } from '#core/http/csrfToken';
+import type { CredentialAdmission } from '#core/http/throttleMiddleware';
+import type { MailSender } from '#core/mail/mailer';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 import type { createWorkspacePolicy } from '../membershipService';
 import type { BusinessRequestPorts } from '../persistenceContracts';

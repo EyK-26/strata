@@ -1,7 +1,8 @@
 import { expect } from 'bun:test';
 
-import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
+
+import { createApplication } from '#core/runtime/application';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresAdminTest } from '../helpers/infrastructure';

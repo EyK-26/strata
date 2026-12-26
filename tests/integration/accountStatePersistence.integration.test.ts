@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
-import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
+
+import { createAccountStateMigration } from '#core/auth/accountStateMigration';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
+import type { MigrationDatabase } from '#core/database/migrations/types';
+import { Schema } from '#core/database/schema/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createRedisThrottleConsumer } from '@getstrata/core/http/redisThrottleStore';
+import { createRedisThrottleConsumer } from '#core/http/redisThrottleStore';
 
 class SyntheticRedis {
 	readonly pending = new Map<string, PromiseWithResolvers<number>>();

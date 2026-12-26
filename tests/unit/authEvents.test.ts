@@ -1,8 +1,8 @@
 import { expect, mock, test } from 'bun:test';
 
-import { BasicAuthGuard, CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { BasicAuthGuard, CredentialAdmissionError } from '#core/auth/basicAuthGuard';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { AuthEvents } from '#core/security/securityEvents';
 
 test('auth events use the injected logger with only fixed labels', () => {
 	const info = mock((_message: string, _context?: Record<string, unknown>) => {});

@@ -9,8 +9,8 @@ import {
 	migrateRollbackCommand,
 	migrateStatusCommand,
 	testDatabaseEnvironment,
-} from '../../../packages/strata-cli/src/commands/migrate.ts';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
+} from '#cli/commands/migrate';
+import { runCli } from '#cli/runCli';
 
 /** An application module whose migrations come from `body`, an object literal's members. */
 import { writeFakeApplication } from './fakeApplication';

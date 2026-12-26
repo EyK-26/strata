@@ -1,10 +1,10 @@
-import { NotFoundError, UnauthorizedError, ValidationError } from '@getstrata/core/errors/http';
-import { flashResponse } from '@getstrata/core/http/flashSession';
-import { parseFormBody } from '@getstrata/core/http/parseFormBody';
-import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
-import { assertValidSignature } from '@getstrata/core/http/signedUrl';
-import { normalizeFieldErrors } from '@getstrata/core/http/webErrorResponse';
-import type { ViewRenderer } from '@getstrata/core/view';
+import { NotFoundError, UnauthorizedError, ValidationError } from '#core/errors/http';
+import { flashResponse } from '#core/http/flashSession';
+import { parseFormBody } from '#core/http/parseFormBody';
+import { sanitizeInternalPath } from '#core/http/safeInternalPath';
+import { assertValidSignature } from '#core/http/signedUrl';
+import { normalizeFieldErrors } from '#core/http/webErrorResponse';
+import type { ViewRenderer } from '#core/view/index';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 

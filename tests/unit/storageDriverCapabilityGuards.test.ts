@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createStorageBindings } from '@getstrata/bootstrap/bindings/storage';
-import {
-	assertStorageDriver,
-	type StorageDriver,
-	StorageManager,
-} from '@getstrata/core/storage/storage';
+import { createStorageBindings } from '#bootstrap/bindings/storage';
+import { assertStorageDriver, type StorageDriver, StorageManager } from '#core/storage/storage';
 
 import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 

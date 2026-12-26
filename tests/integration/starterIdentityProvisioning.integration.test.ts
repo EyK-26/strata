@@ -4,15 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { SQL } from 'bun';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../packages/strata-starter/src/generate.ts';
+import type { BootstrappedApp } from '#bootstrap/application';
+import { oidcAccessTokenHash } from '#core/auth/oauth/oidcIdToken';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

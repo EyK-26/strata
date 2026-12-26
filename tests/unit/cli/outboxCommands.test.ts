@@ -3,10 +3,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { MAX_FAILED_OUTBOX_DELIVERIES } from '@getstrata/core/events/outbox';
+import { applicationCommands } from '#cli/applicationCommands';
+import { createOutboxFailedCommands } from '#cli/outboxFailed';
+import { MAX_FAILED_OUTBOX_DELIVERIES } from '#core/events/outbox/index';
 
-import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
-import { createOutboxFailedCommands } from '../../../packages/strata-cli/src/outboxFailed';
 import { createApplication } from '../../../src/core/runtime/application';
 
 import { writeFakeApplication } from './fakeApplication';

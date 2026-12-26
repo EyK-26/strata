@@ -1,9 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
 

@@ -2,21 +2,17 @@ import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
 import {
 	CORE_EXECUTION_OWNERSHIP_TOKEN,
 	type Joined,
 	type OwnedBoundary,
 	type OwnedExecution,
 	type OwnedInvocation,
-} from '@getstrata/core/contracts/executionOwnership';
-import { aliasService, service, valueService } from '@getstrata/core/contracts/services';
-import {
-	createServiceToken,
-	eraseServiceToken,
-	serviceTokenName,
-} from '@getstrata/core/contracts/token';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/contracts/executionOwnership';
+import { aliasService, service, valueService } from '#core/contracts/services';
+import { createServiceToken, eraseServiceToken, serviceTokenName } from '#core/contracts/token';
+import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 

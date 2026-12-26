@@ -1,12 +1,12 @@
 import { expect, mock, test } from 'bun:test';
 
-import { createOidcClient } from '@getstrata/core/auth/oauth/oidcIdToken';
+import { createOidcClient } from '#core/auth/oauth/oidcIdToken';
 import {
 	createPasswordConfirmCookie,
 	hasFreshPasswordConfirmation,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { createSessionCookie, readSession } from '@getstrata/core/auth/sessionCookie';
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+} from '#core/auth/passwordConfirmCookie';
+import { createSessionCookie, readSession } from '#core/auth/sessionCookie';
+import type { DnsLookup } from '#core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

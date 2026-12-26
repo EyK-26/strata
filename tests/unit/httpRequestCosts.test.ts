@@ -2,19 +2,19 @@ import { expect, spyOn, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
-import { strictApiContentSecurityPolicy } from '@getstrata/core/http/contentSecurityPolicy';
+import { strictApiContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
 import {
 	currentCspNonce,
 	currentRequestMeta,
 	type RequestMeta,
 	runWithRequestMeta,
-} from '@getstrata/core/http/requestMetaContext';
-import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
-import { redisThrottleKey } from '@getstrata/core/http/throttleMiddleware';
-import { appLogger, Logger } from '@getstrata/core/logging/logger';
-import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+} from '#core/http/requestMetaContext';
+import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
+import { redisThrottleKey } from '#core/http/throttleMiddleware';
+import { appLogger, Logger } from '#core/logging/logger';
+import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
+import { resolveWebLayoutData } from '#core/view/webLayoutData';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

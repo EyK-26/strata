@@ -3,13 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { generateOpenApiSpec, renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
+import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generator';
 import type {
 	OpenApiMediaType,
 	OpenApiOperation,
 	OpenApiParameter,
-} from '@getstrata/core/openapi/registeredRoute';
-import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
+} from '#core/openapi/registeredRoute';
+import { validateOpenApiSpec } from '#core/openapi/validate';
 
 const recordBody: OpenApiOperation['requestBody'] = {
 	required: true,

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '#core/contracts/serviceTokens';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { resolveWebLayoutData } from '#core/view/webLayoutData';
 
 import type { ServiceContainer } from '../../src/core/contracts/container';
 

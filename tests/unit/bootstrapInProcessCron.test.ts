@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { createInProcessCronResource } from '@getstrata/bootstrap/inProcessCron';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { RedisSchedulerLeaseStore, Schedule } from '@getstrata/core/scheduler/schedule';
+import { createInProcessCronResource } from '#bootstrap/inProcessCron';
+import { createApplication } from '#core/runtime/application';
+import { RedisSchedulerLeaseStore, Schedule } from '#core/scheduler/schedule';
 
 type CronHandler = () => void | Promise<void>;
 

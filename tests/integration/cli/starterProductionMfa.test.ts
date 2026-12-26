@@ -9,7 +9,7 @@ import { SQL } from 'bun';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -73,10 +73,10 @@ async function run(app: string, command: string[], env: Record<string, string>):
  */
 const journey = `
 import assert from 'node:assert/strict';
-import { generateTotp } from '@getstrata/core/security/totp';
+import { generateTotp } from '#core/security/totp';
 import { SQL } from 'bun';
 import { setSystemTime } from 'bun:test';
-import { bootApplication } from '@getstrata/bootstrap/application';
+import { bootApplication } from '#bootstrap/application';
 import definition from './src/app.ts';
 
 const [mode, adminUrl] = process.argv.slice(2);

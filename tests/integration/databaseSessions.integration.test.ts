@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
+
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

@@ -1,19 +1,19 @@
-import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import { hashPassword } from '@getstrata/core/auth/password';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
+import { hashPassword } from '#core/auth/password';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	createFieldEncryptionCodec,
 	resolveFieldEncryptionKeyring,
-} from '@getstrata/core/crypto/fieldEncryption';
+} from '#core/crypto/fieldEncryption';
 import {
 	type FieldEncryptionRotationOptions,
 	runFieldEncryptionRotationBatch,
-} from '@getstrata/core/crypto/fieldEncryptionRotation';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { buildOtpauthUrl, generateTotpSecret } from '@getstrata/core/security/totp';
+} from '#core/crypto/fieldEncryptionRotation';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import type { TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { buildOtpauthUrl, generateTotpSecret } from '#core/security/totp';
 
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import { forgetPasskeys } from './auth/passkeys';

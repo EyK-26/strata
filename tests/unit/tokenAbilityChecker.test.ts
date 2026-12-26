@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
+import { ForbiddenError } from '#core/errors/http';
 
 describe('token ability checker', () => {
 	const checker = createTokenAbilityChecker();

@@ -6,14 +6,14 @@ import {
 	CookieSessionStore,
 	createCookieSessionAuthManager,
 	type SessionUser,
-} from '@getstrata/bootstrap/web/session';
+} from '#bootstrap/web/session';
 import {
 	createSessionCookie,
 	sessionCookieName,
 	sessionCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/sessionCookie';
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+} from '#core/auth/sessionCookie';
+import { UnauthorizedError } from '#core/errors/http';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 

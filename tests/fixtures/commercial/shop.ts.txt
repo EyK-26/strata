@@ -1,5 +1,5 @@
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import type { AppModule } from '@getstrata/bootstrap/contracts';
+import type { BootstrappedApp } from '#bootstrap/application';
+import type { AppModule } from '#bootstrap/contracts';
 import {
 	type Context,
 	defineRoutes,
@@ -8,23 +8,23 @@ import {
 	patch,
 	post,
 	view,
-} from '@getstrata/bootstrap/routes';
-import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { ConflictError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { paginatedResponse, parsePaginationQuery } from '@getstrata/core/http/pagination';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { parsePositiveIntParam } from '@getstrata/core/http/validation';
-import { transformImageContents } from '@getstrata/core/media/imageTransform';
+} from '#bootstrap/routes';
+import { MAIL_TOKEN } from '#core/contracts/serviceTokens';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { defineModel, field } from '#core/database/model';
+import { ConflictError, NotFoundError, ValidationError } from '#core/errors/http';
+import { FormRequest } from '#core/http/formRequest';
+import { paginatedResponse, parsePaginationQuery } from '#core/http/pagination';
+import { defineJsonResource } from '#core/http/resources';
+import { parsePositiveIntParam } from '#core/http/validation';
+import { transformImageContents } from '#core/media/imageTransform';
 import {
 	createNotificationDelivery,
 	Notification,
 	NotificationDispatcher,
-} from '@getstrata/core/notifications';
-import { Schedule } from '@getstrata/core/scheduler/schedule';
-import { rule } from '@getstrata/core/validation/rules';
+} from '#core/notifications/index';
+import { Schedule } from '#core/scheduler/schedule';
+import { rule } from '#core/validation/rules';
 
 import Catalog from '../../../resources/js/pages/shop/catalog.tsx';
 

@@ -64,12 +64,12 @@ jobs:
         with:
           bun-version-file: candidate/.bun-version
 
-      - name: Build both revisions
+      - name: Install both revisions
         run: |
           mkdir results
           for revision in baseline candidate; do
             git -C "$revision" rev-parse HEAD | tee "results/$revision.sha"
-            (cd "$revision" && bun install --frozen-lockfile && bun run build:packages)
+            (cd "$revision" && bun install --frozen-lockfile)
           done
           bun --revision > results/bun.txt
           lscpu > results/cpu.txt

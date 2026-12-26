@@ -1,19 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import type { FailedJobId } from '@getstrata/core/queue/types';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import type { FailedJobId } from '#core/queue/types';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 
 const jobRegistry = new JobRegistry();
 
-import {
-	queueKeyForPriority,
-	RedisStreamsQueue,
-	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
+
+import { queueKeyForPriority, RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
 
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { restoreEnvVar } from '../helpers/restoreEnv';

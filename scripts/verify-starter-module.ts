@@ -64,12 +64,12 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
 
 let origin = '';
 
-const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 const env = {
 	...Object.fromEntries(
@@ -489,11 +489,11 @@ try {
 		await writeFile(
 			grantFile,
 			`import assert from "node:assert/strict";
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from "${applicationSpecifier()}";
-import type {Application} from '@getstrata/core/contracts/application';
-import { ApiToken } from "@getstrata/bootstrap/auth/accountModels";
+import {bootApplication} from '#bootstrap/application';import definition from "${applicationSpecifier()}";
+import type {Application} from '#core/contracts/application';
+import { ApiToken } from "#bootstrap/auth/accountModels";
 import { User } from "./src/models/User.ts";
-import { hashApiToken, resolveTokenPepper } from "@getstrata/core/auth/tokenHash";
+import { hashApiToken, resolveTokenPepper } from "#core/auth/tokenHash";
 let owner:Application|undefined;const errors:unknown[]=[];
 try {
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;

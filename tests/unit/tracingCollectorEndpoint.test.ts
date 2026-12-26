@@ -1,8 +1,9 @@
 import { afterAll, afterEach, expect, test } from 'bun:test';
 
-import { createTracingRuntime, type TracingRuntime } from '@getstrata/core/tracing/otel';
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+
+import { createTracingRuntime, type TracingRuntime } from '#core/tracing/otel';
 
 const runtimes: TracingRuntime[] = [];
 

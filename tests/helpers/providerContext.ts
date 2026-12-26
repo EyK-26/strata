@@ -1,8 +1,8 @@
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import {

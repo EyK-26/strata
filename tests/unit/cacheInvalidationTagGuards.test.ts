@@ -1,19 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
+import type { AppModule } from '#bootstrap/contracts';
 import {
 	createModelCacheInvalidationEffects,
 	createModelCacheInvalidationListener,
-} from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createDeferredServices, createServiceToken } from '@getstrata/core/contracts/token';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-
-import type { CacheLike } from '../../src/types/services';
+} from '#bootstrap/listeners/invalidateCacheOnModelWrite';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import type { CacheLike } from '#core/contracts/cache';
+import { createDeferredServices, createServiceToken } from '#core/contracts/token';
+import { defineModel, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import type { QueueDispatcher } from '#core/queue/index';
 
 describe('model cache invalidation tag guards', () => {
 	test('writes with no cache tags declare no listener; delete-only extras still invalidate', () => {

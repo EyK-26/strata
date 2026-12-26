@@ -1,16 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import { BadRequestError, NotFoundError } from '@getstrata/core/errors/http';
-import { Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { appUserAgent, webhookSignatureHeader } from '@getstrata/core/runtime/appKeyPrefix';
-import { safeFetch } from '@getstrata/core/security/safeFetch';
-import { assertSafeOutboundUrl } from '@getstrata/core/security/safeUrl';
-import { webhookSignatureHeaderValue } from '@getstrata/core/security/webhookSignature';
-import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
+import type { SelectedSession } from '#core/contracts/persistence';
+import { createServiceToken } from '#core/contracts/token';
+import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
+import { BadRequestError, NotFoundError } from '#core/errors/http';
+import { Job, type JobContext, type QueueDispatcher } from '#core/queue/index';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { appUserAgent, webhookSignatureHeader } from '#core/runtime/appKeyPrefix';
+import { safeFetch } from '#core/security/safeFetch';
+import { assertSafeOutboundUrl } from '#core/security/safeUrl';
+import { webhookSignatureHeaderValue } from '#core/security/webhookSignature';
+import { currentTenantId } from '#core/tenant/tenantContext';
 
 export const APPLICATION_WEBHOOKS = createServiceToken<OutboundWebhooks>('application.webhooks');
 

@@ -46,7 +46,7 @@ test('an application holding a file from every generator boots', async () => {
 		for (const surface of ['api', 'web']) {
 			await writeFile(
 				join(root, `src/routes/${surface}.ts`),
-				'import { defineRoutes } from "@getstrata/bootstrap/routes";\n\nexport default defineRoutes({});\n',
+				'import { defineRoutes } from "#bootstrap/routes";\n\nexport default defineRoutes({});\n',
 			);
 		}
 
@@ -55,8 +55,8 @@ test('an application holding a file from every generator boots', async () => {
 		await writeFile(
 			join(root, 'src/app.ts'),
 			// Signed-in routes, which a generated module has, need accounts.
-			`import { defineApplication } from '@getstrata/bootstrap/application';
-import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
+			`import { defineApplication } from '#bootstrap/application';
+import { defineAuth } from '#bootstrap/auth/accounts';
 import api from './routes/api.ts';
 import web from './routes/web.ts';
 import { User } from ${JSON.stringify(join(repository, 'tests/helpers/definedUser.ts'))};
@@ -71,7 +71,7 @@ export default defineApplication({
 
 		for (const command of commands) {
 			const run = Bun.spawnSync(
-				[process.execPath, join(repository, 'packages/strata-cli/cli.ts'), ...command],
+				[process.execPath, join(repository, 'packages/strata-framework/cli/cli.ts'), ...command],
 				{ cwd: root },
 			);
 

@@ -1,22 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
-import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { PolicyGate } from '@getstrata/core/auth/policy';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { PolicyGate } from '#core/auth/policy';
 import {
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+} from '#core/contracts/serviceTokens';
+import { throttleAddressIdentity } from '#core/http/clientIp';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	routeThrottleKeyPrefix,
 	type ThrottleAttempt,
 	type ThrottleStore,
 	validateThrottles,
-} from '@getstrata/core/http/throttleMiddleware';
+} from '#core/http/throttleMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';

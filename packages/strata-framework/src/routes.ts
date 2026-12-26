@@ -11,5 +11,5 @@ export {
 	redirect,
 	resource,
 	view,
-} from '@getstrata/bootstrap/routes';
-export type { Context, RouteRegistry } from '@getstrata/bootstrap/routes';
+} from '#bootstrap/routes';
+export type { Context, RouteRegistry } from '#bootstrap/routes';

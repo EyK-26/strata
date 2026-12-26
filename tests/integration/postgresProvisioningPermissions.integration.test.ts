@@ -1,8 +1,8 @@
 import { expect } from 'bun:test';
 
-import { Schema } from '@getstrata/core/database/schema';
-import { defineTable } from '@getstrata/core/database/table';
-import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
+import { Schema } from '#core/database/schema/index';
+import { defineTable } from '#core/database/table';
+import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
 import { migrateDatabase } from '../../src/core/database/migrations/runner.ts';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';

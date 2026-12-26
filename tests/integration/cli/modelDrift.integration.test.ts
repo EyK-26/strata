@@ -28,8 +28,8 @@ const NOT_COMPARED = 'Models were not compared with the database: ';
 
 test('migrate runs no provider of the application for the drift line', async () => {
 	// A service that opens a listener and fails before it can be closed.
-	const remove = await moduleFile(`import { service } from "@getstrata/core/contracts/services";
-import { createServiceToken } from "@getstrata/core/contracts/token";
+	const remove = await moduleFile(`import { service } from "#core/contracts/services";
+import { createServiceToken } from "#core/contracts/token";
 
 export default {
   name: "drift-probe",

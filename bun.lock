@@ -5,9 +5,6 @@
     "": {
       "name": "strata-workspace",
       "dependencies": {
-        "@getstrata/bootstrap": "workspace:*",
-        "@getstrata/cli": "workspace:*",
-        "@getstrata/core": "workspace:*",
         "@getstrata/framework": "workspace:*",
         "@opentelemetry/api": ">=1.10.0",
         "@opentelemetry/context-async-hooks": ">=3.2.0",
@@ -43,35 +40,12 @@
         "create-strata": "dist/cli.js",
       },
     },
-    "packages/strata-bootstrap": {
-      "name": "@getstrata/bootstrap",
-      "version": "17.0.0",
-      "peerDependencies": {
-        "@getstrata/core": "17.0.0",
-        "@simplewebauthn/server": "^14.2.1",
-        "react": "^19.3.1",
-        "react-dom": "^19.3.1",
-      },
-      "optionalPeers": [
-        "@simplewebauthn/server",
-        "react",
-        "react-dom",
-      ],
-    },
-    "packages/strata-cli": {
-      "name": "@getstrata/cli",
+    "packages/strata-framework": {
+      "name": "@getstrata/framework",
       "version": "17.0.0",
       "bin": {
-        "strata": "./cli.ts",
+        "strata": "dist/cli/cli.js",
       },
-      "peerDependencies": {
-        "@getstrata/bootstrap": "17.0.0",
-        "@getstrata/core": "17.0.0",
-      },
-    },
-    "packages/strata-core": {
-      "name": "@getstrata/core",
-      "version": "17.0.0",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/context-async-hooks": "^3.2.0",
@@ -83,25 +57,16 @@
       },
       "peerDependencies": {
         "@node-saml/node-saml": "^5.2.0",
+        "@simplewebauthn/server": "^14.2.1",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
       },
       "optionalPeers": [
         "@node-saml/node-saml",
+        "@simplewebauthn/server",
+        "react",
+        "react-dom",
       ],
-    },
-    "packages/strata-framework": {
-      "name": "@getstrata/framework",
-      "version": "17.0.0",
-      "dependencies": {
-        "@getstrata/bootstrap": "17.0.0",
-        "@getstrata/core": "17.0.0",
-      },
-    },
-    "packages/strata-starter": {
-      "name": "@getstrata/starter",
-      "version": "17.0.0",
-      "bin": {
-        "create-strata": "dist/cli.js",
-      },
     },
   },
   "overrides": {
@@ -148,15 +113,7 @@
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "^1.2.1", "levn": "^0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
 
-    "@getstrata/bootstrap": ["@getstrata/bootstrap@workspace:packages/strata-bootstrap"],
-
-    "@getstrata/cli": ["@getstrata/cli@workspace:packages/strata-cli"],
-
-    "@getstrata/core": ["@getstrata/core@workspace:packages/strata-core"],
-
     "@getstrata/framework": ["@getstrata/framework@workspace:packages/strata-framework"],
-
-    "@getstrata/starter": ["@getstrata/starter@workspace:packages/strata-starter"],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^21.0.4" } }, "sha512-Bbr0hW9hhDhBf3Jp0EyDlkCbFgbr0z2jd3BMKYOYW+fOkPM4Nx195GMXyCtRCGEgoNn6i09FabXrSkNFm2ONzg=="],
 

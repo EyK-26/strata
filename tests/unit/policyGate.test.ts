@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Policy, PolicyDeniedError, PolicyGate } from '@getstrata/core/auth/policy';
+import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 
 class LearnPolicy extends Policy {
 	viewPremiumEpisode(user: { id: number } | null, record: { learn_subscriber: boolean } | null) {

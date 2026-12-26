@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { formatCefLine, formatSiemAuditEvent } from '@getstrata/core/audit/siemFormatter';
+import { formatCefLine, formatSiemAuditEvent } from '#core/audit/siemFormatter';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

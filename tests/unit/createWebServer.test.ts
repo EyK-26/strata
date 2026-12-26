@@ -1,8 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { Logger } from '@getstrata/core/logging/logger';
+import { createWebServer } from '#bootstrap/web/server';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
+import { Logger } from '#core/logging/logger';
 
 /** A JavaScript route handler that resolves null, which the route map type rejects. */
 const resolvesNull = (async () => null) as never;

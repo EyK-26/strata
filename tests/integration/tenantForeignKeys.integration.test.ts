@@ -1,8 +1,9 @@
 import { expect } from 'bun:test';
 
-import { Schema } from '@getstrata/core/database/schema';
-import { enableTenantRlsSql, RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import type { SQL } from 'bun';
+
+import { Schema } from '#core/database/schema/index';
+import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { postgresAdminTest } from '../helpers/infrastructure';
 import {

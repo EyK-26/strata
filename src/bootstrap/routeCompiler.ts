@@ -4,12 +4,12 @@ import type {
 	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
-} from '@getstrata/core/contracts/di';
+} from '#core/contracts/di';
 import type {
 	OpenApiOperation,
 	OpenApiRouteMap,
 	RegisteredRoute,
-} from '@getstrata/core/openapi/registeredRoute';
+} from '#core/openapi/registeredRoute';
 
 import { bootRefusal } from './bootRefusal';
 import { readHttpRoutePolicy } from './httpRoutePolicy';

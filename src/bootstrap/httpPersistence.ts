@@ -1,39 +1,32 @@
-import { isTokenCredential } from '@getstrata/core/auth/authContext';
-import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
-import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
-import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { DB } from '@getstrata/core/database/model';
+import { isTokenCredential } from '#core/auth/authContext';
+import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
+import { CredentialAdmissionError } from '#core/auth/basicAuthGuard';
+import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '#core/auth/guard';
+import { runWithMembershipSnapshot } from '#core/auth/membershipContext';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { DB } from '#core/database/model';
 import {
 	BadRequestError,
 	ForbiddenError,
 	type HttpError,
 	InternalServerError,
 	InvalidCredentialsError,
-} from '@getstrata/core/errors/http';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { errorResponse } from '@getstrata/core/http/response';
-import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
-import {
-	type ApplicationConfig,
-	prepareExecutionMetadata,
-} from '@getstrata/core/runtime/application';
-import {
-	createPublicTenantSelector,
-	publicTenantHostname,
-} from '@getstrata/core/tenant/publicTenantHost';
+} from '#core/errors/http';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { errorResponse } from '#core/http/response';
+import { webErrorResponse } from '#core/http/webErrorResponse';
+import { type ApplicationConfig, prepareExecutionMetadata } from '#core/runtime/application';
+import { createPublicTenantSelector, publicTenantHostname } from '#core/tenant/publicTenantHost';
 import {
 	runWithTenant,
 	snapshotTenantContext,
 	type TenantContext,
-} from '@getstrata/core/tenant/tenantContext';
-import { DEFAULT_TENANT, resolveHostTenant } from '@getstrata/core/tenant/tenantMiddleware';
-
-import { businessPorts } from '#strata-http-route';
+} from '#core/tenant/tenantContext';
+import { DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/tenantMiddleware';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
 import type { GuestRedirect } from './httpRoutePolicy';
+import { businessPorts } from './ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
@@ -44,7 +37,7 @@ import type {
 	VerifiedTenantResolver,
 } from './persistenceContracts';
 
-export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
+export { HTTP_PERSISTENCE_OPTIONS } from './ownedHttpRoute';
 
 function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 	const auth = validatedAuthOutcome(input);
@@ -601,8 +594,8 @@ export function createHttpPersistence(
 				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),
 			},
 			(ports, execution) => {
-				const policy: import('@getstrata/core/contracts/persistence').ScopedPolicy = Object.freeze<
-					import('@getstrata/core/contracts/persistence').ScopedPolicy
+				const policy: import('#core/contracts/persistence').ScopedPolicy = Object.freeze<
+					import('#core/contracts/persistence').ScopedPolicy
 				>({
 					// Async so that a refused policy rejects instead of throwing.
 					run: async (selected, mode, work) => {

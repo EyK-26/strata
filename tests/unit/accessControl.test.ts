@@ -6,9 +6,9 @@ import {
 	resolveUserId,
 	ROLE_RANK,
 	roleAllows,
-} from '@getstrata/core/auth/accessControl';
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+} from '#core/auth/accessControl';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { ForbiddenError } from '#core/errors/http';
 
 describe('accessControl', () => {
 	test('organization role ranks cannot be escalated at runtime', () => {

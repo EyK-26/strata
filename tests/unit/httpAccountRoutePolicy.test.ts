@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import * as membershipService from '@getstrata/bootstrap/membershipService';
-import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { rule } from '@getstrata/core/validation/rules';
+import * as membershipService from '#bootstrap/membershipService';
+import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { FormRequest } from '#core/http/formRequest';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { defineJsonResource } from '#core/http/resources';
+import { generateOpenApiSpec } from '#core/openapi/generator';
+import { rule } from '#core/validation/rules';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';

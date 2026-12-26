@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { assertFailedJobId, FailedJobService } from '@getstrata/core/queue/failedJobService';
-
-import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
+import { queueRetryCommand } from '#cli/queueFailed';
+import { assertFailedJobId, FailedJobService } from '#core/queue/failedJobService';
 
 test('failed-job identities validate numeric precision and canonical PostgreSQL BIGINT text', () => {
 	for (const id of [1, Number.MAX_SAFE_INTEGER, '1', '9007199254740993', '9223372036854775807']) {

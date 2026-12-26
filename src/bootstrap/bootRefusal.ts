@@ -1,4 +1,4 @@
-import { withoutSecrets } from '@getstrata/core/runtime/appEnv';
+import { withoutSecrets } from '#core/runtime/appEnv';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 

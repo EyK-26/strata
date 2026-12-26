@@ -13,7 +13,7 @@ export {
 	ForeignIdColumnDefinition,
 	inferReferencedTable,
 } from './columnDefinition.ts';
-export { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
+export { UnsupportedSchemaFeatureError } from '../errors';
 export { compileBlueprint } from './grammars/compileStatements.ts';
 export type { Grammar } from './grammars/grammar.ts';
 export { PostgresGrammar } from './grammars/index.ts';

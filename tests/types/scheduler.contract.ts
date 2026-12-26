@@ -1,12 +1,12 @@
 /** Compiled against source and packed exports; never executed. */
 import {
 	createSchedulerLeaseStore,
+	runDueScheduledTasks,
 	Schedule,
 	type SchedulerCoordinationSettings,
 	type SchedulerLeaseStore,
 	type SchedulerRunOptions,
-} from '@getstrata/core';
-import { runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
+} from '#core/scheduler/schedule';
 
 export async function schedulerContracts(store: SchedulerLeaseStore): Promise<void> {
 	const schedule = new Schedule().command('* * * * *', 'task', async (context) => {

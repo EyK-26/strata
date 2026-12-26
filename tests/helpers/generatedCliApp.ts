@@ -4,11 +4,8 @@ import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
+import { layersFromFlags, parseCreateStrataArgs } from '../../packages/create-strata/src/parseArgs';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { encryptionKeyring } from './encryptionKeyring';
@@ -130,7 +127,7 @@ async function createGeneratedCliApp({
 				process.execPath,
 				'--no-env-file',
 				`--tsconfig-override=${tsconfig}`,
-				join(repository, 'packages/strata-cli/cli.ts'),
+				join(repository, 'packages/strata-framework/cli/cli.ts'),
 				...args,
 			],
 			{

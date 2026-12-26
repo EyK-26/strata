@@ -1,4 +1,4 @@
-import type { ModelQuery } from '@getstrata/core/database/model';
+import type { ModelQuery } from '#core/database/model';
 import {
 	belongsTo,
 	belongsToMany,
@@ -7,9 +7,9 @@ import {
 	morphMany,
 	morphOne,
 	morphTo,
-} from '@getstrata/core/database/relationships';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
-import type { QueryOptions } from '@getstrata/core/database/types';
+} from '#core/database/relationships';
+import type { TableQuery } from '#core/database/tableQuery';
+import type { QueryOptions } from '#core/database/types';
 
 type Parent = { id: number; parent_id: number; owner_type: string; owner_id: number };
 

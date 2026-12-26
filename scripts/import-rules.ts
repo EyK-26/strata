@@ -48,18 +48,49 @@ const SCANNED_EXTENSIONS = ['.ts', '.tsx'];
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist']);
 
-export const ROOT_ENTRY: ImportRule = {
-	name: 'root-entry',
-	message: 'import a concrete @getstrata/core/* subpath, not the root @getstrata/core entry',
-	forbids: (specifier) => specifier === '@getstrata/core',
-};
+/**
+ * A layer of the framework checkout imports relatively inside itself, and by `#` alias only the
+ * layers below it.
+ */
+function layer(directory: string, below: readonly string[]): ImportRule {
+	return {
+		name: 'layer-direction',
+		message: `import relatively inside ${directory}, and by # alias only a layer below it`,
+		forbids: (specifier, file) => {
+			if (specifier.startsWith('/') || /^#.*\/\.\.\//.test(specifier)) {
+				return true;
+			}
 
-export const SHARED_BARREL: ImportRule = {
-	name: 'shared-barrel',
-	message:
-		'import granular @getstrata/core/database/* or @getstrata/core/http/* subpaths, not the barrel',
-	forbids: (specifier) =>
-		specifier === '@getstrata/core/database' || specifier === '@getstrata/core/http',
+			if (specifier.startsWith('.')) {
+				const path = posix.normalize(posix.join(posix.dirname(file), specifier));
+
+				return !path.startsWith(`${directory}/`) && !path.endsWith('/package.json');
+			}
+
+			const alias = /^#([a-z]+)\//.exec(specifier)?.[1];
+
+			return specifier.startsWith('@getstrata/') || (!!alias && !below.includes(alias));
+		},
+	};
+}
+
+export const CORE_DIRECTION = layer('src/core', []);
+
+export const BOOTSTRAP_DIRECTION = layer('src/bootstrap', ['core']);
+
+export const CLI_DIRECTION = layer('packages/strata-framework/cli', ['core', 'bootstrap']);
+
+export const PUBLIC_DIRECTION = layer('packages/strata-framework/src', ['core', 'bootstrap']);
+
+export const GENERATOR_DIRECTION = layer('packages/create-strata', ['core', 'bootstrap', 'cli']);
+
+/** The ORM's internals bypass tenant scoping, so few modules may reach them. */
+export const ORM_INTERNALS: ImportRule = {
+	name: 'orm-internals',
+	message: 'ormInternal and ormRuntime are for core/database, core/tenant and core/events/outbox',
+	forbids: (specifier, file) =>
+		/(^|\/)orm(Internal|Runtime)(\.ts)?$/.test(specifier) &&
+		!/^src\/core\/(database|tenant|events\/outbox)\//.test(file),
 };
 
 /** A relative import that resolves outside the scanned base, such as framework checkout source. */
@@ -71,26 +102,20 @@ export const OUTSIDE_APPLICATION: ImportRule = {
 		posix.normalize(posix.join(posix.dirname(file), specifier)).startsWith('../'),
 };
 
-/** The framework checkout: only the public API assembles the root entry and the HTTP barrel. */
+/** The framework checkout. */
 export const REPOSITORY_SCOPES: readonly ImportScope[] = [
-	{
-		roots: ['src', 'packages/strata-starter/src'],
-		exempt: ['src/framework/public-api.ts'],
-		rules: [ROOT_ENTRY],
-	},
-	{
-		roots: ['src', 'tests', 'packages/strata-starter/src'],
-		exempt: ['src/core/http/index.ts', 'src/framework/public-api.ts'],
-		rules: [SHARED_BARREL],
-	},
+	{ roots: ['src/core'], rules: [CORE_DIRECTION, ORM_INTERNALS] },
+	{ roots: ['src/bootstrap'], rules: [BOOTSTRAP_DIRECTION, ORM_INTERNALS] },
+	{ roots: ['packages/strata-framework/cli'], rules: [CLI_DIRECTION, ORM_INTERNALS] },
+	{ roots: ['packages/strata-framework/src'], rules: [PUBLIC_DIRECTION, ORM_INTERNALS] },
+	{ roots: ['packages/create-strata'], rules: [GENERATOR_DIRECTION, ORM_INTERNALS] },
 ];
 
 /** What the framework package is made of; an application names none of it. */
 export const FRAMEWORK_INTERNALS: ImportRule = {
 	name: 'framework-internals',
-	message:
-		'import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes, not @getstrata/core or @getstrata/bootstrap',
-	forbids: (specifier) => /^@getstrata\/(core|bootstrap)(\/|$)/.test(specifier),
+	message: 'import from @getstrata/framework/<area>, such as @getstrata/framework/model or /routes',
+	forbids: (specifier) => /^(#(core|bootstrap|cli)\/|@getstrata\/(?!framework\/))/.test(specifier),
 };
 
 export const GENERATED_APP_RULES: readonly ImportRule[] = [
@@ -252,15 +277,18 @@ function declaredImports(source: string): string[] {
  * Throws when Bun cannot parse the source.
  */
 export function moduleImports(source: string, file: string): ModuleImport[] {
+	// Bun's transpiler refuses a shebang line.
+	const code = source.replace(/^#!.*/, '');
+
 	const transpiler = new Bun.Transpiler({ loader: file.endsWith('.tsx') ? 'tsx' : 'ts' });
 
 	const imports: ModuleImport[] = transpiler
-		.scanImports(source)
+		.scanImports(code)
 		.map(({ path, kind }) => ({ path, kind: kind as ImportKind }));
 
 	const seen = new Set(imports.map(({ path }) => path));
 
-	for (const path of declaredImports(source)) {
+	for (const path of declaredImports(code)) {
 		if (!seen.has(path)) {
 			seen.add(path);
 			imports.push({ path, kind: 'type-import' });

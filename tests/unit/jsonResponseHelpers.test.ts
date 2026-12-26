@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createdResponse, noContentResponse } from '@getstrata/core/http/response';
+import { createdResponse, noContentResponse } from '#core/http/response';
 
 describe('JSON response helpers', () => {
 	test('createdResponse defaults to 201 and keeps caller headers', async () => {

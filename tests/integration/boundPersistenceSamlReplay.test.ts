@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import {
 	createSqlSamlAssertionReplayStore,
 	type SamlAssertionReplayStore,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/auth/saml/samlServiceProvider';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	createIsolatedPostgres,

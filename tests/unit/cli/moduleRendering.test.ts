@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { pluralize } from '@getstrata/core/database/inflection';
+import { makeModuleCommand } from '#cli/scaffold/makeModule';
+import { renderModuleScaffold } from '#cli/scaffold/renderModule';
+import { renderRlsModuleScaffold } from '#cli/scaffold/renderRlsModule';
+import { pluralize } from '#core/database/inflection';
 
-import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
-import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
-import { renderRlsModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderRlsModule';
 import baselines from '../../fixtures/scaffolds/module-rendering-canonical.sha256.json';
 
 import { captureConsole } from './helpers';
@@ -152,7 +152,7 @@ if (rlsModule.name !== "http-kernel") throw new Error("Generated RLS module lost
 if (module.models?.[0] !== Request || rlsModule.models?.[0] !== HttpKernel) throw new Error("Generated module lost its model.");
 if (module.abilities?.member?.length !== 5 || rlsModule.abilities?.member?.length !== 5) throw new Error("Generated module lost its abilities.");
 import RequestPolicy from "./src/modules/request/policies/RequestPolicy";
-import { PolicyGate } from "@getstrata/core/auth/policy";
+import { PolicyGate } from "#core/auth/policy";
 const gate = new PolicyGate();
 if (module.policies?.[0] !== RequestPolicy) throw new Error("Generated module lost its policy class.");
 gate.register("requests", new RequestPolicy());

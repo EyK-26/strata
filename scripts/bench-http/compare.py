@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess as sp
+import sys
 from contextlib import ExitStack, contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
@@ -68,22 +69,14 @@ def verify(port):
 
 
 @contextmanager
-def serve(build, directory, cpu):
-    directory.mkdir()
-    shutil.copyfile(HERE / "server.ts", directory / "server.ts")
-    # Copy the two packages outside the workspace. Symlinking them into a
-    # checkout can resolve a second token registry through tsconfig paths.
-    modules = directory / "node_modules"
-    modules.mkdir()
-    for package in (build.resolve() / "node_modules").iterdir():
-        if package.name == "@getstrata":
-            for name in ("bootstrap", "core"):
-                destination = modules / package.name / name
-                shutil.copytree(package / name / "dist", destination / "dist")
-                shutil.copyfile(package / name / "package.json", destination / "package.json")
-        elif not package.name.startswith("."):
-            (modules / package.name).symlink_to(package)
+def serve(build, cpu):
+    # Inside the checkout, whose package.json resolves the server's #core and #bootstrap imports.
+    with TemporaryDirectory(prefix=".bench-http-", dir=build.resolve()) as directory:
+        shutil.copyfile(HERE / "server.ts", Path(directory) / "server.ts")
+        yield from run_server(directory, cpu)
 
+
+def run_server(directory, cpu):
     env = dict(os.environ, APP_ENV="production", NODE_ENV="production", BUN_ENV="production")
     with sp.Popen(
         ["taskset", "-c", str(cpu), "bun", "server.ts"],
@@ -129,7 +122,7 @@ def compare(builds, client, output, rounds, quick):
 
     with ExitStack() as stack, output.open("x", newline="") as stream:
         servers = {
-            name: stack.enter_context(serve(root, client.parent / name, server_cpu))
+            name: stack.enter_context(serve(root, server_cpu))
             for name, root in builds.items()
         }
         writer = None
@@ -207,6 +200,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--quick", action="store_true", help="Smoke test only")
     args = parser.parse_args()
+    for checkout in (args.baseline, args.candidate):
+        if not (checkout / "packages/strata-framework/cli/cli.ts").is_file():
+            sys.exit(f"{checkout} has another package layout: compare commits that have packages/strata-framework/cli.")
     with TemporaryDirectory() as temp:
         client = Path(temp) / "client"
         sp.run(["g++", "-std=c++20", "-O3", HERE / "client.cpp", "-o", client], check=True)

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { PayloadTooLargeError, ValidationError } from '@getstrata/core/errors/http';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { rule } from '@getstrata/core/validation/rules';
-import { fileReader, imageReader } from '@getstrata/core/validation/uploads';
+import { PayloadTooLargeError, ValidationError } from '#core/errors/http';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule } from '#core/validation/rules';
+import { fileReader, imageReader } from '#core/validation/uploads';
 
 test('async upload rules enforce parser bounds and a narrower type list for one part', async () => {
 	expect(() => fileReader({ types: ['text/html'] })).toThrow();

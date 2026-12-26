@@ -3,18 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
-import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
-import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
+import { QUEUE_TOKEN } from '#bootstrap/config';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { registerDefaultJobs } from '#bootstrap/queue/defaultJobs';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import type { QueueServices } from '#core/queue/createAppQueue';
+import type { QueueDispatcher } from '#core/queue/index';
+import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { createApplication, defineProvider } from '#core/runtime/application';
 
 import {
 	APPLICATION_QUEUE_SERVICES,

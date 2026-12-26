@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
+import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createAppSchedule } from '../../src/bootstrap/schedule';

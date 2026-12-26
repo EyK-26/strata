@@ -1,15 +1,16 @@
 import { afterAll, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { RedisClient } from 'bun';
+
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 import {
 	createProductionQueue,
 	createTrackedJob,
 	type QueueServices,
 	RedisStreamsQueue,
-} from '@getstrata/core/queue/publicQueue';
-import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/publicQueue';
+import { streamQueueKey } from '#core/queue/redisQueue';
 
 import { workspaceQueueIdentity } from '../../src/bootstrap/application/services';
 import { runWithTenant } from '../../src/core/tenant/tenantContext';

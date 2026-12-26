@@ -1,4 +1,4 @@
-import { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import { createBunSqlPool } from '#core/database/bunSql';
 
 import { type IsolatedPostgres, withIsolatedPostgres } from './isolatedPostgres';
 

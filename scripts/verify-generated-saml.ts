@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 
-import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
-import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { Model } from '@getstrata/core/database/model';
+import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
+import type { ExecutionPersistence, SelectedSession } from '#core/contracts/persistence';
+import type { Model } from '#core/database/model';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
@@ -19,7 +19,7 @@ const tenancy = process.argv[2];
 assert.ok(tenancy === 'rls');
 const material = await createSignedSamlResponse();
 
-const fixture = await createGeneratedSecurityApp(tenancy, ['--saml']);
+const fixture = await createGeneratedSecurityApp(tenancy, ['--saml'], { sources: true });
 
 const prefix = `saml_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -79,12 +79,7 @@ try {
 	delete process.env.STRATA_SCHEMA;
 	process.chdir(fixture.app);
 	const migration = Bun.spawn(
-		[
-			process.execPath,
-			join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
-			'migrate',
-			'--seed',
-		],
+		[process.execPath, join(fixture.app, 'node_modules/.bin/strata'), 'migrate', '--seed'],
 		{
 			cwd: fixture.app,
 			env: {
@@ -252,8 +247,8 @@ try {
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
 	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
-	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+		fixture.resolve('#core/crypto/fieldEncryption')
+	)) as typeof import('#core/crypto/fieldEncryption');
 
 	const { accounts } = await loadGeneratedApp(fixture.app);
 
@@ -445,8 +440,8 @@ try {
 	await Bun.write(
 		replayProbe,
 		`import assert from "node:assert/strict";
-import {bootApplication} from "@getstrata/bootstrap/application";import definition from "${applicationSpecifier()}";
-import {createSqlSamlAssertionReplayStore} from "@getstrata/core/auth/saml/samlServiceProvider";
+import {bootApplication} from "#bootstrap/application";import definition from "${applicationSpecifier()}";
+import {createSqlSamlAssertionReplayStore} from "#core/auth/saml/samlServiceProvider";
 const app=await bootApplication(definition,{migrate:false,mode:"command"});
 let outcome="consumed";const failures:unknown[]=[];
 try {

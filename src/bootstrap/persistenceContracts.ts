@@ -1,8 +1,8 @@
-import type { AuthUser, CredentialSource } from '@getstrata/core/auth/authContext';
-import type { AuthOutcome } from '@getstrata/core/auth/guard';
-import type { ExecutionContext } from '@getstrata/core/contracts/application';
-import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import type { AuthUser, CredentialSource } from '#core/auth/authContext';
+import type { AuthOutcome } from '#core/auth/guard';
+import type { ExecutionContext } from '#core/contracts/application';
+import type { OrganizationMemberRole } from '#core/contracts/membership';
+import type { TenantContext } from '#core/tenant/tenantContext';
 
 export type {
 	EstablishedDatabasePolicy,
@@ -10,9 +10,9 @@ export type {
 	PersistenceInvocation,
 	ScopedPolicy,
 	SelectedSession,
-} from '@getstrata/core/contracts/persistence';
+} from '#core/contracts/persistence';
 
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
 
 export type AuthResolution = Readonly<{
 	user: AuthUser | null;
@@ -54,15 +54,15 @@ export interface MetadataFactory {
 	readonly standardCredentials?: true;
 }
 
-import type { AuthReader } from '@getstrata/core/auth/authReader';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
+import type { AuthReader } from '#core/auth/authReader';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 
 export interface BusinessRequestPorts {
 	readonly execution?: ExecutionContext;
 	readonly database: DatabaseSession | TransactionSession;
 	readonly auth: AuthReader;
-	readonly policy: import('@getstrata/core/contracts/persistence').ScopedPolicy;
+	readonly policy: import('#core/contracts/persistence').ScopedPolicy;
 	readonly established: EstablishedRequest;
 }
 
@@ -90,12 +90,12 @@ export interface ApplicationHttpExtensions {
 	/** Observe request metadata or throw an HTTP error before authentication. */
 	readonly beforeAuthentication?: (request: BeforeAuthenticationRequest) => void | Promise<void>;
 	/** Customize the JSON body of framework HTTP errors. */
-	readonly renderError?: import('@getstrata/core/http/requestMetaContext').JsonErrorRenderer;
+	readonly renderError?: import('#core/http/requestMetaContext').JsonErrorRenderer;
 }
 
 export interface HttpPersistenceOptions {
 	readonly extensions?: ApplicationHttpExtensions;
-	readonly authEvents?: import('@getstrata/core/security/securityEvents').AuthEvents;
+	readonly authEvents?: import('#core/security/securityEvents').AuthEvents;
 	readonly metadata: MetadataFactory;
 	readonly features?: Readonly<{
 		emailVerificationRequired: boolean;
@@ -106,22 +106,22 @@ export interface HttpPersistenceOptions {
 		tokenEnabled?: boolean;
 		basicEnabled?: boolean;
 	}>;
-	readonly intendedUrl?: import('@getstrata/core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
-	readonly flash?: import('@getstrata/core/http/flashSession').FlashSessionOptions;
+	readonly intendedUrl?: import('#core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
+	readonly flash?: import('#core/http/flashSession').FlashSessionOptions;
 	/** Expire only a supplied cookie rejected by the session authenticator; never retries as guest. */
 	readonly invalidSessionCookie?: Readonly<{ name: string; expiredHeader: string }>;
 	readonly responsePolicy?: Readonly<{
-		securityHeaders?: import('@getstrata/core/http/contentSecurityPolicy').ContentSecurityPolicyOptions;
-		cors?: import('@getstrata/core/http/corsMiddleware').CorsOptions;
+		securityHeaders?: import('#core/http/contentSecurityPolicy').ContentSecurityPolicyOptions;
+		cors?: import('#core/http/corsMiddleware').CorsOptions;
 		maxBodyBytes?: number;
 		rateLimitPerMinute?: number;
 		/** Bounds of the in-memory throttle store used when no Redis URL is configured. */
-		memoryThrottle?: import('@getstrata/core/http/memoryThrottleMiddleware').MemoryThrottleStoreOptions;
+		memoryThrottle?: import('#core/http/memoryThrottleMiddleware').MemoryThrottleStoreOptions;
 		namespace?: string;
 		loginRateLimit?: import('./rateLimit').LoginRateLimitConfig;
 		registerRateLimit?: import('./rateLimit').LoginRateLimitConfig;
 	}>;
-	readonly csrf?: import('@getstrata/core/http/csrfMiddleware').CsrfOptions;
+	readonly csrf?: import('#core/http/csrfMiddleware').CsrfOptions;
 	readonly scim?: (
 		request: Request,
 		database: DatabaseSession,
@@ -131,7 +131,7 @@ export interface HttpPersistenceOptions {
 	readonly allowTenantDevHeaders: boolean;
 	readonly publicTenancy?: PublicTenancyOptions;
 	readonly signatureSecret?: string;
-	readonly passwordConfirmation?: import('@getstrata/core/auth/passwordConfirmCookie').PasswordConfirmReadOptions;
+	readonly passwordConfirmation?: import('#core/auth/passwordConfirmCookie').PasswordConfirmReadOptions;
 }
 
 export type IdentityPolicyMode = 'identifier';

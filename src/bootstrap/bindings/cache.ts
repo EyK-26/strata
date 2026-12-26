@@ -2,17 +2,17 @@ import {
 	createCacheStore,
 	type CreateCacheStoreOptions,
 	snapshotCacheStoreOptions,
-} from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
-import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '@getstrata/core/cache/tokens';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
+} from '#core/cache/createCacheStore';
+import { CacheRepository, createGuardedCache } from '#core/cache/repository';
+import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '#core/cache/tokens';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
 import {
 	type FactoryServiceDeclaration,
 	resourceService,
 	type ResourceServiceDeclaration,
 	service,
-} from '@getstrata/core/contracts/services';
-import type { ResourceSpec } from '@getstrata/core/runtime/application';
+} from '#core/contracts/services';
+import type { ResourceSpec } from '#core/runtime/application';
 
 type CacheBindingOptions = Readonly<
 	Omit<CreateCacheStoreOptions, 'namespace'> & { namespace: string }

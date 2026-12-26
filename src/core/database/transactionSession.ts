@@ -1,13 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { databaseFailure, PersistenceError } from '@getstrata/core/database/errors';
-
-import {
-	runTransactionModels,
-	runWithTransactionLineage,
-	type SessionOwnerIdentity,
-} from '#strata-orm-internal';
-
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionOperations } from '../contracts/executionOperations';
 import type { Joined, OwnedBoundary, OwnedExecution } from '../contracts/executionOwnership';
@@ -28,7 +20,13 @@ import type {
 	Terminal,
 	TransactionOptions,
 } from './driverPorts';
+import { databaseFailure, PersistenceError } from './errors';
 import type { AttachedSession, BoundRegistry, SessionAuthority } from './modelRegistry';
+import {
+	runTransactionModels,
+	runWithTransactionLineage,
+	type SessionOwnerIdentity,
+} from './ormInternal';
 import { recordDatabaseQuery } from './queryDiagnostics';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';

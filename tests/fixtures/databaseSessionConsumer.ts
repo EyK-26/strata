@@ -1,49 +1,29 @@
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
 
-import * as Core from '@getstrata/core';
+import { SQL } from 'bun';
+
 // M3b2a internal bookkeeping proof uses the existing canonical private subpath.
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
 import {
 	CORE_EXECUTION_OWNERSHIP_TOKEN,
 	type Joined,
 	type OwnedBoundary,
 	type OwnedExecution,
-} from '@getstrata/core/contracts/executionOwnership';
-import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { errorResponse } from '@getstrata/core/http/response';
-import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
-import { SQL } from 'bun';
+} from '#core/contracts/executionOwnership';
+import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { PersistenceError } from '#core/database/errors';
+import { buildInsertQuery, buildSelectQuery } from '#core/database/query';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { errorResponse } from '#core/http/response';
+import { type CommandScope, createApplication } from '#core/runtime/application';
+import type { TenancyDriver } from '#core/tenant/tenancyConfig';
 
-assert.equal(Core.DATABASE_SESSION_TOKEN, DATABASE_SESSION_TOKEN);
-assert.equal(Core.PersistenceError, PersistenceError);
-assert.equal(Core.createTransactionAcquisitionMetrics, createTransactionAcquisitionMetrics);
-assert.equal('CORE_EXECUTION_OWNERSHIP_TOKEN' in Core, false);
-assert.equal('DATABASE_MANAGER_TOKEN' in Core, false);
-const paths: string[] = [];
-for (const entry of [
-	'@getstrata/core',
-	'@getstrata/core/database/bindings',
-	'@getstrata/core/database/errors',
-	'@getstrata/core/database/acquisitionMetrics',
-	'@getstrata/core/http/response',
-	'@getstrata/core/database/session',
-	'@getstrata/core/database/tokens',
-	'@getstrata/core/runtime/application',
-]) {
-	const path = await realpath(new URL(import.meta.resolve(entry)));
-	assert.ok(path.startsWith(`${process.cwd()}/node_modules/@getstrata/core/`), path);
-	paths.push(path);
-}
 // These compile in the external application, without repository tsconfig aliases.
 function publicTypes(db: DatabaseSession, tx: TransactionSession) {
-	const tenancy: Core.TenancyDriver[] = ['none', 'rls'];
+	const tenancy: TenancyDriver[] = ['none', 'rls'];
 
 	// @ts-expect-error A tenancy driver is one of the declared values.
 	tenancy.push('schema');
@@ -114,7 +94,7 @@ function explicitCompilerTypes(session: DatabaseSession) {
 	// @ts-expect-error A driver string is not an explicit SqlDialect value.
 	buildSelectQuery('pgsql', table);
 	// @ts-expect-error Partial descriptors do not satisfy the installed compiler contract.
-	Core.buildInsertQuery({ driver: 'pgsql' }, table, { id: 17 });
+	buildInsertQuery({ driver: 'pgsql' }, table, { id: 17 });
 	return positive;
 }
 void explicitCompilerTypes;
@@ -157,13 +137,6 @@ try {
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 			// M3b2a bounded installed bookkeeping block; saved scopes are not claimed revoked.
-			const ownershipPath = await realpath(
-				new URL(import.meta.resolve('@getstrata/core/contracts/executionOwnership')),
-			);
-			assert.ok(
-				ownershipPath.startsWith(`${process.cwd()}/node_modules/@getstrata/core/`),
-				ownershipPath,
-			);
 			const bookkeepingOwner = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 			const currentOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 			let bookkeepingArguments = -1;
@@ -192,13 +165,6 @@ try {
 			currentOperations.assertActive();
 			// End M3b2a installed bookkeeping block.
 			// M3b1 installed compiler runtime proof uses the actual execution session descriptor.
-			const compilerPath = await realpath(
-				new URL(import.meta.resolve('@getstrata/core/database/query')),
-			);
-			assert.ok(
-				compilerPath.startsWith(`${process.cwd()}/node_modules/@getstrata/core/`),
-				compilerPath,
-			);
 			const compilerTable = defineTable<{ id: number; label: string }, 'id'>({
 				name: 'packed_compiler',
 				primaryKey: 'id',
@@ -208,13 +174,10 @@ try {
 				text: 'SELECT "packed_compiler"."id", "packed_compiler"."label" FROM "packed_compiler" WHERE "packed_compiler"."id" = $1',
 				params: [17],
 			});
-			assert.deepEqual(
-				Core.buildInsertQuery(db.dialect, compilerTable, { id: 17, label: 'packed' }),
-				{
-					text: 'INSERT INTO "packed_compiler" ("id", "label") VALUES ($1, $2) RETURNING "packed_compiler"."id", "packed_compiler"."label"',
-					params: [17, 'packed'],
-				},
-			);
+			assert.deepEqual(buildInsertQuery(db.dialect, compilerTable, { id: 17, label: 'packed' }), {
+				text: 'INSERT INTO "packed_compiler" ("id", "label") VALUES ($1, $2) RETURNING "packed_compiler"."id", "packed_compiler"."label"',
+				params: [17, 'packed'],
+			});
 			// End M3b1 installed compiler runtime proof.
 			stale = db;
 			const other = db.connection('secondary');
@@ -264,7 +227,7 @@ try {
 				nativeConstraint = error;
 			}
 			assert.ok(nativeConstraint instanceof PersistenceError);
-			assert.ok(nativeConstraint instanceof Core.PersistenceError);
+			assert.ok(nativeConstraint instanceof PersistenceError);
 			assert.equal(nativeConstraint.code, 'DATABASE_UNIQUE_CONSTRAINT');
 			assert.equal('status' in nativeConstraint, false, 'persistence remains transport neutral');
 			assert.equal(Object.prototype.propertyIsEnumerable.call(nativeConstraint, 'cause'), false);
@@ -279,7 +242,7 @@ try {
 			// Cross-entrypoint construction also checks the adapter's canonical instanceof path;
 			// neither transaction observations nor arbitrary causes may become HTTP details.
 			const opaqueMarker = 'packed-opaque-persistence-payload';
-			const enriched = new Core.PersistenceError('DATABASE_UNIQUE_CONSTRAINT', {
+			const enriched = new PersistenceError('DATABASE_UNIQUE_CONSTRAINT', {
 				cause: { marker: opaqueMarker, native: nativeConstraint.cause },
 				data: 'rolled-back',
 				result: { ok: true, value: { marker: opaqueMarker } },
@@ -331,7 +294,7 @@ if (pgRuntimeUrl) {
 			connections: { main: { url: pgRuntimeUrl, max: 1 } },
 		}),
 	});
-	const metrics = Core.createTransactionAcquisitionMetrics();
+	const metrics = createTransactionAcquisitionMetrics();
 	try {
 		await pg.start();
 		await pg.run(async (scope) => {
@@ -370,6 +333,5 @@ console.log(
 		transaction: true,
 		staleAuthorityRejected: true,
 		postgresMetrics,
-		paths,
 	}),
 );

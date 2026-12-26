@@ -4,9 +4,9 @@ import {
 	assertSafeProjectionExpression,
 	buildProjectionQuery,
 	qualifyColumn,
-} from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 type Invoice = { id: number; amount: number };
 

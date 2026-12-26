@@ -1,22 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
+import { BadRequestError, PayloadTooLargeError } from '#core/errors/http';
 import {
 	parseMultipartUpload,
 	sanitizeUploadFileName,
 	validateUploadFile,
-} from '@getstrata/core/http/parseMultipartUpload';
-import { isAllowedMimeType, resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
+} from '#core/http/parseMultipartUpload';
+import { isAllowedMimeType, resolveMaxUploadBytes } from '#core/http/uploads';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('upload helpers', () => {
-	test('published @getstrata/core/http/uploads resolves MIME and size helpers', async () => {
-		const pkg = (await Bun.file('packages/strata-core/package.json').json()) as {
-			exports: Record<string, unknown>;
-		};
-
-		expect(pkg.exports['./http/uploads']).toBeDefined();
+	test('http/uploads resolves MIME and size helpers', () => {
 		expect(isAllowedMimeType('image/jpeg')).toBe(true);
 		expect(isAllowedMimeType('image/png')).toBe(true);
 		expect(typeof resolveMaxUploadBytes).toBe('function');

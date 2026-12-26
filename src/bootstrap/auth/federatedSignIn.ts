@@ -1,5 +1,5 @@
-import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import { isUniqueConstraintError } from '@getstrata/core/database/errors';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
+import { isUniqueConstraintError } from '#core/database/errors';
 
 import {
 	authTimestamp,

@@ -1,4 +1,4 @@
-import type { ValidationSchema } from '@getstrata/core/validation/rules';
+import type { ValidationSchema } from '../validation/rules';
 
 import { FormRequest } from './formRequest';
 import { shapeFormValues } from './formValues';

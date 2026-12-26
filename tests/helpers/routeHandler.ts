@@ -1,4 +1,4 @@
-import type { AppRouteDeclarations, AppRouteMethod } from '@getstrata/core/contracts/di';
+import type { AppRouteDeclarations, AppRouteMethod } from '#core/contracts/di';
 
 import { isFallbackPath } from '../../src/bootstrap/routeCompiler';
 import { isRouteMethodMap } from '../../src/bootstrap/routeValues';

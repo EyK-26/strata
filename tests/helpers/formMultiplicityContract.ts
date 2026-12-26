@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { ValidationError } from '@getstrata/core/errors/http';
-import { parseFormBody } from '@getstrata/core/http/parseFormBody';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
+import { createWebServer } from '#bootstrap/web/server';
+import { ValidationError } from '#core/errors/http';
+import { parseFormBody } from '#core/http/parseFormBody';
+import { WebFormRequest } from '#core/http/webFormRequest';
 
 /** Application policy exercised over native HTTP, also copied into an installed consumer. */
 export async function verifyFormMultiplicity() {

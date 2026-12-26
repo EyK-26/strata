@@ -2,10 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { composeIntegrations } from '../../src/bootstrap/integrations/compose';
 import type { Migration } from '../../src/core/database/migrations/types';
 import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';

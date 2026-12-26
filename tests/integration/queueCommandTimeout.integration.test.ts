@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { RedisStreamsQueue } from '@getstrata/core/queue/redisQueue';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { RedisStreamsQueue } from '#core/queue/redisQueue';
 
 class TimedJob extends Job {
 	static override readonly jobName = 'queue.command-timeout';

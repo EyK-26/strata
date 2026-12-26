@@ -1,12 +1,12 @@
-import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { CACHE_TOKEN } from '#core/cache/tokens';
 import {
 	EVENTS_TOKEN,
 	LOGGER_TOKEN,
 	MAIL_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
+} from '#core/contracts/serviceTokens';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 
 import { OUTBOX_TOKEN, URL_TOKEN } from './applicationTokens';
 import type { AppDependencies, ModuleServices } from './contracts';

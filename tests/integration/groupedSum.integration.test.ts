@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
+
+import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';

@@ -1,4 +1,4 @@
-import { defineTable } from '@getstrata/core/database/table';
+import { defineTable } from '../database/table';
 
 import type { FailedJobRecord } from './types';
 

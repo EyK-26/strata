@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 
 import { SQL } from 'bun';
 
-import { renderPostgresAppRoleInitSql } from '../../packages/strata-starter/src/renderEnv.ts';
+import { renderPostgresAppRoleInitSql } from '../../packages/create-strata/src/renderEnv.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ensurePostgresAppRole,

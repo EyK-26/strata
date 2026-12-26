@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-} from '@getstrata/bootstrap/config';
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { createModuleServices } from '@getstrata/bootstrap/moduleServices';
-import { compileRoutePlan } from '@getstrata/bootstrap/routeCompiler';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+} from '#bootstrap/config';
+import type { AppModule, ModuleServices } from '#bootstrap/contracts';
+import { createModuleServices } from '#bootstrap/moduleServices';
+import { compileRoutePlan } from '#bootstrap/routeCompiler';
+import { getRouteInventory } from '#bootstrap/routePlan';
 import {
 	asset,
 	type Declaration,
@@ -25,11 +25,11 @@ import {
 	resource,
 	type RouteTree,
 	view,
-} from '@getstrata/bootstrap/routes';
-import { Policy, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
-import { EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { defineJsonResource } from '@getstrata/core/http/resources';
+} from '#bootstrap/routes';
+import { Policy, PolicyGate, recordPolicy } from '#core/auth/policy';
+import { EVENTS_TOKEN, LOGGER_TOKEN, MAIL_TOKEN } from '#core/contracts/serviceTokens';
+import { defineModel, field } from '#core/database/model';
+import { defineJsonResource } from '#core/http/resources';
 
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
 import { readDefinition } from '../../src/bootstrap/router/define';

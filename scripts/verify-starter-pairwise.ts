@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CAPABILITIES } from '../packages/strata-cli/src/capabilities';
-import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
-import { layersFromFlags, parseCreateStrataArgs } from '../packages/strata-starter/src/parseArgs';
+import { CAPABILITIES } from '#cli/capabilities';
+
+import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate';
+import { layersFromFlags, parseCreateStrataArgs } from '../packages/create-strata/src/parseArgs';
 import { createBunSqlPool } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
@@ -16,7 +17,7 @@ import {
 } from '../tests/helpers/starterPairwiseDatabase';
 import { createStarterPairwiseInventory } from '../tests/helpers/starterPairwiseProfiles';
 
-import { candidatePackage, useStrataPackages } from './candidate-packages';
+import { candidatePackage, useStrataPackage } from './candidate-packages';
 /** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
@@ -178,7 +179,7 @@ try {
 
 		const manifest = JSON.parse(await readFile(file, 'utf8'));
 
-		await useStrataPackages(manifest, (part) => candidatePackage(part, root));
+		useStrataPackage(manifest, await candidatePackage('package', root), 'package');
 
 		await writeFile(file, JSON.stringify(manifest));
 		// Exact semantic equality, including overrides and dev dependencies, before sharing resolution.

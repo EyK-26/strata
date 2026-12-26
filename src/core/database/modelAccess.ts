@@ -1,5 +1,4 @@
-import type { ModelBinding, ModelState } from '@getstrata/core/database/definitions';
-
+import type { ModelBinding, ModelState } from './definitions';
 import type { Model } from './model.ts';
 import type { LoadedAttributes } from './modelAttributes.ts';
 

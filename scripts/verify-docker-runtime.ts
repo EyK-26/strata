@@ -325,7 +325,7 @@ try {
 		}),
 		{ mode: 0o600 },
 	);
-	const cli = ['bun', 'node_modules/@getstrata/cli/cli.ts'];
+	const cli = ['bun', 'node_modules/.bin/strata'];
 
 	const productionMigration = [
 		'docker',

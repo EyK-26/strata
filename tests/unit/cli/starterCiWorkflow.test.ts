@@ -4,15 +4,15 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+} from '../../../packages/create-strata/src/parseArgs.ts';
 
 const tempDirectories: string[] = [];
 

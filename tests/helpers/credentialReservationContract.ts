@@ -1,10 +1,7 @@
 import { expect } from 'bun:test';
 
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import {
-	createCredentialAdmission,
-	type ThrottleStore,
-} from '@getstrata/core/http/throttleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { createCredentialAdmission, type ThrottleStore } from '#core/http/throttleMiddleware';
 
 export async function assertCredentialReservations(
 	store: ThrottleStore,

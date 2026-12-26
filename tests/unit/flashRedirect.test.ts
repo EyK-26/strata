@@ -1,18 +1,15 @@
 /** `redirect(path, { flash })`: the next page shows the message once. */
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { defineRoutes, get, post, redirect, view } from '@getstrata/bootstrap/routes';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import { absentAuth } from '@getstrata/core/auth/authOutcome';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { ViewRenderer } from '@getstrata/core/view';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { defineRoutes, get, post, redirect, view } from '#bootstrap/routes';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import { absentAuth } from '#core/auth/authOutcome';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { ViewRenderer } from '#core/view/index';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

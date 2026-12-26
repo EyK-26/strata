@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { ValidationError } from '@getstrata/core/errors/http';
-import { QueryFormRequest } from '@getstrata/core/http/formRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { ValidationError } from '#core/errors/http';
+import { QueryFormRequest } from '#core/http/formRequest';
+import { rule } from '#core/validation/rules';
 
 class Search extends QueryFormRequest.rules({
 	term: [rule.required(), rule.string()],

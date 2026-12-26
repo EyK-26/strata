@@ -1,19 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import {
-	CORE_EXECUTION_OPERATIONS_TOKEN,
-	type ExecutionOperations,
-} from '@getstrata/core/contracts/executionOperations';
-import {
-	CORE_EXECUTION_OWNERSHIP_TOKEN,
-	type Joined,
-	type OwnedBoundary,
-	type OwnedExecution,
-	type OwnedInvocation,
-} from '@getstrata/core/contracts/executionOwnership';
-import { assertServicePayload, type NonPromisePayload } from '@getstrata/core/contracts/services';
-
 import type {
 	Application,
 	ApplicationDefinition,
@@ -34,7 +20,20 @@ import type {
 	StopResult,
 } from '../contracts/application';
 import { ServiceContainer } from '../contracts/container';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '../contracts/executionContext';
+import {
+	CORE_EXECUTION_OPERATIONS_TOKEN,
+	type ExecutionOperations,
+} from '../contracts/executionOperations';
+import {
+	CORE_EXECUTION_OWNERSHIP_TOKEN,
+	type Joined,
+	type OwnedBoundary,
+	type OwnedExecution,
+	type OwnedInvocation,
+} from '../contracts/executionOwnership';
 import { bindExecutionServices, markFrameworkAuthority } from '../contracts/handlerScope';
+import { assertServicePayload, type NonPromisePayload } from '../contracts/services';
 import type { ServiceToken } from '../contracts/token';
 
 import { type Definition, normalize } from './applicationDefinition';
@@ -1037,12 +1036,7 @@ function createApplication(definition: ApplicationDefinition): Application {
 	return new OwnedApplication(normalize(definition));
 }
 
-export {
-	aliasService,
-	resourceService,
-	service,
-	valueService,
-} from '@getstrata/core/contracts/services';
+export { aliasService, resourceService, service, valueService } from '../contracts/services';
 export type * from '../contracts/application';
 export type * from '../contracts/provider';
 export { defineProvider } from '../contracts/provider';

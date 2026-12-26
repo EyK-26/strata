@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 

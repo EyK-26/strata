@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
-import type { Migration } from '@getstrata/core/database/migrations/types';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { Schema } from '@getstrata/core/database/schema';
-import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
+
+import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import type { Migration } from '#core/database/migrations/types';
+import { defineModel, Model } from '#core/database/model';
+import { Schema } from '#core/database/schema/index';
+import { defineTable } from '#core/database/table';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

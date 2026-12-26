@@ -1,4 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 
 /** Production requires an explicit lifetime. Local apps use the same 30 days as the starter. */
 const tokenExpiryEnvSchema = defineEnvSchema({

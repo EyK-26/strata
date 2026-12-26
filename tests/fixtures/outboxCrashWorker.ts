@@ -1,10 +1,11 @@
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { createSqlOutboxBindings } from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
+import { createSqlOutboxBindings } from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

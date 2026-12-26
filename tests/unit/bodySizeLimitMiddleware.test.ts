@@ -1,13 +1,13 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 
-import { PayloadTooLargeError } from '@getstrata/core/errors/http';
+import { PayloadTooLargeError } from '#core/errors/http';
 import {
 	createBodyLimit,
 	createBodySizeLimitMiddleware,
 	resolveMaxBodyBytes,
-} from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
+} from '#core/http/bodySizeLimitMiddleware';
+import { composeMiddleware } from '#core/http/middleware';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

@@ -1,10 +1,9 @@
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
-
+import { currentAuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
+import { ForbiddenError } from '../errors/http';
 
 import type { Middleware } from './middleware';
+import { errorResponse } from './response';
 
 /** The decision a route policy needs: an action checked with the user alone. */
 interface RoutePolicyDecider {

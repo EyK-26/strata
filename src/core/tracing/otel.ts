@@ -1,8 +1,8 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import type { Context, Tracer } from '@opentelemetry/api';
 import type { W3CTraceContextPropagator } from '@opentelemetry/core';
 import type { SpanExporter } from '@opentelemetry/sdk-trace';
 
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { otelServiceName } from '../runtime/appKeyPrefix';
 
 import { createTracingHealth, type TracingMetricsSnapshot } from './health';

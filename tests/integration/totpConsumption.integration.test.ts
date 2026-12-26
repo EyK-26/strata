@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { completePasswordLogin, persistAcceptedTotpStep } from '@getstrata/core/auth/passwordLogin';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { generateTotp } from '@getstrata/core/security/totp';
+import { completePasswordLogin, persistAcceptedTotpStep } from '#core/auth/passwordLogin';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { generateTotp } from '#core/security/totp';
 
 import migration from '../../src/db/migrations/0040_add_user_mfa_totp_step';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

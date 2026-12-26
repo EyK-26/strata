@@ -1,4 +1,4 @@
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { ForbiddenError } from '../errors/http';
 
 import type { AbilityChecker } from './abilityChecker';
 import type { AuthUser } from './authContext';

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { copyTree, removeIfExists } from '../../../packages/strata-starter/src/copy';
+import { copyTree, removeIfExists } from '../../../packages/create-strata/src/copy';
 
 test('copied templates never include local dependencies or build artifacts', () => {
 	const root = mkdtempSync(join(tmpdir(), 'strata-copy-'));

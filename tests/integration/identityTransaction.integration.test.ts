@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
-import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
-import { createIdentifierLookups } from '@getstrata/core/tenant/scopedDatabasePolicy';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
+import { generateTotp, generateTotpSecret } from '#core/security/totp';
+import { resolveTenant } from '#core/tenant/resolveTenant';
+import { createIdentifierLookups } from '#core/tenant/scopedDatabasePolicy';
 
 import { runSelectedModelSession } from '../../src/core/database/ormInternal';
 import { User } from '../helpers/accountFlowFixture';

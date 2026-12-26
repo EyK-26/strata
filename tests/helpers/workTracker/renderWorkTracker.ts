@@ -1,8 +1,8 @@
-import type { StarterFeaturePlan } from '../../../packages/strata-starter/src/featurePlan.ts';
+import type { StarterFeaturePlan } from '../../../packages/create-strata/src/featurePlan.ts';
 
 /** A route's handler: a controller method when the routes have one, else written in place. */
 export function renderWorkTrackerModels(): string {
-	return `import { defineModel, field } from "@getstrata/core/database/model";
+	return `import { defineModel, field } from "#core/database/model";
 
 export class WorkProject extends defineModel({
   table: "work_projects",
@@ -43,11 +43,11 @@ export class WorkTask extends defineModel({
 }
 
 export function renderWorkTrackerDomain(): string {
-	return `import { Policy, PolicyGate } from "@getstrata/core/auth/policy";
-import type { SelectedSession } from "@getstrata/core/contracts/persistence";
-import { DB } from "@getstrata/core/database/model";
-import type { TransactionSession } from "@getstrata/core/database/session";
-import type { DurableListener, SqlOutbox } from "@getstrata/core/events/outbox";
+	return `import { Policy, PolicyGate } from "#core/auth/policy";
+import type { SelectedSession } from "#core/contracts/persistence";
+import { DB } from "#core/database/model";
+import type { TransactionSession } from "#core/database/session";
+import type { DurableListener, SqlOutbox } from "#core/events/outbox/index";
 import { WorkProject, WorkTask } from "../models/workTracker.ts";
 
 export class WorkValidationError extends Error {}
@@ -259,7 +259,7 @@ export function renderWorkTrackerMigration(plan: StarterFeaturePlan): string {
 		}
 	}
 
-	return `import type { Migration } from "@getstrata/core/database/migrations/types";
+	return `import type { Migration } from "#core/database/migrations/types";
 
 const migration: Migration = {
   name: "0007_work_tracker",
@@ -278,11 +278,11 @@ export default migration;
 }
 
 export function renderWorkTrackerHttp() {
-	const controller = `import type { ModuleServices } from "@getstrata/bootstrap/contracts";
-import type { Context } from "@getstrata/bootstrap/routes";
-import { BadRequestError, NotFoundError } from "@getstrata/core/errors/http";
-import { privateJsonResponse } from "@getstrata/core/http/response";
-import { currentRequestMeta } from "@getstrata/core/http/requestMetaContext";
+	const controller = `import type { ModuleServices } from "#bootstrap/contracts";
+import type { Context } from "#bootstrap/routes";
+import { BadRequestError, NotFoundError } from "#core/errors/http";
+import { privateJsonResponse } from "#core/http/response";
+import { currentRequestMeta } from "#core/http/requestMetaContext";
 import { createWorkTracker, WorkValidationError, WorkNotFoundError, type WorkPublisher } from "../../domain/workTracker.ts";
 import { readWorkFields } from "../requests/WorkRequest.ts";
 
@@ -432,7 +432,7 @@ Schema commands use the migration connection; keep privileged credentials out of
 }
 
 function renderWorkRequest(): string {
-	return `import { BadRequestError } from "@getstrata/core/errors/http";
+	return `import { BadRequestError } from "#core/errors/http";
 
 export async function readWorkFields(request:Request):Promise<Record<string,unknown>>{
   const content=request.headers.get("content-type")??"";

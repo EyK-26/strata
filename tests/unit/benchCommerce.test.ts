@@ -21,7 +21,7 @@ const output = 'shop.jsonl';
 
 const version = '15.1.0';
 
-const name = '@getstrata/core';
+const name = '@getstrata/framework';
 
 const integrity = `sha512-${'A'.repeat(86)}==`;
 
@@ -113,7 +113,7 @@ describe('commerce package identity', () => {
 		expect(() => packageIdentity({ name, version }, name, '15.0.0')).toThrow(
 			'Wrong package version',
 		);
-		expect(() => packageIdentity({ name: '@getstrata/bootstrap', version }, name, version)).toThrow(
+		expect(() => packageIdentity({ name: 'create-strata', version }, name, version)).toThrow(
 			'Wrong package name',
 		);
 	});

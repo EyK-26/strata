@@ -1,14 +1,15 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { runWithLogger } from '@getstrata/core/logging/logger';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { readQueueDashboard } from '@getstrata/core/queue/queueMetrics';
+import { runWithLogger } from '#core/logging/logger';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { readQueueDashboard } from '#core/queue/queueMetrics';
 
 const jobRegistry = new JobRegistry();
 
-import { RedisStreamsWorker, STREAM_GROUP, streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
+
+import { RedisStreamsWorker, STREAM_GROUP, streamQueueKey } from '#core/queue/redisQueue';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { overrideQueueRecorder, withQueuePersistence } from '../helpers/queuePersistence';

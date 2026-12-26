@@ -1,6 +1,5 @@
-import { isUniqueConstraintError } from '@getstrata/core/database/errors';
-
 import type { SqlStatement } from '../../database/driverPorts';
+import { isUniqueConstraintError } from '../../database/errors';
 import type { DatabaseSession, TransactionSession } from '../../database/session';
 import type { SqlDialect } from '../../database/sqlDialects';
 

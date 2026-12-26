@@ -3,15 +3,10 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
-
-import {
-	parseApplicationCommand,
-	validateProjectCommand,
-} from '../../../packages/strata-cli/src/projectCommands.ts';
-import { loadAppCommands, resolveApp } from '../../../packages/strata-cli/src/resolveApp';
-import { discoverCommands } from '../../../packages/strata-cli/src/resolveApp.ts';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
+import type { ApplicationCommand } from '#bootstrap/contracts';
+import { parseApplicationCommand, validateProjectCommand } from '#cli/projectCommands';
+import { discoverCommands, loadAppCommands, resolveApp } from '#cli/resolveApp';
+import { runCli } from '#cli/runCli';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers.ts';
@@ -423,9 +418,12 @@ test.each([
 );
 
 function invokeCli(root: string, ...args: string[]) {
-	return Bun.spawnSync([process.execPath, join(repoRoot, 'packages/strata-cli/cli.ts'), ...args], {
-		cwd: root,
-	});
+	return Bun.spawnSync(
+		[process.execPath, join(repoRoot, 'packages/strata-framework/cli/cli.ts'), ...args],
+		{
+			cwd: root,
+		},
+	);
 }
 
 test.each([

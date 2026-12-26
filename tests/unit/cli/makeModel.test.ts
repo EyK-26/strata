@@ -18,8 +18,8 @@ import {
 	makeMigrationCommand,
 	makeModuleCommand,
 	scaffoldCommands,
-} from '../../../packages/strata-cli/src/scaffold';
-import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
+} from '#cli/scaffold';
+import { makeResourceCommand } from '#cli/scaffold/makeResource';
 
 async function workspace(
 	run: (root: string, command: (...args: string[]) => Promise<void>) => Promise<void>,
@@ -290,7 +290,7 @@ test('model-aware resource generation uses the existing class, its key, and a se
 		await mkdir(models, { recursive: true });
 		const path = join(models, 'Product.ts');
 
-		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
 export class Product extends defineModel({
   table: 'catalog_products',
   primaryKey: 'sku',
@@ -338,7 +338,7 @@ test('model-aware resource generation refuses invalid requests before writing', 
 
 		await mkdir(models, { recursive: true });
 		await mkdir(outside);
-		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
 export default class Product extends defineModel({
   table: 'catalog_products',
   fields: { id: field.number(), stock: field.number(), label: field.string(), secret: field.string(), notes: field.string() },
@@ -351,7 +351,7 @@ export default class Product extends defineModel({
 		await writeFile(join(models, 'Product.ts'), source);
 		await writeFile(
 			join(models, 'SaveReportRequest.ts'),
-			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
 export default class SaveReportRequest extends defineModel({
   table: 'reports',
   fields: { id: field.json<string>(), 'display-name': field.string() },
@@ -424,7 +424,7 @@ export default class SaveReportRequest extends defineModel({
 		await writeFile(join(root, 'src/app.ts'), 'export default {auth:{},tenancy:"rls"};');
 		await writeFile(
 			join(models, 'WorkspaceItem.ts'),
-			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('#core/database/model'))};
 export class WorkspaceItem extends defineModel({
   table: 'workspace_items',
   fields: { id: field.number(), tenant_id: field.string() },

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { NotFoundError } from '@getstrata/core/errors/http';
-import { bindRouteModel } from '@getstrata/core/http/routeModelBinding';
+import { NotFoundError } from '#core/errors/http';
+import { bindRouteModel } from '#core/http/routeModelBinding';
 
 type OrganizationParams = { id: string };
 

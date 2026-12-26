@@ -1,5 +1,5 @@
-import type { ExecutionContext } from '@getstrata/core/contracts/application';
-import { handlerResolve } from '@getstrata/core/contracts/executionOwnership';
+import type { ExecutionContext } from '#core/contracts/application';
+import { handlerResolve } from '#core/contracts/executionOwnership';
 import {
 	Job,
 	type JobAttemptContext,
@@ -7,7 +7,7 @@ import {
 	type JobMiddleware,
 	type JobTenantScope,
 	type QueuePriority,
-} from '@getstrata/core/queue/job';
+} from '#core/queue/job';
 
 import type { ModuleServices } from './contracts';
 import { servicesOver } from './moduleServices';

@@ -5,7 +5,7 @@ import {
 	isIncomplete,
 	sessionBindings,
 	splitStatements,
-} from '../../../packages/strata-cli/src/commands/tinkerProgram';
+} from '#cli/commands/tinkerProgram';
 
 describe('splitting a program', () => {
 	const transform = spyOn(Bun.Transpiler.prototype, 'transformSync');

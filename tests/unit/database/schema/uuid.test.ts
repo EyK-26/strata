@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '#core/database/schema/index';
 
 test('UUID columns preserve the native PostgreSQL type', () => {
 	const table = new Blueprint('documents', 'create');

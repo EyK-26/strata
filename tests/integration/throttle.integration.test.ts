@@ -1,24 +1,22 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
+import { RedisClient } from 'bun';
+
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import {
 	consumeRedisThrottle,
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
-} from '@getstrata/core/http/redisThrottleStore';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+} from '#core/http/redisThrottleStore';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	createScimThrottleMiddleware,
 	resolveScimIdentity,
-} from '@getstrata/core/http/scimThrottleMiddleware';
-import {
-	createThrottleMiddleware,
-	redisThrottleKey,
-} from '@getstrata/core/http/throttleMiddleware';
-import type { JobContext } from '@getstrata/core/queue/job';
-import { JOB_THROTTLE_TOKEN, rateLimited } from '@getstrata/core/queue/job';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { RedisClient } from 'bun';
+} from '#core/http/scimThrottleMiddleware';
+import { createThrottleMiddleware, redisThrottleKey } from '#core/http/throttleMiddleware';
+import type { JobContext } from '#core/queue/job';
+import { JOB_THROTTLE_TOKEN, rateLimited } from '#core/queue/job';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	assertCredentialReservations,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { CACHE_TOKEN } from '@getstrata/bootstrap/config';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { CACHE_TOKEN } from '#bootstrap/config';
+import { createServiceToken } from '#core/contracts/token';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { ServiceContainer } from '../../src/core/contracts/container';

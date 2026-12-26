@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { generateTotp } from '@getstrata/core/security/totp';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { generateTotp } from '#core/security/totp';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { restoreEnvVar } from '../helpers/restoreEnv';

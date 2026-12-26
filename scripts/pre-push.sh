@@ -28,10 +28,8 @@ bun run validate:static
 # here before the slower steps.
 bun run test:tooling
 
-# Build every package, then check that each declared export exists in the built JS, including
-# the shared subpath shims. Building all of them avoids a false failure from a dist/ left over
-# by an older checkout. The builds list every entry they write, so show their output only when
-# one fails.
+# Build both packages, so a broken build or declaration fails here. The builds list every entry
+# they write, so show their output only when one fails.
 build_log=$(mktemp)
 if ! bun run build:packages >"$build_log" 2>&1; then
   cat "$build_log" >&2
@@ -39,6 +37,5 @@ if ! bun run build:packages >"$build_log" 2>&1; then
   exit 1
 fi
 rm -f "$build_log"
-bun run verify:exports:built
 
 bun run unit

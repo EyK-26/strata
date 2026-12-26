@@ -17,18 +17,18 @@ import {
 	registerAccount,
 	requestAccountMail,
 	withLoginAccount,
-} from '@getstrata/bootstrap/auth/accountWorkflows';
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { isUniqueConstraintError, PersistenceError } from '@getstrata/core/database/errors';
-import { ConflictError } from '@getstrata/core/errors/http';
-import { runWithLogger } from '@getstrata/core/logging/logger';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+} from '#bootstrap/auth/accountWorkflows';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { hashPassword } from '#core/auth/password';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { isUniqueConstraintError, PersistenceError } from '#core/database/errors';
+import { ConflictError } from '#core/errors/http';
+import { runWithLogger } from '#core/logging/logger';
+import { createApplication } from '#core/runtime/application';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 

@@ -1,7 +1,6 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
 import type { ResourceSpec } from './application';
 import type { NonPromisePayload } from './services';
+import { createServiceToken } from './token';
 
 /** Internal synchronous context installation around the complete leased invocation. */
 type OwnedInvocation = <R>(invoke: () => R) => R;

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { runInitialAdminCommand } from '../../../packages/strata-cli/src/initialAdmin';
+import { runInitialAdminCommand } from '#cli/initialAdmin';
+
 import {
 	type AccountCommandApp,
 	createWorkspace,

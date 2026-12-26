@@ -1,13 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { HttpError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
-import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
-import {
-	auditChecksum,
-	DEFAULT_TENANT,
-	resolveHostTenant,
-} from '@getstrata/core/tenant/tenantMiddleware';
+import { HttpError } from '#core/errors/http';
+import { errorResponse } from '#core/http/response';
+import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
+import { auditChecksum, DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/tenantMiddleware';
 
 import { hostTenantMiddleware, type HostTenantOptions } from '../helpers/hostTenantMiddleware';
 

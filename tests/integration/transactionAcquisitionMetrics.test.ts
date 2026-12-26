@@ -1,20 +1,20 @@
 import { expect, test } from 'bun:test';
 
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
 import {
 	createTransactionAcquisitionMetrics,
 	observeTransactionAcquisition,
 	renderTransactionAcquisitionMetrics,
-} from '@getstrata/core/database/acquisitionMetrics';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { createRawPostgresPoolFromNative } from '@getstrata/core/database/rawPostgres';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/database/acquisitionMetrics';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import { PersistenceError } from '#core/database/errors';
+import { createRawPostgresPoolFromNative } from '#core/database/rawPostgres';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 

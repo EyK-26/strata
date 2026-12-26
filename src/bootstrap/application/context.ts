@@ -1,15 +1,15 @@
-import type { Application, ApplicationDefinition } from '@getstrata/core/contracts/application';
-import type { AppDependencies } from '@getstrata/core/contracts/di';
+import type { Application, ApplicationDefinition } from '#core/contracts/application';
+import type { AppDependencies } from '#core/contracts/di';
 import {
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	LOGGER_TOKEN,
 	type SharedThrottleStore,
-} from '@getstrata/core/contracts/serviceTokens';
-import type { ServiceResolver } from '@getstrata/core/contracts/token';
-import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
-import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/contracts/serviceTokens';
+import type { ServiceResolver } from '#core/contracts/token';
+import type { ThrottleStore } from '#core/http/throttleMiddleware';
+import { appLogger, type LogWriter, runWithLogger } from '#core/logging/logger';
+import { createApplication } from '#core/runtime/application';
 
 import { assertAppDependenciesComplete, type MutableAppDependencies } from '../contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
@@ -65,7 +65,7 @@ export interface ApplicationContextOptions {
 	 * their `register` functions run during setup, then all their `boot` functions during boot.
 	 */
 	readonly providersFromScope: (
-		scope: import('@getstrata/core/contracts/application').ProviderScope,
+		scope: import('#core/contracts/application').ProviderScope,
 	) => readonly AssemblyStep[];
 	readonly onConstructed?: (
 		handle: Readonly<{ application: Application; invoke: PersistenceInvocation }>,

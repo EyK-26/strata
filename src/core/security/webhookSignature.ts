@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { UnauthorizedError } from '@getstrata/core/errors/http';
+import { UnauthorizedError } from '../errors/http';
 
 /**
  * Outbound webhook signatures. The signed content is `${timestamp}.${id}.${body}` and the header

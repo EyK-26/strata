@@ -1,7 +1,6 @@
-import { validateEnv } from '@getstrata/core/config/envSchema';
-import type { EnvRule, EnvSchema } from '@getstrata/core/config/envSchema';
-
 import { copyApplicationConfig, type DeepReadonly } from './configSnapshot';
+import { validateEnv } from './envSchema';
+import type { EnvRule, EnvSchema } from './envSchema';
 
 type ValidatedEnvironment<Schema extends EnvSchema> = {
 	readonly [Key in keyof Schema]: Schema[Key] extends { required: true } | { default: string }

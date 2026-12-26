@@ -1,11 +1,3 @@
-import {
-	authenticateProof,
-	type AuthOutcome,
-	authUserFromOutcome,
-} from '@getstrata/core/auth/authOutcome';
-import { UnprocessableEntityError } from '@getstrata/core/errors/http';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
-
 import type {
 	AuthAccountLookup,
 	AuthCredentialVerifier,
@@ -13,11 +5,14 @@ import type {
 	AuthUserRecord,
 } from '../contracts/authUserDirectory';
 import type { MfaSecretCodec } from '../crypto/mfaSecret';
+import { UnprocessableEntityError } from '../errors/http';
 import { authorizationScheme, readBasicCredentials } from '../http/statelessAuth';
 import type { CredentialAdmission } from '../http/throttleMiddleware';
+import type { AuthEvents } from '../security/securityEvents';
 
 import { isAccountActive, isAuthUserActive } from './accountState';
 import type { AuthUser } from './authContext';
+import { authenticateProof, type AuthOutcome, authUserFromOutcome } from './authOutcome';
 import type { AuthGuard } from './guard';
 import { verifyAccountPassword, verifyPassword } from './password';
 import { completePasswordLogin } from './passwordLogin';

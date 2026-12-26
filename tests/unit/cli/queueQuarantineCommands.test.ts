@@ -1,18 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import type {
-	QuarantinedQueueMessage,
-	QueueQuarantine,
-} from '@getstrata/core/queue/queueQuarantine';
+import type { QueueCommandApplication, QueueFailedBoot } from '#cli/queueFailed';
+import { createQueueQuarantineCommands, openEnvironmentQuarantine } from '#cli/queueQuarantine';
+import type { QuarantinedQueueMessage, QueueQuarantine } from '#core/queue/queueQuarantine';
 
-import type {
-	QueueCommandApplication,
-	QueueFailedBoot,
-} from '../../../packages/strata-cli/src/queueFailed';
-import {
-	createQueueQuarantineCommands,
-	openEnvironmentQuarantine,
-} from '../../../packages/strata-cli/src/queueQuarantine';
 import * as repositoryCommands from '../../../src/cli/commands/queueQuarantine';
 import { commands } from '../../../src/cli/register';
 

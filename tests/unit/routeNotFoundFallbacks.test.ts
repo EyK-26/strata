@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createWebErrorView, type WebErrorViewInput } from '@getstrata/core/view';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
+import type { AppDependencies } from '#bootstrap/contracts';
+import { createWebRoutes } from '#bootstrap/createWebRoutes';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { PolicyGate } from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CORE_ABILITY_CHECKER_TOKEN } from '#core/contracts/serviceTokens';
+import { createWebErrorView, type WebErrorViewInput } from '#core/view/index';
+import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';

@@ -4,16 +4,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	parseCommandArguments,
-	validateCommandArguments,
-} from '../../../packages/strata-cli/src/commandArguments';
-import {
-	cliCommands,
-	COMMAND_DEFINITIONS,
-	commandDefinition,
-} from '../../../packages/strata-cli/src/commandDefinitions';
-import { provisionAdminCommand } from '../../../packages/strata-cli/src/commands/accounts';
+import { parseCommandArguments, validateCommandArguments } from '#cli/commandArguments';
+import { cliCommands, COMMAND_DEFINITIONS, commandDefinition } from '#cli/commandDefinitions';
+import { provisionAdminCommand } from '#cli/commands/accounts';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';

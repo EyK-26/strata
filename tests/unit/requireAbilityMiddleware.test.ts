@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AbilityChecker } from '@getstrata/core/auth/abilityChecker';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
+import type { AbilityChecker } from '#core/auth/abilityChecker';
+import type { AuthUser } from '#core/auth/authContext';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { ForbiddenError } from '#core/errors/http';
+import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 
 function hasAbility(user: AuthUser | null, ability: string): boolean {
 	const abilities = user?.abilities ?? [];

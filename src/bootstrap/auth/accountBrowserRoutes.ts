@@ -1,4 +1,4 @@
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
+import type { AppRouteDeclarations } from '#core/contracts/di';
 /**
  * The browser account pages' routes and the single sign-on redirects. The pages themselves are
  * the application's: the controller renders `auth/<name>` through its view renderer.
@@ -7,7 +7,7 @@ import type {
 	OpenApiParameter,
 	OpenApiResponse,
 	OpenApiSchema,
-} from '@getstrata/core/openapi/registeredRoute';
+} from '#core/openapi/registeredRoute';
 
 import type { createHttpKernel } from '../httpKernel';
 import type { BusinessRouteHandler } from '../persistenceContracts';

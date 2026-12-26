@@ -1,10 +1,10 @@
-import { appLogger } from '@getstrata/core/logging/logger';
+import { appLogger } from '#core/logging/logger';
 import {
 	MailDeliveryUnavailableError,
 	type MailMessage,
 	type MailSender,
 	transportErrorCodes,
-} from '@getstrata/core/mail/mailer';
+} from '#core/mail/mailer';
 
 /** Writes a log entry about work that is done: a failing log writer must not change its outcome. */
 export function logWithoutFailing(write: () => void): void {

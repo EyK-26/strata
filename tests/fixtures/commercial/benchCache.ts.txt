@@ -1,5 +1,5 @@
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
+import type { AppModule } from '#bootstrap/contracts';
+import { type Context, defineRoutes, get } from '#bootstrap/routes';
 
 export const loads = { public: 0, private: 0 };
 export default {

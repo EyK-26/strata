@@ -1,5 +1,4 @@
-import { getBindingPorts } from '#strata-orm-internal';
-
+import { getBindingPorts } from '../ormInternal';
 import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphManyRelation } from '../relationships.ts';

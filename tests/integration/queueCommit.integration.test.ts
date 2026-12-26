@@ -1,18 +1,19 @@
 import { expect, test } from 'bun:test';
 
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { Job } from '@getstrata/core/queue';
+import { RedisClient } from 'bun';
+
+import { PersistenceError } from '#core/database/errors';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
 	createIdentityQueue,
 	createProductionQueue,
 	createQueueHandoff,
 	createSystemQueueServices,
-} from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
-import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/createAppQueue';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
+import { streamQueueKey } from '#core/queue/redisQueue';
 
 import { withQueuePersistence } from '../helpers/queuePersistence';
 

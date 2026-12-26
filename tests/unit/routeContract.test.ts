@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { rule } from '@getstrata/core/validation/rules';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { FormRequest } from '#core/http/formRequest';
+import { defineJsonResource } from '#core/http/resources';
+import { generateOpenApiSpec } from '#core/openapi/generator';
+import { rule } from '#core/validation/rules';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';

@@ -1,4 +1,4 @@
-import type { DatabaseSession } from '@getstrata/core/database/session';
+import type { DatabaseSession } from '#core/database/session';
 
 import type { DatabaseDefinition } from '../../src/core/database/driverPorts';
 

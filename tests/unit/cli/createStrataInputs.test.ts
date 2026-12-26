@@ -4,31 +4,31 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
-import { postgresAppRoleSql } from '@getstrata/core/tenant/enableTenantRls';
+import { postgresAppRoleSql } from '#core/tenant/enableTenantRls';
 
 import {
 	BUN_TYPES_RANGE,
 	SUPPORTED_BUN_VERSION,
-} from '../../../packages/strata-starter/src/bunRuntime.ts';
-import { applyGeneratedModes } from '../../../packages/strata-starter/src/copy.ts';
+} from '../../../packages/create-strata/src/bunRuntime.ts';
+import { applyGeneratedModes } from '../../../packages/create-strata/src/copy.ts';
 import {
 	appDatabaseName,
 	operationsRoleName,
-} from '../../../packages/strata-starter/src/databaseDefaults.ts';
+} from '../../../packages/create-strata/src/databaseDefaults.ts';
 import {
 	generateProject,
 	resolveProjectTarget,
 	resolveTemplateRoot,
 	runCreateStrata,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
-import { resolveStarterPlan } from '../../../packages/strata-starter/src/prompt.ts';
-import { dockerImageName } from '../../../packages/strata-starter/src/renderDocker.ts';
-import { GENERATED_REDIS_MINIMUM } from '../../../packages/strata-starter/src/renderDocumentation.ts';
-import { GENERATED_DEPENDENCY_VERSIONS } from '../../../packages/strata-starter/src/renderProjectMetadata.ts';
+} from '../../../packages/create-strata/src/parseArgs.ts';
+import { resolveStarterPlan } from '../../../packages/create-strata/src/prompt.ts';
+import { dockerImageName } from '../../../packages/create-strata/src/renderDocker.ts';
+import { GENERATED_REDIS_MINIMUM } from '../../../packages/create-strata/src/renderDocumentation.ts';
+import { GENERATED_DEPENDENCY_VERSIONS } from '../../../packages/create-strata/src/renderProjectMetadata.ts';
 import { MINIMUM_REDIS_VERSION } from '../../../src/bootstrap/redisServerVersion.ts';
 
 const repoRoot = join(import.meta.dir, '../../..');
@@ -228,7 +228,7 @@ describe('generated file modes', () => {
 				'strata-umask',
 				mask,
 				process.execPath,
-				join(repoRoot, 'packages/strata-starter/cli.ts'),
+				join(repoRoot, 'packages/create-strata/cli.ts'),
 				'umask-app',
 				'--yes',
 				'--docker',
@@ -354,7 +354,6 @@ describe('generated dependency ranges', () => {
 
 		expect(Object.keys(ranges).sort()).toEqual(
 			[
-				'@getstrata/cli',
 				'@getstrata/framework',
 				'@types/bun',
 				'bun-types',
@@ -365,7 +364,7 @@ describe('generated dependency ranges', () => {
 		// The release this checkout is on, so the expectation follows every version bump.
 		const release = (
 			(await Bun.file(
-				join(import.meta.dir, '../../../packages/strata-core/package.json'),
+				join(import.meta.dir, '../../../packages/strata-framework/package.json'),
 			).json()) as { version: string }
 		).version;
 
@@ -536,7 +535,7 @@ test('unattended generation requires consent and validates conflicting options b
 
 	const launch = (...argv: string[]) =>
 		Bun.spawnSync({
-			cmd: [process.execPath, join(repoRoot, 'packages/strata-starter/cli.ts'), ...argv],
+			cmd: [process.execPath, join(repoRoot, 'packages/create-strata/cli.ts'), ...argv],
 			cwd: root,
 			stdio: ['ignore', 'pipe', 'pipe'],
 		});
@@ -578,7 +577,7 @@ test('unattended generation requires consent and validates conflicting options b
 	const nested = Bun.spawnSync({
 		cmd: [
 			process.execPath,
-			join(repoRoot, 'packages/strata-starter/cli.ts'),
+			join(repoRoot, 'packages/create-strata/cli.ts'),
 			'misspelling',
 			'--yes',
 		],

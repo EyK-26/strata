@@ -1,29 +1,27 @@
 import { expect, test } from 'bun:test';
 
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { parseQueueJobEnvelope, snapshotQueueJobEnvelope } from '@getstrata/core/queue/jobRunner';
-import { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
+import { RedisClient } from 'bun';
+
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { parseQueueJobEnvelope, snapshotQueueJobEnvelope } from '#core/queue/jobRunner';
+import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	streamDeadLetterKey,
 	streamQueueKey,
 	streamRetryKey,
-} from '@getstrata/core/queue/redisQueue';
+} from '#core/queue/redisQueue';
 import {
 	currentTraceId,
 	currentTraceparent,
 	runWithTraceContext,
 	runWithTraceparent,
 	validTraceparent,
-} from '@getstrata/core/tracing/traceContext';
-import {
-	createTracingMiddleware,
-	createTracingRuntime,
-} from '@getstrata/core/tracing/tracingMiddleware';
-import { RedisClient } from 'bun';
+} from '#core/tracing/traceContext';
+import { createTracingMiddleware, createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import { redisTest } from '../helpers/infrastructure';
 import { withOutboxes } from '../helpers/outboxApplication';

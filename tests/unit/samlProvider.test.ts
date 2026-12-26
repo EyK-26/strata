@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { SamlProvider } from '@getstrata/core/auth/oauth/samlProvider';
+import { SamlProvider } from '#core/auth/oauth/samlProvider';
 import {
 	createMemorySamlRequestCache,
 	createSamlServiceProvider,
@@ -9,7 +9,7 @@ import {
 	readSamlEnvOptions,
 	SamlServiceProvider,
 	type SamlServiceProviderOptions,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
+} from '#core/auth/saml/samlServiceProvider';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
@@ -927,21 +927,18 @@ test('SAML captures validation config and exact store method; explicit instances
 	).toBeTruthy();
 });
 
-test('public SAML exports retain explicit stores and retire ambient replay hooks', async () => {
-	for (const api of [
-		await import('@getstrata/core'),
-		await import('@getstrata/core/auth/saml/samlServiceProvider'),
-	]) {
-		for (const name of [
-			'consumeSamlAssertion',
-			'setSamlAssertionReplayStoreForTests',
-			'resetSamlReplayCacheForTests',
-		]) {
-			expect(Object.hasOwn(api, name)).toBe(false);
-		}
+test('SAML exports retain explicit stores and retire ambient replay hooks', async () => {
+	const api = await import('#core/auth/saml/samlServiceProvider');
 
-		expect(typeof api.InMemorySamlAssertionReplayStore).toBe('function');
+	for (const name of [
+		'consumeSamlAssertion',
+		'setSamlAssertionReplayStoreForTests',
+		'resetSamlReplayCacheForTests',
+	]) {
+		expect(Object.hasOwn(api, name)).toBe(false);
 	}
+
+	expect(typeof api.InMemorySamlAssertionReplayStore).toBe('function');
 });
 
 test('a supplied replay-store failure escapes the provider without replacement', async () => {

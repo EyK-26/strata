@@ -3,28 +3,28 @@ import { expect, test } from 'bun:test';
 import {
 	createIntendedUrlCookie,
 	intendedUrlCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/intendedUrlCookie';
+} from '#core/auth/intendedUrlCookie';
 import {
 	createPasswordConfirmCookie,
 	hasFreshPasswordConfirmation,
 	passwordConfirmOptionsFromEnvironment,
-} from '@getstrata/core/auth/passwordConfirmCookie';
+} from '#core/auth/passwordConfirmCookie';
 import {
 	createSessionCookie,
 	readSession,
 	sessionCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/sessionCookie';
+} from '#core/auth/sessionCookie';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 	verifyCsrfToken,
-} from '@getstrata/core/http/csrfToken';
+} from '#core/http/csrfToken';
 import {
 	createFlashCookie,
 	flashSessionOptionsFromEnvironment,
 	pullFlash,
-} from '@getstrata/core/http/flashSession';
-import { hasValidSignature, temporarySignedUrl } from '@getstrata/core/http/signedUrl';
+} from '#core/http/flashSession';
+import { hasValidSignature, temporarySignedUrl } from '#core/http/signedUrl';
 
 function request(cookie: string) {
 	return new Request('https://example.test/account', {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
+import { createSystemQueueServices } from '#core/queue/queueServices';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withQueuePersistence } from '../helpers/queuePersistence';

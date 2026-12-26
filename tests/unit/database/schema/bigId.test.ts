@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '#core/database/schema/index';
 
 test('explicit bigId generates 64-bit primary keys on PostgreSQL', () => {
 	const schema = new Blueprint('orders', 'create');

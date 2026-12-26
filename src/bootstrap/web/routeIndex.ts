@@ -1,5 +1,5 @@
-import { BadRequestError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
+import { BadRequestError } from '#core/errors/http';
+import { errorResponse } from '#core/http/response';
 
 interface Entry<H> {
 	handler: H;

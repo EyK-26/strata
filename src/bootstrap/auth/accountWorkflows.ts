@@ -1,26 +1,19 @@
-import { verifyAccountPassword } from '@getstrata/core/auth/password';
+import { verifyAccountPassword } from '#core/auth/password';
 import {
 	completePasswordLogin,
 	type PasswordLoginResult,
 	preparePasswordVerification,
-} from '@getstrata/core/auth/passwordLogin';
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
-import type {
-	ExecutionPersistence,
-	PersistenceInvocation,
-} from '@getstrata/core/contracts/persistence';
-import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
-import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
-import type { Logger } from '@getstrata/core/logging/logger';
-import {
-	type MailMessage,
-	type MailSender,
-	transportErrorCodes,
-} from '@getstrata/core/mail/mailer';
-import { rule } from '@getstrata/core/validation/rules';
+} from '#core/auth/passwordLogin';
+import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
+import type { AuthUserRecord } from '#core/contracts/authUserDirectory';
+import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
+import type { MfaSecretCodec } from '#core/crypto/mfaSecret';
+import type { TransactionSession } from '#core/database/session';
+import { ConflictError, ValidationError } from '#core/errors/http';
+import { FormRequest, type FormRequestClass } from '#core/http/formRequest';
+import type { Logger } from '#core/logging/logger';
+import { type MailMessage, type MailSender, transportErrorCodes } from '#core/mail/mailer';
+import { rule } from '#core/validation/rules';
 
 import { deliverAccountMail } from './accountDelivery';
 import { newPasswordRule, optionalPasswordProofRule, passwordProofRule } from './accountPassword';

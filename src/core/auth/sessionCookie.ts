@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';

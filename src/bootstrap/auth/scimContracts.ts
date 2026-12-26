@@ -4,7 +4,7 @@ import type {
 	OpenApiResponse,
 	OpenApiRouteMap,
 	OpenApiSchema,
-} from '@getstrata/core/openapi/registeredRoute';
+} from '#core/openapi/registeredRoute';
 
 import {
 	SCIM_EMAIL_LIMIT,

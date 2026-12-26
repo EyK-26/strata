@@ -1,10 +1,10 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel } from '@getstrata/core/database/definitions';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel } from '#core/database/definitions';
 import type {
 	Decision,
 	RawPin,
@@ -13,15 +13,14 @@ import type {
 	SavepointTerminal,
 	SqlStatement,
 	Terminal,
-} from '@getstrata/core/database/driverPorts';
-import { Model } from '@getstrata/core/database/model';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-
-import { getBindingPorts } from '#strata-orm-internal';
-import { getModelBinding } from '#strata-orm-runtime';
+} from '#core/database/driverPorts';
+import { Model } from '#core/database/model';
+import { getBindingPorts } from '#core/database/ormInternal';
+import { getModelBinding } from '#core/database/ormRuntime';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';

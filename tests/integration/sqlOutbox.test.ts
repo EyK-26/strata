@@ -1,17 +1,18 @@
 import { describe, expect, jest, spyOn, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { ApplicationConfig } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import type { TransactionSession } from '@getstrata/core/database/session';
+import { listen, SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import type { ApplicationConfig } from '#core/contracts/application';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { PersistenceError } from '#core/database/errors';
+import type { TransactionSession } from '#core/database/session';
 import {
 	createSqlOutboxBindings,
 	type DurableListener,
 	SqlOutbox,
-} from '@getstrata/core/events/outbox';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
-import { listen, SQL } from 'bun';
+} from '#core/events/outbox/index';
+import { Logger, runWithLogger } from '#core/logging/logger';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { databaseUnavailable } from '../../src/core/events/outbox/support';

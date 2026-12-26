@@ -1,21 +1,21 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	defineModel,
 	type ModelBinding,
 	type ModelObserver,
 	type ModelState,
-} from '@getstrata/core/database/definitions';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/driverPorts';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/database/definitions';
+import type { DatabaseConnectionOptions } from '#core/database/driverPorts';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { getTableBinding } from '../../src/core/database/tableQuery';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
@@ -323,8 +323,12 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 });
 
 // Deliberately exercise source-private controller history, never a public restore API.
-import { attachSessionIdentity, createMutationPorts, getBindingPorts } from '#strata-orm-internal';
-import { getModelBinding } from '#strata-orm-runtime';
+import {
+	attachSessionIdentity,
+	createMutationPorts,
+	getBindingPorts,
+} from '#core/database/ormInternal';
+import { getModelBinding } from '#core/database/ormRuntime';
 
 test('a session identity attaches once and cannot be replaced', async () => {
 	const app = createApplication({ providers: [], services: declarations(model()) });
@@ -566,7 +570,7 @@ test('model factories cannot substitute another selected model binding or a plai
 });
 
 test('public root and transaction bindings always return rejected Promises after admission expires', async () => {
-	type Binding = import('@getstrata/core/database/definitions').TableBinding<Row, 'id'>;
+	type Binding = import('#core/database/definitions').TableBinding<Row, 'id'>;
 
 	const definition = defineTable<Row, 'id'>({
 		name: 'promise_admission',

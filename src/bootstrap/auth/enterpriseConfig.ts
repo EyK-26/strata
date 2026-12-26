@@ -4,15 +4,15 @@ import {
 	isOidcIdTokenAlgorithm,
 	isOidcTokenAuthMethod,
 	oidcIdentityScope,
-} from '@getstrata/core/auth/oauth/oidcProvider';
+} from '#core/auth/oauth/oidcProvider';
 import {
 	isStableSamlSubject,
 	readSamlEnvOptions,
 	samlIdentityScope,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { assertSafeOutboundUrl } from '@getstrata/core/security/safeUrl';
+} from '#core/auth/saml/samlServiceProvider';
+import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { assertSafeOutboundUrl } from '#core/security/safeUrl';
 
 import { assertNoPlaceholderSecrets } from '../credentialPlaceholders';
 

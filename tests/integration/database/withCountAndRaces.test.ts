@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type { BoundModel } from '@getstrata/core/database/definitions';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { ConflictError } from '@getstrata/core/errors/http';
+import type { BoundModel } from '#core/database/definitions';
+import { PersistenceError } from '#core/database/errors';
+import { defineModel, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { ConflictError } from '#core/errors/http';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
 import { withBoundDatabase } from '../../helpers/boundTableHarness';

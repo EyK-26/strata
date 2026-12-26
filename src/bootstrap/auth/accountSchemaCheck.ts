@@ -1,4 +1,4 @@
-import type { Migration } from '@getstrata/core/database/migrations/types';
+import type { Migration } from '#core/database/migrations/types';
 
 import { bootRefusal } from '../bootRefusal';
 

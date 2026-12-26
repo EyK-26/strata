@@ -1,29 +1,26 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type {
-	Application,
-	ExecutionContext,
-	ExecutionEnvelope,
-} from '@getstrata/core/contracts/application';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { SQL } from 'bun';
+
+import type { Application, ExecutionContext, ExecutionEnvelope } from '#core/contracts/application';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	type AfterCommitModelContext,
 	type AfterCommitModelListener,
 	defineModel,
 	modelEffects,
-} from '@getstrata/core/database/definitions';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
-import { SQL } from 'bun';
+} from '#core/database/definitions';
+import { PersistenceError } from '#core/database/errors';
+import { Model } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

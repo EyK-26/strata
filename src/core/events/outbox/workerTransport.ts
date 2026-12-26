@@ -1,6 +1,5 @@
-import { assertServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-
 import type { TransportDefinition } from '../../contracts/application';
+import { assertServiceToken, type ServiceToken } from '../../contracts/token';
 import { appLogger, type LogWriter, runWithLogger } from '../../logging/logger';
 
 import type { SqlOutbox } from './index';

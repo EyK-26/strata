@@ -1,10 +1,10 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
-import type { SsoLoginOutcome } from '@getstrata/bootstrap/auth/accounts';
-import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
-import { GitHubOAuthProvider } from '@getstrata/core/auth/oauth/providers';
-import { createOAuthState, sealOAuthPkceCookie } from '@getstrata/core/security/oauthState';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import type { SsoLoginOutcome } from '#bootstrap/auth/accounts';
+import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
+import { GitHubOAuthProvider } from '#core/auth/oauth/providers';
+import { createOAuthState, sealOAuthPkceCookie } from '#core/security/oauthState';
+import { AuthEvents } from '#core/security/securityEvents';
 
 import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 

@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { ConflictError, ForbiddenError, HttpError } from '@getstrata/core/errors/http';
-import {
-	createJsonErrorMiddleware,
-	refusalResponse,
-	withErrorHandling,
-} from '@getstrata/core/http/response';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
+import { ConflictError, ForbiddenError, HttpError } from '#core/errors/http';
+import { createJsonErrorMiddleware, refusalResponse, withErrorHandling } from '#core/http/response';
+import { Logger, runWithLogger } from '#core/logging/logger';
 
 const previousFrontendMode = process.env.FRONTEND_MODE;
 
@@ -164,7 +160,7 @@ test('API error context overrides HTML negotiation in nested wrappers', async ()
 });
 
 test('private JSON preserves payload, status and multiple cookies without changing public defaults', async () => {
-	const { jsonResponse, privateJsonResponse } = await import('@getstrata/core/http/response');
+	const { jsonResponse, privateJsonResponse } = await import('#core/http/response');
 
 	const headers = new Headers({ 'Cache-Control': 'public, max-age=60', 'X-Custom': 'retained' });
 
@@ -182,9 +178,9 @@ test('private JSON preserves payload, status and multiple cookies without changi
 });
 
 test('API context keeps throttle errors JSON inside HTML owners on custom prefixes and HTMX', async () => {
-	const { createWebErrorMiddleware } = await import('@getstrata/core/http/response');
+	const { createWebErrorMiddleware } = await import('#core/http/response');
 
-	const { tooManyRequestsResponse } = await import('@getstrata/core/http/throttleResponse');
+	const { tooManyRequestsResponse } = await import('#core/http/throttleResponse');
 
 	const variants: Record<string, string>[] = [
 		{ accept: 'text/html' },

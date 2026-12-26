@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import type { ModelHooks } from '@getstrata/core/database/definitions';
-import { DB, defineModel, field, op } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import type { ModelHooks } from '#core/database/definitions';
+import { DB, defineModel, field, op } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

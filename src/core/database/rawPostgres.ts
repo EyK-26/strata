@@ -1,11 +1,10 @@
+import type { OpenOutcome } from '../contracts/application';
+
 import {
 	DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS,
 	DATABASE_POOL_ACQUISITION_OUTCOMES,
 	observeTransactionAcquisition,
-} from '@getstrata/core/database/acquisitionMetrics';
-
-import type { OpenOutcome } from '../contracts/application';
-
+} from './acquisitionMetrics';
 import type {
 	CheckoutOptions,
 	DatabaseConnectionOptions,

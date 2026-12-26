@@ -10,7 +10,7 @@ import type { ExecutionContext } from '../contracts/application';
 
 /**
  * The job base class and its context types. This module is a canonical standalone subpath
- * (`@getstrata/core/queue/job`), so every public entry shares one `Job` class: job
+ * (`./job`), so every public entry shares one `Job` class: job
  * discovery recognises subclasses by identity.
  */
 type QueuePriority = 'high' | 'default' | 'low';
@@ -37,7 +37,7 @@ interface JobAttemptContext {
 	readonly policy?: import('../contracts/persistence').ScopedPolicy;
 	/** Application-wide exporter for system work without a tenant. */
 	readonly auditExport?: (signal?: AbortSignal) => Promise<number>;
-	readonly cache?: import('../../types/services').CacheLike;
+	readonly cache?: import('../contracts/cache').CacheLike;
 	/** Owned session for jobs without a tenant. */
 	readonly database?: import('../database/session').DatabaseSession;
 	/** A short transaction bound to this attempt's verified tenant. */

@@ -1,7 +1,8 @@
 import { expect } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
 import { SQL } from 'bun';
+
+import { op } from '#core/database/model';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { buildLimitedHasManyQuery } from '../../src/core/database/querySelect';

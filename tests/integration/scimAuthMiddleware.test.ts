@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { currentTenantId, runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { AuthEvents } from '#core/security/securityEvents';
+import { currentTenantId, runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	createIsolatedPostgres,

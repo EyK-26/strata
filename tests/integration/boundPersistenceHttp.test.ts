@@ -1,24 +1,21 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import type {
-	AuthUserDirectory,
-	AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { csrfMiddlewareOptionsFromEnvironment } from '@getstrata/core/http/csrfMiddleware';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import type { AuthUserDirectory, AuthUserRecord } from '#core/contracts/authUserDirectory';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { ForbiddenError } from '#core/errors/http';
+import { csrfMiddlewareOptionsFromEnvironment } from '#core/http/csrfMiddleware';
+import { createApplication } from '#core/runtime/application';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { createMetadataAuthManager } from '../../src/bootstrap/auth/metadataAuthManager';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
@@ -637,7 +634,7 @@ for (const mode of ['missing', 'rejected'] as const) {
 				? {
 						scim: async (
 							_request: Request,
-							database: import('@getstrata/core/database/session').DatabaseSession,
+							database: import('#core/database/session').DatabaseSession,
 						) => {
 							scimCalls++;
 							assert.equal((await database.execute({ text: 'SELECT 1', params: [] })).length, 1);
@@ -884,10 +881,9 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 });
 
 test('established auth user and membership snapshots restore through nested and competing HTTP requests', async () => {
-	const { establishedAuthReader } = await import('@getstrata/core/auth/authReader');
+	const { establishedAuthReader } = await import('#core/auth/authReader');
 
-	const { currentOrganizationIds, currentOrgRole } =
-		await import('@getstrata/core/auth/membershipContext');
+	const { currentOrganizationIds, currentOrgRole } = await import('#core/auth/membershipContext');
 
 	const { bounded, deferred } = await import('../fixtures/applicationOwnershipSupport');
 
@@ -1133,8 +1129,8 @@ test('owned HTTP business admission carries detached principal claims and never 
 	}
 });
 
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { DEFAULT_TENANT } from '@getstrata/core/tenant/tenantMiddleware';
+import { currentTenant } from '#core/tenant/tenantContext';
+import { DEFAULT_TENANT } from '#core/tenant/tenantMiddleware';
 
 test('malformed public SCIM metadata never admits business work or substitutes a default tenant', async () => {
 	const invalid: unknown[] = [
@@ -1406,7 +1402,7 @@ test('HTTP metadata rejects invalid and malformed auth outcomes before entering 
 			production: false,
 			allowTenantDevHeaders: false,
 			metadata: () => ({
-				authenticate: async () => outcome as import('@getstrata/core/auth/guard').AuthOutcome,
+				authenticate: async () => outcome as import('#core/auth/guard').AuthOutcome,
 				memberships: async () => {
 					memberships++;
 

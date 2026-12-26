@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { appCookieName } from '@getstrata/core/runtime/appKeyPrefix';
+import { appCookieName } from '#core/runtime/appKeyPrefix';
 
 import { browserCookieName, purposeKey } from '../../src/core/security/purposeKey';
 

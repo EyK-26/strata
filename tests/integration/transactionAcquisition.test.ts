@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { createRawPostgresPoolFromNative } from '@getstrata/core/database/rawPostgres';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import { createRawPostgresPoolFromNative } from '#core/database/rawPostgres';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 

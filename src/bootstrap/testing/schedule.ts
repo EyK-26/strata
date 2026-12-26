@@ -1,4 +1,4 @@
-import { runDueScheduledTasks, type Schedule } from '@getstrata/core/scheduler/schedule';
+import { runDueScheduledTasks, type Schedule } from '#core/scheduler/schedule';
 
 /** Run the real due tasks for a supplied instant, using per-schedule in-memory leases. */
 export function runTestSchedule(schedule: Schedule, now: Date): Promise<number> {

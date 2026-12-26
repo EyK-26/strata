@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runCli } from '../../../packages/strata-cli/src/runCli';
+import { runCli } from '#cli/runCli';
 
 import { captureConsole } from './helpers';
 

@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import type { Middleware } from '@getstrata/core/http/middleware';
+import type { Middleware } from '../http/middleware';
 import {
 	currentRequestMeta,
 	requestMethod,
 	resolveRequestId,
 	runWithRequestMeta,
-} from '@getstrata/core/http/requestMetaContext';
+} from '../http/requestMetaContext';
 
 import { appLogger, Logger, type LogWriter, runWithLogger } from './logger';
 

@@ -1,21 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-import { createMetricsRoutes, createMetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { SQL } from 'bun';
+
+import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservation,
-} from '@getstrata/core/database/ownedReadOnlyObservation';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import { Schema } from '@getstrata/core/database/schema';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { createOutboxMetricsCollector } from '@getstrata/core/events/outbox';
-import {
-	createFailedJobMetricsCollector,
-	renderFailedJobMetrics,
-} from '@getstrata/core/queue/queueMetrics';
-import { SQL } from 'bun';
+} from '#core/database/ownedReadOnlyObservation';
+import { buildSelectQuery } from '#core/database/query';
+import { Schema } from '#core/database/schema/index';
+import type { DatabaseSession } from '#core/database/session';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { createOutboxMetricsCollector } from '#core/events/outbox/index';
+import { createFailedJobMetricsCollector, renderFailedJobMetrics } from '#core/queue/queueMetrics';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -567,7 +565,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await admin.unsafe(
 			"INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES ('private','private-1','{}','private')",
 		);
-		const child = `import{createApplication}from '@getstrata/core/runtime/application';import{createDatabaseBindings}from '@getstrata/core/database/bindings';import{createOwnedReadOnlyObservation}from '@getstrata/core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '@getstrata/core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:configured}})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app,'main');const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
+		const child = `import{createApplication}from '#core/runtime/application';import{createDatabaseBindings}from '#core/database/bindings';import{createOwnedReadOnlyObservation}from '#core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '#core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:configured}})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app,'main');const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
 
 		const snapshots = await Promise.all(
 			Array.from({ length: 3 }, async () => {

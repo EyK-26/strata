@@ -1,4 +1,4 @@
-export { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+export { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from './tokens';
 export {
 	htmlResponse,
 	redirectResponse,

@@ -1,18 +1,18 @@
-import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { defineDurableListener, defineEventListener } from '@getstrata/bootstrap/listeners';
-import type { UrlFor } from '@getstrata/bootstrap/routes';
-import { createServiceToken as rootToken } from '@getstrata/core';
+import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
+import { defineJob } from '#bootstrap/jobs';
+import { defineDurableListener, defineEventListener } from '#bootstrap/listeners';
+import type { UrlFor } from '#bootstrap/routes';
 /** Compiled by check; intentionally not executed. */
-import { type AppDependencies, resolveService } from '@getstrata/core/contracts/di';
-import { service, valueService } from '@getstrata/core/contracts/services';
+import { type AppDependencies, resolveService } from '#core/contracts/di';
+import { service, valueService } from '#core/contracts/services';
 import {
 	createServiceToken,
+	createServiceToken as rootToken,
 	type ServiceResolver,
 	type ServiceToken,
-} from '@getstrata/core/contracts/token';
-import { createNotificationDispatcher } from '@getstrata/core/notifications';
-import type { QueueDispatcher } from '@getstrata/core/queue';
+} from '#core/contracts/token';
+import { createNotificationDispatcher } from '#core/notifications/index';
+import type { QueueDispatcher } from '#core/queue/index';
 
 export function serviceTokenContracts(
 	dependencies: AppDependencies,

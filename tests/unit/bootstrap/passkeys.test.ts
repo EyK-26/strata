@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { forgetPasskeys, passkeyAccount } from '@getstrata/bootstrap/auth/passkeys';
-import type { SqlStatement } from '@getstrata/core/database/session';
 import * as protocol from '@simplewebauthn/server';
+
+import { forgetPasskeys, passkeyAccount } from '#bootstrap/auth/passkeys';
+import type { SqlStatement } from '#core/database/session';
 
 const user = { id: 37, email: 'member@example.test', auth_version: 9 };
 

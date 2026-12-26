@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
-import { currentAuthUser, currentCredentialSource } from '@getstrata/core/auth/authContext';
-import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
-import { ApiTokenGuard, AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
+import { MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
+import { currentAuthUser, currentCredentialSource } from '#core/auth/authContext';
+import { authenticatedAuth } from '#core/auth/authOutcome';
+import { ApiTokenGuard, AuthManager, GuestGuard } from '#core/auth/guard';
+import { createAuthMiddleware } from '#core/http/authMiddleware';
+import { composeMiddleware } from '#core/http/middleware';
 
 import {
 	enableDevAuthHeaders,

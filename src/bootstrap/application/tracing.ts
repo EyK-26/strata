@@ -1,9 +1,9 @@
-import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { CORE_TRACING_RUNTIME_TOKEN } from '#core/contracts/serviceTokens';
 import {
 	captureTracingOptions,
 	createTracingRuntimeIfEnabled,
 	type TracingOptions,
-} from '@getstrata/core/tracing/tracingMiddleware';
+} from '#core/tracing/tracingMiddleware';
 
 import type { AssemblyStep } from './assembly';
 

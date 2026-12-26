@@ -1,6 +1,5 @@
-import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
+import { CACHE_TOKEN } from '../cache/tokens';
+import { createServiceToken } from '../contracts/token';
 import type { ThrottleStore } from '../http/throttleMiddleware';
 
 import type { Job, JobContext } from './job';

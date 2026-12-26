@@ -3,11 +3,12 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
-import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import { renderReadme } from '../../../packages/strata-starter/src/renderDocumentation';
+import { applicationCommands } from '#cli/applicationCommands';
+import { runCli } from '#cli/runCli';
+import { scaffoldCommands } from '#cli/scaffold';
+
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
+import { renderReadme } from '../../../packages/create-strata/src/renderDocumentation';
 import {
 	commands as repositoryCommands,
 	contracts as repositoryContracts,
@@ -224,14 +225,14 @@ test('all shipped commands show help and reject unknown options before boot or d
 	}
 });
 
-test('--version prints the CLI package version without loading the application', async () => {
+test('--version prints the framework package version without loading the application', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-version-'));
 
 	const captured = captureConsole();
 
 	try {
 		const { name, version } = await Bun.file(
-			join(import.meta.dir, '../../../packages/strata-cli/package.json'),
+			join(import.meta.dir, '../../../packages/strata-framework/package.json'),
 		).json();
 
 		for (const registry of [repositoryCommands, undefined]) {
@@ -250,7 +251,7 @@ test('--version prints the CLI package version without loading the application',
 			expect(captured.logs.at(-1)).toBe(`${name} ${version}`);
 		}
 
-		expect(name).toBe('@getstrata/cli');
+		expect(name).toBe('@getstrata/framework');
 		expect(version).toMatch(/^\d+\.\d+\.\d+/);
 	} finally {
 		captured.restore();

@@ -1,11 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import {
-	freshDatabase,
-	migrateDatabase,
-	rollbackDatabase,
-} from '@getstrata/core/database/migrations/runner';
-import type { Migration } from '@getstrata/core/database/migrations/types';
+import { freshDatabase, migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import type { Migration } from '#core/database/migrations/types';
 
 import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { createBunSqlPool } from '../../src/core/database/postgresNative';

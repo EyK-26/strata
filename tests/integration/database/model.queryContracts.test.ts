@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { ModelObserver } from '@getstrata/core/database/definitions';
-import { defineModel } from '@getstrata/core/database/definitions';
-import { BoundModelFacade, Model, ModelQuery } from '@getstrata/core/database/model';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { ModelObserver } from '#core/database/definitions';
+import { defineModel } from '#core/database/definitions';
+import { BoundModelFacade, Model, ModelQuery } from '#core/database/model';
 import {
 	belongsTo,
 	belongsToMany,
@@ -13,9 +13,9 @@ import {
 	morphMany,
 	morphOne,
 	morphTo,
-} from '@getstrata/core/database/relationships';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { tablePlan } from '../../../src/core/database/modelQuery';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

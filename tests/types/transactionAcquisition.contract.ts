@@ -3,9 +3,8 @@ import {
 	createTransactionAcquisitionMetrics,
 	renderTransactionAcquisitionMetrics,
 	type TransactionAcquisitionSnapshot,
-	type TransactionOptions,
-} from '@getstrata/core';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+} from '#core/database/acquisitionMetrics';
+import type { DatabaseSession, TransactionOptions } from '#core/database/session';
 
 export async function transactionAcquisitionContract(database: DatabaseSession): Promise<void> {
 	const metrics = createTransactionAcquisitionMetrics();

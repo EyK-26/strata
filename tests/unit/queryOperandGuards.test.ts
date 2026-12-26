@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { QueryInputError } from '@getstrata/core/database/errors';
-import { escapeLike, op } from '@getstrata/core/database/model';
+import { QueryInputError } from '#core/database/errors';
+import { escapeLike, op } from '#core/database/model';
 
 import { keysetBoundary } from '../../src/core/database/keyset';
 import { buildOrderByClause } from '../../src/core/database/queryClauses';

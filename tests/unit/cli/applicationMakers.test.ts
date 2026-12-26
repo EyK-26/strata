@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isServiceDeclaration } from '@getstrata/core/contracts/services';
-import { EventBus } from '@getstrata/core/events';
+import { runApplicationCommand } from '#cli/projectCommands';
+import { resolveApp } from '#cli/resolveApp';
+import { scaffoldCommands } from '#cli/scaffold';
+import { isServiceDeclaration } from '#core/contracts/services';
+import { EventBus } from '#core/events/index';
 
-import { runApplicationCommand } from '../../../packages/strata-cli/src/projectCommands';
-import { resolveApp } from '../../../packages/strata-cli/src/resolveApp';
-import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { writeFakeApplication } from './fakeApplication';
@@ -260,7 +260,7 @@ return {services,commandScope,context:{async dispose(){calls.push('disposed')}},
 			async run({ withDatabase }) {
 				await withDatabase(async (database) => database.execute({ text: 'SELECT 1', params: [] }));
 			},
-		} satisfies import('../../../packages/strata-cli/src/types').ApplicationCommand;
+		} satisfies import('#cli/types').ApplicationCommand;
 
 		await expect(
 			runApplicationCommand(configuration, plain, { args: {}, options: {} }),

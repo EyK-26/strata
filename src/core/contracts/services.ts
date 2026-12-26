@@ -1,10 +1,5 @@
-import {
-	type AnyServiceToken,
-	assertServiceToken,
-	type ServiceToken,
-} from '@getstrata/core/contracts/token';
-
 import type { ResourceSpec } from './application';
+import { type AnyServiceToken, assertServiceToken, type ServiceToken } from './token';
 
 type ServiceLifetime = 'application' | 'execution';
 

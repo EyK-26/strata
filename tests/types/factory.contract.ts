@@ -1,12 +1,13 @@
 /** Public Factory composition and sync callback contracts; no runtime work. */
-import { defineFactory as defineRootFactory, Factory as RootFactory } from '@getstrata/core';
 import {
 	createFactory,
 	defineFactory,
+	defineFactory as defineRootFactory,
 	Factory,
+	Factory as RootFactory,
 	type FactoryPersist,
-} from '@getstrata/core/database/factory';
-import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
+} from '#core/database/factory';
+import { defineModel, field, type ModelAttributes } from '#core/database/model';
 
 interface Row {
 	id: number;

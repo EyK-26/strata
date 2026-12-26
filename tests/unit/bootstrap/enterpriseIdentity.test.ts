@@ -5,8 +5,8 @@ import {
 	enterpriseFailureResponse,
 	enterpriseIdentityBinding,
 	recordEnterpriseFailure,
-} from '@getstrata/bootstrap/auth/enterpriseIdentity';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+} from '#bootstrap/auth/enterpriseIdentity';
+import { AuthEvents } from '#core/security/securityEvents';
 
 test('enterprise bindings are stable and scoped by workspace, authentication mechanism, provider and subject', () => {
 	const binding = enterpriseIdentityBinding(42, 'oidc', 'issuer-a', 'subject-9');

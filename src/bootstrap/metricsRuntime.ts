@@ -1,11 +1,8 @@
-import {
-	createOutboxMetricsCollector,
-	type OutboxMetricsOptions,
-} from '@getstrata/core/events/outbox';
+import { createOutboxMetricsCollector, type OutboxMetricsOptions } from '#core/events/outbox/index';
 import {
 	createFailedJobMetricsCollector,
 	type FailedJobMetricsOptions,
-} from '@getstrata/core/queue/queueMetrics';
+} from '#core/queue/queueMetrics';
 
 import type { MetricsRoutesOptions } from './metricsRoutes';
 

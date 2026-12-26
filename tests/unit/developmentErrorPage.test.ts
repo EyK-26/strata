@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { ForbiddenError, HttpError, ValidationError } from '@getstrata/core/errors/http';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { withErrorHandling } from '@getstrata/core/http/response';
-import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
-import { appLogger } from '@getstrata/core/logging/logger';
+import { PersistenceError } from '#core/database/errors';
+import { ForbiddenError, HttpError, ValidationError } from '#core/errors/http';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { withErrorHandling } from '#core/http/response';
+import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
+import { appLogger } from '#core/logging/logger';
 
 import { createInProcessHandler } from '../../src/bootstrap/web/server';
 

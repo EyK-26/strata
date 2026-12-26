@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
-import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
+
+import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';

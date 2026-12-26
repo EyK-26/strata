@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createSqlOutboxBindings } from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { createSqlOutboxBindings } from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
 
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 

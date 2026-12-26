@@ -23,7 +23,7 @@ for (const [tenancy, transport, frontend] of [
 			const fixture = await createGeneratedSecurityApp(
 				tenancy,
 				[`--frontend=${frontend}`, `--auth=${transport}`, '--no-scim', '--no-metrics'],
-				{ reference: 'work-tracker' },
+				{ sources: true, reference: 'work-tracker' },
 			);
 
 			try {

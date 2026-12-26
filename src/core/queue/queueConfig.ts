@@ -1,4 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 
 const DEFAULT_QUEUE_VISIBILITY_MS = 60000;
 

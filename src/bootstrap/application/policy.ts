@@ -1,5 +1,5 @@
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { PolicyGate } from '#core/auth/policy';
+import { isProductionEnv } from '#core/runtime/appEnv';
 
 import { CORE_POLICY_GATE_TOKEN, CORE_POLICY_REGISTRY_TOKEN } from '../config';
 

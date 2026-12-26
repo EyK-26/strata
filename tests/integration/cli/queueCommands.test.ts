@@ -1,28 +1,29 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
-import { type FailedJobReplayer, Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { runQueueJob } from '@getstrata/core/queue/jobRunner';
-import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
-import type { FailedJobId, FailedJobRecord } from '@getstrata/core/queue/types';
-
 import {
 	type QueueCommandApplication,
 	queueFailedCommand,
 	queueFlushFailedCommand,
 	queueRetryCommand,
-} from '../../../packages/strata-cli/src/queueFailed';
-import { runQueueWorkerCommand } from '../../../packages/strata-cli/src/queueWorker';
+} from '#cli/queueFailed';
+import { runQueueWorkerCommand } from '#cli/queueWorker';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { Logger, runWithLogger } from '#core/logging/logger';
+import { type FailedJobReplayer, Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { runQueueJob } from '#core/queue/jobRunner';
+import type { QueueQuarantine } from '#core/queue/queueQuarantine';
+import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
+
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 
 const jobRegistry = new JobRegistry();
 
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
+
+import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
+import { createApplication } from '#core/runtime/application';
 
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
@@ -108,7 +109,7 @@ describe('queueWorkCommand', () => {
 	});
 	test('published queue worker helper delegates boot and never asserts production secrets', async () => {
 		const source = await Bun.file(
-			join(import.meta.dir, '../../../packages/strata-cli/src/queueWorker.ts'),
+			join(import.meta.dir, '../../../packages/strata-framework/cli/queueWorker.ts'),
 		).text();
 
 		expect(source).toContain('await options.boot()');

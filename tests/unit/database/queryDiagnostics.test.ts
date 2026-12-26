@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { DB } from '@getstrata/core/database/model';
+import { DB } from '#core/database/model';
 
 import { recordDatabaseQuery } from '../../../src/core/database/queryDiagnostics';
 

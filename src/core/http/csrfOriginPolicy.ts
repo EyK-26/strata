@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { ForbiddenError } from '../errors/http';
 
 function parseAuthority(authority: string | null, protocol: string): string | null {
 	if (!authority || authority.endsWith(':') || /[\s\\/@?#%,*]/.test(authority)) {

@@ -25,17 +25,10 @@ test('workspace publication preflights all versions and accepts delayed registry
 
 	const fixture = await mkdtemp(join(tmpdir(), 'strata-workspace-publish-'));
 
-	const names = [
-		'@getstrata/core',
-		'@getstrata/bootstrap',
-		'@getstrata/framework',
-		'@getstrata/cli',
-		'@getstrata/starter',
-		'create-strata',
-	];
+	const names = ['@getstrata/framework', 'create-strata'];
 
 	const version = JSON.parse(
-		await readFile(join(root, 'packages/strata-core/package.json'), 'utf8'),
+		await readFile(join(root, 'packages/strata-framework/package.json'), 'utf8'),
 	).version;
 
 	try {
@@ -71,10 +64,10 @@ test('workspace publication preflights all versions and accepts delayed registry
 				preload,
 				`import {appendFileSync} from 'node:fs'; let count=0;
         globalThis.fetch=async (url)=>{ count++; appendFileSync(${JSON.stringify(lookups)},JSON.stringify(url)+'\\n');
-        if(${JSON.stringify(scenario)}==='dry-run'||count>6)throw new Error('Unexpected registry lookup after publication');
+        if(${JSON.stringify(scenario)}==='dry-run'||count>2)throw new Error('Unexpected registry lookup after publication');
         const name=String(url).replace('https://registry.npmjs.org/','');
         if(${JSON.stringify(scenario)}==='registry-failure'&&name==='create-strata')return new Response('unavailable',{status:503});
-        const exists=${JSON.stringify(scenario)}==='all-existing'||(${JSON.stringify(scenario)}==='partial'&&name==='@getstrata/core');
+        const exists=${JSON.stringify(scenario)}==='all-existing'||(${JSON.stringify(scenario)}==='partial'&&name==='@getstrata/framework');
         return Response.json({name,versions:exists?{[${JSON.stringify(version)}]:{}}:{}}); };`,
 			);
 			const result = Bun.spawnSync(
@@ -105,7 +98,7 @@ test('workspace publication preflights all versions and accepts delayed registry
 
 			const requested = (await readFile(lookups, 'utf8')).trim().split('\n').filter(Boolean);
 
-			expect(requested.length).toBe(scenario === 'dry-run' ? 0 : 6);
+			expect(requested.length).toBe(scenario === 'dry-run' ? 0 : 2);
 			expect(result.exitCode).toBe(['registry-failure', 'npm-failure'].includes(scenario) ? 1 : 0);
 			const expectedNames =
 				scenario === 'registry-failure' || scenario === 'all-existing'
@@ -113,7 +106,7 @@ test('workspace publication preflights all versions and accepts delayed registry
 					: scenario === 'partial'
 						? names.slice(1)
 						: scenario === 'npm-failure'
-							? names.slice(0, 2)
+							? names
 							: names;
 
 			expect(invocations).toEqual(

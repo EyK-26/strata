@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, jest, mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { BadRequestError } from '#core/errors/http';
 import {
 	DEFAULT_FETCH_TIMEOUT_MS,
 	safeFetch as nativeSafeFetch,
 	type SafeFetchOptions,
-} from '@getstrata/core/security/safeFetch';
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+} from '#core/security/safeFetch';
+import type { DnsLookup } from '#core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;
 

@@ -1,5 +1,5 @@
-import type { TransactionSession } from '@getstrata/core/database/session';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import type { TransactionSession } from '#core/database/session';
+import type { TenantContext } from '#core/tenant/tenantContext';
 
 /** Workspaces use explicit stable slugs for storage and administration. */
 export async function insertWorkspace(

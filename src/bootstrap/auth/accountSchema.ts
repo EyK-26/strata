@@ -4,13 +4,13 @@
  * The one exception is SCIM without tenancy: its workspace table and users column exist
  * only when the schema is written for it.
  */
-import { whileTablesEmptySql } from '@getstrata/core/database/migrations';
-import type { Migration } from '@getstrata/core/database/migrations/types';
+import { whileTablesEmptySql } from '#core/database/migrations/runner';
+import type { Migration } from '#core/database/migrations/types';
 import {
 	enableTenantRlsSql,
 	enableUserOwnedRlsSql,
 	generatedRlsBootstrapSql,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 export interface AccountSchemaMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspaces and forced row-level security. */

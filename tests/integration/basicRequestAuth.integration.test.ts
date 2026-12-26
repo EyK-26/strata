@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import { createPersistentAuthManager } from '@getstrata/bootstrap/auth/metadataAuthManager';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
-import { withErrorHandling } from '@getstrata/core/http/response';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import { createPersistentAuthManager } from '#bootstrap/auth/metadataAuthManager';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { hashPassword } from '#core/auth/password';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { createMfaSecretCodec, protectMfaSecret } from '#core/crypto/mfaSecret';
+import { createAuthMiddleware } from '#core/http/authMiddleware';
+import { composeMiddleware } from '#core/http/middleware';
+import { withErrorHandling } from '#core/http/response';
+import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
+import { generateTotp, generateTotpSecret } from '#core/security/totp';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';

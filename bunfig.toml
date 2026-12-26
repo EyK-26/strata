@@ -6,7 +6,7 @@ preload = [
 	"./tests/preloadTimeout.ts",
 	"./tests/globalSetup.ts",
 ]
-coveragePath = ["src", "packages/strata-cli", "packages/strata-starter"]
+coveragePath = ["src", "packages/strata-framework/cli", "packages/create-strata"]
 
 # Keep coverage thresholds in scripts/assert-core-coverage.ts. It checks src/ at
 # 100% and reports each published package against its own source baseline.
@@ -28,7 +28,7 @@ sortPackageJson = true
 ignorePatterns = [
 	"**/docs/openapi.json",
 	"**/sdk/typescript/client.ts",
-	"packages/strata-starter/templates/",
+	"packages/create-strata/templates/",
 ]
 
 [fmt.sortImports]

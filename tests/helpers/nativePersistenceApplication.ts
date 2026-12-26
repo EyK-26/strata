@@ -1,19 +1,19 @@
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { ResourceSpec } from '#core/contracts/application';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	DatabaseDefinition,
 	RawPin,
 	RawPool,
 	RawTransaction,
 	SqlStatement,
-} from '@getstrata/core/database/driverPorts';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
+} from '#core/database/driverPorts';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
 
 /** Native integration owner; each callback gets its actual invocation's selected facade. */
 async function createNativePersistenceApplication(

@@ -1,11 +1,7 @@
-import type { Application } from '@getstrata/core/contracts/application';
-import type { OutboxWorkerTransport } from '@getstrata/core/events/outbox';
-
 /** Compile-time worker source contract; not executed. */
-import {
-	type OutboxWorkerOptions,
-	runOutboxWorkerCommand,
-} from '../../packages/strata-cli/src/outboxWorker';
+import { type OutboxWorkerOptions, runOutboxWorkerCommand } from '#cli/outboxWorker';
+import type { Application } from '#core/contracts/application';
+import type { OutboxWorkerTransport } from '#core/events/outbox/index';
 
 export function configuredOutboxWorkerContract(
 	application: Application,

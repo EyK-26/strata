@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import type { SelectedSession } from '#core/contracts/persistence';
+import type { QueueDispatcher } from '#core/queue/index';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	APPLICATION_WEBHOOKS,

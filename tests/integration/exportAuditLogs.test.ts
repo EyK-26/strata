@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
-import type { AuditExportSql } from '@getstrata/core/audit/exportAuditLogs';
-import {
-	createAuditExporter,
-	resolveAuditExportConfig,
-} from '@getstrata/core/audit/exportAuditLogs';
 import { SQL } from 'bun';
+
+import type { AuditExportSql } from '#core/audit/exportAuditLogs';
+import { createAuditExporter, resolveAuditExportConfig } from '#core/audit/exportAuditLogs';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

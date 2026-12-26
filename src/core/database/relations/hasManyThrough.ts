@@ -1,5 +1,4 @@
-import { getBindingPorts } from '#strata-orm-internal';
-
+import { getBindingPorts } from '../ormInternal';
 import { projectPluck } from '../pluck.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { capQueryLimit } from '../queryClauses.ts';

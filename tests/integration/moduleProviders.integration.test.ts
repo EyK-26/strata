@@ -1,10 +1,10 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import type { Application } from '@getstrata/core/contracts/application';
-import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { resourceService, service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { AppModule } from '#bootstrap/contracts';
+import type { Application } from '#core/contracts/application';
+import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { resourceService, service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 

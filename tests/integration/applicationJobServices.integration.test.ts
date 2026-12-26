@@ -3,18 +3,19 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Application } from '@getstrata/core/contracts/application';
-import { MAIL_TOKEN, STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { RedisClient } from 'bun';
+
+import type { Application } from '#core/contracts/application';
+import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
 /**
  * A composeDefinition application gives its jobs and durable listeners its own container: discovered
  * job classes and manifest factories are constructed with it, and `context.services` resolves
  * what the application's providers bound. Run on the sync driver (command boot), the Redis
  * Streams worker (worker boot) and the outbox worker (outbox-worker boot).
  */
-import { createServiceToken, type ServiceResolver } from '@getstrata/core/contracts/token';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+import { createServiceToken, type ServiceResolver } from '#core/contracts/token';
+import { Job, type JobContext } from '#core/queue/index';
+import { streamQueueKey } from '#core/queue/redisQueue';
 
 import {
 	type ApplicationAuthServices,

@@ -1,13 +1,13 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-
 import {
 	type QueueCommandApplication,
 	queueFailedCommand,
 	queueRetryCommand,
-} from '../../packages/strata-cli/src/queueFailed';
+} from '#cli/queueFailed';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 

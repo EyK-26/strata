@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { assertProductionSecrets as assertSecrets } from '@getstrata/bootstrap/secretsGuard';
+import { assertProductionSecrets as assertSecrets } from '#bootstrap/secretsGuard';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
@@ -592,7 +592,7 @@ describe('assertProductionSecrets', () => {
 	});
 
 	test('blocks DATABASE_URL user deploy only after the live role check', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(
@@ -613,7 +613,7 @@ describe('assertProductionSecrets', () => {
 	});
 
 	test('blocks APP_DATABASE_URL user app when the live role has BYPASSRLS', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(
@@ -635,7 +635,7 @@ describe('assertProductionSecrets', () => {
 	});
 
 	test('allows a live NOBYPASSRLS role', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(
@@ -656,7 +656,7 @@ describe('assertProductionSecrets', () => {
 	});
 
 	test('warns when the live runtime role can create temporary tables', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
@@ -689,7 +689,7 @@ describe('assertProductionSecrets', () => {
 	});
 
 	test('fails closed when the live role query throws', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(
@@ -706,7 +706,7 @@ describe('assertProductionSecrets', () => {
 	});
 
 	test('runs the live role check for rls outside production and skips non-postgres URLs', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(
@@ -838,7 +838,7 @@ describe('explicit live-role inspection boundary', () => {
 	};
 
 	test('runtime omitted inspector fails closed for an applicable target', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		const untyped = assertRlsLiveDatabaseRole as unknown as (
 			environment: typeof target,
@@ -893,7 +893,7 @@ describe('explicit live-role inspection boundary', () => {
 		},
 	]) {
 		test(`fails closed for malformed inspector result ${JSON.stringify(malformed)}`, async () => {
-			const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+			const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 			await expect(
 				assertRlsLiveDatabaseRole(target, async () => malformed as never),
@@ -902,7 +902,7 @@ describe('explicit live-role inspection boundary', () => {
 	}
 
 	test('a complete inspection rejects privileged role membership', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(target, async () => ({
@@ -916,7 +916,7 @@ describe('explicit live-role inspection boundary', () => {
 	});
 
 	test('a complete inspection rejects a login with RLS table ownership', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		await expect(
 			assertRlsLiveDatabaseRole(target, async () => ({
@@ -929,7 +929,7 @@ describe('explicit live-role inspection boundary', () => {
 		).rejects.toThrow('owns RLS tables');
 	});
 	test('URL denylist runs before the selected inspector', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		let calls = 0;
 
@@ -945,7 +945,7 @@ describe('explicit live-role inspection boundary', () => {
 		expect(calls).toBe(0);
 	});
 	test('inapplicable targets do not query even when untyped inspector omitted', async () => {
-		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+		const { assertRlsLiveDatabaseRole } = await import('#bootstrap/secretsGuard');
 
 		const untyped = assertRlsLiveDatabaseRole as unknown as (
 			environment: Record<string, string>,

@@ -1,6 +1,6 @@
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import type { OpenApiSchema } from '@getstrata/core/openapi/registeredRoute';
-import { rule, validateObject, type ValidationSchema } from '@getstrata/core/validation/rules';
+import { FormRequest } from '#core/http/formRequest';
+import type { OpenApiSchema } from '#core/openapi/registeredRoute';
+import { rule, validateObject, type ValidationSchema } from '#core/validation/rules';
 
 const schema = {
 	name: [rule.required(), rule.string()],

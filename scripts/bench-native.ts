@@ -4,14 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
-import { hashPassword } from '@getstrata/core/auth/password';
-import { transformImageContents } from '@getstrata/core/media/imageTransform';
-import {
-	createS3Client,
-	LocalStorageDriver,
-	S3StorageDriver,
-} from '@getstrata/core/storage/storage';
 import { RedisClient, SQL } from 'bun';
+
+import { hashPassword } from '#core/auth/password';
+import { transformImageContents } from '#core/media/imageTransform';
+import { createS3Client, LocalStorageDriver, S3StorageDriver } from '#core/storage/storage';
 
 import { staticFileResponse } from '../src/bootstrap/web/staticFileResponse';
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
@@ -84,7 +81,7 @@ async function generated() {
 	const fixture = await createGeneratedSecurityApp(
 		'none',
 		['--auth=cookie', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
-		{ runtimeRole: 'dedicated' },
+		{ runtimeRole: 'dedicated', sources: true },
 	);
 
 	try {
@@ -111,7 +108,7 @@ async function generated() {
 				[
 					process.execPath,
 					...(migrate
-						? [join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate']
+						? [join(fixture.app, 'node_modules/.bin/strata'), 'migrate']
 						: [join(import.meta.dir, 'bench-boot.ts')]),
 				],
 				{

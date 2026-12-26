@@ -1,7 +1,6 @@
 import { Buffer } from 'node:buffer';
 
-import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
-
+import { BadRequestError, PayloadTooLargeError } from '../errors/http';
 import type { StreamingStorage } from '../storage/storage';
 
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';

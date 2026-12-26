@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import { parseQueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRunner';
+import { parseQueueJobEnvelope, runQueueJob } from '#core/queue/jobRunner';
 
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
@@ -129,8 +129,8 @@ describe('runQueueJob', () => {
 			{
 				runAttempt: (
 					_envelope: unknown,
-					context: import('@getstrata/core/queue').JobContext,
-					work: (context: import('@getstrata/core/queue').JobContext) => Promise<void>,
+					context: import('#core/queue/index').JobContext,
+					work: (context: import('#core/queue/index').JobContext) => Promise<void>,
 				) => work(context),
 				recordFailure: async () => {
 					failures++;

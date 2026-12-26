@@ -71,7 +71,7 @@ export async function serveApplication(
 	}
 
 	const { LifecycleCoordinator, installGracefulShutdownSignals } =
-		await import('@getstrata/core/lifecycle/gracefulShutdown');
+		await import('#core/lifecycle/gracefulShutdown');
 
 	// The boot snapshot's timeout, not one read again from the process environment.
 	const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: app.config.shutdownTimeoutMs });

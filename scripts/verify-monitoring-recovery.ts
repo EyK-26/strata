@@ -5,8 +5,9 @@ import { createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
+
+import { streamQueueKey } from '#core/queue/redisQueue';
 
 import {
 	availablePort,

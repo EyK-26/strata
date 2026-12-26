@@ -3,18 +3,18 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { generateTotp, generateTotpSecret } from '#core/security/totp';
 
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+} from '../../../packages/create-strata/src/parseArgs.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import type { SeedContext } from '../../../src/bootstrap/contracts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -265,7 +265,7 @@ describe('starter security flows', () => {
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
-			const { verifyPassword } = await import('@getstrata/core/auth/password');
+			const { verifyPassword } = await import('#core/auth/password');
 
 			await command.seed(async ({ accounts, database }: SeedContext) => {
 				const account = { email: 'seeded-twice@example.test', password: 'FactoryPassword!123' };

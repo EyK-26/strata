@@ -1,27 +1,27 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineTable } from '@getstrata/core/database/table';
-import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
-import { etagFromResource } from '@getstrata/core/http/etag';
-import type { RouteRequest } from '@getstrata/core/http/route';
+import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
+import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import type { AuthUser } from '#core/auth/authContext';
+import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineTable } from '#core/database/table';
+import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
+import { etagFromResource } from '#core/http/etag';
+import type { RouteRequest } from '#core/http/route';
 import {
 	type RouteModelAuthorization,
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
 	securedBindRouteModelByKey,
-} from '@getstrata/core/http/securedRouteModelBinding';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+} from '#core/http/securedRouteModelBinding';
+import { createApplication } from '#core/runtime/application';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';

@@ -1,11 +1,10 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { candidatePackage } from '../../scripts/candidate-packages';
+import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages';
 import { writeFakeApplication } from '../unit/cli/fakeApplication';
 
 async function ready(path: string) {
@@ -62,26 +61,13 @@ function killExitedOrRunning(pid: number) {
 test('installed CLI start, run and dev supervise real children through candidate packages', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-packed-child-'));
 
-	const archives: Record<string, string> = {};
-
 	const reports: unknown[] = [];
 
 	try {
-		const dependencies: Record<string, string> = {};
+		const manifest = { private: true, type: 'module', dependencies: {} };
 
-		for (const part of ['core', 'bootstrap', 'cli'] as const) {
-			const archive = await candidatePackage(part, directory);
-
-			archives[part] = createHash('sha256')
-				.update(await readFile(archive))
-				.digest('hex');
-			dependencies[`@getstrata/${part}`] = `file:${archive}`;
-		}
-
-		await writeFile(
-			join(directory, 'package.json'),
-			JSON.stringify({ private: true, type: 'module', dependencies }),
-		);
+		useStrataPackage(manifest, await candidatePackage('sources', directory), 'sources');
+		await writeFile(join(directory, 'package.json'), JSON.stringify(manifest));
 		const install = Bun.spawnSync([process.execPath, 'install', '--ignore-scripts'], {
 			cwd: directory,
 			stdout: 'pipe',
@@ -90,17 +76,8 @@ test('installed CLI start, run and dev supervise real children through candidate
 		});
 
 		assert.equal(install.exitCode, 0, install.stderr.toString());
-		for (const name of Object.keys(dependencies)) {
-			const destination = join(directory, 'node_modules', name);
 
-			assert.equal(
-				await realpath(destination),
-				destination,
-				'Candidate package must not be a workspace symlink',
-			);
-		}
-
-		const cli = join(directory, 'node_modules/@getstrata/cli/cli.ts');
+		const cli = join(directory, 'node_modules/.bin/strata');
 
 		for (const command of ['start', 'run', 'dev'] as const) {
 			const root = join(directory, command);
@@ -155,7 +132,7 @@ test('installed CLI start, run and dev supervise real children through candidate
 					report.argv,
 					command === 'run' ? ['literal argument', '--literal-flag'] : [],
 				);
-				assert.ok(report.core.startsWith(`file://${directory}/node_modules/@getstrata/core/`));
+				assert.ok(report.core.startsWith(`file://${directory}/node_modules/@getstrata/framework/`));
 				parent.kill(command === 'run' ? 'SIGINT' : 'SIGTERM');
 				const exitCode = await parent.exited;
 
@@ -188,7 +165,7 @@ test('installed CLI start, run and dev supervise real children through candidate
 			}
 		}
 
-		console.log(JSON.stringify({ archives, reports, ownershipScope: 'direct parent/child only' }));
+		console.log(JSON.stringify({ reports, ownershipScope: 'direct parent/child only' }));
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

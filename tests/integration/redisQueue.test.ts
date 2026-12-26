@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 
 const jobRegistry = new JobRegistry();
+
+import { RedisClient } from 'bun';
 
 import {
 	QUEUE_DEFAULT_KEY,
@@ -14,8 +16,7 @@ import {
 	queueKeyForPriority,
 	RedisStreamsQueue,
 	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
 
 describe('redis queue', () => {
 	const redisUrl = `${process.env.REDIS_URL ?? 'redis://redis:6379'}/15`;

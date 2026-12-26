@@ -1,5 +1,3 @@
-import { QueryInputError, withDatabaseErrorHandling } from '@getstrata/core/database/errors';
-
 import type { KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 import {
 	buildPaginationMeta,
@@ -9,6 +7,7 @@ import {
 
 import { numericAggregateValue, safeAggregateCount } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
+import { QueryInputError, withDatabaseErrorHandling } from './errors';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import { capQueryLimit, normalizeOrderBy } from './queryClauses.ts';

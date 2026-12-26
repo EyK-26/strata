@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

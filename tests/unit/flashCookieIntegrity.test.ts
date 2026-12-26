@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import {
-	createFlashCookie,
-	type FlashSessionOptions,
-	pullFlash,
-} from '@getstrata/core/http/flashSession';
+import { createFlashCookie, type FlashSessionOptions, pullFlash } from '#core/http/flashSession';
 
 import { purposeKey } from '../../src/core/security/purposeKey';
 

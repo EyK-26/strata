@@ -3,9 +3,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeControllerCommand } from '../../../packages/strata-cli/src/scaffold/makeController.ts';
-import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule.ts';
-import { renderRlsModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderRlsModule.ts';
+import { makeControllerCommand } from '#cli/scaffold/makeController';
+import { renderModuleScaffold } from '#cli/scaffold/renderModule';
+import { renderRlsModuleScaffold } from '#cli/scaffold/renderRlsModule';
 
 const directories: string[] = [];
 

@@ -5,8 +5,8 @@
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies, AppRouteMap } from '../contracts';

@@ -2,11 +2,7 @@
  * One visitor of the application under test: its own cookies and credential, and requests that
  * go through the whole HTTP pipeline in process.
  */
-import {
-	createCsrfTokenCookie,
-	csrfCookieName,
-	type CsrfTokenOptions,
-} from '@getstrata/core/http/csrfToken';
+import { createCsrfTokenCookie, csrfCookieName, type CsrfTokenOptions } from '#core/http/csrfToken';
 
 import type { RouteTarget } from '../router/types';
 

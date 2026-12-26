@@ -94,13 +94,23 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 };
 
-const REEXPORT = /export (type )?\{([^}]*)\} from '@getstrata\/(?:core|bootstrap)\/[^']+';/g;
+const REEXPORT = /export (type )?\{([^}]*)\} from '#(?:core|bootstrap)\/[^']+';/g;
 
 const words = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
 const sorted = (names: readonly string[]) => [...names].sort();
 
 describe('@getstrata/framework', () => {
+	test('the package exports these paths and no other', () => {
+		const { exports } = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8'));
+
+		expect(Object.keys(exports).sort()).toEqual(
+			Object.keys(SURFACE)
+				.map((path) => `./${path}`)
+				.sort(),
+		);
+	});
+
 	test('publishes the listed paths and no root', () => {
 		const paths = sorted(Object.keys(SURFACE));
 

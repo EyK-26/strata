@@ -3,58 +3,26 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	bootApplication,
-	type BootstrappedApp,
-	defineApplication,
-} from '@getstrata/bootstrap/application';
-import { defineAuth } from '@getstrata/bootstrap/auth/accounts';
-import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
-import * as Core from '@getstrata/core';
-import {
-	defineModel,
-	type ModelBinding,
-	type ModelState,
-} from '@getstrata/core/database/definitions';
-import * as Models from '@getstrata/core/database/model';
-import { defineModel as defineAccountModel, field, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { TableQuery } from '@getstrata/core/database/tableQuery';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import {
-	createIdentityQueue,
-	createQueueHandoff,
-	QueueHandoffError,
-} from '@getstrata/core/queue/queueHandoff';
-import {
-	createFailedJobService,
-	createSystemQueueServices,
-} from '@getstrata/core/queue/queueServices';
+import { RedisClient, SQL } from 'bun';
+
+import { bootApplication, type BootstrappedApp, defineApplication } from '#bootstrap/application';
+import { defineAuth } from '#bootstrap/auth/accounts';
+import { createHttpKernel } from '#bootstrap/httpKernel';
+import { defineModel, type ModelBinding, type ModelState } from '#core/database/definitions';
+import { defineModel as defineAccountModel, field, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { createFailedJobService, createSystemQueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	streamDeadLetterKey,
 	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient, SQL } from 'bun';
-
-/** The kernel is internal to the package: routes of a hand-composed server reach it by file. */
-type Kernel = {
-	route(
-		handler: BusinessRouteHandler,
-		options: { readonly auth?: 'required'; readonly signed?: boolean },
-	): (request: Request) => Promise<Response>;
-	dispose(): void;
-};
-
-const { createHttpKernel } = (await import(
-	new URL(
-		'../internal/httpKernel.js',
-		import.meta.resolve('@getstrata/bootstrap/persistenceInvocation'),
-	).href
-)) as { createHttpKernel(dependencies: BootstrappedApp['context']['dependencies']): Kernel };
+} from '#core/queue/redisQueue';
 
 type Row = { id: number; title: string };
 /** The account model the auth definition needs; no request here signs in. */
@@ -91,42 +59,6 @@ const note = defineModel<Row, 'id', Note, readonly []>({
 	construct: (state, binding, source) => new Note(state, binding, source),
 });
 
-/** Installed type exclusions; deliberately never invoked. */
-function excludedPublicAuthority() {
-	// @ts-expect-error Internal native binding inspectors are not root public API.
-	Core.getModelBinding;
-	// @ts-expect-error The model base requires an explicit execution scope and definition.
-	Model.find(1);
-}
-void excludedPublicAuthority;
-assert.equal(Core.Model, Model);
-assert.equal(Core.TableQuery, TableQuery);
-assert.equal('getModelBinding' in Core, false);
-assert.equal('createBoundModel' in Models, false);
-for (const name of [
-	'snapshotModelQuery',
-	'BaseRepository',
-	'RepositoryQuery',
-	'getModelBinding',
-	'modelFacade',
-]) {
-	assert.equal(name in Core, false);
-	assert.equal(name in Models, false);
-}
-for (const specifier of [
-	'#strata-orm-internal',
-	'#strata-orm-runtime',
-	'@getstrata/core/database/ormInternal',
-	'@getstrata/core/database/modelRegistry',
-	'@getstrata/core/database/modelQuery',
-	'@getstrata/core/database/baseRepository',
-	'@getstrata/core/dist/ormRuntime.js',
-]) {
-	await assert.rejects(
-		import(specifier),
-		'Package-private native artifacts must remain unreachable to external consumers',
-	);
-}
 // Each application owns one database: the same table names exist once per application. The
 // consumer creates the databases, roles and tables itself because it is copied out of the
 // repository; each application boots through bootApplication with row-level security.
@@ -379,16 +311,14 @@ try {
 			)(new Request(wrong, { headers: { accept: 'application/json' } }));
 			assert.equal(denied.status, 403);
 		}
-		// Root workers must catch the same canonical admission error thrown by granular services.
-		assert.equal((Core as Record<string, unknown>).QueueHandoffError, QueueHandoffError);
 		const queueApp = booted[0];
 		assert.ok(queueApp);
 		const queueLabel = labels[0];
 		const redis = new RedisClient(redisUrl);
 		try {
 			for (const [Producer, Worker] of [
-				[Core.RedisStreamsQueue, RedisStreamsWorker],
-				[RedisStreamsQueue, Core.RedisStreamsWorker],
+				[RedisStreamsQueue, RedisStreamsWorker],
+				[RedisStreamsQueue, RedisStreamsWorker],
 			] as const) {
 				const keys = ['high', 'default', 'low'].map(
 					(name) => `strata:packed-handoff:${crypto.randomUUID()}:${name}`,
@@ -404,8 +334,8 @@ try {
 				const registry = new JobRegistry();
 				let factories = 0;
 				let handled = 0;
-				class PackedJob extends Core.Job {
-					async handle(_payload: object, context?: import('@getstrata/core/queue').JobContext) {
+				class PackedJob extends Job {
+					async handle(_payload: object, context?: import('#core/queue/index').JobContext) {
 						handled++;
 						assert.deepEqual(context?.actor, { kind: 'principal', claims: { id: 7 } });
 						assert.deepEqual(context?.tenant, { id: 1, slug: 'packed' });
@@ -501,19 +431,10 @@ try {
 			JSON.stringify({
 				canonicalClasses: true,
 				packedQueueHandoff: true,
-				privateArtifactsHidden: true,
 				privateStateBind: true,
 				definitionIsolation: true,
 				actualCommandAndHttp: true,
 				overlappingHttpAndAppSecrets: true,
-				paths: [
-					import.meta.resolve('@getstrata/core'),
-					import.meta.resolve('@getstrata/core/database/model'),
-					import.meta.resolve('@getstrata/core/database/tableQuery'),
-					import.meta.resolve('@getstrata/core/database/definitions'),
-					import.meta.resolve('@getstrata/bootstrap/application'),
-					import.meta.resolve('@getstrata/bootstrap/persistenceInvocation'),
-				],
 			}),
 		);
 	} finally {

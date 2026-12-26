@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
+import { Policy, PolicyGate } from '#core/auth/policy';
 
 class DefaultPolicy extends Policy {}
 
-import { PolicyDeniedError } from '@getstrata/core/auth/policy';
+import { PolicyDeniedError } from '#core/auth/policy';
 
 class OrganizationRecord {
 	constructor(

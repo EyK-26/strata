@@ -1,4 +1,4 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
 
 import type { ModuleServices } from './contracts';
 import type { UrlFor } from './router/types';

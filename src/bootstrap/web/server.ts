@@ -1,14 +1,16 @@
 import { resolve } from 'node:path';
 
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import { InternalServerError, NotFoundError } from '@getstrata/core/errors/http';
-import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
+import type { HTMLBundle, Serve, Server } from 'bun';
+
+import type { AppRouteDeclarations } from '#core/contracts/di';
+import { InternalServerError, NotFoundError } from '#core/errors/http';
+import { requestPrefersJson } from '#core/http/contentNegotiation';
 import {
 	type CorsOptions,
 	createCorsMiddleware,
 	resolveCorsConfig,
-} from '@getstrata/core/http/corsMiddleware';
-import { NO_PROXY_TRUST, type ProxyTrust } from '@getstrata/core/http/proxyTrust';
+} from '#core/http/corsMiddleware';
+import { NO_PROXY_TRUST, type ProxyTrust } from '#core/http/proxyTrust';
 import {
 	currentRequestMeta,
 	type JsonErrorRenderer,
@@ -16,23 +18,21 @@ import {
 	requestMetaContext,
 	resolveRequestId,
 	runWithRequestMeta,
-} from '@getstrata/core/http/requestMetaContext';
-import { errorResponse } from '@getstrata/core/http/response';
+} from '#core/http/requestMetaContext';
+import { errorResponse } from '#core/http/response';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
 	ShutdownPhase,
-} from '@getstrata/core/lifecycle/gracefulShutdown';
-import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
-import type { WebErrorView } from '@getstrata/core/view';
-import { notFoundHtmlResponse } from '@getstrata/core/view';
-import type { HTMLBundle, Serve, Server } from 'bun';
-
-import { dispatchOwnedRoute, readOwnedRouteDispatch, scimMiddleware } from '#strata-http-route';
+} from '#core/lifecycle/gracefulShutdown';
+import { appLogger, type LogWriter, runWithLogger } from '#core/logging/logger';
+import type { WebErrorView } from '#core/view/index';
+import { notFoundHtmlResponse } from '#core/view/index';
 
 import type { AppNativeRouteValue } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { readHttpRoutePolicy } from '../httpRoutePolicy';
+import { dispatchOwnedRoute, readOwnedRouteDispatch, scimMiddleware } from '../ownedHttpRoute';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { compileRouteMap } from '../routeCompiler';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
@@ -963,7 +963,7 @@ function isNativeListenConflict(error: unknown): boolean {
 /** Native transport descriptor owned by the same Application journal as persistence. */
 export function webServerResource<T = unknown>(
 	options: Omit<WebServerOptions<T>, 'lifecycle'>,
-): import('@getstrata/core/contracts/application').ResourceSpec<Server<T>> {
+): import('#core/contracts/application').ResourceSpec<Server<T>> {
 	const hooks = new Map<ShutdownPhase, ShutdownHandler[]>();
 
 	let stopping = false;
@@ -979,7 +979,7 @@ export function webServerResource<T = unknown>(
 
 	const run = async (
 		phase: ShutdownPhase,
-		context: import('@getstrata/core/contracts/application').CleanupContext,
+		context: import('#core/contracts/application').CleanupContext,
 	) => {
 		for (const hook of hooks.get(phase) ?? []) {
 			await hook(context);

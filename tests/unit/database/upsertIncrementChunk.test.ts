@@ -1,12 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import {
-	buildIncrementQuery,
-	buildSelectQuery,
-	buildUpsertQuery,
-} from '@getstrata/core/database/query';
-import { defineTable } from '@getstrata/core/database/table';
+import { currentSqlDialect } from '#core/database/dialect';
+import { buildIncrementQuery, buildSelectQuery, buildUpsertQuery } from '#core/database/query';
+import { defineTable } from '#core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';

@@ -1,18 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
-import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { registerDefaultJobs } from '#bootstrap/queue/defaultJobs';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import { type QueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRunner';
-import {
-	QUEUE_DEFAULT_KEY,
-	RedisStreamsQueue,
-	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
+
+import { type QueueJobEnvelope, runQueueJob } from '#core/queue/jobRunner';
+import { QUEUE_DEFAULT_KEY, RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
 
 import { withQueuePersistence } from '../helpers/queuePersistence';
 

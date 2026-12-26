@@ -2,15 +2,15 @@
 import { afterEach } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { buildApplication } from '@getstrata/bootstrap/application';
-import type { OpenOutcome, ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { Schema } from '@getstrata/core/database/schema';
-import type { DatabaseSession, SqlStatement } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { buildApplication } from '#bootstrap/application';
+import type { OpenOutcome, ResourceSpec } from '#core/contracts/application';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { Schema } from '#core/database/schema/index';
+import type { DatabaseSession, SqlStatement } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 interface NativeTransaction {
 	execute: DatabaseSession['execute'];
@@ -45,8 +45,8 @@ export async function withIsolatedBoundDatabase<T>(
 ): Promise<T> {
 	const engine = process.env.QUALIFICATION_DATABASE;
 	assert.ok(engine === 'postgres');
-	const { resolveDatabaseOptions }: typeof import('@getstrata/bootstrap/databaseCommands') =
-		await import('@getstrata/bootstrap/databaseCommands');
+	const { resolveDatabaseOptions }: typeof import('#bootstrap/databaseCommands') =
+		await import('#bootstrap/databaseCommands');
 	const { default: definition } = await import(new URL('./src/app.ts', import.meta.url).href);
 	const { migrations } = await buildApplication(definition, { root: import.meta.dir });
 	const runSchema = (schema: Parameters<typeof Schema.run>[1]) =>

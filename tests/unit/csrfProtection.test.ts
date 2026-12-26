@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createCsrfProtection } from '@getstrata/core/http/csrfProtection';
+import { createCsrfProtection } from '#core/http/csrfProtection';
 
 describe('createCsrfProtection', () => {
 	test('generates and verifies tokens with Bun.CSRF', () => {

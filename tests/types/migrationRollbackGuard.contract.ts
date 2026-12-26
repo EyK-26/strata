@@ -1,4 +1,4 @@
-import type { Migration, MigrationDownContext } from '@getstrata/core/database/migrations/types';
+import type { Migration, MigrationDownContext } from '#core/database/migrations/types';
 
 import {
 	guardMigrationRollback,

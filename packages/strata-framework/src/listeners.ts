@@ -2,4 +2,4 @@ export {
 	defineDurableListener,
 	defineEventListener,
 	defineModelListener,
-} from '@getstrata/bootstrap/listeners';
+} from '#bootstrap/listeners';

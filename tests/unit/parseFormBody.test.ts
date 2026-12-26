@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
-import { formDataToRecord, parseFormBody } from '@getstrata/core/http/parseFormBody';
+import { BadRequestError, PayloadTooLargeError } from '#core/errors/http';
+import { formDataToRecord, parseFormBody } from '#core/http/parseFormBody';
 
 describe('parseFormBody', () => {
 	test('rejects requests without a form content type', async () => {

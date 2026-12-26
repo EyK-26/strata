@@ -7,7 +7,7 @@ import {
 	flashSessionOptionsFromEnvironment,
 	pullFlash,
 	withFlashClear,
-} from '@getstrata/core/http/flashSession';
+} from '#core/http/flashSession';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

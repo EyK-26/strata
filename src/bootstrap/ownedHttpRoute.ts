@@ -1,5 +1,5 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { Middleware } from '@getstrata/core/http/middleware';
+import { createServiceToken } from '#core/contracts/token';
+import type { Middleware } from '#core/http/middleware';
 
 import type {
 	BusinessRequestPorts,

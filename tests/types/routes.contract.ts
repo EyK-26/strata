@@ -1,7 +1,7 @@
-/** Compile-time contract of `@getstrata/bootstrap/routes`; checked by `bun run check`. */
+/** Compile-time contract of `#bootstrap/routes`; checked by `bun run check`. */
 import { expectTypeOf } from 'bun:test';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
+import type { AppModule } from '#bootstrap/contracts';
 import {
 	type Context,
 	defineRoutes,
@@ -13,14 +13,14 @@ import {
 	redirect,
 	resource,
 	view,
-} from '@getstrata/bootstrap/routes';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { Policy, recordPolicy } from '@getstrata/core/auth/policy';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import type { PaginationQuery } from '@getstrata/core/http/pagination';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { rule } from '@getstrata/core/validation/rules';
+} from '#bootstrap/routes';
+import type { AuthUser } from '#core/auth/authContext';
+import { Policy, recordPolicy } from '#core/auth/policy';
+import { defineModel, field } from '#core/database/model';
+import { FormRequest } from '#core/http/formRequest';
+import type { PaginationQuery } from '#core/http/pagination';
+import { defineJsonResource } from '#core/http/resources';
+import { rule } from '#core/validation/rules';
 
 import type { UrlOf } from '../../src/bootstrap/router/types';
 

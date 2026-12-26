@@ -1,29 +1,27 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import {
-	parseLoginCredentials,
-	parseTokenCredentials,
-} from '@getstrata/bootstrap/auth/accountWorkflows';
+import { SQL } from 'bun';
+
+import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountWorkflows';
 import {
 	type AccountRequestPorts,
 	type AccountServicesOptions,
 	createAccountServices,
 	defineAccountDirectory,
 	enterpriseIdentityBinding,
-} from '@getstrata/bootstrap/auth/accounts';
-import { createHttpPersistence } from '@getstrata/bootstrap/httpPersistence';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { ValidationError } from '@getstrata/core/errors/http';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
-import type { MailMessage } from '@getstrata/core/mail/mailer';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { encodeBase32, generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
-import { SQL } from 'bun';
+} from '#bootstrap/auth/accounts';
+import { createHttpPersistence } from '#bootstrap/httpPersistence';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { runWithAuthContext } from '#core/auth/authContext';
+import { hashPassword, verifyPassword } from '#core/auth/password';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { ValidationError } from '#core/errors/http';
+import { Logger, runWithLogger } from '#core/logging/logger';
+import type { MailMessage } from '#core/mail/mailer';
+import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
+import { AuthEvents } from '#core/security/securityEvents';
+import { encodeBase32, generateTotp, generateTotpSecret } from '#core/security/totp';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {

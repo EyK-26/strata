@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { withCommandCleanup } from '../../../packages/strata-cli/src/commandCleanup.ts';
-import { createQueueFailedCommands } from '../../../packages/strata-cli/src/queueFailed.ts';
+import { withCommandCleanup } from '#cli/commandCleanup';
+import { createQueueFailedCommands } from '#cli/queueFailed';
 
 test('one-shot cleanup runs once after success and preserves undefined results', async () => {
 	const seen: string[] = [];

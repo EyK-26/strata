@@ -2,9 +2,9 @@ import {
 	cacheEnvSchema,
 	type CreateCacheStoreOptions,
 	snapshotCacheStoreOptions,
-} from '@getstrata/core/cache/createCacheStore';
-import { resolveEnv } from '@getstrata/core/config/envSchema';
-import { isTenancyEnabled } from '@getstrata/core/tenant/tenancyConfig';
+} from '#core/cache/createCacheStore';
+import { resolveEnv } from '#core/config/envSchema';
+import { isTenancyEnabled } from '#core/tenant/tenancyConfig';
 
 /**
  * The application cache options an environment selects, shared by every construction path.

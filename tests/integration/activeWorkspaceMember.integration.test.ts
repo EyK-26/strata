@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { createAccountSchemaMigration } from '@getstrata/bootstrap/auth/accountSchema';
-import { activeWorkspaceMember } from '@getstrata/bootstrap/membershipService';
-import { DB } from '@getstrata/core/database/model';
+import { createAccountSchemaMigration } from '#bootstrap/auth/accountSchema';
+import { activeWorkspaceMember } from '#bootstrap/membershipService';
+import { DB } from '#core/database/model';
 
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 

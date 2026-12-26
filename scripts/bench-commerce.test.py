@@ -153,7 +153,7 @@ class ComparisonValidation(unittest.TestCase):
     def test_rejects_a_package_set_that_changes_between_rounds(self):
         rows = run(quick=True)
         next(row for row in reversed(rows) if row["side"] == "A")["packages"] = dict(rows[-1]["packages"], **{
-            "@getstrata/core": "sha512-" + "C" * 86 + "=="})
+            "@getstrata/framework": "sha512-" + "C" * 86 + "=="})
         with self.assertRaisesRegex(ValueError, "package set changed"):
             BENCH["validate"](rows)
 

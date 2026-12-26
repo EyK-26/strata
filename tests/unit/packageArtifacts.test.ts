@@ -3,8 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { outdatedBunRefusal } from '../../packages/strata-cli/src/bunVersion.ts';
-import { assertBootstrapImport, bootstrapSourceFor } from '../../scripts/build-bootstrap.ts';
 import {
 	rewriteDeclarationSource,
 	rewriteDeclarationTree,
@@ -12,6 +10,7 @@ import {
 import {
 	bunMinimum,
 	outdatedBunMessage,
+	runtimeExitBanner,
 	runtimeGuardBanner,
 	unsupportedRuntimeMessage,
 } from '../../scripts/runtime-guard.ts';
@@ -84,191 +83,133 @@ describe('declaration specifier rewriting', () => {
 	});
 });
 
-describe('bootstrap single-graph build', () => {
-	const repository = '/repo';
-
-	const exported = new Set(['events', 'web/session']);
-
-	test('package specifiers resolve to the one source module', () => {
-		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap', exported)).toBe(
-			'/repo/src/bootstrap/public-api.ts',
-		);
-		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap/events', exported)).toBe(
-			'/repo/src/bootstrap/events.ts',
-		);
-		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap/web/session', exported)).toBe(
-			'/repo/src/bootstrap/web/session.ts',
-		);
-		expect(bootstrapSourceFor(repository, '#strata-http-route', exported)).toBe(
-			'/repo/src/bootstrap/ownedHttpRoute.ts',
-		);
-		expect(bootstrapSourceFor(repository, '@getstrata/core/mail/mailer', exported)).toBeUndefined();
-		expect(() => bootstrapSourceFor(repository, '@getstrata/bootstrap/secret', exported)).toThrow(
-			'unexported bootstrap subpath',
-		);
-	});
-
-	test('bootstrap never inlines core or application sources by relative path', () => {
-		expect(() =>
-			assertBootstrapImport(
-				repository,
-				'/repo/src/bootstrap/application.ts',
-				'/repo/src/core/runtime/executionContext',
-			),
-		).toThrow('src/bootstrap/application.ts imports src/core/runtime/executionContext');
-		expect(() =>
-			assertBootstrapImport(
-				repository,
-				'/repo/src/bootstrap/httpResponsePolicy.ts',
-				'/repo/src/config/queue',
-			),
-		).toThrow('public @getstrata/core subpath');
-		expect(() =>
-			assertBootstrapImport(
-				repository,
-				'/repo/src/bootstrap/httpResponsePolicy.ts',
-				'/repo/src/bootstrap/application/config',
-			),
-		).not.toThrow();
-		expect(() =>
-			assertBootstrapImport(repository, '/tmp/staging/index.ts', '/tmp/staging/other'),
-		).not.toThrow();
-	});
-});
-
 describe('runtime guard', () => {
 	test('names the package and the Bun range', () => {
-		expect(unsupportedRuntimeMessage('@getstrata/core', '>=1.5.0')).toBe(
-			'@getstrata/core requires Bun >= 1.5.0. It does not run on Node.js or other runtimes; run it with bun.',
+		expect(unsupportedRuntimeMessage('@getstrata/framework', '>=1.5.0')).toBe(
+			'@getstrata/framework requires Bun >= 1.5.0. It does not run on Node.js or other runtimes; run it with bun.',
 		);
 	});
 
 	test('the banner throws outside Bun', () => {
-		const banner = runtimeGuardBanner('@getstrata/core', '>=1.5.0');
+		const banner = runtimeGuardBanner('@getstrata/framework', '>=1.5.0');
 
 		expect(() => new Function(banner)()).not.toThrow();
 		// A foreign runtime: the banner sees a global object without Bun.
 		expect(() => new Function('globalThis', banner)({})).toThrow(
-			'@getstrata/core requires Bun >= 1.5.0',
+			'@getstrata/framework requires Bun >= 1.5.0',
 		);
 	});
 
 	test('the banner refuses a Bun older than the minimum and accepts it and later releases', () => {
-		const banner = runtimeGuardBanner('@getstrata/core', '>=1.5.0');
+		const banner = runtimeGuardBanner('@getstrata/framework', '>=1.5.0');
 
 		const load = (version: string) => () =>
 			new Function('globalThis', banner)({ Bun: { version, semver: Bun.semver } });
 
 		for (const older of ['1.4.5', '1.4.999', '1.5.0-canary.1', '0.9.0']) {
-			expect(load(older)).toThrow(outdatedBunMessage('@getstrata/core', '>=1.5.0', older));
+			expect(load(older)).toThrow(outdatedBunMessage('@getstrata/framework', '>=1.5.0', older));
 		}
 
 		for (const supported of ['1.5.0', '1.5.1', '1.6.0-canary.3+abc', '2.0.0']) {
 			expect(load(supported)).not.toThrow();
 		}
 
-		expect(outdatedBunMessage('@getstrata/core', '>=1.5.0', '1.4.5')).toBe(
-			'@getstrata/core requires Bun >= 1.5.0, but this is Bun 1.4.5. Run bun upgrade.',
+		expect(outdatedBunMessage('@getstrata/framework', '>=1.5.0', '1.4.5')).toBe(
+			'@getstrata/framework requires Bun >= 1.5.0, but this is Bun 1.4.5. Run bun upgrade.',
 		);
 	});
 
 	test('the banner needs a bare ">=" minimum', () => {
 		expect(bunMinimum('>= 1.5.0')).toBe('1.5.0');
 		for (const range of ['^1.5.0', '>=1.5', '>=1.5.0 <2', '1.5.0']) {
-			expect(() => runtimeGuardBanner('@getstrata/core', range)).toThrow(
+			expect(() => runtimeGuardBanner('@getstrata/framework', range)).toThrow(
 				`engines.bun must be a ">=" minimum, got "${range}".`,
 			);
 		}
 	});
 
-	test("the CLI refuses a Bun older than its engines minimum with the packages' message", async () => {
-		const manifest = await Bun.file(
-			join(import.meta.dir, '../../packages/strata-cli/package.json'),
-		).json();
+	test('the command refuses with the same message, printed, and exits', () => {
+		const banner = runtimeExitBanner('@getstrata/framework', '>=1.5.0');
 
-		for (const older of ['1.4.5', '1.5.0-canary.1']) {
-			expect(outdatedBunRefusal(older)).toBe(
-				outdatedBunMessage(manifest.name, manifest.engines.bun, older),
+		const printed: unknown[] = [];
+
+		const load = (globals: object) => () =>
+			new Function('globalThis', 'console', 'process', banner)(
+				globals,
+				{ error: (line: unknown) => printed.push(line) },
+				{
+					exit: (code: number) => {
+						throw new Error(`exit ${code}`);
+					},
+				},
 			);
-		}
 
-		for (const supported of [bunMinimum(manifest.engines.bun), '1.6.0-canary.3', Bun.version]) {
-			expect(outdatedBunRefusal(supported)).toBeUndefined();
-		}
-
-		expect(outdatedBunRefusal('1.5.9', '>=1.6.0')).toBe(
-			'@getstrata/cli requires Bun >= 1.6.0, but this is Bun 1.5.9. Run bun upgrade.',
-		);
+		expect(load({ Bun: { version: '1.4.5', semver: Bun.semver } })).toThrow('exit 1');
+		expect(load({})).toThrow('exit 1');
+		expect(load({ Bun: { version: '1.5.0', semver: Bun.semver } })).not.toThrow();
+		expect(printed).toEqual([
+			outdatedBunMessage('@getstrata/framework', '>=1.5.0', '1.4.5'),
+			unsupportedRuntimeMessage('@getstrata/framework', '>=1.5.0'),
+		]);
 	});
 });
 
 describe('packed package dependency check', () => {
-	const peers = new Map([
-		['@getstrata/core', new Set(['@getstrata/core', '@getstrata/core/mail/mailer'])],
-	]);
+	const manifest = {
+		name: '@getstrata/framework',
+		peerDependencies: { react: '^19.0.0' },
+	};
 
 	test('collects bare imports outside comments', () => {
 		expect(
 			bareImports(
 				[
-					'import { a } from "@getstrata/core/mail/mailer";',
+					'import { a } from "react/jsx-runtime";',
 					"const b = await import('@simplewebauthn/server');",
 					"import './side-effect.js';",
-					"import x from '#strata-http-route';",
+					"import x from '#cli/serveEntry';",
 					' * import { c } from "commented-out";',
 					`const t = \`import { m } from "\${modelImport}"\`;`,
 				].join('\n'),
 			),
-		).toEqual(['@getstrata/core/mail/mailer', '@simplewebauthn/server']);
+		).toEqual(['react/jsx-runtime', '@simplewebauthn/server']);
 		expect(packageOf('@scope/name/sub/path')).toBe('@scope/name');
 		expect(packageOf('xml-crypto/lib')).toBe('xml-crypto');
 	});
 
-	test('undeclared packages and unexported peer subpaths are reported', () => {
-		const manifest = {
-			name: '@getstrata/bootstrap',
-			peerDependencies: { '@getstrata/core': '^7.0.0' },
-		};
-
+	test('undeclared packages are reported', () => {
 		expect(
 			undeclaredImports(
 				manifest,
 				[
 					'import type { X } from "@simplewebauthn/server";',
-					'import { y } from "@getstrata/core/mail/mailer";',
-					'import { z } from "@getstrata/core/auth/jwt";',
+					'import { y } from "react";',
 					'import { join } from "node:path";',
 					'import { SQL } from "bun";',
 					'import { readFile } from "fs/promises";',
-					'import { self } from "@getstrata/bootstrap/routePlan";',
+					'import { self } from "@getstrata/framework/http";',
 				].join('\n'),
-				peers,
 			),
-		).toEqual([
-			'@simplewebauthn/server (not a dependency or peer of @getstrata/bootstrap)',
-			'@getstrata/core/auth/jwt (not an export of @getstrata/core)',
-		]);
+		).toEqual(['@simplewebauthn/server (not a dependency or peer of @getstrata/framework)']);
 	});
 
-	test('code that only writes the framework package name does not import it', () => {
-		const manifest = { name: '@getstrata/cli' };
+	test('code that only writes a package name does not import it', () => {
+		const written = `const file = "import { z } from 'zod';";`;
 
-		const written = `const file = "import { z } from '@getstrata/framework/http';";`;
+		const imported = `import { z } from 'zod';\nz();`;
 
-		const imported = `import { z } from '@getstrata/framework/http';\nz();`;
+		const missing = ['zod (not a dependency or peer of @getstrata/framework)'];
 
-		const missing = ['@getstrata/framework/http (not a dependency or peer of @getstrata/cli)'];
-
-		expect(undeclaredImports(manifest, written, peers, true)).toEqual([]);
-		expect(undeclaredImports(manifest, imported, peers, true)).toEqual(missing);
+		expect(undeclaredImports(manifest, written, true)).toEqual([]);
+		expect(undeclaredImports(manifest, imported, true)).toEqual(missing);
 		// A declaration keeps the specifiers it names.
-		expect(undeclaredImports(manifest, written, peers)).toEqual(missing);
+		expect(undeclaredImports(manifest, written)).toEqual(missing);
 	});
 
 	test('every export key becomes an import specifier', () => {
-		expect(
-			exportSpecifiers({ name: '@getstrata/cli', exports: { '.': {}, './initialAdmin': {} } }),
-		).toEqual(['@getstrata/cli', '@getstrata/cli/initialAdmin']);
+		expect(exportSpecifiers({ name: '@getstrata/framework', exports: { './model': {} } })).toEqual([
+			'@getstrata/framework/model',
+		]);
 	});
 });
 

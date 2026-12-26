@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { dehydrateValue } from '@getstrata/core/database/model';
+import { dehydrateValue } from '#core/database/model';
 
 test('hashed casts preserve complete Bun bcrypt and Argon2 hashes without hashing or verification', async () => {
 	const bcrypt = await Bun.password.hash('existing password', { algorithm: 'bcrypt', cost: 4 });

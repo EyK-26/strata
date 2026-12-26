@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { LogMailDriver, Mailer } from '@getstrata/core/mail/mailer';
+import { LogMailDriver, Mailer } from '#core/mail/mailer';
 import {
 	createNotificationDelivery,
 	createNotificationDispatcher,
@@ -9,9 +9,9 @@ import {
 	Notification,
 	type NotificationChannel,
 	NotificationEnqueueError,
-} from '@getstrata/core/notifications';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+} from '#core/notifications/index';
+import type { QueueDispatcher } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const services = new JobRegistry().services;
 

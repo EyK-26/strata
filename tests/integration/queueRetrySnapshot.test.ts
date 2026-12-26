@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
+import { Job } from '#core/queue/index';
 
 import { defineTestApplication } from '../helpers/definedApplication';
 

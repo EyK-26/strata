@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { SQL } from 'bun';
+
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	classifyPostgresFailure,
 	isPostgresError,
@@ -8,11 +10,10 @@ import {
 	mapDatabaseError,
 	PersistenceError,
 	retryTransient,
-} from '@getstrata/core/database/errors';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { SQL } from 'bun';
+} from '#core/database/errors';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { mapDatabaseHttpError } from '#core/http/databaseError';
+import { createApplication } from '#core/runtime/application';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';

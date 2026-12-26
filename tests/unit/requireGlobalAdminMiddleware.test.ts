@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { type AuthUser, runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { createRequireGlobalAdminMiddleware } from '@getstrata/core/http/requireGlobalAdminMiddleware';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { type AuthUser, runWithAuthUser } from '#core/auth/authContext';
+import { createRequireGlobalAdminMiddleware } from '#core/http/requireGlobalAdminMiddleware';
+import { AuthEvents } from '#core/security/securityEvents';
 
 const request = new Request('http://example.test/admin/tenants?page=2');
 

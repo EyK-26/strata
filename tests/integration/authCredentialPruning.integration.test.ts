@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createAppSchedule } from '@getstrata/bootstrap/schedule';
-import { runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
 import { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { exampleAppLayers } from '../../packages/strata-starter/src/presets';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createAppSchedule } from '#bootstrap/schedule';
+import { runDueScheduledTasks } from '#core/scheduler/schedule';
+
+import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
+import { exampleAppLayers } from '../../packages/create-strata/src/presets';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';

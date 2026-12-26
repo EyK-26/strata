@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
-import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { createSchemaBuilder, Schema, type SchemaBuilder } from '@getstrata/core/database/schema';
+import { createAccountStateMigration } from '#core/auth/accountStateMigration';
+import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
+import type { MigrationDatabase } from '#core/database/migrations/types';
+import { createSchemaBuilder, Schema, type SchemaBuilder } from '#core/database/schema/index';
 
 import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
 

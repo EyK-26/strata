@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 const marker = process.env.STRATA_CHILD_OWNERSHIP_MARKER;
 assert.ok(marker, 'Fixture environment must reach the actual child');
-const core = import.meta.resolve('@getstrata/core/runtime/application');
-assert.ok(core.includes('/node_modules/@getstrata/core/'), 'Child resolved a source alias');
+const core = import.meta.resolve('#core/runtime/application');
+assert.ok(core.includes('/node_modules/@getstrata/framework/'), 'Child resolved a source alias');
 let first: string | undefined;
 const keepAlive = setInterval(() => {}, 1000);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

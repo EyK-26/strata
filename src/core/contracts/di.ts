@@ -1,8 +1,8 @@
 import type { BunFile, HTMLBundle } from 'bun';
 
-import type { CacheLike } from '../../types/services';
 import type { Storage } from '../storage/storage';
 
+import type { CacheLike } from './cache';
 import type { PersistenceInvocation } from './persistence';
 import type { ServiceResolver, ServiceToken } from './token';
 
@@ -40,7 +40,7 @@ type AppRouteEntry = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue 
 
 /**
  * A compiled or composed route map, as the framework returns it. Read a handler back out of it
- * with `routeHandler` from `@getstrata/bootstrap/testing`.
+ * with `routeHandler` from `#bootstrap/testing`.
  */
 type AppRouteMap = { readonly [path: string]: AppRouteEntry };
 

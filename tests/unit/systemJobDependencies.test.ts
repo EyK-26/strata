@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { createDeferredServices } from '@getstrata/core/contracts/token';
-import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
-import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { JobContext } from '@getstrata/core/queue';
+import { createDeferredServices } from '#core/contracts/token';
+import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import type { JobContext } from '#core/queue/index';
 
 const bareContext = (): JobContext => ({
 	jobId: 'job-1',

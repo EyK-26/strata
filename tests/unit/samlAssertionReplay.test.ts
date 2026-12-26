@@ -4,8 +4,8 @@ import {
 	createSqlSamlAssertionReplayStore,
 	InMemorySamlAssertionReplayStore,
 	REPLAY_RETENTION_MS,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
-import { PersistenceError } from '@getstrata/core/database/errors';
+} from '#core/auth/saml/samlServiceProvider';
+import { PersistenceError } from '#core/database/errors';
 
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 

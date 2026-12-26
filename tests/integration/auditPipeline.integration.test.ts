@@ -1,21 +1,22 @@
 import { expect } from 'bun:test';
 
-import { withMigrationDatabase } from '@getstrata/bootstrap/databaseCommands';
+import { SQL } from 'bun';
+
+import { withMigrationDatabase } from '#bootstrap/databaseCommands';
 import {
 	type AuditExportSql,
 	createAuditExporter,
 	writeAuditEvent,
-} from '@getstrata/core/audit/exportAuditLogs';
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import type { SqlStatement } from '@getstrata/core/database/driverPorts';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { runWithTraceContext } from '@getstrata/core/tracing/traceContext';
-import { SQL } from 'bun';
+} from '#core/audit/exportAuditLogs';
+import { runWithAuthUser } from '#core/auth/authContext';
+import type { SqlStatement } from '#core/database/driverPorts';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
+import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithTraceContext } from '#core/tracing/traceContext';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { defaultLayers } from '../../packages/strata-starter/src/presets';
+import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
+import { defaultLayers } from '../../packages/create-strata/src/presets';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createAuditLogMigration } from '../../src/core/audit/auditSchema';

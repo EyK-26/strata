@@ -3,12 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineMigration } from '@getstrata/core/database/migrations/declaration';
-import {
-	loadMigrationsFromDirectory,
-	migrateDatabase,
-} from '@getstrata/core/database/migrations/runner';
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
+import { defineMigration } from '#core/database/migrations/declaration';
+import { loadMigrationsFromDirectory, migrateDatabase } from '#core/database/migrations/runner';
+import type { MigrationDatabase } from '#core/database/migrations/types';
 
 test('migration import errors identify the file while preserving the original private cause', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'migration-import-'));
@@ -157,9 +154,9 @@ test('nontransactional work preserves callback, unlock and connection release fa
 });
 
 test('a failed migration names the PostgreSQL SQLSTATE and server message, never SQL or row detail', async () => {
-	const { executeMigration } = await import('@getstrata/core/database/migrations/execution');
+	const { executeMigration } = await import('#core/database/migrations/execution');
 
-	const { mapDatabaseError } = await import('@getstrata/core/database/errors');
+	const { mapDatabaseError } = await import('#core/database/errors');
 
 	const native = Object.assign(
 		new Error('column "a_very_long_name" appears twice\n  in unique constraint'),
@@ -212,7 +209,7 @@ test('a failed migration names the PostgreSQL SQLSTATE and server message, never
 });
 
 test('a migration batch refuses a nontransactional migration before opening a transaction', async () => {
-	const { executeMigrationBatch } = await import('@getstrata/core/database/migrations/execution');
+	const { executeMigrationBatch } = await import('#core/database/migrations/execution');
 
 	let began = 0;
 

@@ -35,7 +35,7 @@ export default defineApplication({ name: 'leaking' });
 		);
 
 		const run = Bun.spawnSync(
-			[process.execPath, join(repository, 'packages/strata-cli/cli.ts'), 'leak'],
+			[process.execPath, join(repository, 'packages/strata-framework/cli/cli.ts'), 'leak'],
 			{
 				cwd: root,
 				env: {

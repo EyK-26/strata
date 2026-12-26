@@ -13,7 +13,7 @@ import { writeFakeApplication } from '../../unit/cli/fakeApplication';
  * receives one request twice. The runner itself can also be killed outright.
  */
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
 

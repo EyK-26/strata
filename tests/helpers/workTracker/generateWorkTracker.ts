@@ -7,13 +7,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import type { StarterFeaturePlan } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { generateProject } from '../../../packages/strata-starter/src/generate.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import type { StarterFeaturePlan } from '../../../packages/create-strata/src/featurePlan.ts';
+import { generateProject } from '../../../packages/create-strata/src/generate.ts';
 import {
 	type GenerateOptions,
 	usesTenantTable,
-} from '../../../packages/strata-starter/src/types.ts';
+} from '../../../packages/create-strata/src/types.ts';
 
 import {
 	renderWorkTrackerDomain,

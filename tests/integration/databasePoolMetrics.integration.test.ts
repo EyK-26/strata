@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import {
-	DATABASE_POOL_METRICS_TOKEN,
-	DATABASE_SESSION_TOKEN,
-} from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_POOL_METRICS_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';

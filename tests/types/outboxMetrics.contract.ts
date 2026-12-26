@@ -1,10 +1,10 @@
 /** Compiled against source and packed exports; not executed. */
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import type { ReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import type { ReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import {
 	createOutboxMetricsCollector,
 	type OutboxMetricsSnapshot,
-} from '@getstrata/core/events/outbox';
+} from '#core/events/outbox/index';
 
 export async function outboxMetricsContracts(observeReadOnly: ReadOnlyObservation): Promise<void> {
 	const collector = createOutboxMetricsCollector({

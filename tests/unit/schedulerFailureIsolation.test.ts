@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 
-import { createInProcessCronResource } from '@getstrata/bootstrap/inProcessCron';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createInProcessCronResource } from '#bootstrap/inProcessCron';
+import { createApplication } from '#core/runtime/application';
 import {
 	runDueScheduledTasks,
 	Schedule,
 	SchedulerLeaseLostError,
 	type SchedulerLeaseStore,
 	SchedulerRunError,
-} from '@getstrata/core/scheduler/schedule';
+} from '#core/scheduler/schedule';
 
 import { SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';

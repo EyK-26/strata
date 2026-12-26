@@ -4,8 +4,6 @@ node_modules
 # output
 out
 dist
-# create-strata ships the starter changelog, copied by its build
-packages/create-strata/CHANGELOG.md
 *.tgz
 
 # code coverage

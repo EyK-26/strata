@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel as defineLegacyModel } from '@getstrata/core/database/definitions';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
+import { defineModel as defineLegacyModel } from '#core/database/definitions';
+import { RecordNotFoundError } from '#core/database/errors';
 import {
 	DB,
 	defineModel,
@@ -9,9 +9,9 @@ import {
 	Model,
 	type ModelAttributes,
 	modelTable,
-} from '@getstrata/core/database/model';
-import { hasMany } from '@getstrata/core/database/relationships';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+} from '#core/database/model';
+import { hasMany } from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

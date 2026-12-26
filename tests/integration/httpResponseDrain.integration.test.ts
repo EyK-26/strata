@@ -5,9 +5,10 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import type { Server } from 'bun';
+
+import { createWebServer } from '#bootstrap/web/server';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 
 async function bounded<T>(operation: Promise<T>): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;

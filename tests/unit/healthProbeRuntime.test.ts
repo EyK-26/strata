@@ -5,8 +5,8 @@ import {
 	createHealthProbeBindings,
 	createHealthProbeRuntime,
 	createHealthRoutes,
-} from '@getstrata/bootstrap/health';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+} from '#bootstrap/health';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { ServiceContainer } from '../../src/core/contracts/container';

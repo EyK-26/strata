@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+import { generateOpenApiSpec } from '#core/openapi/generator';
+import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 const record = { parameter: 'id', action: 'view', etagEnabled: true };
 

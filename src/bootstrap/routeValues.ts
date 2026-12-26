@@ -1,10 +1,11 @@
+import type { BunFile, HTMLBundle } from 'bun';
+
 import type {
 	AppNativeRouteValue,
 	AppRouteCallback,
 	AppRouteMethod,
 	AppRouteMethodMap,
-} from '@getstrata/core/contracts/di';
-import type { BunFile, HTMLBundle } from 'bun';
+} from '#core/contracts/di';
 
 /** Runtime guards for route map values. Route maps come from user code, so types are not proof. */
 const ROUTE_METHODS = [

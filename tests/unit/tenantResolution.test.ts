@@ -1,18 +1,19 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
+import { SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
 import {
 	createRawPostgresPoolFromNative,
 	type PostgresNativeReserved,
-} from '@getstrata/core/database/rawPostgres';
-import { errorResponse } from '@getstrata/core/http/response';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { SQL } from 'bun';
+} from '#core/database/rawPostgres';
+import { errorResponse } from '#core/http/response';
+import { createApplication } from '#core/runtime/application';
 
 import { createPrivilegedTenantResolver } from '../../src/bootstrap/tenantResolution';
 import { postgresDialect } from '../../src/core/database/sqlDialects';

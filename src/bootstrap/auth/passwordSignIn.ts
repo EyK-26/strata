@@ -1,4 +1,4 @@
-import { refusalResponse } from '@getstrata/core/http/response';
+import { refusalResponse } from '#core/http/response';
 
 import { type createAccountAccess, deferAuthEffect } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';

@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { BadRequestError } from '#core/errors/http';
 import {
 	buildPaginationMeta,
 	paginatedResponse,
 	parsePaginationQuery,
-} from '@getstrata/core/http/pagination';
+} from '#core/http/pagination';
 
 describe('parsePaginationQuery', () => {
 	test('defaults page and per_page when query params are omitted', () => {

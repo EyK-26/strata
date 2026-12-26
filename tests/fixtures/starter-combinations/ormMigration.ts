@@ -1,5 +1,5 @@
-import type { Migration } from '@getstrata/core/database/migrations/types';
-import { Schema } from '@getstrata/core/database/schema';
+import type { Migration } from '#core/database/migrations/types';
+import { Schema } from '#core/database/schema/index';
 
 const migration: Migration = {
 	name: '9999_combination',

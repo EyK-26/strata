@@ -1,8 +1,6 @@
-/** Canonical public session surface; compiled, never executed. */
-import { DATABASE_SESSION_TOKEN as RootToken } from '@getstrata/core';
-import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { ServiceDeclaration } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	DatabaseCapabilities,
 	DatabaseDefinition,
@@ -10,9 +8,10 @@ import type {
 	SqlStatement,
 	TransactionOptions,
 	TransactionSession,
-} from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import type { CommandScope } from '@getstrata/core/runtime/application';
+} from '#core/database/session';
+/** Canonical public session surface; compiled, never executed. */
+import { DATABASE_SESSION_TOKEN, DATABASE_SESSION_TOKEN as RootToken } from '#core/database/tokens';
+import type { CommandScope } from '#core/runtime/application';
 
 export function databaseSessionContracts(
 	scope: CommandScope,

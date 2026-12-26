@@ -1,12 +1,11 @@
+import type { ExecutionContext } from '../contracts/application';
+import type { OwnedExecution } from '../contracts/executionOwnership';
+import type { EstablishedDatabasePolicy, ScopedPolicy } from '../contracts/persistence';
 import {
 	assertSameSessionSelection,
 	runTenantModelScope,
 	suppressModelScope,
-} from '#strata-orm-internal';
-
-import type { ExecutionContext } from '../contracts/application';
-import type { OwnedExecution } from '../contracts/executionOwnership';
-import type { EstablishedDatabasePolicy, ScopedPolicy } from '../contracts/persistence';
+} from '../database/ormInternal';
 import type { DatabaseSession, TransactionSession } from '../database/session';
 import { transactionOpenedWith } from '../database/transactionOpening';
 

@@ -1,11 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { CORE_VIEW_RENDERER_TOKEN, type PageReference, ViewRenderer } from '@getstrata/core/view';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { CORE_VIEW_RENDERER_TOKEN, type PageReference, ViewRenderer } from '#core/view/index';
 
 import { CORE_VIEW_TOKEN, createViewProvider } from '../../src/bootstrap/viewProvider';
 import { ServiceContainer } from '../../src/core/contracts/container';

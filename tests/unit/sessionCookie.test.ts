@@ -16,8 +16,8 @@ import {
 	sessionCookieOptionsFromEnvironment,
 	sessionRememberTtlSeconds,
 	sessionTtlSeconds,
-} from '@getstrata/core/auth/sessionCookie';
-import { appCookieName } from '@getstrata/core/runtime/appKeyPrefix';
+} from '#core/auth/sessionCookie';
+import { appCookieName } from '#core/runtime/appKeyPrefix';
 
 import { purposeKey } from '../../src/core/security/purposeKey';
 

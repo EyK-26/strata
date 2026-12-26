@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Application } from '@getstrata/core/contracts/application';
 import { SQL } from 'bun';
+
+import type { Application } from '#core/contracts/application';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';

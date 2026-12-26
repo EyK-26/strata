@@ -1,10 +1,10 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	createIsolatedPostgresDatabases,

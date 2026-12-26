@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	isServiceDeclaration,
-	resourceService,
-	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { isServiceDeclaration, resourceService, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { compileServiceGraph } from '../../src/core/runtime/serviceGraph';

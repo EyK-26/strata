@@ -1,2 +1,2 @@
-export type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+export type { RegisteredRoute } from '#core/openapi/registeredRoute';
 export { getRouteInventory } from './routeCompiler';

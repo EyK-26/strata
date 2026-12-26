@@ -1,5 +1,6 @@
-import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import { RedisClient } from 'bun';
+
+import { transportErrorCodes } from '#core/mail/mailer';
 
 /**
  * The oldest supported Redis, by policy the latest stable release; every later release is

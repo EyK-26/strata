@@ -1,5 +1,5 @@
-import type { AuthUser, CredentialSource } from '@getstrata/core/auth/authContext';
-import { absentAuth, authenticatedAuth, type AuthOutcome } from '@getstrata/core/auth/guard';
+import type { AuthUser, CredentialSource } from '#core/auth/authContext';
+import { absentAuth, authenticatedAuth, type AuthOutcome } from '#core/auth/guard';
 
 /** Explicit outcomes for fixture guards; production adapters implement authenticate directly. */
 async function authFixtureOutcome(

@@ -1,20 +1,21 @@
 import { expect } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createQueueHandoff, QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
+import { RedisClient } from 'bun';
+
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createQueueHandoff, QueueHandoffError } from '#core/queue/queueHandoff';
 import {
 	createSystemQueueServices,
 	type QueueInvocation,
 	type QueueServices,
-} from '@getstrata/core/queue/queueServices';
+} from '#core/queue/queueServices';
 import {
 	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
 
 import { streamControlKey, streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
 import { redisTest } from '../helpers/infrastructure';

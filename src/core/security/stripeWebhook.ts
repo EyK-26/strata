@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { UnauthorizedError } from '@getstrata/core/errors/http';
+import { UnauthorizedError } from '../errors/http';
 
 const UNIX_SECONDS = /^\d{1,12}$/u;
 

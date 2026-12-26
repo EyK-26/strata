@@ -38,9 +38,9 @@ describe('CI change scope', () => {
 
 	test('Markdown that ships in packages, templates or fixtures runs the full suite', () => {
 		for (const file of [
-			'packages/strata-core/CHANGELOG.md',
+			'packages/strata-framework/CHANGELOG.md',
 			'packages/create-strata/README.md',
-			'packages/strata-starter/templates/README.md',
+			'packages/create-strata/templates/README.md',
 			'tests/fixtures/commercial/README.md',
 			'.github/pull_request_template.md',
 		]) {

@@ -1,14 +1,14 @@
-import { hashPassword } from '@getstrata/core/auth/password';
+import { hashPassword } from '#core/auth/password';
 /**
  * Accounts, workspaces and credentials of the application under test. They are written and
  * issued by the code that signing in uses, so a request cannot tell them from real ones.
  */
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { DB } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { DB } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import { generateTotp, generateTotpSecret } from '#core/security/totp';
+import type { TenantContext } from '#core/tenant/tenantContext';
+import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { insertAccount } from '../auth/accountCreation';
 import { insertWorkspace } from '../workspaceCommands';

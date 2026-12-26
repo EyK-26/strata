@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-const moduleUrl = import.meta.resolve('@getstrata/core/mail/mailer');
+const moduleUrl = import.meta.resolve('#core/mail/mailer');
 
 test('mail module exposes explicit owned construction', async () => {
-	const exports = await import('@getstrata/core/mail/mailer');
+	const exports = await import('#core/mail/mailer');
 
 	const first = new exports.Mailer({ async send() {} });
 

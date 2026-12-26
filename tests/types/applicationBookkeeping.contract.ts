@@ -1,13 +1,12 @@
-import * as Core from '@getstrata/core';
-import type { ExecutionOperations } from '@getstrata/core/contracts/executionOperations';
+import type { ExecutionOperations } from '#core/contracts/executionOperations';
 import {
 	CORE_EXECUTION_OWNERSHIP_TOKEN,
 	type Joined,
 	type OwnedBoundary,
 	type OwnedExecution,
-} from '@getstrata/core/contracts/executionOwnership';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import type { CommandScope } from '@getstrata/core/runtime/application';
+} from '#core/contracts/executionOwnership';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import type { CommandScope } from '#core/runtime/application';
 
 /** Compile-only: trusted synchronous bookkeeping belongs solely to the direct internal boundary. */
 export function applicationBookkeepingContracts(
@@ -56,10 +55,6 @@ export function applicationBookkeepingContracts(
 	session.finalize(() => undefined);
 	// @ts-expect-error Public transaction sessions do not gain finalize.
 	transaction.finalize(() => undefined);
-	// @ts-expect-error Existing internal ownership token remains absent from core root.
-	Core.CORE_EXECUTION_OWNERSHIP_TOKEN;
-	// @ts-expect-error There is no new public finalize token.
-	Core.CORE_EXECUTION_FINALIZE_TOKEN;
 	// @ts-expect-error Captured boundary methods remain readonly.
 	boundary.finalize = () => result;
 	void [result, loop];

@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
+
+import { RedisClient } from 'bun';
 
 import {
 	ensureStreamGroup,
@@ -14,8 +16,7 @@ import {
 	streamQueueKey,
 	streamRetryKey,
 	updateStreamReservation,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 

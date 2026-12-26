@@ -1,25 +1,20 @@
 import { afterAll, beforeAll } from 'bun:test';
 
-import {
-	parseLoginCredentials,
-	parseTokenCredentials,
-} from '@getstrata/bootstrap/auth/accountWorkflows';
+import { SQL } from 'bun';
+
+import { parseLoginCredentials, parseTokenCredentials } from '#bootstrap/auth/accountWorkflows';
 import {
 	type AccountServicesOptions,
 	createAccountServices,
 	defineAccountDirectory,
-} from '@getstrata/bootstrap/auth/accounts';
-import type {
-	HttpPersistenceOptions,
-	MetadataFactory,
-} from '@getstrata/bootstrap/persistenceContracts';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { enableTenantRlsSql, ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#bootstrap/auth/accounts';
+import type { HttpPersistenceOptions, MetadataFactory } from '#bootstrap/persistenceContracts';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
+import { createApplication } from '#core/runtime/application';
+import { AuthEvents } from '#core/security/securityEvents';
+import { enableTenantRlsSql, ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

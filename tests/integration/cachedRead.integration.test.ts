@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/bootstrap/config';
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_HTTP_CLEANUP_TOKEN } from '#bootstrap/config';
+import type { AppModule } from '#bootstrap/contracts';
+import { defineRoutes, get } from '#bootstrap/routes';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { restoreEnvVar } from '../helpers/restoreEnv';

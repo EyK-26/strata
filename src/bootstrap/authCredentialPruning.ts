@@ -1,5 +1,5 @@
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import type { ScheduledTaskContext } from '@getstrata/core/scheduler/schedule';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import type { ScheduledTaskContext } from '#core/scheduler/schedule';
 
 const AUTH_CREDENTIAL_TABLES = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
 

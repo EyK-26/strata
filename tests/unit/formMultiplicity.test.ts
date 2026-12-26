@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
-import { formDataToRecord, parseFormBody } from '@getstrata/core/http/parseFormBody';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
+import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
+import { formDataToRecord, parseFormBody } from '#core/http/parseFormBody';
+import { WebFormRequest } from '#core/http/webFormRequest';
 
 test('default conversion retains last text value and ignores files', () => {
 	const form = new FormData();

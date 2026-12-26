@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import type { LogContext } from '@getstrata/core/logging/logger';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { TransactionSession } from '#core/database/session';
+import type { LogContext } from '#core/logging/logger';
+import { createApplication } from '#core/runtime/application';
+import { AuthEvents } from '#core/security/securityEvents';
 
 import { recordAuthEventAfterCommit } from '../../src/bootstrap/auth/authEvents';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';

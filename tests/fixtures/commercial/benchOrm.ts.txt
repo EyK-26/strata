@@ -1,25 +1,22 @@
 import assert from 'node:assert/strict';
 
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import {
-	applyCasts,
-	buildCountQuery,
-	buildSelectQuery,
-	modelTable,
-} from '@getstrata/core/database';
-import { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import type { BootstrappedApp } from '#bootstrap/application';
+import { runWithEstablishedAuth } from '#core/auth/authReader';
+import { modelTable } from '#core/database/model';
+import { applyCasts } from '#core/database/modelAttributes';
+import { buildCountQuery, buildSelectQuery } from '#core/database/query';
+import { createBunSqlPool } from '#core/database/bunSql';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { buildPaginationMeta } from '@getstrata/core/http/pagination';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+} from '#core/http/csrfToken';
+import { buildPaginationMeta } from '#core/http/pagination';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	CORE_VIEW_RENDERER_TOKEN,
 	createWebLayoutDataResolver,
 	ViewRenderer,
-} from '@getstrata/core/view';
+} from '#core/view/index';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 

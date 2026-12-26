@@ -1,8 +1,6 @@
-import { PersistenceError } from '@getstrata/core/database/errors';
-
-import { assertOwnedSession, runOwnedSession } from '#strata-orm-internal';
-
 import type { SelectedSession } from '../../contracts/persistence';
+import { PersistenceError } from '../../database/errors';
+import { assertOwnedSession, runOwnedSession } from '../../database/ormInternal';
 
 import { isDeliveryFailureCode } from './diagnostics';
 import type { OutboxContext } from './outboxContext';

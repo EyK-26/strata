@@ -9,7 +9,7 @@ import {
 	S3StorageDriver,
 	StorageManager,
 	temporaryUrlStorage,
-} from '@getstrata/core/storage/storage';
+} from '#core/storage/storage';
 
 import { startFakeS3Server } from '../fixtures/fakeS3Server';
 

@@ -1,12 +1,12 @@
 import { expect, mock, test } from 'bun:test';
 
-import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bootstrap/config';
-import { invalidAuth } from '@getstrata/core/auth/authOutcome';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '#bootstrap/config';
+import { invalidAuth } from '#core/auth/authOutcome';
 import {
 	currentRequestMeta,
 	type RequestMeta,
 	runWithRequestMeta,
-} from '@getstrata/core/http/requestMetaContext';
+} from '#core/http/requestMetaContext';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel, type HttpRouteOptions } from '../../src/bootstrap/httpKernel';

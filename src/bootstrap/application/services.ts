@@ -1,76 +1,70 @@
 import { hkdfSync } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import { CACHE_TOKEN, EVENTS_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import { createEventBindings } from '@getstrata/bootstrap/events';
-import {
-	registerDefaultJobs,
-	registerJobs,
-	SYSTEM_JOB_NAMES,
-} from '@getstrata/bootstrap/queue/defaultJobs';
-import { type AuditExporter, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
-import { establishedAuthReader } from '@getstrata/core/auth/authReader';
-import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import type { CacheLike } from '@getstrata/core/cache/tokens';
-import { resolveEnv } from '@getstrata/core/config/envSchema';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { type AuditExporter, createAuditExporter } from '#core/audit/exportAuditLogs';
+import { establishedAuthReader } from '#core/auth/authReader';
+import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import type { CacheLike } from '#core/cache/tokens';
+import { resolveEnv } from '#core/config/envSchema';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	LOGGER_TOKEN,
 	STORAGE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
+} from '#core/contracts/serviceTokens';
 import {
 	resourceService,
 	service,
 	type ServiceDeclaration,
 	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import type { ApplicationQueue, JobContext } from '@getstrata/core/queue';
+} from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { appLogger, type LogWriter } from '#core/logging/logger';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 import {
 	createProductionQueue,
 	createQueueHandoff,
 	createSystemQueueServices,
 	FAILED_JOB_SERVICE_TOKEN,
 	type QueueServices,
-} from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import {
-	apiPrefix,
-	appKeyPrefix,
-	requireConfiguredSecret,
-} from '@getstrata/core/runtime/appKeyPrefix';
-import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
+} from '#core/queue/createAppQueue';
+import type { ApplicationQueue, JobContext } from '#core/queue/index';
+import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import { resolveQueueConfig, resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { apiPrefix, appKeyPrefix, requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
 import {
 	createStorageDriver,
 	resolveStorageConfig,
 	type Storage,
 	type StorageDriver,
 	StorageManager,
-} from '@getstrata/core/storage/storage';
-import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
-import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
-import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/storage/storage';
+import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
+import { resolveTenant } from '#core/tenant/resolveTenant';
+import { readTenancyDriver } from '#core/tenant/tenancyConfig';
+import { currentTenant } from '#core/tenant/tenantContext';
 
 import { BILLING_TOKEN } from '../applicationTokens';
 import type { AccountCapabilityFlags } from '../auth/accounts';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
 	APPLICATION_SETTINGS,
+	CACHE_TOKEN,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
+	EVENTS_TOKEN,
+	QUEUE_TOKEN,
 } from '../config';
+import { createEventBindings } from '../events';
 import { withApplicationModelScope } from '../modelInvocation';
+import { registerDefaultJobs, registerJobs, SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 import { createViewProvider } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
@@ -141,7 +135,7 @@ export function resolveApplicationServiceConfig(
 }
 
 export interface ApplicationQueueIdentity {
-	readonly handoff: import('@getstrata/core/queue/createAppQueue').QueueHandoff;
+	readonly handoff: import('#core/queue/createAppQueue').QueueHandoff;
 	/** Unsigned jobs admitted in addition to the framework's own (SYSTEM_JOB_NAMES). */
 	readonly systemJobs?: readonly string[];
 }
@@ -386,7 +380,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	/** The framework queue's capabilities; its dispatcher is bound to QUEUE_TOKEN. */
 	queue: ApplicationQueue['capabilities'];
 	queueServices: QueueServices;
-	events: import('@getstrata/core/events').EventDispatcher;
+	events: import('#core/events/index').EventDispatcher;
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
 	webhooks: OutboundWebhooks;
 	storage: Storage;

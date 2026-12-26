@@ -1,13 +1,12 @@
+import { createAsyncContextStore } from '../runtime/asyncContextStore';
+
+import { type AuthUser, type CredentialSource, runWithAuthContext } from './authContext';
 import {
 	absentAuth,
 	authenticatedAuth,
 	AuthenticationRequiredError,
 	type AuthOutcome,
-} from '@getstrata/core/auth/authOutcome';
-
-import { createAsyncContextStore } from '../runtime/asyncContextStore';
-
-import { type AuthUser, type CredentialSource, runWithAuthContext } from './authContext';
+} from './authOutcome';
 
 export interface AuthReader {
 	authenticate(request?: Request): Promise<AuthOutcome>;

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from '@getstrata/core/events/outbox';
+import { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from '#core/events/outbox/index';
 
 /** Every public member of SqlOutbox; adding or removing one must update this list. */
 const PUBLIC_API = [

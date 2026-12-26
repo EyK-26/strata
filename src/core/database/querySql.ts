@@ -1,7 +1,5 @@
-import { QueryInputError } from '@getstrata/core/database/errors';
-
-import { JsonScalarParameter } from '#strata-orm-internal';
-
+import { QueryInputError } from './errors';
+import { JsonScalarParameter } from './ormInternal';
 import type { SqlDialect } from './sqlDialects.ts';
 
 function quoteIdentifier(dialect: SqlDialect, identifier: string): string {

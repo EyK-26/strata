@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
 
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+
+import type { SelectedSession } from '#core/contracts/persistence';
 
 type Protocol = Pick<
 	typeof import('@simplewebauthn/server'),

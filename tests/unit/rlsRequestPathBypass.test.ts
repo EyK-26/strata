@@ -5,10 +5,7 @@ import { join } from 'node:path';
 
 import { createScanner, SyntaxKind } from 'typescript/ast';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import profiles from '../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';

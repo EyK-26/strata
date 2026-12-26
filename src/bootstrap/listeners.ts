@@ -1,10 +1,6 @@
-import { handlerResolve } from '@getstrata/core/contracts/executionOwnership';
-import {
-	resourceService,
-	service,
-	type ServiceDeclaration,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { handlerResolve } from '#core/contracts/executionOwnership';
+import { resourceService, service, type ServiceDeclaration } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import type {
 	AfterCommitModelContext,
 	AfterCommitModelListener,
@@ -16,22 +12,22 @@ import type {
 	MutationRow,
 	RowMutationAction,
 	TypedModelEffect,
-} from '@getstrata/core/database/definitions';
-import { modelEffects } from '@getstrata/core/database/definitions';
+} from '#core/database/definitions';
+import { modelEffects } from '#core/database/definitions';
 import type {
 	AnyModelClass,
 	ClassModelKey,
 	ClassModelRow,
 	Model,
 	ModelAttributes,
-} from '@getstrata/core/database/model';
-import type { EventListener } from '@getstrata/core/events';
+} from '#core/database/model';
+import type { EventListener } from '#core/events/index';
 import type {
 	DurableEvent,
 	DurableListener,
 	DurableListenerContext,
-} from '@getstrata/core/events/outbox';
-import { currentTenant, runWithTenant, tenantContext } from '@getstrata/core/tenant/tenantContext';
+} from '#core/events/outbox/index';
+import { currentTenant, runWithTenant, tenantContext } from '#core/tenant/tenantContext';
 
 import type { ModuleServices } from './contracts';
 import { LISTENABLE_EVENT_BUS_TOKEN, LISTENER_SERVICES_TOKEN } from './eventBusToken';

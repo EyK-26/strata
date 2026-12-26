@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import type { Application } from '@getstrata/core/contracts/application';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { defineRoutes, get } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
+import type { Application } from '#core/contracts/application';
 
 import { type DefinedApplication, defineTestApplication } from '../helpers/definedApplication';
 import { redisTest } from '../helpers/infrastructure';

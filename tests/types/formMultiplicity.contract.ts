@@ -1,4 +1,4 @@
-import { formDataToRecord, parseFormBody } from '@getstrata/core/http/parseFormBody';
+import { formDataToRecord, parseFormBody } from '#core/http/parseFormBody';
 
 const form = new FormData();
 

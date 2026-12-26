@@ -1,18 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_HTTP_THROTTLES_TOKEN, CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { defineRoutes, del, get, match, patch, post, put } from '@getstrata/bootstrap/routes';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { QueryFormRequest } from '@getstrata/core/http/formRequest';
-import { validateThrottles } from '@getstrata/core/http/throttleMiddleware';
-import { runWithLogger } from '@getstrata/core/logging/logger';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_HTTP_THROTTLES_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { defineRoutes, del, get, match, patch, post, put } from '#bootstrap/routes';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import { PolicyGate } from '#core/auth/policy';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { QueryFormRequest } from '#core/http/formRequest';
+import { validateThrottles } from '#core/http/throttleMiddleware';
+import { runWithLogger } from '#core/logging/logger';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

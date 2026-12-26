@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+} from '../../../packages/create-strata/src/parseArgs.ts';
 import {
 	renderDockerCompose,
 	renderDockerfile,
-} from '../../../packages/strata-starter/src/renderEnv.ts';
-import { dockerComposeUpCommand } from '../../../packages/strata-starter/src/types.ts';
+} from '../../../packages/create-strata/src/renderEnv.ts';
+import { dockerComposeUpCommand } from '../../../packages/create-strata/src/types.ts';
 
 test(`generated postgres and supporting services have real readiness probes`, () => {
 	const layers = layersFromFlags(

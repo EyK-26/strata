@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { belongsToMany, hasManyThrough } from '@getstrata/core/database/relationships';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel } from '#core/database/definitions';
+import { belongsToMany, hasManyThrough } from '#core/database/relationships';
+import { defineTable } from '#core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { getModelBinding, Model } from '../../../src/core/database/model';

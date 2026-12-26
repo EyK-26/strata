@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	enableTenantRlsSql,
-	generatedRlsBootstrapSql,
-} from '@getstrata/core/tenant/enableTenantRls';
+import { enableTenantRlsSql, generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
 import { fixtureDatabase } from '../helpers/fixtureDatabase';
 

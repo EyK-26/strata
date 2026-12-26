@@ -1,8 +1,8 @@
 /** Compiled against source and packaged declarations; not executed. */
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
-import type { FailedJobId, FailedJobRecord } from '@getstrata/core/queue/types';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import type { QueueServices } from '#core/queue/createAppQueue';
+import type { FailedJobId, FailedJobRecord } from '#core/queue/types';
 
 export async function failedJobIdentityContract(database: DatabaseSession, queue: QueueServices) {
 	const table = database.table(

@@ -1,8 +1,8 @@
 import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type CleanupContext,
 	type CommandScope,
@@ -10,7 +10,7 @@ import {
 	type ExecutionTaskOutcome,
 	type OpenOutcome,
 	type ResourceSpec,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 import { ResourceJournal } from '../../src/core/runtime/resourceJournal';
 import {

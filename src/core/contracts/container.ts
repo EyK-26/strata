@@ -1,4 +1,4 @@
-import { assertServicePayload } from '@getstrata/core/contracts/services';
+import { assertServicePayload } from './services';
 import {
 	type AnyServiceToken,
 	resolveTokenValue,
@@ -6,7 +6,7 @@ import {
 	type ServiceToken,
 	serviceTokenKey,
 	serviceTokenName,
-} from '@getstrata/core/contracts/token';
+} from './token';
 
 type ServiceKey = AnyServiceToken;
 

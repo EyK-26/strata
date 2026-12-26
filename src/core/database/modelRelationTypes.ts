@@ -1,5 +1,4 @@
-import type { ModelDefinition } from '@getstrata/core/database/definitions';
-
+import type { ModelDefinition } from './definitions';
 import type { Model } from './model';
 import type { AuthoredModelClass } from './modelAuthoring';
 import type { ModelAttributes } from './modelQuery';

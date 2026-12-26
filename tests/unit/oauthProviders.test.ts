@@ -5,8 +5,8 @@ import {
 	type GitHubOAuthOptions,
 	GitHubOAuthProvider,
 	MockOAuthProvider,
-} from '@getstrata/core/auth/oauth/providers';
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+} from '#core/auth/oauth/providers';
+import type { DnsLookup } from '#core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

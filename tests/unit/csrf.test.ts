@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { runWithAuthContext } from '#core/auth/authContext';
+import { ForbiddenError } from '#core/errors/http';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
+} from '#core/http/csrfMiddleware';
 import {
 	createCsrfTokenCookie,
 	csrfCookieName,
@@ -13,9 +13,9 @@ import {
 	resolveCsrfToken,
 	resolveCsrfTokenForRequest,
 	verifyCsrfToken,
-} from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { appCookieName } from '@getstrata/core/runtime/appKeyPrefix';
+} from '#core/http/csrfToken';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
+import { appCookieName } from '#core/runtime/appKeyPrefix';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

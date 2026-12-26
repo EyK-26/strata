@@ -1,15 +1,12 @@
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import type {
-	AuthAccountLookup,
-	AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import { ConflictError } from '@getstrata/core/errors/http';
-import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '@getstrata/core/http/csrfToken';
-import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { privateJsonResponse, refusalResponse } from '@getstrata/core/http/response';
-import { parseJsonBody } from '@getstrata/core/http/validation';
-import { rule } from '@getstrata/core/validation/rules';
+import type { AuthUser } from '#core/auth/authContext';
+import type { AuthAccountLookup, AuthUserRecord } from '#core/contracts/authUserDirectory';
+import { ConflictError } from '#core/errors/http';
+import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
+import { FormRequest, type FormRequestClass } from '#core/http/formRequest';
+import { defineJsonResource } from '#core/http/resources';
+import { privateJsonResponse, refusalResponse } from '#core/http/response';
+import { parseJsonBody } from '#core/http/validation';
+import { rule } from '#core/validation/rules';
 
 import { parseWorkspaceChange, workspaceChangeSchema } from '../membershipService';
 import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceContracts';

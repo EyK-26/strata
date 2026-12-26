@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { type BoundModel, defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

@@ -5,7 +5,7 @@ import {
 	mapDatabaseError,
 	PersistenceError,
 	retryTransient,
-} from '@getstrata/core/database/errors';
+} from '#core/database/errors';
 
 const native = (errno: string) =>
 	Object.assign(new Error('private SQL and credentials'), {

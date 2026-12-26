@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { type BroadcastSocketData, privateBroadcast } from '@getstrata/core/events/broadcast';
+import { createWebServer } from '#bootstrap/web/server';
+import { type BroadcastSocketData, privateBroadcast } from '#core/events/broadcast';
 
 test('private native broadcasts bind an authorized tenant, reject client writes and revoke live access', async () => {
 	const origin = 'https://app.example.org';

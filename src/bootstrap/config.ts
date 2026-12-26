@@ -1,4 +1,4 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
 
 /** The boot settings the HTTP layer and the operator commands read. */
 interface RuntimeSettings {
@@ -29,7 +29,7 @@ export {
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	QUEUE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
+} from '#core/contracts/serviceTokens';
 
 export type { RuntimeSettings };
 export { APPLICATION_SETTINGS, DEFAULT_APP_PORT };

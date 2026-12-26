@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '#core/database/schema/index';
 
 test('pgsql: UUID ALTER uniqueness retains its existing SQL', () => {
 	const table = new Blueprint('invoices', 'alter');

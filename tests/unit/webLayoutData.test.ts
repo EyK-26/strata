@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { CORE_AUTH_USER_DIRECTORY_TOKEN } from '#core/contracts/serviceTokens';
+import { resolveWebLayoutData } from '#core/view/webLayoutData';
 
 import type { ServiceContainer } from '../../src/core/contracts/container';
 
@@ -81,12 +81,12 @@ describe('resolveWebLayoutData', () => {
 
 test("captured cookie policies preserve owner tokens and reject another owner's flash", async () => {
 	const { csrfTokenOptionsFromEnvironment, createCsrfTokenCookie } =
-		await import('@getstrata/core/http/csrfToken');
+		await import('#core/http/csrfToken');
 
 	const { flashSessionOptionsFromEnvironment, createFlashCookie } =
-		await import('@getstrata/core/http/flashSession');
+		await import('#core/http/flashSession');
 
-	const { createWebLayoutDataResolver } = await import('@getstrata/core/view/webLayoutData');
+	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
 
 	const env = {
 		APP_ENV: 'development',
@@ -148,11 +148,11 @@ test("captured cookie policies preserve owner tokens and reject another owner's 
 
 test('explicit request cannot borrow CSRF, flash, or nonce from another request context', async () => {
 	const { csrfTokenOptionsFromEnvironment, createCsrfTokenCookie } =
-		await import('@getstrata/core/http/csrfToken');
+		await import('#core/http/csrfToken');
 
-	const { runWithRequestMeta } = await import('@getstrata/core/http/requestMetaContext');
+	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
-	const { createWebLayoutDataResolver } = await import('@getstrata/core/view/webLayoutData');
+	const { createWebLayoutDataResolver } = await import('#core/view/webLayoutData');
 
 	const csrf = csrfTokenOptionsFromEnvironment({
 		APP_ENV: 'development',
@@ -204,7 +204,7 @@ test('explicit request cannot borrow CSRF, flash, or nonce from another request 
 });
 
 test('layout without a request cannot adopt unbound request metadata', async () => {
-	const { runWithRequestMeta } = await import('@getstrata/core/http/requestMetaContext');
+	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
 	const container = {
 		has: () => false,

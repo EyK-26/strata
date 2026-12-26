@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { currentRequestMeta } from './requestMetaContext';
 
 /** The client address the web server resolved at entry from the socket peer and trusted proxies. */
 function readClientIp(): string | undefined {

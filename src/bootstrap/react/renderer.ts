@@ -1,13 +1,14 @@
 /** Server rendering of the pages under `resources/js/pages`, and the files their browser needs. */
 import { join, relative } from 'node:path';
 
-import { NotFoundError } from '@getstrata/core/errors/http';
-import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
-import type { FormState } from '@getstrata/core/http/formState';
-import { errorResponse } from '@getstrata/core/http/response';
-import { appLogger } from '@getstrata/core/logging/logger';
-import type { PageReference } from '@getstrata/core/view';
 import type { FunctionComponent, ReactNode } from 'react';
+
+import { NotFoundError } from '#core/errors/http';
+import { requestPrefersJson } from '#core/http/contentNegotiation';
+import type { FormState } from '#core/http/formState';
+import { errorResponse } from '#core/http/response';
+import { appLogger } from '#core/logging/logger';
+import type { PageReference } from '#core/view/index';
 
 import { type PageRoute, type PageState, withPageState } from '../react';
 

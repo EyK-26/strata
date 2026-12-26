@@ -3,7 +3,7 @@ import {
 	type FieldEncryptionKeyring,
 	type FieldEncryptionKeyringOptions,
 	resolveFieldEncryptionKeyring,
-} from '@getstrata/core/crypto/fieldEncryption';
+} from '#core/crypto/fieldEncryption';
 
 export function fieldEncryptionKeyringContract(options: FieldEncryptionKeyringOptions): string {
 	const configured = resolveFieldEncryptionKeyring(process.env);

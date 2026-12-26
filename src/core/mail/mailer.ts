@@ -1,6 +1,5 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { MAIL_TOKEN } from '../contracts/serviceTokens';
 import { isProductionEnv } from '../runtime/appEnv';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
 

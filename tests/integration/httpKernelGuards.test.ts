@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import type { AppDependencies } from '#bootstrap/contracts';
+import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
 import {
 	createPasswordConfirmCookie,
 	passwordConfirmOptionsFromEnvironment,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+} from '#core/auth/passwordConfirmCookie';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';

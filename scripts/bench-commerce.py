@@ -7,8 +7,8 @@ from statistics import median
 import sys
 
 
-RUNTIME_PACKAGES = {"@getstrata/core", "@getstrata/bootstrap", "@getstrata/framework", "@getstrata/cli"}
-GENERATOR_PACKAGES = {"@getstrata/starter", "create-strata"}
+RUNTIME_PACKAGES = {"@getstrata/framework"}
+GENERATOR_PACKAGES = {"create-strata"}
 PERSISTENCE_CALLS = {"root-transaction": 2, "nested-savepoint": 2, "primary-key": 1, "model-selection": 0}
 
 

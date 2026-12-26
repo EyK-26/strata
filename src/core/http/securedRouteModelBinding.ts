@@ -1,21 +1,16 @@
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import type { AuthReader } from '@getstrata/core/auth/authReader';
-import {
-	type CheckedRecordPolicy,
-	isCheckedRecordPolicy,
-	PolicyDeniedError,
-} from '@getstrata/core/auth/policy';
-import { Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
+import type { AuthUser } from '../auth/authContext';
+import type { AuthReader } from '../auth/authReader';
+import { type CheckedRecordPolicy, isCheckedRecordPolicy, PolicyDeniedError } from '../auth/policy';
+import { Model } from '../database/model';
+import { isLockedModel, withLockedModel } from '../database/modelPersistence';
+import type { TransactionSession } from '../database/session';
 import {
 	BadRequestError,
 	ForbiddenError,
 	NotFoundError,
 	PreconditionFailedError,
 	ValidationError,
-} from '@getstrata/core/errors/http';
-
-import { isLockedModel, withLockedModel } from '../database/modelPersistence';
+} from '../errors/http';
 
 import {
 	applyConditionalGet,

@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
-import { exampleAppLayers } from '../packages/strata-starter/src/presets.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate.ts';
+import { exampleAppLayers } from '../packages/create-strata/src/presets.ts';
 
-import { useStrataPackages } from './candidate-packages';
+import { useStrataPackage } from './candidate-packages';
 
 // Build input for the framework's acceptance image, never a deployable product demo.
 const app = resolve(process.argv[2] ?? '/opt/strata-acceptance');
@@ -22,29 +22,27 @@ const manifestPath = join(app, 'package.json');
 
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 
-await useStrataPackages(manifest, (part) => {
-	const pack = Bun.spawnSync(
-		['bun', 'pm', 'pack', '--quiet', '--ignore-scripts', '--destination', packs],
-		{
-			cwd: join(import.meta.dir, `../packages/strata-${part}`),
-			stdout: 'pipe',
-			stderr: 'pipe',
-			timeout: 30000,
-		},
-	);
+const pack = Bun.spawnSync(
+	['bun', 'pm', 'pack', '--quiet', '--ignore-scripts', '--destination', packs],
+	{
+		cwd: join(import.meta.dir, '../packages/strata-framework'),
+		stdout: 'pipe',
+		stderr: 'pipe',
+		timeout: 30000,
+	},
+);
 
-	if (pack.exitCode !== 0) {
-		throw new Error(`Candidate ${part} pack failed: ${new TextDecoder().decode(pack.stderr)}`);
-	}
+if (pack.exitCode !== 0) {
+	throw new Error(`Candidate pack failed: ${new TextDecoder().decode(pack.stderr)}`);
+}
 
-	const filename = new TextDecoder().decode(pack.stdout).trim().split('\n').at(-1);
+const filename = new TextDecoder().decode(pack.stdout).trim().split('\n').at(-1);
 
-	if (!filename) {
-		throw new Error(`Missing ${part} tarball`);
-	}
+if (!filename) {
+	throw new Error('Missing framework tarball');
+}
 
-	return resolve(packs, filename);
-});
+useStrataPackage(manifest, resolve(packs, filename), 'package');
 
 await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 const install = Bun.spawnSync(['bun', 'install', '--production', '--ignore-scripts'], {

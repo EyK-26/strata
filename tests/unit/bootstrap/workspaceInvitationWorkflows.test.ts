@@ -1,14 +1,14 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { createTenantRunner } from '@getstrata/bootstrap/auth/accountWorkflows';
+import { createTenantRunner } from '#bootstrap/auth/accountWorkflows';
 import {
 	acceptWorkspaceInvite,
 	listWorkspaceInvitations,
 	parseWorkspaceChange,
-} from '@getstrata/bootstrap/membershipService';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { appLogger } from '@getstrata/core/logging/logger';
-import type { MailMessage } from '@getstrata/core/mail/mailer';
+} from '#bootstrap/membershipService';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { appLogger } from '#core/logging/logger';
+import type { MailMessage } from '#core/mail/mailer';
 
 import type { AccountRequestPorts } from '../../../src/bootstrap/auth/accountFlows';
 import { createAccountProfile } from '../../../src/bootstrap/auth/accountProfile';

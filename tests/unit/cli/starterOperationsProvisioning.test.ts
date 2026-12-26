@@ -7,11 +7,11 @@ import { join } from 'node:path';
 import {
 	defaultOperationsDatabaseUrl,
 	operationsRoleName,
-} from '../../../packages/strata-starter/src/databaseDefaults.ts';
+} from '../../../packages/create-strata/src/databaseDefaults.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import {
 	ensureLocalPostgresOperationsRole,
 	postgresOperationsRoleSql,

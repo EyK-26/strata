@@ -3,16 +3,14 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
-import type { Migration } from '@getstrata/core/database/migrations/types';
-import { RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
-import { NAME_FIELD } from '../../../packages/strata-cli/src/scaffold/fields';
-import {
-	renderTableMigration,
-	type TableMigration,
-} from '../../../packages/strata-cli/src/scaffold/renderTableMigration';
+import { NAME_FIELD } from '#cli/scaffold/fields';
+import { renderTableMigration, type TableMigration } from '#cli/scaffold/renderTableMigration';
+import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import type { Migration } from '#core/database/migrations/types';
+import { RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
+
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { repoRoot } from '../../unit/cli/helpers';

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '#core/database/schema/index';
 
 import {
 	defaultIndexName,

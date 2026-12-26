@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { createHmac, createSign, generateKeyPairSync } from 'node:crypto';
 
-import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
+import { oidcAccessTokenHash } from '#core/auth/oauth/oidcIdToken';
 import {
 	createOidcHandshake,
 	OidcProvider,
 	type OidcProviderOptions,
-} from '@getstrata/core/auth/oauth/oidcProvider';
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+} from '#core/auth/oauth/oidcProvider';
+import type { DnsLookup } from '#core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;
 

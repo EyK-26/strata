@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { getRouteParams, type RouteRequest } from '@getstrata/core/http/route';
+import { getRouteParams, type RouteRequest } from '#core/http/route';
 
 describe('getRouteParams', () => {
 	test('returns typed route params from the request', () => {

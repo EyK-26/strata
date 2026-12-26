@@ -1,5 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
 
 type ShutdownPhase = 'stop' | 'drain' | 'flush' | 'close' | 'force';

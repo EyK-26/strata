@@ -1,16 +1,17 @@
 import { expect, test } from 'bun:test';
 
-import { MIGRATION_LOCK_KEY } from '@getstrata/core/database/migrations/advisoryLock';
-import { defineMigration } from '@getstrata/core/database/migrations/declaration';
+import { SQL } from 'bun';
+
+import { MIGRATION_LOCK_KEY } from '#core/database/migrations/advisoryLock';
+import { defineMigration } from '#core/database/migrations/declaration';
 import {
 	ensureMigrationsTable,
 	freshDatabase,
 	getMigrationStatus,
 	migrateDatabase,
 	rollbackDatabase,
-} from '@getstrata/core/database/migrations/runner';
-import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { SQL } from 'bun';
+} from '#core/database/migrations/runner';
+import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';

@@ -12,17 +12,21 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp('rls', [
-	'--frontend=react',
-	'--auth=cookie',
-	'--tenancy=rls',
-	'--cache=array',
-	'--queue=redis',
-	'--mail=log',
-	'--no-scim',
-	'--no-metrics',
-	'--docker-services=postgres',
-]);
+const fixture = await createGeneratedSecurityApp(
+	'rls',
+	[
+		'--frontend=react',
+		'--auth=cookie',
+		'--tenancy=rls',
+		'--cache=array',
+		'--queue=redis',
+		'--mail=log',
+		'--no-scim',
+		'--no-metrics',
+		'--docker-services=postgres',
+	],
+	{ sources: true },
+);
 
 let admin: SQL | undefined;
 
@@ -110,11 +114,11 @@ async function run(args: string[], runtimeOnly = false) {
 
 const contract = `import assert from "node:assert/strict";
 import type { SQL } from "bun";
-import { createBunSqlPool } from "@getstrata/core/database/bunSql";
-import type { Application } from "@getstrata/core/contracts/application";
-import { createFailedJobService } from "@getstrata/core/queue/createAppQueue";
-import {defineTable} from '@getstrata/core/database/table';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from "${applicationSpecifier()}";
+import { createBunSqlPool } from "#core/database/bunSql";
+import type { Application } from "#core/contracts/application";
+import { createFailedJobService } from "#core/queue/createAppQueue";
+import {defineTable} from '#core/database/table';
+import {bootApplication} from '#bootstrap/application';import definition from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";
 for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
 const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});
@@ -241,9 +245,9 @@ try {
 	assert.ok(file);
 	await writeFile(
 		join(directory, file),
-		`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { Schema } from "@getstrata/core/database/schema";
-import { enableTenantRlsSql } from "@getstrata/core/tenant/enableTenantRls";
+		`import type { Migration } from "#core/database/migrations/types";
+import { Schema } from "#core/database/schema/index";
+import { enableTenantRlsSql } from "#core/tenant/enableTenantRls";
 const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async up(db) {
   await Schema.run(db,schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});
   await db.unsafe(enableTenantRlsSql("acl_future_notes"));

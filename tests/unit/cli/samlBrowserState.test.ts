@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
+import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
 import {
 	InMemorySamlAssertionReplayStore,
 	SamlServiceProvider,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+} from '#core/auth/saml/samlServiceProvider';
+import { AuthEvents } from '#core/security/securityEvents';
 
 import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../../helpers/samlFixture.ts';

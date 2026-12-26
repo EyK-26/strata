@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { ResilientQueue } from '#core/queue/resilientQueue';
 
 interface EchoPayload {
 	message: string;
@@ -46,9 +46,9 @@ describe('sync queue', () => {
 });
 
 test('sync application queue close drains admitted work and child jobs, then rejects dispatch', async () => {
-	const { ResilientQueue } = await import('@getstrata/core/queue/resilientQueue');
+	const { ResilientQueue } = await import('#core/queue/resilientQueue');
 
-	const { JobRegistry } = await import('@getstrata/core/queue/jobRegistry');
+	const { JobRegistry } = await import('#core/queue/jobRegistry');
 
 	const registry = new JobRegistry();
 
@@ -97,9 +97,9 @@ test('sync application queue close drains admitted work and child jobs, then rej
 });
 
 test('sync queue registers admitted work before a job can initiate shutdown', async () => {
-	const { ResilientQueue } = await import('@getstrata/core/queue/resilientQueue');
+	const { ResilientQueue } = await import('#core/queue/resilientQueue');
 
-	const { JobRegistry } = await import('@getstrata/core/queue/jobRegistry');
+	const { JobRegistry } = await import('#core/queue/jobRegistry');
 
 	const registry = new JobRegistry();
 
@@ -163,9 +163,9 @@ test('sync queue registers admitted work before a job can initiate shutdown', as
 
 for (const fail of [true, false]) {
 	test(`production sync queue drains ${fail ? 'failed' : 'successful'} jobs`, async () => {
-		const { ResilientQueue } = await import('@getstrata/core/queue/resilientQueue');
+		const { ResilientQueue } = await import('#core/queue/resilientQueue');
 
-		const { JobRegistry } = await import('@getstrata/core/queue/jobRegistry');
+		const { JobRegistry } = await import('#core/queue/jobRegistry');
 
 		const jobRegistry = new JobRegistry();
 
@@ -200,8 +200,8 @@ for (const fail of [true, false]) {
 			{
 				runAttempt: (
 					_envelope: unknown,
-					context: import('@getstrata/core/queue').JobContext,
-					work: (context: import('@getstrata/core/queue').JobContext) => Promise<void>,
+					context: import('#core/queue/index').JobContext,
+					work: (context: import('#core/queue/index').JobContext) => Promise<void>,
 				) => work(context),
 				recordFailure: async (input) => {
 					failures++;

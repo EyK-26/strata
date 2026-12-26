@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
+import { scaffoldCommands } from '#cli/scaffold';
+
 import { commands } from '../../../src/cli/register';
 
 test('framework CLI runs the same public generators as generated apps', () => {

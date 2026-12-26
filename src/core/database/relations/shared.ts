@@ -1,10 +1,8 @@
-import type { TableBinding } from '@getstrata/core/database/definitions';
-
-import { getBindingPorts, type Session } from '#strata-orm-internal';
-
+import type { TableBinding } from '../definitions';
 /** Helpers and types shared by every relation query. */
 import { Model } from '../model.ts';
 import { acceptRelationRecord, getModelBinding } from '../modelAccess.ts';
+import { getBindingPorts, type Session } from '../ormInternal';
 import { buildJoinClause, buildQueryWhereClause, quoteIdentifier } from '../query.ts';
 import { buildReturningColumns } from '../queryClauses';
 import { implicitLoadBlocked } from '../queryDiagnostics';

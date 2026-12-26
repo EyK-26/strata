@@ -14,7 +14,7 @@ const ROOT = join(import.meta.dir, '..');
 const REPOSITORY_URL =
 	/^https:\/\/github\.com\/EyK-26\/strata\/(?:blob|tree)\/main\/([^#?]*)(?:\?[^#]*)?(?:#(.*))?$/;
 
-const SKIPPED = [/^packages\/strata-starter\/templates\//, /(?:^|\/)node_modules\//];
+const SKIPPED = [/^packages\/create-strata\/templates\//, /(?:^|\/)node_modules\//];
 
 /** The GitHub anchor for a heading: lowercase, punctuation removed, spaces become hyphens. */
 function headingSlug(heading: string): string {

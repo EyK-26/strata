@@ -1,26 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { CACHE_TOKEN, type CacheLike } from '@getstrata/core/cache/tokens';
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
-import { Job, type JobContext } from '@getstrata/core/queue';
+import { defineJob } from '#bootstrap/jobs';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import { CACHE_TOKEN, type CacheLike } from '#core/cache/tokens';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import type { ScopedPolicy } from '#core/contracts/persistence';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import type { ThrottleStore } from '#core/http/throttleMiddleware';
+import { Job, type JobContext } from '#core/queue/index';
 import {
 	JOB_THROTTLE_TOKEN,
 	type JobMiddleware,
 	rateLimited,
 	withoutOverlapping,
-} from '@getstrata/core/queue/job';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { runQueueJob } from '@getstrata/core/queue/jobRunner';
-import { createQueueServices, type QueueInvocation } from '@getstrata/core/queue/queueServices';
-import type { FailedJobRecord } from '@getstrata/core/queue/types';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/queue/job';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { runQueueJob } from '#core/queue/jobRunner';
+import { createQueueServices, type QueueInvocation } from '#core/queue/queueServices';
+import type { FailedJobRecord } from '#core/queue/types';
+import { currentTenant } from '#core/tenant/tenantContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

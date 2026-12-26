@@ -1,21 +1,16 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import {
-	aliasService,
-	resourceService,
-	service,
-	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
+import { aliasService, resourceService, service, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type CleanupContext,
 	createApplication,
 	type ExecutionContext,
 	type OpenOutcome,
 	type ResourceSpec,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 import {
 	bounded,

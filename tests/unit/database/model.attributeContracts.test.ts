@@ -1,12 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	applyCasts,
-	defineModel,
-	dehydrateValue,
-	field,
-	hydrateValue,
-} from '@getstrata/core/database/model';
+import { applyCasts, defineModel, dehydrateValue, field, hydrateValue } from '#core/database/model';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

@@ -1,2 +1,2 @@
-export { defineFeatures } from '@getstrata/core/config/features';
-export { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+export { defineFeatures } from '#core/config/features';
+export { defineEnvSchema, resolveEnv } from '#core/config/envSchema';

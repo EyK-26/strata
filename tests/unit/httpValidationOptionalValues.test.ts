@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ValidationError } from '@getstrata/core/errors/http';
+import { ValidationError } from '#core/errors/http';
 import {
 	expectObject,
 	parseOptionalBooleanQueryParam,
 	parseOptionalEnumQueryParam,
 	parseOptionalPositiveIntQueryParam,
 	readOptionalEnum,
-} from '@getstrata/core/http/validation';
+} from '#core/http/validation';
 
 describe('optional query parameters', () => {
 	test('blank values are treated as absent', () => {

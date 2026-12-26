@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule } from '#core/validation/rules';
 
 class CreateWidgetRequest extends WebFormRequest<{ name: string }> {
 	constructor(private readonly allowed: boolean = true) {

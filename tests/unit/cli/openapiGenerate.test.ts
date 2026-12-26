@@ -4,12 +4,9 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
+import { createOpenApiGenerateCommand, registerAppOpenApiRoutes } from '#cli/openapi';
+import { generateOpenApiSpec } from '#core/openapi/generator';
 
-import {
-	createOpenApiGenerateCommand,
-	registerAppOpenApiRoutes,
-} from '../../../packages/strata-cli/src/openapi';
 import { compileRouteMap, composeRouteMaps } from '../../../src/bootstrap/routeCompiler';
 
 import { captureConsole, repoRoot } from './helpers';

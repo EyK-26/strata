@@ -1,4 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 
 import { normalizeMimeType } from './mimeType';
 

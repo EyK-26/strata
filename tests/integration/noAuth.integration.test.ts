@@ -2,9 +2,10 @@ import { expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { Policy, routePolicy } from '@getstrata/core/auth/policy';
 import { SQL } from 'bun';
+
+import { defineRoutes, get, post } from '#bootstrap/routes';
+import { Policy, routePolicy } from '#core/auth/policy';
 
 import {
 	bootApplication,
@@ -68,7 +69,7 @@ test('an application without auth migrates and serves anonymous visitors', async
 		await mkdir(join(root, 'src/db/migrations'), { recursive: true });
 		await writeFile(
 			join(root, 'src/db/migrations/0001_framework.ts'),
-			`import { createFrameworkSchemaMigration } from '@getstrata/core/database/migrations';
+			`import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
 export default createFrameworkSchemaMigration('0001_framework');
 `,
 		);

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { generateOpenApiSpec, renderOpenApiDocument } from '@getstrata/core/openapi/generator';
+import { generateOpenApiSpec, renderOpenApiDocument } from '#core/openapi/generator';
 
 import { createWebServer } from '../../../src/bootstrap/web/server';
 import { openapiCheckCommand } from '../../../src/cli/commands/openapiCheck';

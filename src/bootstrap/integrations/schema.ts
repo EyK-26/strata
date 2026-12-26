@@ -2,13 +2,13 @@
  * The tables of the integrations `defineApplication` can switch on. A migration file of the application
  * calls a factory: `bun strata install billing|webhooks` writes it.
  */
-import type { Migration } from '@getstrata/core/database/migrations/types';
-import { Schema } from '@getstrata/core/database/schema';
+import type { Migration } from '#core/database/migrations/types';
+import { Schema } from '#core/database/schema/index';
 import {
 	enableTenantRlsSql,
 	type PostgresRuntimeGrants,
 	tenantIsolationPolicy,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 export interface IntegrationMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspace columns and forced row-level security. */

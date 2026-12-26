@@ -1,5 +1,5 @@
-export type { ModelObserver } from '@getstrata/core/database/definitions';
-export { createFactory } from '@getstrata/core/database/factory';
+export type { ModelObserver } from '#core/database/definitions';
+export { createFactory } from '#core/database/factory';
 export {
 	defineAccountModel,
 	defineModel,
@@ -7,5 +7,5 @@ export {
 	field,
 	ModelQuery,
 	op,
-} from '@getstrata/core/database/model';
-export type { ClassModelKey, ModelAttributes } from '@getstrata/core/database/model';
+} from '#core/database/model';
+export type { ClassModelKey, ModelAttributes } from '#core/database/model';

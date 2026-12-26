@@ -1,22 +1,17 @@
 /** Compiled in source and installed consumers; never executed. */
 
-import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootstrap';
-import {
-	CORE_EXECUTION_OPERATIONS_TOKEN as RootOperations,
-	type ExecutionOperations as RootCapability,
-} from '@getstrata/core';
-import type { createGuardedCache } from '@getstrata/core/cache/repository';
+import { type CacheBindingOptions, createCacheBindings } from '#bootstrap/bindings/cache';
+import type { createGuardedCache } from '#core/cache/repository';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
+	CORE_EXECUTION_OPERATIONS_TOKEN as RootOperations,
 	type ExecutionOperations,
-} from '@getstrata/core/contracts/executionOperations';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import {
-	conditionalJsonResponse,
-	type JsonResponsePolicy,
-} from '@getstrata/core/http/conditionalResponse';
-import type { CommandScope, ExecutionTaskOutcome } from '@getstrata/core/runtime/application';
+	type ExecutionOperations as RootCapability,
+} from '#core/contracts/executionOperations';
+import { service } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { conditionalJsonResponse, type JsonResponsePolicy } from '#core/http/conditionalResponse';
+import type { CommandScope, ExecutionTaskOutcome } from '#core/runtime/application';
 
 export function operationContracts(
 	scope: CommandScope,

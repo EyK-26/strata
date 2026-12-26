@@ -3,12 +3,13 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { COMMAND_DEFINITIONS } from '../../../packages/strata-cli/src/commandDefinitions';
-import { listData, renderHelp, renderList } from '../../../packages/strata-cli/src/commands/help';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
-import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
-import { closest } from '../../../packages/strata-cli/src/suggest';
-import type { CommandContracts } from '../../../packages/strata-cli/src/types';
+import { COMMAND_DEFINITIONS } from '#cli/commandDefinitions';
+import { listData, renderHelp, renderList } from '#cli/commands/help';
+import { runCli } from '#cli/runCli';
+import { scaffoldCommands } from '#cli/scaffold';
+import { closest } from '#cli/suggest';
+import type { CommandContracts } from '#cli/types';
+
 import { commands, contracts } from '../../../src/cli/register';
 
 import { writeFakeApplication } from './fakeApplication';

@@ -1,19 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { resourceService } from '@getstrata/core/contracts/services';
-import {
-	createServiceToken,
-	eraseServiceToken,
-	type ServiceToken,
-} from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken, eraseServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
 import { syntheticTablePool } from '../helpers/boundTableHarness';

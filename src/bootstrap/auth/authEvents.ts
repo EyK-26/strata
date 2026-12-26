@@ -1,5 +1,5 @@
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+import type { SelectedSession } from '#core/contracts/persistence';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 /** Successful state changes are reported only after their currently selected transaction commits. */
 export function recordAuthEventAfterCommit(

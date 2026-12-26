@@ -1,10 +1,10 @@
-import { isGlobalAdmin } from '@getstrata/core/auth/accessControl';
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { isGlobalAdmin } from '../auth/accessControl';
+import { currentAuthUser } from '../auth/authContext';
+import { ForbiddenError } from '../errors/http';
+import { AuthEvents } from '../security/securityEvents';
 
 import type { Middleware } from './middleware';
+import { errorResponse } from './response';
 
 function createRequireGlobalAdminMiddleware(events = new AuthEvents()): Middleware {
 	return async (_request: Request, next: () => Promise<Response>) => {

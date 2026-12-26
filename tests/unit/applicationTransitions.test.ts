@@ -2,7 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-import { type Application, createApplication } from '@getstrata/core/runtime/application';
+import { type Application, createApplication } from '#core/runtime/application';
 
 import {
 	bounded,

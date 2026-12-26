@@ -1,4 +1,4 @@
-import type { FailedJobObservation } from '@getstrata/core/queue/failedJobMetrics';
+import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
 
 const observeReadOnly: FailedJobObservation = async () => {
 	throw Error('Lazy collector must not perform I/O.');
@@ -6,9 +6,9 @@ const observeReadOnly: FailedJobObservation = async () => {
 
 import { expect, test } from 'bun:test';
 
-import { createMetricsRoutes, createMetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
-import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
+import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
+import { createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

@@ -1,13 +1,13 @@
 /** Installed consumer of the existing public Model attribute exports. */
 import assert from 'node:assert/strict';
 
-import { verifyPassword } from '@getstrata/core/auth/password';
+import { verifyPassword } from '#core/auth/password';
 import {
 	applyCasts,
 	dehydrateValue,
 	filterMassAssignable,
 	hydrateValue,
-} from '@getstrata/core/database/model';
+} from '#core/database/model';
 
 for (const value of [null, undefined]) {
 	assert.equal(hydrateValue(value, 'json'), value);

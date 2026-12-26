@@ -1,6 +1,6 @@
-import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
-import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import type { JobRegistry } from '#core/queue/jobRegistry';
 
 import type { JobManifestEntry } from '../discovery';
 

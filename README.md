@@ -85,16 +85,16 @@ Start with [building an application](docs/BUILDING-APPS.md). An application impo
 
 ## Guides
 
-| Task                                 | Guide                                                                                    |
-| ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Generate an app or feature           | [Starter](docs/STARTER.md), [application workflow](docs/BUILDING-APPS.md)                |
-| Generate and test a resource         | [Generators](docs/GENERATORS.md), [testing](docs/TESTING.md)                             |
-| Inspect an application               | [CLI](packages/strata-cli/README.md), [runtime metrics](docs/RUNTIME-METRICS.md)         |
-| Models, relationships and migrations | [Database](docs/DATABASE.md), [ORM reference](docs/ORM-REFERENCE.md)                     |
-| Authentication and access control    | [Auth](docs/AUTH.md), [tenancy](docs/TENANCY.md), [initial admin](docs/INITIAL-ADMIN.md) |
-| Uploads, images and storage          | [Media](docs/MEDIA.md), [storage](docs/STORAGE.md)                                       |
-| Background work                      | [Queues](docs/QUEUES.md), [scheduler](docs/SCHEDULER.md)                                 |
-| External services and deployment     | [Integrations](docs/INTEGRATIONS.md), [production](docs/PRODUCTION.md)                   |
+| Task                                 | Guide                                                                                               |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Generate an app or feature           | [Starter](docs/STARTER.md), [application workflow](docs/BUILDING-APPS.md)                           |
+| Generate and test a resource         | [Generators](docs/GENERATORS.md), [testing](docs/TESTING.md)                                        |
+| Inspect an application               | [CLI](packages/strata-framework/README.md#command-line), [runtime metrics](docs/RUNTIME-METRICS.md) |
+| Models, relationships and migrations | [Database](docs/DATABASE.md), [ORM reference](docs/ORM-REFERENCE.md)                                |
+| Authentication and access control    | [Auth](docs/AUTH.md), [tenancy](docs/TENANCY.md), [initial admin](docs/INITIAL-ADMIN.md)            |
+| Uploads, images and storage          | [Media](docs/MEDIA.md), [storage](docs/STORAGE.md)                                                  |
+| Background work                      | [Queues](docs/QUEUES.md), [scheduler](docs/SCHEDULER.md)                                            |
+| External services and deployment     | [Integrations](docs/INTEGRATIONS.md), [production](docs/PRODUCTION.md)                              |
 
 The [public API catalog](docs/API-REFERENCE.md) lists the supported package import
 paths. Installed TypeScript declarations provide complete type signatures.
@@ -103,14 +103,12 @@ paths. Installed TypeScript declarations provide complete type signatures.
 
 Package version: **17.0.0** (this checkout; publication is tracked on npm).
 
-| Package                | Purpose                                                          |
-| ---------------------- | ---------------------------------------------------------------- |
-| `@getstrata/framework` | What an application imports: models, routes, auth, jobs and more |
-| `@getstrata/cli`       | Application lifecycle, migrations, workers and scaffolding       |
-| `@getstrata/starter`   | Configurable application generator                               |
-| `create-strata`        | Convenient generator entrypoint for `bunx`                       |
+| Package                | Purpose                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `@getstrata/framework` | What an application depends on: models, routes, jobs and the `strata` command |
+| `create-strata`        | The application generator, for `bunx`                                         |
 
-The packages use one coordinated version. See their changelogs for the next
+The two packages use one coordinated version. See their changelogs for the next
 release and [npm](https://www.npmjs.com/package/@getstrata/framework) for published versions.
 Installing an update does not rewrite an existing application's generated files.
 
@@ -118,8 +116,8 @@ Published libraries use caret ranges for runtime dependencies and peers, startin
 at the versions in `bun.lock`. Caret ranges below 1.0 stay within the tested minor
 for dependencies such as the OpenTelemetry HTTP exporter and `@xmldom/xmldom`.
 Generated applications declare the optional SAML and WebAuthn peers only when
-those capabilities are selected. Framework packages ship together on one major
-so applications load one copy of each framework class. Workspace tools use
+those capabilities are selected. The framework is one package, so an application
+loads one copy of each framework class. Workspace tools use
 minimum versions. `bun run verify:versions` checks these ranges.
 
 ## AI-assisted application development
@@ -165,10 +163,9 @@ run; runs on main always finish.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
-tests without database services. `bun run verify:framework` builds the core
-package and checks declared exports against the built JavaScript. The pre-push
-hook runs the static checks, the tooling tests, the package builds with the export
-check, and the unit suite; none of them needs services. The service-backed suites run
+tests without database services. After `bun run build:packages`, `bun run verify:packed`
+checks the packed framework in applications outside the checkout. The pre-push hook runs
+the static checks, the tooling tests, the package builds and the unit suite; none of them needs services. The service-backed suites run
 in CI, or locally with `bun run test:related` or `bun run validate:host`. Database and
 Redis suites require running services and test credentials.
 

@@ -1,17 +1,15 @@
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-
-import {
-	assertNoOwnedTransaction,
-	assertOwnedSession,
-	DATABASE_OWNERSHIP_TOKEN,
-} from '#strata-orm-internal';
-
 import type { Application } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
 
 import type { SqlStatement } from './driverPorts';
+import {
+	assertNoOwnedTransaction,
+	assertOwnedSession,
+	DATABASE_OWNERSHIP_TOKEN,
+} from './ormInternal';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
+import { DATABASE_SESSION_TOKEN } from './tokens';
 
 interface ReadOnlyObservationExecutor {
 	readonly dialect: SqlDialect;

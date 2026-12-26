@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { Model, op } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, type ModelDefinition } from '#core/database/definitions';
+import { RecordNotFoundError } from '#core/database/errors';
+import { Model, op } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

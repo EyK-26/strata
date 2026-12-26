@@ -9,14 +9,14 @@ import {
 	CompositeGuard,
 	GuestGuard,
 	invalidAuth,
-} from '@getstrata/core/auth/guard';
-import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { AuthAccountNotFoundError } from '@getstrata/core/contracts/authUserDirectory';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
-import { withJsonErrorHandling } from '@getstrata/core/http/response';
+} from '#core/auth/guard';
+import { SessionGuard } from '#core/auth/sessionGuard';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { AuthAccountNotFoundError } from '#core/contracts/authUserDirectory';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { ForbiddenError } from '#core/errors/http';
+import { createAuthMiddleware } from '#core/http/authMiddleware';
+import { withJsonErrorHandling } from '#core/http/response';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -205,8 +205,7 @@ test('malformed custom outcomes cannot establish identity or advance a composite
 });
 
 test('malformed supplied browser cookies cannot downgrade to a development principal', async () => {
-	const { CookieSessionGuard, CookieSessionStore } =
-		await import('@getstrata/bootstrap/web/session');
+	const { CookieSessionGuard, CookieSessionStore } = await import('#bootstrap/web/session');
 
 	const store = new CookieSessionStore({} as never, {} as never, 'fixture-cookie-signing-secret', {
 		production: false,
@@ -252,9 +251,9 @@ test('session and recovery adapters must return exact true before authentication
 	});
 
 	expect(await session.authenticate(request())).toEqual(invalidAuth('session'));
-	const { BasicAuthGuard } = await import('@getstrata/core/auth/basicAuthGuard');
+	const { BasicAuthGuard } = await import('#core/auth/basicAuthGuard');
 
-	const { hashRecoveryCode } = await import('@getstrata/core/security/recoveryCodes');
+	const { hashRecoveryCode } = await import('#core/security/recoveryCodes');
 
 	const code = '1111-2222-3333-4444-5555-6666-7777-8888';
 

@@ -4,7 +4,7 @@ import {
 	type QueueRetryPolicy,
 	resolveQueueConfig,
 	snapshotQueueRetryPolicy,
-} from '@getstrata/core/queue/queueConfig';
+} from '#core/queue/queueConfig';
 
 export function queuePolicyContract(): QueueRetryPolicy {
 	const configuration: Readonly<QueueConfig> = resolveQueueConfig({

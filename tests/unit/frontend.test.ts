@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { EnvValidationError } from '@getstrata/core/config/envSchema';
+import { EnvValidationError } from '#core/config/envSchema';
 
 import {
 	FRONTEND_MODE_PATTERN,

@@ -5,11 +5,11 @@
 
 import assert from 'node:assert/strict';
 
-import { hashPassword } from '@getstrata/core/auth/password';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { modelTable } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { hashPassword } from '#core/auth/password';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { modelTable } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 import type { AccountDirectoryDefinition } from './accountDirectory';
 import { recordAuthEventAfterCommit } from './authEvents';

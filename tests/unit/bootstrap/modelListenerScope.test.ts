@@ -4,9 +4,9 @@ import { expect, test } from 'bun:test';
 import type {
 	AfterCommitModelContext,
 	AfterCommitModelRegistration,
-} from '@getstrata/core/database/definitions';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/database/definitions';
+import { defineModel, field } from '#core/database/model';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import { defineModelListener } from '../../../src/bootstrap/listeners';
 

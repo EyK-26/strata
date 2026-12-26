@@ -4,18 +4,18 @@ import {
 	CORE_AUTH_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-} from '@getstrata/bootstrap/config';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
+} from '#bootstrap/config';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
 import {
 	isCheckedRoutePolicy,
 	Policy,
 	PolicyGate,
 	recordPolicy,
 	routePolicy,
-} from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+} from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import { createHttpKernel, readHttpRoutePolicy } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

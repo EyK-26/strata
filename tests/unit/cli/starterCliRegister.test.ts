@@ -3,12 +3,13 @@ import { access, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadAppCommands, resolveApp } from '../../../packages/strata-cli/src/resolveApp';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
+import { loadAppCommands, resolveApp } from '#cli/resolveApp';
+import { runCli } from '#cli/runCli';
+
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
@@ -214,7 +215,7 @@ describe('the commands of a generated app', () => {
 			paths[key] = (values as string[]).map((value) => join(repoRoot, value));
 		}
 
-		paths['@getstrata/core/database/migrations'] = [
+		paths['#core/database/migrations/runner'] = [
 			join(repoRoot, 'src/core/database/migrations/runner.ts'),
 		];
 		config.compilerOptions.paths = paths;
@@ -222,10 +223,10 @@ describe('the commands of a generated app', () => {
 		await writeFile(
 			join(app, 'queue-probe.ts'),
 			`import assert from "node:assert/strict";
-import { applicationCommands } from ${JSON.stringify(join(repoRoot, 'packages/strata-cli/src/applicationCommands.ts'))};
-import { resolveApp } from ${JSON.stringify(join(repoRoot, 'packages/strata-cli/src/resolveApp.ts'))};
+import { applicationCommands } from ${JSON.stringify(join(repoRoot, 'packages/strata-framework/cli/applicationCommands.ts'))};
+import { resolveApp } from ${JSON.stringify(join(repoRoot, 'packages/strata-framework/cli/resolveApp.ts'))};
 const queueWorkCommand = await applicationCommands(await resolveApp())["queue:work"]!();
-import { bootApplication } from "@getstrata/bootstrap/application";
+import { bootApplication } from "#bootstrap/application";
 import app from "./src/app.ts";
 await assert.rejects(queueWorkCommand(), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
 await assert.rejects(bootApplication(app,{mode:"worker"}), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});

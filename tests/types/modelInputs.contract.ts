@@ -1,9 +1,9 @@
-import type { BoundModel } from '@getstrata/core/database/definitions';
-import { Model, op } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import type { BoundModel } from '#core/database/definitions';
+import { Model, op } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 /** Compiled against source and packed public declarations; never executed. */
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
-import type { ModelWhere, ModelWriteValues } from '@getstrata/core/database/types';
+import type { TableQuery } from '#core/database/tableQuery';
+import type { ModelWhere, ModelWriteValues } from '#core/database/types';
 
 type Row = {
 	id: number;

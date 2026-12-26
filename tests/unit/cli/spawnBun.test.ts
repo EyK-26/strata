@@ -3,11 +3,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { spawnBun } from '../../../packages/strata-cli/src/spawnBun.ts';
+import { spawnBun } from '#cli/spawnBun';
 
 import { writeFakeApplication } from './fakeApplication';
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 	test(`CLI child supervision relays ${signal}, waits for draining and preserves exit status`, async () => {

@@ -1,11 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { resolveUserId } from '@getstrata/core/auth/accessControl';
-import {
-	type AuthUser,
-	runWithAuthContext,
-	runWithAuthUser,
-} from '@getstrata/core/auth/authContext';
+import { resolveUserId } from '#core/auth/accessControl';
+import { type AuthUser, runWithAuthContext, runWithAuthUser } from '#core/auth/authContext';
 import {
 	absentAuth,
 	authenticatedAuth,
@@ -14,9 +10,9 @@ import {
 	DatabaseTokenGuard,
 	GuestGuard,
 	invalidAuth,
-} from '@getstrata/core/auth/guard';
-import { tokenCan } from '@getstrata/core/auth/tokenAbilityChecker';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+} from '#core/auth/guard';
+import { tokenCan } from '#core/auth/tokenAbilityChecker';
+import { ForbiddenError } from '#core/errors/http';
 
 const roleAbilities = (role: string): readonly string[] =>
 	role === 'admin' ? ['*'] : role === 'member' ? ['profile:read', 'documents:read'] : [];

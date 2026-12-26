@@ -1,5 +1,5 @@
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { DB } from '@getstrata/core/database/model';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { DB } from '#core/database/model';
 
 /** Select the business database after the invocation has admitted a fresh execution. */
 export function withApplicationModelScope(invoke: PersistenceInvocation): PersistenceInvocation {

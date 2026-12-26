@@ -12,9 +12,9 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
-import { writeScaffoldFiles } from '../../../packages/strata-cli/src/scaffold/scaffoldFile';
-import { tableCreationGuard } from '../../../packages/strata-cli/src/scaffold/utils';
+import { makeModuleCommand } from '#cli/scaffold/makeModule';
+import { writeScaffoldFiles } from '#cli/scaffold/scaffoldFile';
+import { tableCreationGuard } from '#cli/scaffold/utils';
 
 import { captureConsole } from './helpers';
 
@@ -225,7 +225,7 @@ test.skipIf(process.platform === 'win32')(
 	async () => {
 		await setup();
 		chmodSync(workspace, 0o777);
-		const helper = import.meta.resolve('../../../packages/strata-cli/src/scaffold/scaffoldFile');
+		const helper = import.meta.resolve('#cli/scaffold/scaffoldFile');
 
 		const script = `
 import { chmodSync } from 'node:fs';
@@ -269,7 +269,7 @@ try {
 
 test('failed first and partial writes clean only acknowledged bytes and preserve concurrent changes', async () => {
 	await setup();
-	const helper = import.meta.resolve('../../../packages/strata-cli/src/scaffold/scaffoldFile');
+	const helper = import.meta.resolve('#cli/scaffold/scaffoldFile');
 
 	const script = `
 import { spyOn } from 'bun:test';

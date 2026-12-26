@@ -1,9 +1,7 @@
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-
-import { getBindingPorts } from '#strata-orm-internal';
-
+import { RecordNotFoundError } from '../errors';
 import type { Model } from '../model.ts';
 import { getModelBinding, inspectModelState } from '../modelAccess.ts';
+import { getBindingPorts } from '../ormInternal';
 import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';

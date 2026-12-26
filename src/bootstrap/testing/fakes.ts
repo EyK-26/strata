@@ -4,10 +4,10 @@
  */
 import assert from 'node:assert/strict';
 
-import { EventBus } from '@getstrata/core/events';
-import type { MailDriver, MailMessage } from '@getstrata/core/mail/mailer';
-import { type QueueDispatcher, snapshotQueuePayload } from '@getstrata/core/queue';
-import type { StorageDriver } from '@getstrata/core/storage/storage';
+import { EventBus } from '#core/events/index';
+import type { MailDriver, MailMessage } from '#core/mail/mailer';
+import { type QueueDispatcher, snapshotQueuePayload } from '#core/queue/index';
+import type { StorageDriver } from '#core/storage/storage';
 
 export type RecordedMail = Readonly<Omit<MailMessage, 'signal'>>;
 

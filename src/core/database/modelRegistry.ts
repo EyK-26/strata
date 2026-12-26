@@ -1,6 +1,11 @@
-import { assertServicePayload } from '@getstrata/core/contracts/services';
-import type { AnyServiceToken } from '@getstrata/core/contracts/token';
-import { serviceTokenKey } from '@getstrata/core/contracts/token';
+import type { ExecutionContext } from '../contracts/application';
+import type { OwnedExecution } from '../contracts/executionOwnership';
+import { assertServicePayload } from '../contracts/services';
+import type { AnyServiceToken } from '../contracts/token';
+import { serviceTokenKey } from '../contracts/token';
+import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
+
+import { snapshotTable } from './definitionSnapshot';
 import type {
 	AfterCommitModelContext,
 	AfterCommitModelScheduler,
@@ -13,19 +18,23 @@ import type {
 	ModelState,
 	MutationAction,
 	TableBinding,
-} from '@getstrata/core/database/definitions';
-import {
-	assertDefinition,
-	assertModelEffectsDeclaration,
-} from '@getstrata/core/database/definitions';
-
+} from './definitions';
+import { assertDefinition, assertModelEffectsDeclaration } from './definitions';
+import type { RawPool } from './driverPorts';
+import type {
+	AnyModelClass,
+	AuthoredModelClass,
+	ClassModelInstance,
+	ClassModelKey,
+	ClassModelRow,
+} from './modelAuthoring';
 import {
 	attachBindingPorts,
 	attachSessionIdentity,
 	type BindingPorts,
 	constructHydratedModel,
 	createMutationPorts,
-} from '#strata-orm-internal';
+} from './ormInternal';
 import {
 	createBoundModel,
 	createClassModelDefinition,
@@ -35,21 +44,7 @@ import {
 	Model,
 	modelStatics,
 	TableQuery,
-} from '#strata-orm-runtime';
-
-import type { ExecutionContext } from '../contracts/application';
-import type { OwnedExecution } from '../contracts/executionOwnership';
-import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
-
-import { snapshotTable } from './definitionSnapshot';
-import type { RawPool } from './driverPorts';
-import type {
-	AnyModelClass,
-	AuthoredModelClass,
-	ClassModelInstance,
-	ClassModelKey,
-	ClassModelRow,
-} from './modelAuthoring';
+} from './ormRuntime';
 import type { DatabaseSession } from './session';
 import type { TableDefinition } from './table';
 import type { TransactionSession } from './transactionSession';
@@ -752,7 +747,7 @@ function createBoundRegistryFactory(
 	};
 }
 
-export type { ModelObserver } from '@getstrata/core/database/definitions';
+export type { ModelObserver } from './definitions';
 export type {
 	AttachedSession,
 	BoundRegistry,

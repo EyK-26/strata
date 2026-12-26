@@ -4,8 +4,8 @@ import {
 	loginRedirectLocation,
 	safeInternalRedirectPath,
 	sanitizeInternalPath,
-} from '@getstrata/core/http/safeInternalPath';
-import { redirectResponse } from '@getstrata/core/view';
+} from '#core/http/safeInternalPath';
+import { redirectResponse } from '#core/view/index';
 
 describe('sanitizeInternalPath', () => {
 	test('keeps same-origin paths and query strings', () => {

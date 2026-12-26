@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { type MailDriver, Mailer, type MailMessage } from '@getstrata/core/mail/mailer';
+import { type MailDriver, Mailer, type MailMessage } from '#core/mail/mailer';
 
 export async function verifyMailDelegation() {
 	const reason = new Error('owned provider failure');

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field, modelColumns } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, field, modelColumns } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withTables } from '../../helpers/boundTableHarness';
 

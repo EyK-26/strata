@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { failedFiles, runTests } from '../../../packages/strata-cli/src/commands/test';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
-import type { StrataAppConfig } from '../../../packages/strata-cli/src/types';
+import { failedFiles, runTests } from '#cli/commands/test';
+import { runCli } from '#cli/runCli';
+import type { StrataAppConfig } from '#cli/types';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';
@@ -237,7 +237,7 @@ describe('strata test', () => {
 				join(app.root, 'tests/bad.test.tsx'),
 				"import { test } from 'bun:test'; test('other', () => {});",
 			);
-			const cli = join(repoRoot, 'packages/strata-cli/src/commands/test.ts');
+			const cli = join(repoRoot, 'packages/strata-framework/cli/commands/test.ts');
 
 			await writeFile(
 				join(app.root, 'run.ts'),

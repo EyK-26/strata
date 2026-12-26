@@ -14,7 +14,7 @@ export async function installQualificationNotes(
 	await mkdir(join(app, 'src/models'), { recursive: true });
 	await writeFile(
 		join(app, 'src/models/Note.ts'),
-		`import {defineModel,field,type ModelAttributes} from '@getstrata/core/database/model';
+		`import {defineModel,field,type ModelAttributes} from '#core/database/model';
 export class Note extends defineModel({table:'notes',fields:{id:field.number(),body:field.string(),${tenant ? 'tenant_id:field.number(),' : ''}created_at:field.timestamp()},defaultOrderBy:{column:'id',direction:'ASC'}}){static $fillable=['body'${tenant ? ",'tenant_id'" : ''}] as const;static $timestamps=false;}
 export type NoteRecord=ModelAttributes<Note>;
 `,
@@ -37,7 +37,7 @@ export type NoteRecord=ModelAttributes<Note>;
 
 	await writeFile(
 		migration,
-		`import type {Migration} from '@getstrata/core/database/migrations/types';
+		`import type {Migration} from '#core/database/migrations/types';
 export default {name:'0002_qualification_notes',async up(db){${statements.map((sql) => `await db.unsafe(${JSON.stringify(sql)});`).join('\n')}},async down(db){await db.unsafe('DROP TABLE IF EXISTS notes');}} satisfies Migration;\n`,
 	);
 
@@ -45,12 +45,12 @@ export default {name:'0002_qualification_notes',async up(db){${statements.map((s
 		await mkdir(join(app, 'src/listeners'), { recursive: true });
 		await writeFile(
 			join(app, 'src/listeners/qualificationNoteCreated.ts'),
-			`import type {ListenerDeclarations} from '@getstrata/bootstrap/listeners';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import {modelEffects,type AfterCommitModelListener} from '@getstrata/core/database/definitions';
-import {APPLICATION_WEBHOOKS} from '@getstrata/bootstrap/application';
-import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+			`import type {ListenerDeclarations} from '#bootstrap/listeners';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import {modelEffects,type AfterCommitModelListener} from '#core/database/definitions';
+import {APPLICATION_WEBHOOKS} from '#bootstrap/application';
+import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 import {Note,type NoteRecord} from '../models/Note.ts';
 const created=createServiceToken<AfterCommitModelListener<NoteRecord>>('qualification.notes.created');
 export default {services:[service(created,{lifetime:'application',dependencies:[QUEUE_TOKEN,APPLICATION_WEBHOOKS],create:(queue,webhooks)=>async(data,{database})=>{await webhooks.dispatch(database,queue,'notes.created',data);}})],modelEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
@@ -59,7 +59,7 @@ export default {services:[service(created,{lifetime:'application',dependencies:[
 		// A native sink fault: delivery rows for the "recording" event fail after the delivery.
 		await writeFile(
 			join(app, 'src/db/migrations/9000_qualification_webhook_fault.ts'),
-			`import type {Migration} from '@getstrata/core/database/migrations/types';
+			`import type {Migration} from '#core/database/migrations/types';
 export default {name:'9000_qualification_webhook_fault',async up(db){await db.unsafe(${JSON.stringify(
 				"CREATE FUNCTION qualification_recording_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event = 'recording' THEN RAISE EXCEPTION 'qualification recording fault'; END IF; RETURN NEW; END $$",
 			)});await db.unsafe(${JSON.stringify(
@@ -70,9 +70,9 @@ export default {name:'9000_qualification_webhook_fault',async up(db){await db.un
 		await mkdir(join(app, 'src/modules/qualificationWebhooks'), { recursive: true });
 		await writeFile(
 			join(app, 'src/modules/qualificationWebhooks/index.ts'),
-			`import type { AppModule } from "@getstrata/bootstrap/contracts";
-import { APPLICATION_WEBHOOKS } from "@getstrata/bootstrap/application";
-import { defineRoutes, post, type Context, type ModuleServices } from "@getstrata/bootstrap/routes";
+			`import type { AppModule } from "#bootstrap/contracts";
+import { APPLICATION_WEBHOOKS } from "#bootstrap/application";
+import { defineRoutes, post, type Context, type ModuleServices } from "#bootstrap/routes";
 
 class OrderController {
   constructor(private readonly services: ModuleServices) {}
@@ -98,8 +98,8 @@ export default {
 }
 
 export function qualificationNotesModule(tenant: boolean): string {
-	return `import type {AppModule} from '@getstrata/bootstrap/contracts';
-import {defineRoutes,get,type Context} from '@getstrata/bootstrap/routes';
+	return `import type {AppModule} from '#bootstrap/contracts';
+import {defineRoutes,get,type Context} from '#bootstrap/routes';
 import {Note} from '../../models/Note.ts';
 export default {name:'notes',routes:defineRoutes({list:get('/notes',async({database${tenant ? ',tenant' : ''}}:Context)=>{const rows=await database.model(Note).query()${tenant ? '.where({tenant_id:tenant.id})' : ''}.orderBy({column:'id',direction:'DESC'}).limit(100).get();return {data:rows.map(row=>row.toObject())};},{auth:'required'})})} satisfies AppModule;`;
 }

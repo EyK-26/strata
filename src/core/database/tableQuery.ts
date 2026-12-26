@@ -1,5 +1,3 @@
-import { getBindingPorts, ormTerminalRun } from '#strata-orm-internal';
-
 import type {
 	CursorPaginatedResult,
 	KeysetCursor,
@@ -9,6 +7,7 @@ import type {
 
 import type { TableBinding } from './definitions.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
+import { getBindingPorts, ormTerminalRun } from './ormInternal';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
 import { capQueryLimit } from './queryClauses.ts';

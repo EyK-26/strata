@@ -1,20 +1,17 @@
 import { expect, test } from 'bun:test';
 
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createSqlOutboxBindings } from '@getstrata/core/events/outbox';
+import { SQL } from 'bun';
+
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { createServiceToken } from '#core/contracts/token';
+import { createSqlOutboxBindings } from '#core/events/outbox/index';
 import {
 	ensurePostgresAppRole,
 	generatedRlsBootstrapSql,
 	POSTGRES_APP_ROLE_PASSWORD,
-} from '@getstrata/core/tenant/enableTenantRls';
-import {
-	isRlsTenancy,
-	isTenancyEnabled,
-	readTenancyDriver,
-} from '@getstrata/core/tenant/tenancyConfig';
-import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
-import { SQL } from 'bun';
+} from '#core/tenant/enableTenantRls';
+import { isRlsTenancy, isTenancyEnabled, readTenancyDriver } from '#core/tenant/tenancyConfig';
+import { currentTenantId } from '#core/tenant/tenantContext';
 
 import {
 	type ApplicationAuthServices,

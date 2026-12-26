@@ -1,19 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type {
-	AnyModelDefinition,
-	BoundModel,
-	ModelBinding,
-	ModelState,
-} from '@getstrata/core/database/definitions';
-
-import {
-	currentModelSession,
-	getBindingPorts,
-	runSelectedModelSession,
-	takeHydrationState,
-} from '#strata-orm-internal';
-
+import type { AnyModelDefinition, BoundModel, ModelBinding, ModelState } from './definitions';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
 import {
 	applyCasts,
@@ -73,6 +60,12 @@ import type {
 	RelatedRef,
 } from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
+import {
+	currentModelSession,
+	getBindingPorts,
+	runSelectedModelSession,
+	takeHydrationState,
+} from './ormInternal';
 import {
 	detectNPlusOne,
 	expectsDatabaseQueryCount,
@@ -1113,7 +1106,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 }
 
-export { modelEffects } from '@getstrata/core/database/definitions';
+export { modelEffects } from './definitions';
 export { getModelBinding, saveRelatedModel } from './modelAccess.ts';
 export type {
 	AnyModelClass,

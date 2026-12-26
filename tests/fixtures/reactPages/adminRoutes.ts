@@ -1,7 +1,7 @@
 /** A resource, for the form types of its actions; nothing serves it. */
-import { defineModel, field } from '@getstrata/core/database/model';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { defineModel, field } from '#core/database/model';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule } from '#core/validation/rules';
 
 import { type Context, defineRoutes, post, resource } from '../../../src/bootstrap/routes';
 

@@ -1,10 +1,8 @@
-import { PersistenceError } from '@getstrata/core/database/errors';
-
-import type { DatabaseOwnership } from '#strata-orm-internal';
-
 import { markFrameworkAuthority } from '../contracts/handlerScope';
 
 import type { RawPool } from './driverPorts';
+import { PersistenceError } from './errors';
+import type { DatabaseOwnership } from './ormInternal';
 
 /** Resource-free immutable assembly over separately application-owned pools. */
 class DatabaseManager {

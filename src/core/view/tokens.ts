@@ -1,4 +1,4 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '../contracts/token';
 
 import type { ViewEngine } from './viewEngine';
 import type { ViewRenderer } from './viewRenderer';

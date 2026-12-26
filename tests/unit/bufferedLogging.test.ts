@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	appLogger,
 	BufferedLogSink,
@@ -9,13 +9,13 @@ import {
 	type LogSink,
 	type LogWriter,
 	runWithLogger,
-} from '@getstrata/core/logging/logger';
-import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { runWithTraceContext } from '@getstrata/core/tracing/traceContext';
+} from '#core/logging/logger';
+import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
+import { createApplication, defineProvider } from '#core/runtime/application';
+import { runWithTenant } from '#core/tenant/tenantContext';
+import { runWithTraceContext } from '#core/tracing/traceContext';
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationLogging } from '../../src/bootstrap/application/logging';

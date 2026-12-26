@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createDatabaseConnection } from '@getstrata/core/database/connection';
+import { createDatabaseConnection } from '#core/database/connection';
 
 test('public connection wrapper delegates receiver/query/default and explicit params without copying results', async () => {
 	const rows = [{ id: 7, title: 'delegated' }];

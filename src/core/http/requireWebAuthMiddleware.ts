@@ -1,8 +1,7 @@
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { createIntendedUrlCookieFromRequest } from '@getstrata/core/auth/intendedUrlCookie';
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-
+import { runWithAuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
+import { createIntendedUrlCookieFromRequest } from '../auth/intendedUrlCookie';
+import { UnauthorizedError } from '../errors/http';
 
 import { requestPrefersJson } from './contentNegotiation';
 import type { Middleware } from './middleware';

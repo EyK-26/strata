@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test';
 
-import { defineMigration } from '@getstrata/core/database/migrations';
+import { SQL } from 'bun';
+
 import {
+	defineMigration,
 	freshDatabase,
 	migrateDatabase,
 	rollbackDatabase,
-} from '@getstrata/core/database/migrations/runner';
-import { RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/database/migrations/runner';
+import { RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

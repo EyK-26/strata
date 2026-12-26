@@ -170,16 +170,18 @@ async function withArchive(
 		version: 1,
 		root,
 		archives: {
-			core: {
-				file: 'core.tgz',
+			package: {
+				file: 'framework.tgz',
 				sha256: digest(bytes),
-				manifestSha256: digest(await readFile(join(root, 'packages/strata-core/package.json'))),
+				manifestSha256: digest(
+					await readFile(join(root, 'packages/strata-framework/package.json')),
+				),
 			},
 		},
 	};
 
 	try {
-		await writeFile(join(directory, 'core.tgz'), bytes);
+		await writeFile(join(directory, 'framework.tgz'), bytes);
 		await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest));
 		process.env.STRATA_TEST_PACKAGE_DIR = directory;
 		await run(directory, manifest);
@@ -197,25 +199,25 @@ async function withArchive(
 describe('run-scoped candidate archives', () => {
 	test('reuses the same verified bytes for independent consumers', async () => {
 		await withArchive(async (directory) => {
-			const first = await candidatePackage('core', join(directory, 'one'));
+			const first = await candidatePackage('package', join(directory, 'one'));
 
-			const second = await candidatePackage('core', join(directory, 'two'));
+			const second = await candidatePackage('package', join(directory, 'two'));
 
-			expect(first).toBe(join(directory, 'core.tgz'));
+			expect(first).toBe(join(directory, 'framework.tgz'));
 			expect(second).toBe(first);
 		});
 	});
 	test('corrupt archives fail rather than falling back to unverified repacking', async () => {
 		await withArchive(async (directory) => {
-			await writeFile(join(directory, 'core.tgz'), 'changed');
-			await expect(candidatePackage('core', directory)).rejects.toThrow(
+			await writeFile(join(directory, 'framework.tgz'), 'changed');
+			await expect(candidatePackage('package', directory)).rejects.toThrow(
 				'Candidate archive changed',
 			);
 		});
 	});
 	test('stale package manifests and another checkout are refused', async () => {
 		await withArchive(async (directory, manifest) => {
-			const entry = manifest.archives.core;
+			const entry = manifest.archives.package;
 
 			expect(entry).toBeDefined();
 
@@ -225,10 +227,10 @@ describe('run-scoped candidate archives', () => {
 
 			entry.manifestSha256 = 'outdated';
 			await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest));
-			await expect(candidatePackage('core', directory)).rejects.toThrow('Package changed');
+			await expect(candidatePackage('package', directory)).rejects.toThrow('Package changed');
 			manifest.root = join(directory, 'another-checkout');
 			await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest));
-			await expect(candidatePackage('core', directory)).rejects.toThrow('another checkout');
+			await expect(candidatePackage('package', directory)).rejects.toThrow('another checkout');
 		});
 	});
 });

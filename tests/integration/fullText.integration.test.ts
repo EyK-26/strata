@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model, op } from '@getstrata/core/database/model';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import { Schema } from '@getstrata/core/database/schema';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
-import { WhereBuilder } from '@getstrata/core/database/whereBuilder';
+import { defineModel } from '#core/database/definitions';
+import { Model, op } from '#core/database/model';
+import { buildSelectQuery } from '#core/database/query';
+import { Schema } from '#core/database/schema/index';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
+import { WhereBuilder } from '#core/database/whereBuilder';
 
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {

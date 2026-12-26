@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model, op } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel } from '#core/database/definitions';
+import { Model, op } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { IN_ARRAY_THRESHOLD } from '../../../src/core/database/queryMembership';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

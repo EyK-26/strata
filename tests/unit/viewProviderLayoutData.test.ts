@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
-import { NotFoundError } from '@getstrata/core/errors/http';
-import { createCsrfTokenCookie, type CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
-import { createFlashCookie, type FlashSessionOptions } from '@getstrata/core/http/flashSession';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view';
-import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/authOutcome';
+import { NotFoundError } from '#core/errors/http';
+import { createCsrfTokenCookie, type CsrfTokenOptions } from '#core/http/csrfToken';
+import { createFlashCookie, type FlashSessionOptions } from '#core/http/flashSession';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/index';
+import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import type { PageRendererOptions, RenderContext } from '../../src/bootstrap/react/renderer';

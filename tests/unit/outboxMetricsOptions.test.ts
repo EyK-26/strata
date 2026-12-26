@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createOutboxMetricsCollector } from '@getstrata/core/events/outbox';
+import { createOutboxMetricsCollector } from '#core/events/outbox/index';
 
 // The collector validates its options when it is created, before any observation runs.
 const observeReadOnly = async () => {

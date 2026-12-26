@@ -1,4 +1,4 @@
-import { type FactoryServiceDeclaration, service } from '@getstrata/core/contracts/services';
+import { type FactoryServiceDeclaration, service } from '#core/contracts/services';
 import {
 	assertStorageDriver,
 	createStorageDriver,
@@ -7,7 +7,7 @@ import {
 	type StorageConfig,
 	type StorageDriver,
 	StorageManager,
-} from '@getstrata/core/storage/storage';
+} from '#core/storage/storage';
 
 type StorageBindingOptions =
 	StorageConfig | { readonly driver: 'custom'; readonly storage: StorageDriver };

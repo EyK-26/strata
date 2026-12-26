@@ -1,16 +1,13 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
-import type { FailedJobRecord } from '@getstrata/core/queue/types';
+import { type QueueCommandApplication, queueRetryCommand } from '#cli/queueFailed';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices } from '#core/queue/queueServices';
+import { ResilientQueue } from '#core/queue/resilientQueue';
+import type { FailedJobRecord } from '#core/queue/types';
 
-import {
-	type QueueCommandApplication,
-	queueRetryCommand,
-} from '../../packages/strata-cli/src/queueFailed';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 const immediate = { maxAttempts: 3, backoffMs: 2_147_483_647 };

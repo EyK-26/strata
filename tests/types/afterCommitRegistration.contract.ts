@@ -1,6 +1,6 @@
 /** Compiled against source and packed package exports; not executed. */
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { Model } from '@getstrata/core/database/model';
+import { createServiceToken } from '#core/contracts/token';
+import { Model } from '#core/database/model';
 
 class Note extends Model<Row, 'id'> {}
 
@@ -9,8 +9,8 @@ import {
 	type AfterCommitModelRegistration,
 	defineModel,
 	modelEffects,
-} from '@getstrata/core/database/definitions';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { defineTable } from '#core/database/table';
 
 type Row = { id: number };
 

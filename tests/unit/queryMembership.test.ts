@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
+import { op } from '#core/database/model';
 
 import { buildInClause, IN_ARRAY_THRESHOLD } from '../../src/core/database/queryMembership';
 import { buildCountQuery } from '../../src/core/database/querySelect';

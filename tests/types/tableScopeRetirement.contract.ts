@@ -1,11 +1,11 @@
 /** Compiled against source and packed declarations; never executed. */
-import { Model } from '@getstrata/core/database/model';
+import { Model } from '#core/database/model';
 
 class ScopeRecord extends Model<Row, 'id'> {}
 
-import { defineModel, type ModelHooks } from '@getstrata/core/database/definitions';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, type ModelHooks } from '#core/database/definitions';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 type Row = { id: number; tenant_id: number; title: string };
 

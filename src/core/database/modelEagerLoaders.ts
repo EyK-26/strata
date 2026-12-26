@@ -1,7 +1,4 @@
-import type { TableBinding } from '@getstrata/core/database/definitions';
-
-import { getBindingPorts } from '#strata-orm-internal';
-
+import type { TableBinding } from './definitions';
 import type { Model } from './model.ts';
 import type { ModelPort } from './modelAccess.ts';
 import { snapshotAttributes } from './modelAttributes.ts';
@@ -12,6 +9,7 @@ import {
 	type RelationNameInput,
 	resolveModelRelation,
 } from './modelQuery.ts';
+import { getBindingPorts } from './ormInternal';
 import { capQueryLimit } from './queryClauses.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { AnyRelationQuery } from './relations/shared.ts';

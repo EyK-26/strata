@@ -1,17 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { AuthManager } from '@getstrata/core/auth/guard';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { runWithAuthContext } from '#core/auth/authContext';
+import { AuthManager } from '#core/auth/guard';
+import { ForbiddenError } from '#core/errors/http';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
+} from '#core/http/csrfMiddleware';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
 import { loadApplicationConfig } from '../../src/bootstrap/application/config';
 import { createApplicationConfigProvider } from '../../src/bootstrap/application/services';

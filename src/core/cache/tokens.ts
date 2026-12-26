@@ -1,6 +1,5 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
-import type { CacheLike } from '../../types/services';
+import type { CacheLike } from '../contracts/cache';
+import { createServiceToken } from '../contracts/token';
 
 import type { CacheRepository } from './repository';
 
@@ -10,5 +9,5 @@ const CACHE_TOKEN = createServiceToken<CacheLike>('core.cache');
 /** Internal application backend; execution consumers depend on CACHE_TOKEN. */
 const CORE_CACHE_BACKEND_TOKEN = createServiceToken<CacheRepository>('core.cache.backend');
 
-export type { CacheLike, CacheReader, CacheWriter } from '../../types/services';
+export type { CacheLike, CacheReader, CacheWriter } from '../contracts/cache';
 export { CORE_CACHE_BACKEND_TOKEN, CACHE_TOKEN };

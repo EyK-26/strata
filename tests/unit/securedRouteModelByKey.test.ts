@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
-import { NotFoundError } from '@getstrata/core/errors/http';
-import { securedBindRouteModelByKey } from '@getstrata/core/http/securedRouteModelBinding';
+import { Policy, PolicyGate } from '#core/auth/policy';
+import { NotFoundError } from '#core/errors/http';
+import { securedBindRouteModelByKey } from '#core/http/securedRouteModelBinding';
 
 class PublicForumPolicy extends Policy {
 	override view() {

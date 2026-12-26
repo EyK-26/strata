@@ -1,12 +1,7 @@
-import {
-	type AnyServiceToken,
-	assertServiceToken,
-	type ServiceToken,
-} from '@getstrata/core/contracts/token';
-
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionPersistence } from '../contracts/persistence';
 import type { DependencyValues, NonPromisePayload } from '../contracts/services';
+import { type AnyServiceToken, assertServiceToken, type ServiceToken } from '../contracts/token';
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index';
 
 import { array, fields, snapshotTable, text } from './definitionSnapshot';

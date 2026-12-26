@@ -1,13 +1,11 @@
 import { expect, spyOn, test } from 'bun:test';
 import { connect, type Socket } from 'node:net';
 
-import { createWebServer, webServerResource } from '@getstrata/bootstrap/web/server';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import {
-	createTracingMiddleware,
-	createTracingRuntime,
-} from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+
+import { createWebServer, webServerResource } from '#bootstrap/web/server';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { createTracingMiddleware, createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import { createApplication } from '../../src/core/runtime/application';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';

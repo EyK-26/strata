@@ -1,6 +1,6 @@
 const PUBLISHED_SOURCE_SCOPES = [
-	{ id: 'cli', label: 'CLI', root: 'packages/strata-cli' },
-	{ id: 'starter', label: 'Starter', root: 'packages/strata-starter' },
+	{ id: 'cli', label: 'CLI', root: 'packages/strata-framework/cli' },
+	{ id: 'starter', label: 'Starter', root: 'packages/create-strata' },
 ] as const;
 
 type PublishedSourceScope = (typeof PUBLISHED_SOURCE_SCOPES)[number];
@@ -32,17 +32,14 @@ function isPublishedSource(file: string, scope: PublishedSourceScope): boolean {
 
 	const relative = file.slice(scope.root.length + 1);
 
-	// Measure the published executable entry and its source graph in the workspace.
-	// Starter's dist output is a bundle of the same files.
-	return !relative.includes('/') || relative.startsWith('src/');
+	// Build output and the generator's templates are not the package's runtime source.
+	return !/^(?:dist|templates|node_modules)\//.test(relative);
 }
 
 function publishedSourceFiles(scope: PublishedSourceScope, cwd: string): string[] {
-	const entryFiles = new Bun.Glob(`${scope.root}/*`).scanSync({ cwd, dot: true });
+	const files = new Bun.Glob(`${scope.root}/**/*`).scanSync({ cwd, dot: true });
 
-	const moduleFiles = new Bun.Glob(`${scope.root}/src/**/*`).scanSync({ cwd, dot: true });
-
-	return [...entryFiles, ...moduleFiles]
+	return [...files]
 		.map((file) => normalizeSourcePath(file, cwd))
 		.filter((file) => isPublishedSource(file, scope))
 		.sort();

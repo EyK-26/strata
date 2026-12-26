@@ -3,15 +3,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { Schema } from '@getstrata/core/database/schema';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createSqlOutboxBindings } from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
 /** Framework migrations roll back while their tables are empty and refuse once they hold rows. */
 import { SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { Schema } from '#core/database/schema/index';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createSqlOutboxBindings } from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	createAccountSchemaMigration,

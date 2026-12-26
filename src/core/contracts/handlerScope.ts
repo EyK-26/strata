@@ -1,6 +1,5 @@
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-
 import type { ExecutionContext } from './application';
+import type { ServiceToken } from './token';
 
 interface HandlerServiceResolver {
 	resolve<T>(token: ServiceToken<T>): T;

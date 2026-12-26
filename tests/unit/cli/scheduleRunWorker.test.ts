@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
 
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 

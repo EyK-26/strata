@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import type { AppDependencies } from '#bootstrap/contracts';
+import { createWebRoutes } from '#bootstrap/createWebRoutes';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { createWebServer } from '#bootstrap/web/server';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { createMockDependencies } from '../unit/testHelpers';

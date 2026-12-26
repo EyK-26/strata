@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import * as mailer from '@getstrata/core/mail/mailer';
-import {
-	defaultSmtpTransport,
-	type SmtpConfig,
-	transportErrorCodes,
-} from '@getstrata/core/mail/mailer';
 import type { Socket } from 'bun';
+
+import * as mailer from '#core/mail/mailer';
+import { defaultSmtpTransport, type SmtpConfig, transportErrorCodes } from '#core/mail/mailer';
 
 type Session = { buffer: string; data: boolean };
 

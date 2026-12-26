@@ -1,5 +1,5 @@
-import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
-import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+import type { DatabaseDefinition } from '#core/database/bindings';
+import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 import { bootRefusal } from './bootRefusal';
 import type { AppModule } from './contracts';

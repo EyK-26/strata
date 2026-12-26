@@ -1,5 +1,4 @@
-import { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
-
+import { UnsupportedSchemaFeatureError } from '../../errors';
 import type { Blueprint } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
 

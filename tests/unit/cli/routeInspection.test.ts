@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
-
-import { printRoutes, showRoute } from '../../../packages/strata-cli/src/openapi';
+import { printRoutes, showRoute } from '#cli/openapi';
+import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 import { captureConsole } from './helpers';
 

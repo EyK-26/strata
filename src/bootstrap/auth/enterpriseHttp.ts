@@ -1,7 +1,7 @@
-import type { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
-import { GitHubOAuthProvider } from '@getstrata/core/auth/oauth/providers';
-import type { SamlServiceProvider } from '@getstrata/core/auth/saml/samlServiceProvider';
-import { refusalResponse } from '@getstrata/core/http/response';
+import type { OidcProvider } from '#core/auth/oauth/oidcProvider';
+import { GitHubOAuthProvider } from '#core/auth/oauth/providers';
+import type { SamlServiceProvider } from '#core/auth/saml/samlServiceProvider';
+import { refusalResponse } from '#core/http/response';
 import {
 	clearOAuthPkceCookie,
 	clearOidcPkceCookie,
@@ -15,7 +15,7 @@ import {
 	sealOidcPkceCookie,
 	verifySamlState,
 	verifySignedOAuthStateValue,
-} from '@getstrata/core/security/oauthState';
+} from '#core/security/oauthState';
 
 import type { BusinessRouteHandler } from '../persistenceContracts';
 

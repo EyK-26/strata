@@ -2,11 +2,10 @@
 
 This checkout develops the Strata framework (a Laravel-inspired, multi-tenant TypeScript
 framework on Bun; version in `.bun-version`). Framework code lives in `src/core` and
-`src/bootstrap`; `src/framework/public-api.ts` is the root `@getstrata/core` export. The
-core and bootstrap builds (`scripts/build-core.ts`, `scripts/build-bootstrap.ts`) render each
-export from `src` and bundle it in one splitting build per package, so every module ships once.
-The CLI ships `packages/strata-cli/cli.ts`, its own `src` TypeScript for Bun and declarations
-built from it; starter and create-strata build the generator under `packages/strata-starter`.
+`src/bootstrap`, the command line in `packages/strata-framework/cli`. They are published as
+one package, `@getstrata/framework`, whose public paths are the files of
+`packages/strata-framework/src`; `scripts/build-framework.ts` bundles it in one splitting
+build, so every module ships once. `packages/create-strata` is the application generator.
 Read each package’s manifest for its build and shipped files.
 Product code belongs in a generated app, not here (see `README.md`, "Contributing").
 
@@ -15,14 +14,12 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 - `bun run validate:static`: types, format, lint, import boundaries, cast and
   ambient-env ratchets, docs links, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.
-- `bun run verify:framework`: builds core and checks exports, shared and standalone
-  subpaths, cold imports of the compiled package and optional peers.
-- `bun run verify:bootstrap`: builds bootstrap and checks class identity (every class
-  compared with `instanceof` and every exported error class has one definition).
-- `bun run verify:packed` (after `bun run build:packages`): installs the packed core,
-  bootstrap and CLI tarballs in a consumer outside the repository and checks declarations
-  under bundler and nodenext with `skipLibCheck` off, one identity per export across all
-  subpaths, declared dependencies, the Node.js runtime guard and the compiled docs samples.
+- `bun run verify:packed` (after `bun run build:packages`): installs the packed framework
+  and create-strata tarballs in applications outside the repository, with each linker, with
+  and without the optional peers. It checks every public path cold and in either order, one
+  identity per export, that nothing else resolves, declarations under bundler and nodenext
+  with `skipLibCheck` off, declared dependencies, the Node.js runtime guard and the compiled
+  docs samples.
 - `bun run validate:focused`: build, static checks, affected tests and the generated
   Docker runtime. Start the same test services as for `validate:host`.
 - `bun run test:related`: the unit, CLI and integration tests that import a file changed since
@@ -56,38 +53,30 @@ never pipe a check through `grep` in the same command that commits.
 
 ## Standalone maintainer tools
 
-- `bun scripts/audit-public-api-surface.ts` lists root exports without local
-  imports.
 - After building packages, `bun scripts/verify-starter-pairwise.ts --compile-only`
   exercises installed candidates. Omit the flag for full local service checks
   with disposable PostgreSQL and Redis.
 
 ## Package rules
 
-`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists and
-the package export maps. `scripts/core-shared-subpaths.ts` lists the core
-entries that bootstrap reaches as external edges. Synchronize after changing that contract with
-`bun scripts/sync-package-subpaths.ts`, build, and run export verification.
-The package manifests are the published import maps. Regenerate their consumer
-catalog with `bun scripts/generate-api-reference.ts`.
+The package manifest is the published import map: the public paths and no other, listed in
+`tests/unit/publicSurface.test.ts`. Regenerate the consumer catalog with
+`bun scripts/generate-api-reference.ts`.
 
-- Module state has exactly one owner across the root and every subpath: classes compared with
-  `instanceof`, service tokens, symbols, WeakMaps and registries. That is why each package
-  builds in one splitting graph; never bundle a subpath on its own. `scripts/verify-instanceof-identity.ts`
-  and `scripts/verify-packed-packages.ts` enforce it.
+- Module state has exactly one owner across the public paths and the command line: classes
+  compared with `instanceof`, service tokens, symbols, WeakMaps and registries. That is why
+  the package builds in one splitting graph; never bundle a path on its own.
+  `scripts/verify-packed-packages.ts` enforces it.
 - Published declarations are self-contained: no monorepo source paths, only declared
   dependencies and peers, and `.js` relative specifiers so nodenext consumers resolve them.
-- Test identity-sensitive behaviour against the compiled package
-  (`scripts/verify-core-cold-imports.ts`, `verify:packed`), not only through the repository's
-  path aliases.
+- Test identity-sensitive behaviour against the packed package (`verify:packed`), not only
+  through the repository's path aliases.
 
-Framework implementation imports must follow the value/type edges in
-`scripts/check-application-boundary.ts`; do not blanket-rewrite self-imports or
-relative imports. Canonical public values, private `#strata-*` identities and
-relative implementation helpers have different roles. Generated applications use
-public package subpaths, never checkout paths; `scripts/check-module-imports.ts`
-and the boundary checks enforce their respective scopes. Preserve approved edges
-rather than expanding allowlists to suppress a failure.
+Import relatively within a layer, and as `#core/`, `#bootstrap/` or `#cli/` only a layer
+below: core, then bootstrap, then the command line and the public files, then create-strata.
+Only core/database, core/tenant and core/events/outbox import `ormInternal`/`ormRuntime`,
+which bypass tenant scoping. Generated applications import public paths only, never checkout
+paths. `scripts/check-module-imports.ts` enforces these.
 
 ## Change checklist
 

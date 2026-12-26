@@ -3,17 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { applicationCommands } from '#cli/applicationCommands';
+import { createOpenApiCheckCommand, registerAppOpenApiRoutes } from '#cli/openapi';
 import {
 	generateOpenApiSpec,
 	renderOpenApiDocument,
 	renderTypeScriptSdk,
-} from '@getstrata/core/openapi/generator';
+} from '#core/openapi/generator';
 
-import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
-import {
-	createOpenApiCheckCommand,
-	registerAppOpenApiRoutes,
-} from '../../../packages/strata-cli/src/openapi';
 import { compileRoutePlan } from '../../../src/bootstrap/routeCompiler';
 
 import { writeFakeApplication } from './fakeApplication';
@@ -271,11 +268,11 @@ describe('openapi CLI validation failures', () => {
 	let invalidOpenapiCheckCommand: typeof openapiCheckCommand;
 
 	beforeAll(async () => {
-		mock.module('@getstrata/core/openapi/validate', () => ({
+		mock.module('#core/openapi/validate', () => ({
 			validateOpenApiSpec: () => ['Missing bearerAuth security scheme.'],
 		}));
 
-		const commands = await import('../../../packages/strata-cli/src/openapi');
+		const commands = await import('#cli/openapi');
 
 		invalidOpenapiCheckCommand = commands.createOpenApiCheckCommand(bootstrap, close);
 	});

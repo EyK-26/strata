@@ -4,7 +4,7 @@ import {
 	InMemorySamlAssertionReplayStore,
 	type SamlServiceProviderConfig,
 	type SamlServiceProviderOptions,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
+} from '#core/auth/saml/samlServiceProvider';
 
 export function samlReplayContracts(config: SamlServiceProviderConfig) {
 	const options: SamlServiceProviderOptions = {

@@ -1,10 +1,3 @@
-import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
-import {
-	type QueueHandoff,
-	QueueHandoffError,
-	type QueueIdentity,
-} from '@getstrata/core/queue/queueHandoff';
-
 import type {
 	ExecutionContext,
 	ExecutionEnvelope,
@@ -25,6 +18,8 @@ import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobAttemptContext } from './job';
 import type { QueueJobIdentityFields } from './jobRunner';
+import { QueueJobTenantError } from './jobTenantError';
+import { type QueueHandoff, QueueHandoffError, type QueueIdentity } from './queueHandoff';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { FailedJobId } from './types';
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';

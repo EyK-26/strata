@@ -6,9 +6,9 @@ import {
 	generateOneTimeToken,
 	hashOneTimeToken,
 	revokeUserSessions,
-} from '@getstrata/core/auth/oneTimeToken';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+} from '#core/auth/oneTimeToken';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import type { DatabaseSession } from '#core/database/session';
 
 import { type SqlFixture, withTables } from '../helpers/boundTableHarness';
 

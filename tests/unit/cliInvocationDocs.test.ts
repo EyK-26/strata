@@ -45,7 +45,7 @@ describe('CLI invocation in documentation and generators', () => {
 	test('CLI messages name commands in the bun strata form', async () => {
 		const offenders: string[] = [];
 
-		for (const pattern of ['packages/strata-cli/src/**/*.ts', 'src/cli/**/*.ts']) {
+		for (const pattern of ['packages/strata-framework/cli/**/*.ts', 'src/cli/**/*.ts']) {
 			for await (const file of new Bun.Glob(pattern).scan({ cwd: ROOT })) {
 				const source = await Bun.file(join(ROOT, file)).text();
 

@@ -5,7 +5,7 @@ import {
 	enableUserOwnedRlsSql,
 	generatedRlsBootstrapSql,
 	RLS_HELPER_SQL,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 describe('enableTenantRls', () => {
 	test('rejects unsafe table names', () => {

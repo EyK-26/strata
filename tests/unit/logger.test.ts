@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { Logger, maskSensitiveText, standardLogSink } from '@getstrata/core/logging/logger';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { Logger, maskSensitiveText, standardLogSink } from '#core/logging/logger';
 
 const spies: Array<{ mockRestore(): void }> = [];
 

@@ -1,7 +1,8 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import * as nativePostgres from '@getstrata/core/database/bunSql';
 import { SQL } from 'bun';
+
+import * as nativePostgres from '#core/database/bunSql';
 
 import {
 	ensureDatabase,

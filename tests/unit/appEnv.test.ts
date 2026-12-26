@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '#core/runtime/appEnv';
 
 describe('isProductionEnv', () => {
 	test('treats APP_ENV=production and NODE_ENV=production as production', () => {

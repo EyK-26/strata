@@ -1,17 +1,18 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { CheckoutOptions, RawPool, SqlStatement } from '@getstrata/core/database/driverPorts';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { SQL } from 'bun';
+
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { CheckoutOptions, RawPool, SqlStatement } from '#core/database/driverPorts';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { createApplication } from '#core/runtime/application';
 import {
 	grantPostgresAppRolePrivileges,
 	POSTGRES_SERVER_VERSION_SQL,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/tenant/enableTenantRls';
 
 import {
 	createDatabaseReadinessBindings,

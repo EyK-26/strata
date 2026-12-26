@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { defineFeatures } from '@getstrata/core/config/features';
+import { defineFeatures } from '#core/config/features';
 
 test('features coalesce pending checks within one scope and isolate tenants and retries', async () => {
 	let calls = 0;

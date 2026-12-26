@@ -1,4 +1,4 @@
-import { type EnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { type EnvSchema, resolveEnv } from '../config/envSchema';
 
 const FRONTEND_MODES = ['api', 'react'] as const;
 

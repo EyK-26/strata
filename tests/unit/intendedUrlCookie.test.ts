@@ -11,7 +11,7 @@ import {
 	intendedUrlTtlSeconds,
 	isStashableIntendedPath,
 	readIntendedUrl,
-} from '@getstrata/core/auth/intendedUrlCookie';
+} from '#core/auth/intendedUrlCookie';
 
 describe('intendedUrlCookie', () => {
 	const originalAppEnv = process.env.APP_ENV;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
+import { op } from '#core/database/model';
 import {
 	buildAdvancedWhereClause,
 	buildCountQuery,
@@ -8,10 +8,10 @@ import {
 	buildSelectQuery,
 	parseQualifiedColumn,
 	resolveQualifiedColumn,
-} from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
-import { WhereBuilder } from '@getstrata/core/database/whereBuilder';
+} from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
+import { WhereBuilder } from '#core/database/whereBuilder';
 
 type Article = {
 	id: number;

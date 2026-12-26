@@ -1,13 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { PersistenceError } from '@getstrata/core/database/errors';
-
-import {
-	diagnoseFailure,
-	presentError,
-	presentVerbose,
-	safeCause,
-} from '../../../packages/strata-cli/src/presentError';
+import { diagnoseFailure, presentError, presentVerbose, safeCause } from '#cli/presentError';
+import { PersistenceError } from '#core/database/errors';
 
 const HINT = 'Run the command again with --verbose to print the underlying error.';
 

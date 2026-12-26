@@ -1,25 +1,23 @@
 import { expect, test } from 'bun:test';
 import { AsyncResource } from 'node:async_hooks';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createAppSchedule } from '@getstrata/bootstrap/schedule';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DB, defineModel, field } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import {
-	createQueueHandoff,
-	createSystemQueueServices,
-} from '@getstrata/core/queue/createAppQueue';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
-import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
 import { SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createAppSchedule } from '#bootstrap/schedule';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DB, defineModel, field } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createQueueHandoff, createSystemQueueServices } from '#core/queue/createAppQueue';
+import { createApplication } from '#core/runtime/application';
+import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
+import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

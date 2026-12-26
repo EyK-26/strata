@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 
-import { Logger, type LogLevel, runWithLogger } from '@getstrata/core/logging/logger';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { failedJobReason } from '@getstrata/core/queue/failedJobService';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { Logger, type LogLevel, runWithLogger } from '#core/logging/logger';
+import { failedJobReason } from '#core/queue/failedJobService';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import { runQueueJob } from '@getstrata/core/queue/jobRunner';
-import type { QueueServices } from '@getstrata/core/queue/queueServices';
+import { runQueueJob } from '#core/queue/jobRunner';
+import type { QueueServices } from '#core/queue/queueServices';
 
 for (const inline of [false, true]) {
 	test(`${inline ? 'inline' : 'Streams'} failure logs identify each attempt and actual next delay`, async () => {

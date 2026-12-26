@@ -3,8 +3,8 @@
  * `register` runs during setup, then every `boot`. Applications declare services instead.
  */
 
-import type { MutableAppDependencies } from '@getstrata/core/contracts/di';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import type { MutableAppDependencies } from '#core/contracts/di';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 
 import type { BootContainer } from './bootContainer';
 

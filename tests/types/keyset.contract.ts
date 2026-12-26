@@ -1,7 +1,7 @@
-import { defineModel, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import type { KeysetCursor } from '@getstrata/core/pagination';
+import { defineModel, Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import type { KeysetCursor } from '#core/pagination/index';
 
 const table = defineTable<
 	{ id: number; created_at: Date; title: string; nullable: string | null; metadata: object },

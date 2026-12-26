@@ -1,4 +1,4 @@
-import { defineModel, field } from '@getstrata/core/database/model';
+import { defineModel, field } from '#core/database/model';
 
 /** A users model for applications whose boot is inspected without a database. */
 export class User extends defineModel({

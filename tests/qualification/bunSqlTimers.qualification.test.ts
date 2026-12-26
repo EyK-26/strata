@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createBunSqlPool, type CreateBunSqlPoolOptions } from '@getstrata/core/database/bunSql';
 import { SQL } from 'bun';
+
+import { createBunSqlPool, type CreateBunSqlPoolOptions } from '#core/database/bunSql';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

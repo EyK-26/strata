@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { MAIL_TOKEN, Mailer } from '@getstrata/core/mail/mailer';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { MAIL_TOKEN, Mailer } from '#core/mail/mailer';
+import { createApplication } from '#core/runtime/application';
 
 import { createMailBindings } from '../../src/bootstrap/bindings/mail';
 

@@ -7,7 +7,7 @@ describe('Schedule', () => {
 	test('returns every-minute tasks', async () => {
 		mock.restore();
 
-		const { Schedule } = await import('@getstrata/core/scheduler/schedule');
+		const { Schedule } = await import('#core/scheduler/schedule');
 
 		const schedule = new Schedule();
 
@@ -19,7 +19,7 @@ describe('Schedule', () => {
 	test('runs */N minute tasks and rejects unsupported cron', async () => {
 		mock.restore();
 
-		const { Schedule } = await import('@getstrata/core/scheduler/schedule');
+		const { Schedule } = await import('#core/scheduler/schedule');
 
 		const schedule = new Schedule();
 
@@ -35,7 +35,7 @@ describe('Schedule', () => {
 	test('uses Bun.cron.parse for hourly and daily expressions', async () => {
 		mock.restore();
 
-		const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+		const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 		const schedule = new Schedule();
 
@@ -59,7 +59,7 @@ describe('Schedule', () => {
 
 test('scheduler stop finishes the active task without admitting another due task', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	const schedule = new Schedule();
 
@@ -105,7 +105,7 @@ test('scheduler stop finishes the active task without admitting another due task
 
 test('single-runner deduplicates the minute and supplies a stable per-task occurrence identity', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	const ids: string[] = [];
 
@@ -133,7 +133,7 @@ test('single-runner deduplicates the minute and supplies a stable per-task occur
 test('lease loss aborts the handler and cannot count its side effect as completed', async () => {
 	mock.restore();
 	const { Schedule, runDueScheduledTasks, SchedulerLeaseLostError } =
-		await import('@getstrata/core/scheduler/schedule');
+		await import('#core/scheduler/schedule');
 
 	let acknowledged = false;
 
@@ -183,7 +183,7 @@ test('lease loss aborts the handler and cannot count its side effect as complete
 
 test('admission shutdown during a delayed claim releases it without invoking the task', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	const admission = new AbortController();
 
@@ -223,7 +223,7 @@ test('admission shutdown during a delayed claim releases it without invoking the
 test('Redis failure never silently executes through a local fallback', async () => {
 	mock.restore();
 	const { createSchedulerLeaseStore, Schedule, runDueScheduledTasks } =
-		await import('@getstrata/core/scheduler/schedule');
+		await import('#core/scheduler/schedule');
 
 	let ran = false;
 
@@ -262,7 +262,7 @@ test('Redis failure never silently executes through a local fallback', async () 
 test('a lease store is built only for Redis coordination, from settings the caller passes', async () => {
 	mock.restore();
 	const { createSchedulerLeaseStore, RedisSchedulerLeaseStore } =
-		await import('@getstrata/core/scheduler/schedule');
+		await import('#core/scheduler/schedule');
 
 	expect(createSchedulerLeaseStore(local)).toBeUndefined();
 
@@ -301,7 +301,7 @@ test('a lease store is built only for Redis coordination, from settings the call
 
 test('invalid namespace and JavaScript task handlers fail before admission', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	const schedule = new Schedule();
 
@@ -314,7 +314,7 @@ test('invalid namespace and JavaScript task handlers fail before admission', asy
 
 test('a schedule caps its task count and exposes a defensive task list copy', async () => {
 	mock.restore();
-	const { Schedule } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule } = await import('#core/scheduler/schedule');
 
 	const schedule = new Schedule();
 
@@ -333,7 +333,7 @@ test('a schedule caps its task count and exposes a defensive task list copy', as
 
 test('an already-aborted admission signal admits nothing even when tasks are due', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	let ran = false;
 
@@ -349,7 +349,7 @@ test('an already-aborted admission signal admits nothing even when tasks are due
 
 test('missing settings and Redis without a lease store fail closed, even with nothing due', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	let ran = false;
 
@@ -386,7 +386,7 @@ test('missing settings and Redis without a lease store fail closed, even with no
 
 test('a failed task whose failure record also fails reports both errors', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	const taskError = new Error('task failed');
 
@@ -418,7 +418,7 @@ test('a failed task whose failure record also fails reports both errors', async 
 
 test('successful renewals keep renewing until a long task completes', async () => {
 	mock.restore();
-	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+	const { Schedule, runDueScheduledTasks } = await import('#core/scheduler/schedule');
 
 	let renewals = 0;
 

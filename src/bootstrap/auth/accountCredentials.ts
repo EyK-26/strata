@@ -1,14 +1,14 @@
 import { randomBytes } from 'node:crypto';
 
-import { verifyAccountPassword, verifyPassword } from '@getstrata/core/auth/password';
+import { verifyAccountPassword, verifyPassword } from '#core/auth/password';
 import {
 	createPasswordConfirmCookie,
 	createPasswordConfirmToken,
 	hasFreshPasswordConfirmation,
 	usesHeaderConfirmation,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { hashApiToken, readApiToken } from '@getstrata/core/auth/tokenHash';
-import { ValidationError } from '@getstrata/core/errors/http';
+} from '#core/auth/passwordConfirmCookie';
+import { hashApiToken, readApiToken } from '#core/auth/tokenHash';
+import { ValidationError } from '#core/errors/http';
 
 import {
 	authTimestamp,

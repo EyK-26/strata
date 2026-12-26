@@ -1,4 +1,4 @@
-import { BadRequestError, HttpError } from '@getstrata/core/errors/http';
+import { BadRequestError, HttpError } from '../errors/http';
 
 import { recordSubmittedForm } from './formState';
 

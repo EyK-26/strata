@@ -1,7 +1,8 @@
-import { defineModel, field } from '@getstrata/core/database/model';
 import type { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
+import { defineModel, field } from '#core/database/model';
+
+import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 
 import { fixtureLayers, parseFixtureArgs } from './starterFixture';

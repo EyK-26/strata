@@ -1,3 +1,10 @@
+import type { AuthBearerResolver } from '../contracts/authUserDirectory';
+import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
+import { timingSafeCompareString } from '../security/timingSafeCompare';
+
+import { isAuthUserActive } from './accountState';
+import type { AuthUser, CredentialSource } from './authContext';
+import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
 import {
 	absentAuth,
 	authenticatedAuth,
@@ -7,15 +14,7 @@ import {
 	authUserFromOutcome,
 	invalidAuth,
 	validatedAuthOutcome,
-} from '@getstrata/core/auth/authOutcome';
-
-import type { AuthBearerResolver } from '../contracts/authUserDirectory';
-import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
-import { timingSafeCompareString } from '../security/timingSafeCompare';
-
-import { isAuthUserActive } from './accountState';
-import type { AuthUser, CredentialSource } from './authContext';
-import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
+} from './authOutcome';
 import {
 	authenticateGuards,
 	type AuthGuard,

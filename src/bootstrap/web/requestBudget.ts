@@ -1,12 +1,13 @@
-import { jsonScimError } from '@getstrata/core/auth/scimAuthMiddleware';
-import { HttpError, PayloadTooLargeError } from '@getstrata/core/errors/http';
-import { createBodyLimit, resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { errorResponse } from '@getstrata/core/http/response';
-import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
-import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
-import { renderKernelErrorChrome } from '@getstrata/core/view';
 import type { Server } from 'bun';
+
+import { jsonScimError } from '#core/auth/scimAuthMiddleware';
+import { HttpError, PayloadTooLargeError } from '#core/errors/http';
+import { createBodyLimit, resolveMaxBodyBytes } from '#core/http/bodySizeLimitMiddleware';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { errorResponse } from '#core/http/response';
+import { resolveMaxUploadBytes } from '#core/http/uploads';
+import { webErrorResponse } from '#core/http/webErrorResponse';
+import { renderKernelErrorChrome } from '#core/view/index';
 
 import { bindDeadline } from '../requestCancellation';
 import {

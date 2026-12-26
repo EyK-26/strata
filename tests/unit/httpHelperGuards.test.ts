@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
-import { pageContentSecurityPolicy } from '@getstrata/core/http/contentSecurityPolicy';
-import { applyConditionalGet } from '@getstrata/core/http/etag';
-import { validateUploadFile } from '@getstrata/core/http/parseMultipartUpload';
-import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
-import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
-import { redirectResponse } from '@getstrata/core/view/htmlResponse';
+import { BadRequestError } from '#core/errors/http';
+import { pageContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
+import { applyConditionalGet } from '#core/http/etag';
+import { validateUploadFile } from '#core/http/parseMultipartUpload';
+import { sanitizeInternalPath } from '#core/http/safeInternalPath';
+import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
+import { redirectResponse } from '#core/view/htmlResponse';
 
 describe('pageContentSecurityPolicy', () => {
 	test('serializes the page baseline without inline allowances', () => {

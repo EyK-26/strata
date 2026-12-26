@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
+import type { ResourceSpec } from '#core/contracts/application';
 
 function retryAfter(root: string): number | undefined {
 	try {

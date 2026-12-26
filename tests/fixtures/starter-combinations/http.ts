@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
-import type { Application } from '@getstrata/core/contracts/application';
+import { bootApplication } from '#bootstrap/application';
+import type { Application } from '#core/contracts/application';
 
 const appDir = process.cwd();
 const { default: definition } = await import(resolve(appDir, 'src/app.ts'));

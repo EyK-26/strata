@@ -9,7 +9,7 @@ import {
 	pinUrlToAddress,
 	resolveSafeOutboundTarget as resolveNativeTarget,
 	type SafeOutboundOptions,
-} from '@getstrata/core/security/safeUrl';
+} from '#core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

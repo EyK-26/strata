@@ -5,7 +5,7 @@ import {
 	isImageMimeType,
 	parseThumbnailWidth,
 	transformImageContents,
-} from '@getstrata/core/media/imageTransform';
+} from '#core/media/imageTransform';
 
 const PNG_BASE64 =
 	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

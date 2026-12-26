@@ -1,11 +1,12 @@
 {
 	"extends": "../../tsconfig.types.base.json",
 	"compilerOptions": {
-		"emitDeclarationOnly": false,
-		"verbatimModuleSyntax": true,
-		"allowImportingTsExtensions": false,
-		"outDir": "dist",
-		"rootDir": "src"
+		"outDir": "dist/types",
+		"rootDir": "../..",
+		"paths": {
+			"#core/*": ["../../src/core/*"],
+			"#bootstrap/*": ["../../src/bootstrap/*"]
+		}
 	},
-	"include": ["src/**/*.ts"]
+	"include": ["src/*.ts"]
 }

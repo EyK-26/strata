@@ -3,9 +3,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
-import { Logger } from '@getstrata/core/logging/logger';
 import type { BunRequest, Server } from 'bun';
+
+import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
+import { Logger } from '#core/logging/logger';
 
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 import { indexRoutes } from '../../src/bootstrap/web/routeIndex';

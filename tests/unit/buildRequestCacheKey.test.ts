@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { buildRequestCacheKey } from '@getstrata/core/http/validation';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { buildRequestCacheKey } from '#core/http/validation';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 describe('buildRequestCacheKey', () => {
 	test('includes auth and tenant scopes in cache keys', () => {

@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { registerDefaultJobs } from '#bootstrap/queue/defaultJobs';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import { runQueueJob } from '@getstrata/core/queue/jobRunner';
+import { runQueueJob } from '#core/queue/jobRunner';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 

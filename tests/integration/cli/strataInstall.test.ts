@@ -3,12 +3,10 @@ import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { installCommand } from '../../../packages/strata-cli/src/commands/install';
-import { createProjectEnvironment } from '../../../packages/strata-starter/src/createEnvironment';
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate';
+import { installCommand } from '#cli/commands/install';
+
+import { createProjectEnvironment } from '../../../packages/create-strata/src/createEnvironment';
+import { generateProject, resolveTemplateRoot } from '../../../packages/create-strata/src/generate';
 import { sourceTsconfig, stubReact } from '../../helpers/generatedRouteInventory';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
@@ -135,7 +133,7 @@ test('strata install switches every capability on in an edited application', asy
 		// The application lists its own routes, so a name no route has does not compile.
 		await writeFile(
 			join(app, 'src/routeNames.ts'),
-			`import type { UrlFor } from "@getstrata/bootstrap/routes";
+			`import type { UrlFor } from "#bootstrap/routes";
 
 export function names(url: UrlFor) {
   // @ts-expect-error No route has this name.
@@ -277,7 +275,7 @@ export function names(url: UrlFor) {
 				process.execPath,
 				'--no-env-file',
 				`--tsconfig-override=${tsconfig}`,
-				join(repository, 'packages/strata-cli/cli.ts'),
+				join(repository, 'packages/strata-framework/cli/cli.ts'),
 				'route:list',
 			],
 			await settings(),

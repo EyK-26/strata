@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import type { MailMessage, SmtpConfig } from '@getstrata/core/mail/mailer';
-import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
 import type { Socket } from 'bun';
+
+import type { MailMessage, SmtpConfig } from '#core/mail/mailer';
+import { defaultSmtpTransport } from '#core/mail/mailer';
 
 /**
  * A loopback SMTP peer that answers the greeting and EHLO with fixed raw replies, so the

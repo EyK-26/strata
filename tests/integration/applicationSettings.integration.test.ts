@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildApplication, defineApplication } from '@getstrata/bootstrap/application';
+import { buildApplication, defineApplication } from '#bootstrap/application';
 
 import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';

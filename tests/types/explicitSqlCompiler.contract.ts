@@ -1,11 +1,8 @@
-import type { SqlDialect } from '@getstrata/core/database/dialect';
-import * as Query from '@getstrata/core/database/query';
-import {
-	buildHasManyThroughQuery,
-	buildPivotLookupQuery,
-} from '@getstrata/core/database/relationQueries';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import type { SqlDialect } from '#core/database/dialect';
+import * as Query from '#core/database/query';
+import { buildHasManyThroughQuery, buildPivotLookupQuery } from '#core/database/relationQueries';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 type Equal<A, B> =
 	(<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;

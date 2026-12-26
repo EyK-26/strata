@@ -1,4 +1,4 @@
-import type { CacheLike } from '../../types/services';
+import type { CacheLike } from '../contracts/cache';
 import type { ExecutionOperations } from '../contracts/executionOperations';
 
 import type { CacheStore, LockWork } from './store';

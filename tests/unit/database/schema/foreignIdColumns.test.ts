@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '#core/database/schema/index';
 
 test('json columns are required by default and compile to PostgreSQL JSON storage', () => {
 	const table = new Blueprint('posts', 'create');

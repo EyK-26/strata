@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { BoundModel, ModelObserver } from '@getstrata/core/database/definitions';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { belongsToMany, hasOne } from '@getstrata/core/database/relationships';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { BoundModel, ModelObserver } from '#core/database/definitions';
+import { defineModel, Model } from '#core/database/model';
+import { belongsToMany, hasOne } from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { createBoundModel, getTableBinding } from '../../../src/core/database/ormRuntime';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

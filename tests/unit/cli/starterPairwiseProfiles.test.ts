@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import type { StarterLayers } from '../../../packages/strata-starter/src/types';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
+import type { StarterLayers } from '../../../packages/create-strata/src/types';
 import { createStarterPairwiseInventory } from '../../helpers/starterPairwiseProfiles';
 
 // Deliberately independent of the generator's dimension list and completion logic.

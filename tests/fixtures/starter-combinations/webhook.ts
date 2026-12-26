@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
-import type { Application, CommandScope } from '@getstrata/core/contracts/application';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
 import { RedisClient } from 'bun';
+
+import { bootApplication } from '#bootstrap/application';
+import type { Application, CommandScope } from '#core/contracts/application';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import type { DatabaseSession } from '#core/database/session';
+import { verifyWebhookSignature } from '#core/security/webhookSignature';
 
 const {
 	APPLICATION_WEBHOOKS: STARTER_WEBHOOK_OPTIONS_TOKEN,
 	DispatchOutboundWebhookJob: Dispatch,
-} = await import('@getstrata/bootstrap/application');
-const { QUEUE_TOKEN } = await import('@getstrata/core/contracts/serviceTokens');
+} = await import('#bootstrap/application');
+const { QUEUE_TOKEN } = await import('#core/contracts/serviceTokens');
 const { default: definition } = await import(resolve('src/app.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 type Delivery = {
@@ -37,7 +38,7 @@ try {
 		mode: redisUrl ? 'worker' : 'command',
 	});
 	owner = app.application;
-	const failed: import('@getstrata/core/queue/createAppQueue').QueueServices = app.queueServices;
+	const failed: import('#core/queue/createAppQueue').QueueServices = app.queueServices;
 	const run = <T>(work: (database: DatabaseSession) => T | Promise<T>): Promise<T> =>
 		app.invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'fixture.webhook' } },

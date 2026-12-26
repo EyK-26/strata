@@ -1,8 +1,9 @@
 import { realpath } from 'node:fs/promises';
 import { sep } from 'node:path';
 
-import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { BunFile } from 'bun';
+
+import { assertUrlPathUnderRoot } from '#core/security/safePath';
 
 const rootAssets = ['/favicon.ico', '/robots.txt', '/manifest.webmanifest', '/sitemap.xml'];
 

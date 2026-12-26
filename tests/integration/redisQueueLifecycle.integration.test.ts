@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
-import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
-import type { QueueServices } from '@getstrata/core/queue/queueServices';
+import { RedisClient } from 'bun';
+
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
+import { readRedisQueueDepth } from '#core/queue/queueMetrics';
+import type { QueueServices } from '#core/queue/queueServices';
 import {
 	ensureStreamGroup,
 	RedisStreamsQueue,
@@ -14,8 +16,7 @@ import {
 	streamQueueKey,
 	streamRetryKey,
 	updateStreamReservation,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
 
 import { pollStreamPriorities } from '../../src/core/queue/redisStreams';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';

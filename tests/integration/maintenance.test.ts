@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { createWebServer } from '#bootstrap/web/server';
 
 import { maintenanceResource } from '../../src/bootstrap/application/maintenance';
 

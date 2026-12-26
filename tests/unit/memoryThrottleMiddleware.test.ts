@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
+import { runWithAuthUser } from '#core/auth/authContext';
 import {
 	createMemoryThrottleMiddleware,
 	createMemoryThrottleStore,
-} from '@getstrata/core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

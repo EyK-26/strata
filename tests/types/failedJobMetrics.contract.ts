@@ -1,12 +1,12 @@
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import {
 	createFailedJobMetricsCollector,
 	type FailedJobMetricsCollector,
 	type FailedJobMetricsSnapshot,
 	renderFailedJobMetrics,
-} from '@getstrata/core';
-import type { FailedJobObservation } from '@getstrata/core/queue/failedJobMetrics';
-import { createFailedJobMetricsCollector as fromSubpath } from '@getstrata/core/queue/queueMetrics';
+} from '#core/queue/failedJobMetrics';
+import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
+import { createFailedJobMetricsCollector as fromSubpath } from '#core/queue/queueMetrics';
 
 export async function failedJobMetricsContract(
 	observeReadOnly: FailedJobObservation,

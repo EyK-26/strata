@@ -1,27 +1,28 @@
 import { expect, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
+import { RedisClient } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { registerJobs } from '#bootstrap/queue/defaultJobs';
 import {
 	createNotificationDelivery,
 	createNotificationDispatcher,
 	type Notifiable,
 	Notification,
 	NotificationEnqueueError,
-} from '@getstrata/core/notifications';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
+} from '#core/notifications/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { createSystemQueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	streamDeadLetterKey,
 	streamQueueKey,
 	streamRetryKey,
-} from '@getstrata/core/queue/redisQueue';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
-import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
+import { ResilientQueue } from '#core/queue/resilientQueue';
+import { currentTenantId } from '#core/tenant/tenantContext';
 
 import { redisTest } from '../helpers/infrastructure';
 import { withQueuePersistence } from '../helpers/queuePersistence';

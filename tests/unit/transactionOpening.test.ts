@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
 
 import { nativeTransaction } from '../../src/core/database/nativeTransactions';
 import { sendBehindBegin } from '../../src/core/database/postgresNative';

@@ -1,8 +1,7 @@
-import { UnprocessableEntityError } from '@getstrata/core/errors/http';
-
 import type { AuthUserRecord } from '../contracts/authUserDirectory';
 import { type MfaSecretCodec, revealMfaSecret } from '../crypto/mfaSecret';
 import type { DatabaseSession, TransactionSession } from '../database/session';
+import { UnprocessableEntityError } from '../errors/http';
 import { recoveryCodeMatches } from '../security/recoveryCodes';
 import { findTotpStep } from '../security/totp';
 

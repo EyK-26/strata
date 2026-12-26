@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { type AfterCommitModelListener, modelEffects } from '@getstrata/core/database/definitions';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { type AfterCommitModelListener, modelEffects } from '#core/database/definitions';
+import { defineModel, field } from '#core/database/model';
+import { buildSelectQuery } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';

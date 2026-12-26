@@ -1,9 +1,9 @@
-export { testEnvironment } from '@getstrata/bootstrap/testDatabase';
-export { useApplication } from '@getstrata/bootstrap/testing';
+export { testEnvironment } from '#bootstrap/testDatabase';
+export { useApplication } from '#bootstrap/testing';
 export type {
 	RecordedMail,
 	TestHarness,
 	TestResponse,
 	TestUser,
 	UseApplicationOptions,
-} from '@getstrata/bootstrap/testing';
+} from '#bootstrap/testing';

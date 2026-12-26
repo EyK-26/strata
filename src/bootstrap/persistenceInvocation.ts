@@ -1,10 +1,10 @@
-import type { Application } from '@getstrata/core/contracts/application';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
-import { tenantContext } from '@getstrata/core/tenant/tenantContext';
+import type { Application } from '#core/contracts/application';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import type { ServiceToken } from '#core/contracts/token';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
+import { tenantContext } from '#core/tenant/tenantContext';
 
 import type { PersistenceInvocation } from './persistenceContracts';
 

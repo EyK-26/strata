@@ -1,12 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import {
-	RedisSchedulerLeaseStore,
-	Schedule,
-	SchedulerRunError,
-} from '@getstrata/core/scheduler/schedule';
-
-import { createScheduleRunCommand } from '../../../packages/strata-cli/src/schedule';
+import { createScheduleRunCommand } from '#cli/schedule';
+import { RedisSchedulerLeaseStore, Schedule, SchedulerRunError } from '#core/scheduler/schedule';
 
 import { captureConsole } from './helpers';
 

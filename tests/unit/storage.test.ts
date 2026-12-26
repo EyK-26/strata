@@ -11,8 +11,8 @@ import {
 	resolveS3Config,
 	S3StorageDriver,
 	StorageManager,
-} from '@getstrata/core/storage/storage';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/storage/storage';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

@@ -1,7 +1,6 @@
-import { Model } from '@getstrata/core/database/model';
-import { PreconditionFailedError } from '@getstrata/core/errors/http';
-
+import { Model } from '../database/model';
 import { inspectModelState } from '../database/modelAccess';
+import { PreconditionFailedError } from '../errors/http';
 
 interface EtagVersioned {
 	id?: number | string;

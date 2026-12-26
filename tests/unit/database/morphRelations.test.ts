@@ -7,9 +7,9 @@ import {
 	morphMany,
 	morphOne,
 	morphTo,
-} from '@getstrata/core/database/relationships';
-import { defineTable } from '@getstrata/core/database/table';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
+} from '#core/database/relationships';
+import { defineTable } from '#core/database/table';
+import type { TableQuery } from '#core/database/tableQuery';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';

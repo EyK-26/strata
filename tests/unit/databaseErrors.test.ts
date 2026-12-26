@@ -9,8 +9,8 @@ import {
 	type PersistenceErrorCode,
 	type PersistenceErrorOptions,
 	withDatabaseErrorHandling,
-} from '@getstrata/core/database/errors';
-import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
+} from '#core/database/errors';
+import { ForbiddenError, HttpError } from '#core/errors/http';
 
 describe('isUniqueConstraintError', () => {
 	test('detects postgres unique failures', () => {

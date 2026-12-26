@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readIntendedUrl } from '@getstrata/core/auth/intendedUrlCookie';
-import { createFlashCookie, pullFlash } from '@getstrata/core/http/flashSession';
+import { readIntendedUrl } from '#core/auth/intendedUrlCookie';
+import { createFlashCookie, pullFlash } from '#core/http/flashSession';
 
 const intended = { cookieName: 'return_to', ttlSeconds: 60, production: false };
 

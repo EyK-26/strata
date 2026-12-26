@@ -2,9 +2,9 @@ import {
 	completePasswordLogin,
 	persistAcceptedTotpStep,
 	persistConsumedRecoveryHash,
-} from '@getstrata/core/auth/passwordLogin';
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+} from '#core/auth/passwordLogin';
+import type { SelectedSession } from '#core/contracts/persistence';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 import type { AccountRecord } from './accountDirectory';
 import type {

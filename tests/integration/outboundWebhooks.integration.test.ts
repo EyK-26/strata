@@ -1,13 +1,14 @@
 import { expect, spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import { classifyPostgresFailure } from '@getstrata/core/database/errors';
-import type { JobContext, QueueDispatcher } from '@getstrata/core/queue';
-import * as outboundTransport from '@getstrata/core/security/safeFetch';
-import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
+
+import type { SelectedSession } from '#core/contracts/persistence';
+import { classifyPostgresFailure } from '#core/database/errors';
+import type { JobContext, QueueDispatcher } from '#core/queue/index';
+import * as outboundTransport from '#core/security/safeFetch';
+import { verifyWebhookSignature } from '#core/security/webhookSignature';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createWebhooksSchemaMigration } from '../../src/bootstrap/integrations/schema';

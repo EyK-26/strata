@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { type Context, defineRoutes, patch, post, put } from '@getstrata/bootstrap/routes';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { establishedAuthReader } from '@getstrata/core/auth/authReader';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { Logger } from '@getstrata/core/logging/logger';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { type Context, defineRoutes, patch, post, put } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
+import { establishedAuthReader } from '#core/auth/authReader';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { Logger } from '#core/logging/logger';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { withRouteRequestPolicy } from '../../src/bootstrap/requestPolicy';

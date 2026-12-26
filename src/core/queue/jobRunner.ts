@@ -1,9 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-import type { JobAttemptContext } from '@getstrata/core/queue/job';
-import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
-import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
-
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type { ExecutionContext } from '../contracts/application';
 import { appLogger } from '../logging/logger';
@@ -12,14 +8,17 @@ import { validTraceparent } from '../tracing/traceContext';
 
 import { type FailureStage, jobFailureReasons } from './failedJobService';
 import type { Job, JobContext } from './index';
+import type { JobAttemptContext } from './job';
 import { runJobHandler } from './jobMiddleware';
 import type { JobRegistry } from './jobRegistry';
+import { QueueJobTenantError } from './jobTenantError';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
 	MAX_STREAM_RETRY_DELAY_MS,
 	type QueueRetryPolicy,
 	snapshotQueueRetryPolicy,
 } from './queueConfig';
+import { QueueHandoffError } from './queueHandoff';
 import { snapshotQueuePayload } from './queuePayload';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';

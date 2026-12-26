@@ -1,13 +1,16 @@
 {
 	"name": "@getstrata/framework",
 	"version": "17.0.0",
-	"description": "The public API of Strata: what an application imports.",
+	"description": "Strata: a Laravel-inspired, multi-tenant framework for Bun and TypeScript, with its command line.",
 	"license": "MIT",
 	"author": "EyK-26",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/EyK-26/strata.git",
 		"directory": "packages/strata-framework"
+	},
+	"bin": {
+		"strata": "dist/cli/cli.js"
 	},
 	"files": [
 		"dist",
@@ -16,113 +19,144 @@
 		"CHANGELOG.md"
 	],
 	"type": "module",
+	"imports": {
+		"#bootstrap/react/hydrate": "./dist/browser/hydrate.js",
+		"#cli/serveEntry": "./dist/cli/serveEntry.js",
+		"#cli/typecheckGuard": "./dist/cli/typecheckGuard.js"
+	},
 	"exports": {
 		"./application": {
-			"types": "./dist/application.d.ts",
-			"import": "./dist/application.js",
-			"default": "./dist/application.js"
+			"types": "./dist/types/packages/strata-framework/src/application.d.ts",
+			"import": "./dist/src/application.js",
+			"default": "./dist/src/application.js"
 		},
 		"./auth": {
-			"types": "./dist/auth.d.ts",
-			"import": "./dist/auth.js",
-			"default": "./dist/auth.js"
+			"types": "./dist/types/packages/strata-framework/src/auth.d.ts",
+			"import": "./dist/src/auth.js",
+			"default": "./dist/src/auth.js"
 		},
 		"./config": {
-			"types": "./dist/config.d.ts",
-			"import": "./dist/config.js",
-			"default": "./dist/config.js"
+			"types": "./dist/types/packages/strata-framework/src/config.d.ts",
+			"import": "./dist/src/config.js",
+			"default": "./dist/src/config.js"
 		},
 		"./database": {
-			"types": "./dist/database.d.ts",
-			"import": "./dist/database.js",
-			"default": "./dist/database.js"
+			"types": "./dist/types/packages/strata-framework/src/database.d.ts",
+			"import": "./dist/src/database.js",
+			"default": "./dist/src/database.js"
 		},
 		"./errors": {
-			"types": "./dist/errors.d.ts",
-			"import": "./dist/errors.js",
-			"default": "./dist/errors.js"
+			"types": "./dist/types/packages/strata-framework/src/errors.d.ts",
+			"import": "./dist/src/errors.js",
+			"default": "./dist/src/errors.js"
 		},
 		"./http": {
-			"types": "./dist/http.d.ts",
-			"import": "./dist/http.js",
-			"default": "./dist/http.js"
+			"types": "./dist/types/packages/strata-framework/src/http.d.ts",
+			"import": "./dist/src/http.js",
+			"default": "./dist/src/http.js"
 		},
 		"./listeners": {
-			"types": "./dist/listeners.d.ts",
-			"import": "./dist/listeners.js",
-			"default": "./dist/listeners.js"
+			"types": "./dist/types/packages/strata-framework/src/listeners.d.ts",
+			"import": "./dist/src/listeners.js",
+			"default": "./dist/src/listeners.js"
 		},
 		"./logging": {
-			"types": "./dist/logging.d.ts",
-			"import": "./dist/logging.js",
-			"default": "./dist/logging.js"
+			"types": "./dist/types/packages/strata-framework/src/logging.d.ts",
+			"import": "./dist/src/logging.js",
+			"default": "./dist/src/logging.js"
 		},
 		"./mail": {
-			"types": "./dist/mail.d.ts",
-			"import": "./dist/mail.js",
-			"default": "./dist/mail.js"
+			"types": "./dist/types/packages/strata-framework/src/mail.d.ts",
+			"import": "./dist/src/mail.js",
+			"default": "./dist/src/mail.js"
 		},
 		"./migrations": {
-			"types": "./dist/migrations.d.ts",
-			"import": "./dist/migrations.js",
-			"default": "./dist/migrations.js"
+			"types": "./dist/types/packages/strata-framework/src/migrations.d.ts",
+			"import": "./dist/src/migrations.js",
+			"default": "./dist/src/migrations.js"
 		},
 		"./model": {
-			"types": "./dist/model.d.ts",
-			"import": "./dist/model.js",
-			"default": "./dist/model.js"
+			"types": "./dist/types/packages/strata-framework/src/model.d.ts",
+			"import": "./dist/src/model.js",
+			"default": "./dist/src/model.js"
 		},
 		"./queue": {
-			"types": "./dist/queue.d.ts",
-			"import": "./dist/queue.js",
-			"default": "./dist/queue.js"
+			"types": "./dist/types/packages/strata-framework/src/queue.d.ts",
+			"import": "./dist/src/queue.js",
+			"default": "./dist/src/queue.js"
 		},
 		"./react": {
-			"types": "./dist/react.d.ts",
-			"import": "./dist/react.js",
-			"default": "./dist/react.js"
+			"types": "./dist/types/packages/strata-framework/src/react.d.ts",
+			"browser": "./dist/browser/react.js",
+			"import": "./dist/src/react.js",
+			"default": "./dist/src/react.js"
 		},
 		"./routes": {
-			"types": "./dist/routes.d.ts",
-			"import": "./dist/routes.js",
-			"default": "./dist/routes.js"
+			"types": "./dist/types/packages/strata-framework/src/routes.d.ts",
+			"import": "./dist/src/routes.js",
+			"default": "./dist/src/routes.js"
 		},
 		"./schedule": {
-			"types": "./dist/schedule.d.ts",
-			"import": "./dist/schedule.js",
-			"default": "./dist/schedule.js"
+			"types": "./dist/types/packages/strata-framework/src/schedule.d.ts",
+			"import": "./dist/src/schedule.js",
+			"default": "./dist/src/schedule.js"
 		},
 		"./services": {
-			"types": "./dist/services.d.ts",
-			"import": "./dist/services.js",
-			"default": "./dist/services.js"
+			"types": "./dist/types/packages/strata-framework/src/services.d.ts",
+			"import": "./dist/src/services.js",
+			"default": "./dist/src/services.js"
 		},
 		"./storage": {
-			"types": "./dist/storage.d.ts",
-			"import": "./dist/storage.js",
-			"default": "./dist/storage.js"
+			"types": "./dist/types/packages/strata-framework/src/storage.d.ts",
+			"import": "./dist/src/storage.js",
+			"default": "./dist/src/storage.js"
 		},
 		"./testing": {
-			"types": "./dist/testing.d.ts",
-			"import": "./dist/testing.js",
-			"default": "./dist/testing.js"
+			"types": "./dist/types/packages/strata-framework/src/testing.d.ts",
+			"import": "./dist/src/testing.js",
+			"default": "./dist/src/testing.js"
 		},
 		"./validation": {
-			"types": "./dist/validation.d.ts",
-			"import": "./dist/validation.js",
-			"default": "./dist/validation.js"
+			"types": "./dist/types/packages/strata-framework/src/validation.d.ts",
+			"import": "./dist/src/validation.js",
+			"default": "./dist/src/validation.js"
 		}
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "rm -rf dist && tsc -p tsconfig.build.json",
+		"build": "bun ../../scripts/build-framework.ts",
 		"prepublishOnly": "bun run build"
 	},
 	"dependencies": {
-		"@getstrata/bootstrap": "17.0.0",
-		"@getstrata/core": "17.0.0"
+		"@opentelemetry/api": "^1.10.0",
+		"@opentelemetry/context-async-hooks": "^3.2.0",
+		"@opentelemetry/core": "^3.2.0",
+		"@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+		"@opentelemetry/resources": "^3.2.0",
+		"@opentelemetry/sdk-trace": "^3.2.0",
+		"@xmldom/xmldom": "^0.9.12"
+	},
+	"peerDependencies": {
+		"@node-saml/node-saml": "^5.2.0",
+		"@simplewebauthn/server": "^14.2.1",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
+	},
+	"peerDependenciesMeta": {
+		"@node-saml/node-saml": {
+			"optional": true
+		},
+		"@simplewebauthn/server": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		},
+		"react-dom": {
+			"optional": true
+		}
 	},
 	"engines": {
 		"bun": ">=1.5.0"

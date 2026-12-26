@@ -1,5 +1,4 @@
-import { QueryInputError } from '@getstrata/core/database/errors';
-
+import { QueryInputError } from './errors';
 import { fullTextVector, textSearchQuery } from './fullText.ts';
 import { isDatabaseScalar, queryOperands } from './queryExpression.ts';
 import { buildInClause, postgresArrayText } from './queryMembership.ts';

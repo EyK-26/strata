@@ -1,4 +1,4 @@
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { isProductionEnv } from '#core/runtime/appEnv';
 import {
 	ensurePostgresDatabaseAndAppRole,
 	grantPostgresAppRolePrivileges,
@@ -6,7 +6,7 @@ import {
 	postgresDatabaseNameFromUrl,
 	type PostgresRuntimeGrants,
 	postgresUrlUsername,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 import {
 	ensureLocalPostgresOperationsRole,

@@ -3,11 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	type Diagnostic,
-	runDiagnostic,
-} from '../../../packages/strata-cli/src/commands/diagnostics';
-import { runTool } from '../../../packages/strata-cli/src/commands/tools';
+import { type Diagnostic, runDiagnostic } from '#cli/commands/diagnostics';
+import { runTool } from '#cli/commands/tools';
+
 import { startFakeRedisServer } from '../../helpers/fakeRedisServer';
 
 import { writeFakeApplication } from './fakeApplication';

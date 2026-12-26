@@ -1,22 +1,22 @@
 import { expect, test } from 'bun:test';
 
-import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, field } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
+import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import type {
 	InvalidateCacheTagsJob,
 	InvalidateCacheTagsPayload,
-} from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/jobs/invalidateCacheTagsJob';
+import type { QueueDispatcher } from '#core/queue/index';
+import { createApplication } from '#core/runtime/application';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	createIsolatedPostgres,

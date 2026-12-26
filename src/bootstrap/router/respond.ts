@@ -1,10 +1,10 @@
 /** Turns what a handler returned into the response of its surface. */
-import { Model } from '@getstrata/core/database/model';
-import { etagFromModel } from '@getstrata/core/http/etag';
-import { flashResponse } from '@getstrata/core/http/flashSession';
-import { readFormState } from '@getstrata/core/http/formState';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { redirectResponse } from '@getstrata/core/view';
+import { Model } from '#core/database/model';
+import { etagFromModel } from '#core/http/etag';
+import { flashResponse } from '#core/http/flashSession';
+import { readFormState } from '#core/http/formState';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { redirectResponse } from '#core/view/index';
 
 import { isPlain } from './snapshot';
 import type { OutputResource, RouteOutput } from './types';
@@ -176,7 +176,7 @@ function outputShape({ output, pagination }: ResponsePlan): unknown {
 async function page(
 	{ page: component, data, options }: ViewResult,
 	request: Request,
-	views: import('@getstrata/core/view').ViewRenderer,
+	views: import('#core/view/index').ViewRenderer,
 ): Promise<Response> {
 	const form = readFormState(request);
 
@@ -198,7 +198,7 @@ function respond(
 	plan: ResponsePlan,
 	value: unknown,
 	request: Request,
-	views: () => import('@getstrata/core/view').ViewRenderer,
+	views: () => import('#core/view/index').ViewRenderer,
 ): Response | Promise<Response> {
 	if (value instanceof Response) {
 		return value;

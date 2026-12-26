@@ -1,25 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AbilityChecker } from '@getstrata/core/auth/abilityChecker';
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { passwordConfirmOptionsFromEnvironment } from '@getstrata/core/auth/passwordConfirmCookie';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { createFlashMiddleware } from '@getstrata/core/http/flashMiddleware';
-import { createFlashCookie } from '@getstrata/core/http/flashSession';
-import {
-	applyMiddlewareToRoutes,
-	composeMiddleware,
-	type Middleware,
-} from '@getstrata/core/http/middleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
-import { createRequirePasswordConfirmMiddleware } from '@getstrata/core/http/requirePasswordConfirmMiddleware';
+import type { AbilityChecker } from '#core/auth/abilityChecker';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { passwordConfirmOptionsFromEnvironment } from '#core/auth/passwordConfirmCookie';
+import { ForbiddenError } from '#core/errors/http';
+import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
+import { createCsrfMiddleware } from '#core/http/csrfMiddleware';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { createFlashMiddleware } from '#core/http/flashMiddleware';
+import { createFlashCookie } from '#core/http/flashSession';
+import { applyMiddlewareToRoutes, composeMiddleware, type Middleware } from '#core/http/middleware';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
+import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 
 describe('bodySizeLimitMiddleware error propagation', () => {
 	test('rethrows handler failures that are unrelated to the body limit', async () => {

@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	readBasicCredentials,
-	requestUsesHeaderCredentials,
-} from '@getstrata/core/http/statelessAuth';
+import { readBasicCredentials, requestUsesHeaderCredentials } from '#core/http/statelessAuth';
 
 function withAuthorization(value?: string): Request {
 	return new Request('http://example.test/', {

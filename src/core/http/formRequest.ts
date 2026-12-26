@@ -1,4 +1,5 @@
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { ForbiddenError } from '../errors/http';
+import type { OpenApiSchema } from '../openapi/registeredRoute';
 import {
 	type DatabaseRules,
 	validateDatabaseRules,
@@ -6,9 +7,7 @@ import {
 	validateObject,
 	validationObjectSchema,
 	type ValidationSchema,
-} from '@getstrata/core/validation/rules';
-
-import type { OpenApiSchema } from '../openapi/registeredRoute';
+} from '../validation/rules';
 
 import { shapeFormValues } from './formValues';
 import { getQueryParams, parseJsonBody } from './validation';

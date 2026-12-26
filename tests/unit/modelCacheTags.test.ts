@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import {
-	cacheTagsForModelWrite,
-	discoverModelTableNames,
-} from '@getstrata/bootstrap/cache/modelCacheTags';
-import { CACHE_TAGS } from '@getstrata/core/cache/tags';
+import { cacheTagsForModelWrite, discoverModelTableNames } from '#bootstrap/cache/modelCacheTags';
+import { CACHE_TAGS } from '#core/cache/tags';
 
 import { fixtureModules } from '../helpers/fixtureModules';
 

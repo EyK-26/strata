@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 
+import { SQL } from 'bun';
+
 import {
 	acceptWorkspaceInvite,
 	changeWorkspaceMember,
@@ -7,11 +9,10 @@ import {
 	requireWorkspaceRole,
 	runWorkspaceAction,
 	workspaceMetadata,
-} from '@getstrata/bootstrap/membershipService';
-import { authenticatedAuth, AuthManager } from '@getstrata/core/auth/guard';
-import { currentOrgRole } from '@getstrata/core/auth/membershipContext';
-import type { ApplicationConfig, ExecutionActor } from '@getstrata/core/contracts/application';
-import { SQL } from 'bun';
+} from '#bootstrap/membershipService';
+import { authenticatedAuth, AuthManager } from '#core/auth/guard';
+import { currentOrgRole } from '#core/auth/membershipContext';
+import type { ApplicationConfig, ExecutionActor } from '#core/contracts/application';
 
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';

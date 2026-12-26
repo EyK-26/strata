@@ -1,8 +1,4 @@
-import {
-	classifyPostgresFailure,
-	isPostgresError,
-	MigrationRollbackError,
-} from '@getstrata/core/database/errors';
+import { classifyPostgresFailure, isPostgresError, MigrationRollbackError } from '../errors';
 
 import { MIGRATION_LOCK_KEY, withMigrationLock } from './advisoryLock';
 import type { Migration, MigrationDatabase } from './types';

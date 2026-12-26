@@ -1,12 +1,12 @@
 import { expect } from 'bun:test';
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
+import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import {
 	BILLING_RUNTIME_GRANTS,
@@ -514,8 +514,17 @@ postgresAdminTest(
 					'dir',
 				);
 
+				// Bun links a workspace package's command only if it was built before the install.
+				const bin = join(root, 'bin');
+
+				await mkdir(bin);
+				await symlink(
+					join(import.meta.dir, '../../packages/strata-framework/dist/cli/cli.js'),
+					join(bin, 'strata'),
+				);
+
 				const environment = {
-					PATH: `${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
+					PATH: `${bin}:${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
 					APP_ENV: 'local',
 					NODE_ENV: 'development',
 					DATABASE_URL: url(development, f.runtimeRole),

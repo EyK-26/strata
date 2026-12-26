@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { createWebServer } from '#bootstrap/web/server';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 
 function observedMeta() {
 	const { ipAddress, peerAddress, forwardedHostTrusted } = currentRequestMeta();

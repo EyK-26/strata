@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { type BootstrappedApp, serveApplication } from '@getstrata/bootstrap/application';
+import { type BootstrappedApp, serveApplication } from '#bootstrap/application';
 
 /**
  * The generated server entrypoint passes `exitOnFailure`: a boot failure prints its message,

@@ -41,7 +41,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
 
 const env = {
@@ -160,8 +160,8 @@ try {
 	// Application schema belongs to an explicit migration, never the runtime client.
 	await writeFile(
 		join(fixture.app, 'src/db/migrations/9999_rebinding_items.ts'),
-		`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { Schema } from "@getstrata/core/database/schema";
+		`import type { Migration } from "#core/database/migrations/types";
+import { Schema } from "#core/database/schema/index";
 const migration: Migration = {
   name: "9999_rebinding_items",
   async up(db) { await Schema.run(db, schema => { schema.create("rebinding_items", table => { table.id(); table.string("scope"); table.string("label"); }); }); },
@@ -174,7 +174,7 @@ export default migration;
 	if (redisProtocolContracts) {
 		await writeFile(
 			join(fixture.app, 'src/db/migrations/9998_queue_drain_effects.ts'),
-			`import type { Migration } from "@getstrata/core/database/migrations/types";
+			`import type { Migration } from "#core/database/migrations/types";
 const migration: Migration = {
   name: "9998_queue_drain_effects",
   async up(db) { await db.unsafe("CREATE TABLE queue_drain_effects (transport TEXT PRIMARY KEY)"); },
@@ -188,8 +188,8 @@ export default migration;
 	if (relationQueryContracts) {
 		await writeFile(
 			join(fixture.app, 'src/db/migrations/9998_relation_queries.ts'),
-			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { Schema } from "@getstrata/core/database/schema";
+			`import type { Migration } from "#core/database/migrations/types";
+import { Schema } from "#core/database/schema/index";
 const migration: Migration = {
   name: "9998_relation_queries",
   async up(db) { await Schema.run(db, schema => {
@@ -206,7 +206,7 @@ export default migration;
 		);
 	}
 
-	await run([join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'], {
+	await run([join(fixture.app, 'node_modules/.bin/strata'), 'migrate'], {
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
 

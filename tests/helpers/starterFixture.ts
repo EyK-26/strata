@@ -3,9 +3,9 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 	type ParsedFlags,
-} from '../../packages/strata-starter/src/parseArgs.ts';
-import { defaultLayers } from '../../packages/strata-starter/src/presets.ts';
-import { AUTH_STACKS, type AuthStack } from '../../packages/strata-starter/src/types.ts';
+} from '../../packages/create-strata/src/parseArgs.ts';
+import { defaultLayers } from '../../packages/create-strata/src/presets.ts';
+import { AUTH_STACKS, type AuthStack } from '../../packages/create-strata/src/types.ts';
 
 interface FixtureFlags extends ParsedFlags {
 	fixtureAuth?: AuthStack;

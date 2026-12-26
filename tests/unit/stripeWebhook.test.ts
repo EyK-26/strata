@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import { verifyStripeWebhookSignature } from '@getstrata/core/security/stripeWebhook';
+import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
 
 describe('verifyStripeWebhookSignature', () => {
 	test('accepts a valid Stripe signature', () => {

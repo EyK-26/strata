@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { parseQueueJobEnvelope } from '@getstrata/core/queue/redisQueue';
+import { parseQueueJobEnvelope } from '#core/queue/redisQueue';
 
 describe('parseQueueJobEnvelope', () => {
 	test('returns null for malformed JSON', () => {

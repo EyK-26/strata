@@ -1,20 +1,20 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
+import { runWithAuthUser } from '#core/auth/authContext';
 import {
 	consumeRedisThrottle,
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
-} from '@getstrata/core/http/redisThrottleStore';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
+} from '#core/http/redisThrottleStore';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 import {
 	createCredentialAdmission,
 	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,
-} from '@getstrata/core/http/throttleMiddleware';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/http/throttleMiddleware';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 

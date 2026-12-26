@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	currentTenant,
-	currentTenantId,
-	runWithTenant,
-} from '@getstrata/core/tenant/tenantContext';
+import { currentTenant, currentTenantId, runWithTenant } from '#core/tenant/tenantContext';
 
 describe('tenantContext', () => {
 	test('refuses to invent a tenant id outside tenant scope', () => {

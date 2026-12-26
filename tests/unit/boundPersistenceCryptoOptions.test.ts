@@ -1,34 +1,34 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
+import { runWithAuthContext } from '#core/auth/authContext';
 import {
 	createPasswordConfirmCookie,
 	hasFreshPasswordConfirmation,
-} from '@getstrata/core/auth/passwordConfirmCookie';
+} from '#core/auth/passwordConfirmCookie';
 import {
 	clearPendingMfaCookie,
 	createPendingMfaCookie,
 	readPendingMfaCookie,
-} from '@getstrata/core/auth/pendingMfaCookie';
+} from '#core/auth/pendingMfaCookie';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
+} from '#core/http/csrfMiddleware';
 import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 	resolveCsrfTokenForRequest,
 	verifyCsrfToken,
 	verifyCsrfTokenValue,
-} from '@getstrata/core/http/csrfToken';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { absoluteTemporarySignedUrl, hasValidSignature } from '@getstrata/core/http/signedUrl';
+} from '#core/http/csrfToken';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { absoluteTemporarySignedUrl, hasValidSignature } from '#core/http/signedUrl';
 import {
 	clearOAuthPkceCookie,
 	readOAuthPkceCookie,
 	sealOAuthPkceCookie,
-} from '@getstrata/core/security/oauthState';
+} from '#core/security/oauthState';
 
 import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
 import { restoreEnvVar } from '../helpers/restoreEnv';

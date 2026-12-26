@@ -1,42 +1,29 @@
 import { afterEach, expect, test } from 'bun:test';
 
-import {
-	CookieSessionGuard,
-	CookieSessionStore,
-	type SessionUser,
-} from '@getstrata/bootstrap/web/session';
-import {
-	isAccountActive,
-	isAuthUserActive,
-	matchesAuthVersion,
-} from '@getstrata/core/auth/accountState';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import {
-	ApiTokenGuard,
-	AuthManager,
-	CompositeGuard,
-	DatabaseTokenGuard,
-} from '@getstrata/core/auth/guard';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { completePasswordLogin } from '@getstrata/core/auth/passwordLogin';
+import { CookieSessionGuard, CookieSessionStore, type SessionUser } from '#bootstrap/web/session';
+import { isAccountActive, isAuthUserActive, matchesAuthVersion } from '#core/auth/accountState';
+import type { AuthUser } from '#core/auth/authContext';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { ApiTokenGuard, AuthManager, CompositeGuard, DatabaseTokenGuard } from '#core/auth/guard';
+import { hashPassword } from '#core/auth/password';
+import { completePasswordLogin } from '#core/auth/passwordLogin';
 import {
 	createSessionCookie,
 	createSessionReader,
 	readSession,
 	sessionCookieName,
 	sessionCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/sessionCookie';
-import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
+} from '#core/auth/sessionCookie';
+import { SessionGuard } from '#core/auth/sessionGuard';
 import type {
 	AuthCredentialVerifier,
 	AuthEmailLookup,
 	AuthUserDirectory,
 	AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+} from '#core/contracts/authUserDirectory';
+import type { ScopedPolicy } from '#core/contracts/persistence';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import type { DatabaseSession } from '#core/database/session';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

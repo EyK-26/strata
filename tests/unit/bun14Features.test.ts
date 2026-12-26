@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createApplication } from '@getstrata/core/runtime/application';
-import { Schedule } from '@getstrata/core/scheduler/schedule';
+import { createApplication } from '#core/runtime/application';
+import { Schedule } from '#core/scheduler/schedule';
 
 import { createInProcessCronResource } from '../../src/bootstrap/inProcessCron';
 

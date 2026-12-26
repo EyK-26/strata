@@ -5,8 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { gitEnvironment } from './git-environment';
-import { checkPackagePeerCompatibility, type PackageVersion } from './release-readiness';
+import type { PackageVersion } from './release-readiness';
 import { parseStableVersion } from './stable-version';
 
 const ROOT = join(import.meta.dir, '..');
@@ -14,31 +13,16 @@ const ROOT = join(import.meta.dir, '..');
 /** Author of every published package and holder of the repository copyright. */
 const AUTHOR = 'EyK-26';
 
-/** The framework packages release in lockstep at the version of the first entry, core. */
+/** The packages release in lockstep at the version of the first entry, the framework. */
 const PACKAGE_DIRS: Record<string, string> = {
-	'@getstrata/core': 'packages/strata-core/package.json',
-	'@getstrata/bootstrap': 'packages/strata-bootstrap/package.json',
 	'@getstrata/framework': 'packages/strata-framework/package.json',
-	'@getstrata/cli': 'packages/strata-cli/package.json',
-	'@getstrata/starter': 'packages/strata-starter/package.json',
 	'create-strata': 'packages/create-strata/package.json',
 };
 
-const OPTIONAL_RUNTIME_PEERS: Readonly<Record<string, string>> = {
-	'@getstrata/core': '@node-saml/node-saml',
-	'@getstrata/bootstrap': '@simplewebauthn/server',
+/** Peers an application installs only for the feature that needs them. */
+const OPTIONAL_RUNTIME_PEERS: Readonly<Record<string, readonly string[]>> = {
+	'@getstrata/framework': ['@node-saml/node-saml', '@simplewebauthn/server', 'react', 'react-dom'],
 };
-
-/** Packages whose build reads src directly; their directories carry no source of their own. */
-const SOURCE_BUILT_PACKAGES = ['packages/strata-core', 'packages/strata-bootstrap'];
-
-const SOURCE_BUILT_PACKAGE_FILES: ReadonlySet<string> = new Set([
-	'package.json',
-	'README.md',
-	'LICENSE',
-	'CHANGELOG.md',
-	'tsconfig.types.json',
-]);
 
 /** Manifest sections whose entries are version requirements. */
 const RANGE_SECTIONS = [
@@ -52,9 +36,8 @@ const RANGE_SECTIONS = [
 type Manifest = Partial<Record<(typeof RANGE_SECTIONS)[number], Record<string, string>>>;
 
 /**
- * The framework packages are released together, and an install holds one copy of each class
- * they compare with `instanceof`. They pin each other to the exact release (`bun run bump`
- * retargets the pins).
+ * The packages are released together, and a generated application pins the framework to the exact
+ * release (`bun run bump` retargets the pins).
  */
 function isFrameworkPackage(name: string): boolean {
 	return name.startsWith('@getstrata/') || name === 'create-strata';
@@ -136,11 +119,11 @@ function checkDependencyRanges(
 }
 
 async function releaseVersion(root: string): Promise<string> {
-	const core = JSON.parse(
-		await readFile(join(root, PACKAGE_DIRS['@getstrata/core'] ?? ''), 'utf8'),
+	const framework = JSON.parse(
+		await readFile(join(root, PACKAGE_DIRS['@getstrata/framework'] ?? ''), 'utf8'),
 	) as { version: string };
 
-	return core.version;
+	return framework.version;
 }
 
 /** Every mismatch between the publishable packages and the repository's metadata rules. */
@@ -188,21 +171,20 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 		packages.push(packageJson);
 		mismatches.push(...checkDependencyRanges(relativePath, packageJson, locked, () => release));
 
-		const optionalPeer = OPTIONAL_RUNTIME_PEERS[name];
-
-		if (
-			optionalPeer &&
-			(!packageJson.peerDependencies?.[optionalPeer] ||
+		for (const optionalPeer of OPTIONAL_RUNTIME_PEERS[name] ?? []) {
+			if (
+				!packageJson.peerDependencies?.[optionalPeer] ||
 				packageJson.peerDependenciesMeta?.[optionalPeer]?.optional !== true ||
 				Object.hasOwn(packageJson.dependencies ?? {}, optionalPeer) ||
-				Object.hasOwn(packageJson.optionalDependencies ?? {}, optionalPeer))
-		) {
-			mismatches.push(`${name}: ${optionalPeer} must be declared only as an optional peer.`);
+				Object.hasOwn(packageJson.optionalDependencies ?? {}, optionalPeer)
+			) {
+				mismatches.push(`${name}: ${optionalPeer} must be declared only as an optional peer.`);
+			}
 		}
 
 		if (packageJson.version !== release) {
 			mismatches.push(
-				`${name}: expected ${release} to match @getstrata/core (the packages release in lockstep), got ${packageJson.version}`,
+				`${name}: expected ${release} to match @getstrata/framework (the packages release in lockstep), got ${packageJson.version}`,
 			);
 		}
 
@@ -250,11 +232,7 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 			mismatches.push(`${name}: repository metadata must identify ${directory} over git+https.`);
 		}
 
-		const requiredFiles = [
-			'LICENSE',
-			'README.md',
-			...(name === '@getstrata/cli' ? ['cli.ts', 'src'] : ['dist']),
-		];
+		const requiredFiles = ['LICENSE', 'README.md', 'dist'];
 
 		if (existsSync(join(root, directory, 'CHANGELOG.md'))) {
 			requiredFiles.push('CHANGELOG.md');
@@ -270,32 +248,6 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 			mismatches.push(`${name}: TypeScript belongs in development dependencies.`);
 		}
 	}
-
-	// The core and bootstrap builds read src directly, so their package directories hold only the
-	// manifest, its documents and the declaration build config. Any other tracked file is a stale
-	// shim or a committed build output that nothing reads.
-	const tracked = Bun.spawnSync(
-		['git', 'ls-files', '-z', '--', ...SOURCE_BUILT_PACKAGES.map((directory) => `${directory}/`)],
-		{ cwd: root, env: gitEnvironment(process.env), stdout: 'pipe', stderr: 'pipe' },
-	);
-
-	if (tracked.exitCode !== 0) {
-		mismatches.push(`git ls-files failed: ${tracked.stderr.toString().trim()}`);
-	}
-
-	for (const file of tracked.stdout.toString().split('\0').filter(Boolean)) {
-		const directory = SOURCE_BUILT_PACKAGES.find((candidate) => file.startsWith(`${candidate}/`));
-
-		const name = directory ? file.slice(directory.length + 1) : file;
-
-		if (!directory || !SOURCE_BUILT_PACKAGE_FILES.has(name)) {
-			mismatches.push(
-				`${file}: ${directory} is built from src; track only its manifest, documents and tsconfig.types.json.`,
-			);
-		}
-	}
-
-	mismatches.push(...checkPackagePeerCompatibility(packages));
 
 	return mismatches;
 }

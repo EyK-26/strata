@@ -1,15 +1,16 @@
 /** Real HTTP consumer using only public installed bootstrap/core APIs. */
 import assert from 'node:assert/strict';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { asset, type Context, defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { routeParams, toRouteRequest } from '@getstrata/bootstrap/web/routing';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import type { Application } from '@getstrata/core/contracts/application';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import type { BunRequest, Server } from 'bun';
+
+import { bootApplication } from '#bootstrap/application';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { asset, type Context, defineRoutes, get, post } from '#bootstrap/routes';
+import { routeParams, toRouteRequest } from '#bootstrap/web/routing';
+import { createWebServer } from '#bootstrap/web/server';
+import type { Application } from '#core/contracts/application';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 
 const template = new Response('static body', { status: 201, headers: { 'x-static': 'yes' } });
 const seen: string[] = [];

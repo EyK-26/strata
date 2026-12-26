@@ -1,23 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import {
-	csrfTokenOptionsFromEnvironment,
-	resolveCsrfTokenForRequest,
-} from '@getstrata/core/http/csrfToken';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
+import type { AppModule } from '#bootstrap/contracts';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { defineRoutes, get, post } from '#bootstrap/routes';
+import { registerAppOpenApiRoutes } from '#cli/openapi';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { PolicyGate } from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CORE_ABILITY_CHECKER_TOKEN } from '#core/contracts/serviceTokens';
+import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
-import { registerAppOpenApiRoutes } from '../../packages/strata-cli/src/openapi';
 import { buildApplicationRoutes } from '../../src/bootstrap/application/compose';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { defineTestApplication } from '../helpers/definedApplication';

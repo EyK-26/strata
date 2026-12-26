@@ -6,24 +6,28 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp('none', [
-	'--frontend=api',
-	'--tenancy=none',
-	'--cache=array',
-	'--queue=sync',
-	'--mail=smtp',
-	'--no-scim',
-	'--no-metrics',
-	'--no-docker',
-]);
+const fixture = await createGeneratedSecurityApp(
+	'none',
+	[
+		'--frontend=api',
+		'--tenancy=none',
+		'--cache=array',
+		'--queue=sync',
+		'--mail=smtp',
+		'--no-scim',
+		'--no-metrics',
+		'--no-docker',
+	],
+	{ sources: true },
+);
 
 try {
 	await writeFile(
 		join(fixture.app, 'mail-initialization.ts'),
 		`import {strict as assert} from "node:assert";
 assert.equal(process.env.MAIL_DRIVER,"smtp");assert.equal(process.env.MAIL_HOST,undefined);
-const {Mailer,createMailDriver}=await import("@getstrata/core/mail/mailer");
-const {buildApplication}=await import("@getstrata/bootstrap/application");
+const {Mailer,createMailDriver}=await import("#core/mail/mailer");
+const {buildApplication}=await import("#bootstrap/application");
 const application=await buildApplication((await import("${applicationSpecifier()}")).default,{root:process.cwd()});assert.equal(typeof application.boot,"function");
 let calls=0;const failure=new Error("owned-provider-error");const signal=AbortSignal.abort();
 const custom=new Mailer({async send(message){calls++;assert.equal(message.signal,signal);if(calls===2)throw failure;}});

@@ -7,7 +7,9 @@ import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
 import { installStartupProbe, STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
 test('generated entrypoint retains native startup cause when provider close also fails', async () => {
-	const fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS);
+	const fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS, {
+		sources: true,
+	});
 
 	try {
 		const target = await installStartupProbe(fixture.app);
@@ -40,7 +42,7 @@ test('generated entrypoint retains native startup cause when provider close also
 		};
 
 		for (const args of [
-			[join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'],
+			[join(fixture.app, 'node_modules/.bin/strata'), 'migrate'],
 			['run', 'check'],
 			[join(target, 'consumer.ts'), input, join(fixture.app, 'owned-startup-result.json')],
 		]) {

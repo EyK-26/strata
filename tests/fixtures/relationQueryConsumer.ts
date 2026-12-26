@@ -1,13 +1,13 @@
 /** Installed relation-loader consumer; all application SQL is compiled by the public ORM. */
 import assert from 'node:assert/strict';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { belongsToMany, hasManyThrough } from '@getstrata/core/database/relationships';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import type { QueryOptions } from '@getstrata/core/database/types';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { belongsToMany, hasManyThrough } from '#core/database/relationships';
+import type { DatabaseConnectionOptions } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import type { QueryOptions } from '#core/database/types';
+import { createApplication } from '#core/runtime/application';
 
 type Parent = { id: number; scope: string; label: string };
 type Bridge = { id: number; parent_id: number };

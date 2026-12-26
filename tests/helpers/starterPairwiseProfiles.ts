@@ -1,5 +1,5 @@
 /** Planning inventory only: these compiler-valid profiles have not run generated apps. */
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
+import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
 import {
 	AUTH_STACKS,
 	CACHE_DRIVERS,
@@ -9,7 +9,7 @@ import {
 	QUEUE_DRIVERS,
 	type StarterLayers,
 	TENANCY_DRIVERS,
-} from '../../packages/strata-starter/src/types';
+} from '../../packages/create-strata/src/types';
 
 type Value = string | boolean;
 

@@ -131,7 +131,7 @@ try {
 	];
 
 	const generated = await run(
-		[process.execPath, join(root, 'packages/strata-starter/cli.ts'), ...flags],
+		[process.execPath, join(root, 'packages/create-strata/cli.ts'), ...flags],
 		directory,
 	);
 

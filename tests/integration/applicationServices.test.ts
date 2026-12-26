@@ -3,21 +3,21 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { runWithEstablishedAuth } from '#core/auth/authReader';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CACHE_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	EVENTS_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { createServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
-import { Job } from '@getstrata/core/queue';
-import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+} from '#core/contracts/serviceTokens';
+import { createServiceToken, serviceTokenName } from '#core/contracts/token';
+import { Job } from '#core/queue/index';
+import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import { createApplication, defineProvider } from '#core/runtime/application';
+import { runWithTenant } from '#core/tenant/tenantContext';
+import { CORE_VIEW_TOKEN } from '#core/view/tokens';
 
 import type { AssemblyContext } from '../../src/bootstrap/application/assembly';
 import type {
@@ -670,7 +670,7 @@ for (const { name, env, options, partitioned } of [
 				service.kind === 'resource' && serviceTokenName(service.token) === 'application.cache',
 		) as unknown as {
 			create: () => {
-				open: () => { value: import('@getstrata/core/cache/repository').CacheRepository };
+				open: () => { value: import('#core/cache/repository').CacheRepository };
 				close: (cache: unknown) => Promise<void>;
 			};
 		};

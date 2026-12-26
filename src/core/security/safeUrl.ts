@@ -1,7 +1,6 @@
 import { lookup as dnsLookupImpl } from 'node:dns/promises';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
-
+import { BadRequestError } from '../errors/http';
 import { isProductionEnv } from '../runtime/appEnv';
 
 type DnsLookupResult = { address: string; family: number };

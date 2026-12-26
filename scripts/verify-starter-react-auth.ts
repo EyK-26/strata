@@ -46,7 +46,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-scim',
 		'--no-metrics',
 	],
-	{ publicProfile: true, runtimeRole: 'dedicated' },
+	{ sources: true, publicProfile: true, runtimeRole: 'dedicated' },
 );
 
 let origin = '';
@@ -177,7 +177,7 @@ async function ready(owner: OwnedServer, path: string): Promise<void> {
 	);
 }
 
-const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 async function start(overrides: Readonly<Record<string, string>> = {}): Promise<void> {
 	supervisor.check();
@@ -279,9 +279,9 @@ const responseLog = (response: BrowserResponse): void => {
 };
 
 const accountProbe = `import assert from 'node:assert/strict';
-import type {Application} from '@getstrata/core/contracts/application';
-import type {SelectedSession} from '@getstrata/core/contracts/persistence';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import type {Application} from '#core/contracts/application';
+import type {SelectedSession} from '#core/contracts/persistence';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
@@ -440,7 +440,7 @@ async function nonMemberJourney(browserPage: Page, owner?: Record<string, string
 		await browserPage.getByLabel('Current password', { exact: true }).fill(password);
 		assert.equal((await press('Confirm')).status(), 302);
 		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
-		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
+		const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
 
 		const secret = (await browserPage.getByText('Setup key:').locator('code').textContent()) ?? '';
 
@@ -476,10 +476,10 @@ try {
 	await mkdir(join(fixture.app, 'src/modules/acceptance'), { recursive: true });
 	await writeFile(
 		join(fixture.app, 'src/modules/acceptance/index.ts'),
-		`import type {AppModule} from '@getstrata/bootstrap/contracts';
-import {defineRoutes,get,post,type Context} from '@getstrata/bootstrap/routes';
-import {jsonResponse} from '@getstrata/core/http/response';
-import {parseJsonBody} from '@getstrata/core/http/validation';
+		`import type {AppModule} from '#bootstrap/contracts';
+import {defineRoutes,get,post,type Context} from '#bootstrap/routes';
+import {jsonResponse} from '#core/http/response';
+import {parseJsonBody} from '#core/http/validation';
 import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes:defineRoutes({
 identity:get('/acceptance-identity',({user}:Context)=>jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}}),{auth:'required'}),
@@ -504,7 +504,7 @@ cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><tit
 	});
 
 	if (mfa) {
-		const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+		const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 		await command([cli, 'openapi:generate']);
 		await command([cli, 'openapi:check']);
@@ -527,10 +527,10 @@ cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><tit
 		await writeFile(
 			join(fixture.app, 'other-tenant.ts'),
 			`import assert from 'node:assert/strict';
-import type {Application} from '@getstrata/core/contracts/application';
-import type {SelectedSession} from '@getstrata/core/contracts/persistence';
-import {defineTable} from '@getstrata/core/database/table';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import type {Application} from '#core/contracts/application';
+import type {SelectedSession} from '#core/contracts/persistence';
+import {defineTable} from '#core/database/table';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {Note} from './src/models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
@@ -744,7 +744,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			(await browserPage.getByText('Setup key:').locator('code').textContent()) === secret,
 			'The setup key must also be available for manual entry',
 		);
-		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
+		const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
 
 		const enroll = browserPage.getByRole('button', { name: 'Enable MFA', exact: true });
 

@@ -1,7 +1,6 @@
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { appLogger } from '@getstrata/core/logging/logger';
-
+import { currentRequestMeta } from '../http/requestMetaContext';
 import { sanitizeInternalPath } from '../http/safeInternalPath';
+import { appLogger } from '../logging/logger';
 
 import { htmlResponse } from './htmlResponse';
 

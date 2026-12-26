@@ -7,14 +7,14 @@ import { lstat, readdir } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { Policy, type PolicyClass, policyResourceName } from '@getstrata/core/auth/policy';
-import { isServiceDeclaration, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceResolver } from '@getstrata/core/contracts/token';
-import { serviceTokenName } from '@getstrata/core/contracts/token';
-import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
-import { isModelClass } from '@getstrata/core/database/model';
-import type { DurableListener } from '@getstrata/core/events/outbox';
-import { Job, type JobFactory } from '@getstrata/core/queue';
+import { Policy, type PolicyClass, policyResourceName } from '#core/auth/policy';
+import { isServiceDeclaration, type ServiceDeclaration } from '#core/contracts/services';
+import type { ServiceResolver } from '#core/contracts/token';
+import { serviceTokenName } from '#core/contracts/token';
+import type { DatabaseDefinition } from '#core/database/bindings';
+import { isModelClass } from '#core/database/model';
+import type { DurableListener } from '#core/events/outbox/index';
+import { Job, type JobFactory } from '#core/queue/index';
 
 import { bootRefusal, redacted } from './bootRefusal';
 import type { AppModule, NamedCommand } from './contracts';

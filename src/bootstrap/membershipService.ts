@@ -1,15 +1,15 @@
-import { resolveUserId, roleAllows } from '@getstrata/core/auth/accessControl';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
-import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
-import { DB } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { ForbiddenError, HttpError, ValidationError } from '@getstrata/core/errors/http';
-import { rule, validateObject } from '@getstrata/core/validation/rules';
+import { resolveUserId, roleAllows } from '#core/auth/accessControl';
+import type { AuthUser } from '#core/auth/authContext';
+import type { OrganizationMemberRole } from '#core/contracts/membership';
+import type { ExecutionPersistence, SelectedSession } from '#core/contracts/persistence';
+import { DB } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import { ForbiddenError, HttpError, ValidationError } from '#core/errors/http';
+import { rule, validateObject } from '#core/validation/rules';
 
 import type { MetadataPorts } from './persistenceContracts';
 
-export { resolveMembershipService } from '@getstrata/core/auth/membershipService';
+export { resolveMembershipService } from '#core/auth/membershipService';
 
 type ActiveMembership = { organization_id: number; role: OrganizationMemberRole };
 
@@ -733,9 +733,9 @@ export function createWorkspacePolicy(
 		credentialCeiling: () => [...ceiling],
 		abilities: (role: OrganizationMemberRole) => grants[role],
 		async forIssuance(
-			database: import('@getstrata/core/contracts/persistence').SelectedSession,
+			database: import('#core/contracts/persistence').SelectedSession,
 			tenantId: number,
-			account: import('@getstrata/core/contracts/authUserDirectory').AuthUserRecord,
+			account: import('#core/contracts/authUserDirectory').AuthUserRecord,
 		) {
 			const [membership] = await database.execute<{ role: OrganizationMemberRole }>({
 				text: "SELECT role FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
@@ -754,7 +754,7 @@ export function createWorkspacePolicy(
 }
 
 type WorkspaceExecution = { readonly tenant?: { readonly id: number } } & Pick<
-	import('@getstrata/core/queue/job').JobContext,
+	import('#core/queue/job').JobContext,
 	'actor' | 'database' | 'policy' | 'withTenantDatabase'
 >;
 

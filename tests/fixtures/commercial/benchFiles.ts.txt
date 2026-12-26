@@ -3,10 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { parseMultipartUploadStream } from '@getstrata/core/http/parseMultipartUpload';
-import { transformImageContents } from '@getstrata/core/media/imageTransform';
-import { LocalStorageDriver } from '@getstrata/core/storage/storage';
+import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
+import { parseMultipartUploadStream } from '#core/http/parseMultipartUpload';
+import { transformImageContents } from '#core/media/imageTransform';
+import { LocalStorageDriver } from '#core/storage/storage';
 
 type FileWorkloads = {
 	measure(

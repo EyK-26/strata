@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
-import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
+
+import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
+import { generateTotp } from '#core/security/totp';
 
 import {
 	availablePort,
@@ -55,7 +56,7 @@ const runtimeRole = new URL(fixture.runtimeUrl).username;
 
 let activeRuntimeUrl = fixture.runtimeUrl;
 
-const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 const historicalKey = randomBytes(32).toString('hex');
 

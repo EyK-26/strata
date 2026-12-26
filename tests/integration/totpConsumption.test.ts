@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { authenticatePasswordAccount } from '@getstrata/bootstrap/auth/accountWorkflows';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { persistAcceptedTotpStep } from '@getstrata/core/auth/passwordLogin';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { UnprocessableEntityError } from '@getstrata/core/errors/http';
-import { generateTotp } from '@getstrata/core/security/totp';
+import { authenticatePasswordAccount } from '#bootstrap/auth/accountWorkflows';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { hashPassword } from '#core/auth/password';
+import { persistAcceptedTotpStep } from '#core/auth/passwordLogin';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { UnprocessableEntityError } from '#core/errors/http';
+import { generateTotp } from '#core/security/totp';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

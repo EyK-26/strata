@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, type ModelDefinition } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import {

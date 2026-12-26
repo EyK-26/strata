@@ -1,27 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
-} from '@getstrata/bootstrap/config';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import {
-	defineRoutes,
-	get,
-	group,
-	match,
-	patch,
-	post,
-	resource,
-} from '@getstrata/bootstrap/routes';
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import { defineModel, field } from '@getstrata/core/database/model';
-import type { Middleware } from '@getstrata/core/http/middleware';
-import { validateThrottles } from '@getstrata/core/http/throttleMiddleware';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+} from '#bootstrap/config';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { defineRoutes, get, group, match, patch, post, resource } from '#bootstrap/routes';
+import { PolicyGate } from '#core/auth/policy';
+import { defineModel, field } from '#core/database/model';
+import type { Middleware } from '#core/http/middleware';
+import { validateThrottles } from '#core/http/throttleMiddleware';
+import { generateOpenApiSpec } from '#core/openapi/generator';
+import type { RegisteredRoute } from '#core/openapi/registeredRoute';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

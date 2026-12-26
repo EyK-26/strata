@@ -1,14 +1,9 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import {
-	applyCasts,
-	dehydrateValue,
-	filterMassAssignable,
-	op,
-} from '@getstrata/core/database/model';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import { defineTable } from '@getstrata/core/database/table';
+import { currentSqlDialect } from '#core/database/dialect';
+import { applyCasts, dehydrateValue, filterMassAssignable, op } from '#core/database/model';
+import { buildSelectQuery } from '#core/database/query';
+import { defineTable } from '#core/database/table';
 
 import { isAllowedMimeType } from '../../../src/core/http/uploads';
 

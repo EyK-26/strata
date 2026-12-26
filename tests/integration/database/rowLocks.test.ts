@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, Model } from '#core/database/model';
+import { buildSelectQuery } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 import { tablePlan } from '../../../src/core/database/modelQuery';
 import { withBoundDatabase } from '../../helpers/boundTableHarness';

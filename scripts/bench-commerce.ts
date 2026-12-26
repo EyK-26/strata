@@ -24,7 +24,6 @@ import {
 	resolveCommit,
 	runtimeNames,
 	verifyInstall,
-	verifyRuntimePeers,
 } from './bench-commerce-packages';
 import { installerEnvironment } from './installer-environment';
 
@@ -71,8 +70,8 @@ function install(cwd: string, flags: string[] = []) {
 	assert.equal(child.exitCode, 0, child.stderr.toString());
 }
 
-// Both public generator packages bundle the same CLI. Install them away from
-// the workspace so app generation also exercises the packaged templates.
+// Install the generator away from the workspace, so app generation also exercises the
+// packaged templates.
 async function installGenerator(artifacts: PackageArtifact[], label: string): Promise<Generator> {
 	const cwd = join(archiveRoot, label);
 
@@ -85,16 +84,6 @@ async function installGenerator(artifacts: PackageArtifact[], label: string): Pr
 	install(cwd);
 	await verifyInstall(cwd, artifacts);
 	const entry = join(cwd, 'node_modules/create-strata/dist/cli.js');
-
-	const creator = await Bun.file(entry).text();
-
-	const starter = await Bun.file(join(cwd, 'node_modules/@getstrata/starter/dist/cli.js')).text();
-
-	// Bun annotates the bundles with source paths relative to their package.
-	assert(
-		creator === starter || creator.replaceAll(/^\/\/ \.\.\/strata-starter\//gm, '// ') === starter,
-		'Public generators differ',
-	);
 
 	return { entry, artifacts };
 }
@@ -114,23 +103,16 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 
 	const prefix = `shop-${crypto.randomUUID()}`;
 
-	const [core, bootstrap, framework, cliArchive] = runtime;
+	const [framework] = runtime;
 
-	assert(core && bootstrap && framework && cliArchive);
+	assert(framework);
 	const fixture = await createGeneratedSecurityApp(
 		tenancy,
 		['--cache=redis', '--queue=redis', '--no-saml', '--no-scim', '--no-metrics', '--no-docker'],
 		{
 			publicProfile: true,
-			installed: {
-				generator: generator.entry,
-				archives: {
-					core: core.archive,
-					bootstrap: bootstrap.archive,
-					framework: framework.archive,
-					cli: cliArchive.archive,
-				},
-			},
+			sources: true,
+			installed: { generator: generator.entry, archive: framework.archive },
 			runtimeRole: 'dedicated',
 		},
 	);
@@ -141,7 +123,6 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 
 	try {
 		await verifyInstall(app, runtime);
-		await verifyRuntimePeers(app);
 
 		const port = await availablePort();
 
@@ -183,7 +164,7 @@ async function measure({ side, generator, runtime }: Side, round: number, group:
 			}
 		}
 
-		const cli = 'node_modules/@getstrata/cli/cli.ts';
+		const cli = 'node_modules/.bin/strata';
 
 		const files: Record<string, string> = {
 			'workloads.ts.txt': 'workloads.ts',
@@ -293,6 +274,16 @@ async function compare() {
 	const checkout = join(archiveRoot, 'base');
 
 	await extractCommit(root, baseCommit, checkout);
+
+	if (!(await Bun.file(join(checkout, 'packages/strata-framework/cli/cli.ts')).exists())) {
+		console.error(
+			`--base ${baseCommit} has another package layout: compare with a commit that has packages/strata-framework/cli.`,
+		);
+		process.exitCode = 1;
+
+		return;
+	}
+
 	install(checkout, ['--frozen-lockfile', '--ignore-scripts']);
 	const a = await buildSide('A', checkout);
 
@@ -305,12 +296,12 @@ async function compare() {
 		const path = join(archiveRoot, 'redis-control.tgz');
 
 		await copyFile(resolve(redisControl), path);
-		const [candidateCore, ...others] = b.runtime;
+		const [candidate] = b.runtime;
 
-		assert(candidateCore);
-		const controlCore = await packedArtifact('@getstrata/core', candidateCore.version, path);
+		assert(candidate);
+		const controlFramework = await packedArtifact('@getstrata/framework', candidate.version, path);
 
-		const control: Side = { ...b, side: 'control', runtime: [controlCore, ...others] };
+		const control: Side = { ...b, side: 'control', runtime: [controlFramework] };
 
 		// Each package set runs twice in each position and precedes each peer equally often.
 		const orders = [

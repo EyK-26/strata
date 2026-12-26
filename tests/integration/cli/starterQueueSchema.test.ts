@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import FailedJobService from '@getstrata/core/queue/failedJobService';
-import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
+import FailedJobService from '#core/queue/failedJobService';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
 
 import { createFrameworkSchemaMigration } from '../../../src/core/database/migrations/frameworkSchema';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';

@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { cliCommands } from '../../../packages/strata-cli/src/commandDefinitions';
-import { runTool } from '../../../packages/strata-cli/src/commands/tools';
+import { cliCommands } from '#cli/commandDefinitions';
+import { runTool } from '#cli/commands/tools';
 
 import { writeFakeApplication } from './fakeApplication';
 

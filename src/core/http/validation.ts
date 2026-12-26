@@ -1,7 +1,7 @@
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { BadRequestError, HttpError, ValidationError } from '@getstrata/core/errors/http';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { rule } from '@getstrata/core/validation/rules';
+import { currentAuthUser } from '../auth/authContext';
+import { BadRequestError, HttpError, ValidationError } from '../errors/http';
+import { currentTenant } from '../tenant/tenantContext';
+import { rule } from '../validation/rules';
 
 function buildRequestCacheKey(fallbackPath: string, request?: Request): string {
 	if (!request) {

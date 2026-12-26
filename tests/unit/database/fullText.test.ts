@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
-import { buildAdvancedWhereClause, buildSelectQuery } from '@getstrata/core/database/query';
-import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
-import { WhereBuilder } from '@getstrata/core/database/whereBuilder';
+import { op } from '#core/database/model';
+import { buildAdvancedWhereClause, buildSelectQuery } from '#core/database/query';
+import { Blueprint, compileBlueprint } from '#core/database/schema/index';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
+import { WhereBuilder } from '#core/database/whereBuilder';
 
 type Row = { id: number; title: string; body: string | null };
 

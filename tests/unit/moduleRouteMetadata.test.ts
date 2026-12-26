@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { generateOpenApiSpec } from '#core/openapi/generator';
 
 import {
 	attachRouteInventory,

@@ -4,12 +4,12 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 
-import { validateEnv } from '@getstrata/core/config/envSchema';
+import { validateEnv } from '#core/config/envSchema';
 
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import { frameworkEnvSchema } from '../../../src/bootstrap/env.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 

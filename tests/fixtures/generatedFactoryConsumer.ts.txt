@@ -1,12 +1,12 @@
 /** Runs only after copying into a fresh generated, installed package consumer. */
 import assert from "node:assert/strict";
-import { defineFactory as defineRootFactory, Factory as RootFactory } from "@getstrata/core";
-import { createDatabaseBindings } from "@getstrata/core/database/bindings";
-import { createFactory, defineFactory, Factory } from "@getstrata/core/database/factory";
-import { DB, type ModelAttributes } from "@getstrata/core/database/model";
-import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
-import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";
-import { createApplication } from "@getstrata/core/runtime/application";
+import { createFactory as createPublicFactory } from "@getstrata/framework/model";
+import { createDatabaseBindings } from "#core/database/bindings";
+import { createFactory, defineFactory, Factory } from "#core/database/factory";
+import { DB, type ModelAttributes } from "#core/database/model";
+import type { DatabaseSession, TransactionSession } from "#core/database/session";
+import { DATABASE_SESSION_TOKEN } from "#core/database/tokens";
+import { createApplication } from "#core/runtime/application";
 import { createFixturePartFactory } from "../db/factories/FixturePartFactory.ts";
 import { createFixtureProductFactory } from "../db/factories/FixtureProductFactory.ts";
 import { FixturePart } from "../models/FixturePart.ts";
@@ -16,10 +16,9 @@ import { Widget } from "../models/Widget.ts";
 
 type WidgetRecord = ModelAttributes<Widget>;
 
-assert.equal(RootFactory, Factory);
-assert.equal(defineRootFactory, defineFactory);
+assert.equal(createPublicFactory, createFactory);
 const complete = (): Omit<WidgetRecord, "id"> => ({ name: "complete", parent_id: null, factory_row_id: null });
-const rootDefinition = defineRootFactory({ construct: () => ({ definition: complete }) });
+const rootDefinition = defineFactory({ construct: () => ({ definition: complete }) });
 assert.deepEqual(Factory.from(rootDefinition).make(), complete());
 const pure = createWidgetFactory(complete);
 assert.deepEqual(pure.make(), complete());

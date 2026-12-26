@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PassThrough } from 'node:stream';
 
-import { createReadlinePrompter } from '../../../packages/strata-starter/src/prompt.ts';
+import { createReadlinePrompter } from '../../../packages/create-strata/src/prompt.ts';
 import {
 	consumeSelectKeys,
 	hasRawMode,
@@ -11,7 +11,7 @@ import {
 	promptMultiSelect,
 	promptSelect,
 	resolveSelectIo,
-} from '../../../packages/strata-starter/src/selectPrompt.ts';
+} from '../../../packages/create-strata/src/selectPrompt.ts';
 
 const frontend = [
 	{ value: 'api', label: 'api: JSON only' },

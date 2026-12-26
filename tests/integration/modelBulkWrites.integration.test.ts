@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
-import type { SqlStatement } from '@getstrata/core/database/driverPorts';
-import { Model, op } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { defineModel, type ModelObserver } from '#core/database/definitions';
+import type { SqlStatement } from '#core/database/driverPorts';
+import { Model, op } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { buildInsertManyQueries, insertedRowCount } from '../../src/core/database/queryWrite';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';

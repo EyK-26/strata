@@ -1,4 +1,4 @@
-import { BasicAuthGuard, type BasicAuthGuardOptions } from '@getstrata/core/auth/basicAuthGuard';
+import { BasicAuthGuard, type BasicAuthGuardOptions } from '#core/auth/basicAuthGuard';
 import {
 	type AuthGuard,
 	AuthManager,
@@ -6,13 +6,10 @@ import {
 	DatabaseTokenGuard,
 	GuestGuard,
 	requireAuthCapability,
-} from '@getstrata/core/auth/guard';
-import {
-	persistAcceptedTotpStep,
-	persistConsumedRecoveryHash,
-} from '@getstrata/core/auth/passwordLogin';
-import type { readSession } from '@getstrata/core/auth/sessionCookie';
-import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
+} from '#core/auth/guard';
+import { persistAcceptedTotpStep, persistConsumedRecoveryHash } from '#core/auth/passwordLogin';
+import type { readSession } from '#core/auth/sessionCookie';
+import { SessionGuard } from '#core/auth/sessionGuard';
 import type {
 	AuthAccountLookup,
 	AuthBearerResolver,
@@ -21,11 +18,11 @@ import type {
 	AuthSessionValidity,
 	AuthUserDirectory,
 	AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+} from '#core/contracts/authUserDirectory';
+import type { SelectedSession } from '#core/contracts/persistence';
+import type { MfaSecretCodec } from '#core/crypto/mfaSecret';
+import type { CredentialAdmission } from '#core/http/throttleMiddleware';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 export interface MetadataAuthOptions {
 	readonly mechanisms: readonly ('api' | 'basic' | 'session')[];

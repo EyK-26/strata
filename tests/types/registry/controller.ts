@@ -1,5 +1,5 @@
 /** Imports no routes file; its links are checked against the names the routes files register. */
-import type { Context } from '@getstrata/bootstrap/routes';
+import type { Context } from '#bootstrap/routes';
 
 export class LinkController {
 	show({ params, url }: Context<{ params: { id: string } }>) {

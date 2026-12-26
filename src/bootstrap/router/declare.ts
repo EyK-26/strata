@@ -1,6 +1,6 @@
 /** Route declarations: frozen data that needs no kernel, container or callback. */
 
-import type { AppRouteMethodMap, AppRouteValue } from '@getstrata/core/contracts/di';
+import type { AppRouteMethodMap, AppRouteValue } from '#core/contracts/di';
 
 import { bootRefusal } from '../bootRefusal';
 

@@ -1,9 +1,8 @@
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
-
 import type { AuthReader } from '../auth/authReader';
+import { UnauthorizedError } from '../errors/http';
 
 import type { Middleware } from './middleware';
+import { errorResponse } from './response';
 
 function createRequireAuthMiddleware(auth: Pick<AuthReader, 'check'>): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {

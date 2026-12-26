@@ -1,12 +1,12 @@
 /** Installed RLS exporter SQL-scope proof. HTTP is intercepted at the outbound boundary. */
 import assert from 'node:assert/strict';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
+import { bootApplication } from '#bootstrap/application';
 import {
 	type AuditExportSql,
 	createAuditExporter,
 	writeAuditEvent,
-} from '@getstrata/core/audit/exportAuditLogs';
+} from '#core/audit/exportAuditLogs';
 
 const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
 const app = await bootApplication(definition, { migrate: false, mode: 'command' });

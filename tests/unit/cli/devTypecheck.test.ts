@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
-import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
-import { diagnosticReporter, startTypecheck } from '../../../packages/strata-cli/src/typecheck.ts';
-import { guardCompiler } from '../../../packages/strata-cli/src/typecheckGuard.ts';
+import { devCommand } from '#cli/commands/dev';
+import { runDevServer } from '#cli/devServer';
+import { diagnosticReporter, startTypecheck } from '#cli/typecheck';
+import { guardCompiler } from '#cli/typecheckGuard';
 
 let root = '';
 
@@ -363,7 +363,7 @@ test('stop returns, and the CLI can exit, when the guard was killed and left the
 		`await Bun.write(${JSON.stringify(join(root, 'pids'))}, process.ppid + ' ' + process.pid);\nsetInterval(() => {}, 1000);\n`,
 	);
 	await writeFile(join(root, 'tsconfig.json'), '{}');
-	const module = join(import.meta.dir, '../../../packages/strata-cli/src/typecheck.ts');
+	const module = join(import.meta.dir, '../../../packages/strata-framework/cli/typecheck');
 
 	await writeFile(
 		join(root, 'cli.ts'),

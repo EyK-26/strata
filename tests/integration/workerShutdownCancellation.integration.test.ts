@@ -1,23 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import {
-	createOutboxWorkerTransport,
-	createSqlOutboxBindings,
-} from '@getstrata/core/events/outbox';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import {
-	streamDeadLetterKey,
-	streamQueueKey,
-	streamRetryKey,
-} from '@getstrata/core/queue/redisQueue';
-import { createApplication } from '@getstrata/core/runtime/application';
 import { RedisClient, SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createOutboxWorkerTransport, createSqlOutboxBindings } from '#core/events/outbox/index';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createSystemQueueServices } from '#core/queue/queueServices';
+import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
+import { streamDeadLetterKey, streamQueueKey, streamRetryKey } from '#core/queue/redisQueue';
+import { createApplication } from '#core/runtime/application';
 
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';

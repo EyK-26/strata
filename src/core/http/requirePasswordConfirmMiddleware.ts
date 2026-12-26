@@ -1,16 +1,16 @@
-import { resolveUserId } from '@getstrata/core/auth/accessControl';
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
+import { resolveUserId } from '../auth/accessControl';
+import { currentAuthUser } from '../auth/authContext';
 import {
 	hasFreshPasswordConfirmation,
 	type PasswordConfirmReadOptions,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { HttpError, UnauthorizedError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
+} from '../auth/passwordConfirmCookie';
+import { HttpError, UnauthorizedError } from '../errors/http';
 
 import { requestPrefersJson } from './contentNegotiation';
 import { sourcePage } from './formState';
 import type { Middleware } from './middleware';
 import { currentRequestMeta } from './requestMetaContext';
+import { errorResponse } from './response';
 import { sanitizeInternalPath } from './safeInternalPath';
 
 const PASSWORD_CONFIRM_MESSAGE = 'Password confirmation required.';

@@ -1,13 +1,9 @@
-import { Policy, routePolicy } from '@getstrata/core/auth/policy';
-import {
-	composeMiddleware,
-	type Middleware,
-	type RouteHandler,
-} from '@getstrata/core/http/middleware';
-import { withErrorHandling, withJsonErrorHandling } from '@getstrata/core/http/response';
-import type { RouteRequest } from '@getstrata/core/http/route';
-import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
-import { bindRouteModel } from '@getstrata/core/http/routeModelBinding';
+import { Policy, routePolicy } from '#core/auth/policy';
+import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
+import { withErrorHandling, withJsonErrorHandling } from '#core/http/response';
+import type { RouteRequest } from '#core/http/route';
+import { withMiddleware } from '#core/http/routeMiddleware';
+import { bindRouteModel } from '#core/http/routeModelBinding';
 
 import { routeHandler } from '../helpers/routeHandler';
 
@@ -80,10 +76,10 @@ export function routePolicyContracts() {
 }
 
 export function routeMapContracts(
-	compiled: import('@getstrata/core/contracts/di').AppRouteMap,
+	compiled: import('#core/contracts/di').AppRouteMap,
 	plain: Request,
 ) {
-	const declared: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+	const declared: import('#core/contracts/di').AppRouteDeclarations = {
 		'/health': new Response('ok'),
 		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
 		'/assets/*': { dir: './public', statCache: true },
@@ -91,9 +87,9 @@ export function routeMapContracts(
 	};
 
 	// A compiled map is a declaration: it composes again and a module hook can return it.
-	const recomposed: import('@getstrata/core/contracts/di').AppRouteDeclarations = compiled;
+	const recomposed: import('#core/contracts/di').AppRouteDeclarations = compiled;
 
-	const notCompiled: import('@getstrata/core/contracts/di').AppRouteMap = {
+	const notCompiled: import('#core/contracts/di').AppRouteMap = {
 		// @ts-expect-error a compiled map serves a bare Response as a method map.
 		'/health': new Response('ok'),
 	};
@@ -108,17 +104,17 @@ export function routeMapContracts(
 
 	void [declared, recomposed, notCompiled, served];
 
-	const unknownMethod: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+	const unknownMethod: import('#core/contracts/di').AppRouteDeclarations = {
 		// @ts-expect-error TRACE is not an executable route method.
 		'/items': { TRACE: () => new Response() },
 	};
 
-	const notAHandler: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+	const notAHandler: import('#core/contracts/di').AppRouteDeclarations = {
 		// @ts-expect-error a method entry must be a handler or a Response.
 		'/items': { GET: 'list' },
 	};
 
-	const noResponse: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+	const noResponse: import('#core/contracts/di').AppRouteDeclarations = {
 		// @ts-expect-error a handler must produce a Response.
 		'/items': { GET: async () => 'list' },
 	};

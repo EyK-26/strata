@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { getEventListeners } from 'node:events';
 
-import { type RequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { type RequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { createRequestBudgets, runWithRequestBudget } from '../../src/bootstrap/web/requestBudget';
 

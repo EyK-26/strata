@@ -1,7 +1,7 @@
 /** Compiled contracts; not executed. */
 
-import type { AuthReader } from '@getstrata/core/auth/authReader';
-import type { AuthGuard, AuthOutcome } from '@getstrata/core/auth/guard';
+import type { AuthReader } from '#core/auth/authReader';
+import type { AuthGuard, AuthOutcome } from '#core/auth/guard';
 
 export function authOutcomeContracts(guard: AuthGuard, reader: AuthReader, request: Request) {
 	const outcome: AuthOutcome | Promise<AuthOutcome> = guard.authenticate(request);

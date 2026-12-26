@@ -1,5 +1,5 @@
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import type { OutboxDeliverySnapshot, SqlOutbox } from '@getstrata/core/events/outbox';
+import type { DatabaseSession } from '#core/database/session';
+import type { OutboxDeliverySnapshot, SqlOutbox } from '#core/events/outbox/index';
 
 export async function inspectDeliveryContract(outbox: SqlOutbox, selected: DatabaseSession) {
 	const delivery: OutboxDeliverySnapshot | null = await outbox.getDelivery(

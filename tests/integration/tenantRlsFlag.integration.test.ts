@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
+
+import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';

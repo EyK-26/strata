@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;

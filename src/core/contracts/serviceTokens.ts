@@ -1,5 +1,3 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
 import type { AbilityChecker } from '../auth/abilityChecker';
 import type { AuthReader } from '../auth/authReader';
 import type { PolicyAuthorizer, PolicyRegistry } from '../auth/policy';
@@ -15,9 +13,10 @@ import type { PublicTenancyOptions } from '../tenant/tenantMiddleware';
 import type { TracingRuntime } from '../tracing/otel';
 
 import type { AuthAccountLookup } from './authUserDirectory';
+import { createServiceToken } from './token';
 import type { ServiceResolver } from './token';
 
-export { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+export { CACHE_TOKEN } from '../cache/tokens';
 
 const CORE_PUBLIC_TENANCY_TOKEN = createServiceToken<PublicTenancyOptions>('core.publicTenancy');
 

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createHealthRoutes } from '@getstrata/bootstrap/health';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { createHealthRoutes } from '#bootstrap/health';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

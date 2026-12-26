@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import { type CredentialSource, runWithAuthContext } from '@getstrata/core/auth/authContext';
+import { type CredentialSource, runWithAuthContext } from '#core/auth/authContext';
 import {
 	clearPasswordConfirmCookie,
 	createPasswordConfirmCookie,
@@ -12,7 +12,7 @@ import {
 	passwordConfirmCookieName,
 	passwordConfirmOptionsFromEnvironment,
 	passwordConfirmTtlSeconds,
-} from '@getstrata/core/auth/passwordConfirmCookie';
+} from '#core/auth/passwordConfirmCookie';
 
 import { purposeKey } from '../../src/core/security/purposeKey';
 

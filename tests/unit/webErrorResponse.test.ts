@@ -6,11 +6,11 @@ import {
 	HttpError,
 	UnauthorizedError,
 	ValidationError,
-} from '@getstrata/core/errors/http';
+} from '#core/errors/http';
 import {
 	normalizeFieldErrors,
 	webErrorResponse as renderWebErrorResponse,
-} from '@getstrata/core/http/webErrorResponse';
+} from '#core/http/webErrorResponse';
 
 let viewsEnabled = false;
 
@@ -238,7 +238,7 @@ describe('CSP-safe validation return links', () => {
 		['invalid referrer', '/'],
 		['', '/'],
 	])('referrer %s produces safe native navigation', async (referer, expected) => {
-		const { renderKernelErrorChrome } = await import('@getstrata/core/view/webErrorView');
+		const { renderKernelErrorChrome } = await import('#core/view/webErrorView');
 
 		const html = renderKernelErrorChrome({
 			status: 422,
@@ -254,7 +254,7 @@ describe('CSP-safe validation return links', () => {
 });
 
 test('a failed POST may return to the same safe GET form/list path', async () => {
-	const { renderKernelErrorChrome } = await import('@getstrata/core/view/webErrorView');
+	const { renderKernelErrorChrome } = await import('#core/view/webErrorView');
 
 	const html = renderKernelErrorChrome({
 		status: 422,
@@ -271,9 +271,9 @@ test('a failed POST may return to the same safe GET form/list path', async () =>
 
 test('supplied invalid credentials remain HTTP 401 while anonymous protected requests redirect', async () => {
 	viewsEnabled = true;
-	const { InvalidCredentialsError } = await import('@getstrata/core/errors/http');
+	const { InvalidCredentialsError } = await import('#core/errors/http');
 
-	const { withErrorHandling } = await import('@getstrata/core/http/response');
+	const { withErrorHandling } = await import('#core/http/response');
 
 	const server = Bun.serve({
 		port: 0,
@@ -319,7 +319,7 @@ test('supplied invalid credentials remain HTTP 401 while anonymous protected req
 });
 
 test('captured error policies isolate production redaction and ignore later ambient mode', async () => {
-	const { withErrorHandling } = await import('@getstrata/core/http/response');
+	const { withErrorHandling } = await import('#core/http/response');
 
 	const { spyOn } = await import('bun:test');
 

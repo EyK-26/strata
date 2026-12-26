@@ -1,9 +1,9 @@
-export { defineAuth } from '@getstrata/bootstrap/auth/accounts';
-export type { RecordPolicyContext } from '@getstrata/bootstrap/contracts';
-export { activeWorkspaceMember } from '@getstrata/bootstrap/membershipService';
-export { isGlobalAdmin } from '@getstrata/core/auth/accessControl';
-export { currentAuthUser } from '@getstrata/core/auth/authContext';
-export type { AuthUser } from '@getstrata/core/auth/authContext';
-export { isWorkspaceAdmin } from '@getstrata/core/auth/membershipContext';
-export { Policy, recordPolicy, routePolicy } from '@getstrata/core/auth/policy';
-export { resourceAbilities } from '@getstrata/core/http/resources';
+export { defineAuth } from '#bootstrap/auth/accounts';
+export type { RecordPolicyContext } from '#bootstrap/contracts';
+export { activeWorkspaceMember } from '#bootstrap/membershipService';
+export { isGlobalAdmin } from '#core/auth/accessControl';
+export { currentAuthUser } from '#core/auth/authContext';
+export type { AuthUser } from '#core/auth/authContext';
+export { isWorkspaceAdmin } from '#core/auth/membershipContext';
+export { Policy, recordPolicy, routePolicy } from '#core/auth/policy';
+export { resourceAbilities } from '#core/http/resources';

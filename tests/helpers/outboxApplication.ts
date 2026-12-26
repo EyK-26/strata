@@ -1,19 +1,19 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { ExecutionEnvelope, ResourceSpec } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation, ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import type { ExecutionEnvelope, ResourceSpec } from '#core/contracts/application';
+import type { PersistenceInvocation, ScopedPolicy } from '#core/contracts/persistence';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	DatabaseConnectionOptions,
 	DatabaseDefinition,
 	DatabaseSession,
 	TransactionSession,
-} from '@getstrata/core/database/session';
-import { createSqlOutboxBindings, type SqlOutbox } from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/database/session';
+import { createSqlOutboxBindings, type SqlOutbox } from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
 
 import type {
 	Decision,

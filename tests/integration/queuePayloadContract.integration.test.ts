@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job, type QueueDispatcher } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import { RedisStreamsQueue, streamQueueKey } from '@getstrata/core/queue/redisQueue';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
 import { RedisClient } from 'bun';
+
+import { Job, type QueueDispatcher } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
+import { ResilientQueue } from '#core/queue/resilientQueue';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 

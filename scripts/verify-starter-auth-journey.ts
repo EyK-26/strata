@@ -4,17 +4,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type {
-	ExecutionPersistence,
-	PersistenceInvocation,
-} from '@getstrata/core/contracts/persistence';
-import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
+import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
+import type { ServiceDeclaration } from '#core/contracts/services';
 import type {
 	ModelEffectsDeclaration,
 	TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
-import type { AuthoredModelClass, Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
+} from '#core/database/definitions';
+import type { AuthoredModelClass, Model } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
 
 import {
 	availablePort,
@@ -60,6 +57,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-docker',
 	],
 	{
+		sources: true,
 		publicProfile: !internal,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
 		runtimeRole: 'dedicated',
@@ -244,7 +242,7 @@ try {
 	const migration = Bun.spawn(
 		[
 			process.execPath,
-			join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
+			join(fixture.app, 'node_modules/.bin/strata'),
 			'migrate',
 			...(provision ? [] : ['--seed']),
 		],
@@ -287,7 +285,7 @@ try {
 		const command = Bun.spawn(
 			[
 				process.execPath,
-				join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
+				join(fixture.app, 'node_modules/.bin/strata'),
 				'auth:provision-admin',
 				'--email',
 				operator.email,
@@ -317,26 +315,26 @@ try {
 	).User;
 
 	const AuthOneTimeToken: AuthoredModelClass<TokenFields, 'id', Model<TokenFields, 'id'>> = (
-		await import(fixture.resolve('@getstrata/bootstrap/auth/accountModels'))
+		await import(fixture.resolve('#bootstrap/auth/accountModels'))
 	).AuthOneTimeToken;
 
 	const { createServiceToken } = (await import(
-		fixture.resolve('@getstrata/core/contracts/token')
-	)) as typeof import('@getstrata/core/contracts/token');
+		fixture.resolve('#core/contracts/token')
+	)) as typeof import('#core/contracts/token');
 
 	const { valueService } = (await import(
-		fixture.resolve('@getstrata/core/contracts/services')
-	)) as typeof import('@getstrata/core/contracts/services');
+		fixture.resolve('#core/contracts/services')
+	)) as typeof import('#core/contracts/services');
 
 	const { modelEffects } = (await import(
-		fixture.resolve('@getstrata/core/database/definitions')
-	)) as typeof import('@getstrata/core/database/definitions');
+		fixture.resolve('#core/database/definitions')
+	)) as typeof import('#core/database/definitions');
 
-	const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
+	const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
 
 	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
-	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+		fixture.resolve('#core/crypto/fieldEncryption')
+	)) as typeof import('#core/crypto/fieldEncryption');
 
 	const { accounts: accountDirectory } = await loadGeneratedApp(fixture.app);
 
@@ -441,12 +439,12 @@ try {
 
 	const withModels = <T>(
 		work: (
-			users: import('@getstrata/core/database/definitions').BoundModel<
+			users: import('#core/database/definitions').BoundModel<
 				UserFields,
 				'id',
 				Model<UserFields, 'id'>
 			>,
-			tokens: import('@getstrata/core/database/definitions').BoundModel<
+			tokens: import('#core/database/definitions').BoundModel<
 				TokenFields,
 				'id',
 				Model<TokenFields, 'id'>

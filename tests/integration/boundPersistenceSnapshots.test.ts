@@ -1,11 +1,11 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import type { QueryOptions } from '@getstrata/core/database/types';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import type { QueryOptions } from '#core/database/types';
+import { createApplication } from '#core/runtime/application';
 
 import { snapshotQueryPlan } from '../../src/core/database/queryPlanSnapshot';
 import type { TableQuery } from '../../src/core/database/tableQuery';
@@ -138,8 +138,8 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
 
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 

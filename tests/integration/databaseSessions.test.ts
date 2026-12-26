@@ -1,14 +1,14 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import type { OwnedExecution } from '@getstrata/core/contracts/executionOwnership';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import type { OwnedExecution } from '#core/contracts/executionOwnership';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
+import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	Decision,
 	DisposeAck,
@@ -17,13 +17,13 @@ import type {
 	RawTransaction,
 	SqlStatement,
 	Terminal,
-} from '@getstrata/core/database/driverPorts';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { TransactionRuntime } from '@getstrata/core/database/transactionSession';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/database/driverPorts';
+import { PersistenceError } from '#core/database/errors';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { TransactionRuntime } from '#core/database/transactionSession';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	createBoundRegistryFactory,

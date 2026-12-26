@@ -46,19 +46,19 @@ describe('parseCoverageRows', () => {
 	test('keeps canonical package paths and excludes bundle output', () => {
 		const rows = parseCoverageRows(
 			[
-				' /checkout/packages/strata-cli/cli.ts | 20.00 | 43.00 |',
-				' ./packages/strata-starter/src/generate.ts | 100.00 | 76.50 |',
-				' packages\\strata-cli\\src\\openapi.ts | 22.00 | 32.00 |',
-				' packages/strata-starter/dist/cli.js | 100.00 | 100.00 |',
-				' packages/strata-bootstrap/src/private.ts | 25.00 | 25.00 |',
+				' /checkout/packages/strata-framework/cli/cli.ts | 20.00 | 43.00 |',
+				' ./packages/create-strata/src/generate.ts | 100.00 | 76.50 |',
+				' packages\\strata-framework\\cli\\openapi.ts | 22.00 | 32.00 |',
+				' packages/create-strata/dist/cli.js | 100.00 | 100.00 |',
+				' packages/other/src/private.ts | 25.00 | 25.00 |',
 			].join('\n'),
 			'/checkout',
 		);
 
 		expect(rows).toEqual([
-			{ file: 'packages/strata-cli/cli.ts', funcs: 20, lines: 43 },
-			{ file: 'packages/strata-starter/src/generate.ts', funcs: 100, lines: 76.5 },
-			{ file: 'packages/strata-cli/src/openapi.ts', funcs: 22, lines: 32 },
+			{ file: 'packages/strata-framework/cli/cli.ts', funcs: 20, lines: 43 },
+			{ file: 'packages/create-strata/src/generate.ts', funcs: 100, lines: 76.5 },
+			{ file: 'packages/strata-framework/cli/openapi.ts', funcs: 22, lines: 32 },
 		]);
 	});
 
@@ -207,23 +207,25 @@ describe('published coverage scope', () => {
 	test('starts at the CLI entry and includes typed runtime source without built or declaration files', () => {
 		const [cli, starter] = PUBLISHED_SOURCE_SCOPES;
 
-		expect(publishedSourceFiles(cli, process.cwd())).toContain('packages/strata-cli/cli.ts');
-		expect(publishedSourceFiles(starter, process.cwd())).toContain(
-			'packages/strata-starter/src/renderAuth.ts',
+		expect(publishedSourceFiles(cli, process.cwd())).toContain(
+			'packages/strata-framework/cli/cli.ts',
 		);
-		expect(isPublishedSource('packages/strata-cli/src/example.tsx', cli)).toBe(true);
-		expect(isPublishedSource('packages/strata-cli/src/example.d.ts', cli)).toBe(false);
-		expect(isPublishedSource('packages/strata-starter/dist/cli.js', starter)).toBe(false);
+		expect(publishedSourceFiles(starter, process.cwd())).toContain(
+			'packages/create-strata/src/renderAuth.ts',
+		);
+		expect(isPublishedSource('packages/strata-framework/cli/example.tsx', cli)).toBe(true);
+		expect(isPublishedSource('packages/strata-framework/cli/example.d.ts', cli)).toBe(false);
+		expect(isPublishedSource('packages/create-strata/dist/cli.js', starter)).toBe(false);
 	});
 
 	test('keeps measured floors per file and reports an unloaded new source', () => {
-		const entry = 'packages/strata-cli/cli.ts';
+		const entry = 'packages/strata-framework/cli/cli.ts';
 
-		const cli = 'packages/strata-cli/src/runCli.ts';
+		const cli = 'packages/strata-framework/cli/runCli.ts';
 
-		const newFile = 'packages/strata-cli/src/new.ts';
+		const newFile = 'packages/strata-framework/cli/new.ts';
 
-		const starter = 'packages/strata-starter/src/generate.ts';
+		const starter = 'packages/create-strata/src/generate.ts';
 
 		const report = evaluatePublishedCoverage(
 			[entry, cli, newFile],
@@ -248,13 +250,13 @@ describe('published coverage scope', () => {
 	});
 
 	test('flags lost measurement, stale paths and opportunities to raise the baseline', () => {
-		const improved = 'packages/strata-starter/src/improved.ts';
+		const improved = 'packages/create-strata/src/improved.ts';
 
-		const absent = 'packages/strata-starter/src/absent.ts';
+		const absent = 'packages/create-strata/src/absent.ts';
 
-		const deleted = 'packages/strata-starter/src/deleted.ts';
+		const deleted = 'packages/create-strata/src/deleted.ts';
 
-		const newlyLoaded = 'packages/strata-starter/cli.ts';
+		const newlyLoaded = 'packages/create-strata/cli.ts';
 
 		const report = evaluatePublishedCoverage(
 			[improved, absent, newlyLoaded],

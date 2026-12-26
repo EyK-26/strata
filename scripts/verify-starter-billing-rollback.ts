@@ -14,19 +14,23 @@ const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(
 const webhooks = process.argv.includes('--webhooks');
 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
-const fixture = await createGeneratedSecurityApp(tenancy, [
-	'--frontend=api',
-	'--auth=cookie',
-	`--tenancy=${tenancy}`,
-	'--billing',
-	webhooks ? '--webhooks' : '--no-webhooks',
-	'--cache=array',
-	'--queue=sync',
-	'--mail=log',
-	'--no-docker',
-	'--no-scim',
-	'--no-metrics',
-]);
+const fixture = await createGeneratedSecurityApp(
+	tenancy,
+	[
+		'--frontend=api',
+		'--auth=cookie',
+		`--tenancy=${tenancy}`,
+		'--billing',
+		webhooks ? '--webhooks' : '--no-webhooks',
+		'--cache=array',
+		'--queue=sync',
+		'--mail=log',
+		'--no-docker',
+		'--no-scim',
+		'--no-metrics',
+	],
+	{ sources: true },
+);
 
 const env = {
 	...Object.fromEntries(
@@ -45,7 +49,7 @@ const env = {
 	OTEL_SDK_DISABLED: 'true',
 };
 
-const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 const failures: unknown[] = [];
 
@@ -78,11 +82,11 @@ async function successful(args: string[], options: Parameters<typeof run>[1] = {
 }
 
 const probe = `import assert from 'node:assert/strict';
-import type {Application} from '@getstrata/core/contracts/application';
-import {defineTable} from '@getstrata/core/database/table';
-import {PersistenceError} from '@getstrata/core/database/errors';
-import {getRouteInventory} from '@getstrata/bootstrap/routePlan';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import type {Application} from '#core/contracts/application';
+import {defineTable} from '#core/database/table';
+import {PersistenceError} from '#core/database/errors';
+import {getRouteInventory} from '#bootstrap/routePlan';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const subscriptions=defineTable<{id:number;plan:string;status:string},'id'>({name:'subscription',primaryKey:'id',columns:['id','plan','status']});
 const events=defineTable<{id:string;event_type:string},'id'>({name:'stripe_webhook_event',primaryKey:'id',columns:['id','event_type']});
@@ -157,7 +161,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '@getstrata/core/database/schema';import {buildApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';const {migrations}=await buildApplication(definition,{root:process.cwd()});await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import {Schema} from '#core/database/schema/index';import {buildApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';const {migrations}=await buildApplication(definition,{root:process.cwd()});await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);

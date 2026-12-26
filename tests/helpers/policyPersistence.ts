@@ -1,10 +1,10 @@
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { createApplication } from '#core/runtime/application';
 
 import type { RawPool } from '../../src/core/database/driverPorts';
 

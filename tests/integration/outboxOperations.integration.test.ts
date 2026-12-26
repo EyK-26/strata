@@ -1,18 +1,19 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { Application } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import type { Application } from '#core/contracts/application';
+import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	type DurableListener,
-} from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { SQL } from 'bun';
+} from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
+import { currentTenant } from '#core/tenant/tenantContext';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';

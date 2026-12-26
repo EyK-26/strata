@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { defineTable } from '@getstrata/core/database/table';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
-import type { QueryOptions } from '@getstrata/core/database/types';
+import { defineTable } from '#core/database/table';
+import type { TableQuery } from '#core/database/tableQuery';
+import type { QueryOptions } from '#core/database/types';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

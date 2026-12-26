@@ -2,22 +2,19 @@ import {
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 	LOGGER_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { createCorsResponseHeaders, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
-import {
-	createCsrfMiddleware,
-	createCsrfResponsePolicy,
-} from '@getstrata/core/http/csrfMiddleware';
-import type { FormRequestOptions } from '@getstrata/core/http/formState';
-import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
-import type { Middleware } from '@getstrata/core/http/middleware';
-import { currentRequestMeta, resolveRequestId } from '@getstrata/core/http/requestMetaContext';
-import { createJsonErrorMiddleware, createWebErrorMiddleware } from '@getstrata/core/http/response';
-import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
-import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
-import { createTracingMiddleware } from '@getstrata/core/tracing/tracingMiddleware';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+} from '#core/contracts/serviceTokens';
+import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
+import { createCorsResponseHeaders, resolveCorsConfig } from '#core/http/corsMiddleware';
+import { createCsrfMiddleware, createCsrfResponsePolicy } from '#core/http/csrfMiddleware';
+import type { FormRequestOptions } from '#core/http/formState';
+import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
+import type { Middleware } from '#core/http/middleware';
+import { currentRequestMeta, resolveRequestId } from '#core/http/requestMetaContext';
+import { createJsonErrorMiddleware, createWebErrorMiddleware } from '#core/http/response';
+import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
+import { createRequestLoggingMiddleware } from '#core/logging/requestLoggingMiddleware';
+import { createTracingMiddleware } from '#core/tracing/tracingMiddleware';
+import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies } from './contracts';

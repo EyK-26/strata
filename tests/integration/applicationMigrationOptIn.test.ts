@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { SQL } from 'bun';
+
+import { createServiceToken } from '#core/contracts/token';
 
 import {
 	type AppDefinition,

@@ -11,14 +11,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
-import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
-import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
-import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
+} from '../../../packages/create-strata/src/generate.ts';
+import { usage } from '../../../packages/create-strata/src/parseArgs.ts';
+import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
+import { renderAuthConfig } from '../../../packages/create-strata/src/renderAuth.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const owned: string[] = [];

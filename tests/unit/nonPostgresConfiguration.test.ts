@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { resolveDatabaseOptions } from '@getstrata/bootstrap/databaseCommands';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { PersistenceError } from '@getstrata/core/database/errors';
+import { resolveDatabaseOptions } from '#bootstrap/databaseCommands';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { PersistenceError } from '#core/database/errors';
 
 import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 

@@ -1,5 +1,4 @@
-import { assertOwnedSession } from '#strata-orm-internal';
-
+import { assertOwnedSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
 import { currentTraceparent } from '../../tracing/traceContext';
 

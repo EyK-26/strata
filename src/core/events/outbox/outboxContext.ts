@@ -1,8 +1,6 @@
-import { createDeferredServices, type ServiceResolver } from '@getstrata/core/contracts/token';
-
-import { assertNoOwnedTransaction, assertOwnedSession } from '#strata-orm-internal';
-
 import type { ExecutionOptions } from '../../contracts/application';
+import { createDeferredServices, type ServiceResolver } from '../../contracts/token';
+import { assertNoOwnedTransaction, assertOwnedSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
 import { resolveTenant } from '../../tenant/resolveTenant';
 import type { TenantContext } from '../../tenant/tenantContext';

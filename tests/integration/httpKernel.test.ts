@@ -1,35 +1,33 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+
 import {
 	CORE_AUTH_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_THROTTLES_TOKEN,
-} from '@getstrata/bootstrap/config';
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
-import { establishedAuthReader } from '@getstrata/core/auth/authReader';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
+} from '#bootstrap/config';
+import type { AppDependencies } from '#bootstrap/contracts';
+import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
+import { establishedAuthReader } from '#core/auth/authReader';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
 import {
 	createPasswordConfirmCookie,
 	passwordConfirmOptionsFromEnvironment,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+} from '#core/auth/passwordConfirmCookie';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import {
-	csrfTokenOptionsFromEnvironment,
-	resolveCsrfTokenForRequest,
-} from '@getstrata/core/http/csrfToken';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+} from '#core/contracts/serviceTokens';
+import { ForbiddenError } from '#core/errors/http';
+import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { temporarySignedUrl } from '#core/http/signedUrl';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -1008,7 +1006,7 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 			dependencies.container.set(APPLICATION_SETTINGS, config);
 		}
 
-		const { CORE_WEB_ERROR_VIEW_TOKEN } = await import('@getstrata/core/view/tokens');
+		const { CORE_WEB_ERROR_VIEW_TOKEN } = await import('#core/view/tokens');
 
 		dependencies.container.set(
 			CORE_WEB_ERROR_VIEW_TOKEN,
@@ -1016,7 +1014,7 @@ for (const views of ['without HTTP persistence options', 'with explicit views fe
 		);
 		const kernel = createHttpKernel(dependencies);
 
-		const { withMiddleware } = await import('@getstrata/core/http/routeMiddleware');
+		const { withMiddleware } = await import('#core/http/routeMiddleware');
 
 		const handler = withMiddleware(...kernel.globalMiddleware('web'))(async () => {
 			throw new Error('private backend credential');

@@ -3,15 +3,13 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parseFields, takeOption } from '../../../packages/strata-cli/src/scaffold/fields';
-import { makeMigrationCommand } from '../../../packages/strata-cli/src/scaffold/makeMigration';
-import { makeModelCommand } from '../../../packages/strata-cli/src/scaffold/makeModel';
-import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
-import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
-import {
-	migrationColumns,
-	requestRules,
-} from '../../../packages/strata-cli/src/scaffold/renderFields';
+import { parseFields, takeOption } from '#cli/scaffold/fields';
+import { makeMigrationCommand } from '#cli/scaffold/makeMigration';
+import { makeModelCommand } from '#cli/scaffold/makeModel';
+import { makeModuleCommand } from '#cli/scaffold/makeModule';
+import { makeResourceCommand } from '#cli/scaffold/makeResource';
+import { migrationColumns, requestRules } from '#cli/scaffold/renderFields';
+
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -253,7 +251,7 @@ test('a relation needs a parent with a number or string key', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/Flag.ts',
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "#core/database/model";
 
 export class Flag extends defineModel({ table: "flags", fields: { id: field.boolean() } }) {}
 `,
@@ -290,7 +288,7 @@ test('a reference takes the name and column type of the parent key', () =>
 		const parent = async (name: string, key: string, field: string, create: string) => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "@getstrata/core/database/model";
+				`import { defineModel, field } from "#core/database/model";
 
 export class ${name} extends defineModel({
   table: "${name.toLowerCase()}s",
@@ -365,7 +363,7 @@ test('a key no reference can match is refused by name', () =>
 		await mkdir('src/db/migrations', { recursive: true });
 		await writeFile(
 			'src/models/Stamp.ts',
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "#core/database/model";
 
 export class Stamp extends defineModel({ table: "stamps", fields: { id: field.string() } }) {}
 `,
@@ -423,7 +421,7 @@ test('tenant isolation comes from the policy, and accounts are referenced across
 		const parent = async (name: string, table: string, policy: string) => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "@getstrata/core/database/model";
+				`import { defineModel, field } from "#core/database/model";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -621,7 +619,7 @@ test('an alter migration scopes unique and index to the tenant, and notes a requ
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/Country.ts',
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "#core/database/model";
 
 export class Country extends defineModel({ table: "countries", fields: { id: field.number() } }) {}
 `,
@@ -652,7 +650,7 @@ test('a parent is read from any way a migration declares it', () =>
 		const parent = async (name: string, table: string, columns: string, migration?: string) => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "@getstrata/core/database/model";
+				`import { defineModel, field } from "#core/database/model";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -713,7 +711,7 @@ test('a numbered parent needs no migrations to be referenced', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/Shop.ts',
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "#core/database/model";
 
 export class Shop extends defineModel({ table: "shops", fields: { id: field.number() } }) {}
 `,
@@ -727,7 +725,7 @@ test('a reference to an account must name a member of the workspace', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/User.ts',
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "#core/database/model";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `,
@@ -776,7 +774,7 @@ test('without tenancy an account reference is an ordinary key', () =>
 		await mkdir('src/models', { recursive: true });
 		await writeFile(
 			'src/models/User.ts',
-			`import { defineModel, field } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "#core/database/model";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `,
@@ -796,7 +794,7 @@ test('every way of enabling row-level security keeps the reference in the tenant
 		const parent = async (name: string, table: string, migration: string, columns = '') => {
 			await writeFile(
 				`src/models/${name}.ts`,
-				`import { defineModel, field } from "@getstrata/core/database/model";
+				`import { defineModel, field } from "#core/database/model";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -1076,7 +1074,7 @@ test('a module shows another column when it has no name', () =>
 		expect(feature).toMatch(/records: \[created\.json\]/);
 	}));
 
-const USER_MODEL = `import { defineModel, field } from "@getstrata/core/database/model";
+const USER_MODEL = `import { defineModel, field } from "#core/database/model";
 
 export class User extends defineModel({ table: "users", fields: { id: field.number() } }) {}
 `;

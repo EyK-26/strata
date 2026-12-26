@@ -28,7 +28,7 @@ function packageApi(input: unknown): PackageApi {
 	const exports = Object.fromEntries(Object.entries(input.exports));
 
 	for (const key of Object.keys(exports)) {
-		if ((key !== '.' && !key.startsWith('./')) || /[`|\r\n]/.test(key)) {
+		if (!key.startsWith('./') || /[`|\r\n]/.test(key)) {
 			throw new TypeError('Unsupported public import path.');
 		}
 	}
@@ -48,13 +48,7 @@ function renderApiReference(packages: readonly PackageApi[]): string {
 					'\n\n' +
 					Object.keys(item.exports)
 						.sort()
-						.map(
-							(key) =>
-								'- `' +
-								(key === '.' ? item.name : item.name + key.slice(1)) +
-								'`' +
-								(key === '.' ? ' — root barrel' : ''),
-						)
+						.map((key) => '- `' + item.name + key.slice(1) + '`')
 						.join('\n') +
 					'\n',
 			)

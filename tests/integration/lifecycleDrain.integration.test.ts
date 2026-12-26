@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { SQL } from 'bun';
+
+import { createWebServer } from '#bootstrap/web/server';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 

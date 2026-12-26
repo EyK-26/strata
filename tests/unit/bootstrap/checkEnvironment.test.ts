@@ -3,13 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createLocalInspector } from '@getstrata/bootstrap/metricsRoutes';
-import { EnvValidationError } from '@getstrata/core/config/envSchema';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createLocalInspector } from '#bootstrap/metricsRoutes';
+import { applicationCommands } from '#cli/applicationCommands';
+import { secretsCheckCommand } from '#cli/commands/secretsCheck';
+import * as loader from '#cli/loadApplication';
+import { EnvValidationError } from '#core/config/envSchema';
+import { createServiceToken } from '#core/contracts/token';
 
-import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
-import { secretsCheckCommand } from '../../../packages/strata-cli/src/commands/secretsCheck';
-import * as loader from '../../../packages/strata-cli/src/loadApplication';
 import type { ComposedApplication } from '../../../src/bootstrap/application';
 import type {
 	AppDefinition,

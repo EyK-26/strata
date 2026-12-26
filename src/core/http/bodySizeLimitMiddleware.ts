@@ -1,6 +1,7 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { PayloadTooLargeError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { PayloadTooLargeError } from '../errors/http';
+
+import { errorResponse } from './response';
 
 type BodyGuard = {
 	maxBytes: number;

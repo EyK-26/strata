@@ -1,13 +1,8 @@
-import {
-	authenticateProof,
-	type AuthOutcome,
-	authUserFromOutcome,
-} from '@getstrata/core/auth/authOutcome';
-
 import type { AuthAccountLookup, AuthSessionValidity } from '../contracts/authUserDirectory';
 
 import { isAccountActive, matchesAuthVersion } from './accountState';
 import type { AuthUser } from './authContext';
+import { authenticateProof, type AuthOutcome, authUserFromOutcome } from './authOutcome';
 import type { AuthGuard } from './guard';
 import { requireAuthCapability } from './requireAuthCapability';
 import type { readSession } from './sessionCookie';

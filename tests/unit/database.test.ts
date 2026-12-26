@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
+import { op } from '#core/database/model';
 import {
 	buildCountQuery,
 	buildDeleteByIdQuery,
@@ -13,10 +13,10 @@ import {
 	buildUpdateQuery,
 	buildWhereClause,
 	quoteIdentifier,
-} from '@getstrata/core/database/query';
-import { hasMany, indexHasManyRelation } from '@getstrata/core/database/relationships';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/query';
+import { hasMany, indexHasManyRelation } from '#core/database/relationships';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 type Project = {
 	id: number;

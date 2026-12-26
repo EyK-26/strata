@@ -28,10 +28,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{
-		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
-		runtimeRole: 'dedicated',
-	},
+	{ sources: true, parentDirectory: process.env.STARTER_JOURNEY_PARENT, runtimeRole: 'dedicated' },
 );
 
 type ProbeOutcome = { code: number; stdout: string; stderr: string };
@@ -156,10 +153,10 @@ try {
 	await mkdir(module, { recursive: true });
 	await writeFile(
 		join(module, 'index.ts'),
-		`import type { AppModule } from '@getstrata/bootstrap/contracts';
-import {defineRoutes,match,type Context,type ModuleServices} from '@getstrata/bootstrap/routes';
-import {resolveCsrfTokenForRequest} from '@getstrata/core/http/csrfToken';
-import {accountsOf} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src/modules/target')}';const {accountServices}=accountsOf(definition);
+		`import type { AppModule } from '#bootstrap/contracts';
+import {defineRoutes,match,type Context,type ModuleServices} from '#bootstrap/routes';
+import {resolveCsrfTokenForRequest} from '#core/http/csrfToken';
+import {accountsOf} from '#bootstrap/application';import definition from '${applicationSpecifier('src/modules/target')}';const {accountServices}=accountsOf(definition);
 class ProxyForm {
  private readonly csrf;
  constructor(services: ModuleServices){this.csrf=services.resolve(accountServices).csrf!;}
@@ -205,7 +202,7 @@ const app: AppModule={name:'proxy-form',webRoutes:defineRoutes({form:match(['GET
 	await writeFile(
 		probe,
 		`import assert from 'node:assert/strict';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 let server: Awaited<ReturnType<typeof bootApplication<'http'>>>['server'];
 let application: Awaited<ReturnType<typeof bootApplication<'http'>>>['application']|undefined;
 let edge: ReturnType<typeof Bun.serve>|undefined;

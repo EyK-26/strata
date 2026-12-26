@@ -1,16 +1,11 @@
-import { HttpError } from '@getstrata/core/errors/http';
-import {
-	logServerError,
-	webErrorResponse,
-	type WebErrorResponseOptions,
-} from '@getstrata/core/http/webErrorResponse';
-
 import { jsonScimError } from '../auth/scimAuthMiddleware';
+import { HttpError } from '../errors/http';
 
 import { developmentErrorDebug } from './developmentError';
 import type { Middleware } from './middleware';
 import { ApplicationUnavailableError, mapRequestError } from './requestError';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
+import { logServerError, webErrorResponse, type WebErrorResponseOptions } from './webErrorResponse';
 
 function jsonResponse(data: unknown, init: ResponseInit = {}): Response {
 	return Response.json(data, {

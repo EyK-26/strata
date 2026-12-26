@@ -10,9 +10,9 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { dockerImageName } from '../packages/strata-starter/src/renderDocker.ts';
+import { dockerImageName } from '../packages/create-strata/src/renderDocker.ts';
 
-import { candidatePackage, useStrataPackages } from './candidate-packages';
+import { candidatePackage, useStrataPackage } from './candidate-packages';
 import { dockerProxyCaBuildArgs } from './docker-build-proxy-ca';
 
 const root = join(import.meta.dir, '..');
@@ -186,7 +186,7 @@ try {
 	await run(
 		[
 			process.execPath,
-			join(root, 'packages/strata-starter/cli.ts'),
+			join(root, 'packages/create-strata/cli.ts'),
 			appName,
 			'--frontend=react',
 			'--tenancy=rls',
@@ -211,15 +211,13 @@ try {
 		dependencies: Record<string, string>;
 	};
 
-	await useStrataPackages(manifest, async (part) => {
-		const tarball = await candidatePackage(part, vendor);
+	const tarball = await candidatePackage('package', vendor);
 
-		if (!tarball.startsWith(`${vendor}/`)) {
-			await copyFile(tarball, join(vendor, basename(tarball)));
-		}
+	if (!tarball.startsWith(`${vendor}/`)) {
+		await copyFile(tarball, join(vendor, basename(tarball)));
+	}
 
-		return `./vendor/${basename(tarball)}`;
-	});
+	useStrataPackage(manifest, `./vendor/${basename(tarball)}`, 'package');
 
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 	const dockerfilePath = join(app, 'Dockerfile');

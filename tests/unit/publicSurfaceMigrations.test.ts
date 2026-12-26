@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { Migration } from '@getstrata/core/database/migrations/types';
+import type { Migration } from '#core/database/migrations/types';
 
 import * as migrations from '../../packages/strata-framework/src/migrations';
 

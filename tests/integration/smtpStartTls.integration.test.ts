@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
 import type { Socket, SocketHandler } from 'bun';
+
+import { defaultSmtpTransport } from '#core/mail/mailer';
 
 import { createSmtpCertificate } from '../helpers/smtpCertificate';
 

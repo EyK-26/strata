@@ -4,12 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Application } from '@getstrata/core/contracts/application';
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
-import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { SQL } from 'bun';
+
+import type { Application } from '#core/contracts/application';
+import type { SelectedSession } from '#core/contracts/persistence';
+import { createServiceToken } from '#core/contracts/token';
+import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
+import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 
 import {
 	type ApplicationAuthServices,

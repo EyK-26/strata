@@ -1,10 +1,10 @@
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import type { AppRouteDeclarations } from '#core/contracts/di';
+import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 /**
  * What `billing` and `webhooks` in `defineApplication` add to an application: routes, the durable
  * listener, the delivery job and the runtime grants of their tables.
  */
-import type { DurableListener } from '@getstrata/core/events/outbox';
+import type { DurableListener } from '#core/events/outbox/index';
 
 import { BILLING_TOKEN } from '../applicationTokens';
 import { bootRefusal } from '../bootRefusal';

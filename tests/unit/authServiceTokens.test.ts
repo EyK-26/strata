@@ -4,14 +4,14 @@ import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
-} from '@getstrata/bootstrap/config';
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { resolveWebLayoutData } from '@getstrata/core/view/webLayoutData';
+} from '#bootstrap/config';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { ForbiddenError } from '#core/errors/http';
+import { resolveWebLayoutData } from '#core/view/webLayoutData';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

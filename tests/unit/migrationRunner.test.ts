@@ -13,8 +13,8 @@ import {
 	migrateDatabase,
 	rollbackDatabase,
 	runPendingMigrations,
-} from '@getstrata/core/database/migrations/runner';
-import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
+} from '#core/database/migrations/runner';
+import type { Migration, MigrationDatabase } from '#core/database/migrations/types';
 
 function createMemoryDb() {
 	const applied: { name: string; batch: number; checksum?: string }[] = [];

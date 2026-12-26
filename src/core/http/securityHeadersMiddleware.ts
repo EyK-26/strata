@@ -1,18 +1,17 @@
-import type { ContentSecurityPolicyOptions } from '@getstrata/core/http/contentSecurityPolicy';
+import type { ContentSecurityPolicyOptions } from './contentSecurityPolicy';
 import {
 	generateCspNonce,
 	resolveHtmlContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
-} from '@getstrata/core/http/contentSecurityPolicy';
+} from './contentSecurityPolicy';
+import type { createCsrfResponsePolicy } from './csrfMiddleware';
+import type { Middleware } from './middleware';
 import {
 	currentRequestMeta,
 	type RequestMeta,
 	resolveRequestId,
 	runWithRequestMeta,
-} from '@getstrata/core/http/requestMetaContext';
-
-import type { createCsrfResponsePolicy } from './csrfMiddleware';
-import type { Middleware } from './middleware';
+} from './requestMetaContext';
 
 function applyBrowserCachePolicy(
 	headers: Headers,

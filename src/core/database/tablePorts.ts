@@ -1,6 +1,5 @@
-import { getBindingPorts } from '#strata-orm-internal';
-
 import type { TableBinding, WriteOperation } from './definitions.ts';
+import { getBindingPorts } from './ormInternal';
 import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { RelationWindow } from './querySelect.ts';

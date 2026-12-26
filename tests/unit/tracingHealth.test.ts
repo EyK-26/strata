@@ -1,13 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import {
-	createTracingRuntime,
-	renderTracingMetrics,
-} from '@getstrata/core/tracing/tracingMiddleware';
 import { createNoopMeter } from '@opentelemetry/api';
 import { ExportResultCode } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
+
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { createTracingRuntime, renderTracingMetrics } from '#core/tracing/tracingMiddleware';
 
 import { createTracingHealth } from '../../src/core/tracing/health';
 

@@ -1,30 +1,27 @@
 import { afterEach, expect } from 'bun:test';
 
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import {
-	aliasService,
-	resourceService,
-	type ServiceDeclaration,
-} from '@getstrata/core/contracts/services';
+import { RedisClient } from 'bun';
+
+import { defineJob } from '#bootstrap/jobs';
+import { aliasService, resourceService, type ServiceDeclaration } from '#core/contracts/services';
 /**
  * The contract for application services in jobs, run over every queue driver: a job's factory
  * and its `context.services` read the application container inside the attempt's tenant
  * context, and a factory whose service is missing ends as a recorded failed job.
  */
-import { createServiceToken, type ServiceResolver } from '@getstrata/core/contracts/token';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
+import { createServiceToken, type ServiceResolver } from '#core/contracts/token';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
 	createIdentityQueue,
 	createProductionQueue,
 	createQueueHandoff,
 	createSystemQueueServices,
 	type QueueServices,
-} from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { RedisStreamsWorker, streamQueueKey } from '@getstrata/core/queue/redisStreams';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { RedisClient } from 'bun';
+} from '#core/queue/createAppQueue';
+import { Job, type JobContext, type QueueDispatcher } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { RedisStreamsWorker, streamQueueKey } from '#core/queue/redisStreams';
+import { currentTenant } from '#core/tenant/tenantContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { redisTest } from '../helpers/infrastructure';
@@ -159,9 +156,9 @@ for (const kind of drivers) {
 
 			const token = createServiceToken<{ id: number }>('fixture.execution-mailer');
 
-			const databaseAlias = createServiceToken<
-				import('@getstrata/core/database/session').DatabaseSession
-			>('fixture.unsafe-database-alias');
+			const databaseAlias = createServiceToken<import('#core/database/session').DatabaseSession>(
+				'fixture.unsafe-database-alias',
+			);
 
 			const seen: Array<[number, number | null, string]> = [];
 

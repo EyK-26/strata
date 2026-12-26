@@ -1,16 +1,14 @@
-/** Internal ownership seam types only; no root public capability is added. */
-// @ts-expect-error Joined ownership is internal and is intentionally absent from the core root.
-import { CORE_EXECUTION_OWNERSHIP_TOKEN as UnsupportedRootOwnership } from '@getstrata/core';
-import type { ExecutionOperations } from '@getstrata/core/contracts/executionOperations';
+/** Internal ownership seam types only. */
+import type { ExecutionOperations } from '#core/contracts/executionOperations';
 import {
 	CORE_EXECUTION_OWNERSHIP_TOKEN,
 	type Joined,
 	type OwnedBoundary,
 	type OwnedExecution,
 	type OwnedInvocation,
-} from '@getstrata/core/contracts/executionOwnership';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import type { CommandScope } from '@getstrata/core/runtime/application';
+} from '#core/contracts/executionOwnership';
+import type { ServiceToken } from '#core/contracts/token';
+import type { CommandScope } from '#core/runtime/application';
 
 export function ownedExecutionContracts(
 	scope: CommandScope,
@@ -46,7 +44,7 @@ export function ownedExecutionContracts(
 
 	const bodyOnly: Promise<number> = operations.operation(() => 7);
 
-	void [token, observation, enter, bodyOnly, UnsupportedRootOwnership];
+	void [token, observation, enter, bodyOnly];
 	// @ts-expect-error Internal joined results do not widen public body-only operations.
 	const publicJoined: Promise<Joined<number>> = operations.operation(() => 7);
 

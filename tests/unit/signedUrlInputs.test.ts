@@ -4,7 +4,7 @@ import {
 	createValidateSignatureMiddleware,
 	hasValidSignature,
 	temporarySignedUrl,
-} from '@getstrata/core/http/signedUrl';
+} from '#core/http/signedUrl';
 
 const secret = 'signed-url-inputs-secret';
 

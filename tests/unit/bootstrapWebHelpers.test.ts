@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import * as web from '@getstrata/bootstrap/web/index';
-import * as routing from '@getstrata/bootstrap/web/routing';
-import * as server from '@getstrata/bootstrap/web/server';
-import * as session from '@getstrata/bootstrap/web/session';
-import { slugify } from '@getstrata/bootstrap/web/slug';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createCsrfProtection as coreCreateCsrfProtection } from '@getstrata/core/http/csrfProtection';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import * as web from '#bootstrap/web/index';
+import * as routing from '#bootstrap/web/routing';
+import * as server from '#bootstrap/web/server';
+import * as session from '#bootstrap/web/session';
+import { slugify } from '#bootstrap/web/slug';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { createCsrfProtection as coreCreateCsrfProtection } from '#core/http/csrfProtection';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

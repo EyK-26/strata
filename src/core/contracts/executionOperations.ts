@@ -1,4 +1,4 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from './token';
 
 /** Execution-bound admission to the current active callback's owned task tree. */
 interface ExecutionOperations {

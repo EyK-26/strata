@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-} from '@getstrata/bootstrap/config';
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import type { RecordPolicyContext } from '@getstrata/bootstrap/persistenceContracts';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+} from '#bootstrap/config';
+import type { AppModule, ModuleServices } from '#bootstrap/contracts';
+import type { RecordPolicyContext } from '#bootstrap/persistenceContracts';
+import { getRouteInventory } from '#bootstrap/routePlan';
 import {
 	type Context,
 	defineRoutes,
@@ -20,28 +20,28 @@ import {
 	redirect,
 	resource,
 	view,
-} from '@getstrata/bootstrap/routes';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { HttpError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
-import { FormRequest, QueryFormRequest } from '@getstrata/core/http/formRequest';
-import type { Middleware } from '@getstrata/core/http/middleware';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { runWithLogger } from '@getstrata/core/logging/logger';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { rule } from '@getstrata/core/validation/rules';
-import { ViewRenderer } from '@getstrata/core/view';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+} from '#bootstrap/routes';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import type { AuthUser } from '#core/auth/authContext';
+import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
+import { Policy, PolicyGate } from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '#core/contracts/serviceTokens';
+import { createServiceToken } from '#core/contracts/token';
+import { defineModel, field } from '#core/database/model';
+import { HttpError, NotFoundError, ValidationError } from '#core/errors/http';
+import { FormRequest, QueryFormRequest } from '#core/http/formRequest';
+import type { Middleware } from '#core/http/middleware';
+import { defineJsonResource } from '#core/http/resources';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { runWithLogger } from '#core/logging/logger';
+import { generateOpenApiSpec } from '#core/openapi/generator';
+import { currentTenant } from '#core/tenant/tenantContext';
+import { rule } from '#core/validation/rules';
+import { ViewRenderer } from '#core/view/index';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

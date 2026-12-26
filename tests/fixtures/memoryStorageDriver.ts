@@ -1,4 +1,4 @@
-import type { StorageDriver } from '@getstrata/core/storage/storage';
+import type { StorageDriver } from '#core/storage/storage';
 
 /** A complete in-memory driver for tests that need a custom adapter, not a real backend. */
 export function memoryStorageDriver(

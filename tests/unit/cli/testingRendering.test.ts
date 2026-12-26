@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import { renderHttpTest } from '../../../packages/strata-starter/src/renderTesting';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
+import { renderHttpTest } from '../../../packages/create-strata/src/renderTesting';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 for (const args of [

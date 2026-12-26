@@ -1,18 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import {
-	aliasService,
-	resourceService,
-	service,
-	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import {
-	createApplication,
-	type OpenOutcome,
-	type ProviderScope,
-} from '@getstrata/core/runtime/application';
+import { aliasService, resourceService, service, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createApplication, type OpenOutcome, type ProviderScope } from '#core/runtime/application';
 
 import {
 	bounded,

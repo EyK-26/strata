@@ -6,12 +6,12 @@ import { expect, test } from 'bun:test';
 import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { Policy } from '@getstrata/core/auth/policy';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { rule } from '@getstrata/core/validation/rules';
+import { defineJob } from '#bootstrap/jobs';
+import { Policy } from '#core/auth/policy';
+import { defineModel, field } from '#core/database/model';
+import { FormRequest } from '#core/http/formRequest';
+import { defineJsonResource } from '#core/http/resources';
+import { rule } from '#core/validation/rules';
 
 import { applicationRoutes, composeDefinition } from '../../src/bootstrap/application/compose';
 import { URL_TOKEN } from '../../src/bootstrap/applicationTokens';
@@ -182,7 +182,7 @@ const linked: string[] = [];
 
 /** Each page names the route it links to, as a page of an application does. */
 const pageSource = (name: string) =>
-	`import { route } from '@getstrata/bootstrap/react';
+	`import { route } from '#bootstrap/react';
 export default function Page({ name }: { name: string }) {
 	return <p>{'${name}|' + name + '|' + route('dashboard')}</p>;
 }

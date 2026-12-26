@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { HttpError, NotFoundError, toHttpError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
-import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
+import { HttpError, NotFoundError, toHttpError } from '#core/errors/http';
+import { errorResponse } from '#core/http/response';
+import { webErrorResponse } from '#core/http/webErrorResponse';
 
 /** Shape shared by many SDK and fetch-client errors. */
 class UpstreamApiError extends Error {

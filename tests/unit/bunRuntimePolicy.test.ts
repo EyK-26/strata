@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { renderPackageJson } from '../../packages/strata-starter/src/renderProjectMetadata';
+import { renderPackageJson } from '../../packages/create-strata/src/renderProjectMetadata';
 
 const manifests = [
 	'package.json',
-	...['core', 'bootstrap', 'cli', 'starter'].map((name) => `packages/strata-${name}/package.json`),
+	'packages/strata-framework/package.json',
 	'packages/create-strata/package.json',
 ];
 

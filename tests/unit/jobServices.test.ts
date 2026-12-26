@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ModuleServices } from '@getstrata/bootstrap/contracts';
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { handlerResolve } from '@getstrata/core/contracts/executionOwnership';
-import { valueService } from '@getstrata/core/contracts/services';
+import type { ModuleServices } from '#bootstrap/contracts';
+import { defineJob } from '#bootstrap/jobs';
+import { registerJobs } from '#bootstrap/queue/defaultJobs';
+import { handlerResolve } from '#core/contracts/executionOwnership';
+import { valueService } from '#core/contracts/services';
 /**
  * Jobs receive the application's services: job factories and discovered job classes are
  * constructed with them, and `JobContext.services` is the same read-only view.
@@ -13,11 +13,11 @@ import {
 	createDeferredServices,
 	createServiceToken,
 	type ServiceResolver,
-} from '@getstrata/core/contracts/token';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { runQueueJob } from '@getstrata/core/queue/jobRunner';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/contracts/token';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { runQueueJob } from '#core/queue/jobRunner';
+import { createApplication } from '#core/runtime/application';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bindExecutionServices } from '../../src/core/contracts/handlerScope';

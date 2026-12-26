@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import { buildSelectQuery } from '@getstrata/core/database/query';
-import { defineTable } from '@getstrata/core/database/table';
-import type { KeysetCursor } from '@getstrata/core/pagination';
+import { currentSqlDialect } from '#core/database/dialect';
+import { buildSelectQuery } from '#core/database/query';
+import { defineTable } from '#core/database/table';
+import type { KeysetCursor } from '#core/pagination/index';
 
 import { keysetBoundary } from '../../../src/core/database/keyset.ts';
 import { defined } from '../../helpers/defined';

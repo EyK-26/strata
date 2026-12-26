@@ -1,16 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
 /**
  * A statement whose execution signal aborts is cancelled on the server. Every wait here is an
  * advisory lock another connection holds, so a statement stays running until it is cancelled or
  * the test lets it through.
  */
 import { SQL } from 'bun';
+
+import { createDatabaseBindings } from '#core/database/bindings';
+import { PersistenceError } from '#core/database/errors';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { createRawPostgresPool } from '../../src/core/database/rawPostgres';
 import { transactionOpenedWith } from '../../src/core/database/transactionOpening';

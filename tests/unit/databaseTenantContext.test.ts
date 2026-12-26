@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	runWithMigrationBypassForIdentifier,
 	runWithScopedTenantTransaction,
-} from '@getstrata/core/tenant/databaseTenantContext';
+} from '#core/tenant/databaseTenantContext';
 
 import type { SqlFixture } from '../helpers/boundTableHarness';
 import { withPolicyPersistence } from '../helpers/policyPersistence';

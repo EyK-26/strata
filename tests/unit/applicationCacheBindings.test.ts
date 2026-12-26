@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
-import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '@getstrata/core/cache/tokens';
-import type { ExecutionOperations } from '@getstrata/core/contracts/executionOperations';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { snapshotJsonResponsePolicy } from '@getstrata/core/http/conditionalResponse';
-import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
+import { type CacheBindingOptions, createCacheBindings } from '#bootstrap/bindings/cache';
+import { CacheRepository, createGuardedCache } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '#core/cache/tokens';
+import type { ExecutionOperations } from '#core/contracts/executionOperations';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { snapshotJsonResponsePolicy } from '#core/http/conditionalResponse';
+import { type CommandScope, createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
 
@@ -621,7 +621,7 @@ test('ignored CacheLike methods observe actual returned ordinary and stale rejec
       import.meta.resolve(${JSON.stringify(sourcePaths[0])}),
       import.meta.resolve(${JSON.stringify(sourcePaths[1])}),
       import.meta.resolve(${JSON.stringify(sourcePaths[2])}),
-      import.meta.resolve("@getstrata/core/cache/repository"),
+      import.meta.resolve("#core/cache/repository"),
     ].map((path) => realpathSync(new URL(path)));
     const unhandled = [];
     process.on("unhandledRejection", (error) => { unhandled.push(error); });

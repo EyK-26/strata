@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { isValidAuthVersion, matchesAuthVersion } from '@getstrata/core/auth/accountState';
+import { isValidAuthVersion, matchesAuthVersion } from '#core/auth/accountState';
 
 test('credential epochs must be non-negative safe integers', () => {
 	for (const valid of [0, 1, Number.MAX_SAFE_INTEGER]) {

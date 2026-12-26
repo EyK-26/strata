@@ -1,8 +1,4 @@
-export {
-	createServiceToken,
-	type ServiceResolver,
-	type ServiceToken,
-} from '@getstrata/core/contracts/token';
+export { createServiceToken, type ServiceResolver, type ServiceToken } from '#core/contracts/token';
 export type {
 	AppDependencies,
 	AppNativeRouteValue,
@@ -13,28 +9,28 @@ export type {
 	AppRouteMethodMap,
 	AppRouteValue,
 	MutableAppDependencies,
-} from '@getstrata/core/contracts/di';
+} from '#core/contracts/di';
 export {
 	assertAppDependenciesComplete,
 	getRequiredDependency,
 	resolveService,
-} from '@getstrata/core/contracts/di';
+} from '#core/contracts/di';
 
-import type { QueueDispatcher } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '#core/queue/index';
 
 /** Application capabilities supplied to controllers: a class takes this in its constructor. */
 interface ModuleServices {
-	readonly cache: import('@getstrata/core/cache/tokens').CacheLike;
-	readonly events: import('@getstrata/core/events').EventDispatcher;
-	readonly logger: import('@getstrata/core/logging/logger').LogWriter;
-	readonly mail: import('@getstrata/core/mail/mailer').MailSender;
-	readonly storage: import('@getstrata/core/storage/storage').Storage;
+	readonly cache: import('#core/cache/tokens').CacheLike;
+	readonly events: import('#core/events/index').EventDispatcher;
+	readonly logger: import('#core/logging/logger').LogWriter;
+	readonly mail: import('#core/mail/mailer').MailSender;
+	readonly storage: import('#core/storage/storage').Storage;
 	readonly queue: QueueDispatcher;
-	readonly outbox: Readonly<Pick<import('@getstrata/core/events/outbox').SqlOutbox, 'publish'>>;
+	readonly outbox: Readonly<Pick<import('#core/events/outbox/index').SqlOutbox, 'publish'>>;
 	/** The URL of a named route of this application. */
 	readonly url: import('./router/types').UrlFor;
 	/** A framework service, or one the application declares in `providers`. */
-	resolve<T>(token: import('@getstrata/core/contracts/token').ServiceToken<T>): T;
+	resolve<T>(token: import('#core/contracts/token').ServiceToken<T>): T;
 }
 
 /**
@@ -94,7 +90,7 @@ interface ApplicationCommand {
 		/** Run against an application database without a tenant. */
 		withDatabase<T>(
 			work: (
-				database: import('@getstrata/core/database/session').DatabaseSession,
+				database: import('#core/database/session').DatabaseSession,
 				/** As a seed's. Under row-level security, use the one of withWorkspace. */
 				accounts: import('./auth/accountCreation').SeedAccounts,
 			) => T | Promise<T>,
@@ -103,7 +99,7 @@ interface ApplicationCommand {
 		withWorkspace<T>(
 			workspaceId: string | undefined,
 			work: (
-				database: import('@getstrata/core/database/session').TransactionSession,
+				database: import('#core/database/session').TransactionSession,
 				/** As a seed's: accounts of this workspace. */
 				accounts: import('./auth/accountCreation').SeedAccounts,
 			) => T | Promise<T>,
@@ -114,7 +110,7 @@ interface ApplicationCommand {
 		 */
 		forEachWorkspace(
 			work: (
-				database: import('@getstrata/core/database/session').TransactionSession,
+				database: import('#core/database/session').TransactionSession,
 				accounts: import('./auth/accountCreation').SeedAccounts,
 				workspaceId: number,
 			) => unknown,
@@ -134,7 +130,7 @@ interface SeedContext {
 	/** The environment `db:seed` was run with. */
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	/** The seed's transaction; class queries use it too. */
-	readonly database: import('@getstrata/core/database/session').TransactionSession;
+	readonly database: import('#core/database/session').TransactionSession;
 	readonly services: ModuleServices;
 	/** Creates accounts the way sign-in expects them, once per email. */
 	readonly accounts: import('./auth/accountCreation').SeedAccounts;
@@ -152,10 +148,10 @@ interface AppModule {
 	cacheTags?: readonly string[];
 	cacheDeleteExtraTags?: readonly string[];
 	/** Services of this feature, declared like those of src/providers. */
-	providers?: readonly import('@getstrata/core/contracts/services').ServiceDeclaration[];
-	policies?: readonly import('@getstrata/core/auth/policy').PolicyClass[];
+	providers?: readonly import('#core/contracts/services').ServiceDeclaration[];
+	policies?: readonly import('#core/auth/policy').PolicyClass[];
 	/** Models this module owns, registered after the application's own `models`. */
-	models?: NonNullable<import('@getstrata/core/database/bindings').DatabaseDefinition['models']>;
+	models?: NonNullable<import('#core/database/bindings').DatabaseDefinition['models']>;
 	/** Abilities this module grants, added to the application's role abilities. */
 	abilities?: ModuleAbilities;
 	/** Explicit declarations from this feature; no recursive discovery within a module. */
@@ -173,7 +169,7 @@ export type {
 	OpenApiOperation,
 	OpenApiRouteMap,
 	OpenApiSchema,
-} from '@getstrata/core/openapi/registeredRoute';
+} from '#core/openapi/registeredRoute';
 export type {
 	ApplicationHttpExtensions,
 	BeforeAuthenticationRequest,

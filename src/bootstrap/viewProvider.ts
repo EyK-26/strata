@@ -1,21 +1,21 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import type { ViewEngine, WebErrorViewOptions, WebLayoutDataOptions } from '@getstrata/core/view';
+import { createServiceToken } from '#core/contracts/token';
+import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
+import type { ViewEngine, WebErrorViewOptions, WebLayoutDataOptions } from '#core/view/index';
 import {
 	createWebErrorView,
 	createWebLayoutDataResolver,
 	errorTemplateName,
 	renderKernelErrorChrome,
 	ViewRenderer,
-} from '@getstrata/core/view';
+} from '#core/view/index';
 import {
 	CORE_VIEW_RENDERER_TOKEN,
 	CORE_VIEW_TOKEN,
 	CORE_WEB_ERROR_VIEW_TOKEN,
-} from '@getstrata/core/view/tokens';
+} from '#core/view/tokens';
 
 import type { AssemblyStep } from './application/assembly';
 import { accountFormRoute } from './auth/accountFormRoutes';

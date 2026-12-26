@@ -1,4 +1,4 @@
-import { envFlagEnabled } from '@getstrata/core/runtime/appEnv';
+import { envFlagEnabled } from '#core/runtime/appEnv';
 
 interface AuthConfig {
 	allowDevHeaders: boolean;

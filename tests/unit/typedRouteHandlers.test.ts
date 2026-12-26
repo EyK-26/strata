@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { composeMiddleware, type Middleware } from '@getstrata/core/http/middleware';
-import { withJsonErrorHandling } from '@getstrata/core/http/response';
-import type { RouteRequest } from '@getstrata/core/http/route';
-import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
-import { bindRouteModel } from '@getstrata/core/http/routeModelBinding';
+import { composeMiddleware, type Middleware } from '#core/http/middleware';
+import { withJsonErrorHandling } from '#core/http/response';
+import type { RouteRequest } from '#core/http/route';
+import { withMiddleware } from '#core/http/routeMiddleware';
+import { bindRouteModel } from '#core/http/routeModelBinding';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

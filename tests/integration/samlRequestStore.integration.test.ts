@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import {
-	createSqlSamlRequestCache,
-	SAML_REQUEST_TTL_MS,
-} from '@getstrata/core/auth/saml/samlRequestStore';
+import { createSqlSamlRequestCache, SAML_REQUEST_TTL_MS } from '#core/auth/saml/samlRequestStore';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { defaultLayers } from '../../packages/strata-starter/src/presets';
+import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
+import { defaultLayers } from '../../packages/create-strata/src/presets';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';

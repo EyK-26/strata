@@ -3,20 +3,21 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { hashPassword } from '@getstrata/core/auth/password';
+import { SQL } from 'bun';
+
+import type { BootstrappedApp } from '#bootstrap/application';
+import { hashPassword } from '#core/auth/password';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
 	SelectedSession,
-} from '@getstrata/core/contracts/persistence';
-import type { Model } from '@getstrata/core/database/model';
-import { SQL } from 'bun';
+} from '#core/contracts/persistence';
+import type { Model } from '#core/database/model';
 
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
@@ -43,7 +44,7 @@ async function installObserverFixture(app: string): Promise<void> {
 	let source = await readFile(path, 'utf8');
 
 	source =
-		'import {createServiceToken} from "@getstrata/core/contracts/token";\nimport {valueService} from "@getstrata/core/contracts/services";\nimport type {ModelObserver} from "@getstrata/core/database/definitions";\n' +
+		'import {createServiceToken} from "#core/contracts/token";\nimport {valueService} from "#core/contracts/services";\nimport type {ModelObserver} from "#core/database/definitions";\n' +
 		source;
 	source = source.replace(
 		/class User extends (defineAccountModel\(\{.*?\}\)) \{\}/s,

@@ -1,21 +1,18 @@
 import { describe, expect, jest, spyOn, test } from 'bun:test';
 
-import RedisCacheStore from '@getstrata/core/cache/redisCacheStore';
-import type { DurableListener } from '@getstrata/core/events/outbox';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { RedisClient } from 'bun';
+
+import RedisCacheStore from '#core/cache/redisCacheStore';
+import type { DurableListener } from '#core/events/outbox/index';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	streamDeadLetterKey,
 	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
-import {
-	runDueScheduledTasks,
-	Schedule,
-	type SchedulerLeaseStore,
-} from '@getstrata/core/scheduler/schedule';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
+import { runDueScheduledTasks, Schedule, type SchedulerLeaseStore } from '#core/scheduler/schedule';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { streamRetryKey } from '../../src/core/queue/redisStreams';

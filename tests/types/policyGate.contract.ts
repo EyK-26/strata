@@ -1,8 +1,8 @@
-import { Policy, type PolicyDecision, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
+import { Policy, type PolicyDecision, PolicyGate, recordPolicy } from '#core/auth/policy';
 import {
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
-} from '@getstrata/core/http/securedRouteModelBinding';
+} from '#core/http/securedRouteModelBinding';
 
 /** Compiled contracts; not executed. */
 import type { HttpKernel } from '../../src/bootstrap/httpKernel';

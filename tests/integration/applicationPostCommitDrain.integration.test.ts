@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import {

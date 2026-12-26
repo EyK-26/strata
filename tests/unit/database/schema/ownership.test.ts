@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { freshDatabase, migrateDatabase } from '@getstrata/core/database/migrations/runner';
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { createSchemaBuilder, Schema } from '@getstrata/core/database/schema';
+import { freshDatabase, migrateDatabase } from '#core/database/migrations/runner';
+import type { MigrationDatabase } from '#core/database/migrations/types';
+import { createSchemaBuilder, Schema } from '#core/database/schema/index';
 
 const build = () =>
 	Schema.builder().create('owned', (table) => {

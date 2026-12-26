@@ -1,26 +1,24 @@
 import { expect, test } from 'bun:test';
 
-import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { createInProcessHandler, webServerResource } from '@getstrata/bootstrap/web/server';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+
+import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import { createInProcessHandler, webServerResource } from '#bootstrap/web/server';
 import {
 	currentAuthUser,
 	currentCredentialSource,
 	runWithAuthContext,
-} from '@getstrata/core/auth/authContext';
-import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
-import {
-	CORE_HTTP_METRICS_TOKEN,
-	CORE_TRACING_RUNTIME_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { ValidationError } from '@getstrata/core/errors/http';
-import { verifyCsrfTokenValue } from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { currentTraceId } from '@getstrata/core/tracing/traceContext';
-import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+} from '#core/auth/authContext';
+import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
+import { CORE_HTTP_METRICS_TOKEN, CORE_TRACING_RUNTIME_TOKEN } from '#core/contracts/serviceTokens';
+import { ValidationError } from '#core/errors/http';
+import { verifyCsrfTokenValue } from '#core/http/csrfToken';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
+import { createApplication } from '#core/runtime/application';
+import { currentTenant } from '#core/tenant/tenantContext';
+import { currentTraceId } from '#core/tracing/traceContext';
+import { createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';

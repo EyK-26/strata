@@ -5,28 +5,25 @@ import {
 	currentAuthUser,
 	currentCredentialSource,
 	runWithAuthContext,
-} from '@getstrata/core/auth/authContext';
-import { AuthManager, CompositeGuard } from '@getstrata/core/auth/guard';
-import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import type { DatabaseDefinition } from '@getstrata/core/database/driverPorts';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/auth/authContext';
+import { AuthManager, CompositeGuard } from '#core/auth/guard';
+import type { ScopedPolicy } from '#core/contracts/persistence';
+import type { DatabaseDefinition } from '#core/database/driverPorts';
+import { defineModel, Model } from '#core/database/model';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+} from '#core/http/csrfMiddleware';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	currentTenant,
 	currentTenantId,
 	runWithTenant,
 	type TenantContext,
-} from '@getstrata/core/tenant/tenantContext';
+} from '#core/tenant/tenantContext';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -277,7 +274,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 
 				const business = async (
 					request: Request,
-					ports: import('@getstrata/bootstrap/persistenceContracts').BusinessRequestPorts,
+					ports: import('#bootstrap/persistenceContracts').BusinessRequestPorts,
 				) => {
 					if (!ports.established.auth.user) {
 						return Response.json({ error: 'Unauthenticated' }, { status: 401 });

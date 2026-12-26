@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
+import { makeResourceCommand } from '#cli/scaffold/makeResource';
+
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -480,8 +481,7 @@ test('repeated CRUD flags fail before creating files', () =>
 
 test('model -a and resource --crud register the complete feature by discovery alone', () =>
 	workspace(async () => {
-		const { makeModelCommand } =
-			await import('../../../packages/strata-cli/src/scaffold/makeModel');
+		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
 
 		await makeModelCommand('-a', 'Product');
 		await makeResourceCommand('Shop/Order', '--crud');
@@ -513,8 +513,7 @@ test('model -a and resource --crud register the complete feature by discovery al
 
 test('invalid combinations and a second generation leave no partial output', () =>
 	workspace(async () => {
-		const { makeModelCommand } =
-			await import('../../../packages/strata-cli/src/scaffold/makeModel');
+		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
 
 		await expect(makeModelCommand('Product', '-a', '--table=other')).rejects.toThrow('alone');
 		expect((await readdir('src', { recursive: true })).sort()).toEqual(['routes', 'routes/api.ts']);

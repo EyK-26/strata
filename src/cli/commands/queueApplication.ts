@@ -2,11 +2,11 @@ import type {
 	ApplicationAuthServices,
 	CommandBootstrappedApp,
 	WorkerBootstrappedApp,
-} from '@getstrata/bootstrap/application';
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+} from '#bootstrap/application';
+import type { AppModule } from '#bootstrap/contracts';
+import { assertProductionSecrets } from '#bootstrap/secretsGuard';
+import { createServiceToken } from '#core/contracts/token';
+import type { DatabaseConnectionOptions } from '#core/database/session';
 
 import {
 	type AppDefinition,

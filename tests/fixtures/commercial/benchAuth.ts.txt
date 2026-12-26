@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 
-import { accountsOf, type BootstrappedApp } from '@getstrata/bootstrap/application';
-import { issuedApiToken } from '@getstrata/bootstrap/auth/accountApiController';
-import type { AccountRequestPorts } from '@getstrata/bootstrap/auth/accounts';
-import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
-import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import { accountsOf, type BootstrappedApp } from '#bootstrap/application';
+import { issuedApiToken } from '#bootstrap/auth/accountApiController';
+import type { AccountRequestPorts } from '#bootstrap/auth/accounts';
+import { hashPassword, verifyPassword } from '#core/auth/password';
+import type { createBunSqlPool } from '#core/database/bunSql';
+import { privateJsonResponse } from '#core/http/response';
 import application from './src/app.ts';
 
 

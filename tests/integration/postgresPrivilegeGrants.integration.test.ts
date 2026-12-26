@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 
+import { SQL } from 'bun';
+
 import {
 	ensurePostgresAppRole,
 	grantPostgresAppRolePrivileges,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { type PostgresSql, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';

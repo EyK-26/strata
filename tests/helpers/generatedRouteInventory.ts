@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { createProjectEnvironment } from '../../packages/strata-starter/src/createEnvironment';
-import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
+import { createProjectEnvironment } from '../../packages/create-strata/src/createEnvironment';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
 
 import { fixtureLayers, parseFixtureArgs } from './starterFixture';
 

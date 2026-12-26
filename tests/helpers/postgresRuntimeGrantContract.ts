@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { SQL } from 'bun';
+
+import { defineModel } from '#core/database/definitions';
+import type { MigrationDatabase } from '#core/database/migrations/types';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 import {
 	ensurePostgresAppRole,
 	generatedRlsBootstrapSql,
 	grantPostgresAppRolePrivileges,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/tenant/enableTenantRls';
 
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

@@ -1,10 +1,11 @@
 import { expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
-import { runOutboxWorkerCommand } from '../../../packages/strata-cli/src/outboxWorker';
-import { runQueueWorkerCommand } from '../../../packages/strata-cli/src/queueWorker';
-import { createScheduleRunCommand } from '../../../packages/strata-cli/src/schedule';
+import { applicationCommands } from '#cli/applicationCommands';
+import { runOutboxWorkerCommand } from '#cli/outboxWorker';
+import { runQueueWorkerCommand } from '#cli/queueWorker';
+import { createScheduleRunCommand } from '#cli/schedule';
+
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
 test('worker entrypoints supply the validated shutdown budget before boot publishes an owner', async () => {

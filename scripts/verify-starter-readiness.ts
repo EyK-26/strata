@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { replaceFixtureLoopbackPort } from '../tests/helpers/fixtureLoopbackPort';
 
-import { candidatePackage, useStrataPackages } from './candidate-packages';
+import { candidatePackage, useStrataPackage } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 
 const repo = join(import.meta.dir, '..');
@@ -158,7 +158,7 @@ try {
 	const generated = await command(
 		[
 			process.execPath,
-			join(repo, 'packages/strata-starter/cli.ts'),
+			join(repo, 'packages/create-strata/cli.ts'),
 			name,
 			'--yes',
 			'--frontend=react',
@@ -240,7 +240,7 @@ try {
 	await writeFile(join(app, '.env'), text);
 	const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-	await useStrataPackages(manifest, (part) => candidatePackage(part, root));
+	useStrataPackage(manifest, await candidatePackage('package', root), 'package');
 
 	await writeFile(join(app, 'package.json'), JSON.stringify(manifest));
 	await command([process.execPath, 'install'], app, 0, 180000, installerEnv);

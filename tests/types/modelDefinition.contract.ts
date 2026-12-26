@@ -1,8 +1,8 @@
-import { defineModel } from '@getstrata/core/database/definitions';
+import { defineModel } from '#core/database/definitions';
 /** Compiled against source and packed declarations; not executed. */
-import { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 const table = defineTable<{ sku: string; price: number }, 'sku'>({
 	name: 'products',

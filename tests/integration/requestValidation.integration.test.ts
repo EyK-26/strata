@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { parseFormBody } from '@getstrata/core/http/parseFormBody';
-import { withErrorHandling } from '@getstrata/core/http/response';
-import { readRequiredPositiveInt } from '@getstrata/core/http/validation';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { rule, validateObject } from '@getstrata/core/validation/rules';
+import { createWebServer } from '#bootstrap/web/server';
+import { parseFormBody } from '#core/http/parseFormBody';
+import { withErrorHandling } from '#core/http/response';
+import { readRequiredPositiveInt } from '#core/http/validation';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule, validateObject } from '#core/validation/rules';
 
 function parseWidget(payload: unknown) {
 	return validateObject(payload, {

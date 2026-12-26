@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { createMetadataAuthManager } from '@getstrata/bootstrap/auth/metadataAuthManager';
-import { roleAllows } from '@getstrata/core/auth/accessControl';
+import { createMetadataAuthManager } from '#bootstrap/auth/metadataAuthManager';
+import { roleAllows } from '#core/auth/accessControl';
 import {
 	absentAuth,
 	ApiTokenGuard,
@@ -12,12 +12,9 @@ import {
 	CompositeGuard,
 	DatabaseTokenGuard,
 	invalidAuth,
-} from '@getstrata/core/auth/guard';
-import {
-	hasMinimumOrgRole,
-	runWithMembershipSnapshot,
-} from '@getstrata/core/auth/membershipContext';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+} from '#core/auth/guard';
+import { hasMinimumOrgRole, runWithMembershipSnapshot } from '#core/auth/membershipContext';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 const request = (authorization?: string) =>
 	new Request('https://auth.example.test/', {

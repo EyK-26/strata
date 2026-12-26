@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveApp } from '../../../packages/strata-cli/src/resolveApp';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
+import { resolveApp } from '#cli/resolveApp';
+import { runCli } from '#cli/runCli';
 
 import { writeFakeApplication } from './fakeApplication';
 
@@ -51,7 +51,7 @@ async function createTempApp(): Promise<string> {
 describe('published strata CLI', () => {
 	test('does not import a product-app src/cli', async () => {
 		const source = await readFile(
-			join(import.meta.dir, '../../../packages/strata-cli/cli.ts'),
+			join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
 			'utf8',
 		);
 
@@ -67,7 +67,7 @@ describe('published strata CLI', () => {
 
 			expect(app.root).toBe(await realpath(workspace));
 			expect(app.application).toBe(join(app.root, 'src/app.ts'));
-			expect(app.server).toEndWith('packages/strata-cli/src/serveEntry.ts');
+			expect(app.server).toEndWith('packages/strata-framework/cli/serveEntry.ts');
 			expect(app.seed).toBe(join(app.root, 'src/db/seed.ts'));
 		}
 	});
@@ -167,7 +167,12 @@ describe('published strata CLI', () => {
 			const workspace = await createTempApp();
 
 			const proc = Bun.spawn(
-				['bun', join(import.meta.dir, '../../../packages/strata-cli/cli.ts'), command, '--seed'],
+				[
+					'bun',
+					join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+					command,
+					'--seed',
+				],
 				{ cwd: workspace, stdout: 'pipe', stderr: 'pipe' },
 			);
 
@@ -193,7 +198,11 @@ describe('published strata CLI', () => {
 				`console.log("must-not-import"); ${APPLICATION}`,
 			);
 			const proc = Bun.spawn(
-				['bun', join(import.meta.dir, '../../../packages/strata-cli/cli.ts'), 'migrate:fresh'],
+				[
+					'bun',
+					join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+					'migrate:fresh',
+				],
 				{
 					cwd: workspace,
 					env: {
@@ -228,7 +237,7 @@ describe('published strata CLI', () => {
 		const proc = Bun.spawn(
 			[
 				'bun',
-				join(import.meta.dir, '../../../packages/strata-cli/cli.ts'),
+				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
 				'migrate:fresh',
 				'--force',
 			],
@@ -254,7 +263,11 @@ describe('published strata CLI', () => {
 		const workspace = await createTempApp();
 
 		const proc = Bun.spawn(
-			['bun', join(import.meta.dir, '../../../packages/strata-cli/cli.ts'), 'migrate:fresh'],
+			[
+				'bun',
+				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+				'migrate:fresh',
+			],
 			{ cwd: workspace, stdout: 'pipe', stderr: 'pipe' },
 		);
 
@@ -269,7 +282,12 @@ describe('published strata CLI', () => {
 
 		await writeFile(join(workspace, 'src/db/seed.ts'), 'export const unrelated = 1;');
 		const proc = Bun.spawn(
-			['bun', join(import.meta.dir, '../../../packages/strata-cli/cli.ts'), 'migrate', '--seed'],
+			[
+				'bun',
+				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
+				'migrate',
+				'--seed',
+			],
 			{ cwd: workspace, stdout: 'pipe', stderr: 'pipe' },
 		);
 
@@ -326,7 +344,7 @@ describe('published strata CLI', () => {
 		const proc = Bun.spawn(
 			[
 				'bun',
-				join(import.meta.dir, '../../../packages/strata-cli/cli.ts'),
+				join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts'),
 				'run',
 				'src/scripts/echo.ts',
 			],

@@ -1,6 +1,6 @@
-import { DB } from '@getstrata/core/database/model';
-import type { Middleware } from '@getstrata/core/http/middleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { DB } from '#core/database/model';
+import type { Middleware } from '#core/http/middleware';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 
 type Observation = Readonly<{
 	method: string;

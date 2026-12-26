@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository, createGuardedCache } from '#core/cache/repository';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 

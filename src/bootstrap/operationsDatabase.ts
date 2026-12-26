@@ -1,6 +1,6 @@
-import { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
-import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
+import { createBunSqlPool } from '#core/database/bunSql';
+import type { DatabaseConnectionOptions } from '#core/database/session';
+import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '#core/tenant/enableTenantRls';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 

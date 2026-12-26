@@ -1,6 +1,5 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
 import type { ExecutionContext } from './application';
+import { createServiceToken } from './token';
 
 /** Canonical implicit execution dependency; applications cannot declare or override it. */
 const CORE_EXECUTION_CONTEXT_TOKEN = createServiceToken<ExecutionContext>('core.execution.context');

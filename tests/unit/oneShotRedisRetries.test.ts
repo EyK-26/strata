@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
-import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
-import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
 import type { TCPSocketListener } from 'bun';
+
+import { readRedisQueueDepth } from '#core/queue/queueMetrics';
+import { createRedisQueueQuarantine } from '#core/queue/queueQuarantine';
 
 // A server that accepts and closes every connection: each reconnection attempt is one
 // connection, and the command settles once the client gives up, so no timer races the I/O.

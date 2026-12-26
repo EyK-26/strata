@@ -10,7 +10,7 @@ import { writeFakeApplication } from '../../unit/cli/fakeApplication';
  * frame or a shutdown label, and exits with status 1, as `queue:work` does.
  */
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
 

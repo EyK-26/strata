@@ -5,8 +5,8 @@ import {
 	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
-} from '@getstrata/core/http/contentSecurityPolicy';
-import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
+} from '#core/http/contentSecurityPolicy';
+import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

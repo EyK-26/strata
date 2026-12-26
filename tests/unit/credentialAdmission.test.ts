@@ -1,14 +1,11 @@
 import { expect, mock, test } from 'bun:test';
 
-import { BasicAuthGuard, CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import {
-	createCredentialAdmission,
-	type ThrottleStore,
-} from '@getstrata/core/http/throttleMiddleware';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { BasicAuthGuard, CredentialAdmissionError } from '#core/auth/basicAuthGuard';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { createCredentialAdmission, type ThrottleStore } from '#core/http/throttleMiddleware';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	assertCredentialReservations,

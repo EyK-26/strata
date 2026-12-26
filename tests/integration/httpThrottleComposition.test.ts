@@ -1,34 +1,31 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_AUTH_TOKEN, CORE_POLICY_GATE_TOKEN, QUEUE_TOKEN } from '#bootstrap/config';
+import { defineRoutes, get } from '#bootstrap/routes';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { PolicyGate } from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 import {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
+} from '#core/contracts/serviceTokens';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { throttleAddressIdentity } from '#core/http/clientIp';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import {
 	assertMemoryThrottleStoreOptions,
 	createMemoryThrottleStore,
-} from '@getstrata/core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+} from '#core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	assertThrottlePolicy,
 	createThrottleMiddleware,
 	type ThrottleStore,
-} from '@getstrata/core/http/throttleMiddleware';
+} from '#core/http/throttleMiddleware';
 
 import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';

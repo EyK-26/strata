@@ -4,7 +4,7 @@ import {
 	generateOpenApiSpec,
 	renderTypeScriptSdk,
 	resolveOpenApiConfig,
-} from '@getstrata/core/openapi/generator';
+} from '#core/openapi/generator';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

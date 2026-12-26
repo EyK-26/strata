@@ -1,13 +1,12 @@
 /** Compiled against source and packed public exports; never executed. */
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { renderTracingMetrics, type TracingMetricsSnapshot } from '#core/tracing/health';
 import {
+	createTracingMiddleware,
 	createTracingRuntime,
-	renderTracingMetrics,
-	type TracingMetricsSnapshot,
 	type TracingOptions,
 	type TracingRuntime,
-} from '@getstrata/core';
-import { createTracingMiddleware } from '@getstrata/core/tracing/tracingMiddleware';
+} from '#core/tracing/tracingMiddleware';
 
 export async function tracingContracts(): Promise<void> {
 	const options: TracingOptions = {

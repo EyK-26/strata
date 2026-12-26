@@ -1,5 +1,5 @@
-import { valueService } from '@getstrata/core/contracts/services';
-import { EventBus } from '@getstrata/core/events';
+import { valueService } from '#core/contracts/services';
+import { EventBus } from '#core/events/index';
 
 import { EVENTS_TOKEN } from './config';
 import { LISTENABLE_EVENT_BUS_TOKEN } from './eventBusToken';

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 
-import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
+import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
 
 import { RedisSchedulerLeaseStore, SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
 

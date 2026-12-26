@@ -1,4 +1,4 @@
-import { Blueprint } from '@getstrata/core/database/schema';
+import { Blueprint } from '#core/database/schema/index';
 
 const table = new Blueprint('orders', 'create');
 

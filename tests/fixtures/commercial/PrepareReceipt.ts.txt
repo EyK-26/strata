@@ -1,4 +1,4 @@
-import { defineDurableListener } from '@getstrata/bootstrap/listeners';
+import { defineDurableListener } from '#bootstrap/listeners';
 
 import { isOrderPlacedPayload, OrderPlaced } from '../../events/OrderPlaced.ts';
 

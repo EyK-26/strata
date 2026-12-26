@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { connect, createServer, type Socket } from 'node:net';
 
-import {
-	createDevForwarder,
-	type DevForwarder,
-	forwardAddress,
-} from '../../../packages/strata-cli/src/devForwarder';
+import { createDevForwarder, type DevForwarder, forwardAddress } from '#cli/devForwarder';
 
 const stops: (() => unknown)[] = [];
 

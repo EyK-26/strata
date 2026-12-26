@@ -1,33 +1,33 @@
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
-import { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
-import type { PasswordConfirmWriteOptions } from '@getstrata/core/auth/passwordConfirmCookie';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
+import { OidcProvider } from '#core/auth/oauth/oidcProvider';
+import type { PasswordConfirmWriteOptions } from '#core/auth/passwordConfirmCookie';
 import {
 	clearPendingMfaCookie,
 	createPendingMfaCookie,
 	pendingMfaCookieOptionsFromEnvironment,
 	readPendingMfaCookie,
-} from '@getstrata/core/auth/pendingMfaCookie';
+} from '#core/auth/pendingMfaCookie';
 import {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
 	createSqlSamlRequestCache,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
+} from '#core/auth/saml/samlServiceProvider';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import {
 	type FlashSessionOptions,
 	flashSessionOptionsFromEnvironment,
-} from '@getstrata/core/http/flashSession';
-import { readBearerToken } from '@getstrata/core/http/statelessAuth';
-import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
-import type { MailSender } from '@getstrata/core/mail/mailer';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
-import { createIdentifierLookups } from '@getstrata/core/tenant/scopedDatabasePolicy';
+} from '#core/http/flashSession';
+import { readBearerToken } from '#core/http/statelessAuth';
+import { throttleUnavailableResponse } from '#core/http/throttleMiddleware';
+import type { MailSender } from '#core/mail/mailer';
+import { AuthEvents } from '#core/security/securityEvents';
+import { resolveTenant } from '#core/tenant/resolveTenant';
+import { createIdentifierLookups } from '#core/tenant/scopedDatabasePolicy';
 
 import { bootRefusal } from '../bootRefusal';
 import {

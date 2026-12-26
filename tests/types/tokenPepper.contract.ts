@@ -1,7 +1,7 @@
 /** Compiled against source and packed package exports; not executed. */
-import { generateOneTimeToken, hashOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
-import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { generateOneTimeToken, hashOneTimeToken } from '#core/auth/oneTimeToken';
+import { hashApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
 export function tokenPepperContract(): void {
 	const pepper = resolveTokenPepper({ TOKEN_HASH_PEPPER: 'application-owned-pepper' });

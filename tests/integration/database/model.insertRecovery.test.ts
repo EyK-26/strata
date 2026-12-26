@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
+
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { defineModel, type ModelObserver } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import type { TransactionSession } from '../../../src/core/database/transactionSession';

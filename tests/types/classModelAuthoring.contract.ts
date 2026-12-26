@@ -6,9 +6,9 @@ import {
 	type ModelAttributes,
 	type ModelQueryResult,
 	op,
-} from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 class Category extends defineModel({
 	table: 'authoring_contract_categories',

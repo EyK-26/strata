@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import type { SmtpConfig } from '@getstrata/core/mail/mailer';
+import type { Socket, TLSOptions } from 'bun';
+
+import type { SmtpConfig } from '#core/mail/mailer';
 import {
 	defaultSmtpTransport,
 	MAIL_TOKEN,
 	resolveSmtpConfig,
 	transportErrorCodes,
-} from '@getstrata/core/mail/mailer';
-import { createApplication } from '@getstrata/core/runtime/application';
-import type { Socket, TLSOptions } from 'bun';
+} from '#core/mail/mailer';
+import { createApplication } from '#core/runtime/application';
 
 import { createMailBindings } from '../../src/bootstrap/bindings/mail';
 import { createSmtpCertificate } from '../helpers/smtpCertificate';

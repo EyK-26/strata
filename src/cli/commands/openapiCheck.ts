@@ -1,4 +1,4 @@
-import { createOpenApiCheckCommand } from '../../../packages/strata-cli/src/openapi';
+import { createOpenApiCheckCommand } from '#cli/openapi';
 
 import { bootstrapFixtureRoutes } from './registerOpenApiRoutes';
 

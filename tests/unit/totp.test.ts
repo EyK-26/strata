@@ -7,7 +7,7 @@ import {
 	generateTotpSecret,
 	isValidTotpEnrollmentSecret,
 	verifyTotp,
-} from '@getstrata/core/security/totp';
+} from '#core/security/totp';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

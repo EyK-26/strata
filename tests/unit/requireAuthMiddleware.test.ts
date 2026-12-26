@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
-import { createRequireAuthMiddleware } from '@getstrata/core/http/requireAuthMiddleware';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { composeMiddleware } from '#core/http/middleware';
+import { createRequireAuthMiddleware } from '#core/http/requireAuthMiddleware';
 
 import {
 	enableDevAuthHeaders,

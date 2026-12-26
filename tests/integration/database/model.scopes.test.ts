@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
+import { defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import type { TableQuery } from '#core/database/tableQuery';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

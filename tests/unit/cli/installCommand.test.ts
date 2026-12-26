@@ -3,14 +3,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { CAPABILITIES, capability } from '../../../packages/strata-cli/src/capabilities.ts';
-import { COMMAND_DEFINITIONS } from '../../../packages/strata-cli/src/commandDefinitions.ts';
-import { installCommand } from '../../../packages/strata-cli/src/commands/install.ts';
-import {
-	addProperty,
-	readFlag,
-	switchOn,
-} from '../../../packages/strata-cli/src/configProperty.ts';
+import { CAPABILITIES, capability } from '#cli/capabilities';
+import { COMMAND_DEFINITIONS } from '#cli/commandDefinitions';
+import { installCommand } from '#cli/commands/install';
+import { addProperty, readFlag, switchOn } from '#cli/configProperty';
 
 // The definitions are imported for real, so they stand in for the framework functions.
 const AUTH = `const defineAuth = (input) => input;

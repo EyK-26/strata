@@ -44,6 +44,6 @@ class ViewRenderer {
 	}
 }
 
-export { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+export { CORE_VIEW_RENDERER_TOKEN } from './tokens';
 export type { ViewResponseOptions };
 export { ViewRenderer };

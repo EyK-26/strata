@@ -1,9 +1,6 @@
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-
-import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from '#strata-orm-internal';
-
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
+import { RecordNotFoundError } from './errors';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import type { Model } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
@@ -24,6 +21,7 @@ import type {
 	ModelRelationInput,
 	ModelRelationName,
 } from './modelRelationTypes.ts';
+import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from './ormInternal';
 import { qualifyColumn, resolveSoftDeleteColumn } from './query.ts';
 import { capQueryLimit } from './queryClauses.ts';
 import { assertIdentifierValue } from './queryExpression.ts';

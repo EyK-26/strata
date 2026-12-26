@@ -1,16 +1,16 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { accountsOf, bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { passwordConfirmCookieName } from '@getstrata/core/auth/passwordConfirmCookie';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
+import { hashPassword } from '#core/auth/password';
+import { passwordConfirmCookieName } from '#core/auth/passwordConfirmCookie';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createBunSqlPool } from '#core/database/bunSql';
 import {
 	createSchedulerLeaseStore,
 	runDueScheduledTasks,
-} from '@getstrata/core/scheduler/schedule';
-import { generateTotp } from '@getstrata/core/security/totp';
+} from '#core/scheduler/schedule';
+import { generateTotp } from '#core/security/totp';
 
 import { createClient } from '../sdk/typescript/client.ts';
 import application from '../src/app.ts';

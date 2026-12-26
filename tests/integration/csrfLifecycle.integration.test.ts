@@ -2,17 +2,17 @@ import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { ValidationError } from '@getstrata/core/errors/http';
-import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
+import { runWithAuthContext } from '#core/auth/authContext';
+import { ValidationError } from '#core/errors/http';
+import { createCsrfLifecycle, createCsrfMiddleware } from '#core/http/csrfMiddleware';
 import {
 	createCsrfTokenCookie,
 	resolveCsrfTokenForRequest,
 	verifyCsrfTokenValue,
-} from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { createWebErrorMiddleware, withJsonErrorHandling } from '@getstrata/core/http/response';
-import { createWebLayoutDataResolver } from '@getstrata/core/view/webLayoutData';
+} from '#core/http/csrfToken';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { createWebErrorMiddleware, withJsonErrorHandling } from '#core/http/response';
+import { createWebLayoutDataResolver } from '#core/view/webLayoutData';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

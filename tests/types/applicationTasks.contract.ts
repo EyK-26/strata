@@ -1,12 +1,12 @@
 /** Compiled in source and installed consumers; never executed. */
-import type { ExecutionTaskOutcome as RootOutcome } from '@getstrata/core';
-import type { ExecutionTaskOutcome as ContextOutcome } from '@getstrata/core/contracts/executionContext';
+import type { ExecutionTaskOutcome as RootOutcome } from '#core/contracts/application';
+import type { ExecutionTaskOutcome as ContextOutcome } from '#core/contracts/executionContext';
 import type {
 	CommandScope,
 	ExecutionTaskOutcome,
 	OpenOutcome,
 	ResourceSpec,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 export async function taskContracts(scope: CommandScope) {
 	const spec: ResourceSpec<number> = {

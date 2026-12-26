@@ -1,6 +1,6 @@
 /** The live-role check takes explicit inputs. */
 
-import { assertRlsLiveDatabaseRole } from '@getstrata/bootstrap/secretsGuard';
+import { assertRlsLiveDatabaseRole } from '#bootstrap/secretsGuard';
 
 export function liveRoleCheckTypeSurface(): void {
 	// @ts-expect-error explicit environment and selected inspector are required

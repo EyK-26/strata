@@ -221,7 +221,7 @@ class Analysis {
 
 		const path = name.startsWith('.')
 			? posix.normalize(posix.join(posix.dirname(file.path), name))
-			: name.replace(/^@getstrata\/(core|bootstrap)\//, 'src/$1/');
+			: name.replace(/^#(core|bootstrap)\//, 'src/$1/');
 
 		const stem = path.replace(/\.[cm]?js$/, '');
 

@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import type { JobContext } from '@getstrata/core/queue';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import type { ScopedPolicy } from '#core/contracts/persistence';
+import type { TransactionSession } from '#core/database/session';
+import type { JobContext } from '#core/queue/index';
 import {
 	createQueueServices,
 	type QueueInvocation,
 	type QueueTenantResolver,
-} from '@getstrata/core/queue/queueServices';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/queue/queueServices';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 const invoke: QueueInvocation = async (_envelope, work) =>
 	work({ database: {} as Parameters<Parameters<QueueInvocation>[1]>[0]['database'] });

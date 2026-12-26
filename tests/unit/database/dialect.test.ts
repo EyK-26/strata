@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import { op } from '@getstrata/core/database/model';
-import { buildInsertQuery, buildSelectQuery } from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+import { currentSqlDialect } from '#core/database/dialect';
+import { op } from '#core/database/model';
+import { buildInsertQuery, buildSelectQuery } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 type Seat = { id: number; name: string };
 

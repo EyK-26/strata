@@ -3,13 +3,13 @@ import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
-import { watchDevDiscovery } from '../../../packages/strata-cli/src/devDiscovery.ts';
-import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
+import { devCommand } from '#cli/commands/dev';
+import { watchDevDiscovery } from '#cli/devDiscovery';
+import { runDevServer } from '#cli/devServer';
 
 import { writeFakeApplication } from './fakeApplication';
 
-const cliSource = join(import.meta.dir, '../../../packages/strata-cli/src');
+const cliSource = join(import.meta.dir, '../../../packages/strata-framework/cli');
 
 /**
  * Runs `strata dev` as the CLI does, through the dev server's own discovery seams, and records
@@ -595,7 +595,7 @@ test('unexpected discovery errors reach the owner during the initial scan', asyn
 test('dev resumes after a changed route stops a boot and disposes its resources', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-dev-boot-recovery-'));
 
-	const cli = join(cliSource, '../cli.ts');
+	const cli = join(cliSource, 'cli.ts');
 
 	await mkdir(join(root, 'src/routes'), { recursive: true });
 

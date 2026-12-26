@@ -1,6 +1,6 @@
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { generateTotp } from '@getstrata/core/security/totp';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { generateTotp } from '#core/security/totp';
 
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
@@ -21,7 +21,7 @@ async function prepareObserverFixture(app: string): Promise<void> {
 	let source = await readFile(path, 'utf8');
 
 	source =
-		'import {createServiceToken} from "@getstrata/core/contracts/token";\nimport {valueService} from "@getstrata/core/contracts/services";\nimport type {ModelObserver} from "@getstrata/core/database/definitions";\n' +
+		'import {createServiceToken} from "#core/contracts/token";\nimport {valueService} from "#core/contracts/services";\nimport type {ModelObserver} from "#core/database/definitions";\n' +
 		source;
 	source = source
 		.replace(
@@ -40,12 +40,9 @@ async function prepareObserverFixture(app: string): Promise<void> {
 	await writeFile(path, source);
 }
 
-import type {
-	ExecutionPersistence,
-	PersistenceInvocation,
-} from '@getstrata/core/contracts/persistence';
-import type { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
+import type { Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
 
 type FixtureRow = {
 	id: number;
@@ -91,18 +88,18 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 	runCreateStrata,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 	usage,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
-import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
+} from '../../../packages/create-strata/src/parseArgs.ts';
+import { defaultLayers, exampleAppLayers } from '../../../packages/create-strata/src/presets.ts';
 import {
 	type Prompter,
 	promptLayers,
 	resolveStarterPlan,
-} from '../../../packages/strata-starter/src/prompt.ts';
+} from '../../../packages/create-strata/src/prompt.ts';
 import { collectSpawnOutput } from '../../../scripts/bun-test-output.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -252,7 +249,7 @@ async function installPackedGeneratedApp(app: string): Promise<void> {
 			// The command line package exports nothing: an application runs its binary.
 			const path =
 				part === 'cli'
-					? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
+					? realpathSync(join(app, 'node_modules/.bin/strata'))
 					: createRequire(packagePath).resolve('@getstrata/framework/application');
 
 			expect(path.startsWith(join(app, 'node_modules/'))).toBe(true);
@@ -907,7 +904,7 @@ describe('create-strata generate', () => {
 		expect(env).toContain('NOSUPERUSER NOBYPASSRLS');
 		expect(env).toContain('MAIL_TIMEOUT_MS=10000');
 		expect(env).toContain('MAIL_SECURE=false');
-		const { resolveSmtpConfig } = await import('@getstrata/core/mail/mailer');
+		const { resolveSmtpConfig } = await import('#core/mail/mailer');
 
 		const productionMail = {
 			APP_ENV: 'production',
@@ -1353,7 +1350,7 @@ describe('create-strata entry in process', () => {
 describe('create-strata CLI', () => {
 	test('prints help without kit levels', async () => {
 		const result = Bun.spawnSync({
-			cmd: ['bun', 'packages/strata-starter/cli.ts', '--help'],
+			cmd: ['bun', 'packages/create-strata/cli.ts', '--help'],
 			cwd: repoRoot,
 			stdout: 'pipe',
 			stderr: 'pipe',
@@ -1373,7 +1370,7 @@ describe('create-strata CLI', () => {
 		const root = await tempDir();
 
 		const result = Bun.spawnSync({
-			cmd: ['bun', join(repoRoot, 'packages/strata-starter/cli.ts'), 'cli-hobby', '--yes'],
+			cmd: ['bun', join(repoRoot, 'packages/create-strata/cli.ts'), 'cli-hobby', '--yes'],
 			cwd: root,
 			stdout: 'pipe',
 			stderr: 'pipe',
@@ -1395,7 +1392,7 @@ describe('create-strata CLI', () => {
 		const result = Bun.spawnSync({
 			cmd: [
 				'bun',
-				join(repoRoot, 'packages/strata-starter/cli.ts'),
+				join(repoRoot, 'packages/create-strata/cli.ts'),
 				'cli-team-local',
 				'--frontend',
 				'react',
@@ -1541,7 +1538,7 @@ describe('create-strata CLI', () => {
 		const result = Bun.spawnSync({
 			cmd: [
 				'bun',
-				join(repoRoot, 'packages/strata-starter/cli.ts'),
+				join(repoRoot, 'packages/create-strata/cli.ts'),
 				'adminer-guide',
 				'--docker-services=postgres,adminer',
 				'--yes',
@@ -1738,9 +1735,9 @@ describe('create-strata CLI', () => {
 		await mkdir(probeDir, { recursive: true });
 		await writeFile(
 			join(probeDir, 'index.ts'),
-			`import { createServiceToken } from "@getstrata/core/contracts/token";
-import { resourceService } from "@getstrata/core/contracts/services";
-import type { AppModule } from "@getstrata/bootstrap/contracts";
+			`import { createServiceToken } from "#core/contracts/token";
+import { resourceService } from "#core/contracts/services";
+import type { AppModule } from "#bootstrap/contracts";
 
 export const PROBE_TOKEN = createServiceToken<string>("probe.module.token");
 let closed=false;
@@ -2062,7 +2059,7 @@ export default probeModule;
 
 		const { User } = await import(join(app, 'src/models/User.ts'));
 
-		const { hashPassword } = await import('@getstrata/core/auth/password');
+		const { hashPassword } = await import('#core/auth/password');
 
 		const boot = await bootstrapOnFreePort(bootGenerated, {
 			migrate: true,
@@ -2312,7 +2309,7 @@ export default probeModule;
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-				const { hashPassword } = await import('@getstrata/core/auth/password');
+				const { hashPassword } = await import('#core/auth/password');
 
 				let failObserver: 'update' | 'create' | 'delete' | undefined;
 
@@ -2740,15 +2737,15 @@ export default probeModule;
 			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
 			const { AuthOneTimeToken } = await import(
-				Bun.resolveSync('@getstrata/bootstrap/auth/accountModels', app)
+				Bun.resolveSync('#bootstrap/auth/accountModels', app)
 			);
 
 			const { hashOneTimeToken, generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
-				await import('@getstrata/core/auth/oneTimeToken');
+				await import('#core/auth/oneTimeToken');
 
-			const { absoluteTemporarySignedUrl } = await import('@getstrata/core/http/signedUrl');
+			const { absoluteTemporarySignedUrl } = await import('#core/http/signedUrl');
 
-			const { hashPassword } = await import('@getstrata/core/auth/password');
+			const { hashPassword } = await import('#core/auth/password');
 
 			let observerFailureId: number | undefined;
 
@@ -3169,15 +3166,15 @@ export default probeModule;
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { AuthOneTimeToken } = await import(
-				Bun.resolveSync('@getstrata/bootstrap/auth/accountModels', app)
+				Bun.resolveSync('#bootstrap/auth/accountModels', app)
 			);
 
 			const { generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
-				await import('@getstrata/core/auth/oneTimeToken');
+				await import('#core/auth/oneTimeToken');
 
-			const { absoluteTemporarySignedUrl } = await import('@getstrata/core/http/signedUrl');
+			const { absoluteTemporarySignedUrl } = await import('#core/http/signedUrl');
 
-			const { hashPassword, verifyPassword } = await import('@getstrata/core/auth/password');
+			const { hashPassword, verifyPassword } = await import('#core/auth/password');
 
 			process.env.LOGIN_RATE_LIMIT_PER_WINDOW = '12';
 			process.env.APP_KEY_PREFIX = `reset-runtime-${crypto.randomUUID()}`;
@@ -3994,7 +3991,7 @@ appTest('a generated application discovers its policies without a module policy 
 	await mkdir(join(app, 'src/policies'), { recursive: true });
 	await writeFile(
 		join(app, 'src/policies/InventoryPolicy.ts'),
-		`import {Policy} from "@getstrata/core/auth/policy";
+		`import {Policy} from "#core/auth/policy";
 export default class InventoryPolicy extends Policy {
   static resource = "inventory";
   override viewAny(){return true;}
@@ -4006,8 +4003,8 @@ export default class InventoryPolicy extends Policy {
 	await mkdir(moduleDirectory, { recursive: true });
 	await writeFile(
 		join(moduleDirectory, 'index.ts'),
-		`import type {AppModule} from "@getstrata/bootstrap/contracts";
-import {defineRoutes,get} from "@getstrata/bootstrap/routes";
+		`import type {AppModule} from "#bootstrap/contracts";
+import {defineRoutes,get} from "#bootstrap/routes";
 const module:AppModule={name:"policy-fixture",routes:defineRoutes({
   allowed:get("/policy-fixture",()=>new Response("allowed"),{policy:{resource:"inventory",action:"viewAny"}}),
   denied:get("/policy-denied",()=>new Response("unreachable"),{policy:{resource:"inventory",action:"create"}}),

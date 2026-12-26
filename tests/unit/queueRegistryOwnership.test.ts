@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { registerJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { parseQueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRunner';
-import type { QueueServices } from '@getstrata/core/queue/queueServices';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
+import { registerJobs } from '#bootstrap/queue/defaultJobs';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { parseQueueJobEnvelope, runQueueJob } from '#core/queue/jobRunner';
+import type { QueueServices } from '#core/queue/queueServices';
+import { ResilientQueue } from '#core/queue/resilientQueue';
 
 const admitted: Pick<QueueServices, 'runAttempt' | 'recordFailure' | 'recordRetryFailure'> = {
 	runAttempt: (_envelope, context, work) => work(context),
@@ -170,11 +170,11 @@ test('queue retry defaults belong to the assembled queue despite environment and
 });
 
 test('built-in producer names resolve only through an explicitly registered owner', async () => {
-	const { registerDefaultJobs } = await import('@getstrata/bootstrap/queue/defaultJobs');
+	const { registerDefaultJobs } = await import('#bootstrap/queue/defaultJobs');
 
-	const { InvalidateCacheTagsJob } = await import('@getstrata/core/jobs/invalidateCacheTagsJob');
+	const { InvalidateCacheTagsJob } = await import('#core/jobs/invalidateCacheTagsJob');
 
-	const { ExportAuditLogsJob } = await import('@getstrata/core/jobs/exportAuditLogsJob');
+	const { ExportAuditLogsJob } = await import('#core/jobs/exportAuditLogsJob');
 
 	const owned = new JobRegistry(),
 		empty = new JobRegistry();

@@ -1,15 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import {
-	compileCronExpression,
-	localWallClock,
-	matchesWallClock,
-} from '@getstrata/core/scheduler/cronMatch';
-import {
-	assertScheduleExpression,
-	isScheduleExpressionDue,
-} from '@getstrata/core/scheduler/osCron';
-import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
+import { compileCronExpression, localWallClock, matchesWallClock } from '#core/scheduler/cronMatch';
+import { assertScheduleExpression, isScheduleExpressionDue } from '#core/scheduler/osCron';
+import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
 
 /**
  * The scheduler reads the wall clock of the process time zone, as Bun.cron does. Fixed-time

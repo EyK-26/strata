@@ -20,17 +20,10 @@
 		"noUnusedParameters": true,
 		"noPropertyAccessFromIndexSignature": false,
 		"paths": {
-			"@getstrata/core": ["./src/framework/public-api.ts"],
-			"@getstrata/core/database/migrations": ["./src/core/database/migrations/runner.ts"],
-			"@getstrata/core/database/seeders": ["./src/core/database/seeders/runner.ts"],
-			"@getstrata/core/*": ["./src/core/*"],
-			"@getstrata/bootstrap": ["./src/bootstrap/public-api.ts"],
-			"@getstrata/bootstrap/*": ["./src/bootstrap/*"],
 			"@getstrata/framework/*": ["./packages/strata-framework/src/*"],
-			"#strata-orm-internal": ["./src/core/database/ormInternal.ts"],
-			"#strata-orm-runtime": ["./src/core/database/ormRuntime.ts"],
-			"#strata-http-kernel": ["./src/bootstrap/httpKernel.ts"],
-			"#strata-http-route": ["./src/bootstrap/ownedHttpRoute.ts"]
+			"#core/*": ["./src/core/*"],
+			"#bootstrap/*": ["./src/bootstrap/*"],
+			"#cli/*": ["./packages/strata-framework/cli/*"]
 		}
 	},
 	"include": ["src", "tests", "scripts"],

@@ -1,15 +1,12 @@
+import type { AnyServiceToken } from '../contracts/token';
+
 import type {
 	ModelAttributeOptions,
 	ModelBinding,
 	ModelDefinition,
 	ModelState,
-} from '@getstrata/core/database/definitions';
-import { defineModel as defineModelDefinition } from '@getstrata/core/database/definitions';
-
-import { builtinModelConstructor } from '#strata-orm-internal';
-
-import type { AnyServiceToken } from '../contracts/token';
-
+} from './definitions';
+import { defineModel as defineModelDefinition } from './definitions';
 import { Model } from './model.ts';
 import type {
 	AuthoredModelClass,
@@ -18,6 +15,7 @@ import type {
 	ModelFields,
 } from './modelAuthoring';
 import { defineAuthoredModel } from './modelAuthoring';
+import { builtinModelConstructor } from './ormInternal';
 
 type AuthoringOptions = ModelClassOptions<ModelFields, string>;
 

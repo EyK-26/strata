@@ -5,7 +5,7 @@ import {
 	pivotTableName,
 	pluralize,
 	singularize,
-} from '@getstrata/core/database/inflection';
+} from '#core/database/inflection';
 
 describe('database inflection', () => {
 	test('singularize handles regular, ies, and sibilant plurals', () => {

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import { listen, RedisClient, type Socket, SQL } from 'bun';
+
+import { transportErrorCodes } from '#core/mail/mailer';
 
 import { classifyPostgresFailure } from '../../src/core/database/errors';
 import { databaseUnavailable } from '../../src/core/events/outbox/support';

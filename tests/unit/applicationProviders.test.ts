@@ -1,14 +1,14 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	createApplication,
 	defineProvider,
 	type ProviderScope,
 	resourceService,
 	valueService,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 test('provider bindings compile once; every setup precedes boot and transports', async () => {
 	const token = createServiceToken<number>('provider.value');

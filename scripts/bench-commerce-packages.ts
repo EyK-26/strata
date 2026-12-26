@@ -1,29 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, realpath, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 
+import { stageSources } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 import { checkReleaseReadiness } from './release-readiness';
 
 export const packageFolders = {
-	'@getstrata/core': 'strata-core',
-	'@getstrata/bootstrap': 'strata-bootstrap',
 	'@getstrata/framework': 'strata-framework',
-	'@getstrata/cli': 'strata-cli',
-	'@getstrata/starter': 'strata-starter',
 	'create-strata': 'create-strata',
 } as const;
 
-export const runtimeNames = [
-	'@getstrata/core',
-	'@getstrata/bootstrap',
-	'@getstrata/framework',
-	'@getstrata/cli',
-] as const;
+export const runtimeNames = ['@getstrata/framework'] as const;
 
-export const generatorNames = ['@getstrata/starter', 'create-strata'] as const;
+export const generatorNames = ['create-strata'] as const;
 
 export const packageNames = [...runtimeNames, ...generatorNames];
 
@@ -110,7 +102,10 @@ export async function packedArtifact(
 	return { name, version, archive, integrity: hash };
 }
 
-/** Build the packages of the checkout at `source` and pack each into `destination`. */
+/**
+ * Pack the packages of the checkout at `source` into `destination`. The workloads reach past the
+ * public API, so the framework is packed as its sources; the generator is built.
+ */
 export async function buildPackages(source: string, destination: string) {
 	const version = validatePackageVersion(
 		await Promise.all(
@@ -122,22 +117,27 @@ export async function buildPackages(source: string, destination: string) {
 
 	await mkdir(destination);
 	run(source, [process.execPath, 'run', 'build:packages'], 600000);
+	const staging = await mkdtemp(join(tmpdir(), 'strata-bench-sources-'));
+
 	const artifacts: PackageArtifact[] = [];
 
-	for (const name of packageNames) {
-		const file = run(join(source, 'packages', packageFolders[name]), [
-			'npm',
-			'pack',
-			'--silent',
-			'--pack-destination',
-			destination,
-		]);
+	try {
+		for (const name of packageNames) {
+			const directory =
+				name === '@getstrata/framework'
+					? await stageSources(staging, source)
+					: join(source, 'packages', packageFolders[name]);
 
-		assert(
-			file === basename(file) && file.endsWith('.tgz'),
-			`Invalid archive filename for ${name}`,
-		);
-		artifacts.push(await packedArtifact(name, version, join(destination, file)));
+			const file = run(directory, ['npm', 'pack', '--silent', '--pack-destination', destination]);
+
+			assert(
+				file === basename(file) && file.endsWith('.tgz'),
+				`Invalid archive filename for ${name}`,
+			);
+			artifacts.push(await packedArtifact(name, version, join(destination, file)));
+		}
+	} finally {
+		await rm(staging, { recursive: true, force: true });
 	}
 
 	return artifacts;
@@ -188,24 +188,5 @@ export async function verifyInstall(root: string, artifacts: readonly PackageArt
 			artifact.integrity,
 			`Archive changed for ${name}`,
 		);
-	}
-}
-
-export async function verifyRuntimePeers(root: string) {
-	const app = createRequire(join(root, 'package.json'));
-
-	for (const [dependent, peers] of [
-		['@getstrata/bootstrap', ['@getstrata/core']],
-		['@getstrata/cli', ['@getstrata/core', '@getstrata/bootstrap']],
-	] as const) {
-		const inside = createRequire(join(root, 'node_modules', dependent, 'package.json'));
-
-		for (const peer of peers) {
-			assert.equal(
-				await realpath(inside.resolve(peer)),
-				await realpath(app.resolve(peer)),
-				`${dependent} resolves a different ${peer} artifact`,
-			);
-		}
 	}
 }

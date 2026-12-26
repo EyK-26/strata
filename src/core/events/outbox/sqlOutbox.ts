@@ -1,6 +1,5 @@
-import { assertOwnedSession } from '#strata-orm-internal';
-
 import type { SelectedSession } from '../../contracts/persistence';
+import { assertOwnedSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
 
 import { OutboxContext } from './outboxContext';

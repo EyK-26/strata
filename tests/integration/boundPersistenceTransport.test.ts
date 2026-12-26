@@ -1,19 +1,20 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import type { Application, ResourceSpec } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 import type { Server } from 'bun';
+
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import type { Application, ResourceSpec } from '#core/contracts/application';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';

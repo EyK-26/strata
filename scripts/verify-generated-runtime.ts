@@ -47,6 +47,7 @@ const productionRls = args.includes('--production-rls');
 const credentialAttemptLimit = 9;
 
 const fixture = await createGeneratedSecurityApp('rls', ['--frontend=react', '--scim', '--saml'], {
+	sources: true,
 	runtimeRole: productionRls ? 'dedicated' : undefined,
 });
 
@@ -66,7 +67,7 @@ try {
 	assert.ok(operationsUrl, 'RLS verification requires separate operations credentials.');
 	const operationsRole = decodeURIComponent(new URL(operationsUrl).username);
 
-	const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 	const env: Record<string, string | undefined> = {
 		...process.env,
@@ -205,8 +206,8 @@ try {
 	await Bun.write(
 		outboundProbe,
 		`import assert from 'node:assert/strict';
-import {safeFetch} from '@getstrata/core/security/safeFetch';
-import {GitHubOAuthProvider} from '@getstrata/core/auth/oauth/providers';
+import {safeFetch} from '#core/security/safeFetch';
+import {GitHubOAuthProvider} from '#core/auth/oauth/providers';
 const original=globalThis.fetch;
 let address='1.1.1.1', dnsCalls=0;
 const requests=[];
@@ -251,9 +252,9 @@ console.log('Packed outbound consumers use injected resolvers, address pinning a
 	await Bun.write(
 		membershipProbe,
 		`import assert from 'node:assert/strict';
-import {loadMembershipSnapshot,runWithMembershipContext,runWithMembershipSnapshot,currentOrganizationIds,currentOrgRole} from '@getstrata/core/auth/membershipContext';
-import {createMembershipContextMiddleware} from '@getstrata/core/auth/membershipContextMiddleware';
-import MembershipService from '@getstrata/core/auth/membershipService';
+import {loadMembershipSnapshot,runWithMembershipContext,runWithMembershipSnapshot,currentOrganizationIds,currentOrgRole} from '#core/auth/membershipContext';
+import {createMembershipContextMiddleware} from '#core/auth/membershipContextMiddleware';
+import MembershipService from '#core/auth/membershipService';
 const row=(user,org)=>({id:user,organization_id:org,user_id:user,role:'member',created_at:new Date(0)});
 const rowsA=[row(4,7),row(5,9)],rowsB=[row(4,107),row(5,109)];
 function lookup(rows){return Object.freeze({
@@ -306,11 +307,11 @@ console.log('Packed explicit lookup/service injection and immutable pre-establis
 	await Bun.write(
 		errorViewProbe,
 		`import assert from 'node:assert/strict';
-import {createWebErrorView,htmlErrorResponse,notFoundHtmlResponse} from '@getstrata/core/view';
-import {webErrorResponse} from '@getstrata/core/http/webErrorResponse';
-import {runWithRequestMeta} from '@getstrata/core/http/requestMetaContext';
-import {withErrorHandling,withJsonErrorHandling} from '@getstrata/core/http/response';
-import {ValidationError} from '@getstrata/core/errors/http';
+import {createWebErrorView,htmlErrorResponse,notFoundHtmlResponse} from '#core/view/index';
+import {webErrorResponse} from '#core/http/webErrorResponse';
+import {runWithRequestMeta} from '#core/http/requestMetaContext';
+import {withErrorHandling,withJsonErrorHandling} from '#core/http/response';
+import {ValidationError} from '#core/errors/http';
 const request=new Request('https://app.example.test/profile',{headers:{accept:'text/html'}});
 const marker='configured-application-error-view';
 const render=createWebErrorView({render:input=>marker+':'+input.message});
@@ -354,8 +355,8 @@ console.log('Packed error wrapper respects configured HTML, concurrent inputs, A
 	await Bun.write(
 		privateResponseProbe,
 		`import assert from 'node:assert/strict';
-import {privateJsonResponse,jsonResponse} from '@getstrata/core/http/response';
-import {ViewRenderer} from '@getstrata/core/view';
+import {privateJsonResponse,jsonResponse} from '#core/http/response';
+import {ViewRenderer} from '#core/view/index';
 const headers=new Headers({'Cache-Control':'public','X-Custom':'retained'});
 headers.append('Set-Cookie','one=1; HttpOnly');headers.append('Set-Cookie','two=2; HttpOnly');
 const json=privateJsonResponse({id:7},{status:201,headers});
@@ -383,21 +384,21 @@ console.log('Packed explicit private JSON and HTML responses preserve their head
 	await Bun.write(
 		admissionProbe,
 		`import assert from 'node:assert/strict';
-import {runWithAuthUser,currentAuthUser} from '@getstrata/core/auth/authContext';
-import {AuthManager,absentAuth} from '@getstrata/core/auth/guard';
-import {PolicyGate} from '@getstrata/core/auth/policy';
-import {ForbiddenError} from '@getstrata/core/errors/http';
-import {createRequireAuthMiddleware} from '@getstrata/core/http/requireAuthMiddleware';
-import {createAuthorizeMiddleware} from '@getstrata/core/http/authorizeMiddleware';
-import {createRequireGlobalAdminMiddleware} from '@getstrata/core/http/requireGlobalAdminMiddleware';
-import {createRequireAbilityMiddleware} from '@getstrata/core/http/requireAbilityMiddleware';
-import {createRequireVerifiedMiddleware} from '@getstrata/core/http/requireVerifiedMiddleware';
-import {intendedUrlCookieOptionsFromEnvironment} from '@getstrata/core/auth/intendedUrlCookie';
-import {passwordConfirmOptionsFromEnvironment} from '@getstrata/core/auth/passwordConfirmCookie';
-import {isProductionEnv} from '@getstrata/core/runtime/appEnv';
-import {createRequirePasswordConfirmMiddleware} from '@getstrata/core/http/requirePasswordConfirmMiddleware';
-import {createBodySizeLimitMiddleware} from '@getstrata/core/http/bodySizeLimitMiddleware';
-import {withErrorHandling} from '@getstrata/core/http/response';
+import {runWithAuthUser,currentAuthUser} from '#core/auth/authContext';
+import {AuthManager,absentAuth} from '#core/auth/guard';
+import {PolicyGate} from '#core/auth/policy';
+import {ForbiddenError} from '#core/errors/http';
+import {createRequireAuthMiddleware} from '#core/http/requireAuthMiddleware';
+import {createAuthorizeMiddleware} from '#core/http/authorizeMiddleware';
+import {createRequireGlobalAdminMiddleware} from '#core/http/requireGlobalAdminMiddleware';
+import {createRequireAbilityMiddleware} from '#core/http/requireAbilityMiddleware';
+import {createRequireVerifiedMiddleware} from '#core/http/requireVerifiedMiddleware';
+import {intendedUrlCookieOptionsFromEnvironment} from '#core/auth/intendedUrlCookie';
+import {passwordConfirmOptionsFromEnvironment} from '#core/auth/passwordConfirmCookie';
+import {isProductionEnv} from '#core/runtime/appEnv';
+import {createRequirePasswordConfirmMiddleware} from '#core/http/requirePasswordConfirmMiddleware';
+import {createBodySizeLimitMiddleware} from '#core/http/bodySizeLimitMiddleware';
+import {withErrorHandling} from '#core/http/response';
 const policy=Object.freeze({...process.env});
 const intended=intendedUrlCookieOptionsFromEnvironment(policy),passwordConfirmation=passwordConfirmOptionsFromEnvironment(policy);
 const auth=new AuthManager({authenticate:()=>absentAuth});
@@ -450,7 +451,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 		await Bun.write(
 			seed,
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 
 const app = await bootApplication(definition, {migrate:false,mode:'command'});
 const failures: unknown[] = [];
@@ -572,9 +573,9 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 		(await run([cli, 'help'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } })).output,
 		/Available commands/,
 	);
-	// A discovered application event listener resolves the event bus registered by the packed
-	// root bundle: every boot below fails with SERVICE_GRAPH_MISSING_DEPENDENCY if the
-	// bootstrap subpath and root carry different `bootstrap.events` tokens.
+	// A discovered application event listener resolves the event bus the framework registered:
+	// every boot below fails with SERVICE_GRAPH_MISSING_DEPENDENCY if two modules of the
+	// installed package carry different `bootstrap.events` tokens.
 	await run([cli, 'make:listener', 'SendReceipt', '--event=order.placed']);
 	assert.ok(await Bun.file(join(fixture.app, 'src/listeners/SendReceipt.ts')).exists());
 
@@ -583,9 +584,9 @@ if (failures.length > 1) throw new AggregateError(failures, 'Runtime account set
 	await Bun.write(
 		probe,
 		`import assert from 'node:assert/strict';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
-import {getRouteInventory} from '@getstrata/bootstrap/routePlan';
-import {CORE_TRACING_RUNTIME_TOKEN} from '@getstrata/core/contracts/serviceTokens';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {getRouteInventory} from '#bootstrap/routePlan';
+import {CORE_TRACING_RUNTIME_TOKEN} from '#core/contracts/serviceTokens';
 import {createRequire} from 'node:module';
 let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 try{
@@ -619,9 +620,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await Bun.write(
 			data,
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
-import {defineTable} from '@getstrata/core/database/table';
-import {PersistenceError} from '@getstrata/core/database/errors';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {defineTable} from '#core/database/table';
+import {PersistenceError} from '#core/database/errors';
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 let app:Awaited<ReturnType<typeof bootApplication>>|undefined;const failures:unknown[]=[];
 // 42501 is PostgreSQL's insufficient_privilege SQLSTATE.
@@ -806,9 +807,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		// Resolve the candidate package installed into this fixture, not a monorepo alias.
 		const require = createRequire(join(fixture.app, 'package.json'));
 
-		const { renderTypeScriptSdk } = await import(
-			require.resolve('@getstrata/core/openapi/generator')
-		);
+		const { renderTypeScriptSdk } = await import(require.resolve('#core/openapi/generator'));
 
 		const sdkSnapshot = await readFile(join(repoRoot, 'sdk/typescript/client.ts'), 'utf8');
 
@@ -960,12 +959,8 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			'-e',
 			`
 import assert from 'node:assert/strict';
-import * as root from '@getstrata/core';
-import {PrometheusRegistry,HTTP_DURATION_BUCKETS_MS} from '@getstrata/core/metrics/prometheus';
-import {createMetricsMiddleware} from '@getstrata/core/http/metricsMiddleware';
-assert.equal('prometheusRegistry' in root,false);
-assert.equal(root.PrometheusRegistry,PrometheusRegistry);
-assert.equal(root.HTTP_DURATION_BUCKETS_MS,HTTP_DURATION_BUCKETS_MS);
+import {PrometheusRegistry} from '#core/metrics/prometheus';
+import {createMetricsMiddleware} from '#core/http/metricsMiddleware';
 const registry=new PrometheusRegistry();
 await createMetricsMiddleware(registry)(new Request('http://localhost/fixture'),async()=>new Response('ok'));
 assert.equal(registry.getHttpRequestSummary().totalRequests,1);

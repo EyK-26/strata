@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
 import { createMemoryLoginThrottleMiddleware, resolveLoginEmail } from '../helpers/loginThrottle';

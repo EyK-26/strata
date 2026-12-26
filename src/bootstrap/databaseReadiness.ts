@@ -1,8 +1,8 @@
-import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { Migration } from '@getstrata/core/database/migrations/types';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { Migration } from '#core/database/migrations/types';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
 import {
 	assertSupportedPostgresVersion,
 	type LivePostgresRole,
@@ -11,7 +11,7 @@ import {
 	type PostgresRuntimeGrants,
 	type PostgresServerVersionRow,
 	postgresTenantSchemaProblemsSql,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 import { sharedPostgresRelations, tenantSchemaFailure } from './databaseProvisioning';
 import { assertRlsLiveDatabaseRole } from './secretsGuard';

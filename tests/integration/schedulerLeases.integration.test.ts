@@ -1,14 +1,15 @@
 import { expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
+import { RedisClient } from 'bun';
+
 import {
 	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	Schedule,
 	SchedulerRunError,
-} from '@getstrata/core/scheduler/schedule';
-import { RedisClient } from 'bun';
+} from '#core/scheduler/schedule';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 

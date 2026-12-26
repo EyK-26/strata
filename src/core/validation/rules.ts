@@ -1,5 +1,4 @@
-import { ValidationError } from '@getstrata/core/errors/http';
-
+import { ValidationError } from '../errors/http';
 import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
 import {

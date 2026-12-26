@@ -1,4 +1,4 @@
-import { CORE_VIEW_RENDERER_TOKEN, type ViewRenderer } from '@getstrata/core/view';
+import { CORE_VIEW_RENDERER_TOKEN, type ViewRenderer } from '#core/view/index';
 
 import type { ServiceContainer } from '../../src/core/contracts/container';
 

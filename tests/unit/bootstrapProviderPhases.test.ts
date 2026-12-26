@@ -1,12 +1,12 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import type { LogContext, LogWriter } from '@getstrata/core/logging/logger';
-import { defineProvider } from '@getstrata/core/runtime/application';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import type { LogContext, LogWriter } from '#core/logging/logger';
+import { defineProvider } from '#core/runtime/application';
 
 import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import { providerContext } from '../helpers/providerContext';

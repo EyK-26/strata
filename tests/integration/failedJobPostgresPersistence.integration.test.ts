@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import FailedJobService from '@getstrata/core/queue/failedJobService';
-import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
+
+import FailedJobService from '#core/queue/failedJobService';
+import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';

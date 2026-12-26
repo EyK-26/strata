@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { AfterCommitModelListener } from '@getstrata/core/database/definitions';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { AfterCommitModelListener } from '#core/database/definitions';
+import { defineModel, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import type { TableQuery } from '#core/database/tableQuery';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';

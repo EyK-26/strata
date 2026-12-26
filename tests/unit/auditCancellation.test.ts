@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { createAppSchedule } from '@getstrata/bootstrap/schedule';
-import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
-import { createDeferredServices } from '@getstrata/core/contracts/token';
-import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
+import { createAppSchedule } from '#bootstrap/schedule';
+import { createAuditExporter } from '#core/audit/exportAuditLogs';
+import { createDeferredServices } from '#core/contracts/token';
+import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
 
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 

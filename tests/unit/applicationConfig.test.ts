@@ -1,12 +1,8 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import {
-	configEnum,
-	configInteger,
-	parseApplicationConfig,
-} from '@getstrata/core/config/applicationConfig';
-import { copyApplicationConfigObject } from '@getstrata/core/config/configSnapshot';
+import { configEnum, configInteger, parseApplicationConfig } from '#core/config/applicationConfig';
+import { copyApplicationConfigObject } from '#core/config/configSnapshot';
 
 test('typed configuration copies plain settings and freezes the validated conversion input', () => {
 	const input = { NAME: 'first', PORT: '42', DRIVER: 'array' };

@@ -1,6 +1,5 @@
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { HttpError } from '@getstrata/core/errors/http';
-
+import { PersistenceError } from '../database/errors';
+import { HttpError } from '../errors/http';
 import { MailDeliveryUnavailableError } from '../mail/deliveryError';
 
 import { mapDatabaseHttpError } from './databaseError';

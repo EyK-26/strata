@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
 import {
 	DEFAULT_RECOVERY_CODE_COUNT,
 	formatRecoveryCode,
@@ -8,7 +8,7 @@ import {
 	hashRecoveryCode,
 	normalizeRecoveryCode,
 	recoveryCodeMatches,
-} from '@getstrata/core/security/recoveryCodes';
+} from '#core/security/recoveryCodes';
 
 describe('recoveryCodes', () => {
 	test('generates unique dashed codes', () => {

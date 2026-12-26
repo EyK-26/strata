@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { describeTables } from '../../../packages/strata-cli/src/databaseInspection';
-import { columnSpec } from '../../../packages/strata-cli/src/syncChecklist';
+import { describeTables } from '#cli/databaseInspection';
+import { columnSpec } from '#cli/syncChecklist';
+
 import type { CommandBootstrappedApp } from '../../../src/bootstrap/application';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../../helpers/isolatedPostgres';

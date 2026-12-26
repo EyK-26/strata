@@ -1,5 +1,5 @@
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { Policy } from '@getstrata/core/auth/policy';
+import type { AuthUser } from '#core/auth/authContext';
+import { Policy } from '#core/auth/policy';
 
 import type { Promotion } from '../models/Promotion.ts';
 

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 async function bounded<T>(work: Promise<T>, label: string): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;

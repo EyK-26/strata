@@ -1,7 +1,7 @@
 /** Compiled against source and packed declarations; controllers need no internal tokens. */
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap';
-import { defineRoutes, post } from '@getstrata/bootstrap/routes';
-import { Job, type QueueDispatcher } from '@getstrata/core/queue';
+import type { AppModule, ModuleServices } from '#bootstrap/contracts';
+import { defineRoutes, post } from '#bootstrap/routes';
+import { Job, type QueueDispatcher } from '#core/queue/index';
 
 class SendReceipt extends Job<{ orderId: number }> {
 	async handle(_payload: { orderId: number }) {}

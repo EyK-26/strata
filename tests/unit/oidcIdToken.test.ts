@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { constants, createSign, generateKeyPairSync } from 'node:crypto';
 
-import { createOidcClient, oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+import { createOidcClient, oidcAccessTokenHash } from '#core/auth/oauth/oidcIdToken';
+import type { DnsLookup } from '#core/security/safeUrl';
 
 import { isProductionEnv } from '../../src/core/runtime/appEnv';
 

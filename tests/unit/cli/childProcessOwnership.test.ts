@@ -13,8 +13,9 @@ import {
 	type NativeSpawnOptions,
 	type ParentSignal,
 	type SignalHost,
-} from '../../../packages/strata-cli/src/bunChildResource';
-import { runDevServer } from '../../../packages/strata-cli/src/devServer';
+} from '#cli/bunChildResource';
+import { runDevServer } from '#cli/devServer';
+
 import { bounded, deferred, pending, rejected } from '../../fixtures/applicationOwnershipSupport';
 
 class Signals implements SignalHost {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
-import { PayloadTooLargeError } from '@getstrata/core/errors/http';
+import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
+import { PayloadTooLargeError } from '#core/errors/http';
 
 /** Send raw bytes and collect everything the server answers until it closes or goes quiet. */
 async function exchange(port: number, bytes: string): Promise<string> {

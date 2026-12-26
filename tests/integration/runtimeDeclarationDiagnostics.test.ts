@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 
-import { assertRlsLiveDatabaseRole } from '@getstrata/bootstrap/secretsGuard';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createIdentityQueue } from '@getstrata/core/queue/queueHandoff';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { assertRlsLiveDatabaseRole } from '#bootstrap/secretsGuard';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createIdentityQueue } from '#core/queue/queueHandoff';
+import { ResilientQueue } from '#core/queue/resilientQueue';
+import { createApplication } from '#core/runtime/application';
 
 import { assertOperationsDatabase } from '../../src/bootstrap/operationsDatabase';
 import { RedisStreamsQueue } from '../../src/core/queue/redisStreams';

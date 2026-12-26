@@ -1,16 +1,13 @@
 import { join, resolve } from 'node:path';
 
-import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
-import {
-	type ApplicationThrottles,
-	validateThrottles,
-} from '@getstrata/core/http/throttleMiddleware';
-import type { MailDriver } from '@getstrata/core/mail/mailer';
-import { findApplicationRoot } from '@getstrata/core/runtime/appEnv';
-import type { AuthEventLogger } from '@getstrata/core/security/securityEvents';
-import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
+import type { ServiceDeclaration } from '#core/contracts/services';
+import { type ApplicationThrottles, validateThrottles } from '#core/http/throttleMiddleware';
+import type { MailDriver } from '#core/mail/mailer';
+import { findApplicationRoot } from '#core/runtime/appEnv';
+import type { AuthEventLogger } from '#core/security/securityEvents';
+import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
+import type { TenantContext } from '#core/tenant/tenantContext';
 
 import { type AuthDefinition, composeDefinedAccounts } from '../auth/definedAccounts';
 import { bootRefusal } from '../bootRefusal';
@@ -273,8 +270,8 @@ export interface ApplicationBootOptions<M extends BootMode = 'command'> {
 	readonly testing?: {
 		readonly mail?: MailDriver;
 		/** Receives the log instead of the process streams. */
-		readonly log?: import('@getstrata/core/logging/logger').LogSink;
-		readonly storage?: import('@getstrata/core/storage/storage').StorageDriver;
+		readonly log?: import('#core/logging/logger').LogSink;
+		readonly storage?: import('#core/storage/storage').StorageDriver;
 		/** Replace a registered service by its token. */
 		readonly services?: readonly ServiceDeclaration[];
 	};

@@ -1,6 +1,6 @@
-import type { BoundModel } from '@getstrata/core/database/definitions';
+import type { BoundModel } from '#core/database/definitions';
 /** Compiled against source and packed public declarations; not executed. */
-import { Model } from '@getstrata/core/database/model';
+import { Model } from '#core/database/model';
 
 interface ProductRecord {
 	id: number;

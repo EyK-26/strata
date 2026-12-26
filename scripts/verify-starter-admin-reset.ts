@@ -12,17 +12,21 @@ import { applicationSpecifier } from './generated-app.ts';
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
 assert.ok(tenancy === 'none' || tenancy === 'rls');
-const fixture = await createGeneratedSecurityApp(tenancy, [
-	'--frontend=api',
-	'--auth=cookie',
-	`--tenancy=${tenancy}`,
-	'--cache=array',
-	'--queue=sync',
-	'--mail=log',
-	'--no-docker',
-	'--no-scim',
-	'--no-metrics',
-]);
+const fixture = await createGeneratedSecurityApp(
+	tenancy,
+	[
+		'--frontend=api',
+		'--auth=cookie',
+		`--tenancy=${tenancy}`,
+		'--cache=array',
+		'--queue=sync',
+		'--mail=log',
+		'--no-docker',
+		'--no-scim',
+		'--no-metrics',
+	],
+	{ sources: true },
+);
 
 const env = {
 	...Object.fromEntries(
@@ -41,7 +45,7 @@ const env = {
 	OTEL_SDK_DISABLED: 'true',
 };
 
-const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 const failures: unknown[] = [];
 
@@ -74,9 +78,9 @@ async function successful(args: string[], options: Parameters<typeof run>[1] = {
 }
 
 const probe = `import assert from 'node:assert/strict';
-import type {Application} from '@getstrata/core/contracts/application';
-import {defineTable} from '@getstrata/core/database/table';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import type {Application} from '#core/contracts/application';
+import {defineTable} from '#core/database/table';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const claims=defineTable<{id:number;email:string;provisioned_at:Date|string},'id'>({name:'initial_admin_provisioning',primaryKey:'id',columns:['id','email','provisioned_at']});
@@ -89,7 +93,7 @@ try{
  const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
  ${tenancy === 'rls' ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
  result=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database})=>{
-  const inspect=async(selected:import('@getstrata/core/contracts/persistence').SelectedSession)=>{
+  const inspect=async(selected:import('#core/contracts/persistence').SelectedSession)=>{
    if(process.argv[2]==='prepare'){
     const tenant=await selected.table(tenants).findById(1);assert.equal(tenant?.slug,'default');return null;
    }

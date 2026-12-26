@@ -1,4 +1,4 @@
-import { type FactoryServiceDeclaration, service } from '@getstrata/core/contracts/services';
+import { type FactoryServiceDeclaration, service } from '#core/contracts/services';
 import {
 	LogMailDriver,
 	MAIL_TOKEN,
@@ -7,7 +7,7 @@ import {
 	type SmtpConfig,
 	SmtpMailDriver,
 	snapshotSmtpConfig,
-} from '@getstrata/core/mail/mailer';
+} from '#core/mail/mailer';
 
 type MailBindingOptions =
 	| { readonly driver: 'log' }

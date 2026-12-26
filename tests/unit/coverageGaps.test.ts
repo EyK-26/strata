@@ -1,34 +1,34 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
+import { hashPassword, verifyPassword } from '#core/auth/password';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import {
 	clearSessionCookie,
 	createSessionCookie,
 	readSessionUserId,
 	sessionCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/sessionCookie';
-import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+} from '#core/auth/sessionCookie';
+import { hashApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
 import {
 	createFieldEncryptionCodec,
 	isFieldEncryptionEnabled,
 	normalizeEmail,
 	protectEmail,
 	resolveFieldEncryptionKeyring,
-} from '@getstrata/core/crypto/fieldEncryption';
-import { defineFactory, Factory } from '@getstrata/core/database/factory';
-import { op } from '@getstrata/core/database/model';
-import { buildWhereClause } from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { EventBus } from '@getstrata/core/events';
-import { Job } from '@getstrata/core/queue';
-import { FailedJobService } from '@getstrata/core/queue/failedJobService';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { guestCanViewResource, isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
-import { assertSafeOutboundUrl, isBlockedHostname } from '@getstrata/core/security/safeUrl';
-import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
-import { verifyStripeWebhookSignature } from '@getstrata/core/security/stripeWebhook';
-import { rule, validateObject } from '@getstrata/core/validation/rules';
+} from '#core/crypto/fieldEncryption';
+import { defineFactory, Factory } from '#core/database/factory';
+import { op } from '#core/database/model';
+import { buildWhereClause } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { EventBus } from '#core/events/index';
+import { FailedJobService } from '#core/queue/failedJobService';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { guestCanViewResource, isPublicReadsEnabled } from '#core/security/publicReads';
+import { assertSafeOutboundUrl, isBlockedHostname } from '#core/security/safeUrl';
+import { parseScimTenantTokens } from '#core/security/scimTenantTokens';
+import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
+import { rule, validateObject } from '#core/validation/rules';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
@@ -205,7 +205,7 @@ describe('coverage gap helpers', () => {
 
 		const jobRegistry = new JobRegistry();
 
-		const { registerDefaultJobs } = await import('@getstrata/bootstrap/queue/defaultJobs');
+		const { registerDefaultJobs } = await import('#bootstrap/queue/defaultJobs');
 
 		registerDefaultJobs(jobRegistry);
 		const job = new CoverageJob();

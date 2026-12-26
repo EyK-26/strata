@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
 import { useRlsRequestApplication } from '../helpers/rlsRequestApplication';
 

@@ -1,4 +1,4 @@
-import { Schema } from '../../framework/public-api.ts';
+import { Schema } from '#core/database/schema/index';
 
 import type { Migration } from './types';
 

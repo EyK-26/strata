@@ -3,34 +3,35 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import { SQL } from 'bun';
+
+import type { BootstrappedApp } from '#bootstrap/application';
 import {
 	changeWorkspaceMember,
 	createWorkspacePolicy,
 	runWorkspaceAction,
-} from '@getstrata/bootstrap/membershipService';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import type { ExecutionActor } from '@getstrata/core/contracts/application';
+} from '#bootstrap/membershipService';
+import { hashPassword } from '#core/auth/password';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import type { ExecutionActor } from '#core/contracts/application';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
 	SelectedSession,
-} from '@getstrata/core/contracts/persistence';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import type { Model } from '@getstrata/core/database/model';
-import type { MailMessage } from '@getstrata/core/mail/mailer';
-import { createIdentityQueue } from '@getstrata/core/queue/createAppQueue';
-import { Job, type JobContext } from '@getstrata/core/queue/job';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { generateTotp } from '@getstrata/core/security/totp';
-import { SQL } from 'bun';
+} from '#core/contracts/persistence';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
+import type { Model } from '#core/database/model';
+import type { MailMessage } from '#core/mail/mailer';
+import { createIdentityQueue } from '#core/queue/createAppQueue';
+import { Job, type JobContext } from '#core/queue/job';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
+import { generateTotp } from '#core/security/totp';
 
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { workspaceQueueIdentity } from '../../../src/bootstrap/application/services';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -1218,9 +1219,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 			let outage = false;
 
 			// The application's own copy of the framework owns the token.
-			const { MAIL_TOKEN } = await import(
-				Bun.resolveSync('@getstrata/core/contracts/serviceTokens', app)
-			);
+			const { MAIL_TOKEN } = await import(Bun.resolveSync('#core/contracts/serviceTokens', app));
 
 			const delivery = spyOn<{ send(message: MailMessage): Promise<void> }, 'send'>(
 				boot.context.container.resolve(MAIL_TOKEN),
@@ -1771,7 +1770,7 @@ for (const frontend of ['react', 'api'] as const) {
 							.join('; ');
 						expect((await send('/account/mfa')).status).toBe(423);
 						const { GitHubOAuthProvider } = await import(
-							Bun.resolveSync('@getstrata/core/auth/oauth/providers', app)
+							Bun.resolveSync('#core/auth/oauth/providers', app)
 						);
 
 						const exchange = spyOn<

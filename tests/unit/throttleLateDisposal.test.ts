@@ -3,9 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import {
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
-} from '@getstrata/core/http/redisThrottleStore';
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
-import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
+} from '#core/http/redisThrottleStore';
+import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
+import { createThrottleMiddleware } from '#core/http/throttleMiddleware';
 
 import { defined } from '../helpers/defined';
 

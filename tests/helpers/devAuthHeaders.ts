@@ -1,5 +1,5 @@
-import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
-import { type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
+import { type EnvRecord, isProductionEnv } from '#core/runtime/appEnv';
 
 import { restoreEnvVar } from './restoreEnv';
 

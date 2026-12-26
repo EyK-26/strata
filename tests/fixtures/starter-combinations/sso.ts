@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import { accountsOf, bootApplication } from '@getstrata/bootstrap/application';
-import type { Application } from '@getstrata/core/contracts/application';
-import { generateTotp } from '@getstrata/core/security/totp';
+import { accountsOf, bootApplication } from '#bootstrap/application';
+import type { Application } from '#core/contracts/application';
+import { generateTotp } from '#core/security/totp';
 
 const appDir = process.cwd();
 const settings = await Bun.file(resolve(appDir, 'src/app.ts')).text();
@@ -234,9 +234,9 @@ try {
 	assert.equal(register.response.status, 201, register.text);
 	// The provider email alone must never link a password account. Verify the
 	// contact address, then bind the exact issuer, client and provider subject.
-	const { enterpriseIdentityBinding } = await import('@getstrata/bootstrap/auth/accounts');
+	const { enterpriseIdentityBinding } = await import('#bootstrap/auth/accounts');
 	const { accounts } = accountsOf((await import(resolve(appDir, 'src/app.ts'))).default);
-	const { createFieldEncryptionCodec } = await import('@getstrata/core/crypto/fieldEncryption');
+	const { createFieldEncryptionCodec } = await import('#core/crypto/fieldEncryption');
 	const lookup = accounts
 		.bindEmails(createFieldEncryptionCodec({ ...process.env }))
 		.emailColumns(email).email_lookup;
@@ -338,7 +338,7 @@ try {
 		'OIDC_JOURNEY ' +
 			JSON.stringify({
 				packageVersion: JSON.parse(
-					await Bun.file(resolve(appDir, 'node_modules/@getstrata/core/package.json')).text(),
+					await Bun.file(resolve(appDir, 'node_modules/@getstrata/framework/package.json')).text(),
 				).version,
 				frontend,
 				evidence,

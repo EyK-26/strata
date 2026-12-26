@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
+import { Policy, PolicyGate } from '#core/auth/policy';
 import {
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	EVENTS_TOKEN,
 	QUEUE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { Job } from '@getstrata/core/queue';
+} from '#core/contracts/serviceTokens';
+import { Job } from '#core/queue/index';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

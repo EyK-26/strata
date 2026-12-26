@@ -1,5 +1,4 @@
-import { QueryInputError } from '@getstrata/core/database/errors';
-
+import { QueryInputError } from './errors';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { DatabaseScalar, QueryOperator } from './types.ts';
 

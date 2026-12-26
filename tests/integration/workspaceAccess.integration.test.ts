@@ -7,9 +7,10 @@ import { ok } from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { SQL } from 'bun';
+
+import { defineRoutes, get, post } from '#bootstrap/routes';
+import { currentAuthUser } from '#core/auth/authContext';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
@@ -144,19 +145,19 @@ beforeAll(async () => {
 	await writeSourceTsconfig(join(root, 'tsconfig.json'));
 	await writeFile(
 		join(root, 'src/db/migrations/0001_framework.ts'),
-		`import { createFrameworkSchemaMigration } from '@getstrata/core/database/migrations';
+		`import { createFrameworkSchemaMigration } from '#core/database/migrations/runner';
 export default createFrameworkSchemaMigration('0001_framework', { rls: true });
 `,
 	);
 	await writeFile(
 		join(root, 'src/db/migrations/0002_account_schema.ts'),
-		`import { createAccountSchemaMigration } from '@getstrata/bootstrap/auth/accountSchema';
+		`import { createAccountSchemaMigration } from '#bootstrap/auth/accountSchema';
 export default createAccountSchemaMigration('0002_account_schema', { rls: true });
 `,
 	);
 	await writeFile(
 		join(root, 'src/db/migrations/0003_webhooks_schema.ts'),
-		`import { createWebhooksSchemaMigration } from '@getstrata/bootstrap/integrations/schema';
+		`import { createWebhooksSchemaMigration } from '#bootstrap/integrations/schema';
 export default createWebhooksSchemaMigration('0003_webhooks_schema', { rls: true });
 `,
 	);

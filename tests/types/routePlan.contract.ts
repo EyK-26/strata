@@ -1,4 +1,4 @@
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { getRouteInventory } from '#bootstrap/routePlan';
 
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 

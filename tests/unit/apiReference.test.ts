@@ -31,7 +31,6 @@ test('catalog preserves declared subpaths, ignores conditions and rejects invali
 			name: '@getstrata/example',
 			exports: {
 				'./z': { types: './types/z.d.ts', import: './dist/z.js' },
-				'.': { import: './dist/index.js' },
 				'./a': { default: './dist/a.js' },
 			},
 		}),
@@ -39,7 +38,6 @@ test('catalog preserves declared subpaths, ignores conditions and rejects invali
 
 	expect(catalog.indexOf('example/a')).toBeLessThan(catalog.indexOf('example/z'));
 	expect(catalog).not.toContain('types/z.d.ts');
-	expect(catalog).toContain('@getstrata/example` — root barrel');
 	for (const input of [
 		null,
 		{},

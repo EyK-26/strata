@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
-import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/httpResponsePolicy';
-import { completePasswordLogin } from '@getstrata/core/auth/passwordLogin';
-import { hashApiToken } from '@getstrata/core/auth/tokenHash';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
+import { completePasswordLogin } from '#core/auth/passwordLogin';
+import { hashApiToken } from '#core/auth/tokenHash';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
 const features = { users: true, cookie: false, token: true, signedUrls: false };
 

@@ -1,10 +1,10 @@
-import type { FieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
+import type { FieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
 import {
 	type FieldEncryptionRotationOptions,
 	runFieldEncryptionRotationBatch,
-} from '@getstrata/core/crypto/fieldEncryptionRotation';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import type { TableDefinition } from '@getstrata/core/database/table';
+} from '#core/crypto/fieldEncryptionRotation';
+import type { DatabaseSession } from '#core/database/session';
+import type { TableDefinition } from '#core/database/table';
 
 type Account = { id: number; email: string; lookup: string; mfa: string | null };
 

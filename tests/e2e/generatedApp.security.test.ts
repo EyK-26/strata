@@ -1,17 +1,17 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { get as httpGet } from 'node:http';
 
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
-import { hashOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
-import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import type { Application } from '@getstrata/core/contracts/application';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
-import type { LivePostgresRole } from '@getstrata/core/tenant/enableTenantRls';
+import type { BootstrappedApp } from '#bootstrap/application';
+import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
+import { hashOneTimeToken } from '#core/auth/oneTimeToken';
+import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import type { Application } from '#core/contracts/application';
+import type { ServiceToken } from '#core/contracts/token';
+import { createMfaSecretCodec, protectMfaSecret } from '#core/crypto/mfaSecret';
+import type { MailMessage, MailSender } from '#core/mail/mailer';
+import { generateTotp, generateTotpSecret } from '#core/security/totp';
+import type { LivePostgresRole } from '#core/tenant/enableTenantRls';
 
 import { loadGeneratedApp } from '../../scripts/generated-app.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -233,7 +233,7 @@ function idpShapedHeaders(): Record<string, string> {
 }
 
 beforeAll(async () => {
-	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim']);
+	fixture = await createGeneratedSecurityApp('rls', ['--saml', '--scim'], { sources: true });
 	// The app resolves paths from its own root. Changing cwd splits Bun’s JUnit file identity.
 	appRoot = fixture.app;
 	process.env.DATABASE_URL = process.env.APP_DATABASE_URL = fixture.runtimeUrl;
@@ -486,9 +486,7 @@ describe('Generated application security', () => {
 	});
 
 	test('live role denylist rejects a postgres runtime URL', async () => {
-		const { assertRlsLiveDatabaseRole } = await import(
-			fixture.resolve('@getstrata/bootstrap/secretsGuard')
-		);
+		const { assertRlsLiveDatabaseRole } = await import(fixture.resolve('#bootstrap/secretsGuard'));
 
 		const previousDatabaseUrl = process.env.DATABASE_URL;
 
@@ -542,12 +540,10 @@ describe('Generated application security', () => {
 	test('live pg_roles inspect of the application request pool', async () => {
 		expect(process.env.APP_ENV).toBe('local');
 		expect(process.env.TENANCY_DRIVER).toBe('rls');
-		const { assertRlsLiveDatabaseRole } = await import(
-			fixture.resolve('@getstrata/bootstrap/secretsGuard')
-		);
+		const { assertRlsLiveDatabaseRole } = await import(fixture.resolve('#bootstrap/secretsGuard'));
 
 		const { POSTGRES_RUNTIME_ROLE_SQL } = await import(
-			fixture.resolve('@getstrata/core/tenant/enableTenantRls')
+			fixture.resolve('#core/tenant/enableTenantRls')
 		);
 
 		const [role] = await runtimeQuery<LivePostgresRole>(POSTGRES_RUNTIME_ROLE_SQL);

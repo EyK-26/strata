@@ -1,18 +1,18 @@
 /** Copied into installed package checks; no top-level database or event work. */
-import * as core from '@getstrata/core';
 import type {
 	DatabaseSession,
 	TransactionOptions,
 	TransactionSession,
-} from '@getstrata/core/database/session';
-import type { EventListener } from '@getstrata/core/events';
-import type * as events from '@getstrata/core/events';
+} from '#core/database/session';
+import { EventBus } from '#core/events/eventBusClass';
+import type { EventListener } from '#core/events/index';
+import type * as events from '#core/events/index';
 
 export async function explicitPublicOwnershipContract(
 	database: DatabaseSession,
 	transaction: TransactionSession,
 ): Promise<void> {
-	const bus: events.EventBus = new core.EventBus();
+	const bus: events.EventBus = new EventBus();
 
 	const listener: EventListener = async (_payload) => {};
 

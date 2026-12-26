@@ -46,21 +46,16 @@ function resolveSource(paths: Record<string, string[]>, specifier: string): stri
 // resolves through the package's `types` condition to dist/, which is absent or stale in a
 // checkout that has not just built the packages.
 describe('every package export typechecks from source', () => {
-	for (const [name, dir] of [
-		['@getstrata/core', 'strata-core'],
-		['@getstrata/bootstrap', 'strata-bootstrap'],
-	] as const) {
-		test(name, async () => {
-			const paths = await sourcePaths();
+	test('@getstrata/framework', async () => {
+		const paths = await sourcePaths();
 
-			const entries = await exportsOf(dir);
+		const entries = await exportsOf('strata-framework');
 
-			expect(entries.length).toBeGreaterThan(0);
-			for (const [subpath] of entries) {
-				const specifier = subpath === '.' ? name : `${name}/${subpath.slice(2)}`;
+		expect(entries.length).toBeGreaterThan(0);
+		for (const [subpath] of entries) {
+			const specifier = `@getstrata/framework/${subpath.slice(2)}`;
 
-				expect(resolveSource(paths, specifier), specifier).toBeDefined();
-			}
-		});
-	}
+			expect(resolveSource(paths, specifier), specifier).toBeDefined();
+		}
+	});
 });

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/guard';
+import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
+import { absentAuth, authenticatedAuth } from '#core/auth/guard';
 
 import {
 	getActiveDatabaseConnection,

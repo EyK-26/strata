@@ -1,14 +1,14 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { AuthManager } from '@getstrata/core/auth/guard';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { AuthManager } from '#core/auth/guard';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { CORE_HTTP_THROTTLE_STORE_TOKEN } from '#core/contracts/serviceTokens';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import type { ThrottleStore } from '#core/http/throttleMiddleware';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';

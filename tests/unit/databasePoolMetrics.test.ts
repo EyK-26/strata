@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createMetricsRoutes, createMetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { renderDatabasePoolMetrics } from '@getstrata/core/database/acquisitionMetrics';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import { renderDatabasePoolMetrics } from '#core/database/acquisitionMetrics';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	createRawPostgresPoolFromNative,

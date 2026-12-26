@@ -7,7 +7,7 @@ import {
 	rssResponse,
 	textResponse,
 	xmlResponse,
-} from '@getstrata/core/view';
+} from '#core/view/index';
 
 describe('html response helpers', () => {
 	test('htmlResponse sets the HTML content type', async () => {

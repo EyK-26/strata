@@ -1,15 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import {
-	type BoundModel,
-	defineModel,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { loadNested } from '@getstrata/core/database/modelQuery';
-import { defineTable } from '@getstrata/core/database/table';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { type BoundModel, defineModel, type ModelObserver } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { loadNested } from '#core/database/modelQuery';
+import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

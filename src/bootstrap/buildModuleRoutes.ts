@@ -1,4 +1,4 @@
-import { apiPrefix as configuredApiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
+import { apiPrefix as configuredApiPrefix } from '#core/runtime/appKeyPrefix';
 
 import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';

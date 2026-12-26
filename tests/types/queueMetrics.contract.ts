@@ -1,9 +1,6 @@
 /** Compiled against source and packed package exports; not executed. */
-import { createMetricsRoutes, type MetricsRoutesOptions } from '@getstrata/bootstrap/metricsRoutes';
-import {
-	readRedisQueueSnapshot,
-	type RedisQueueSnapshot,
-} from '@getstrata/core/queue/queueMetrics';
+import { createMetricsRoutes, type MetricsRoutesOptions } from '#bootstrap/metricsRoutes';
+import { readRedisQueueSnapshot, type RedisQueueSnapshot } from '#core/queue/queueMetrics';
 
 export async function queueMetricsContract(): Promise<void> {
 	const options: MetricsRoutesOptions = {

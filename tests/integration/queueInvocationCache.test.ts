@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
+import { registerDefaultJobs } from '#bootstrap/queue/defaultJobs';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createSystemQueueServices } from '#core/queue/queueServices';
+import { ResilientQueue } from '#core/queue/resilientQueue';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 

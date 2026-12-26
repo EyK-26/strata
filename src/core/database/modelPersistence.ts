@@ -1,7 +1,4 @@
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-
-import { getBindingPorts, JsonScalarParameter, type Session } from '#strata-orm-internal';
-
+import { RecordNotFoundError } from './errors';
 import type { Model } from './model.ts';
 import {
 	acceptModelRecord,
@@ -20,6 +17,7 @@ import {
 } from './modelAttributes.ts';
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
+import { getBindingPorts, JsonScalarParameter, type Session } from './ormInternal';
 import { resolveSoftDeleteColumn } from './query.ts';
 import { assertWriteData } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';

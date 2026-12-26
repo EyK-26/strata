@@ -16,16 +16,20 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 import { applicationSpecifier } from './generated-app.ts';
 
-const fixture = await createGeneratedSecurityApp('rls', [
-	'--frontend=api',
-	'--tenancy=rls',
-	'--cache=array',
-	'--queue=sync',
-	'--mail=log',
-	'--no-docker',
-	'--no-scim',
-	'--no-metrics',
-]);
+const fixture = await createGeneratedSecurityApp(
+	'rls',
+	[
+		'--frontend=api',
+		'--tenancy=rls',
+		'--cache=array',
+		'--queue=sync',
+		'--mail=log',
+		'--no-docker',
+		'--no-scim',
+		'--no-metrics',
+	],
+	{ sources: true },
+);
 
 const env: Record<string, string | undefined> = {
 	...Object.fromEntries(
@@ -380,8 +384,8 @@ async function completed(id: string, timeout: number): Promise<Snapshot> {
 	throw new Error(`Real delivery did not complete: ${JSON.stringify(last)}`);
 }
 
-const typeContract = `import type {BootstrappedApp} from '@getstrata/bootstrap/application';
-import type {DatabaseSession,TransactionSession} from '@getstrata/core/database/session';
+const typeContract = `import type {BootstrappedApp} from '#bootstrap/application';
+import type {DatabaseSession,TransactionSession} from '#core/database/session';
 export function publisherContract(app:BootstrappedApp,tx:TransactionSession,db:DatabaseSession):void{
  void app.outbox.publish(tx,'fixture.installed-outbox',{}, {tenantId:1});
  // @ts-expect-error Publication requires an actual transaction.
@@ -398,7 +402,7 @@ export function publisherContract(app:BootstrappedApp,tx:TransactionSession,db:D
 `;
 
 const listener = `import assert from 'node:assert/strict';
-import type {DurableListener} from '@getstrata/core/events/outbox';
+import type {DurableListener} from '#core/events/outbox/index';
 import {Note} from '../models/Note.ts';
 if(process.env.OUTBOX_ACCEPTANCE_WORKER==='true')console.log('OUTBOX_ACCEPTANCE_PID '+process.pid);
 const listener:DurableListener={name:${JSON.stringify(listenerName)},event:${JSON.stringify(eventName)},async handle(event,{database,signal}){
@@ -427,8 +431,8 @@ const listener:DurableListener={name:${JSON.stringify(listenerName)},event:${JSO
 `;
 
 const data = `import assert from 'node:assert/strict';
-import type {Application} from '@getstrata/core/contracts/application';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src')}';
+import type {Application} from '#core/contracts/application';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier('src')}';
 import {Note} from './models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const ids=${JSON.stringify([firstId, secondId])};

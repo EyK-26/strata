@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 
-import RedisCacheStore from '@getstrata/core/cache/redisCacheStore';
-import { createRedisThrottleConsumer } from '@getstrata/core/http/redisThrottleStore';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { RedisStreamsQueue } from '@getstrata/core/queue/redisQueue';
-import { RedisSchedulerLeaseStore } from '@getstrata/core/scheduler/schedule';
+import RedisCacheStore from '#core/cache/redisCacheStore';
+import { createRedisThrottleConsumer } from '#core/http/redisThrottleStore';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { RedisStreamsQueue } from '#core/queue/redisQueue';
+import { RedisSchedulerLeaseStore } from '#core/scheduler/schedule';
 
 import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scriptedRedisServer';
 

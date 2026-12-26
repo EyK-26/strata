@@ -3,15 +3,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ValidationError } from '@getstrata/core/errors/http';
+import { ValidationError } from '#core/errors/http';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
-import { defineJsonResource, paginatedResourceSchema } from '@getstrata/core/http/resources';
-import { errorResponse } from '@getstrata/core/http/response';
-import { renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
-import type { OpenApiSchema } from '@getstrata/core/openapi/registeredRoute';
+} from '#core/http/csrfMiddleware';
+import { defineJsonResource, paginatedResourceSchema } from '#core/http/resources';
+import { errorResponse } from '#core/http/response';
+import { renderTypeScriptSdk } from '#core/openapi/generator';
+import type { OpenApiSchema } from '#core/openapi/registeredRoute';
 
 const directory = await mkdtemp(join(tmpdir(), 'strata-sdk-contract-'));
 

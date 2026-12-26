@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import { readClientIp } from '../../src/core/http/clientIp';
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import { hashApiToken, readApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+import { hashApiToken, readApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
 
 describe('hashApiToken', () => {
 	test('hashes with the explicit pepper and rejects an absent key', () => {

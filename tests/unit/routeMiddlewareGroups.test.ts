@@ -4,15 +4,15 @@ import {
 	CORE_AUTH_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-} from '@getstrata/bootstrap/config';
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { Policy, PolicyGate, routePolicy } from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
+} from '#bootstrap/config';
+import type { AppDependencies } from '#bootstrap/contracts';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { Policy, PolicyGate, routePolicy } from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
+import { composeMiddleware } from '#core/http/middleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

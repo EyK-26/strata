@@ -1,12 +1,12 @@
 /** Compiled against source and packed exports. */
 
-import type { Application } from '@getstrata/core/contracts/application';
-import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
-import type { DatabaseSession, SqlStatement } from '@getstrata/core/database/session';
+import type { Application } from '#core/contracts/application';
+import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
+import type { DatabaseSession, SqlStatement } from '#core/database/session';
 import type {
 	FailedJobObservation,
 	ReadOnlyObservationExecutor,
-} from '@getstrata/core/queue/failedJobMetrics';
+} from '#core/queue/failedJobMetrics';
 
 export async function readOnlyObservationContract(
 	observe: FailedJobObservation,

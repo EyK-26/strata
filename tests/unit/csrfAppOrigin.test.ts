@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
-import { resolveHttpResponseSettings } from '@getstrata/bootstrap/httpResponseComposition';
-import { createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
-import { csrfTokenOptionsFromEnvironment, resolveCsrfToken } from '@getstrata/core/http/csrfToken';
+import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
+import { resolveHttpResponseSettings } from '#bootstrap/httpResponseComposition';
+import { createCsrfMiddleware } from '#core/http/csrfMiddleware';
+import { csrfTokenOptionsFromEnvironment, resolveCsrfToken } from '#core/http/csrfToken';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';

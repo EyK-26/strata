@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
-import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import { ApiTokenGuard, AuthManager, CompositeGuard, GuestGuard } from '@getstrata/core/auth/guard';
-import { toHttpError, UnauthorizedError } from '@getstrata/core/errors/http';
+import type { AuthUser } from '#core/auth/authContext';
+import { AuthenticationRequiredError } from '#core/auth/authOutcome';
+import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
+import { ApiTokenGuard, AuthManager, CompositeGuard, GuestGuard } from '#core/auth/guard';
+import { toHttpError, UnauthorizedError } from '#core/errors/http';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';

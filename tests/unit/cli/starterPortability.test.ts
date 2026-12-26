@@ -4,14 +4,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
 import {
 	generateProject,
 	printNextSteps,
 	resolveProjectTarget,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
-import { testDatabaseUrl } from '../../../packages/strata-starter/src/renderEnvironment.ts';
+} from '../../../packages/create-strata/src/generate.ts';
+import { testDatabaseUrl } from '../../../packages/create-strata/src/renderEnvironment.ts';
 import { gitEnvironment } from '../../../scripts/git-environment.ts';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { git } from '../../helpers/git.ts';

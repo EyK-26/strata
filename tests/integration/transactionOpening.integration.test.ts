@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { SqlStatement } from '@getstrata/core/database/driverPorts';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
+import type { SqlStatement } from '#core/database/driverPorts';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
 
 import { transactionOpenedWith } from '../../src/core/database/transactionOpening';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

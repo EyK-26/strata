@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { postgresTransportCodes } from '@getstrata/core/database/postgresCodes';
+import { postgresTransportCodes } from '#core/database/postgresCodes';
 import {
 	describeThrownValue,
 	failureDiagnostics,
 	safeErrorName,
-} from '@getstrata/core/logging/transportErrorCodes';
-import { transportErrorCodes } from '@getstrata/core/mail/mailer';
-import { redisTransportCodes } from '@getstrata/core/queue/redisCodes';
+} from '#core/logging/transportErrorCodes';
+import { transportErrorCodes } from '#core/mail/mailer';
+import { redisTransportCodes } from '#core/queue/redisCodes';
 
 describe('redacted transport diagnostics', () => {
 	test('recognizes SMTP, native drivers and network errors through aggregate and cause chains', () => {

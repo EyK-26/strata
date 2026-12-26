@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, field } from '@getstrata/core/database/model';
-import { PreconditionFailedError } from '@getstrata/core/errors/http';
-import { conditionalJsonResponse } from '@getstrata/core/http/conditionalResponse';
+import { defineModel, field } from '#core/database/model';
+import { PreconditionFailedError } from '#core/errors/http';
+import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import {
 	applyConditionalGet,
 	assertIfMatch,
@@ -13,7 +13,7 @@ import {
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
 	isEtagEnabled,
-} from '@getstrata/core/http/etag';
+} from '#core/http/etag';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';

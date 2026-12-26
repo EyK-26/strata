@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
 
 import type {
 	AppDefinition,

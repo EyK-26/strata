@@ -4,7 +4,7 @@ import {
 	createWorkspacePolicy,
 	parseWorkspaceChange,
 	runWorkspaceAction,
-} from '@getstrata/bootstrap/membershipService';
+} from '#bootstrap/membershipService';
 
 test('membership commands validate the action and integral account identity', () => {
 	for (const payload of [null, 'invite', { userId: 7 }, { action: 'remove' }]) {

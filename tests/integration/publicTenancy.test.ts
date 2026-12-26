@@ -1,18 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import {
-	CORE_AUTH_TOKEN,
-	CORE_PUBLIC_TENANCY_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { HttpError } from '@getstrata/core/errors/http';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { errorResponse } from '@getstrata/core/http/response';
-import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { normalizeTenantHostname } from '@getstrata/core/tenant/tenantMiddleware';
+import { createWebServer } from '#bootstrap/web/server';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { CORE_AUTH_TOKEN, CORE_PUBLIC_TENANCY_TOKEN } from '#core/contracts/serviceTokens';
+import { HttpError } from '#core/errors/http';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
+import { errorResponse } from '#core/http/response';
+import { withMiddleware } from '#core/http/routeMiddleware';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { currentTenant } from '#core/tenant/tenantContext';
+import { normalizeTenantHostname } from '#core/tenant/tenantMiddleware';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';

@@ -4,15 +4,10 @@ import assert from 'node:assert/strict';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
 	type ExecutionOperations,
-} from '@getstrata/core/contracts/executionOperations';
-import {
-	aliasService,
-	resourceService,
-	service,
-	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
-import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
+} from '#core/contracts/executionOperations';
+import { aliasService, resourceService, service, valueService } from '#core/contracts/services';
+import { createServiceToken, serviceTokenName } from '#core/contracts/token';
+import { type CommandScope, createApplication } from '#core/runtime/application';
 
 import {
 	bounded,

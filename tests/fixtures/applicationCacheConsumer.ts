@@ -1,33 +1,16 @@
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
 
-import * as Bootstrap from '@getstrata/bootstrap';
-import { createCacheBindings } from '@getstrata/bootstrap';
-import * as Core from '@getstrata/core';
-import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
+import { createCacheBindings } from '#bootstrap/bindings/cache';
+import { CACHE_TOKEN } from '#core/cache/tokens';
 import {
 	CORE_EXECUTION_CONTEXT_TOKEN,
 	type ExecutionContext,
-} from '@getstrata/core/contracts/executionContext';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
+} from '#core/contracts/executionContext';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { type CommandScope, createApplication } from '#core/runtime/application';
 
-assert.equal(Core.CORE_EXECUTION_OPERATIONS_TOKEN, CORE_EXECUTION_OPERATIONS_TOKEN);
-assert.equal(Core.CACHE_TOKEN, CACHE_TOKEN);
-assert.equal('CORE_CACHE_BACKEND_TOKEN' in Bootstrap, false);
-const paths = [];
-for (const entry of [
-	'@getstrata/core',
-	'@getstrata/core/contracts/executionOperations',
-	'@getstrata/core/runtime/application',
-	'@getstrata/core/cache/tokens',
-	'@getstrata/bootstrap',
-	'@getstrata/bootstrap/routes',
-]) {
-	const path = await realpath(new URL(import.meta.resolve(entry)));
-	assert.ok(path.startsWith(`${process.cwd()}/node_modules/@getstrata/`), path);
-	paths.push(path);
-}
 // Constructing unused Redis declarations must not require a reachable Redis server.
 const unused = createCacheBindings({
 	driver: 'redis',
@@ -48,17 +31,17 @@ const started = new Promise<void>((resolve) => {
 	entered = resolve;
 });
 const events: string[] = [];
-const Resource = Core.createServiceToken<object>('packed loader resource');
+const Resource = createServiceToken<object>('packed loader resource');
 const app = createApplication({
 	providers: [],
 	services: [
-		...Bootstrap.createCacheBindings({
+		...createCacheBindings({
 			driver: 'array',
 			namespace: 'packed:actual:',
 			ttlMs: 60000,
 			maxEntries: 10,
 		}),
-		Core.resourceService(Resource, {
+		resourceService(Resource, {
 			lifetime: 'execution',
 			dependencies: [],
 			create: () => ({
@@ -122,7 +105,7 @@ const jobRelease = handoffDeferred();
 const jobReady = handoffDeferred();
 const handoffEvents: string[] = [];
 type HandoffHandle = { closed: boolean; read(): string };
-const HandoffResource = Core.createServiceToken<HandoffHandle>('packed handoff execution');
+const HandoffResource = createServiceToken<HandoffHandle>('packed handoff execution');
 const handoff = createApplication({
 	providers: [],
 	services: [
@@ -132,7 +115,7 @@ const handoff = createApplication({
 			ttlMs: 60000,
 			maxEntries: 10,
 		}),
-		Core.resourceService(HandoffResource, {
+		resourceService(HandoffResource, {
 			lifetime: 'execution',
 			dependencies: [CORE_EXECUTION_CONTEXT_TOKEN],
 			create(context) {
@@ -332,6 +315,5 @@ console.log(
 		canonicalBindings: true,
 		actualLoaderJoined: true,
 		handoff: handoffReport,
-		paths,
 	}),
 );

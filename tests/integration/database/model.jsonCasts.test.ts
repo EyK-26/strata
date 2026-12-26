@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
-import { applyCasts, dehydrateValue, hydrateValue, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { defineModel, type ModelObserver } from '#core/database/definitions';
+import { applyCasts, dehydrateValue, hydrateValue, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

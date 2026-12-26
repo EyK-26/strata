@@ -1,5 +1,4 @@
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-
+import { RecordNotFoundError } from '../database/errors';
 import type { DatabaseSession } from '../database/session';
 
 import { failedJobTable } from './failedJobTable';

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
+import { createServiceToken } from '#core/contracts/token';
 
 import type { AssemblyStep } from '../../src/bootstrap/application/assembly';
 import {

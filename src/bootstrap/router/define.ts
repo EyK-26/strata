@@ -8,8 +8,8 @@ import {
 	isCheckedRecordPolicy,
 	isCheckedRoutePolicy,
 	resourceActionPolicy,
-} from '@getstrata/core/auth/policy';
-import { type AnyModelClass, isModelClass, modelFieldKind } from '@getstrata/core/database/model';
+} from '#core/auth/policy';
+import { type AnyModelClass, isModelClass, modelFieldKind } from '#core/database/model';
 
 import { bootRefusal } from '../bootRefusal';
 

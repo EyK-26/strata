@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
+import { requestPrefersJson } from '#core/http/contentNegotiation';
 
 for (const headers of [
 	new Headers({ Accept: 'text/html' }),

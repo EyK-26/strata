@@ -9,11 +9,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
-import type { Application } from '@getstrata/core/contracts/application';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineProvider } from '@getstrata/core/runtime/application';
+import { HEALTH_PROBES_TOKEN } from '#bootstrap/health';
+import type { Application } from '#core/contracts/application';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { defineProvider } from '#core/runtime/application';
 
 import {
 	type ApplicationAuthServices,

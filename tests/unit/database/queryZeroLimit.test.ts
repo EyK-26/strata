@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { QueryInputError } from '@getstrata/core/database/errors';
-import { defineModel, field, modelTable } from '@getstrata/core/database/model';
+import { QueryInputError } from '#core/database/errors';
+import { defineModel, field, modelTable } from '#core/database/model';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

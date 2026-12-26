@@ -4,13 +4,8 @@
  */
 import { join, posix } from 'node:path';
 
-import type {
-	ApplicationBootOptions,
-	BootMode,
-	BootstrappedAppFor,
-} from '@getstrata/bootstrap/application';
+import type { ApplicationBootOptions, BootMode, BootstrappedAppFor } from '#bootstrap/application';
 
-import { bootstrapOf } from '../packages/strata-cli/src/loadApplication.ts';
 import type { BootstrapOptions } from '../src/bootstrap/application/compose.ts';
 
 const APPLICATION_ENTRY = 'src/app.ts';
@@ -31,7 +26,9 @@ type GeneratedBootOptions<M extends BootMode> = ApplicationBootOptions<M> &
  * that both share one instance. `accounts` and `accountServices` exist when it has auth.
  */
 async function loadGeneratedApp(root: string) {
-	const framework = await bootstrapOf(root);
+	const framework: typeof import('#bootstrap/application') = await import(
+		Bun.resolveSync('#bootstrap/application', root)
+	);
 
 	const { default: definition } = await import(join(root, APPLICATION_ENTRY));
 

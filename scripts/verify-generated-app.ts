@@ -3,12 +3,15 @@
 /**
  * Typecheck freshly generated apps against the PUBLISHED package layout.
  *
- * The monorepo tsconfig maps `@getstrata/core/*` to `./src/core/*`, so running
- * `tsc` inside the repo cannot see a missing `exports` entry or a broken `.d.ts`
- * path. This script packs the four packages, generates apps into a temp
+ * The monorepo resolves the public paths to sources, so running `tsc` inside the repo
+ * cannot see a missing `exports` entry or a broken `.d.ts` path. This script packs the
+ * framework, generates apps into a temp
  * directory outside the repo, installs the tarballs, and runs the app's own
  * `bun run check`. That is the only place a first-time user's experience is
  * reproduced.
+ *
+ * The type contracts and the model probe then reach past the public API: the contracts
+ * against the package's emitted declarations, the probe against a sources copy of it.
  *
  * Run: bun scripts/verify-generated-app.ts
  *
@@ -26,6 +29,8 @@ import { spawn } from 'bun';
 import { createIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
 import { verifyModelPersistenceRejections } from '../tests/helpers/modelPersistenceTypeContract';
 
+import { candidatePackage, useStrataPackage } from './candidate-packages';
+
 const ROOT = join(import.meta.dir, '..');
 
 const evidenceDirectory = process.env.STRATA_GENERATED_TYPEGATE_EVIDENCE_DIR;
@@ -36,13 +41,7 @@ if (evidenceDirectory) {
 
 let commandSequence = 0;
 
-const PACKAGE_DIRS = [
-	'packages/strata-core',
-	'packages/strata-bootstrap',
-	'packages/strata-framework',
-	'packages/strata-cli',
-	'packages/strata-starter',
-];
+const PACKAGE_DIRS = ['packages/strata-framework'];
 
 /** Compile public starter profiles against the TypeScript version generated apps declare. */
 const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
@@ -376,12 +375,14 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		);
 	}
 
-	const checked = await run(['bun', 'run', 'check'], appDir);
+	const checked = await withInternalDeclarations(appDir, () =>
+		run(['bun', 'run', 'check'], appDir),
+	);
 
 	if (checked.exitCode === 0) {
 		if (testCase === CASES[0] || selectedCase) {
 			try {
-				await verifyModelPersistenceRejections(appDir);
+				await withInternalDeclarations(appDir, () => verifyModelPersistenceRejections(appDir));
 				console.log(`ok   model/table type rejection contracts (TS ${TYPESCRIPT_VERSION})`);
 			} catch (error) {
 				failures.push(
@@ -401,6 +402,50 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 	console.log(`FAIL ${testCase.name} (TS ${TYPESCRIPT_VERSION})`);
 }
 
+/** Typecheck with the internal paths mapped to the installed package's declarations. */
+async function withInternalDeclarations<T>(appDir: string, action: () => Promise<T>): Promise<T> {
+	const path = join(appDir, 'tsconfig.json');
+
+	const original = await readFile(path, 'utf8');
+
+	const config = JSON.parse(original);
+
+	const declarations = './node_modules/@getstrata/framework/dist/types/src';
+
+	config.compilerOptions.paths = {
+		...config.compilerOptions.paths,
+		'#core/*': [`${declarations}/core/*`],
+		'#bootstrap/*': [`${declarations}/bootstrap/*`],
+	};
+	await writeFile(path, JSON.stringify(config));
+
+	try {
+		return await action();
+	} finally {
+		// Bun would resolve the paths at runtime too, onto declaration files.
+		await writeFile(path, original);
+	}
+}
+
+/** Swap the installed framework for its sources copy, which resolves the internal paths. */
+async function useSources(appDir: string, destination: string): Promise<void> {
+	const path = join(appDir, 'package.json');
+
+	const manifest = await Bun.file(path).json();
+
+	// Its own directory: both tarballs have the package's file name.
+	const sources = await mkdtemp(join(destination, 'sources-'));
+
+	useStrataPackage(manifest, await candidatePackage('sources', sources), 'sources');
+	await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
+
+	const installed = await run(['bun', 'install'], appDir);
+
+	if (installed.exitCode !== 0) {
+		throw new Error(`Installing the framework sources failed:\n${installed.output}`);
+	}
+}
+
 const workspace = await mkdtemp(join(tmpdir(), 'strata-verify-'));
 
 const failures: string[] = [];
@@ -409,7 +454,7 @@ try {
 	// The generated source is bundled into dist/cli.js. A standalone invocation
 	// must validate the current generator rather than a previous successful build.
 	if (!process.argv.includes('--built')) {
-		const built = await run(['bun', 'run', 'build:starter'], ROOT);
+		const built = await run(['bun', 'run', 'build:packages'], ROOT);
 
 		if (built.exitCode !== 0) {
 			throw new Error(`Starter build failed:\n${built.output}`);
@@ -418,7 +463,7 @@ try {
 
 	const tarballs = await packPackages(workspace);
 
-	const starterCli = join(ROOT, 'packages/strata-starter/dist/cli.js');
+	const starterCli = join(ROOT, 'packages/create-strata/dist/cli.js');
 
 	for (const testCase of cases) {
 		const generated = await run(
@@ -452,7 +497,7 @@ try {
 		// Every emitted driver consumes the same explicit selected-session SQL surface.
 		await writeFile(
 			join(appDir, 'src/database-query.contract.ts'),
-			`import type { DatabaseSession, SqlStatement } from "@getstrata/core/database/session";
+			`import type { DatabaseSession, SqlStatement } from "#core/database/session";
 export async function queryContract(database: DatabaseSession): Promise<void> {
   const statement: SqlStatement = { text: "SELECT 1 AS value WHERE 1 = ?", params: [1] };
   const rows: readonly {value: number}[] = await database.execute<{value: number}>(statement);
@@ -476,7 +521,7 @@ export async function queryContract(database: DatabaseSession): Promise<void> {
 		);
 		await writeFile(
 			join(appDir, 'src/after-commit.contract.ts'),
-			`import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+			`import type { DatabaseSession, TransactionSession } from "#core/database/session";
 export function commitContract(database: DatabaseSession, transaction: TransactionSession): void {
   const registered: void = transaction.afterCommit(() => {});
   transaction.afterCommit(async () => {});
@@ -585,6 +630,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 		);
 		await typecheckApp(testCase, appDir);
 
+		await useSources(appDir, workspace);
+
 		const probeDatabase = await createIsolatedPostgres('generated_app_probe');
 
 		const modelRuntime = await run(
@@ -593,25 +640,25 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 				'-e',
 				`
       await import("./src/default-subpath-exports.contract.ts");
-      const bootstrap = await import("@getstrata/bootstrap");
-      const composition = await import("@getstrata/bootstrap/application");
+      const publicApplication = await import("@getstrata/framework/application");
+      const services = await import("@getstrata/framework/services");
+      const publicModels = await import("@getstrata/framework/model");
+      const composition = await import("#bootstrap/application");
       const { StockObserver, StockObserverService } = await import("./src/observers/StockObserver.ts");
       if (StockObserverService.token !== StockObserver || typeof StockObserverService.value.created !== "function") throw new Error("Broken observer registration");
-      const { defineAuth } = await import("@getstrata/bootstrap/auth/accounts");
-      const { testEnvironment } = await import("@getstrata/bootstrap/testDatabase");
+      const { defineAuth } = await import("#bootstrap/auth/accounts");
+      const { testEnvironment } = await import("#bootstrap/testDatabase");
       if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
-      for (const key of ["defineApplication", "bootApplication", "BILLING_TOKEN", "APPLICATION_WEBHOOKS"]) {
-        if (!composition[key] || bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
+      for (const key of ["defineApplication", "bootApplication"]) {
+        if (!composition[key] || publicApplication[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
       }
-      const core = await import("@getstrata/core");
-      const models = await import("@getstrata/core/database/model");
-      const database = await import("@getstrata/core/database");
-      if (core.Model !== models.Model || database.Model !== models.Model) throw new Error("Model import identity differs");
-      if (core.defineModel !== models.defineModel || database.defineModel !== models.defineModel) throw new Error("Model definition factories differ");
-      if (core.field !== models.field || database.field !== models.field) throw new Error("Typed model field import identity differs");
-      if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
-      const { createApplication } = await import("@getstrata/core/runtime/application");
-      const { defineEventListener } = await import("@getstrata/bootstrap/listeners");
+      const { BILLING_TOKEN } = await import("#bootstrap/applicationTokens");
+      if (!BILLING_TOKEN || services.BILLING_TOKEN !== BILLING_TOKEN) throw new Error("Service token import identity differs");
+      const models = await import("#core/database/model");
+      if (publicModels.defineModel !== models.defineModel) throw new Error("Model definition factories differ");
+      if (publicModels.field !== models.field) throw new Error("Typed model field import identity differs");
+      const { createApplication } = await import("#core/runtime/application");
+      const { defineEventListener } = await import("#bootstrap/listeners");
       const received = [];
       const listenerRoot = await (await import("node:fs/promises")).mkdtemp((await import("node:os")).tmpdir() + "/strata-probe-");
       const listenerApp = composition.defineApplication({ name: "probe", register: {
@@ -621,7 +668,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const booted = await composition.bootApplication(listenerApp, { root: listenerRoot, environment: {
         APP_ENV: "test", DATABASE_URL: process.env.PROBE_DATABASE_URL,
       } });
-      const { EVENTS_TOKEN } = await import("@getstrata/core/contracts/serviceTokens");
+      const { EVENTS_TOKEN } = await import("#core/contracts/serviceTokens");
       let eventBus;
       await booted.application.run({ kind: "command", actor: { kind: "system", policy: "generated.listener-proof" } },
         scope => { eventBus = scope.resolve(EVENTS_TOKEN); });
@@ -633,8 +680,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       }
       await eventBus.dispatch("packed.probe", "stopped");
       if (JSON.stringify(received) !== '["active"]') throw new Error("Packed listener subscription lifetime differs");
-      const { createDatabaseBindings } = await import("@getstrata/core/database/bindings");
-      const { DATABASE_SESSION_TOKEN } = await import("@getstrata/core/database/tokens");
+      const { createDatabaseBindings } = await import("#core/database/bindings");
+      const { DATABASE_SESSION_TOKEN } = await import("#core/database/tokens");
       const { AuthoringProbe } = await import("./src/models/AuthoringProbe.ts");
       const userModels = (await Bun.file("./src/models/User.ts").exists()) ? [(await import("./src/models/User.ts")).User] : [];
       class PackedCategory extends models.defineModel({
@@ -665,7 +712,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
           if (rows[0]?.value !== 1) throw new Error("Owned PostgreSQL startup query failed");
           const bound=selected.model(AuthoringProbe);
           const entity=bound.newRecord({id:1});
-          if (Object.getPrototypeOf(entity) !== AuthoringProbe.prototype || !(entity instanceof AuthoringProbe) || !(entity instanceof core.Model)) throw new Error("Generated model binding/constructor identity differs");
+          if (Object.getPrototypeOf(entity) !== AuthoringProbe.prototype || !(entity instanceof AuthoringProbe) || !(entity instanceof models.Model)) throw new Error("Generated model binding/constructor identity differs");
           if (models.modelTable(AuthoringProbe).name !== "authoring_probes") throw new Error("Packed model table declaration differs");
           await selected.execute({text:"CREATE TABLE packed_categories(id SERIAL PRIMARY KEY,name TEXT NOT NULL)",params:[]});
           await selected.execute({text:"CREATE TABLE packed_entries(id SERIAL PRIMARY KEY,category_id INTEGER NOT NULL,body TEXT NOT NULL)",params:[]});

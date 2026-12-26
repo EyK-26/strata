@@ -1,10 +1,7 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { effectiveAppEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import {
-	normalizeTenantHostname,
-	type PublicTenancyOptions,
-} from '@getstrata/core/tenant/publicTenantHost';
+import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
+import { lifecycleEnvSchema } from '#core/lifecycle/gracefulShutdown';
+import { effectiveAppEnv, isProductionEnv } from '#core/runtime/appEnv';
+import { normalizeTenantHostname, type PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 
 import { loggingEnvSchema } from './logging';
 

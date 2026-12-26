@@ -1,12 +1,12 @@
 /** Compiled against source and packed exports. */
-import { createMetricsRuntime as rootFactory } from '@getstrata/bootstrap';
 import {
 	createMetricsRoutes,
 	createMetricsRuntime,
+	createMetricsRuntime as rootFactory,
 	type MetricsRuntime,
 	type MetricsRuntimeOptions,
-} from '@getstrata/bootstrap/metricsRoutes';
-import type { FailedJobObservation } from '@getstrata/core/queue/failedJobMetrics';
+} from '#bootstrap/metricsRoutes';
+import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
 
 export async function metricsRuntimeContract(observeReadOnly: FailedJobObservation) {
 	const options: MetricsRuntimeOptions = {

@@ -1,11 +1,12 @@
 import { jest } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import type { RawPool, RawTransaction, SqlStatement } from '@getstrata/core/database/driverPorts';
 import type { SQL } from 'bun';
+
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import type { RawPool, RawTransaction, SqlStatement } from '#core/database/driverPorts';
 
 import { postgresDialect } from '../../src/core/database/sqlDialects';
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ValidationError } from '@getstrata/core/errors/http';
-import { rule, validateObject, validationObjectSchema } from '@getstrata/core/validation/rules';
+import { ValidationError } from '#core/errors/http';
+import { rule, validateObject, validationObjectSchema } from '#core/validation/rules';
 
 import * as barrel from '../../src/core/validation';
 

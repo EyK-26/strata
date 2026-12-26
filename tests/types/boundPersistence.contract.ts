@@ -1,15 +1,15 @@
 /** Compile-only exact bound persistence contracts; never executed. */
 
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	defineModel,
 	type ModelBinding,
 	type ModelState,
 	type TableBinding,
-} from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 type NoteRow = { id: number; title: string };
 
@@ -110,9 +110,9 @@ export function boundPersistenceContracts(
 }
 
 export function establishedTenantContract(
-	established: import('@getstrata/bootstrap/persistenceContracts').EstablishedRequest,
+	established: import('#bootstrap/persistenceContracts').EstablishedRequest,
 ) {
-	const tenant: import('@getstrata/core/tenant/tenantContext').TenantContext = established.tenant;
+	const tenant: import('#core/tenant/tenantContext').TenantContext = established.tenant;
 
 	const id: number = established.tenant.id;
 

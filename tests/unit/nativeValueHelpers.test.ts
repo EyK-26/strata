@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { validateUploadFile } from '@getstrata/core/http/parseMultipartUpload';
-import { isAllowedMimeType } from '@getstrata/core/http/uploads';
-import { renderMarkdownMail } from '@getstrata/core/mail/markdownMail';
-import { sanitizeMailHtml } from '@getstrata/core/mail/sanitizeMailHtml';
-import { isImageMimeType, normalizeMimeType } from '@getstrata/core/media/imageTransform';
-import { renderKernelErrorChrome } from '@getstrata/core/view';
+import { validateUploadFile } from '#core/http/parseMultipartUpload';
+import { isAllowedMimeType } from '#core/http/uploads';
+import { renderMarkdownMail } from '#core/mail/markdownMail';
+import { sanitizeMailHtml } from '#core/mail/sanitizeMailHtml';
+import { isImageMimeType, normalizeMimeType } from '#core/media/imageTransform';
+import { renderKernelErrorChrome } from '#core/view/index';
 
 test('MIME consumers agree on normalization while preserving explicit missing-type upload policy', async () => {
 	for (const type of ['IMAGE/PNG', ' image/png ; charset=binary', 'image/png']) {

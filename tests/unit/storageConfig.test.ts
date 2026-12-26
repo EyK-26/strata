@@ -11,7 +11,7 @@ import {
 	S3StorageDriver,
 	snapshotStorageConfig,
 	StorageManager,
-} from '@getstrata/core/storage/storage';
+} from '#core/storage/storage';
 
 const credentials = { accessKeyId: 'key', secretAccessKey: 'secret', bucket: 'bucket' };
 

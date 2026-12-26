@@ -1,8 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { ForbiddenError } from '../errors/http';
 import { readRequestCookie } from '../http/cookies';
 import { readBasicCredentials, readBearerToken } from '../http/statelessAuth';
 import { isProductionEnv } from '../runtime/appEnv';

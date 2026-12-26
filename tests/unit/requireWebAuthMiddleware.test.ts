@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
-import { createRequireWebAuthMiddleware } from '@getstrata/core/http/requireWebAuthMiddleware';
+import { currentAuthUser } from '#core/auth/authContext';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
+import { UnauthorizedError } from '#core/errors/http';
+import { composeMiddleware } from '#core/http/middleware';
+import { createRequireWebAuthMiddleware } from '#core/http/requireWebAuthMiddleware';
 
 import {
 	enableDevAuthHeaders,

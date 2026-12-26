@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createApplication } from '#core/runtime/application';
 
 import { ResourceJournal } from '../../src/core/runtime/resourceJournal';
 import { bounded, deferred, pending, resource } from '../fixtures/applicationOwnershipSupport';

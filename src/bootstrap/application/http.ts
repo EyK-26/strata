@@ -1,32 +1,33 @@
 import { join } from 'node:path';
 
+import type { Server } from 'bun';
+
+import type { TransportDefinition } from '#core/contracts/application';
+import type { AppRouteDeclarations } from '#core/contracts/di';
+import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
+import type { JsonErrorRenderer } from '#core/http/requestMetaContext';
+import {
+	type CredentialAdmission,
+	throttleUnavailableResponse,
+} from '#core/http/throttleMiddleware';
+import type { LogWriter } from '#core/logging/logger';
+import type { OpenApiOperation, OpenApiResponse } from '#core/openapi/registeredRoute';
+import type { WebErrorView } from '#core/view/index';
+import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
+
 import {
 	type AppDependencies,
 	type AppRouteMap,
 	assertAppDependenciesComplete,
-} from '@getstrata/bootstrap/contracts';
-import { createHealthRoutes, type HealthProbeRuntime } from '@getstrata/bootstrap/health';
-import { createMetricsRoutes, type MetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import { webServerResource } from '@getstrata/bootstrap/web/server';
-import type { TransportDefinition } from '@getstrata/core/contracts/application';
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import type { JsonErrorRenderer } from '@getstrata/core/http/requestMetaContext';
-import {
-	type CredentialAdmission,
-	throttleUnavailableResponse,
-} from '@getstrata/core/http/throttleMiddleware';
-import type { LogWriter } from '@getstrata/core/logging/logger';
-import type { OpenApiOperation, OpenApiResponse } from '@getstrata/core/openapi/registeredRoute';
-import type { WebErrorView } from '@getstrata/core/view';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
-import type { Server } from 'bun';
-
+} from '../contracts';
+import { createHealthRoutes, type HealthProbeRuntime } from '../health';
 import { createHttpKernel } from '../httpKernel';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
+import { createMetricsRoutes, type MetricsRuntime } from '../metricsRoutes';
 import { composeRouteMaps } from '../routeCompiler';
 import { recordRouteContract } from '../routeContract';
 import { PAGE_ASSETS_TOKEN } from '../viewProvider';
+import { webServerResource } from '../web/server';
 
 import type { AssemblyStep } from './assembly';
 import type { BootstrapOptions } from './compose';

@@ -4,28 +4,26 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
-import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+import { SQL } from 'bun';
+
+import type { BootstrappedApp } from '#bootstrap/application';
+import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
+import { oidcAccessTokenHash } from '#core/auth/oauth/oidcIdToken';
+import { hashPassword } from '#core/auth/password';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
 	SelectedSession,
-} from '@getstrata/core/contracts/persistence';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import type { Model } from '@getstrata/core/database/model';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { generateTotp } from '@getstrata/core/security/totp';
-import { SQL } from 'bun';
+} from '#core/contracts/persistence';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec, protectMfaSecret } from '#core/crypto/mfaSecret';
+import type { Model } from '#core/database/model';
+import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
+import { AuthEvents } from '#core/security/securityEvents';
+import { generateTotp } from '#core/security/totp';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -57,7 +55,7 @@ async function installObserverFixture(app: string): Promise<void> {
 	let source = await readFile(path, 'utf8');
 
 	source =
-		'import {createServiceToken} from "@getstrata/core/contracts/token";\nimport {valueService} from "@getstrata/core/contracts/services";\nimport type {ModelObserver} from "@getstrata/core/database/definitions";\n' +
+		'import {createServiceToken} from "#core/contracts/token";\nimport {valueService} from "#core/contracts/services";\nimport type {ModelObserver} from "#core/database/definitions";\n' +
 		source;
 	source = source.replace(
 		/class User extends (defineAccountModel\(\{.*?\}\)) \{\}/s,
@@ -989,7 +987,7 @@ for (const tenancy of ['rls'] as const) {
 
 				// The framework account services of the installed package, as the app composes them.
 				const { createAccountServices } = await import(
-					Bun.resolveSync('@getstrata/bootstrap/auth/accounts', app)
+					Bun.resolveSync('#bootstrap/auth/accounts', app)
 				);
 
 				const emails = await accountEmails(app);

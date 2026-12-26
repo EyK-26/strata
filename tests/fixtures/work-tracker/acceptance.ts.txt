@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { accountsOf, bootApplication, buildApplication } from "@getstrata/bootstrap/application";
+import { accountsOf, bootApplication, buildApplication } from "#bootstrap/application";
 import definition from "./src/app.ts";
-import { hashPassword } from "@getstrata/core/auth/password";
-import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
+import { hashPassword } from "#core/auth/password";
+import { createFieldEncryptionCodec } from "#core/crypto/fieldEncryption";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
 const { accounts } = accountsOf(definition);
@@ -50,7 +50,7 @@ function merge(response:Response,previous=""){
   for(const cookie of response.headers.getSetCookie()){const [key,...value]=cookie.split(";")[0]!.split("=");jar.set(key!,value.join("="));}
   return [...jar].map(([key,value])=>key+"="+value).join("; ");
 }
-type Selected=import("@getstrata/core/contracts/persistence").SelectedSession;
+type Selected=import("#core/contracts/persistence").SelectedSession;
 let maintenance:Awaited<ReturnType<typeof bootApplication<"command">>>|undefined;
 const invoke=<T>(work:(db:Selected)=>Promise<T>)=>{
   const run=maintenance?.operations;

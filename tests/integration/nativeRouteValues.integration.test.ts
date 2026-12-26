@@ -1,19 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { asset, defineRoutes } from '@getstrata/bootstrap/routes';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { applyMiddlewareToRoutes } from '@getstrata/core/http/middleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { createApplication } from '@getstrata/core/runtime/application';
 import type { BunRequest, Server } from 'bun';
+
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { asset, defineRoutes } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { applyMiddlewareToRoutes } from '#core/http/middleware';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { createApplication } from '#core/runtime/application';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import {
@@ -404,7 +402,7 @@ describe('native route values at the framework server boundary', () => {
 test('public module route composition wraps actual native callbacks and static Responses without granting identity policy', async () => {
 	const { createHttpKernel } = await import('../../src/bootstrap/httpKernel');
 
-	const { runWithRequestMeta } = await import('@getstrata/core/http/requestMetaContext');
+	const { runWithRequestMeta } = await import('#core/http/requestMetaContext');
 
 	const events: string[] = [];
 
@@ -442,7 +440,7 @@ test('public module route composition wraps actual native callbacks and static R
 	await invoke({ kind: 'command' }, (ports) =>
 		ports.database.execute({ text: 'CREATE TABLE static_privilege_rows (id INTEGER)', params: [] }),
 	);
-	const middleware: import('@getstrata/core/http/middleware').Middleware[] = [
+	const middleware: import('#core/http/middleware').Middleware[] = [
 		async (request, next) =>
 			runWithRequestMeta({ ...currentRequestMeta(), userAgent: 'module-owned' }, async () => {
 				events.push('outer.before');

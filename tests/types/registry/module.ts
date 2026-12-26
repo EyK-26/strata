@@ -1,6 +1,7 @@
-/** A module whose keys start with its name lists them as `web:<module>` and `api:<module>`. */
-import type { UrlFor } from '@getstrata/bootstrap/routes';
 import { defineRoutes, get } from '@getstrata/framework/routes';
+
+/** A module whose keys start with its name lists them as `web:<module>` and `api:<module>`. */
+import type { UrlFor } from '#bootstrap/routes';
 
 const api = defineRoutes({ 'tasks.index': get('/tasks', () => null) });
 

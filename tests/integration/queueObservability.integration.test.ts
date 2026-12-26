@@ -1,19 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+import { RedisClient } from 'bun';
+
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
 import {
 	INFLIGHT_SAMPLE_LIMIT,
 	readRedisQueueSnapshot,
 	renderRedisQueueMetrics,
-} from '@getstrata/core/queue/queueMetrics';
+} from '#core/queue/queueMetrics';
 import {
 	queueKeyForPriority,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
 	streamRetryKey,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { restoreEnvVar } from '../helpers/restoreEnv';

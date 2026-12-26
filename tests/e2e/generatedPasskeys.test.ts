@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 import type { Page } from 'playwright';
+
+import { generateTotp } from '#core/security/totp';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
@@ -105,7 +106,7 @@ for (const api of [false, true]) {
 					}
 				}
 
-				const server = command(join(cwd, 'node_modules/@getstrata/cli/cli.ts'), 'start');
+				const server = command(join(cwd, 'node_modules/.bin/strata'), 'start');
 
 				try {
 					for (let i = 0; i < 100; i++) {

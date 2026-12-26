@@ -1,27 +1,23 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import {
-	CACHE_TOKEN,
-	type CacheLike,
-	CORE_CACHE_BACKEND_TOKEN,
-} from '@getstrata/core/cache/tokens';
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
+import { createCacheBindings } from '#bootstrap/bindings/cache';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CACHE_TOKEN, type CacheLike, CORE_CACHE_BACKEND_TOKEN } from '#core/cache/tokens';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
 	type ExecutionOperations,
-} from '@getstrata/core/contracts/executionOperations';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+} from '#core/contracts/executionOperations';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type CommandScope,
 	createApplication,
 	type ExecutionContext,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 

@@ -6,21 +6,21 @@ import {
 	createAccountServices,
 	createGuestServices,
 	defineAccountDirectory,
-} from '@getstrata/bootstrap/auth/accounts';
-import { establishedAuthReader } from '@getstrata/core/auth/authReader';
-import { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { hashApiToken } from '@getstrata/core/auth/tokenHash';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
+} from '#bootstrap/auth/accounts';
+import { establishedAuthReader } from '#core/auth/authReader';
+import { OidcProvider } from '#core/auth/oauth/oidcProvider';
+import { hashPassword } from '#core/auth/password';
+import { hashApiToken } from '#core/auth/tokenHash';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import {
 	createCsrfTokenCookie,
 	resolveCsrfTokenForRequest,
 	verifyCsrfToken,
-} from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+} from '#core/http/csrfToken';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
+import type { MailMessage, MailSender } from '#core/mail/mailer';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
 
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import type {

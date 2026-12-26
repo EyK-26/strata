@@ -1,13 +1,9 @@
-import { Policy, routePolicy } from '@getstrata/core/auth/policy';
-import {
-	composeMiddleware,
-	type Middleware,
-	type RouteHandler,
-} from '@getstrata/core/http/middleware';
-import { withErrorHandling, withJsonErrorHandling } from '@getstrata/core/http/response';
-import type { RouteRequest } from '@getstrata/core/http/route';
-import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
-import { bindRouteModel } from '@getstrata/core/http/routeModelBinding';
+import { Policy, routePolicy } from '#core/auth/policy';
+import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
+import { withErrorHandling, withJsonErrorHandling } from '#core/http/response';
+import type { RouteRequest } from '#core/http/route';
+import { withMiddleware } from '#core/http/routeMiddleware';
+import { bindRouteModel } from '#core/http/routeModelBinding';
 
 /** The framework's own kernel, compiled against source only; not executed. */
 import type { HttpKernel } from '../../src/bootstrap/httpKernel';
@@ -19,7 +15,7 @@ export function routeHandlerContracts(
 	request: ItemRequest,
 	plain: Request,
 	server: Bun.Server<{ session: string }>,
-	ports: import('@getstrata/bootstrap/contracts').BusinessRequestPorts,
+	ports: import('#bootstrap/contracts').BusinessRequestPorts,
 ): void {
 	kernel.route(
 		withJsonErrorHandling(async (req) => new Response(req.url)),
@@ -151,7 +147,7 @@ export function routeDeclarationContracts(
 ) {
 	const handler = async (request: Request) => new Response(request.url);
 
-	const declared: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+	const declared: import('#core/contracts/di').AppRouteDeclarations = {
 		'/items': { GET: kernel.route(handler), POST: kernel.route(handler) },
 		'/health': new Response('ok'),
 		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
@@ -161,7 +157,7 @@ export function routeDeclarationContracts(
 		'/disabled': false,
 	};
 
-	const compiled: import('@getstrata/core/contracts/di').AppRouteMap = {
+	const compiled: import('#core/contracts/di').AppRouteMap = {
 		'/items': { GET: kernel.route(handler), POST: new Response('created', { status: 201 }) },
 		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
 		'/upgrade': (request: Request, server: Bun.Server<undefined>) =>
@@ -172,7 +168,7 @@ export function routeDeclarationContracts(
 
 	void [declared, compiled];
 
-	const unknownMethod: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+	const unknownMethod: import('#core/contracts/di').AppRouteDeclarations = {
 		// @ts-expect-error TRACE is not an executable route method.
 		'/items': { TRACE: kernel.route(handler) },
 	};

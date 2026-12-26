@@ -1,6 +1,5 @@
-import { getBindingPorts } from '#strata-orm-internal';
-
 import type { Model } from '../model.ts';
+import { getBindingPorts } from '../ormInternal';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasOneRelation } from '../relationships.ts';
 import type { TableQuery } from '../tableQuery.ts';

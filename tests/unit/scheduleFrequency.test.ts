@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { every, Schedule } from '@getstrata/core/scheduler/schedule';
+import { every, Schedule } from '#core/scheduler/schedule';
 
 test('calendar helpers register ordinary schedules using local wall time', () => {
 	const tasks = new Schedule();

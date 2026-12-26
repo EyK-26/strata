@@ -1,7 +1,7 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
+import type { MigrationDatabase } from '#core/database/migrations/types';
+import type { DatabaseConnectionOptions } from '#core/database/session';
+import { isProductionEnv } from '#core/runtime/appEnv';
 import {
 	assertPostgresApplicationDatabase,
 	openPostgresAdminConnection,
@@ -12,7 +12,7 @@ import {
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	resolvePostgresAdminUrl,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
@@ -219,7 +219,7 @@ export async function withMigrationStatusDatabase<T>(
 
 	const expected = postgresDatabaseNameFromUrl(options.url);
 
-	const { createBunSqlPool } = await import('@getstrata/core/database/bunSql');
+	const { createBunSqlPool } = await import('#core/database/bunSql');
 
 	const connection = createBunSqlPool({ ...options, url, max: 1 });
 

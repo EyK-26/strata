@@ -1,5 +1,5 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
+import { isProductionEnv } from '#core/runtime/appEnv';
 
 interface LoginRateLimitConfig {
 	maxAttempts: number;

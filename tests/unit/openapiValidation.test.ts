@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import type { OpenApiSpec } from '@getstrata/core/openapi/generator';
-import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
+import type { OpenApiSpec } from '#core/openapi/generator';
+import { validateOpenApiSpec } from '#core/openapi/validate';
 
 function spec(overrides: Partial<OpenApiSpec> = {}): OpenApiSpec {
 	return {

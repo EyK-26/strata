@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
 
-import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
-import { intendedUrlTtlSeconds } from '@getstrata/core/auth/intendedUrlCookie';
+import { createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';
+import { intendedUrlTtlSeconds } from '#core/auth/intendedUrlCookie';
 import {
 	createPasswordConfirmCookie,
 	passwordConfirmTtlSeconds,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { sessionTtlSeconds } from '@getstrata/core/auth/sessionCookie';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
-import { createOAuthState } from '@getstrata/core/security/oauthState';
-import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
+} from '#core/auth/passwordConfirmCookie';
+import { sessionTtlSeconds } from '#core/auth/sessionCookie';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { resolveMaxUploadBytes } from '#core/http/uploads';
+import { createOAuthState } from '#core/security/oauthState';
+import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 const features = { users: true, cookie: false, token: true, signedUrls: false };
 

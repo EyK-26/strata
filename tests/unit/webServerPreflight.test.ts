@@ -1,15 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/server';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { generateOpenApiSpec } from '#core/openapi/generator';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';

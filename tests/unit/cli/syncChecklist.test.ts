@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { columnSamples } from '../../../packages/strata-cli/src/columnSamples';
-import type { ColumnDescription } from '../../../packages/strata-cli/src/databaseInspection';
-import type { ModelSource } from '../../../packages/strata-cli/src/modelFiles';
-import { requestRules, testValue } from '../../../packages/strata-cli/src/scaffold/renderFields';
-import { addedChecklist, columnSpec } from '../../../packages/strata-cli/src/syncChecklist';
+import { columnSamples } from '#cli/columnSamples';
+import type { ColumnDescription } from '#cli/databaseInspection';
+import type { ModelSource } from '#cli/modelFiles';
+import { requestRules, testValue } from '#cli/scaffold/renderFields';
+import { addedChecklist, columnSpec } from '#cli/syncChecklist';
 
 const column = (
 	name: string,
@@ -166,7 +166,7 @@ test('an added account reference gets the member rule only where rows are isolat
 			`import { activeWorkspaceMember } from "somewhere";
 import {
   rule,
-} from "@getstrata/core/validation/rules";
+} from "#core/validation/rules";
 
 class Request {
   protected override databaseRules() {

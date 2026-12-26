@@ -1,12 +1,12 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
 import {
 	type BufferedLogOptions,
 	BufferedLogSink,
 	Logger,
 	type LogSink,
 	standardLogSink,
-} from '@getstrata/core/logging/logger';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+} from '#core/logging/logger';
+import { isProductionEnv } from '#core/runtime/appEnv';
 
 export const loggingEnvSchema = defineEnvSchema({
 	LOG_LEVEL: { oneOf: ['debug', 'info', 'warn', 'error'] as const, default: 'info' },

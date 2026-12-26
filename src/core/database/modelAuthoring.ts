@@ -1,3 +1,6 @@
+import type { ServiceToken } from '../contracts/token';
+
+import { snapshotTable } from './definitionSnapshot';
 import type {
 	AnyModelDefinition,
 	ModelAttributeOptions,
@@ -5,15 +8,10 @@ import type {
 	ModelHooks,
 	ModelObserver,
 	ModelState,
-} from '@getstrata/core/database/definitions';
-import { defineModel as defineDefinition } from '@getstrata/core/database/definitions';
-
-import { Model } from '#strata-orm-runtime';
-
-import type { ServiceToken } from '../contracts/token';
-
-import { snapshotTable } from './definitionSnapshot';
+} from './definitions';
+import { defineModel as defineDefinition } from './definitions';
 import type { CastType } from './modelAttributes';
+import { Model } from './ormRuntime';
 import type { TableDefinition } from './table';
 
 const fieldBrand: unique symbol = Symbol('database.model.field');

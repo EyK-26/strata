@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import FailedJobService from '@getstrata/core/queue/failedJobService';
+import FailedJobService from '#core/queue/failedJobService';
 
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';

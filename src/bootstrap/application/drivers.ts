@@ -1,16 +1,12 @@
-import { MAIL_TOKEN, STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
 import {
 	createMailDriver,
 	type MailDriver,
 	Mailer,
 	type MailSender,
 	resolveSmtpConfig,
-} from '@getstrata/core/mail/mailer';
-import {
-	assertStorageDriver,
-	type Storage,
-	type StorageDriver,
-} from '@getstrata/core/storage/storage';
+} from '#core/mail/mailer';
+import { assertStorageDriver, type Storage, type StorageDriver } from '#core/storage/storage';
 
 import type { AssemblyStep } from './assembly';
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
+import { collectQueueMetrics } from '#core/queue/queueMetrics';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

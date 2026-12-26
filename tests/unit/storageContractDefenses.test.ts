@@ -9,7 +9,7 @@ import {
 	type TemporaryUrlOptions,
 	type TemporaryUrlStorage,
 	temporaryUrlStorage,
-} from '@getstrata/core/storage/storage';
+} from '#core/storage/storage';
 
 function signer(storage: StorageManager): TemporaryUrlStorage {
 	const capability = temporaryUrlStorage(storage);

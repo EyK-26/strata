@@ -1,4 +1,4 @@
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { PrometheusRegistry } from '../metrics/prometheus';
 
 import type { Middleware } from './middleware';
 import { currentRequestMeta, requestMethod } from './requestMetaContext';

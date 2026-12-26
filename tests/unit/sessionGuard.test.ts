@@ -1,19 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import { resolveAbilitiesForRole } from '@getstrata/core/auth/abilityCatalog';
+import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
 import {
 	createSessionCookie,
 	createSessionReader,
 	sessionCookieName,
 	sessionCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/sessionCookie';
-import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
+} from '#core/auth/sessionCookie';
+import { SessionGuard } from '#core/auth/sessionGuard';
 import {
 	AuthAccountNotFoundError,
 	type AuthSessionValidity,
 	type AuthUserDirectory,
-} from '@getstrata/core/contracts/authUserDirectory';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
+} from '#core/contracts/authUserDirectory';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 
 function requestWithSession(userId = 1): Request {
 	const cookie =

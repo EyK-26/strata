@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { FormRequest, validationEndpoint } from '@getstrata/core/http/formRequest';
+import { FormRequest, validationEndpoint } from '#core/http/formRequest';
 import {
 	createTranslator,
 	rule,
 	validateObject,
 	validationObjectSchema,
 	type ValidationRule,
-} from '@getstrata/core/validation/rules';
+} from '#core/validation/rules';
 
 test('conditional rules use only explicitly submitted sibling values', () => {
 	const schema = {

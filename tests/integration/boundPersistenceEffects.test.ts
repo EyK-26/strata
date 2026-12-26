@@ -1,10 +1,10 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService, valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService, valueService } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	type AfterCommitModelContext,
 	type AfterCommitModelListener,
@@ -15,16 +15,15 @@ import {
 	type MutationAction,
 	type MutationRow,
 	type TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-
-import { getBindingPorts } from '#strata-orm-internal';
-import { getModelBinding } from '#strata-orm-runtime';
+} from '#core/database/definitions';
+import type { RawPool } from '#core/database/driverPorts';
+import { Model } from '#core/database/model';
+import { getBindingPorts } from '#core/database/ormInternal';
+import { getModelBinding } from '#core/database/ormRuntime';
+import type { TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	createIsolatedPostgres,
@@ -508,7 +507,7 @@ test('declared after-commit listeners share one frozen publication context with 
 		construct: (state, binding) => new EffectNote(state, binding),
 	});
 
-	const contexts: import('@getstrata/core/database/definitions').AfterCommitModelContext[] = [];
+	const contexts: import('#core/database/definitions').AfterCommitModelContext[] = [];
 
 	const database = await createIsolatedPostgres('b3_effects');
 

@@ -1,15 +1,15 @@
 /** Installed public route collection and real HTTP precedence contract. */
 import assert from 'node:assert/strict';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import type { Application } from '@getstrata/core/contracts/application';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { bootApplication } from '#bootstrap/application';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import type { AppModule } from '#bootstrap/contracts';
+import { mergeWebRoutes } from '#bootstrap/createWebRoutes';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { defineRoutes, get, post } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
+import type { Application } from '#core/contracts/application';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 
 const { default: definition } = await import(new URL('../app.ts', import.meta.url).href);
 let owner: Application | undefined;

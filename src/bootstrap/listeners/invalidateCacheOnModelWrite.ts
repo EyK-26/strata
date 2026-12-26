@@ -1,7 +1,7 @@
-import { resolveTenantCacheScope } from '@getstrata/core/cache/tenantCacheScope';
-import type { CacheLike } from '@getstrata/core/cache/tokens';
-import { service, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
+import { resolveTenantCacheScope } from '#core/cache/tenantCacheScope';
+import type { CacheLike } from '#core/cache/tokens';
+import { service, type ServiceDeclaration } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import type {
 	AfterCommitModelRegistration,
 	AfterCommitModelScheduler,
@@ -10,19 +10,19 @@ import type {
 	ModelDefinition,
 	ModelEffectsDeclaration,
 	TypedModelEffect,
-} from '@getstrata/core/database/definitions';
+} from '#core/database/definitions';
 import {
 	type AnyModelClass,
 	isModelClass,
 	type Model,
 	modelEffects,
 	modelTable,
-} from '@getstrata/core/database/model';
-import type { DurableListener } from '@getstrata/core/events/outbox';
-import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import { appLogger } from '@getstrata/core/logging/logger';
-import { transportErrorCodes } from '@getstrata/core/mail/mailer';
-import type { QueueDispatcher } from '@getstrata/core/queue';
+} from '#core/database/model';
+import type { DurableListener } from '#core/events/outbox/index';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import { appLogger } from '#core/logging/logger';
+import { transportErrorCodes } from '#core/mail/mailer';
+import type { QueueDispatcher } from '#core/queue/index';
 
 import { cacheTagsForModelWrite } from '../cache/modelCacheTags';
 import type { AppModule } from '../contracts';

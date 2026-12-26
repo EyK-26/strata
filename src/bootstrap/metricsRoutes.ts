@@ -5,27 +5,24 @@ import {
 	renderDatabasePoolMetrics,
 	renderTransactionAcquisitionMetrics,
 	type TransactionAcquisitionMetrics,
-} from '@getstrata/core/database/acquisitionMetrics';
-import { NotFoundError } from '@getstrata/core/errors/http';
-import { type OutboxMetricsCollector, renderOutboxMetrics } from '@getstrata/core/events/outbox';
-import { errorResponse } from '@getstrata/core/http/response';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+} from '#core/database/acquisitionMetrics';
+import { NotFoundError } from '#core/errors/http';
+import { type OutboxMetricsCollector, renderOutboxMetrics } from '#core/events/outbox/index';
+import { errorResponse } from '#core/http/response';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 import {
 	type FailedJobMetricsCollector,
 	readRedisQueueSnapshot,
 	type RedisQueueSnapshotOptions,
 	renderFailedJobMetrics,
 	renderRedisQueueMetrics,
-} from '@getstrata/core/queue/queueMetrics';
+} from '#core/queue/queueMetrics';
 import {
 	type QueueWorkerTransport,
 	renderQueueWorkerMetrics,
-} from '@getstrata/core/queue/queueWorkerTransport';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import {
-	renderTracingMetrics,
-	type TracingRuntime,
-} from '@getstrata/core/tracing/tracingMiddleware';
+} from '#core/queue/queueWorkerTransport';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { renderTracingMetrics, type TracingRuntime } from '#core/tracing/tracingMiddleware';
 
 import type {
 	ObservedPasswordResetDispatcher,

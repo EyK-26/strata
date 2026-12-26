@@ -1,32 +1,22 @@
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import {
-	resourceService,
-	service,
-	type ServiceDeclaration,
-} from '@getstrata/core/contracts/services';
-import {
-	assertServiceToken,
-	createServiceToken,
-	serviceTokenKey,
-} from '@getstrata/core/contracts/token';
-import { PersistenceError } from '@getstrata/core/database/errors';
+import type { OpenOutcome } from '../contracts/application';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '../contracts/executionContext';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '../contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '../contracts/executionOwnership';
+import { resourceService, service, type ServiceDeclaration } from '../contracts/services';
+import { assertServiceToken, createServiceToken, serviceTokenKey } from '../contracts/token';
+
+import type { DatabaseConnectionOptions, DatabaseDefinition, RawPool } from './driverPorts';
+import { PersistenceError } from './errors';
+import { DatabaseManager } from './manager';
+import { type PreparedRegistry, prepareRegistry, snapshotRegistry } from './modelRegistry';
+import { createDatabaseOwnership, DATABASE_OWNERSHIP_TOKEN } from './ormInternal';
+import { createRawPostgresPool } from './rawPostgres';
+import { createDatabaseSession } from './sessionFactory';
 import {
 	DATABASE_MANAGER_TOKEN,
 	DATABASE_POOL_METRICS_TOKEN,
 	DATABASE_SESSION_TOKEN,
-} from '@getstrata/core/database/tokens';
-
-import { createDatabaseOwnership, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
-
-import type { OpenOutcome } from '../contracts/application';
-
-import type { DatabaseConnectionOptions, DatabaseDefinition, RawPool } from './driverPorts';
-import { DatabaseManager } from './manager';
-import { type PreparedRegistry, prepareRegistry, snapshotRegistry } from './modelRegistry';
-import { createRawPostgresPool } from './rawPostgres';
-import { createDatabaseSession } from './sessionFactory';
+} from './tokens';
 
 function invalid(): never {
 	throw new PersistenceError('DATABASE_CONFIG_INVALID');

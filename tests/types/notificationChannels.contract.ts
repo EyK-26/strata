@@ -1,7 +1,7 @@
-import type { JobManifestEntry } from '@getstrata/bootstrap';
-import { MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import type { MailSender } from '@getstrata/core/mail/mailer';
-import { sendMarkdownMail } from '@getstrata/core/mail/markdownMailable';
+import type { JobManifestEntry } from '#bootstrap/discovery';
+import { MAIL_TOKEN } from '#core/contracts/serviceTokens';
+import type { MailSender } from '#core/mail/mailer';
+import { sendMarkdownMail } from '#core/mail/markdownMailable';
 import {
 	createNotificationDelivery,
 	createNotificationDispatcher,
@@ -9,9 +9,9 @@ import {
 	type Notification,
 	type NotificationChannel,
 	type NotificationChannels,
-} from '@getstrata/core/notifications';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+} from '#core/notifications/index';
+import type { QueueDispatcher } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 /** Compiled by check; intentionally not executed. */
 import { ServiceContainer } from '../../src/core/contracts/container';

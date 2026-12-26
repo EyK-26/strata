@@ -3,23 +3,24 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
 import {
 	createFieldEncryptionCodec,
 	createFieldEncryptionKeyring,
 	emailLookupForQuery,
 	revealEmail,
-} from '@getstrata/core/crypto/fieldEncryption';
+} from '#core/crypto/fieldEncryption';
 import {
 	createFieldEncryptionRotationMigration,
 	type FieldEncryptionRotationOptions,
 	runFieldEncryptionRotationBatch,
-} from '@getstrata/core/crypto/fieldEncryptionRotation';
-import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import { op } from '@getstrata/core/database/model';
-import { Schema } from '@getstrata/core/database/schema';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { SQL } from 'bun';
+} from '#core/crypto/fieldEncryptionRotation';
+import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
+import { op } from '#core/database/model';
+import { Schema } from '#core/database/schema/index';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
@@ -539,7 +540,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 		await owner.unsafe(`CREATE SCHEMA ${schema}; GRANT USAGE ON SCHEMA ${schema} TO strata_app`);
 		await owner.begin(async (tx) => {
 			await tx.unsafe(`SET LOCAL search_path TO ${schema}`);
-			const { RLS_HELPER_SQL } = await import('@getstrata/core/tenant/enableTenantRls');
+			const { RLS_HELPER_SQL } = await import('#core/tenant/enableTenantRls');
 
 			await tx.unsafe(RLS_HELPER_SQL);
 			await createFieldEncryptionRotationMigration('rotation', { rls: true }).up(
@@ -648,7 +649,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 	}
 });
 
-test('Postgres published entrypoints resume and serialize maintenance batches across three processes', async () => {
+test('Postgres maintenance batches resume and serialize across three processes', async () => {
 	const admin = process.env.MIGRATION_DATABASE_URL;
 
 	if (!admin) {
@@ -661,7 +662,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 
 	const root = new SQL(postgresUrlOptions(admin));
 
-	const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-published-consumer-'));
+	const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-consumer-'));
 
 	const consumerTsconfig = join(consumerDirectory, 'tsconfig.json');
 
@@ -724,7 +725,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 				expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
 				// A runner that loses the checkpoint claim fails closed and reruns from the
 				// persisted checkpoint; every successful batch must still advance it exactly once.
-				const program = `import{defineTable,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const table=defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{url:process.env.ROTATION_DATABASE_URL}}})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,table,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
+				const program = `import{defineTable}from ${JSON.stringify(resolve('src/core/database/table.ts'))};import{createApplication}from ${JSON.stringify(resolve('src/core/runtime/application.ts'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('src/core/database/bindings.ts'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('src/core/database/tokens.ts'))};import{runFieldEncryptionRotationBatch as shared}from ${JSON.stringify(resolve('src/core/crypto/fieldEncryptionRotation.ts'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('src/core/crypto/fieldEncryption.ts'))};const table=defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{url:process.env.ROTATION_DATABASE_URL}}})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,table,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
 
 				const actors = await Promise.all(
 					Array.from({ length: 3 }, async () => {
@@ -784,7 +785,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 test('explicit development fresh reset drops populated checkpoints while rollback remains protected', () =>
 	withIsolatedPostgres(async (isolated) => {
 		const { freshDatabase, migrateDatabase, rollbackDatabase } =
-			await import('@getstrata/core/database/migrations/runner');
+			await import('#core/database/migrations/runner');
 
 		const db = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 

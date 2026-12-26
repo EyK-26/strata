@@ -2,14 +2,10 @@
 import {
 	CORE_EXECUTION_CONTEXT_TOKEN,
 	type ExecutionContext,
-} from '@getstrata/core/contracts/executionContext';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type {
-	Application,
-	CommandScope,
-	ExecutionEnvelope,
-} from '@getstrata/core/runtime/application';
+} from '#core/contracts/executionContext';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { Application, CommandScope, ExecutionEnvelope } from '#core/runtime/application';
 
 export function executionContracts(app: Application, scope: CommandScope) {
 	const Count = createServiceToken<number>('execution value');

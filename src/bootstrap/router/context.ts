@@ -1,8 +1,8 @@
 /** The one object a declared handler receives. What it may not use is read when asked for. */
 
-import type { PolicyAuthorizer } from '@getstrata/core/auth/policy';
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-import { parsePaginationQuery } from '@getstrata/core/http/pagination';
+import type { PolicyAuthorizer } from '#core/auth/policy';
+import { UnauthorizedError } from '#core/errors/http';
+import { parsePaginationQuery } from '#core/http/pagination';
 
 import type { BusinessRequestPorts } from '../persistenceContracts';
 

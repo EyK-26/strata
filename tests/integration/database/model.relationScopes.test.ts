@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
-import { DB, Model, op } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, type ModelDefinition } from '#core/database/definitions';
+import { DB, Model, op } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { assertRelatedTable } from '../../../src/core/database/tablePorts';
 import { getTableBinding } from '../../../src/core/database/tableQuery';

@@ -1,4 +1,4 @@
-import { createQueueQuarantineCommands } from '../../../packages/strata-cli/src/queueQuarantine';
+import { createQueueQuarantineCommands } from '#cli/queueQuarantine';
 
 import { bootQueueApplication } from './queueApplication';
 

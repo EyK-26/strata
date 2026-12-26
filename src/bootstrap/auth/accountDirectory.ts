@@ -1,14 +1,14 @@
-import { isValidAuthVersion } from '@getstrata/core/auth/accountState';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { verifyAccountPassword } from '@getstrata/core/auth/password';
-import { hashApiToken, readApiToken } from '@getstrata/core/auth/tokenHash';
+import { isValidAuthVersion } from '#core/auth/accountState';
+import type { AuthUser } from '#core/auth/authContext';
+import { verifyAccountPassword } from '#core/auth/password';
+import { hashApiToken, readApiToken } from '#core/auth/tokenHash';
 import {
 	AuthAccountNotFoundError,
 	type AuthUserDirectory,
 	type AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import type { ScopedPolicy, SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { AnyModelClass, AuthoredModelClass, Model } from '@getstrata/core/database/model';
+} from '#core/contracts/authUserDirectory';
+import type { ScopedPolicy, SelectedSession } from '#core/contracts/persistence';
+import type { AnyModelClass, AuthoredModelClass, Model } from '#core/database/model';
 
 // Only the model identity and the columns consumed by this adapter are required.
 // Application models retain their own additional fields and methods.

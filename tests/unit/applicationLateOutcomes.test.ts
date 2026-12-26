@@ -1,11 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import {
-	createApplication,
-	type OpenOutcome,
-	type ResourceSpec,
-} from '@getstrata/core/runtime/application';
+import { createApplication, type OpenOutcome, type ResourceSpec } from '#core/runtime/application';
 
 import {
 	bounded,

@@ -1,12 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import type {
-	ExecutionPersistence,
-	PersistenceInvocation,
-} from '@getstrata/core/contracts/persistence';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { currentTenantId } from '#core/tenant/tenantContext';
 
 import { createHttpPersistence } from '../../../src/bootstrap/httpPersistence';
 import { withPolicyPersistence } from '../../helpers/policyPersistence';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { useApplication } from '@getstrata/bootstrap/testing';
+import { useApplication } from '@getstrata/framework/testing';
 import { test } from 'bun:test';
 
 const app = useApplication();

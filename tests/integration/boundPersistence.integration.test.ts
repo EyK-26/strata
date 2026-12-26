@@ -1,22 +1,23 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
+import { SQL } from 'bun';
+
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
 import {
 	CORE_EXECUTION_OWNERSHIP_TOKEN,
 	type OwnedExecution,
-} from '@getstrata/core/contracts/executionOwnership';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { runWithScopedTenantTransaction } from '@getstrata/core/tenant/databaseTenantContext';
+} from '#core/contracts/executionOwnership';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { PersistenceError } from '#core/database/errors';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { runWithScopedTenantTransaction } from '#core/tenant/databaseTenantContext';
 import {
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_SERVER_VERSION_SQL,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createScopedPolicy } from '../../src/core/tenant/scopedDatabasePolicy';
@@ -376,7 +377,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 
 for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as const) {
 	test(`native readiness ${mode} selects PostgreSQL before transport and closes the owned pool once`, async () => {
-		const { resourceService } = await import('@getstrata/core/contracts/services');
+		const { resourceService } = await import('#core/contracts/services');
 
 		const { createDatabaseReadinessBindings } =
 			await import('../../src/bootstrap/databaseReadiness');
@@ -397,9 +398,9 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 		const pool = bindings.find((declaration) => declaration.kind === 'resource');
 
 		assert.ok(pool);
-		type RawPool = import('@getstrata/core/database/driverPorts').RawPool;
+		type RawPool = import('#core/database/driverPorts').RawPool;
 
-		type ResourceSpec<T> = import('@getstrata/core/contracts/application').ResourceSpec<T>;
+		type ResourceSpec<T> = import('#core/contracts/application').ResourceSpec<T>;
 
 		const originalCreate = pool.create as (...dependencies: unknown[]) => ResourceSpec<RawPool>;
 
@@ -426,68 +427,65 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 				}),
 			],
 			overrides: [
-				resourceService(
-					pool.token as import('@getstrata/core/contracts/token').ServiceToken<RawPool>,
-					{
-						lifetime: 'application',
-						dependencies: pool.dependencies,
-						create: (...dependencies) => {
-							const specification = originalCreate(...dependencies);
+				resourceService(pool.token as import('#core/contracts/token').ServiceToken<RawPool>, {
+					lifetime: 'application',
+					dependencies: pool.dependencies,
+					create: (...dependencies) => {
+						const specification = originalCreate(...dependencies);
 
-							return {
-								...specification,
-								open: async (context: Parameters<typeof specification.open>[0]) => {
-									const outcome = await specification.open(context);
+						return {
+							...specification,
+							open: async (context: Parameters<typeof specification.open>[0]) => {
+								const outcome = await specification.open(context);
 
-									if (!outcome.ok) {
-										return outcome;
+								if (!outcome.ok) {
+									return outcome;
+								}
+
+								const original = outcome.value;
+
+								const execute: RawPool['execute'] = async <Row>(
+									statement: import('#core/database/driverPorts').SqlStatement,
+								): Promise<readonly Row[]> => {
+									queries.push(statement.text);
+									const rows = await original.execute<Row>(statement);
+
+									if (statement.text.includes('FROM pg_roles')) {
+										observedRole = rows as readonly {
+											rolname: string;
+											rolsuper: boolean;
+											rolbypassrls: boolean;
+											owns_rls_tables: boolean;
+										}[];
+
+										if (mode === 'missing-role-protocol') {
+											return [];
+										} // Explicit controlled empty-result fault after actual native query.
 									}
 
-									const original = outcome.value;
+									return rows;
+								};
 
-									const execute: RawPool['execute'] = async <Row>(
-										statement: import('@getstrata/core/database/driverPorts').SqlStatement,
-									): Promise<readonly Row[]> => {
-										queries.push(statement.text);
-										const rows = await original.execute<Row>(statement);
+								// The native pool is frozen: delegate its actual operations through
+								// an explicit observation adapter rather than intercepting its properties.
+								const tracked: RawPool = {
+									dialect: original.dialect,
+									capabilities: original.capabilities,
+									execute,
+									checkout: (options) => original.checkout(options),
+									close: () => original.close(),
+								};
 
-										if (statement.text.includes('FROM pg_roles')) {
-											observedRole = rows as readonly {
-												rolname: string;
-												rolsuper: boolean;
-												rolbypassrls: boolean;
-												owns_rls_tables: boolean;
-											}[];
+								return { ok: true as const, value: tracked };
+							},
+							close: (owned, context) => {
+								closes++;
 
-											if (mode === 'missing-role-protocol') {
-												return [];
-											} // Explicit controlled empty-result fault after actual native query.
-										}
-
-										return rows;
-									};
-
-									// The native pool is frozen: delegate its actual operations through
-									// an explicit observation adapter rather than intercepting its properties.
-									const tracked: RawPool = {
-										dialect: original.dialect,
-										capabilities: original.capabilities,
-										execute,
-										checkout: (options) => original.checkout(options),
-										close: () => original.close(),
-									};
-
-									return { ok: true as const, value: tracked };
-								},
-								close: (owned, context) => {
-									closes++;
-
-									return specification.close?.(owned, context);
-								},
-							};
-						},
+								return specification.close?.(owned, context);
+							},
+						};
 					},
-				),
+				}),
 			],
 			transports: [
 				{

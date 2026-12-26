@@ -1,19 +1,19 @@
 /** Compiled contracts; not executed. */
 
-import type { AuthReader } from '@getstrata/core/auth/authReader';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { DatabaseTokenGuard } from '@getstrata/core/auth/guard';
-import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
+import type { AuthReader } from '#core/auth/authReader';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { DatabaseTokenGuard } from '#core/auth/guard';
+import { SessionGuard } from '#core/auth/sessionGuard';
 import type {
 	AuthAccountLookup,
 	AuthBearerResolver,
 	AuthCredentialVerifier,
 	AuthEmailLookup,
 	AuthSessionValidity,
-} from '@getstrata/core/contracts/authUserDirectory';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
-import { createRequireAuthMiddleware } from '@getstrata/core/http/requireAuthMiddleware';
+} from '#core/contracts/authUserDirectory';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createAuthMiddleware } from '#core/http/authMiddleware';
+import { createRequireAuthMiddleware } from '#core/http/requireAuthMiddleware';
 
 export function authCapabilityContracts(
 	accounts: AuthAccountLookup,

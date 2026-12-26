@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { FailedJobService } from '@getstrata/core/queue/failedJobService';
-import type { FailedJobRecord } from '@getstrata/core/queue/types';
+import type { DatabaseSession } from '#core/database/session';
+import { FailedJobService } from '#core/queue/failedJobService';
+import type { FailedJobRecord } from '#core/queue/types';
 
 function createTableStub(initial: FailedJobRecord[] = []) {
 	const records = [...initial];

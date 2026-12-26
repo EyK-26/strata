@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test';
 
-import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
+import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
 import type {
 	ApplicationHttpExtensions,
 	RecordPolicyContext,
-} from '@getstrata/bootstrap/persistenceContracts';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/guard';
-import { Policy, PolicyGate, recordPolicy } from '@getstrata/core/auth/policy';
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import { ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
-import type { RouteRequest } from '@getstrata/core/http/route';
+} from '#bootstrap/persistenceContracts';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import type { AuthUser } from '#core/auth/authContext';
+import { absentAuth, authenticatedAuth, invalidAuth } from '#core/auth/guard';
+import { Policy, PolicyGate, recordPolicy } from '#core/auth/policy';
+import type { SelectedSession } from '#core/contracts/persistence';
+import { ForbiddenError, ValidationError } from '#core/errors/http';
+import type { RouteRequest } from '#core/http/route';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

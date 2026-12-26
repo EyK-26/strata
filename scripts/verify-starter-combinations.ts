@@ -17,18 +17,22 @@ assert.ok(queue === 'sync' || queue === 'redis');
 
 assert.ok(['api', 'react'].includes(frontend));
 assert.ok(mode !== 'sso' || frontend === 'react', 'Browser SSO requires React server views.');
-const fixture = await createGeneratedSecurityApp('none', [
-	`--frontend=${frontend}`,
-	'--auth=cookie',
-	'--tenancy=none',
-	'--cache=array',
-	`--queue=${queue}`,
-	'--mail=log',
-	'--no-scim',
-	'--no-metrics',
-	...(mode === 'sso' ? ['--oidc'] : []),
-	...(mode === 'webhook' ? ['--webhooks'] : []),
-]);
+const fixture = await createGeneratedSecurityApp(
+	'none',
+	[
+		`--frontend=${frontend}`,
+		'--auth=cookie',
+		'--tenancy=none',
+		'--cache=array',
+		`--queue=${queue}`,
+		'--mail=log',
+		'--no-scim',
+		'--no-metrics',
+		...(mode === 'sso' ? ['--oidc'] : []),
+		...(mode === 'webhook' ? ['--webhooks'] : []),
+	],
+	{ sources: true },
+);
 
 let active: ReturnType<typeof Bun.spawn> | undefined;
 
@@ -131,13 +135,10 @@ try {
 		APP_DATABASE_URL: fixture.runtimeUrl,
 	};
 
-	await run(
-		[process.execPath, join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'],
-		{
-			...env,
-			MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		},
-	);
+	await run([process.execPath, join(fixture.app, 'node_modules/.bin/strata'), 'migrate'], {
+		...env,
+		MIGRATION_DATABASE_URL: fixture.migrationUrl,
+	});
 	for (const name of [
 		'MIGRATION_DATABASE_URL',
 		'POSTGRES_PASSWORD',

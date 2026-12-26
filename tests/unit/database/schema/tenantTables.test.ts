@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { Schema } from '@getstrata/core/database/schema';
-import { enableTenantRlsSql } from '@getstrata/core/tenant/enableTenantRls';
+import { Schema } from '#core/database/schema/index';
+import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
 
 test('enableTenantRls publishes the table under the tenant isolation policy', () => {
 	expect(Schema.builder().enableTenantRls('projects').toSql()).toEqual([

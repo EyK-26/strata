@@ -1,13 +1,13 @@
 /** The types of the route declarations: what a handler receives and what a route set can name. */
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import type { CheckedRecordPolicy, RoutePolicy } from '@getstrata/core/auth/policy';
-import type { AnyModelClass } from '@getstrata/core/database/model';
-import type { FormRequestClass } from '@getstrata/core/http/formRequest';
-import type { Middleware } from '@getstrata/core/http/middleware';
-import type { PaginationQuery } from '@getstrata/core/http/pagination';
-import type { OpenApiSchema } from '@getstrata/core/openapi/registeredRoute';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import type { ViewResponseOptions } from '@getstrata/core/view';
+import type { AuthUser } from '#core/auth/authContext';
+import type { CheckedRecordPolicy, RoutePolicy } from '#core/auth/policy';
+import type { AnyModelClass } from '#core/database/model';
+import type { FormRequestClass } from '#core/http/formRequest';
+import type { Middleware } from '#core/http/middleware';
+import type { PaginationQuery } from '#core/http/pagination';
+import type { OpenApiSchema } from '#core/openapi/registeredRoute';
+import type { TenantContext } from '#core/tenant/tenantContext';
+import type { ViewResponseOptions } from '#core/view/index';
 
 import type { ModuleServices } from '../contracts';
 import type { RouteThrottleName, WebGuestHome } from '../httpRoutePolicy';

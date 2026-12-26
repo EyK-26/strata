@@ -90,14 +90,8 @@ jobs:
           worker=src/core/queue/redisStreamsWorker.ts
           base=$(git rev-parse --verify --end-of-options "$COMMERCE_BASE^{commit}")
           git show "$base:$worker" > "$control/$worker"
-          (
-            cd "$control"
-            bun install --frozen-lockfile --ignore-scripts
-            bun run build:framework
-            cd packages/strata-core
-            archive=$(npm pack --silent)
-            mv "$archive" "$control/redis-control.tgz"
-          )
+          archive=$(bun scripts/candidate-packages.ts "$control" "$control")
+          mv "$archive" "$control/redis-control.tgz"
           scripts/with-host-env.sh bun scripts/bench-commerce.ts results/redis.jsonl --base="$COMMERCE_BASE" --redis-control="$control/redis-control.tgz"
       - name: Compare generated shops in four balanced rounds
         if: ${{ !inputs.redis }}

@@ -1,13 +1,13 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import type { InProcessCronJob } from '@getstrata/core/scheduler/osCron';
+import type { InProcessCronJob } from '#core/scheduler/osCron';
 import {
 	assertScheduleExpression,
 	DEFAULT_SCHEDULE_RUN_EXPRESSION,
 	isScheduleExpressionDue,
 	OS_CRON_JOB_TITLE,
 	parseScheduleExpression,
-} from '@getstrata/core/scheduler/osCron';
+} from '#core/scheduler/osCron';
 
 describe('osCron helpers', () => {
 	test('parseScheduleExpression returns the next fire time', () => {
@@ -39,7 +39,7 @@ describe('osCron helpers', () => {
 
 describe('registerInProcessScheduleRunner', () => {
 	test('registers and stops an in-process cron job', async () => {
-		const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+		const { registerInProcessScheduleRunner } = await import('#core/scheduler/osCron');
 
 		let runs = 0;
 
@@ -63,7 +63,7 @@ describe('osCron edge cases', () => {
 	});
 
 	test('in-process runner awaits the scheduled callback and unrefs the job', async () => {
-		const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+		const { registerInProcessScheduleRunner } = await import('#core/scheduler/osCron');
 
 		let fire: (() => void | Promise<void>) | undefined;
 
@@ -103,7 +103,7 @@ describe('osCron edge cases', () => {
 
 	test('install and uninstall delegate to the OS cron boundary without touching crontab', async () => {
 		const { installOsScheduleRunner, uninstallOsScheduleRunner } =
-			await import('@getstrata/core/scheduler/osCron');
+			await import('#core/scheduler/osCron');
 
 		const calls: unknown[][] = [];
 
@@ -134,7 +134,7 @@ describe('osCron edge cases', () => {
 	});
 
 	test('install failures propagate to the caller', async () => {
-		const { installOsScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+		const { installOsScheduleRunner } = await import('#core/scheduler/osCron');
 
 		await expect(
 			installOsScheduleRunner('/srv/app/worker.ts', undefined, undefined, async () => {
@@ -155,7 +155,7 @@ test.each([
 ])(
 	'a runner failure before task dispatch logs no invented task identifiers (%#)',
 	async (failure) => {
-		const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+		const { registerInProcessScheduleRunner } = await import('#core/scheduler/osCron');
 
 		const log = spyOn(console, 'error').mockImplementation(() => {});
 

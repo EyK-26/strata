@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { parseOptionalPositiveIntQueryParam } from '@getstrata/core/http/validation';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
+import { CacheRepository } from '#core/cache/repository';
+import { FormRequest } from '#core/http/formRequest';
+import { parseOptionalPositiveIntQueryParam } from '#core/http/validation';
+import { WebFormRequest } from '#core/http/webFormRequest';
 
 import type { CacheStore } from '../../src/core/cache/store';
 

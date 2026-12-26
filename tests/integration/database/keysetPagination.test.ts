@@ -1,9 +1,9 @@
 import { expect, test as bunTest } from 'bun:test';
 
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
-import type { KeysetCursor } from '@getstrata/core/pagination';
+import { defineModel, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import type { TableQuery } from '#core/database/tableQuery';
+import type { KeysetCursor } from '#core/pagination/index';
 
 import type { SqlStatement } from '../../../src/core/database/driverPorts';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -82,8 +82,8 @@ async function withFixture(
 	work: (ports: {
 		pageQuery: TableQuery<Row, 'id'>;
 		db: { unsafe: <T>(text: string, params?: readonly unknown[]) => Promise<readonly T[]> };
-		Visible: import('@getstrata/core/database/definitions').BoundModel<Row, 'id', VisibleModel>;
-		Parent: import('@getstrata/core/database/definitions').BoundModel<Row, 'id', ParentModel>;
+		Visible: import('#core/database/definitions').BoundModel<Row, 'id', VisibleModel>;
+		Parent: import('#core/database/definitions').BoundModel<Row, 'id', ParentModel>;
 		statements: SqlStatement[];
 		collisionQuery: TableQuery<{ id: number; __STRATA_KEYSET_0: string }, 'id'>;
 	}) => unknown,

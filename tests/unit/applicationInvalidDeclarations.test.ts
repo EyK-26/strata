@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import type { CommandScope } from '@getstrata/core/contracts/application';
-import { resourceService, service, valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken, isServiceToken } from '@getstrata/core/contracts/token';
-import { createApplication } from '@getstrata/core/runtime/application';
+import type { CommandScope } from '#core/contracts/application';
+import { resourceService, service, valueService } from '#core/contracts/services';
+import { createServiceToken, isServiceToken } from '#core/contracts/token';
+import { createApplication } from '#core/runtime/application';
 
 test('ordinary service payloads with noncallable then data retain identity', async () => {
 	const Token = createServiceToken<{ then: number; label: string }>('ordinary.then.data');

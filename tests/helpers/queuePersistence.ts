@@ -1,8 +1,8 @@
-import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
-import { createApplication } from '@getstrata/core/runtime/application';
+import type { ServiceDeclaration } from '#core/contracts/services';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createSystemQueueServices } from '#core/queue/queueServices';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	cleanupIsolatedPostgres,
@@ -36,9 +36,7 @@ async function createQueuePersistenceFixture(declarations: readonly ServiceDecla
 		application = owner;
 		await startIsolatedPostgresApplication(owner, [database]);
 		const run = <T>(
-			work: (
-				database: import('@getstrata/core/database/session').DatabaseSession,
-			) => T | Promise<T>,
+			work: (database: import('#core/database/session').DatabaseSession) => T | Promise<T>,
 		) => owner.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
 
 		await run((db) =>
@@ -48,11 +46,7 @@ async function createQueuePersistenceFixture(declarations: readonly ServiceDecla
 				params: [],
 			}),
 		);
-		const invoke: import('@getstrata/core/queue/queueServices').QueueInvocation = (
-			envelope,
-			work,
-			options,
-		) =>
+		const invoke: import('#core/queue/queueServices').QueueInvocation = (envelope, work, options) =>
 			owner.run(
 				envelope,
 				(scope) => work({ database: scope.resolve(DATABASE_SESSION_TOKEN) }, scope.context),

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { defineModel, Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
+
+import { defineModel, Model } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { defined } from '../helpers/defined';

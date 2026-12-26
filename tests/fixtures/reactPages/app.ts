@@ -1,8 +1,8 @@
-import { defineModel, field } from '@getstrata/core/database/model';
+import { defineModel, field } from '#core/database/model';
 /** A small application for the pages in `resources/js`, over PostgreSQL with row-level security. */
-import { ValidationError } from '@getstrata/core/errors/http';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { rule } from '@getstrata/core/validation/rules';
+import { ValidationError } from '#core/errors/http';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { rule } from '#core/validation/rules';
 
 import { buildApplication, defineApplication } from '../../../src/bootstrap/application';
 import { defineAuth } from '../../../src/bootstrap/auth/accounts';

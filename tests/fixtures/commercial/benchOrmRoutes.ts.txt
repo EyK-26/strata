@@ -1,5 +1,5 @@
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { type Context, defineRoutes, get, view } from '@getstrata/bootstrap/routes';
+import type { AppModule } from '#bootstrap/contracts';
+import { type Context, defineRoutes, get, view } from '#bootstrap/routes';
 
 import Home from '../../../resources/js/pages/home.tsx';
 import Catalog from '../../../resources/js/pages/shop/catalog.tsx';

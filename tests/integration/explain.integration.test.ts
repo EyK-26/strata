@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { defineModel, field } from '@getstrata/core/database/model';
 import { SQL } from 'bun';
+
+import { defineModel, field } from '#core/database/model';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

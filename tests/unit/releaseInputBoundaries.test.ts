@@ -8,13 +8,7 @@ import { checkReleaseReadiness, parseReleaseTag } from '../../scripts/release-re
 
 const root = join(import.meta.dir, '../..');
 
-const names = [
-	'@getstrata/core',
-	'@getstrata/bootstrap',
-	'@getstrata/cli',
-	'@getstrata/starter',
-	'create-strata',
-];
+const names = ['@getstrata/framework', 'create-strata'];
 
 const invalid = [
 	'03.0.0',
@@ -61,7 +55,7 @@ describe('canonical stable release inputs', () => {
 	}
 
 	test('actual read-only bump CLI rejects invalid pins and normalizes outer whitespace', async () => {
-		const manifest = join(root, 'packages/strata-core/package.json');
+		const manifest = join(root, 'packages/strata-framework/package.json');
 
 		const before = await readFile(manifest, 'utf8');
 
@@ -87,7 +81,7 @@ describe('canonical stable release inputs', () => {
 });
 
 describe('authoritative npm version lookup', () => {
-	const name = '@getstrata/core';
+	const name = '@getstrata/framework';
 
 	test('keeps stable and prerelease keys from successful package metadata', async () => {
 		const versions = await fetchPublishedVersions(name, async (url) => {

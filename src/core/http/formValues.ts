@@ -1,5 +1,5 @@
-import { ValidationError } from '@getstrata/core/errors/http';
-import type { ValidationRule, ValidationSchema } from '@getstrata/core/validation/rules';
+import { ValidationError } from '../errors/http';
+import type { ValidationRule, ValidationSchema } from '../validation/rules';
 
 import type { PreservedFormValues } from './parseFormBody';
 

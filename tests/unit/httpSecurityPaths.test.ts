@@ -4,13 +4,9 @@ import {
 	loginRedirectLocation,
 	safeInternalRedirectPath,
 	sanitizeInternalPath,
-} from '@getstrata/core/http/safeInternalPath';
-import {
-	assertValidSignature,
-	hasValidSignature,
-	temporarySignedUrl,
-} from '@getstrata/core/http/signedUrl';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
+} from '#core/http/safeInternalPath';
+import { assertValidSignature, hasValidSignature, temporarySignedUrl } from '#core/http/signedUrl';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 
 const SECRET_KEYS = ['SIGNED_URL_SECRET', 'APP_KEY', 'SESSION_SECRET'] as const;
 

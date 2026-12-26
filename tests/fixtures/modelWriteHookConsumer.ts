@@ -1,10 +1,10 @@
 /** Installed native consumer: definitions are composed before the owning app starts. */
 import assert from 'node:assert/strict';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 type Row = { id: number; scope: string; label: string };
 type Attributes = Record<string, unknown>;

@@ -1,14 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
 
-import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { type RequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { currentTraceId } from '@getstrata/core/tracing/traceContext';
-import {
-	createTracingMiddleware,
-	createTracingRuntime,
-	type TracingRuntime,
-} from '@getstrata/core/tracing/tracingMiddleware';
 import {
 	type Context,
 	context,
@@ -18,6 +9,16 @@ import {
 } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
+
+import { CORE_TRACING_RUNTIME_TOKEN } from '#core/contracts/serviceTokens';
+import { type RequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { currentTraceId } from '#core/tracing/traceContext';
+import {
+	createTracingMiddleware,
+	createTracingRuntime,
+	type TracingRuntime,
+} from '#core/tracing/tracingMiddleware';
 
 import type { AssemblyContext } from '../../src/bootstrap/application/assembly';
 import { createTracingProvider } from '../../src/bootstrap/application/tracing';

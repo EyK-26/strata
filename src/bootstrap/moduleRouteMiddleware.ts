@@ -3,7 +3,7 @@ import type {
 	AppRouteEntry,
 	AppRouteMap,
 	AppRouteMethod,
-} from '@getstrata/core/contracts/di';
+} from '#core/contracts/di';
 
 import type { BusinessRouteHandler } from './persistenceContracts';
 import { inheritRouteRequestPolicy } from './requestPolicy';

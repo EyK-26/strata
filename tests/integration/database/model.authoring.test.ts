@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { AfterCommitModelListener } from '@getstrata/core/database/definitions';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { AfterCommitModelListener } from '#core/database/definitions';
 import {
 	DB,
 	defineModel,
@@ -13,8 +13,8 @@ import {
 	modelEffects,
 	modelFieldKind,
 	modelTable,
-} from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+} from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
 
 import { createClassModelDefinition } from '../../../src/core/database/modelAuthoring';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

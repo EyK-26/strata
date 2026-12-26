@@ -1,14 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	completePasswordLogin,
-	persistConsumedRecoveryHash,
-} from '@getstrata/core/auth/passwordLogin';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import { completePasswordLogin, persistConsumedRecoveryHash } from '#core/auth/passwordLogin';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import type { DatabaseSession } from '#core/database/session';
+import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
+import { generateTotp, generateTotpSecret } from '#core/security/totp';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

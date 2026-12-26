@@ -10,7 +10,7 @@ import { bootOnFreePort } from '../../helpers/freePort';
 import { createGeneratedCliApp } from '../../helpers/generatedCliApp';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
-const cli = resolve(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = resolve(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 let app: Awaited<ReturnType<typeof createGeneratedCliApp>>;
 

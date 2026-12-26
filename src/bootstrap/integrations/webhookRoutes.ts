@@ -1,16 +1,16 @@
+import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
+import { BadRequestError } from '#core/errors/http';
+import type { DurableListener } from '#core/events/outbox/index';
+import { jsonResponse } from '#core/http/response';
+import type { QueueDispatcher } from '#core/queue/index';
+
+import type { AppRouteMap } from '../contracts';
+import type { HttpKernel } from '../httpKernel';
 /**
  * Outbound webhooks, on with `webhooks` in `defineApplication`: subscription management routes and the
  * durable listener that turns a published `webhook.publish` event into deliveries.
  */
-import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
-import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { BadRequestError } from '@getstrata/core/errors/http';
-import type { DurableListener } from '@getstrata/core/events/outbox';
-import { jsonResponse } from '@getstrata/core/http/response';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-
-import type { AppRouteMap } from '../contracts';
-import type { HttpKernel } from '../httpKernel';
+import type { BusinessRouteHandler } from '../persistenceContracts';
 import { APPLICATION_WEBHOOKS, type OutboundWebhooks } from '../webhooks';
 
 /** Publish `webhook.publish` with `{ event, data }` inside the business transaction. */

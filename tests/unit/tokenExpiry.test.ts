@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
+import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

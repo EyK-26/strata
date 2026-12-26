@@ -1,22 +1,20 @@
 import { describe, expect, jest, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { createProductionQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
-
-import {
-	type QueueCommandApplication,
-	queueRetryCommand,
-} from '../../packages/strata-cli/src/queueFailed';
-import { createQueueQuarantineCommands } from '../../packages/strata-cli/src/queueQuarantine';
+import { type QueueCommandApplication, queueRetryCommand } from '#cli/queueFailed';
+import { createQueueQuarantineCommands } from '#cli/queueQuarantine';
+import { createProductionQueue, createQueueWorker } from '#core/queue/createAppQueue';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createRedisQueueQuarantine } from '#core/queue/queueQuarantine';
 
 const jobRegistry = new JobRegistry();
 
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
-import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
-import type { QueueServices } from '@getstrata/core/queue/queueServices';
+import { listen, RedisClient, SQL } from 'bun';
+
+import { Logger, runWithLogger } from '#core/logging/logger';
+import { readRedisQueueDepth } from '#core/queue/queueMetrics';
+import type { QueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
@@ -24,8 +22,7 @@ import {
 	streamDeadLetterKey,
 	streamQueueKey,
 	updateStreamReservation,
-} from '@getstrata/core/queue/redisQueue';
-import { listen, RedisClient, SQL } from 'bun';
+} from '#core/queue/redisQueue';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import {

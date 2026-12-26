@@ -1,11 +1,11 @@
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
-import { modelFieldKind } from '@getstrata/core/database/model';
+import type { AppRouteDeclarations } from '#core/contracts/di';
+import type { DatabaseDefinition } from '#core/database/bindings';
+import { modelFieldKind } from '#core/database/model';
 /**
  * What `defineApplication` derives from an auth configuration that names its users model: the account
  * directory, the account services, the framework's models and every account route.
  */
-import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
+import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
 
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies, AppModule, AppRouteMap } from '../contracts';

@@ -1,20 +1,16 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { Policy, PolicyDeniedError, PolicyGate } from '@getstrata/core/auth/policy';
-import {
-	NotFoundError,
-	PreconditionFailedError,
-	ValidationError,
-} from '@getstrata/core/errors/http';
-import { conditionalJsonResponse } from '@getstrata/core/http/conditionalResponse';
-import { etagFromResource } from '@getstrata/core/http/etag';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import type { AuthUser } from '#core/auth/authContext';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
+import { NotFoundError, PreconditionFailedError, ValidationError } from '#core/errors/http';
+import { conditionalJsonResponse } from '#core/http/conditionalResponse';
+import { etagFromResource } from '#core/http/etag';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
-} from '@getstrata/core/http/securedRouteModelBinding';
+} from '#core/http/securedRouteModelBinding';
 
 import {
 	enableDevAuthHeaders,

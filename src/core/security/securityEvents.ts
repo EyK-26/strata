@@ -1,4 +1,4 @@
-import { appLogger, type LogContext } from '@getstrata/core/logging/logger';
+import { appLogger, type LogContext } from '../logging/logger';
 
 type AuthEventLogger = {
 	info(message: string, context?: LogContext): void;

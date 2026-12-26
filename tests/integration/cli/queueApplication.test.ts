@@ -3,17 +3,18 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { DB } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
-import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { listen, RedisClient, SQL } from 'bun';
+
+import type { AppModule } from '#bootstrap/contracts';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { DB } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { FAILED_JOB_SERVICE_TOKEN } from '#core/queue/createAppQueue';
+import { Job, type JobContext } from '#core/queue/index';
+import type { JobRegistry } from '#core/queue/jobRegistry';
+import type { QueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 
 import type { BootstrapOptions } from '../../../src/bootstrap/application/compose';
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';

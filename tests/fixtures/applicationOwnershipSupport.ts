@@ -6,7 +6,7 @@ import type {
 	OpenOutcome,
 	ResourceSpec,
 	TransportDefinition,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 function deferred<T = void>() {
 	let resolve!: (value: T | PromiseLike<T>) => void;

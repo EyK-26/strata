@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
+import { RedisClient } from 'bun';
+
 import {
 	collectQueueMetrics,
 	type QueuePrioritySnapshot,
@@ -7,9 +9,8 @@ import {
 	readRedisQueueSnapshot,
 	type RedisQueueSnapshot,
 	renderRedisQueueMetrics,
-} from '@getstrata/core/queue/queueMetrics';
-import { queueKeyForPriority, streamQueueKey } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/queueMetrics';
+import { queueKeyForPriority, streamQueueKey } from '#core/queue/redisQueue';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { restoreEnvVar } from '../helpers/restoreEnv';

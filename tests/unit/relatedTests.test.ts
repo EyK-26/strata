@@ -19,10 +19,10 @@ describe('related tests', () => {
 		const from = at('src/bootstrap/application.ts');
 
 		expect(resolveSpecifier(from, './env')).toBe(at('src/bootstrap/env.ts'));
-		expect(resolveSpecifier(from, '@getstrata/core/config/envSchema')).toBe(
+		expect(resolveSpecifier(from, '#core/config/envSchema')).toBe(
 			at('src/core/config/envSchema.ts'),
 		);
-		expect(resolveSpecifier(from, '#strata-orm-runtime')).toBe(
+		expect(resolveSpecifier(from, '#core/database/ormRuntime')).toBe(
 			at('src/core/database/ormRuntime.ts'),
 		);
 		expect(resolveSpecifier(from, 'node:path')).toBeUndefined();

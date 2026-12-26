@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import {
 	createMemorySamlRequestCache,
 	SAML_REQUEST_TTL_MS,
-} from '@getstrata/core/auth/saml/samlRequestStore';
+} from '#core/auth/saml/samlRequestStore';
 
 test('memory SAML requests are scoped to a flow and expire at the request deadline', async () => {
 	const originalNow = Date.now;

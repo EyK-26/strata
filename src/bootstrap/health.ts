@@ -1,11 +1,12 @@
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
-import { HttpError } from '@getstrata/core/errors/http';
-import { errorResponse, jsonResponse } from '@getstrata/core/http/response';
 import { RedisClient } from 'bun';
+
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
+import { resourceService, type ServiceDeclaration } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
+import { HttpError } from '#core/errors/http';
+import { errorResponse, jsonResponse } from '#core/http/response';
 
 import { APPLICATION_SETTINGS } from './config';
 import type { AppDependencies } from './contracts';

@@ -1,19 +1,19 @@
 import {
 	createLoginAdmission,
 	type LoginThrottleOptions,
-} from '@getstrata/core/http/loginThrottleMiddleware';
+} from '#core/http/loginThrottleMiddleware';
 import {
 	createMemoryThrottleStore,
 	type DisposableMemoryThrottle,
-} from '@getstrata/core/http/memoryThrottleMiddleware';
-import { createRedisThrottleStore } from '@getstrata/core/http/redisThrottleStore';
+} from '#core/http/memoryThrottleMiddleware';
+import { createRedisThrottleStore } from '#core/http/redisThrottleStore';
 import {
 	admissionMiddleware,
 	assertThrottlePolicy,
 	type DisposableThrottle,
-} from '@getstrata/core/http/throttleMiddleware';
+} from '#core/http/throttleMiddleware';
 
-export { resolveLoginEmail } from '@getstrata/core/http/loginThrottleMiddleware';
+export { resolveLoginEmail } from '#core/http/loginThrottleMiddleware';
 function createMemoryLoginThrottleMiddleware(
 	options: LoginThrottleOptions,
 ): DisposableMemoryThrottle {

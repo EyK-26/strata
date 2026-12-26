@@ -1,7 +1,7 @@
-import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
-import type { QueueTenantResolver } from '@getstrata/core/queue/createAppQueue';
-import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
+import type { QueueTenantResolver } from '#core/queue/createAppQueue';
+import { resolveTenant } from '#core/tenant/resolveTenant';
+import type { TenantContext } from '#core/tenant/tenantContext';
 
 type DatabaseTenantResolver = (
 	database: SelectedSession,

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { EventBus } from '@getstrata/core/events';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { valueService } from '#core/contracts/services';
+import { EventBus } from '#core/events/index';
+import { createApplication } from '#core/runtime/application';
 
 import {
 	LISTENABLE_EVENT_BUS_TOKEN,
@@ -219,18 +219,17 @@ test('an event listener receives the services registered for listeners', async (
 test('model listeners attach to class and explicit definition writes after commit', async () => {
 	const { defineModelListener } = await import('../../src/bootstrap/listeners');
 
-	const { defineModel, field, Model } = await import('@getstrata/core/database/model');
+	const { defineModel, field, Model } = await import('#core/database/model');
 
-	const { defineTable } = await import('@getstrata/core/database/table');
+	const { defineTable } = await import('#core/database/table');
 
 	const { withBoundDatabase } = await import('../helpers/boundTableHarness');
 
-	const { service } = await import('@getstrata/core/contracts/services');
+	const { service } = await import('#core/contracts/services');
 
-	const { createServiceToken } = await import('@getstrata/core/contracts/token');
+	const { createServiceToken } = await import('#core/contracts/token');
 
-	const { CORE_EXECUTION_CONTEXT_TOKEN } =
-		await import('@getstrata/core/contracts/executionContext');
+	const { CORE_EXECUTION_CONTEXT_TOKEN } = await import('#core/contracts/executionContext');
 
 	const executionId = createServiceToken<string>('fixture.model-listener.execution');
 

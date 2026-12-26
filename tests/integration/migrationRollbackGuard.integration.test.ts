@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test';
 
+import { SQL } from 'bun';
+
 import {
 	freshDatabase,
 	guardMigrationRollback,
 	migrateDatabase,
 	rollbackDatabase,
-} from '@getstrata/core/database/migrations/runner';
-import type { Migration } from '@getstrata/core/database/migrations/types';
-import { Schema } from '@getstrata/core/database/schema';
-import { SQL } from 'bun';
+} from '#core/database/migrations/runner';
+import type { Migration } from '#core/database/migrations/types';
+import { Schema } from '#core/database/schema/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

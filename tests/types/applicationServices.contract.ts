@@ -1,26 +1,25 @@
 /** Compiled in source and clean packed consumers; this function is never executed. */
 
-import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
-import { createServiceToken as rootToken } from '@getstrata/core';
-import {
-	configEnum,
-	configInteger,
-	parseApplicationConfig,
-} from '@getstrata/core/config/applicationConfig';
+import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
+import { configEnum, configInteger, parseApplicationConfig } from '#core/config/applicationConfig';
 import {
 	aliasService,
 	resourceService,
 	service,
 	type ServiceDeclaration,
 	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
+} from '#core/contracts/services';
+import {
+	createServiceToken,
+	createServiceToken as rootToken,
+	type ServiceToken,
+} from '#core/contracts/token';
 import {
 	type CommandScope,
 	createApplication,
 	type OpenOutcome,
 	type ResourceSpec,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 interface Settings {
 	port: number;
@@ -314,8 +313,8 @@ export function applicationServiceContracts(scope: CommandScope): void {
 }
 
 // View ownership is explicit on every supported public surface.
-import * as PublicViews from '@getstrata/core/view';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import * as PublicViews from '#core/view/index';
+import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 const ownedErrorView: PublicViews.WebErrorView = PublicViews.createWebErrorView({
 	render(input) {

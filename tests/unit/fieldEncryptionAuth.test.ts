@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
+import { assertProductionSecrets } from '#bootstrap/secretsGuard';
 import {
 	createFieldEncryptionCodec,
 	emailLookupForQuery,
@@ -9,12 +9,8 @@ import {
 	protectEmail,
 	resolveFieldEncryptionKeyring,
 	revealEmail,
-} from '@getstrata/core/crypto/fieldEncryption';
-import {
-	createMfaSecretCodec,
-	protectMfaSecret,
-	revealMfaSecret,
-} from '@getstrata/core/crypto/mfaSecret';
+} from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec, protectMfaSecret, revealMfaSecret } from '#core/crypto/mfaSecret';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -189,11 +185,11 @@ test('missing or malformed configuration never treats identified ciphertext as p
 	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify(configuration());
 	expect(resolveFieldEncryptionKeyring(process.env)?.version).toBe(2);
 });
-test('separately bundled email and MFA entrypoints use the same configuration in three processes', async () => {
+test('email and MFA modules use the same configuration in three processes', async () => {
 	configure();
 	const config = process.env.KMS_ENCRYPTION_KEYRING;
 
-	const program = `import {createFieldEncryptionCodec} from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};import{createMfaSecretCodec}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/mfaSecret.js'))};const fields=createFieldEncryptionCodec(process.env);const secrets=createMfaSecretCodec(process.env);process.env.KMS_ENCRYPTION_KEYRING="invalid-after-assembly";const email=fields.protectEmail('User@example.test');const mfa=secrets.protectMfaSecret('secret');console.log(JSON.stringify({email:fields.revealEmail(email.storedEmail),lookup:fields.emailLookupForQuery('user@example.test'),storedLookup:email.emailLookup,mfa:secrets.revealMfaSecret(mfa),version:email.storedEmail.split(':').slice(0,3)}));`;
+	const program = `import {createFieldEncryptionCodec} from ${JSON.stringify(resolve('src/core/crypto/fieldEncryption.ts'))};import{createMfaSecretCodec}from ${JSON.stringify(resolve('src/core/crypto/mfaSecret.ts'))};const fields=createFieldEncryptionCodec(process.env);const secrets=createMfaSecretCodec(process.env);process.env.KMS_ENCRYPTION_KEYRING="invalid-after-assembly";const email=fields.protectEmail('User@example.test');const mfa=secrets.protectMfaSecret('secret');console.log(JSON.stringify({email:fields.revealEmail(email.storedEmail),lookup:fields.emailLookupForQuery('user@example.test'),storedLookup:email.emailLookup,mfa:secrets.revealMfaSecret(mfa),version:email.storedEmail.split(':').slice(0,3)}));`;
 
 	const snapshots = await Promise.all(
 		Array.from({ length: 3 }, async () => {

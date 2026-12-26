@@ -1,22 +1,23 @@
 import { expect, test } from 'bun:test';
 
-import { createModelCacheInvalidationListener } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { SQL } from 'bun';
+
+import { createModelCacheInvalidationListener } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
 	defineModel,
 	modelEffects,
 	type TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { withJsonErrorHandling } from '@getstrata/core/http/response';
-import { enableTenantRlsSql, RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { withJsonErrorHandling } from '#core/http/response';
+import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';

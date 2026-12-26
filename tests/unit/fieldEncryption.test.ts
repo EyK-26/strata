@@ -6,7 +6,7 @@ import {
 	isFieldEncryptionEnabled,
 	protectEmail,
 	revealEmail,
-} from '@getstrata/core/crypto/fieldEncryption';
+} from '#core/crypto/fieldEncryption';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 

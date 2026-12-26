@@ -1,16 +1,16 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
 	type BoundModel,
 	defineModel,
 	type ModelObserver,
-} from '@getstrata/core/database/definitions';
-import { applyCasts, dehydrateValue, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { applyCasts, dehydrateValue, Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

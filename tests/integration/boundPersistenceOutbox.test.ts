@@ -1,25 +1,26 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { defineDurableListener } from '@getstrata/bootstrap/listeners';
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { SQL } from 'bun';
+
+import { defineDurableListener } from '#bootstrap/listeners';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	defineModel,
 	modelEffects,
 	type TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 import {
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	type SqlOutbox,
-} from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { SQL } from 'bun';
+} from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -594,10 +595,10 @@ test('outbox worker validates configuration before acquisition and refuses polli
 	}
 });
 
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import type { RawPool } from '#core/database/driverPorts';
 
 for (const mode of ['missing-connection', 'postgres-single'] as const) {
 	test(`authentic outbox startup refuses ${mode} before transport and confirms actual acquired-resource cleanup`, async () => {

@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
-import { notFoundHtmlResponse } from '@getstrata/core/view';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import { notFoundHtmlResponse } from '#core/view/index';
+import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 import { buildModuleRoutes } from './buildModuleRoutes';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';

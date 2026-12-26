@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { createWebServer } from '#bootstrap/web/server';
 
 import { compileRouteMap, composeRouteMaps } from '../src/bootstrap/routeCompiler';
 

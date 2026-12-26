@@ -3,11 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import {
 	createMetadataAuthManager,
 	type MetadataAuthOptions,
-} from '@getstrata/bootstrap/auth/metadataAuthManager';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { DatabaseTokenGuard } from '@getstrata/core/auth/guard';
-import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+} from '#bootstrap/auth/metadataAuthManager';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { DatabaseTokenGuard } from '#core/auth/guard';
+import { SessionGuard } from '#core/auth/sessionGuard';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 

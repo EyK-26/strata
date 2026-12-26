@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import { buildGroupedSumQuery } from '@getstrata/core/database/query';
-import { hasMany } from '@getstrata/core/database/relationships';
-import { defineTable } from '@getstrata/core/database/table';
+import { currentSqlDialect } from '#core/database/dialect';
+import { buildGroupedSumQuery } from '#core/database/query';
+import { hasMany } from '#core/database/relationships';
+import { defineTable } from '#core/database/table';
 
 import { withTables } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';

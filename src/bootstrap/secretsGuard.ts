@@ -1,18 +1,15 @@
-import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import {
-	createScimTokenResolver,
-	parseScimTenantTokens,
-} from '@getstrata/core/security/scimTenantTokens';
+import { resolveFieldEncryptionKeyring } from '#core/crypto/fieldEncryption';
+import { envFlagEnabled, isProductionEnv } from '#core/runtime/appEnv';
+import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
+import { createScimTokenResolver, parseScimTenantTokens } from '#core/security/scimTenantTokens';
 import {
 	assertPostgresRoleCannotBypassRls,
 	isPostgresUrl,
 	type LivePostgresRole,
 	postgresRoleWarnings,
 	postgresUrlUsername,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { isRlsTenancy } from '@getstrata/core/tenant/tenancyConfig';
+} from '#core/tenant/enableTenantRls';
+import { isRlsTenancy } from '#core/tenant/tenancyConfig';
 
 import type { AccountCapabilityFlags } from './auth/accounts';
 import { createEnterpriseConfig } from './auth/enterpriseConfig';

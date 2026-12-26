@@ -1,5 +1,4 @@
-import { QueryInputError } from '@getstrata/core/database/errors';
-
+import { QueryInputError } from './errors';
 import {
 	normalizeDirection,
 	qualifyColumn,

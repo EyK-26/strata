@@ -1,6 +1,6 @@
-import { defineModel, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, Model } from '#core/database/model';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 const table = defineTable<{ id: number; stock: number }, 'id'>({
 	name: 'stock',

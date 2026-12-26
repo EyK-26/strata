@@ -1,31 +1,31 @@
 import { afterEach } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
-import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import type { AppDependencies } from '#bootstrap/contracts';
+import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
 import {
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import type { Application } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { csrfMiddlewareOptionsFromEnvironment } from '@getstrata/core/http/csrfMiddleware';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+} from '#core/auth/passwordConfirmCookie';
+import type { Application } from '#core/contracts/application';
+import type { CacheLike } from '#core/contracts/cache';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { csrfMiddlewareOptionsFromEnvironment } from '#core/http/csrfMiddleware';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { createApplication } from '#core/runtime/application';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import type { ServiceContainer } from '../../src/core/contracts/container';
 import type { DatabaseConnection } from '../../src/db/connection/createConnection';
-import type { CacheLike } from '../../src/types/services';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const defaultTestTenant = {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export function parseOptions([output, ...args]: string[]) {
 	assert(
 		output && !output.startsWith('-'),
-		'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl --base=COMMIT [--quick] [--shop-only] [--fixed-source] [--wire=MS | --redis-control=CORE.tgz]',
+		'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl --base=COMMIT [--quick] [--shop-only] [--fixed-source] [--wire=MS | --redis-control=FRAMEWORK.tgz]',
 	);
 	const values = new Map<string, string | undefined>();
 
@@ -29,7 +29,10 @@ export function parseOptions([output, ...args]: string[]) {
 	assert(base, 'Name the commit to compare the working tree with: --base=COMMIT');
 	const redisControl = values.get('--redis-control');
 
-	assert(!redisControl || redisControl.endsWith('.tgz'), 'Redis control must be a core tarball');
+	assert(
+		!redisControl || redisControl.endsWith('.tgz'),
+		'Redis control must be a framework tarball',
+	);
 	const wireInput = values.get('--wire');
 
 	const wire = wireInput === undefined ? null : Number(wireInput);

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import type { KeysetCursor } from '@getstrata/core/pagination';
 import { SQL } from 'bun';
+
+import type { TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import type { KeysetCursor } from '#core/pagination/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { defined } from '../helpers/defined';

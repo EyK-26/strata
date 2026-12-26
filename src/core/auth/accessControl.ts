@@ -1,6 +1,5 @@
-import { ForbiddenError } from '@getstrata/core/errors/http';
-
 import type { OrganizationMemberRole } from '../contracts/membership';
+import { ForbiddenError } from '../errors/http';
 
 import { type AuthUser, currentAuthUser } from './authContext';
 

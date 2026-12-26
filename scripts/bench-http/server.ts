@@ -1,29 +1,22 @@
-// Run from the temporary consumer directory against each checkout's built packages.
+// Run from a temporary directory inside a checkout, against its sources.
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { APPLICATION_SETTINGS } from '@getstrata/bootstrap/config';
-import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
-import { Logger } from '@getstrata/core/logging/logger';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
-
-// The installed package and its private composition token must come from the same build.
-const internal = new URL(
-	'../internal/ownedHttpRoute.js',
-	import.meta.resolve('@getstrata/bootstrap/routes'),
-);
-
-const { HTTP_PERSISTENCE_OPTIONS } = await import(internal.href);
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { APPLICATION_SETTINGS } from '#bootstrap/config';
+import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
+import type { HttpPersistenceOptions } from '#bootstrap/persistenceContracts';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { defineRoutes, get, post } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { LOGGER_TOKEN } from '#core/contracts/serviceTokens';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
+import { Logger } from '#core/logging/logger';
+import { createApplication } from '#core/runtime/application';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 const values = new Map<object, unknown>();
 

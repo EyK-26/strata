@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { getRouteInventory } from '#bootstrap/routePlan';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
+import { bootApplication } from '#bootstrap/application';
 import definition from './app.ts';
 import badgeModule from './modules/badge/index.ts';
 

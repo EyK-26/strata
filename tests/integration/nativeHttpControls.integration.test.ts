@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { composeMiddleware } from '@getstrata/core/http/middleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { createWebServer } from '#bootstrap/web/server';
+import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
+import { composeMiddleware } from '#core/http/middleware';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 
 function streamed(value: string) {
 	return new ReadableStream<Uint8Array>({

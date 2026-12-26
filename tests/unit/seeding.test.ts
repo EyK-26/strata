@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { DB } from '@getstrata/core/database/model';
+import { DB } from '#core/database/model';
 
 import * as accountCreation from '../../src/bootstrap/auth/accountCreation';
 import type { SeedContext } from '../../src/bootstrap/contracts';

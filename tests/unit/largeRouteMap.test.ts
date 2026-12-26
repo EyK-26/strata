@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
+import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 
 test('large route tables and socket-free dispatch agree on precedence, parameters and methods', async () => {
 	const literal = () => new Response('literal');

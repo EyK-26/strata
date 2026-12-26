@@ -1,13 +1,12 @@
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { hasVerifiedEmail } from '@getstrata/core/auth/emailVerification';
-import { createIntendedUrlCookieFromRequest } from '@getstrata/core/auth/intendedUrlCookie';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
-
+import { currentAuthUser } from '../auth/authContext';
 import type { AuthReader } from '../auth/authReader';
+import { hasVerifiedEmail } from '../auth/emailVerification';
+import { createIntendedUrlCookieFromRequest } from '../auth/intendedUrlCookie';
+import { ForbiddenError } from '../errors/http';
 
 import { requestPrefersJson } from './contentNegotiation';
 import type { Middleware } from './middleware';
+import { errorResponse } from './response';
 
 const UNVERIFIED_MESSAGE = 'Your email address is not verified.';
 

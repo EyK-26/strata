@@ -1,4 +1,4 @@
-import type { QueueDispatcher } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '#core/queue/index';
 
 /** A dispatcher that runs each job at once, for tests that need a queue but no transport. */
 function inlineQueue(): QueueDispatcher {

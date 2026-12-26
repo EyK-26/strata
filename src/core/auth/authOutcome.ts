@@ -1,4 +1,4 @@
-import { AuthAccountNotFoundError } from '@getstrata/core/contracts/authUserDirectory';
+import { AuthAccountNotFoundError } from '../contracts/authUserDirectory';
 
 import { isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';

@@ -1,13 +1,13 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { DatabaseManager } from '../../src/core/database/manager';
@@ -189,11 +189,11 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService } from '#core/contracts/services';
+import type { ServiceToken } from '#core/contracts/token';
+import type { RawPool } from '#core/database/driverPorts';
+import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
 
 test('configured connections cannot alias one physical pool into two persistence authorities', async () => {
 	const database = await createIsolatedPostgres('b3_composition');
@@ -312,9 +312,9 @@ test('configured connections cannot alias one physical pool into two persistence
 	}
 });
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 

@@ -1,8 +1,5 @@
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import {
-	type InProcessCronJob,
-	registerInProcessScheduleRunner,
-} from '@getstrata/core/scheduler/osCron';
+import type { ResourceSpec } from '#core/contracts/application';
+import { type InProcessCronJob, registerInProcessScheduleRunner } from '#core/scheduler/osCron';
 import {
 	createSchedulerLeaseStore,
 	type RedisSchedulerLeaseStore,
@@ -10,7 +7,7 @@ import {
 	type Schedule,
 	type SchedulerCoordinationSettings,
 	type SchedulerRunOptions,
-} from '@getstrata/core/scheduler/schedule';
+} from '#core/scheduler/schedule';
 
 export type InProcessCronSettings = SchedulerCoordinationSettings &
 	Omit<SchedulerRunOptions, 'signal' | 'coordination' | 'namespace'>;

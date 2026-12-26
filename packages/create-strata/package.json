@@ -23,7 +23,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "bun build ../strata-starter/cli.ts --outdir dist --target bun && rm -rf dist/templates && mkdir -p dist/templates && cp -r ../strata-starter/templates/. dist/templates && cp ../strata-starter/CHANGELOG.md CHANGELOG.md",
+		"build": "bun build cli.ts --outdir dist --target bun && rm -rf dist/templates && mkdir -p dist/templates && cp -r templates/. dist/templates",
 		"prepublishOnly": "bun run build"
 	},
 	"engines": {

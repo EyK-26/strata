@@ -1,5 +1,5 @@
 /** Return values the framework turns into responses with the request at hand. */
-import type { FlashMessage } from '@getstrata/core/http/flashSession';
+import type { FlashMessage } from '#core/http/flashSession';
 
 import type { NoExtra } from './pageTypes';
 import type { ViewOptions } from './types';

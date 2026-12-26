@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
-import type { SqlOutbox } from '@getstrata/core/events/outbox';
-import { withoutOverlapping } from '@getstrata/core/queue/job';
-import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
+import { defineJob } from '#bootstrap/jobs';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import { CACHE_TOKEN } from '#core/cache/tokens';
+import type { SqlOutbox } from '#core/events/outbox/index';
+import { withoutOverlapping } from '#core/queue/job';
+import { createJobFlowMigration, JobFlows } from '#core/queue/publicQueue';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withOutboxes } from '../helpers/outboxApplication';

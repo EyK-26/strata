@@ -1,10 +1,11 @@
-import type { TransportDefinition } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { createOutboxWorkerTransport, type SqlOutbox } from '@getstrata/core/events/outbox';
-import type { LogWriter } from '@getstrata/core/logging/logger';
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import type { Server } from 'bun';
+
+import type { TransportDefinition } from '#core/contracts/application';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import type { ServiceToken } from '#core/contracts/token';
+import { createOutboxWorkerTransport, type SqlOutbox } from '#core/events/outbox/index';
+import type { LogWriter } from '#core/logging/logger';
+import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 
 import type {
 	BootMode,

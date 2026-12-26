@@ -1,5 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { readRequestCookie } from '../http/cookies';
 import { safeInternalRedirectPath, sanitizeInternalPath } from '../http/safeInternalPath';
 import { isProductionEnv } from '../runtime/appEnv';

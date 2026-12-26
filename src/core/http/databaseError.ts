@@ -3,7 +3,7 @@ import {
 	mapDatabaseError,
 	PersistenceError,
 	QueryInputError,
-} from '@getstrata/core/database/errors';
+} from '../database/errors';
 import {
 	BadRequestError,
 	ConflictError,
@@ -11,7 +11,7 @@ import {
 	InternalServerError,
 	toHttpError,
 	UnprocessableEntityError,
-} from '@getstrata/core/errors/http';
+} from '../errors/http';
 
 function preserveCause(mapped: HttpError, cause: unknown): HttpError {
 	Object.defineProperty(mapped, 'cause', { value: cause, writable: true, configurable: true });

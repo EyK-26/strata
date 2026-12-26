@@ -1,5 +1,4 @@
-import { getBindingPorts } from '#strata-orm-internal';
-
+import { getBindingPorts } from '../ormInternal';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphOneRelation } from '../relationships.ts';
 import type { TableQuery } from '../tableQuery.ts';

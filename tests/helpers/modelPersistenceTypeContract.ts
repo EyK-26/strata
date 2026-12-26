@@ -34,11 +34,11 @@ async function verifyModelPersistenceRejections(app: string): Promise<void> {
 		{ code: 'database.model(Lead).repository();', diagnostic: 'TS2339' },
 		{ code: 'Lead.repository();', diagnostic: 'TS2339' },
 		{
-			code: 'export { BaseRepository } from "@getstrata/core/database/baseRepository";',
+			code: 'export { BaseRepository } from "#core/database/baseRepository";',
 			diagnostic: 'TS2307',
 		},
 		{
-			code: 'export { defineRepository } from "@getstrata/core/database/definitions";',
+			code: 'export { defineRepository } from "#core/database/definitions";',
 			diagnostic: 'TS2305',
 		},
 	];
@@ -46,7 +46,7 @@ async function verifyModelPersistenceRejections(app: string): Promise<void> {
 	const file = join(app, 'src/model-persistence-negative.ts');
 
 	const header =
-		'import {Lead, Stock, leads, stock, type LeadRecord} from "./model-persistence.contract"; import type {DatabaseSession} from "@getstrata/core/database/session"; declare const database:DatabaseSession; const table=database.table(leads);\n';
+		'import {Lead, Stock, leads, stock, type LeadRecord} from "./model-persistence.contract"; import type {DatabaseSession} from "#core/database/session"; declare const database:DatabaseSession; const table=database.table(leads);\n';
 
 	await writeFile(file, `${header}${cases.map((x) => x.code).join('\n')}\n`);
 	try {

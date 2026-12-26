@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
+import { bootApplication } from '@getstrata/framework/application';
 import definition from './app.ts';
 
 const [phase, first, second, ungranted, blocked, excessive, member, owner] = process.argv.slice(2);

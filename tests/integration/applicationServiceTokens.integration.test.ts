@@ -3,16 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { defineJob } from '@getstrata/bootstrap/jobs';
+import { SQL } from 'bun';
+
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import type { AppModule, ModuleServices } from '#bootstrap/contracts';
+import { defineJob } from '#bootstrap/jobs';
 import {
 	defineDurableListener,
 	defineEventListener,
 	defineModelListener,
-} from '@getstrata/bootstrap/listeners';
-import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
-import type { Application } from '@getstrata/core/contracts/application';
+} from '#bootstrap/listeners';
+import { type Context, defineRoutes, get } from '#bootstrap/routes';
+import type { Application } from '#core/contracts/application';
 import {
 	CACHE_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
@@ -23,19 +25,14 @@ import {
 	MAIL_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { service, type ServiceDeclaration, valueService } from '@getstrata/core/contracts/services';
-import {
-	createServiceToken,
-	type ServiceToken,
-	serviceTokenName,
-} from '@getstrata/core/contracts/token';
-import { defineModel, field } from '@getstrata/core/database/model';
-import type { MailSender } from '@getstrata/core/mail/mailer';
-import { Job, type JobContext, rateLimited, withoutOverlapping } from '@getstrata/core/queue/job';
-import { LocalStorageDriver } from '@getstrata/core/storage/storage';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { SQL } from 'bun';
+} from '#core/contracts/serviceTokens';
+import { service, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken, serviceTokenName } from '#core/contracts/token';
+import { defineModel, field } from '#core/database/model';
+import type { MailSender } from '#core/mail/mailer';
+import { Job, type JobContext, rateLimited, withoutOverlapping } from '#core/queue/job';
+import { LocalStorageDriver } from '#core/storage/storage';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	type ApplicationAuthServices,

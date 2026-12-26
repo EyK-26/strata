@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { pluckNumbers, projectAverage } from '../../src/core/database/tableAggregates';
 import { getTableBinding } from '../../src/core/database/tableQuery';

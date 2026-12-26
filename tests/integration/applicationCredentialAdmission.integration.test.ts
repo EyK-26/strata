@@ -4,13 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { AuthManager } from '@getstrata/core/auth/guard';
-import type { Application } from '@getstrata/core/contracts/application';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { AuthManager } from '#core/auth/guard';
+import type { Application } from '#core/contracts/application';
+import { createServiceToken } from '#core/contracts/token';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import type { CredentialAdmission } from '#core/http/throttleMiddleware';
 
 import {
 	type AppDefinition,

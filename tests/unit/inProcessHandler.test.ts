@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
+import { createInProcessHandler, createWebServer } from '#bootstrap/web/server';
 
 const environment = { APP_ENV: 'test', APP_DEBUG: 'false' };
 

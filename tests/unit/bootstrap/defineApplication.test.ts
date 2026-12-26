@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { defineRoutes, get, resource } from '@getstrata/bootstrap/routes';
-import { Policy } from '@getstrata/core/auth/policy';
-import { service, valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { defineRoutes, get, resource } from '#bootstrap/routes';
+import { Policy } from '#core/auth/policy';
+import { service, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 
 import {
 	accountsOf,
@@ -40,8 +40,8 @@ beforeAll(async () => {
 	await writeSourceTsconfig(join(root, 'tsconfig.json'));
 	await writeFile(
 		join(root, 'src/providers/Slow.ts'),
-		`import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+		`import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 export default service(createServiceToken<object>('test.slow'), {
 	create: () => { throw new Error('a service was constructed'); },
 });

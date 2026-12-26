@@ -4,12 +4,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BootMode } from '@getstrata/bootstrap/application';
-import { withMigrationDatabase } from '@getstrata/bootstrap/databaseCommands';
-import type { Application } from '@getstrata/core/contracts/application';
-import { MAIL_TOKEN, STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
+import type { BootMode } from '#bootstrap/application';
+import { withMigrationDatabase } from '#bootstrap/databaseCommands';
+import type { Application } from '#core/contracts/application';
+import { MAIL_TOKEN, STORAGE_TOKEN } from '#core/contracts/serviceTokens';
+import { createServiceToken } from '#core/contracts/token';
+import type { MailMessage, MailSender } from '#core/mail/mailer';
 
 import {
 	type AppDefinition,

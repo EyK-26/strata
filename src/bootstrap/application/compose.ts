@@ -1,39 +1,16 @@
 import { resolve } from 'node:path';
 
-import {
-	createPasswordResetDispatcher,
-	createTenantRunner,
-	type PasswordResetDispatcher,
-	passwordResetMaxPending,
-	type TenantRunner,
-} from '@getstrata/bootstrap/auth/accountWorkflows';
-import type { AppRouteMap } from '@getstrata/bootstrap/contracts';
-import {
-	createDatabaseReadinessBindings,
-	createTenantSchemaCheck,
-	migrationInventoryCheck,
-} from '@getstrata/bootstrap/databaseReadiness';
-import {
-	createHealthProbeBindings,
-	HEALTH_PROBES_TOKEN,
-	type HealthProbeRuntime,
-} from '@getstrata/bootstrap/health';
-import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
-import {
-	createMetricsRuntime,
-	type MetricsRuntimeOptions,
-} from '@getstrata/bootstrap/metricsRoutes';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
-import type { AuditExporter } from '@getstrata/core/audit/exportAuditLogs';
-import { apiTokenScheme } from '@getstrata/core/auth/guard';
-import { policyResourceName } from '@getstrata/core/auth/policy';
-import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
-import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import { composeEnvSchemas, type EnvSchema } from '@getstrata/core/config/envSchema';
-import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
-import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
+import type { Server } from 'bun';
+
+import type { AuditExporter } from '#core/audit/exportAuditLogs';
+import { apiTokenScheme } from '#core/auth/guard';
+import { policyResourceName } from '#core/auth/policy';
+import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
+import { clearSessionCookie, sessionBrowserCookieName } from '#core/auth/sessionCookie';
+import { composeEnvSchemas, type EnvSchema } from '#core/config/envSchema';
+import type { Application, ProviderDefinition } from '#core/contracts/application';
+import type { AppRouteDeclarations } from '#core/contracts/di';
+import type { PersistenceInvocation, SelectedSession } from '#core/contracts/persistence';
 import {
 	CACHE_TOKEN,
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
@@ -46,51 +23,50 @@ import {
 	MAIL_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { service, type ServiceDeclaration } from '@getstrata/core/contracts/services';
+} from '#core/contracts/serviceTokens';
+import { service, type ServiceDeclaration } from '#core/contracts/services';
 import {
 	createDeferredServices,
 	createServiceToken,
 	eraseServiceToken,
 	type ServiceToken,
 	serviceTokenName,
-} from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
-import { isModelClass, modelTable } from '@getstrata/core/database/model';
-import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
-import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
-import type { DurableListener } from '@getstrata/core/events/outbox';
+} from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { DatabaseDefinition } from '#core/database/bindings';
+import { isModelClass, modelTable } from '#core/database/model';
+import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
+import type { DatabaseConnectionOptions, DatabaseSession } from '#core/database/session';
+import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
+import type { DurableListener } from '#core/events/outbox/index';
 import {
 	createSqlOutboxBindings,
 	type OutboxWorkerTransport,
 	type SqlOutbox,
-} from '@getstrata/core/events/outbox';
-import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { ApplicationThrottles, ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
-import { runWithLogger } from '@getstrata/core/logging/logger';
-import type { MailDriver, MailSender } from '@getstrata/core/mail/mailer';
+} from '#core/events/outbox/index';
+import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import type { ApplicationThrottles, ThrottleStore } from '#core/http/throttleMiddleware';
+import { runWithLogger } from '#core/logging/logger';
+import type { MailDriver, MailSender } from '#core/mail/mailer';
+import type { QueueServices } from '#core/queue/createAppQueue';
 import type {
 	ApplicationQueue,
 	FailedJobReplayer,
 	QueueCapabilities,
 	QueueDispatcher,
-} from '@getstrata/core/queue';
-import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
-import { JOB_THROTTLE_TOKEN } from '@getstrata/core/queue/job';
-import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
-import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
-import { type AuthEventLogger, AuthEvents } from '@getstrata/core/security/securityEvents';
-import type { StorageDriver } from '@getstrata/core/storage/storage';
-import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
-import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
-import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import type { Server } from 'bun';
+} from '#core/queue/index';
+import { JOB_THROTTLE_TOKEN } from '#core/queue/job';
+import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import type { QueueWorkerTransport } from '#core/queue/queueWorkerTransport';
+import { defineProvider, normalizeExecutionEnvelope } from '#core/runtime/application';
+import { type FrontendMode, isViewsMode } from '#core/runtime/frontendMode';
+import { type AuthEventLogger, AuthEvents } from '#core/security/securityEvents';
+import type { StorageDriver } from '#core/storage/storage';
+import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
+import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
+import { resolveTenant } from '#core/tenant/resolveTenant';
+import type { TenantContext } from '#core/tenant/tenantContext';
 
 import {
 	createWorkspace,
@@ -101,6 +77,13 @@ import {
 import type { InitialAdminInput } from '../accountCommands';
 import { BILLING_TOKEN, ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
+import {
+	createPasswordResetDispatcher,
+	createTenantRunner,
+	type PasswordResetDispatcher,
+	passwordResetMaxPending,
+	type TenantRunner,
+} from '../auth/accountWorkflows';
 import type {
 	AccountCapabilityFlags,
 	AccountConfig,
@@ -116,7 +99,18 @@ import type { MetadataAuthOptions } from '../auth/metadataAuthManager';
 import { bootRefusal, redacted } from '../bootRefusal';
 import { buildModuleRoutes } from '../buildModuleRoutes';
 import { type CommandScope, createCommandScope } from '../commandScope';
-import type { AppDependencies, AppModule, ModuleServices, SeedContext } from '../contracts';
+import type {
+	AppDependencies,
+	AppModule,
+	AppRouteMap,
+	ModuleServices,
+	SeedContext,
+} from '../contracts';
+import {
+	createDatabaseReadinessBindings,
+	createTenantSchemaCheck,
+	migrationInventoryCheck,
+} from '../databaseReadiness';
 import type { JobManifestEntry } from '../discovery';
 import {
 	discover,
@@ -129,11 +123,14 @@ import {
 } from '../discovery';
 import { frameworkEnvSchema } from '../env';
 import { LISTENER_SERVICES_TOKEN } from '../eventBusToken';
+import { createHealthProbeBindings, HEALTH_PROBES_TOKEN, type HealthProbeRuntime } from '../health';
 import { throttleStoreFactory } from '../httpKernel';
 import type { IntegrationSelection } from '../integrations/compose';
 import { composeIntegrations } from '../integrations/compose';
 import type { ListenerDeclarations } from '../listeners';
+import { createModelCacheInvalidationEffects } from '../listeners/invalidateCacheOnModelWrite';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from '../membershipService';
+import { createMetricsRuntime, type MetricsRuntimeOptions } from '../metricsRoutes';
 import { composeMigrationCommands, type MigrationCommands } from '../migrationCommands';
 import {
 	assertGrantedAbilities,
@@ -150,6 +147,7 @@ import type {
 import { createPersistenceInvocation } from '../persistenceInvocation';
 import { SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { assertRedisServerVersion } from '../redisServerVersion';
+import { getRouteInventory } from '../routePlan';
 import { resourceTokenAbilities } from '../router/define';
 import { routeUrls } from '../router/registry';
 import type { UrlFor } from '../router/types';
@@ -158,6 +156,7 @@ import { createSeedRunner } from '../seeding';
 import { createPrivilegedTenantResolver } from '../tenantResolution';
 import { selectedTestDatabase } from '../testDatabase';
 import type { TestTools } from '../testing/tools';
+import type { NativeServerOptions } from '../web/server';
 
 import type { AssemblyStep } from './assembly';
 import { createBootAuth } from './authentication';
@@ -196,7 +195,7 @@ export interface BootstrapOptions {
 	testing?: {
 		readonly mail?: MailDriver;
 		/** Receives the log instead of the process streams. */
-		readonly log?: import('@getstrata/core/logging/logger').LogSink;
+		readonly log?: import('#core/logging/logger').LogSink;
 		readonly storage?: StorageDriver;
 		/** Replace a registered service by its token. */
 		readonly services?: readonly ServiceDeclaration[];
@@ -207,11 +206,11 @@ export interface BootstrapOptions {
 	environment?: Readonly<Record<string, string | undefined>>;
 	/** Schema changes are explicit in every environment. Defaults to false. */
 	migrate?: boolean;
-	transports?: readonly import('@getstrata/core/contracts/application').TransportDefinition[];
+	transports?: readonly import('#core/contracts/application').TransportDefinition[];
 	providers?: readonly ProviderDefinition[];
 	services?: readonly ServiceDeclaration[];
 	persistence?: Pick<
-		import('@getstrata/core/database/bindings').DatabaseDefinition,
+		import('#core/database/bindings').DatabaseDefinition,
 		'models' | 'modelEffects'
 	>;
 	/** Which transports the boot starts and which fields it returns; defaults to command. */
@@ -310,7 +309,7 @@ export interface BootstrappedAppFields {
 	 * QUEUE_TOKEN has it only if it also binds CORE_FAILED_JOB_REPLAYER_TOKEN.
 	 */
 	readonly queueCapabilities: QueueCapabilities;
-	queueServices: import('@getstrata/core/queue/createAppQueue').QueueServices;
+	queueServices: import('#core/queue/createAppQueue').QueueServices;
 	registry: JobRegistry;
 }
 
@@ -443,7 +442,7 @@ export interface ApplicationSettings extends ApplicationDriverFactories, Integra
 	/** The default of APP_NAME and APP_KEY_PREFIX. */
 	readonly name?: string;
 	readonly health?: (
-		database: import('@getstrata/core/database/session').DatabaseSession,
+		database: import('#core/database/session').DatabaseSession,
 	) => Promise<boolean>;
 	readonly http?: ApplicationHttpExtensions;
 	/** Additional application settings validated by preflight and by boot. */
@@ -1649,7 +1648,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			...composeModuleModels(await loadModels(options), await loadModules(options)),
 		]);
 
-		const { createBunSqlPool } = await import('@getstrata/core/database/bunSql');
+		const { createBunSqlPool } = await import('#core/database/bunSql');
 
 		const connection = createBunSqlPool({ ...dbOptions, max: 1 });
 

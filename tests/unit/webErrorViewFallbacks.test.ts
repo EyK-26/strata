@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { Logger, runWithLogger } from '#core/logging/logger';
 import {
 	createWebErrorView,
 	errorTemplateName,
 	renderKernelErrorChrome,
-} from '@getstrata/core/view/webErrorView';
+} from '#core/view/webErrorView';
 
 describe('web error view fallbacks', () => {
 	test('maps status codes to their application error templates', () => {

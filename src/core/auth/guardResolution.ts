@@ -1,8 +1,4 @@
-import {
-	absentAuth,
-	type AuthOutcome,
-	validatedAuthOutcome,
-} from '@getstrata/core/auth/authOutcome';
+import { absentAuth, type AuthOutcome, validatedAuthOutcome } from './authOutcome';
 
 /** Omitted schemes retain no-Authorization fallback; an empty list selects the guard for no request. */
 interface AuthGuard {

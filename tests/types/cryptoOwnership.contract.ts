@@ -2,8 +2,8 @@ import {
 	createFieldEncryptionCodec,
 	protectEmail,
 	resolveFieldEncryptionKeyring,
-} from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
+} from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
 
 function explicitCryptoOwnership() {
 	const fields = createFieldEncryptionCodec({ FEATURE_FIELD_ENCRYPTION: 'false' });

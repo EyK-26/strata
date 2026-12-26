@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { AfterCommitModelListener } from '@getstrata/core/database/definitions';
-import { defineModel } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import { errorResponse } from '@getstrata/core/http/response';
-import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
-import { defaultSmtpTransport, MailDeliveryUnavailableError } from '@getstrata/core/mail/mailer';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { AfterCommitModelListener } from '#core/database/definitions';
+import { defineModel } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { errorResponse } from '#core/http/response';
+import { webErrorResponse } from '#core/http/webErrorResponse';
+import { Logger, runWithLogger } from '#core/logging/logger';
+import { defaultSmtpTransport, MailDeliveryUnavailableError } from '#core/mail/mailer';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -246,7 +246,7 @@ describe('transaction composition', () => {
 
 				const business = async (
 					_request: Request,
-					ports: import('@getstrata/bootstrap/persistenceContracts').BusinessRequestPorts,
+					ports: import('#bootstrap/persistenceContracts').BusinessRequestPorts,
 				) => {
 					return ports.database.transaction(async (child) => {
 						await sql(child, 'INSERT INTO effects VALUES (1)');

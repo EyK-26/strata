@@ -3,22 +3,19 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { AuthManager } from '@getstrata/core/auth/guard';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { createWebServer } from '#bootstrap/web/server';
+import { AuthManager } from '#core/auth/guard';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
-import {
-	csrfTokenOptionsFromEnvironment,
-	resolveCsrfTokenForRequest,
-} from '@getstrata/core/http/csrfToken';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+} from '#core/http/csrfMiddleware';
+import { csrfTokenOptionsFromEnvironment, resolveCsrfTokenForRequest } from '#core/http/csrfToken';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';

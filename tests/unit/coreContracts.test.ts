@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { assertAppDependenciesComplete, resolveService } from '@getstrata/core/contracts/di';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { assertAppDependenciesComplete, resolveService } from '#core/contracts/di';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { createServiceToken } from '#core/contracts/token';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 
@@ -10,7 +10,7 @@ const invoke: PersistenceInvocation = async () => {
 	throw new Error('Persistence is not used by this contract fixture.');
 };
 
-describe('@getstrata/core contracts', () => {
+describe('core contracts', () => {
 	test('ServiceContainer resolves singleton and transient bindings', () => {
 		const container = new ServiceContainer();
 

@@ -2,22 +2,24 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import type { InitializedAppContext } from '@getstrata/bootstrap';
-import { bootApplication } from '@getstrata/bootstrap/application';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import type { Application } from '@getstrata/core/contracts/application';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import { bootApplication } from '#bootstrap/application';
+import type { InitializedAppContext } from '#bootstrap/application/context';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import type { Application } from '#core/contracts/application';
+import type { QueueServices } from '#core/queue/createAppQueue';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
 
 const jobRegistry = new JobRegistry();
+
+import { RedisClient } from 'bun';
 
 import {
 	createQueueWorkerTransport,
 	type QueueWorkerTransport,
-} from '@getstrata/core/queue/queueWorkerTransport';
+} from '#core/queue/queueWorkerTransport';
 import {
 	ensureStreamGroup,
 	QUEUE_DEFAULT_KEY,
@@ -28,10 +30,9 @@ import {
 	STREAM_GROUP,
 	streamQueueKey,
 	updateStreamReservation,
-} from '@getstrata/core/queue/redisQueue';
-import { appKeyPrefix } from '@getstrata/core/runtime/appKeyPrefix';
-import { RedisSchedulerLeaseStore } from '@getstrata/core/scheduler/schedule';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
+import { appKeyPrefix } from '#core/runtime/appKeyPrefix';
+import { RedisSchedulerLeaseStore } from '#core/scheduler/schedule';
 
 const url = process.env.REDIS_URL;
 const scope = process.env.APP_KEY_PREFIX;

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { createIdentifierLookups } from '@getstrata/core/tenant/scopedDatabasePolicy';
+import type { ScopedPolicy } from '#core/contracts/persistence';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { createIdentifierLookups } from '#core/tenant/scopedDatabasePolicy';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 

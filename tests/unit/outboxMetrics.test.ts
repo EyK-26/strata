@@ -1,8 +1,8 @@
 import { beforeEach, expect, test } from 'bun:test';
 
-import type { ReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { createOutboxMetricsCollector, renderOutboxMetrics } from '@getstrata/core/events/outbox';
+import type { ReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { createOutboxMetricsCollector, renderOutboxMetrics } from '#core/events/outbox/index';
 
 const states = [
 	'pending_due',
@@ -27,7 +27,7 @@ beforeEach(() => {
 		work(
 			{
 				dialect: postgresDialect,
-				execute: async <R>({ text }: import('@getstrata/core/database/driverPorts').SqlStatement) =>
+				execute: async <R>({ text }: import('#core/database/driverPorts').SqlStatement) =>
 					(text.includes('WITH snapshot_clock') ? rows : []) as R[],
 			},
 			() => 1000,

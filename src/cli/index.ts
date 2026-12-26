@@ -1,4 +1,4 @@
-import { runCli } from '../../packages/strata-cli/src/runCli';
+import { runCli } from '#cli/runCli';
 
 import { commands, contracts } from './register.ts';
 

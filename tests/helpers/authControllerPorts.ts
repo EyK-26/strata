@@ -1,5 +1,5 @@
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
-import { establishedAuthReader } from '@getstrata/core/auth/authReader';
+import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
+import { establishedAuthReader } from '#core/auth/authReader';
 
 export const authControllerPorts: BusinessRequestPorts = {
 	auth: establishedAuthReader,

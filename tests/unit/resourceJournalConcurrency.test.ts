@@ -1,7 +1,7 @@
 import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import type { CleanupContext, ResourceSpec } from '@getstrata/core/runtime/application';
+import type { CleanupContext, ResourceSpec } from '#core/runtime/application';
 
 import { createApplication } from '../../src/core/runtime/application';
 import { ResourceJournal } from '../../src/core/runtime/resourceJournal';

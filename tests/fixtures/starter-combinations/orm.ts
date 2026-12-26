@@ -2,16 +2,16 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
-import { bootApplication } from '@getstrata/bootstrap/application';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { ModelObserver } from '@getstrata/core/database/definitions';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import FailedJobService from '@getstrata/core/queue/failedJobService';
-import type { FailedJobRecord } from '@getstrata/core/queue/types';
+import { bootApplication } from '#bootstrap/application';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import type { ModelObserver } from '#core/database/definitions';
+import { defineModel, Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import FailedJobService from '#core/queue/failedJobService';
+import type { FailedJobRecord } from '#core/queue/types';
 
 const { default: definition } = await import(resolve('src/app.ts'));
 type OrderRow = { id: number; reference: string; status: string };

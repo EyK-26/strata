@@ -1,7 +1,6 @@
-import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
-
 import { numericAggregateValue, safeAggregateCount, scalarAggregateValue } from './aggregateValues';
 import type { TableBinding } from './definitions.ts';
+import { withDatabaseErrorHandling } from './errors';
 import {
 	buildCountQuery,
 	buildGroupedCountQuery,

@@ -3,14 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineJsonResource, paginatedResourceSchema } from '@getstrata/core/http/resources';
-import { generateOpenApiSpec, renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
+import { defineJsonResource, paginatedResourceSchema } from '#core/http/resources';
+import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generator';
 import type {
 	OpenApiOperation,
 	OpenApiSchema,
 	RegisteredRoute,
-} from '@getstrata/core/openapi/registeredRoute';
-import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
+} from '#core/openapi/registeredRoute';
+import { validateOpenApiSpec } from '#core/openapi/validate';
 
 const directory = await mkdtemp(join(tmpdir(), 'strata-sdk-client-'));
 

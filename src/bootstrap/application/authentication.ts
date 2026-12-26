@@ -1,15 +1,12 @@
-import type {
-	PasswordResetDispatcher,
-	TenantRunner,
-} from '@getstrata/bootstrap/auth/accountWorkflows';
 import {
 	ADMIN_ABILITIES,
 	MEMBER_ABILITIES,
 	resolveAbilitiesForRole,
-} from '@getstrata/core/auth/abilityCatalog';
-import type { MailSender } from '@getstrata/core/mail/mailer';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+} from '#core/auth/abilityCatalog';
+import type { MailSender } from '#core/mail/mailer';
+import type { AuthEvents } from '#core/security/securityEvents';
 
+import type { PasswordResetDispatcher, TenantRunner } from '../auth/accountWorkflows';
 import type { AppModule } from '../contracts';
 import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
 

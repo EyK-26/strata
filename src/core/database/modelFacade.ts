@@ -1,26 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type {
-	BoundModel,
-	ModelBinding,
-	ModelDefinition,
-	ModelState,
-} from '@getstrata/core/database/definitions';
-import {
-	isUniqueConstraintError,
-	QueryInputError,
-	RecordNotFoundError,
-} from '@getstrata/core/database/errors';
-
-import {
-	delegateOrmTerminal,
-	getBindingPorts,
-	ormTerminalRun,
-	withHydrationState,
-} from '#strata-orm-internal';
-
 import type { KeysetOptions } from '../pagination/index.ts';
 
+import type { BoundModel, ModelBinding, ModelDefinition, ModelState } from './definitions';
+import { isUniqueConstraintError, QueryInputError, RecordNotFoundError } from './errors';
 import { Model } from './model.ts';
 import { getModelBinding, inspectModelState } from './modelAccess.ts';
 import {
@@ -48,6 +31,12 @@ import type {
 	ModelRelationName,
 	RelatedRef,
 } from './modelRelationTypes';
+import {
+	delegateOrmTerminal,
+	getBindingPorts,
+	ormTerminalRun,
+	withHydrationState,
+} from './ormInternal';
 import { assertWriteData, isDatabaseScalar } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { assertWhereObject } from './queryWhere.ts';

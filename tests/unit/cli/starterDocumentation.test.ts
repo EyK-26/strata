@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import { renderAgentInstructions } from '../../../packages/strata-starter/src/renderAgentInstructions';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
+import { renderAgentInstructions } from '../../../packages/create-strata/src/renderAgentInstructions';
 import {
 	renderApiDocs,
 	renderReadme,
-} from '../../../packages/strata-starter/src/renderDocumentation';
+} from '../../../packages/create-strata/src/renderDocumentation';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 test('the API reference lists the selected enterprise sign-in routes a React app serves', () => {

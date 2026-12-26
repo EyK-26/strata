@@ -1,14 +1,14 @@
+import type { ExecutionContext } from '#core/contracts/application';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
 /** Positive installed model and table contracts. These functions are compiled without executing writes. */
-import type { AfterCommitModelContext as RootAfterCommitContext } from '@getstrata/core';
-import type { ExecutionContext } from '@getstrata/core/contracts/application';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import type {
 	AfterCommitModelContext,
+	AfterCommitModelContext as RootAfterCommitContext,
 	AfterCommitModelListener,
-} from '@getstrata/core/database/definitions';
-import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { defineModel, field, type ModelAttributes } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 export class Lead extends defineModel({
 	table: 'leads',

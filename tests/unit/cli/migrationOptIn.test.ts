@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { writeFakeApplication } from './fakeApplication';
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 for (const command of ['dev', 'start']) {
 	for (const migrate of [false, true]) {

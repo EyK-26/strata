@@ -4,24 +4,21 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { defineDurableListener } from '@getstrata/bootstrap/listeners';
+import { RedisClient, SQL } from 'bun';
+
+import { defineDurableListener } from '#bootstrap/listeners';
 import {
 	CACHE_TOKEN,
 	EVENTS_TOKEN,
 	MAIL_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import {
-	resourceService,
-	type ServiceDeclaration,
-	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineAccountModel, defineModel, field } from '@getstrata/core/database/model';
-import { Job } from '@getstrata/core/queue';
-import { safeFetch } from '@getstrata/core/security/safeFetch';
-import { RedisClient, SQL } from 'bun';
+} from '#core/contracts/serviceTokens';
+import { resourceService, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { defineAccountModel, defineModel, field } from '#core/database/model';
+import { Job } from '#core/queue/index';
+import { safeFetch } from '#core/security/safeFetch';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';

@@ -1,4 +1,4 @@
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
+import { defineRoutes, get } from '#bootstrap/routes';
 
 const pagesModule = {
 	name: 'pages',

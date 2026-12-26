@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import {
 	bounded,
@@ -11,8 +9,8 @@ import {
 	resource,
 } from './applicationOwnershipSupport.ts';
 
-const mode = process.argv[2] ?? 'packed';
-assert.ok(['packed', 'source-import', 'ignored-failures', 'pending-stop'].includes(mode));
+const mode = process.argv[2] ?? 'serve';
+assert.ok(['serve', 'source-import', 'ignored-failures', 'pending-stop'].includes(mode));
 
 let importEffects = 0;
 const originalServe = Bun.serve;
@@ -44,7 +42,7 @@ for (const method of ['on', 'once'] as const) {
 	} as typeof original;
 }
 
-const { createApplication } = await import('@getstrata/core/runtime/application');
+const { createApplication } = await import('#core/runtime/application');
 let setupCalls = 0;
 const unstarted = createApplication({
 	providers: [
@@ -73,20 +71,7 @@ await rejected(unstarted.start());
 
 if (mode === 'source-import') {
 	console.log(JSON.stringify({ mode, importEffects, noDatabaseRuntimeWitness: true }));
-} else if (mode === 'packed') {
-	const resolved = await realpath(
-		new URL(import.meta.resolve('@getstrata/core/runtime/application')),
-	);
-	const installed = await realpath(join(process.cwd(), 'node_modules/@getstrata/core'));
-	assert.ok(
-		resolved.startsWith(`${installed}/`),
-		`Consumer loaded an external source path: ${resolved}`,
-	);
-	assert.equal(
-		installed,
-		join(process.cwd(), 'node_modules/@getstrata/core'),
-		'Installed package must not be a workspace symlink',
-	);
+} else if (mode === 'serve') {
 	const events: string[] = [];
 	let app!: ReturnType<typeof createApplication>;
 	const listener = listenerFixture(
@@ -94,7 +79,7 @@ if (mode === 'source-import') {
 		(scope) => new Response(String(scope.config.value)),
 	);
 	app = createApplication({
-		config: { value: 'packed-owner' },
+		config: { value: 'owner' },
 		providers: [
 			{
 				name: 'same',
@@ -110,8 +95,8 @@ if (mode === 'source-import') {
 		await bounded(original);
 		const port = listener.server?.port;
 		assert.ok(port);
-		assert.equal(await (await fetch(listener.url())).text(), 'packed-owner');
-		assert.equal(await app.run((scope) => scope.config.value), 'packed-owner');
+		assert.equal(await (await fetch(listener.url())).text(), 'owner');
+		assert.equal(await app.run((scope) => scope.config.value), 'owner');
 		const stop = await bounded(app.stop());
 		assert.equal(stop.successful, true);
 		assert.equal((await app.completion).snapshot.cleanup, 'clean');
@@ -129,7 +114,6 @@ if (mode === 'source-import') {
 		console.log(
 			JSON.stringify({
 				mode,
-				resolved,
 				importEffects,
 				http: true,
 				command: true,

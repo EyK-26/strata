@@ -4,11 +4,11 @@ import {
 	createHealthProbeBindings,
 	createHealthRoutes,
 	HEALTH_PROBES_TOKEN,
-} from '@getstrata/bootstrap/health';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#bootstrap/health';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';

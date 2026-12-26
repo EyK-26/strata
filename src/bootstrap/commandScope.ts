@@ -1,10 +1,10 @@
 /** What a command of the application, and the tinker prompt, reach the database through. */
 
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { DB } from '@getstrata/core/database/model';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { DB } from '#core/database/model';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import type { TenantContext } from '#core/tenant/tenantContext';
+import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { forEachActiveWorkspace } from './activeWorkspaces';
 import {

@@ -2,15 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { renderPackageJson } from '../../../packages/strata-starter/src/renderProjectMetadata';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { renderPackageJson } from '../../../packages/create-strata/src/renderProjectMetadata';
 import type { AssemblyStep } from '../../../src/bootstrap/application/assembly';
 import { createBootContainer } from '../../../src/bootstrap/application/bootContainer';
 import { createApplicationConfigProvider } from '../../../src/bootstrap/application/services';
 import { APPLICATION_SETTINGS } from '../../../src/bootstrap/config';
 
 describe('starter template CLI', () => {
-	test('depends on @getstrata/cli and uses strata scripts', async () => {
+	test('depends on the framework alone and uses strata scripts', async () => {
 		const packageJson = JSON.parse(renderPackageJson('template-contract')) as {
 			scripts: Record<string, string>;
 			dependencies: Record<string, string>;
@@ -18,10 +18,7 @@ describe('starter template CLI', () => {
 
 		expect(
 			Object.entries(packageJson.dependencies).filter(([name]) => name.startsWith('@getstrata/')),
-		).toEqual([
-			['@getstrata/cli', '17.0.0'],
-			['@getstrata/framework', '17.0.0'],
-		]);
+		).toEqual([['@getstrata/framework', '17.0.0']]);
 		expect(packageJson.scripts.dev).toBe('strata dev');
 		expect(packageJson.scripts.start).toBe('strata start');
 		expect(packageJson.scripts['db:migrate']).toBe('strata migrate');
@@ -31,7 +28,7 @@ describe('starter template CLI', () => {
 
 	test('create-strata next steps use bun run scripts, not a global strata', async () => {
 		const source = await readFile(
-			join(process.cwd(), 'packages/strata-starter/src/generate.ts'),
+			join(process.cwd(), 'packages/create-strata/src/generate.ts'),
 			'utf8',
 		);
 
@@ -45,10 +42,10 @@ describe('starter template CLI', () => {
 });
 
 test('CORS guidance stays outside slim env and preserves explicit safe policy', async () => {
-	const { renderEnvExample } = await import('../../../packages/strata-starter/src/renderEnv.ts');
+	const { renderEnvExample } = await import('../../../packages/create-strata/src/renderEnv.ts');
 
 	const { layersFromFlags, parseCreateStrataArgs } =
-		await import('../../../packages/strata-starter/src/parseArgs.ts');
+		await import('../../../packages/create-strata/src/parseArgs.ts');
 
 	const env = renderEnvExample(
 		'cors-app',
@@ -62,8 +59,7 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	expect(docs).toContain('CORS_ADDITIONAL_ALLOWED_HEADERS');
 	const { resolveHttpResponsePolicy } = await import('../../../src/bootstrap/httpResponsePolicy');
 
-	const { createCorsMiddleware, resolveCorsConfig } =
-		await import('@getstrata/core/http/corsMiddleware');
+	const { createCorsMiddleware, resolveCorsConfig } = await import('#core/http/corsMiddleware');
 
 	const defaults = resolveHttpResponsePolicy({
 		APP_ENV: 'production',
@@ -92,7 +88,7 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	expect(() => resolveHttpResponsePolicy({ CORS_ADDITIONAL_ALLOWED_HEADERS: '*' })).toThrow(
 		'CORS additional headers must be explicit valid HTTP header names',
 	);
-	const { assertProductionSecrets } = await import('@getstrata/bootstrap/secretsGuard');
+	const { assertProductionSecrets } = await import('#bootstrap/secretsGuard');
 
 	expect(() =>
 		assertProductionSecrets({
@@ -112,10 +108,10 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 });
 
 test('CSRF deployment guidance and env example describe the optional public target', async () => {
-	const { renderEnvExample } = await import('../../../packages/strata-starter/src/renderEnv.ts');
+	const { renderEnvExample } = await import('../../../packages/create-strata/src/renderEnv.ts');
 
 	const { layersFromFlags, parseCreateStrataArgs } =
-		await import('../../../packages/strata-starter/src/parseArgs.ts');
+		await import('../../../packages/create-strata/src/parseArgs.ts');
 
 	const layers = layersFromFlags(parseCreateStrataArgs(['csrf-app']));
 
@@ -137,7 +133,7 @@ test('CSRF deployment guidance and env example describe the optional public targ
 	const unset = await registerConfig(createApplicationConfigProvider(appConfig, {}));
 
 	expect(unset.csrfTargetOrigin).toBeUndefined();
-	const { createCsrfMiddleware } = await import('@getstrata/core/http/csrfMiddleware');
+	const { createCsrfMiddleware } = await import('#core/http/csrfMiddleware');
 
 	expect(() =>
 		createCsrfMiddleware({

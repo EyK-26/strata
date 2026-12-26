@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Mailer } from '@getstrata/core/mail/mailer';
+import { Mailer } from '#core/mail/mailer';
 import {
 	markdownToHtml,
 	renderMarkdownMail,
 	stripMarkdown,
 	wrapMarkdownMailLayout,
-} from '@getstrata/core/mail/markdownMail';
-import { buildMarkdownMailMessage, sendMarkdownMail } from '@getstrata/core/mail/markdownMailable';
+} from '#core/mail/markdownMail';
+import { buildMarkdownMailMessage, sendMarkdownMail } from '#core/mail/markdownMailable';
 
 describe('markdown mail', () => {
 	test('markdownToHtml converts headings and links', () => {

@@ -1,5 +1,5 @@
-import { ValidationError } from '@getstrata/core/errors/http';
-import type { ValidationRule } from '@getstrata/core/validation/rules';
+import { ValidationError } from '#core/errors/http';
+import type { ValidationRule } from '#core/validation/rules';
 
 export const MIN_NEW_PASSWORD_CODE_POINTS = 8;
 

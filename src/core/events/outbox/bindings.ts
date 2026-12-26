@@ -1,9 +1,7 @@
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-
-import { DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
-
 import type { PersistenceInvocation } from '../../contracts/persistence';
+import { service } from '../../contracts/services';
+import { createServiceToken } from '../../contracts/token';
+import { DATABASE_OWNERSHIP_TOKEN } from '../../database/ormInternal';
 
 import { SqlOutbox } from './sqlOutbox';
 import { listenerSnapshot, positiveInteger } from './support';

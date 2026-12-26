@@ -1,7 +1,7 @@
-import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import type { FormRequestClass } from '@getstrata/core/http/formRequest';
-import { DEFAULT_PER_PAGE, MAX_PER_PAGE } from '@getstrata/core/http/pagination';
-import { paginatedResourceSchema } from '@getstrata/core/http/resources';
+import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
+import type { FormRequestClass } from '#core/http/formRequest';
+import { DEFAULT_PER_PAGE, MAX_PER_PAGE } from '#core/http/pagination';
+import { paginatedResourceSchema } from '#core/http/resources';
 import type {
 	OpenApiOperation,
 	OpenApiSchema,
@@ -9,7 +9,7 @@ import type {
 	RouteCredentials,
 	RouteDescription,
 	RouteModelContract,
-} from '@getstrata/core/openapi/registeredRoute';
+} from '#core/openapi/registeredRoute';
 
 import type { HttpPersistenceOptions } from './persistenceContracts';
 

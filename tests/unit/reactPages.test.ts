@@ -3,7 +3,7 @@ import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { appLogger } from '@getstrata/core/logging/logger';
+import { appLogger } from '#core/logging/logger';
 
 import { buildPages, readPageBuild, writePageBuild } from '../../src/bootstrap/react/build';
 import { createPageRenderer, type PageRenderer } from '../../src/bootstrap/react/renderer';
@@ -307,7 +307,7 @@ export default function Boxes() {
 				compilerOptions: {
 					paths: {
 						'@/*': ['./resources/js/*'],
-						'@getstrata/bootstrap/*': ['../../../src/bootstrap/*'],
+						'@getstrata/framework/*': ['../../../packages/strata-framework/src/*'],
 					},
 				},
 			}),
@@ -443,7 +443,7 @@ describe('the browser build', () => {
 		["import { SQL } from 'bun';", 'SQL', 'runs in the browser'],
 		["import './page.css';", '1', 'put them in public/'],
 		[
-			"import { appLogger } from '@getstrata/core/logging/logger';",
+			"import { appLogger } from '@getstrata/framework/logging';",
 			'appLogger',
 			'imports only @getstrata/framework/react',
 		],

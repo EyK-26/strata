@@ -3,12 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createOutboxFailedCommands } from '#cli/outboxFailed';
+import { createServiceToken } from '#core/contracts/token';
 
-import { createOutboxFailedCommands } from '../../../packages/strata-cli/src/outboxFailed';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { defaultLayers } from '../../../packages/strata-starter/src/presets';
-import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { defaultLayers } from '../../../packages/create-strata/src/presets';
+import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap';
 import {
 	type ApplicationAuthServices,
 	type BootstrappedApp,

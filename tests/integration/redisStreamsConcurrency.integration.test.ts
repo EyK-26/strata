@@ -1,19 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
-import { classifyPostgresFailure } from '@getstrata/core/database/errors';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { createQueueWorker } from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
+import { RedisClient } from 'bun';
+
+import { classifyPostgresFailure } from '#core/database/errors';
+import { createQueueWorker } from '#core/queue/createAppQueue';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createQueueWorkerTransport } from '#core/queue/queueWorkerTransport';
 import {
 	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
 	streamRetryKey,
-} from '@getstrata/core/queue/redisQueue';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
+import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';

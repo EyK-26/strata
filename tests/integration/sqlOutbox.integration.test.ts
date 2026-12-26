@@ -1,40 +1,41 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { SQL } from 'bun';
+
+import { defineJob } from '#bootstrap/jobs';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { runOutboxWorkerCommand } from '#cli/outboxWorker';
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
+import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	Decision,
 	RawPool,
 	RawTransaction,
 	SqlStatement,
 	Terminal,
-} from '@getstrata/core/database/driverPorts';
-import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
+} from '#core/database/driverPorts';
+import { createOwnedReadOnlyObservation } from '#core/database/ownedReadOnlyObservation';
 import type {
 	DatabaseSession,
 	TransactionOptions,
 	TransactionSession,
-} from '@getstrata/core/database/session';
-import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
+} from '#core/database/session';
+import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
 import {
 	createOutboxMetricsCollector,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
 	type DurableListener,
 	type SqlOutbox,
-} from '@getstrata/core/events/outbox';
-import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-import { SQL } from 'bun';
+} from '#core/events/outbox/index';
+import { createJobFlowMigration, JobFlows } from '#core/queue/publicQueue';
+import { createApplication } from '#core/runtime/application';
+import { currentTenant } from '#core/tenant/tenantContext';
 
-import { runOutboxWorkerCommand } from '../../packages/strata-cli/src/outboxWorker';
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresDialect } from '../../src/core/database/sqlDialects';
@@ -482,7 +483,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
           import {createApplication} from ${JSON.stringify(new URL('runtime/application.ts', base).pathname)};
           import {createOwnedReadOnlyObservation} from ${JSON.stringify(new URL('database/ownedReadOnlyObservation.ts', base).pathname)};
           import {createOutboxMetricsCollector} from ${JSON.stringify(new URL('events/outbox/index.ts', base).pathname)};
-          import {createServiceToken} from '@getstrata/core/contracts/token';
+          import {createServiceToken} from '#core/contracts/token';
           const connection={url:process.env.OUTBOX_TEST_DATABASE_URL,max:2};
           const operations={url:process.env.OUTBOX_TEST_OPERATIONS_URL,max:2};
           const token=createServiceToken("fixture.child.operations");

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 
-import { bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
-import { CACHE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import { defineDurableListener } from '@getstrata/bootstrap/listeners';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { streamQueueKey, streamRetryKey } from '@getstrata/core/queue/redisQueue';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { bootApplication, type BootstrappedApp } from '#bootstrap/application';
+import { CACHE_TOKEN } from '#core/contracts/serviceTokens';
+import type { createBunSqlPool } from '#core/database/bunSql';
+import { defineDurableListener } from '#bootstrap/listeners';
+import { Job, type JobContext } from '#core/queue/index';
+import { defineJob } from '#bootstrap/jobs';
+import { streamQueueKey, streamRetryKey } from '#core/queue/redisQueue';
+import { runWithTenant } from '#core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
 import application from './src/app.ts';

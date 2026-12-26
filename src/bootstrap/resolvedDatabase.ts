@@ -1,5 +1,5 @@
-import { assertBunSqlPoolOptions } from '@getstrata/core/database/bunSql';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+import { assertBunSqlPoolOptions } from '#core/database/bunSql';
+import type { DatabaseConnectionOptions } from '#core/database/session';
 
 import { assertPostgresDatabaseUrl } from './databaseCommands';
 import { assertResolvedDatabaseSecrets } from './secretsGuard';

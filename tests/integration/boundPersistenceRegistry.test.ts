@@ -7,11 +7,10 @@ import {
 	type ModelBinding,
 	type ModelDefinition,
 	type ModelState,
-} from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable, type TableDefinition } from '@getstrata/core/database/table';
-
-import { DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
+} from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { DATABASE_OWNERSHIP_TOKEN } from '#core/database/ormInternal';
+import { defineTable, type TableDefinition } from '#core/database/table';
 
 import {
 	createIsolatedPostgres,
@@ -130,17 +129,13 @@ test('BP1 metadata accessors and forged dependency tokens reject before callback
 	assert.equal(effects, 0);
 });
 
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import {
-	resourceService,
-	type ServiceDeclaration,
-	valueService,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 class LabelledNotes extends Model<Row, 'id'> {
 	#label: string;
@@ -269,7 +264,7 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	}
 });
 
-import { service } from '@getstrata/core/contracts/services';
+import { service } from '#core/contracts/services';
 
 test('BP1 reused declarations still create a fresh immutable identity and pool per application', async () => {
 	const notes = definition('ReusedNotes');
@@ -414,7 +409,7 @@ import {
 	type AfterCommitModelListener,
 	modelEffects,
 	type TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
+} from '#core/database/definitions';
 
 test('BP1 catalog listeners validate original definitions and dependency lifetime before native pools', async () => {
 	const notes = definition('CatalogNotes');

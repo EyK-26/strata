@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { hashPassword, verifyAccountPassword } from '@getstrata/core/auth/password';
-import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { hashPassword, verifyAccountPassword } from '#core/auth/password';
+import type { AuthUserRecord } from '#core/contracts/authUserDirectory';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 import { authenticatePasswordAccount } from '../../../src/bootstrap/auth/accountWorkflows';
 

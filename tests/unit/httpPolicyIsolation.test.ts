@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { readClientIp } from '@getstrata/core/http/clientIp';
-import { createCorsMiddleware } from '@getstrata/core/http/corsMiddleware';
-import { validateUploadFile } from '@getstrata/core/http/parseMultipartUpload';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
-import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
-import { isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
-import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
+import { createWebServer } from '#bootstrap/web/server';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { readClientIp } from '#core/http/clientIp';
+import { createCorsMiddleware } from '#core/http/corsMiddleware';
+import { validateUploadFile } from '#core/http/parseMultipartUpload';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { withMiddleware } from '#core/http/routeMiddleware';
+import { createThrottleMiddleware } from '#core/http/throttleMiddleware';
+import { isPublicReadsEnabled } from '#core/security/publicReads';
+import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';

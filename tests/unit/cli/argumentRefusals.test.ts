@@ -3,20 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
-
-import {
-	createWorkspaceCommand,
-	resetMfaCommand,
-} from '../../../packages/strata-cli/src/commands/accounts.ts';
-import * as loader from '../../../packages/strata-cli/src/loadApplication';
-import { validateProjectCommand } from '../../../packages/strata-cli/src/projectCommands.ts';
-import {
-	definitionChoices,
-	discoverCommands,
-} from '../../../packages/strata-cli/src/resolveApp.ts';
-import { makePolicyCommand, makeViewCommand } from '../../../packages/strata-cli/src/scaffold';
-import { scaffoldArguments } from '../../../packages/strata-cli/src/scaffold/scaffoldFile.ts';
+import type { ApplicationCommand } from '#bootstrap/contracts';
+import { createWorkspaceCommand, resetMfaCommand } from '#cli/commands/accounts';
+import * as loader from '#cli/loadApplication';
+import { validateProjectCommand } from '#cli/projectCommands';
+import { definitionChoices, discoverCommands } from '#cli/resolveApp';
+import { makePolicyCommand, makeViewCommand } from '#cli/scaffold';
+import { scaffoldArguments } from '#cli/scaffold/scaffoldFile';
 
 /**
  * Handlers check their own arguments: programs call them without the command line that refuses

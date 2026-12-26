@@ -1,5 +1,5 @@
-import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import type { ScopedPolicy, SelectedSession } from '@getstrata/core/contracts/persistence';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
+import type { ScopedPolicy, SelectedSession } from '#core/contracts/persistence';
 
 const revokers = new WeakMap<
 	ScopedPolicy,

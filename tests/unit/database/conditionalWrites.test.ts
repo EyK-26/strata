@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import type {
 	AfterCommitModelListener,
 	TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import { QueryInputError } from '@getstrata/core/database/errors';
-import { defineModel, op } from '@getstrata/core/database/model';
-import { buildConditionalWriteQuery } from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { currentSqlDialect } from '#core/database/dialect';
+import { QueryInputError } from '#core/database/errors';
+import { defineModel, op } from '#core/database/model';
+import { buildConditionalWriteQuery } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { QUEUE_TOKEN } from '#core/contracts/serviceTokens';
 
 import { OUTBOX_TOKEN } from '../../src/bootstrap/applicationTokens';
 import { createModuleServices } from '../../src/bootstrap/moduleServices';

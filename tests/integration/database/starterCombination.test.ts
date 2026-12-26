@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
 
-import { verifyPassword } from '@getstrata/core/auth/password';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { verifyPassword } from '#core/auth/password';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type BoundModel,
 	defineModel,
 	type ModelDefinition,
 	type ModelObserver,
-} from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
+} from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

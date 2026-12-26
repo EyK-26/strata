@@ -1,5 +1,5 @@
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 const tableDefinition = defineTable<{ id: number; stock: number; owner: string }, 'id'>({
 	name: 'stock',

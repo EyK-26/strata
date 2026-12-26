@@ -6,7 +6,7 @@ import {
 	CompositeGuard,
 	DatabaseTokenGuard,
 	GuestGuard,
-} from '@getstrata/core/auth/guard';
+} from '#core/auth/guard';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 

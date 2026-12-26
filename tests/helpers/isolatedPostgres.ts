@@ -1,4 +1,3 @@
-import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 /**
  * A throwaway PostgreSQL database per test, the PostgreSQL counterpart of `:memory:`.
  *
@@ -9,6 +8,8 @@ import type { Application, ProviderDefinition } from '@getstrata/core/contracts/
  * creates one.
  */
 import { SQL } from 'bun';
+
+import type { Application, ProviderDefinition } from '#core/contracts/application';
 
 interface IsolatedPostgres {
 	/** The database's name: `strata_<label>_<creator pid>_<random>_test`. */

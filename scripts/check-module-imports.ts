@@ -2,10 +2,11 @@
 /**
  * CI gate for the import rules in `scripts/import-rules.ts`, over `.ts` and `.tsx` source,
  * dynamic `import()` and type-only imports included:
- * - framework source, the starter and the tests use granular subpaths, never the root
- *   `@getstrata/core` entry (outside the public API) or the database/HTTP barrels;
+ * - each framework layer imports relatively inside itself and by `#` alias only the layers below
+ *   it (core, bootstrap, then the command line and the public files, then the generator);
+ * - only core/database, core/tenant and core/events/outbox import the ORM's internals;
  * - an application generated from each example profile (server source, React pages and tests)
- *   reaches the framework only through @getstrata/framework, never core, bootstrap or checkout paths.
+ *   reaches the framework only through @getstrata/framework/<area>.
  * A missing or empty scan root fails the gate.
  */
 import { join } from 'node:path';
@@ -57,5 +58,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-	`Import rules passed (${scanned} files: framework, starter, tests and three generated profiles).`,
+	`Import rules passed (${scanned} files: framework layers and three generated profiles).`,
 );

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 
-import { hashApiToken } from '@getstrata/core/auth/tokenHash';
-import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
+import { hashApiToken } from '../auth/tokenHash';
+
+import { timingSafeCompareString } from './timingSafeCompare';
 
 const DEFAULT_RECOVERY_CODE_COUNT = 8;
 

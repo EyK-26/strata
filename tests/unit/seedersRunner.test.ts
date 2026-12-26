@@ -3,11 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	loadSeedersFromDirectory,
-	runSeedersFromDirectory,
-} from '@getstrata/core/database/seeders/runner';
-import type { SeederDatabase } from '@getstrata/core/database/seeders/types';
+import { loadSeedersFromDirectory, runSeedersFromDirectory } from '#core/database/seeders/runner';
+import type { SeederDatabase } from '#core/database/seeders/types';
 
 const tempDirs: string[] = [];
 

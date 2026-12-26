@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { generateOpenApiSpec, renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
-import type { OpenApiOperation } from '@getstrata/core/openapi/registeredRoute';
-import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { generateOpenApiSpec, renderTypeScriptSdk } from '#core/openapi/generator';
+import type { OpenApiOperation } from '#core/openapi/registeredRoute';
+import { validateOpenApiSpec } from '#core/openapi/validate';
 
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
 

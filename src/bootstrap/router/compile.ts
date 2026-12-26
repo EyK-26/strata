@@ -6,32 +6,32 @@
 
 import { createHash } from 'node:crypto';
 
-import { currentCredentialSource } from '@getstrata/core/auth/authContext';
+import { currentCredentialSource } from '#core/auth/authContext';
 import {
 	type CheckedRecordPolicy,
 	isCheckedRecordPolicy,
 	isCheckedRoutePolicy,
 	PolicyDeniedError,
 	type RoutePolicy,
-} from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
+} from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
 import {
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
-import { pluralize } from '@getstrata/core/database/inflection';
-import { type AnyModelClass, modelFieldKind, modelTable } from '@getstrata/core/database/model';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+} from '#core/contracts/serviceTokens';
+import { pluralize } from '#core/database/inflection';
+import { type AnyModelClass, modelFieldKind, modelTable } from '#core/database/model';
+import { ForbiddenError } from '#core/errors/http';
 import {
 	conditionalJsonResponse,
 	snapshotJsonResponsePolicy,
-} from '@getstrata/core/http/conditionalResponse';
-import { recordFormFailure } from '@getstrata/core/http/formState';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { RouteModelAuthorization } from '@getstrata/core/http/securedRouteModelBinding';
-import { buildRequestCacheKey, parsePositiveIntParam } from '@getstrata/core/http/validation';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+} from '#core/http/conditionalResponse';
+import { recordFormFailure } from '#core/http/formState';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import type { RouteModelAuthorization } from '#core/http/securedRouteModelBinding';
+import { buildRequestCacheKey, parsePositiveIntParam } from '#core/http/validation';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies } from '../contracts';

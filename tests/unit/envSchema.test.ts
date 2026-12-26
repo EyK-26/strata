@@ -7,8 +7,8 @@ import {
 	EnvValidationError,
 	resolveEnv,
 	validateEnv,
-} from '@getstrata/core/config/envSchema';
-import { FRONTEND_MODE_PATTERN } from '@getstrata/core/runtime/frontendMode';
+} from '#core/config/envSchema';
+import { FRONTEND_MODE_PATTERN } from '#core/runtime/frontendMode';
 
 describe('validateEnv', () => {
 	test('requires the caller to supply environment values', () => {

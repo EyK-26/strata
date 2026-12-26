@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { provisionAdminCommand } from '../../../packages/strata-cli/src/commands/accounts';
-import { runCli } from '../../../packages/strata-cli/src/runCli';
+import { provisionAdminCommand } from '#cli/commands/accounts';
+import { runCli } from '#cli/runCli';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole } from './helpers';

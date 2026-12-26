@@ -53,7 +53,7 @@ postgresAdminTest(
 			OTEL_SDK_DISABLED: 'true',
 		};
 
-		const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+		const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 		async function run(args: string[], environment = env) {
 			const child = Bun.spawn([process.execPath, '--no-env-file', ...args], {
@@ -245,7 +245,7 @@ postgresAdminTest(
 			await admin`DELETE FROM module_ticket WHERE id = ${blocked.id}`;
 			await writeFile(
 				join(fixture.app, 'src/modules/ticket/policies/TicketPolicy.ts'),
-				`import { Policy } from '@getstrata/core/auth/policy';
+				`import { Policy } from '@getstrata/framework/auth';
 export default class TicketPolicy extends Policy {
 	override viewAny() { return true; }
 	override view() { return true; }
@@ -317,9 +317,9 @@ export default class TicketPolicy extends Policy {
 			await mkdir(stockModule, { recursive: true });
 			await writeFile(
 				join(stockModule, 'index.ts'),
-				`import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, resource } from '@getstrata/bootstrap/routes';
-import { Policy } from '@getstrata/core/auth/policy';
+				`import type { AppModule } from '@getstrata/framework/application';
+import { defineRoutes, resource } from '@getstrata/framework/routes';
+import { Policy } from '@getstrata/framework/auth';
 import { SaveStockRequest, StockController, toWarehouseStockResource } from '../../http/controllers/Inventory/StockController.ts';
 import { WarehouseStock } from '../../models/Warehouse/Stock.ts';
 

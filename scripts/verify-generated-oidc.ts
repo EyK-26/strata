@@ -3,13 +3,10 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { join } from 'node:path';
 
-import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
-import type {
-	ExecutionPersistence,
-	PersistenceInvocation,
-} from '@getstrata/core/contracts/persistence';
-import type { Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
+import { enterpriseIdentityBinding } from '#bootstrap/auth/accounts';
+import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
+import type { Model } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
@@ -20,7 +17,7 @@ import { loadGeneratedApp } from './generated-app.ts';
 const tenancy = process.argv[2];
 
 assert.ok(tenancy === 'rls');
-const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc']);
+const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc'], { sources: true });
 
 const failures: unknown[] = [];
 
@@ -296,12 +293,7 @@ try {
 	environment({ OIDC_ALLOW_PRIVATE: undefined, STRATA_SCHEMA: undefined });
 	process.chdir(fixture.app);
 	const migration = Bun.spawn(
-		[
-			process.execPath,
-			join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
-			'migrate',
-			'--seed',
-		],
+		[process.execPath, join(fixture.app, 'node_modules/.bin/strata'), 'migrate', '--seed'],
 		{
 			cwd: fixture.app,
 			env: {
@@ -495,8 +487,8 @@ try {
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
 	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
-	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+		fixture.resolve('#core/crypto/fieldEncryption')
+	)) as typeof import('#core/crypto/fieldEncryption');
 
 	const { accounts } = await loadGeneratedApp(fixture.app);
 

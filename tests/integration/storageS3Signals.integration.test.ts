@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createS3Client, S3StorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { createS3Client, S3StorageDriver, StorageManager } from '#core/storage/storage';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 

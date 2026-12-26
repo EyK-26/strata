@@ -1,16 +1,17 @@
 import { expect, test } from 'bun:test';
 
-import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { defineModel, field } from '@getstrata/core/database/model';
-import type { LogContext } from '@getstrata/core/logging/logger';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { SQL } from 'bun';
+
+import { createScimAuthenticator } from '#core/auth/scimAuthMiddleware';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { defineModel, field } from '#core/database/model';
+import type { LogContext } from '#core/logging/logger';
+import { AuthEvents } from '#core/security/securityEvents';
 import {
 	enableUserOwnedRlsSql,
 	generatedRlsBootstrapSql,
 	quoteSqlIdentifier,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/tenant/enableTenantRls';
 
 import { defineAccountDirectory } from '../../src/bootstrap/auth/accountDirectory';
 import { createScimHandler } from '../../src/bootstrap/auth/scim';

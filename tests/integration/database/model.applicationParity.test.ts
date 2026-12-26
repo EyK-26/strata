@@ -1,14 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	type BoundModel,
-	defineModel,
-	type ModelDefinition,
-} from '@getstrata/core/database/definitions';
-import { defineFactory, Factory } from '@getstrata/core/database/factory';
-import { Model, op } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { JsonResource } from '@getstrata/core/http/resources';
+import { type BoundModel, defineModel, type ModelDefinition } from '#core/database/definitions';
+import { defineFactory, Factory } from '#core/database/factory';
+import { Model, op } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { JsonResource } from '#core/http/resources';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

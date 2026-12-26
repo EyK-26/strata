@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 
 const { REHEARSAL_METRICS_TOKEN, REHEARSAL_REDIS_URL, REHEARSAL_QUEUE_PREFIX, PORT } = process.env;
 

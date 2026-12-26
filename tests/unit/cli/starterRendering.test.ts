@@ -13,8 +13,8 @@ import { ESLint } from 'eslint';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
-import { STARTER_VERSION } from '../../../packages/strata-starter/src/version.ts';
+} from '../../../packages/create-strata/src/generate.ts';
+import { STARTER_VERSION } from '../../../packages/create-strata/src/version.ts';
 import baselines from '../../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';

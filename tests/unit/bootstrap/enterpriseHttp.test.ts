@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import type { SsoLoginOutcome } from '@getstrata/bootstrap/auth/accounts';
-import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
-import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import type { SsoLoginOutcome } from '#bootstrap/auth/accounts';
+import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
+import type { BusinessRouteHandler } from '#bootstrap/persistenceContracts';
+import { AuthEvents } from '#core/security/securityEvents';
 
 import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 

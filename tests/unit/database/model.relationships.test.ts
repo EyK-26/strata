@@ -9,7 +9,7 @@ import {
 	indexHasManyThroughRelation,
 	indexHasOneRelation,
 	relationMatchKey,
-} from '@getstrata/core/database/relationships';
+} from '#core/database/relationships';
 
 describe('relation key matching', () => {
 	test('normalizes number, bigint, and numeric string to the same key', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { createCacheStore } from '#core/cache/createCacheStore';
 
 type CacheStore = ReturnType<typeof createCacheStore>;
 

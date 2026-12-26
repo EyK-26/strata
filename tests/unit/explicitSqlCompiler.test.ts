@@ -1,21 +1,18 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { op } from '@getstrata/core/database/model';
+import { op } from '#core/database/model';
 import {
 	buildInsertQuery,
 	buildLimitedRelationQuery,
 	buildQueryWhereClause,
 	buildSelectQuery,
 	quoteIdentifier,
-} from '@getstrata/core/database/query';
-import {
-	buildHasManyThroughQuery,
-	buildPivotLookupQuery,
-} from '@getstrata/core/database/relationQueries';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
-import type { QueryOptions } from '@getstrata/core/database/types';
+} from '#core/database/query';
+import { buildHasManyThroughQuery, buildPivotLookupQuery } from '#core/database/relationQueries';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
+import type { QueryOptions } from '#core/database/types';
 
 type Widget = { id: number; label: string; owner_id: number };
 

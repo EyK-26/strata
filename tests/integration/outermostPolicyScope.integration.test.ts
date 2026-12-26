@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import type { EstablishedDatabasePolicy } from '@getstrata/core/contracts/persistence';
-import type { SqlStatement } from '@getstrata/core/database/driverPorts';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import type { EstablishedDatabasePolicy } from '#core/contracts/persistence';
+import type { SqlStatement } from '#core/database/driverPorts';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createScopedPolicy } from '#core/tenant/scopedDatabasePolicy';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';

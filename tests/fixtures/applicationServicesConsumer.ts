@@ -1,152 +1,41 @@
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
 
-import * as BootstrapRoot from '@getstrata/bootstrap';
-import * as BootstrapConfig from '@getstrata/bootstrap/config';
-import { CACHE_TOKEN as bootstrapCacheToken } from '@getstrata/bootstrap/config';
-import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
-import * as Root from '@getstrata/core';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CACHE_TOKEN as cacheToken } from '@getstrata/core/cache/tokens';
-import { configInteger, parseApplicationConfig } from '@getstrata/core/config/applicationConfig';
-import * as Execution from '@getstrata/core/contracts/executionContext';
-import * as ExecutionOperations from '@getstrata/core/contracts/executionOperations';
-import * as ServiceTokens from '@getstrata/core/contracts/serviceTokens';
-import { CACHE_TOKEN as serviceToken } from '@getstrata/core/contracts/serviceTokens';
-import * as Services from '@getstrata/core/contracts/services';
-import * as Tokens from '@getstrata/core/contracts/token';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import * as Mail from '@getstrata/core/mail/mailer';
-import * as AppQueue from '@getstrata/core/queue/createAppQueue';
-import * as JobRegistries from '@getstrata/core/queue/jobRegistry';
-import * as Runtime from '@getstrata/core/runtime/application';
-import { type CommandScope, createApplication } from '@getstrata/core/runtime/application';
-import * as Storage from '@getstrata/core/storage/storage';
-import * as Views from '@getstrata/core/view';
-import * as ViewTokens from '@getstrata/core/view/tokens';
-
-assert.equal(Root.createServiceToken, Tokens.createServiceToken);
-assert.equal(bootstrapToken, Tokens.createServiceToken);
-assert.equal(Root.service, Services.service);
-assert.equal(
-	Root.resourceService,
-	Services.resourceService,
-	'packed managed helper retains canonical identity',
-);
-assert.equal(Root.valueService, Services.valueService);
-assert.equal(Root.aliasService, Services.aliasService);
-for (const token of [Root.CACHE_TOKEN, serviceToken, bootstrapCacheToken])
-	assert.equal(token, cacheToken);
-assert.equal(Tokens.isServiceToken(cacheToken), true);
-
-// Compare every built-in constant on every SUPPORTED public path that exports it.
-// Keep opaque identities explicit so a newly added constant cannot silently disappear.
-const publicModules: Record<string, Record<string, unknown>> = {
-	core: Root,
-	serviceTokens: ServiceTokens,
-	executionContext: Execution,
-	executionOperations: ExecutionOperations,
-	databaseTokens: { DATABASE_SESSION_TOKEN },
-	runtime: Runtime,
-	view: Views,
-	bootstrap: BootstrapRoot,
-	bootstrapConfig: BootstrapConfig,
-	appQueue: AppQueue,
-	viewTokens: ViewTokens,
-	mail: Mail,
-	storage: Storage,
-	jobRegistries: JobRegistries,
-};
-const opaqueConstants = new Map<string, Array<{ path: string; value: unknown }>>();
-for (const [path, module] of Object.entries(publicModules)) {
-	for (const [name, value] of Object.entries(module)) {
-		if (!name.endsWith('_TOKEN')) continue;
-		if (name in ServiceTokens)
-			assert.equal(value, Reflect.get(ServiceTokens, name), `${name} differs on ${path}`);
-		if (Tokens.isServiceToken(value)) {
-			const entries = opaqueConstants.get(name) ?? [];
-			entries.push({ path, value });
-			opaqueConstants.set(name, entries);
-		}
-	}
-}
-const expectedOpaque = [
-	'MAIL_TOKEN',
-	'STORAGE_TOKEN',
-	'CORE_JSON_RESPONSE_POLICY_TOKEN',
-	'CORE_TRACING_RUNTIME_TOKEN',
-	'QUEUE_JOB_REGISTRY_TOKEN',
-	'CACHE_TOKEN',
-	'QUEUE_TOKEN',
-	'EVENTS_TOKEN',
-	'CORE_POLICY_GATE_TOKEN',
-	'CORE_AUTH_TOKEN',
-	'CORE_ABILITY_CHECKER_TOKEN',
-	'CORE_AUTH_USER_DIRECTORY_TOKEN',
-	'FAILED_JOB_SERVICE_TOKEN',
-	'CORE_EXECUTION_CONTEXT_TOKEN',
-	'CORE_EXECUTION_OPERATIONS_TOKEN',
-	'DATABASE_SESSION_TOKEN',
-	'CORE_HTTP_CLEANUP_TOKEN',
-	'CORE_PUBLIC_TENANCY_TOKEN',
-	'CORE_HTTP_THROTTLES_TOKEN',
-	'CORE_VIEW_RENDERER_TOKEN',
-	'CORE_WEB_ERROR_VIEW_TOKEN',
-];
-for (const name of expectedOpaque)
-	assert.ok(opaqueConstants.has(name), `${name} missing from public inventory`);
-for (const [name, entries] of opaqueConstants) {
-	// One published path leaves nothing to compare.
-	if (!expectedOpaque.includes(name)) continue;
-	assert.ok(entries.length >= 2, `${name} needs a real cross-path identity comparison`);
-	for (const entry of entries)
-		assert.equal(entry.value, entries[0]?.value, `${name} differs on ${entry.path}`);
-}
-
-// New canonical paths are compared when advertised; old archives do not invent APIs.
-const manifest = await Bun.file(
-	join(process.cwd(), 'node_modules/@getstrata/core/package.json'),
-).json();
-if (manifest.exports?.['./view/tokens']) {
-	const entry = '@getstrata/core/view/tokens';
-	const canonical = await import(entry);
-	assert.equal(canonical.CORE_VIEW_RENDERER_TOKEN, Root.CORE_VIEW_RENDERER_TOKEN);
-}
+import { createMailBindings } from '#bootstrap/bindings/mail';
+import { createStorageBindings } from '#bootstrap/bindings/storage';
+import { CACHE_TOKEN as bootstrapCacheToken } from '#bootstrap/config';
+import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CACHE_TOKEN, CACHE_TOKEN as cacheToken } from '#core/cache/tokens';
+import { configInteger, parseApplicationConfig } from '#core/config/applicationConfig';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
+import * as Execution from '#core/contracts/executionContext';
+import {
+	CACHE_TOKEN as serviceToken,
+	MAIL_TOKEN,
+	STORAGE_TOKEN,
+} from '#core/contracts/serviceTokens';
+import { aliasService, resourceService, service, valueService } from '#core/contracts/services';
+import * as Services from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import * as Tokens from '#core/contracts/token';
+import * as Mail from '#core/mail/mailer';
+import * as Runtime from '#core/runtime/application';
+import { type CommandScope, createApplication } from '#core/runtime/application';
+import * as Storage from '#core/storage/storage';
+import * as Views from '#core/view/index';
 
 const safe = await Views.renderWebErrorHtml({ status: 422, title: 'safe', message: '<script>' });
 assert.ok(safe.includes('&lt;script&gt;'));
 assert.equal('configureWebErrorView' in Views, false);
 assert.equal('configureWebLayoutData' in Views, false);
 
-const paths = [];
-for (const entry of [
-	'@getstrata/core',
-	'@getstrata/core/contracts/token',
-	'@getstrata/core/contracts/services',
-	'@getstrata/core/contracts/executionContext',
-	'@getstrata/core/runtime/application',
-	'@getstrata/core/cache/tokens',
-	'@getstrata/bootstrap/contracts',
-	'@getstrata/bootstrap/config',
-]) {
-	const resolved = await realpath(new URL(import.meta.resolve(entry)));
-	assert.ok(
-		resolved.startsWith(`${process.cwd()}/node_modules/@getstrata/`),
-		`Public entry resolved outside installed archives: ${resolved}`,
-	);
-	paths.push(resolved);
-}
-assert.equal(
-	await realpath(join(process.cwd(), 'node_modules/@getstrata/core')),
-	join(process.cwd(), 'node_modules/@getstrata/core'),
-);
-const first = Root.createServiceToken<number>('same-label');
+const first = createServiceToken<number>('same-label');
 const second = bootstrapToken<number>('same-label');
 const Alias = Tokens.createServiceToken<number>('alias');
 const Result = Tokens.createServiceToken<number>('result');
-const Scoped = Root.createServiceToken<{ context: Runtime.ExecutionContext; result: number }>(
+const Scoped = createServiceToken<{ context: Runtime.ExecutionContext; result: number }>(
 	'execution',
 );
 const ContextAlias = Tokens.createServiceToken<Runtime.ExecutionContext>('context alias');
@@ -160,7 +49,7 @@ const ExecutionResourceAlias = Tokens.createServiceToken<{ executionId: string }
 const executionResourceEvents: string[] = [];
 const executionResourceOpened: object[] = [];
 const executionResourceClosed: object[] = [];
-assert.equal(Root.CORE_EXECUTION_CONTEXT_TOKEN, Execution.CORE_EXECUTION_CONTEXT_TOKEN);
+assert.equal(CORE_EXECUTION_CONTEXT_TOKEN, Execution.CORE_EXECUTION_CONTEXT_TOKEN);
 assert.equal(Runtime.CORE_EXECUTION_CONTEXT_TOKEN, Execution.CORE_EXECUTION_CONTEXT_TOKEN);
 const Managed = Tokens.createServiceToken<{ count: number }>('packed managed');
 const ManagedAlias = Tokens.createServiceToken<{ count: number }>('packed managed alias');
@@ -173,7 +62,7 @@ const settings = parseApplicationConfig(
 	(input) => ({ port: configInteger('PORT', input.PORT) }),
 );
 const Settings = Tokens.createServiceToken<typeof settings>('settings');
-const cache = new Root.CacheRepository(new SimpleCacheStore(new SimpleCache()));
+const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
 const sent: Mail.MailMessage[] = [];
 const objects = new Map<string, Uint8Array>();
 
@@ -216,7 +105,7 @@ function memoryStorageDriver(store: Map<string, Uint8Array>): Storage.StorageDri
 const app = createApplication({
 	providers: [],
 	services: [
-		...BootstrapRoot.createMailBindings({
+		...createMailBindings({
 			driver: 'custom',
 			mail: {
 				async send(message) {
@@ -224,11 +113,11 @@ const app = createApplication({
 				},
 			},
 		}),
-		...BootstrapRoot.createStorageBindings({
+		...createStorageBindings({
 			driver: 'custom',
 			storage: memoryStorageDriver(objects),
 		}),
-		Root.resourceService(Managed, {
+		resourceService(Managed, {
 			lifetime: 'application',
 			dependencies: [second],
 			create(value): Runtime.ResourceSpec<{ count: number }> {
@@ -260,8 +149,8 @@ const app = createApplication({
 			},
 		}),
 		Services.aliasService(ManagedAlias, Managed),
-		Root.valueService(first, 1),
-		Root.aliasService(ContextAlias, Runtime.CORE_EXECUTION_CONTEXT_TOKEN),
+		valueService(first, 1),
+		aliasService(ContextAlias, Runtime.CORE_EXECUTION_CONTEXT_TOKEN),
 		Services.resourceService(ExecutionResource, {
 			lifetime: 'execution',
 			dependencies: [Execution.CORE_EXECUTION_CONTEXT_TOKEN, Managed],
@@ -285,7 +174,7 @@ const app = createApplication({
 				};
 			},
 		}),
-		Root.aliasService(ExecutionResourceAlias, ExecutionResource),
+		aliasService(ExecutionResourceAlias, ExecutionResource),
 		Services.service(Scoped, {
 			lifetime: 'execution',
 			dependencies: [Execution.CORE_EXECUTION_CONTEXT_TOKEN, Result, ExecutionResourceAlias],
@@ -297,9 +186,9 @@ const app = createApplication({
 		}),
 		Services.valueService(second, 2),
 		Services.valueService(Settings, settings),
-		Root.aliasService(Alias, first),
+		aliasService(Alias, first),
 		Services.valueService(cacheToken, cache),
-		Root.service(Result, {
+		service(Result, {
 			lifetime: 'application',
 			dependencies: [Alias, second, Settings],
 			create: (a, b, config) => a + b + config.port,
@@ -331,11 +220,11 @@ try {
 	const contexts: Runtime.ExecutionContext[] = [];
 	await app.run(async (scope) => {
 		saved = scope;
-		const mail = scope.resolve(Root.MAIL_TOKEN);
+		const mail = scope.resolve(MAIL_TOKEN);
 		assert.equal(mail, scope.resolve(Mail.MAIL_TOKEN));
 		await mail.send({ to: 'fixture@example.test', subject: 'packed identity', body: 'owned mail' });
 		assert.equal(sent.length, 1);
-		const storage = scope.resolve(Root.STORAGE_TOKEN);
+		const storage = scope.resolve(STORAGE_TOKEN);
 		assert.equal(storage, scope.resolve(Storage.STORAGE_TOKEN));
 		await storage.put('identity.txt', 'owned storage');
 		assert.equal(
@@ -352,7 +241,7 @@ try {
 		assert.equal(scope.resolve(Scoped).context, scope.context);
 		assert.equal(scope.resolve(Scoped).result, 49);
 		assert.equal(scope.resolve(ContextAlias), scope.context);
-		assert.equal(scope.resolve(Root.CORE_EXECUTION_CONTEXT_TOKEN), scope.context);
+		assert.equal(scope.resolve(CORE_EXECUTION_CONTEXT_TOKEN), scope.context);
 		assert.equal(scope.context.signal, scope.signal);
 		contexts.push(scope.context);
 		const childOutcome = await scope.spawn(async (child) => {
@@ -382,7 +271,7 @@ try {
 		assert.equal(scope.resolve(Alias), 5);
 		assert.equal(scope.resolve(second), 2);
 		assert.equal(scope.resolve(Result), 49);
-		assert.equal(scope.resolve(Root.CACHE_TOKEN), cache);
+		assert.equal(scope.resolve(CACHE_TOKEN), cache);
 		assert.equal(scope.resolve(bootstrapCacheToken), cache);
 		assert.equal(await scope.resolve(serviceToken).remember('identity', async () => 7), 7);
 	});
@@ -422,24 +311,14 @@ try {
 	assert.deepEqual(managedLifecycle, ['open', 'stop', 'drain', 'flush', 'close']);
 	console.log(
 		JSON.stringify({
-			mixedFactoryIdentity: true,
-			mixedManagedHelperIdentity: true,
 			managedOpens,
 			managedLifecycle,
-			mixedExecutionContextIdentity: true,
 			executionFactories,
 			executionResourceOpens: executionResourceOpened.length,
 			executionResourceEvents,
 			joinedTasks,
 			taskResourceEvents,
-			mixedCacheIdentity: true,
-			opaqueConstants: [...opaqueConstants.keys()].sort(),
-			serviceConstants: Object.keys(ServiceTokens)
-				.filter((name) => name.endsWith('_TOKEN'))
-				.sort(),
-			resolved: 49,
 			expiredResolver: true,
-			paths,
 		}),
 	);
 } finally {

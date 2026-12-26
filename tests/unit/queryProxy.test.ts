@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { createDatabaseQueryProxy } from '@getstrata/core';
-import { runWithDatabaseConnection } from '@getstrata/core/database/connectionContext';
+import { runWithDatabaseConnection } from '#core/database/connectionContext';
+import { createDatabaseQueryProxy } from '#core/database/queryProxy';
 
 import type { SqlDatabaseConnection } from '../../src/core/database/connectionContracts';
 

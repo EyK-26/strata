@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
-import { hasMany, morphTo } from '@getstrata/core/database/relationships';
-import { defineTable } from '@getstrata/core/database/table';
+import { op } from '#core/database/model';
+import { hasMany, morphTo } from '#core/database/relationships';
+import { defineTable } from '#core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';

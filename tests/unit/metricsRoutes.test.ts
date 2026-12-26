@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { createMetricsRoutes } from '#bootstrap/metricsRoutes';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

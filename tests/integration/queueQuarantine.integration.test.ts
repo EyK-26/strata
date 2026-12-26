@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
+import { RedisClient } from 'bun';
+
+import { openEnvironmentQuarantine } from '#cli/queueQuarantine';
 import {
 	createRedisQueueQuarantine,
 	type QueueQuarantine,
 	type QueueQuarantineRecoveryServices,
-} from '@getstrata/core/queue/queueQuarantine';
-import { streamDeadLetterKey, streamQueueKey } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
-
-import { openEnvironmentQuarantine } from '../../packages/strata-cli/src/queueQuarantine';
+} from '#core/queue/queueQuarantine';
+import { streamDeadLetterKey, streamQueueKey } from '#core/queue/redisQueue';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 

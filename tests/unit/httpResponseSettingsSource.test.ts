@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
-import { resolveHttpResponseSettings } from '@getstrata/bootstrap/httpResponseComposition';
+import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
+import { resolveHttpResponseSettings } from '#bootstrap/httpResponseComposition';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { ServiceContainer } from '../../src/core/contracts/container';

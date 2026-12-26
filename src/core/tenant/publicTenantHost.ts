@@ -1,7 +1,6 @@
 import { isIP } from 'node:net';
 
-import { ForbiddenError } from '@getstrata/core/errors/http';
-
+import { ForbiddenError } from '../errors/http';
 import { currentRequestMeta } from '../http/requestMetaContext';
 
 interface PublicTenancyOptions {

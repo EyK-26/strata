@@ -1,31 +1,32 @@
 import { expect, test } from 'bun:test';
 
+import { SQL } from 'bun';
+
 import {
 	type AccountRequestPorts,
 	type AccountServicesOptions,
 	createAccountServices,
 	defineAccountDirectory,
-} from '@getstrata/bootstrap/auth/accounts';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { verifyPassword } from '@getstrata/core/auth/password';
-import { hashApiToken } from '@getstrata/core/auth/tokenHash';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { PersistenceError } from '@getstrata/core/database/errors';
-import { defineModel, field } from '@getstrata/core/database/model';
+} from '#bootstrap/auth/accounts';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { runWithAuthContext } from '#core/auth/authContext';
+import { verifyPassword } from '#core/auth/password';
+import { hashApiToken } from '#core/auth/tokenHash';
+import type { ExecutionPersistence } from '#core/contracts/persistence';
+import { PersistenceError } from '#core/database/errors';
+import { defineModel, field } from '#core/database/model';
 import {
 	ConflictError,
 	ForbiddenError,
 	UnprocessableEntityError,
 	ValidationError,
-} from '@getstrata/core/errors/http';
-import type { LogContext } from '@getstrata/core/logging/logger';
-import type { MailMessage } from '@getstrata/core/mail/mailer';
-import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { generateTotp } from '@getstrata/core/security/totp';
-import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
+} from '#core/errors/http';
+import type { LogContext } from '#core/logging/logger';
+import type { MailMessage } from '#core/mail/mailer';
+import { hashRecoveryCode } from '#core/security/recoveryCodes';
+import { AuthEvents } from '#core/security/securityEvents';
+import { generateTotp } from '#core/security/totp';
+import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {

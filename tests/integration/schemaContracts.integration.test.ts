@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { strict as assert } from 'node:assert';
 
-import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
+
+import { Schema } from '#core/database/schema/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
@@ -99,7 +100,7 @@ databaseTest(
 	},
 );
 
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
+import type { MigrationDatabase } from '#core/database/migrations/types';
 
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 

@@ -1,16 +1,13 @@
 /** One development seed: an execution, a transaction, models ready and accounts to create. */
 
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { classifyPostgresFailure, isPostgresError } from '@getstrata/core/database/errors';
-import { DB } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import {
-	type LivePostgresRole,
-	POSTGRES_RUNTIME_ROLE_SQL,
-} from '@getstrata/core/tenant/enableTenantRls';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import { classifyPostgresFailure, isPostgresError } from '#core/database/errors';
+import { DB } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from '#core/tenant/enableTenantRls';
+import type { TenantContext } from '#core/tenant/tenantContext';
+import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { createSeedAccounts, type IdentityLinking, NO_ACCOUNTS } from './auth/accountCreation';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';

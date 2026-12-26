@@ -1,19 +1,17 @@
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import type { ResourceSpec } from '@getstrata/core/contracts/application';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import {
-	createOutboxWorkerTransport,
-	createSqlOutboxBindings,
-} from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
-import { runOutboxWorkerCommand } from '../../packages/strata-cli/src/outboxWorker';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { runOutboxWorkerCommand } from '#cli/outboxWorker';
+import type { ResourceSpec } from '#core/contracts/application';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { RawPool } from '#core/database/driverPorts';
+import type { DatabaseSession } from '#core/database/session';
+import { createOutboxWorkerTransport, createSqlOutboxBindings } from '#core/events/outbox/index';
+import { createApplication } from '#core/runtime/application';
+import { currentTenant } from '#core/tenant/tenantContext';
+
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { createIsolatedPostgres, isolatedConnection } from '../helpers/isolatedPostgres';

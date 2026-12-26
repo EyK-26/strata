@@ -1,6 +1,5 @@
-import { assertOwnedSession, runSelectedModelSession } from '#strata-orm-internal';
-
 import type { SelectedSession } from '../../contracts/persistence';
+import { assertOwnedSession, runSelectedModelSession } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
 import { appLogger } from '../../logging/logger';
 import { failureDiagnostics } from '../../logging/transportErrorCodes';

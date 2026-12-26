@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	composeMiddleware,
-	requestIdMiddleware,
-	wrapRouteHandler,
-} from '@getstrata/core/http/middleware';
+import { composeMiddleware, requestIdMiddleware, wrapRouteHandler } from '#core/http/middleware';
 
 describe('composeMiddleware', () => {
 	test('runs middleware in order and passes control to the handler', async () => {

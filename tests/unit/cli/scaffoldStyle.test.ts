@@ -5,9 +5,10 @@ import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
 
-import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
-import { templateMaker } from '../../../packages/strata-cli/src/scaffold/makeApplication';
-import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
+import { scaffoldCommands } from '#cli/scaffold';
+import { templateMaker } from '#cli/scaffold/makeApplication';
+import { makeModuleCommand } from '#cli/scaffold/makeModule';
+
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';
@@ -72,7 +73,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		// Generated applications format with these settings; scaffolds must pass `format:check`.
 		await writeFile(
 			join(directory, '.editorconfig'),
-			await readFile(join(repoRoot, 'packages/strata-starter/templates/.editorconfig'), 'utf8'),
+			await readFile(join(repoRoot, 'packages/create-strata/templates/.editorconfig'), 'utf8'),
 		);
 		// A belongsTo field imports the application's models.
 		await writeSourceTsconfig(join(directory, 'tsconfig.json'));
@@ -85,7 +86,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 			await mkdir('src/routes', { recursive: true });
 			await writeFile(
 				'src/routes/api.ts',
-				'import { defineRoutes } from "@getstrata/bootstrap/routes";\n\nexport default defineRoutes({});\n',
+				'import { defineRoutes } from "#bootstrap/routes";\n\nexport default defineRoutes({});\n',
 			);
 
 			for (const [command, ...args] of scenarios) {

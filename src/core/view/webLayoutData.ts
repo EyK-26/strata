@@ -1,10 +1,9 @@
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { resolveAuthUserDirectory } from '@getstrata/core/contracts/serviceTokens';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-
+import { currentAuthUser } from '../auth/authContext';
+import { resolveAuthUserDirectory } from '../contracts/serviceTokens';
 import type { ServiceResolver } from '../contracts/token';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '../http/csrfToken';
 import { type FlashSessionOptions, pullFlash } from '../http/flashSession';
+import { currentRequestMeta } from '../http/requestMetaContext';
 
 interface WebLayoutAuthUser {
 	id: number;

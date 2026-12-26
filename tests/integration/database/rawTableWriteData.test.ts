@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { op } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
 import { sql } from 'bun';
+
+import { op } from '#core/database/model';
+import { defineTable } from '#core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 

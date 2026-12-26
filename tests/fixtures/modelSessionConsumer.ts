@@ -1,18 +1,18 @@
 /** Installed consumer of named connections, model mutations and transaction lifetimes. */
 import assert from 'node:assert/strict';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { type AfterCommitModelListener, modelEffects } from '@getstrata/core/database/definitions';
-import { defineModel, field, modelTable } from '@getstrata/core/database/model';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { type AfterCommitModelListener, modelEffects } from '#core/database/definitions';
+import { defineModel, field, modelTable } from '#core/database/model';
 import type {
 	DatabaseConnectionOptions,
 	DatabaseSession,
 	TransactionSession,
-} from '@getstrata/core/database/session';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/database/session';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { createModelWriteHookFixture } from './modelWriteHookConsumer.ts';
 

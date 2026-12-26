@@ -1,6 +1,6 @@
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
+import type { DatabaseConnectionOptions } from '#core/database/session';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import type { PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
 
 import { bootRefusal } from '../bootRefusal';
 import { ensureDatabase, resolveDatabaseOptions } from '../databaseCommands';

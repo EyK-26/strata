@@ -4,9 +4,9 @@ import {
 	generateOneTimeToken,
 	hashOneTimeToken,
 	revokeUserSessions,
-} from '@getstrata/core/auth/oneTimeToken';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
+} from '#core/auth/oneTimeToken';
+import { hashPassword } from '#core/auth/password';
+import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 
 import {
 	authTimestamp,

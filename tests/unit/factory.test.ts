@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { defineFactory, Factory } from '@getstrata/core/database/factory';
+import { defineFactory, Factory } from '#core/database/factory';
 
 const WidgetFactory = () =>
 	Factory.from(
@@ -707,7 +707,7 @@ test('a failed user-state fork leaves the source core cursor unchanged', () => {
 });
 
 test('createFactory keeps selected persistence explicit and isolated', async () => {
-	const { createFactory } = await import('@getstrata/core/database/factory');
+	const { createFactory } = await import('#core/database/factory');
 
 	const calls: string[] = [];
 

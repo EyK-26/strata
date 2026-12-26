@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import { refusalResponse } from '@getstrata/core/http/response';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { refusalResponse } from '#core/http/response';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 export type EnterpriseMechanism = 'oidc' | 'saml';
 

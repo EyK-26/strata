@@ -5,7 +5,7 @@ import {
 	createFieldEncryptionKeyring,
 	type FieldEncryptionKeyringOptions,
 	hashLookupValue,
-} from '@getstrata/core/crypto/fieldEncryption';
+} from '#core/crypto/fieldEncryption';
 
 const original = Buffer.alloc(32, 11);
 

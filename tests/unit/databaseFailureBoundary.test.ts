@@ -5,11 +5,11 @@ import {
 	isUniqueConstraintError,
 	mapDatabaseError,
 	withDatabaseErrorHandling,
-} from '@getstrata/core/database/errors';
-import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
-import { errorResponse } from '@getstrata/core/http/response';
-import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
+} from '#core/database/errors';
+import { mapDatabaseHttpError } from '#core/http/databaseError';
+import { errorResponse } from '#core/http/response';
+import { webErrorResponse } from '#core/http/webErrorResponse';
+import { Logger, runWithLogger } from '#core/logging/logger';
 
 const native = (errno: string) =>
 	Object.assign(new Error('private SQL and credentials'), {

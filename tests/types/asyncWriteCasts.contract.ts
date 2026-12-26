@@ -1,9 +1,9 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '#core/contracts/token';
 /** Compiled against source and packed declarations; not executed. */
-import { defineModel, type ModelHooks } from '@getstrata/core/database/definitions';
-import { applyCasts, dehydrateValue, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import { defineModel, type ModelHooks } from '#core/database/definitions';
+import { applyCasts, dehydrateValue, Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 type Attributes = Record<string, unknown>;
 

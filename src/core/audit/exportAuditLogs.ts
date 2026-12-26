@@ -1,5 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { type EnvRecord, isProductionEnv } from '../runtime/appEnv';
 import { appKeyPrefix } from '../runtime/appKeyPrefix';
 import { safeFetch } from '../security/safeFetch';

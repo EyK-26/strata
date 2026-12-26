@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { service } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { quoteIdentifier } from '@getstrata/core/database/query';
-import { hasMany } from '@getstrata/core/database/relationships';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
-import { projectPluck, uniqueColumnSelect } from '@getstrata/core/database/tableQuery';
-import { errorResponse } from '@getstrata/core/http/response';
+import { service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { defineModel, Model } from '#core/database/model';
+import { quoteIdentifier } from '#core/database/query';
+import { hasMany } from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
+import { projectPluck, uniqueColumnSelect } from '#core/database/tableQuery';
+import { errorResponse } from '#core/http/response';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundTableHarness';
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
@@ -346,9 +346,9 @@ describe('ModelQuery pluck, value, and count', () => {
 		class ArticleClass extends Model<Article, 'id'> {}
 
 		const observerToken =
-			createServiceToken<
-				import('@getstrata/core/database/definitions').ModelObserver<ArticleClass>
-			>('article.observer');
+			createServiceToken<import('#core/database/definitions').ModelObserver<ArticleClass>>(
+				'article.observer',
+			);
 
 		const articleDefinition = defineModel({
 			name: 'ArticleModel',

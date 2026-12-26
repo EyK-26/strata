@@ -1,4 +1,4 @@
-import { appDisplayName } from '@getstrata/core/runtime/appKeyPrefix';
+import { appDisplayName } from '#core/runtime/appKeyPrefix';
 
 import type { Seeder } from './types';
 

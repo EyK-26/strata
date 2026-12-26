@@ -2,13 +2,13 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 
-import { service, valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { service, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type CommandScope,
 	createApplication,
 	type ExecutionTaskOutcome,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 import {
 	bounded,

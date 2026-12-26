@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
+import { defaultSmtpTransport } from '#core/mail/mailer';
 
 /**
  * Socket-level failures that a real loopback peer cannot produce on demand (an OS socket

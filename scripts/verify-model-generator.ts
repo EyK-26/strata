@@ -15,17 +15,21 @@ const databases = ['postgres'] as const;
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp('none', [
-		'--frontend=react',
-		'--auth=cookie',
-		'--tenancy=none',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-scim',
-		'--no-metrics',
-		'--no-docker',
-	]);
+	const fixture = await createGeneratedSecurityApp(
+		'none',
+		[
+			'--frontend=react',
+			'--auth=cookie',
+			'--tenancy=none',
+			'--cache=array',
+			'--queue=sync',
+			'--mail=log',
+			'--no-scim',
+			'--no-metrics',
+			'--no-docker',
+		],
+		{ sources: true },
+	);
 
 	const env: Record<string, string | undefined> = {
 		...Object.fromEntries(
@@ -99,8 +103,8 @@ for (const database of databases) {
 		await writeFile(
 			join(fixture.app, 'inflection-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {modelTable} from '@getstrata/core/database/model';
-import {foreignKeyFromTable,pivotTableName,pluralize,singularize} from '@getstrata/core/database/inflection';
+import {modelTable} from '#core/database/model';
+import {foreignKeyFromTable,pivotTableName,pluralize,singularize} from '#core/database/inflection';
 import {Person} from './src/models/Person.ts';
 import {Company} from './src/models/Company.ts';
 import {Fish} from './src/models/Fish.ts';
@@ -342,8 +346,8 @@ console.log('installed inflection contract passed');
 		assert.ok(migrationName);
 		await writeFile(
 			join(migrations, migrationName),
-			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { Schema } from "@getstrata/core/database/schema";
+			`import type { Migration } from "#core/database/migrations/types";
+import { Schema } from "#core/database/schema/index";
 const migration: Migration = {
   name: "${migrationName.slice(0, -3)}",
   up: (db) => Schema.run(db, (schema) => {
@@ -379,8 +383,8 @@ export default migration;
 		await mkdir(stockModule, { recursive: true });
 		await writeFile(
 			join(stockModule, 'index.ts'),
-			`import type { AppModule } from "@getstrata/bootstrap/contracts";
-import { defineRoutes, get, post } from "@getstrata/bootstrap/routes";
+			`import type { AppModule } from "#bootstrap/contracts";
+import { defineRoutes, get, post } from "#bootstrap/routes";
 import {
   SaveStockItemRequest,
   StockItemController,
@@ -408,9 +412,9 @@ export default {
 		await mkdir(catalogModule, { recursive: true });
 		await writeFile(
 			join(catalogModule, 'index.ts'),
-			`import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, del, get, patch, post } from '@getstrata/bootstrap/routes';
-import { Policy } from '@getstrata/core/auth/policy';
+			`import type { AppModule } from '#bootstrap/contracts';
+import { defineRoutes, del, get, patch, post } from '#bootstrap/routes';
+import { Policy } from '#core/auth/policy';
 import { ContactController, SaveContactRequest, toContactResource } from '../../http/controllers/ContactController.ts';
 import { ItemController, SaveItemRequest, toShopItemResource } from '../../http/controllers/Ops/ItemController.ts';
 import { Contact } from '../../models/Contact.ts';
@@ -446,12 +450,12 @@ export default {
 		await writeFile(
 			join(fixture.app, 'model-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {createInProcessHandler} from '@getstrata/bootstrap/web/server';
-import type {Application} from '@getstrata/core/contracts/application';
-import {PersistenceError} from '@getstrata/core/database/errors';
-import {DB,modelTable} from '@getstrata/core/database/model';
-import {defineTable} from '@getstrata/core/database/table';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import {createInProcessHandler} from '#bootstrap/web/server';
+import type {Application} from '#core/contracts/application';
+import {PersistenceError} from '#core/database/errors';
+import {DB,modelTable} from '#core/database/model';
+import {defineTable} from '#core/database/table';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
@@ -469,7 +473,7 @@ import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
 import {Product} from './src/models/Product.ts';
-import {htmlResponse} from '@getstrata/core/view';
+import {htmlResponse} from '#core/view/index';
 import {createElement} from 'react';
 import {renderToString} from 'react-dom/server';
 import Show from './resources/js/pages/contacts/show.tsx';
@@ -633,7 +637,7 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedT
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'src/db/seeders/CatalogSeeder.ts'),
-			`import type { SeedContext } from "@getstrata/bootstrap/contracts";
+			`import type { SeedContext } from "#bootstrap/contracts";
 import { StockItem } from "../../models/StockItem.ts";
 
 export default async function CatalogSeeder(_context: SeedContext): Promise<void> {
@@ -660,7 +664,7 @@ export default async function CatalogSeeder(_context: SeedContext): Promise<void
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import {StockItem} from './src/models/StockItem.ts';
 import {StockItemController} from './src/http/controllers/StockItemController.ts';
 const app=await bootApplication(definition, {migrate:false,mode:'command'});
@@ -676,8 +680,8 @@ console.log('seeder workflow passed');
 		await writeFile(
 			join(fixture.app, 'resource-contract.ts'),
 			`import assert from 'node:assert/strict';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier()}';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
 import { ShopWidget } from './src/models/Shop/Widget.ts';
 
 const app = await bootApplication(definition, { migrate: false, mode: 'command' });
@@ -782,13 +786,13 @@ console.log('generated resource policy and CRUD passed');
 		await writeFile(
 			widgetPolicy,
 			adminPolicy
-				.replace('import { isGlobalAdmin } from "@getstrata/core/auth/accessControl";\n', '')
+				.replace('import { isGlobalAdmin } from "#core/auth/accessControl";\n', '')
 				.replaceAll('return isGlobalAdmin(user);', 'return user !== null;'),
 		);
 		assert.match(await run(['resource-contract.ts']), /generated resource policy and CRUD passed/);
 		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),
-			`import type { Context } from '@getstrata/bootstrap/routes';
+			`import type { Context } from '#bootstrap/routes';
 import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
 import { StockItemController } from './http/controllers/StockItemController.ts';
 

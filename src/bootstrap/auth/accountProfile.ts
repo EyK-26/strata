@@ -1,11 +1,11 @@
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { AUTH_ONE_TIME_PURPOSES, revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import { hashPassword, verifyAccountPassword } from '@getstrata/core/auth/password';
-import { isUniqueConstraintError } from '@getstrata/core/database/errors';
-import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
-import { appLogger } from '@getstrata/core/logging/logger';
-import { transportErrorCodes } from '@getstrata/core/mail/mailer';
-import { rule, validateObject } from '@getstrata/core/validation/rules';
+import type { AuthUser } from '#core/auth/authContext';
+import { AUTH_ONE_TIME_PURPOSES, revokeUserSessions } from '#core/auth/oneTimeToken';
+import { hashPassword, verifyAccountPassword } from '#core/auth/password';
+import { isUniqueConstraintError } from '#core/database/errors';
+import { ConflictError, ValidationError } from '#core/errors/http';
+import { appLogger } from '#core/logging/logger';
+import { transportErrorCodes } from '#core/mail/mailer';
+import { rule, validateObject } from '#core/validation/rules';
 
 import {
 	acceptWorkspaceInvite,

@@ -1,10 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { PersistenceError } from '@getstrata/core/database/errors';
-
 /** Source-private ORM capability transport. Never re-export from a package. */
 import type { OwnedBoundary, OwnedExecution } from '../contracts/executionOwnership';
+import { createServiceToken } from '../contracts/token';
 import {
 	modelScopeSuppressed,
 	selectedModelSession,
@@ -26,6 +24,7 @@ import type {
 	TableBinding,
 } from './definitions';
 import type { DatabaseConnectionOptions } from './driverPorts';
+import { PersistenceError } from './errors';
 import type { Model } from './model';
 import type { AnyModelClass, AuthoredModelClass } from './modelAuthoring';
 import type { DatabaseSession } from './session';

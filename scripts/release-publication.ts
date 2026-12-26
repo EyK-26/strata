@@ -4,14 +4,7 @@ import { gitEnvironment } from './git-environment.ts';
 import { fetchPublishedVersions } from './published-package-versions.ts';
 import { checkReleaseReadiness } from './release-readiness.ts';
 
-const releasePackages = [
-	'strata-core',
-	'strata-bootstrap',
-	'strata-framework',
-	'strata-cli',
-	'strata-starter',
-	'create-strata',
-];
+const releasePackages = ['strata-framework', 'create-strata'];
 
 export function assertReleaseProvenanceSource(
 	commit: string,

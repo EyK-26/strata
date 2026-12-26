@@ -1,11 +1,11 @@
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { S3Client } from 'bun';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { STORAGE_TOKEN } from '../contracts/serviceTokens';
 import { assertPathUnderRoot } from '../security/safePath';
 import { currentTenantId } from '../tenant/tenantContext';
 

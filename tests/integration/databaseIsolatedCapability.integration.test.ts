@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, field } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
+
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { assertOwnedSession, DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

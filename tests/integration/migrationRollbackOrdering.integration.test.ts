@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
+
+import { migrateDatabase, rollbackDatabase } from '#core/database/migrations/runner';
+import type { Migration } from '#core/database/migrations/types';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -121,7 +122,7 @@ test(
 						process.execPath,
 						'--no-env-file',
 						`--tsconfig-override=${join(root, 'tsconfig.json')}`,
-						join(repo, 'packages/strata-cli/cli.ts'),
+						join(repo, 'packages/strata-framework/cli/cli.ts'),
 						...args,
 					],
 					cwd: root,

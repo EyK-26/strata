@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
-import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
+} from '../../../packages/create-strata/src/generate.ts';
+import { usage } from '../../../packages/create-strata/src/parseArgs.ts';
 import { generatedRouteInventory } from '../../helpers/generatedRouteInventory.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
@@ -127,9 +127,9 @@ describe('create-strata integration extras', () => {
 
 		expect(readme).toContain('OIDC_ALLOW_PRIVATE=true');
 		expect(readme).toContain('Loopback issuers work outside production');
-		const { createAuthRuntimeConfig } = await import('@getstrata/bootstrap/auth/runtimeConfig');
+		const { createAuthRuntimeConfig } = await import('#bootstrap/auth/runtimeConfig');
 
-		const { assertSafeOutboundUrl } = await import('@getstrata/core/security/safeUrl');
+		const { assertSafeOutboundUrl } = await import('#core/security/safeUrl');
 
 		for (const production of [false, true]) {
 			const config = createAuthRuntimeConfig(
@@ -230,7 +230,7 @@ test('packaged webhook options retain production private-network restriction and
 	const { createApplicationServices, APPLICATION_WEBHOOKS } =
 		await import('../../../src/bootstrap/application/services');
 
-	const { createApplication, defineProvider } = await import('@getstrata/core/runtime/application');
+	const { createApplication, defineProvider } = await import('#core/runtime/application');
 
 	for (const APP_ENV of ['local', 'production']) {
 		const environment = {

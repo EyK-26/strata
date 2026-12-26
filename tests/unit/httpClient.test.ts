@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { httpClient } from '@getstrata/core/http/client';
+import { httpClient } from '#core/http/client';
 
 test('immutable client binds headers to an origin and retries only safe reads', async () => {
 	let hits = 0;

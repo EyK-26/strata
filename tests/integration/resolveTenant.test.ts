@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
+import { resolveTenant } from '#core/tenant/resolveTenant';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';

@@ -1,10 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import MembershipService, {
-	resolveMembershipService,
-} from '@getstrata/core/auth/membershipService';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { runWithAuthUser } from '#core/auth/authContext';
+import MembershipService, { resolveMembershipService } from '#core/auth/membershipService';
+import { ForbiddenError } from '#core/errors/http';
 
 import MembershipImplementation from '../../src/core/auth/membershipServiceImplementation';
 import { resolveMembershipService as resolveDirect } from '../../src/core/auth/resolveMembershipService';

@@ -3,9 +3,10 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { reportModelDrift } from '../../../packages/strata-cli/src/commands/models';
-import { runTool, type Tool } from '../../../packages/strata-cli/src/commands/tools';
-import { makeModelCommand } from '../../../packages/strata-cli/src/scaffold/makeModel';
+import { reportModelDrift } from '#cli/commands/models';
+import { runTool, type Tool } from '#cli/commands/tools';
+import { makeModelCommand } from '#cli/scaffold/makeModel';
+
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { writeFakeApplication } from './fakeApplication';

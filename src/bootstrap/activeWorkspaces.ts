@@ -1,5 +1,5 @@
-import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import type { ExecutionEnvelope } from '#core/contracts/application';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
 
 /**
  * Visit every active workspace in turn, listed a page at a time over the operations connection.

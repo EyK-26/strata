@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { runWithAuthContext } from '#core/auth/authContext';
+import { ForbiddenError } from '#core/errors/http';
 import {
 	createCsrfMiddleware,
 	csrfMiddlewareOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfMiddleware';
+} from '#core/http/csrfMiddleware';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

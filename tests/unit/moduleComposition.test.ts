@@ -4,10 +4,10 @@
  */
 import { describe, expect, test } from 'bun:test';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { discover } from '@getstrata/bootstrap/discovery';
-import { resolveAbilitiesForRole } from '@getstrata/core/auth/abilityCatalog';
-import { defineModel, field } from '@getstrata/core/database/model';
+import type { AppModule } from '#bootstrap/contracts';
+import { discover } from '#bootstrap/discovery';
+import { resolveAbilitiesForRole } from '#core/auth/abilityCatalog';
+import { defineModel, field } from '#core/database/model';
 
 import {
 	composeModuleAbilities,

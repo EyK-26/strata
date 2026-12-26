@@ -14,9 +14,9 @@ import {
 	makePolicyCommand,
 	makeRequestCommand,
 	scaffoldCommands,
-} from '../../../packages/strata-cli/src/scaffold';
-import { factoryScaffold } from '../../../packages/strata-cli/src/scaffold/makeFactory';
-import { writeScaffoldFile } from '../../../packages/strata-cli/src/scaffold/scaffoldFile';
+} from '#cli/scaffold';
+import { factoryScaffold } from '#cli/scaffold/makeFactory';
+import { writeScaffoldFile } from '#cli/scaffold/scaffoldFile';
 
 import { captureConsole } from './helpers';
 
@@ -137,7 +137,7 @@ test.skipIf(process.platform === 'win32')(
 	'a partial file write rolls back all new scaffold output',
 	async () => {
 		await setup();
-		const helper = import.meta.resolve('../../../packages/strata-cli/src/scaffold/scaffoldFile');
+		const helper = import.meta.resolve('#cli/scaffold/scaffoldFile');
 
 		const script = `
 import { writeScaffoldFiles } from ${JSON.stringify(helper)};
@@ -187,7 +187,7 @@ test('scaffold rejects output symlinks before writing', async () => {
 
 test('package registry runs scaffold commands without generated registration', async () => {
 	await setup();
-	const { runCli } = await import('../../../packages/strata-cli/src/runCli');
+	const { runCli } = await import('#cli/runCli');
 
 	expect(
 		await runCli({

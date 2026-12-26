@@ -29,7 +29,7 @@ rule 'Hard-coded bearer tokens outside test fixtures' \
 
 rule 'Generated SCIM user queries without a tenant scope' \
   'SELECT id, name, email FROM users(?! WHERE)' \
-  'packages/strata-starter/src/'
+  'packages/create-strata/src/'
 
 if [ "$FAILED" -ne 0 ]; then
   exit 1

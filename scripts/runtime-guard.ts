@@ -47,6 +47,17 @@ export function runtimeGuardBanner(packageName: string, bunRange: string): strin
 	].join('\n');
 }
 
+/**
+ * The same refusals for a command: one line and exit 1, with no source excerpt or stack. It only
+ * comes first where the file has no static import.
+ */
+export function runtimeExitBanner(packageName: string, bunRange: string): string {
+	return runtimeGuardBanner(packageName, bunRange).replace(
+		/throw new Error\((.*)\);$/gm,
+		'{ console.error($1); process.exit(1); }',
+	);
+}
+
 /** Read a package manifest's name and Bun engine range. */
 export async function packageRuntime(
 	packageDirectory: string,

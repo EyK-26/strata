@@ -1,5 +1,5 @@
-import type { CacheLike } from '../../types/services';
 import { runInCacheScope } from '../cache/tenantCacheScope';
+import type { CacheLike } from '../contracts/cache';
 import { Job, type JobContext } from '../queue';
 
 interface InvalidateCacheTagsPayload {

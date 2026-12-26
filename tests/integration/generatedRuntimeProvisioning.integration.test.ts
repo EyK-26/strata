@@ -1,20 +1,16 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadMigrationsFromDirectory, migrateDatabase } from '@getstrata/core/database/migrations';
 import { SQL } from 'bun';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../packages/strata-starter/src/generate.ts';
+import { loadMigrationsFromDirectory, migrateDatabase } from '#core/database/migrations/runner';
+
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
-import { candidatePackage, useStrataPackages } from '../../scripts/candidate-packages.ts';
+import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -112,7 +108,7 @@ for (const [frontend, auth, tenancy] of [
 
 				const manifest = await Bun.file(join(app, 'package.json')).json();
 
-				await useStrataPackages(manifest, (part) => candidatePackage(part, dir));
+				useStrataPackage(manifest, await candidatePackage('sources', dir), 'sources');
 
 				await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
 				installGeneratedAppDependencies(app);
@@ -166,40 +162,6 @@ for (const [frontend, auth, tenancy] of [
 						'PRODUCTION_ENV_FILE_SENTINEL=must-not-load',
 					].join('\n'),
 				);
-				const evidence = process.env.STRATA_GENERATED_RUNTIME_EVIDENCE_DIR;
-
-				const provenance = evidence
-					? await mkdtemp(join(evidence, 'installed-runtime-provisioning-'))
-					: undefined;
-
-				if (provenance) {
-					await Bun.write(
-						join(provenance, 'package.json'),
-						await Bun.file(join(app, 'package.json')).text(),
-					);
-					await Bun.write(
-						join(provenance, 'bun.lock'),
-						await Bun.file(join(app, 'bun.lock')).text(),
-					);
-					const installed = Object.fromEntries(
-						['framework', 'cli'].map((part) => [
-							part,
-							// The command line package exports nothing: an application runs its binary.
-							part === 'cli'
-								? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
-								: createRequire(join(app, 'package.json')).resolve(`@getstrata/${part}`),
-						]),
-					);
-
-					for (const path of Object.values(installed)) {
-						expect(path.startsWith(join(app, 'node_modules/'))).toBe(true);
-					}
-
-					await Bun.write(
-						join(provenance, 'resolved.json'),
-						JSON.stringify({ app, installed }, null, 2),
-					);
-				}
 
 				await installQualificationNotes(app, tenancy);
 				const migrations = await loadMigrationsFromDirectory(join(app, 'src/db/migrations'));
@@ -218,7 +180,7 @@ for (const [frontend, auth, tenancy] of [
 				await Bun.write(
 					join(app, 'probe.ts'),
 					`import {strict as assert} from "node:assert";
-import {accountsOf,bootApplication} from "@getstrata/bootstrap/application";
+import {accountsOf,bootApplication} from "#bootstrap/application";
 import definition from "./src/app.ts";
 const {accountServices}=accountsOf(definition);
 assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proof must not load development env files");

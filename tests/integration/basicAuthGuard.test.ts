@@ -1,19 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { persistConsumedRecoveryHash } from '@getstrata/core/auth/passwordLogin';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+import type { AuthUser } from '#core/auth/authContext';
+import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
+import { hashPassword } from '#core/auth/password';
+import { persistConsumedRecoveryHash } from '#core/auth/passwordLogin';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
 import type {
 	AuthCredentialVerifier,
 	AuthEmailLookup,
 	AuthUserDirectory,
 	AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import { AuthAccountNotFoundError } from '@getstrata/core/contracts/authUserDirectory';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+} from '#core/contracts/authUserDirectory';
+import { AuthAccountNotFoundError } from '#core/contracts/authUserDirectory';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
 
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

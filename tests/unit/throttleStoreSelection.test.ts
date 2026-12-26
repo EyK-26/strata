@@ -1,16 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import {
-	type RedisThrottleClient,
-	selectThrottleStore,
-} from '@getstrata/core/http/redisThrottleStore';
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { type RedisThrottleClient, selectThrottleStore } from '#core/http/redisThrottleStore';
+import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 import {
 	createThrottleMiddleware,
 	type ThrottleAttempt,
 	type ThrottleStore,
-} from '@getstrata/core/http/throttleMiddleware';
+} from '#core/http/throttleMiddleware';
 
 function recordingStore(): ThrottleStore & { attempts: number; disposed: number } {
 	return {

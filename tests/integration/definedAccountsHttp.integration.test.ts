@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { defineModel, field } from '@getstrata/core/database/model';
+import { defineModel, field } from '#core/database/model';
 
 import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';

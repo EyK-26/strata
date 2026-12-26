@@ -8,7 +8,9 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolat
 import { STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
 test('shipped Factory scaffold preserves selected PostgreSQL scopes through public package exports', async () => {
-	const fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS);
+	const fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS, {
+		sources: true,
+	});
 
 	// Reuse the fixture owner's joined child/stream/termination protocol without
 	// giving this child-only owner authority to delete the generated app root.
@@ -30,7 +32,7 @@ test('shipped Factory scaffold preserves selected PostgreSQL scopes through publ
 		await mkdir(models, { recursive: true });
 		await writeFile(
 			join(models, 'Widget.ts'),
-			`import { defineModel, field } from '@getstrata/core/database/model';
+			`import { defineModel, field } from '#core/database/model';
 export class Widget extends defineModel({
 	table: 'factory_rows',
 	fields: { id: field.number(), name: field.string(), parent_id: field.number().nullable(), factory_row_id: field.number().nullable() },
@@ -42,7 +44,7 @@ export class Widget extends defineModel({
 		);
 		await writeFile(
 			join(models, 'FixturePart.ts'),
-			`import { defineModel, field } from '@getstrata/core/database/model';
+			`import { defineModel, field } from '#core/database/model';
 export class FixturePart extends defineModel({
 	table: 'factory_parts',
 	fields: { id: field.number(), product_sku: field.string().nullable(), factory_product_id: field.string().nullable() },
@@ -51,7 +53,7 @@ export class FixturePart extends defineModel({
 }
 `,
 		);
-		const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
+		const cli = join(fixture.app, 'node_modules/.bin/strata');
 
 		for (const args of [
 			['make:factory', 'Widget'],

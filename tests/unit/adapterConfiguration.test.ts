@@ -9,15 +9,15 @@ import {
 	Mailer,
 	resolveSmtpConfig,
 	SmtpMailDriver,
-} from '@getstrata/core/mail/mailer';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/mail/mailer';
+import { createApplication } from '#core/runtime/application';
 import {
 	createStorageDriver,
 	LocalStorageDriver,
 	resolveStorageConfig,
 	snapshotStorageConfig,
 	STORAGE_TOKEN,
-} from '@getstrata/core/storage/storage';
+} from '#core/storage/storage';
 
 import { createMailBindings } from '../../src/bootstrap/bindings/mail';
 import { createStorageBindings } from '../../src/bootstrap/bindings/storage';

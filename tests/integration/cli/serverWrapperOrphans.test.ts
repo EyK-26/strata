@@ -15,7 +15,7 @@ import { join } from 'node:path';
 
 import { writeFakeApplication } from '../../unit/cli/fakeApplication';
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
 

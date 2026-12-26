@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { writeFakeApplication } from './fakeApplication';
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cli = join(import.meta.dir, '../../../packages/strata-framework/cli/cli.ts');
 
 test('run below the application root works in the root, with its .env', async () => {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'strata-cwd-')));

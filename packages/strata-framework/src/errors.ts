@@ -1,4 +1,4 @@
-export { PersistenceError, RecordNotFoundError } from '@getstrata/core/database/errors';
+export { PersistenceError, RecordNotFoundError } from '#core/database/errors';
 export {
 	BadRequestError,
 	ConflictError,
@@ -10,4 +10,4 @@ export {
 	UnauthorizedError,
 	UnprocessableEntityError,
 	ValidationError,
-} from '@getstrata/core/errors/http';
+} from '#core/errors/http';

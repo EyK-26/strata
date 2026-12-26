@@ -1,8 +1,7 @@
-import { authContext, type AuthUser, runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { validatedAuthOutcome } from '@getstrata/core/auth/authOutcome';
-import { InternalServerError, InvalidCredentialsError } from '@getstrata/core/errors/http';
-
+import { authContext, type AuthUser, runWithAuthContext } from '../auth/authContext';
+import { validatedAuthOutcome } from '../auth/authOutcome';
 import type { AuthReader } from '../auth/authReader';
+import { InternalServerError, InvalidCredentialsError } from '../errors/http';
 
 function createAuthMiddleware(auth: Pick<AuthReader, 'authenticate'>) {
 	return async (request: Request, next: () => Promise<Response>) => {

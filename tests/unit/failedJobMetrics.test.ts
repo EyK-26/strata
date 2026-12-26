@@ -1,11 +1,8 @@
 import { beforeEach, expect, test } from 'bun:test';
 
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import type { FailedJobObservation } from '@getstrata/core/queue/failedJobMetrics';
-import {
-	createFailedJobMetricsCollector,
-	renderFailedJobMetrics,
-} from '@getstrata/core/queue/queueMetrics';
+import { postgresDialect } from '#core/database/sqlDialects';
+import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
+import { createFailedJobMetricsCollector, renderFailedJobMetrics } from '#core/queue/queueMetrics';
 
 import { runWithDatabaseConnection } from '../../src/core/database/connectionContext';
 
@@ -27,10 +24,7 @@ beforeEach(() => {
 		return work(
 			{
 				dialect: postgresDialect,
-				execute: async <T>({
-					text,
-					params,
-				}: import('@getstrata/core/database/driverPorts').SqlStatement) => {
+				execute: async <T>({ text, params }: import('#core/database/driverPorts').SqlStatement) => {
 					calls.push({ query: text, params });
 
 					return (
@@ -168,9 +162,7 @@ test('close drains late rollback/release after a response deadline and does not 
 			return await work(
 				{
 					dialect: postgresDialect,
-					execute: async <T>({
-						text,
-					}: import('@getstrata/core/database/driverPorts').SqlStatement) =>
+					execute: async <T>({ text }: import('#core/database/driverPorts').SqlStatement) =>
 						(text.includes('FROM pg_class') ? [{ supported: true }] : []) as T[],
 				},
 				() => 1000,

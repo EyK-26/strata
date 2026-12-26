@@ -52,7 +52,10 @@ async function clearOwnedKeys() {
 
 // Reuse the installed-app harness solely for disposable database ownership and
 // candidate archive locations. Generate a separate consumer with the packed CLI.
-const fixture = await createGeneratedSecurityApp('rls', [], { runtimeRole: 'dedicated' });
+const fixture = await createGeneratedSecurityApp('rls', [], {
+	sources: true,
+	runtimeRole: 'dedicated',
+});
 
 try {
 	const root = await mkdtemp(join(dirname(fixture.app), 'commercial-'));
@@ -124,22 +127,18 @@ try {
 		project.dependencies[name] = archive;
 	}
 
-	// The packages those depend on come from this checkout too.
-	project.overrides = { ...project.overrides, ...candidates.overrides };
+	// The shop's fixtures reach past the public API, which the candidate's sources map.
+	project.imports = { ...project.imports, ...candidates.imports };
 
 	await Bun.write(manifest, JSON.stringify(project));
 	run(shop, ['bun', 'install', '--prefer-offline'], installEnv);
-	for (const name of ['core', 'bootstrap', 'framework', 'cli']) {
-		const installed = await Bun.file(
-			join(shop, 'node_modules/@getstrata', name, 'package.json'),
-		).json();
+	const installed = await Bun.file(
+		join(shop, 'node_modules/@getstrata/framework/package.json'),
+	).json();
 
-		const candidate = await Bun.file(
-			join(repo, 'packages', `strata-${name}`, 'package.json'),
-		).json();
+	const candidate = await Bun.file(join(repo, 'packages/strata-framework/package.json')).json();
 
-		assert.equal(installed.version, candidate.version);
-	}
+	assert.equal(installed.version, candidate.version);
 
 	const sources = {
 		'shop.ts.txt': 'src/modules/shop/index.ts',
@@ -149,7 +148,7 @@ try {
 		'PrepareReceipt.ts.txt': 'src/listeners/Shop/PrepareReceipt.ts',
 	};
 
-	const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
+	const strata = ['bun', '--no-env-file', 'node_modules/.bin/strata'];
 
 	run(shop, [...strata, 'make:event', 'OrderPlaced'], installEnv);
 	run(

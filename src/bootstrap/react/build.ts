@@ -229,10 +229,12 @@ async function buildPages(root: string): Promise<PageBuild> {
 		return { hash, pages: {}, files, compressed };
 	}
 
+	const hydrate = Bun.resolveSync('#bootstrap/react/hydrate', import.meta.dir);
+
 	const entries = Object.fromEntries(
 		hydrating.map((page) => [
 			join(ENTRIES, `${entryName(page.name)}.ts`),
-			`import { hydratePage } from "@getstrata/bootstrap/react/hydrate";\nimport page from ${JSON.stringify(page.file)};\nhydratePage(page);\n`,
+			`import { hydratePage } from ${JSON.stringify(hydrate)};\nimport page from ${JSON.stringify(page.file)};\nhydratePage(page);\n`,
 		]),
 	);
 

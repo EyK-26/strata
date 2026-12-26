@@ -1,19 +1,19 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import { verifyAccountPassword } from '@getstrata/core/auth/password';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
+import { verifyAccountPassword } from '#core/auth/password';
 import {
 	hasFreshPasswordConfirmation,
 	usesHeaderConfirmation,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { parseRecoveryHashes } from '@getstrata/core/auth/passwordLogin';
-import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import { ConflictError } from '@getstrata/core/errors/http';
-import { readRequestCookie } from '@getstrata/core/http/cookies';
-import { requireSigningKey } from '@getstrata/core/runtime/appKeyPrefix';
-import { purposeKey } from '@getstrata/core/security/purposeKey';
-import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
-import { buildOtpauthUrl, encodeBase32, findTotpStep } from '@getstrata/core/security/totp';
+} from '#core/auth/passwordConfirmCookie';
+import { parseRecoveryHashes } from '#core/auth/passwordLogin';
+import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
+import { ConflictError } from '#core/errors/http';
+import { readRequestCookie } from '#core/http/cookies';
+import { requireSigningKey } from '#core/runtime/appKeyPrefix';
+import { purposeKey } from '#core/security/purposeKey';
+import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
+import { buildOtpauthUrl, encodeBase32, findTotpStep } from '#core/security/totp';
 
 import { type createAccountAccess, deferAuthEffect } from './accountAccess';
 import type { createAccountCredentials } from './accountCredentials';

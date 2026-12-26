@@ -1,10 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { RecordNotFoundError, withDatabaseErrorHandling } from '@getstrata/core/database/errors';
-
-import { getBindingPorts } from '#strata-orm-internal';
-
 import type { TableBinding } from './definitions.ts';
+import { RecordNotFoundError, withDatabaseErrorHandling } from './errors';
+import { getBindingPorts } from './ormInternal';
 import {
 	buildConditionalWriteQuery,
 	buildDeleteByIdQuery,

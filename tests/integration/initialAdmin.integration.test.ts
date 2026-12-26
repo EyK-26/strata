@@ -1,22 +1,18 @@
 import { expect, test } from 'bun:test';
-import { realpathSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../packages/strata-starter/src/generate.ts';
+import type { MigrationDatabase } from '#core/database/migrations/types';
+
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs.ts';
-import { candidatePackage, useStrataPackages } from '../../scripts/candidate-packages.ts';
+} from '../../packages/create-strata/src/parseArgs.ts';
+import { candidatePackage, useStrataPackage } from '../../scripts/candidate-packages.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
@@ -52,38 +48,10 @@ async function exercise(
 	});
 	const manifest = await Bun.file(join(app, 'package.json')).json();
 
-	await useStrataPackages(manifest, (part) => candidatePackage(part, directory));
+	useStrataPackage(manifest, await candidatePackage('sources', directory), 'sources');
 
 	await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
 	installGeneratedAppDependencies(app);
-	const evidence = process.env.STRATA_GENERATED_RUNTIME_EVIDENCE_DIR;
-
-	const provenance = evidence
-		? await mkdtemp(join(evidence, 'installed-initial-admin-'))
-		: undefined;
-
-	if (provenance) {
-		await Bun.write(
-			join(provenance, 'package.json'),
-			await Bun.file(join(app, 'package.json')).text(),
-		);
-		await Bun.write(join(provenance, 'bun.lock'), await Bun.file(join(app, 'bun.lock')).text());
-		const installed = Object.fromEntries(
-			['framework', 'cli'].map((part) => [
-				part,
-				// The command line package exports nothing: an application runs its binary.
-				part === 'cli'
-					? realpathSync(join(app, 'node_modules/@getstrata/cli/cli.ts'))
-					: createRequire(join(app, 'package.json')).resolve(`@getstrata/${part}`),
-			]),
-		);
-
-		for (const path of Object.values(installed)) {
-			expect(path.startsWith(join(app, 'node_modules/'))).toBe(true);
-		}
-
-		await Bun.write(join(provenance, 'resolved.json'), JSON.stringify({ app, installed }, null, 2));
-	}
 
 	const schema = createAccountSchemaMigration('0001_account_schema', { rls });
 
@@ -115,8 +83,8 @@ async function exercise(
 	// other runs go through the published CLI itself.
 	await Bun.write(
 		join(app, 'observe.ts'),
-		`import { runInitialAdminCommand } from ${JSON.stringify(join(import.meta.dir, '../../packages/strata-cli/src/initialAdmin.ts'))};
-import { buildApplication } from "@getstrata/bootstrap/application";
+		`import { runInitialAdminCommand } from ${JSON.stringify(join(import.meta.dir, '../../packages/strata-framework/cli/initialAdmin.ts'))};
+import { buildApplication } from "#bootstrap/application";
 import definition from "./src/app.ts";
 const { accountCommands } = await buildApplication(definition, { root: import.meta.dir });
 const environment = Object.freeze({ ...process.env });
@@ -160,9 +128,7 @@ console.log("fixture.provisioned");`,
 		const process = Bun.spawn(
 			[
 				'bun',
-				...(observe
-					? ['observe.ts']
-					: ['node_modules/@getstrata/cli/cli.ts', 'auth:provision-admin']),
+				...(observe ? ['observe.ts'] : ['node_modules/.bin/strata', 'auth:provision-admin']),
 				'--email',
 				email,
 				'--name',

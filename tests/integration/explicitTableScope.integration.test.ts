@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { Model } from '@getstrata/core/database/model';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
+import { Model } from '#core/database/model';
+import type { TableQuery } from '#core/database/tableQuery';
 
 class ScopeRecord extends Model<Row, 'id'> {}
 
-import { defineModel } from '@getstrata/core/database/definitions';
-import { defineTable } from '@getstrata/core/database/table';
-import type { ModelWhere, QueryOptions } from '@getstrata/core/database/types';
+import { defineModel } from '#core/database/definitions';
+import { defineTable } from '#core/database/table';
+import type { ModelWhere, QueryOptions } from '#core/database/types';
 
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 

@@ -6,7 +6,7 @@ import {
 	SchedulerLeaseLostError,
 	type SchedulerLeaseStore,
 	SchedulerRunError,
-} from '@getstrata/core/scheduler/schedule';
+} from '#core/scheduler/schedule';
 
 import {
 	type LeaseLoss,

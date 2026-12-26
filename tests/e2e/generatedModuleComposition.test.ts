@@ -13,17 +13,21 @@ import { allowRolePolicy } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 test('installed generated modules enforce create policy and use their boot API prefix', async () => {
-	const fixture = await createGeneratedSecurityApp('none', [
-		'--frontend=react',
-		'--auth=cookie-token',
-		'--tenancy=none',
-		'--cache=array',
-		'--queue=sync',
-		'--mail=log',
-		'--no-docker',
-		'--no-scim',
-		'--no-metrics',
-	]);
+	const fixture = await createGeneratedSecurityApp(
+		'none',
+		[
+			'--frontend=react',
+			'--auth=cookie-token',
+			'--tenancy=none',
+			'--cache=array',
+			'--queue=sync',
+			'--mail=log',
+			'--no-docker',
+			'--no-scim',
+			'--no-metrics',
+		],
+		{ sources: true },
+	);
 
 	const pepper = 'generated-module-test-pepper-for-owned-tokens';
 
@@ -43,7 +47,7 @@ test('installed generated modules enforce create policy and use their boot API p
 		OTEL_SDK_DISABLED: 'true',
 	};
 
-	const cli = 'node_modules/@getstrata/cli/cli.ts';
+	const cli = 'node_modules/.bin/strata';
 
 	const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
 

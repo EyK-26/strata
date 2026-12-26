@@ -13,32 +13,32 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
+import { assertProductionSecrets } from '#bootstrap/secretsGuard';
 import {
 	createFieldEncryptionCodec,
 	resolveFieldEncryptionKeyring,
-} from '@getstrata/core/crypto/fieldEncryption';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
+} from '#core/crypto/fieldEncryption';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 
-import { createProjectEnvironment } from '../../../packages/strata-starter/src/createEnvironment.ts';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import { createProjectEnvironment } from '../../../packages/create-strata/src/createEnvironment.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
 	runCreateStrata,
-} from '../../../packages/strata-starter/src/generate.ts';
+} from '../../../packages/create-strata/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
-import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
-import { renderEnvExample } from '../../../packages/strata-starter/src/renderEnvironment.ts';
+} from '../../../packages/create-strata/src/parseArgs.ts';
+import { defaultLayers, exampleAppLayers } from '../../../packages/create-strata/src/presets.ts';
+import { renderEnvExample } from '../../../packages/create-strata/src/renderEnvironment.ts';
 import {
 	AUTH_STACKS,
 	FRONTENDS,
 	TENANCY_DRIVERS,
-} from '../../../packages/strata-starter/src/types.ts';
+} from '../../../packages/create-strata/src/types.ts';
 
 const directories: string[] = [];
 
@@ -313,7 +313,7 @@ describe('starter tenancy and private environment contract', () => {
 					'--env-file',
 					join(first, '.env'),
 					'-e',
-					"import {createMfaSecretCodec} from '@getstrata/core/crypto/mfaSecret';" +
+					"import {createMfaSecretCodec} from '#core/crypto/mfaSecret';" +
 						'const codec=createMfaSecretCodec(process.env);' +
 						"if(codec.revealMfaSecret(codec.protectMfaSecret('probe'))!=='probe')" +
 						"throw new Error('Keyring roundtrip failed');",

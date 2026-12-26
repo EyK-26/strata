@@ -1,7 +1,7 @@
 import {
 	assertPostgresApplicationDatabase,
 	resolvePostgresAdminUrl,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 import { connectionIdentity } from './operationsDatabase';
 

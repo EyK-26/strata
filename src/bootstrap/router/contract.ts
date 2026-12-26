@@ -1,5 +1,5 @@
 /** What a declaration says about itself: its OpenAPI operation and what `route:show` prints. */
-import type { OpenApiSchema, RouteDescription } from '@getstrata/core/openapi/registeredRoute';
+import type { OpenApiSchema, RouteDescription } from '#core/openapi/registeredRoute';
 
 import type { HttpRouteContract } from '../routeContract';
 

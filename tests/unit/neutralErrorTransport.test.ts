@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { errorResponse } from '@getstrata/core/http/response';
-import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
+import { AuthenticationRequiredError } from '#core/auth/authOutcome';
+import { RecordNotFoundError } from '#core/database/errors';
+import { errorResponse } from '#core/http/response';
+import { webErrorResponse } from '#core/http/webErrorResponse';
 
 describe('neutral failures at the HTTP boundary', () => {
 	test.each([

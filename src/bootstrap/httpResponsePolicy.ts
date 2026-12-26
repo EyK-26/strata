@@ -1,10 +1,10 @@
-import { resolveEnv } from '@getstrata/core/config/envSchema';
-import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
-import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
-import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
-import { isDevelopmentEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { type FrontendMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
+import { resolveEnv } from '#core/config/envSchema';
+import { resolveMaxBodyBytes } from '#core/http/bodySizeLimitMiddleware';
+import { type CorsOptions, resolveCorsConfig } from '#core/http/corsMiddleware';
+import { type ProxyTrust, proxyTrustFromEnvironment } from '#core/http/proxyTrust';
+import { resolveMaxUploadBytes } from '#core/http/uploads';
+import { isDevelopmentEnv, isProductionEnv } from '#core/runtime/appEnv';
+import { type FrontendMode, parseFrontendMode } from '#core/runtime/frontendMode';
 
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import {

@@ -4,54 +4,55 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
-import { HEALTH_PROBES_TOKEN } from '@getstrata/bootstrap/health';
-import { defineJob } from '@getstrata/bootstrap/jobs';
-import { defineModelListener } from '@getstrata/bootstrap/listeners';
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
-import { Policy, type PolicyClass } from '@getstrata/core/auth/policy';
-import { EnvValidationError } from '@getstrata/core/config/envSchema';
-import type { Application } from '@getstrata/core/contracts/application';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import { RedisClient, SQL } from 'bun';
+
+import type { AppModule, ModuleServices } from '#bootstrap/contracts';
+import { HEALTH_PROBES_TOKEN } from '#bootstrap/health';
+import { defineJob } from '#bootstrap/jobs';
+import { defineModelListener } from '#bootstrap/listeners';
+import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
+import { defineRoutes, get } from '#bootstrap/routes';
+import { queueRetryCommand } from '#cli/queueFailed';
+import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
+import { Policy, type PolicyClass } from '#core/auth/policy';
+import { EnvValidationError } from '#core/config/envSchema';
+import type { Application } from '#core/contracts/application';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	QUEUE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
+} from '#core/contracts/serviceTokens';
 import {
 	aliasService,
 	resourceService,
 	service,
 	type ServiceDeclaration,
-} from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { BadRequestError } from '@getstrata/core/errors/http';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { appLogger } from '@getstrata/core/logging/logger';
+} from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
+import { defineModel, field } from '#core/database/model';
+import { BadRequestError } from '#core/errors/http';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { appLogger } from '#core/logging/logger';
+import { createSystemQueueServices } from '#core/queue/createAppQueue';
 import {
 	type ApplicationQueue,
 	Job,
 	type JobContext,
 	type QueueDispatcher,
-} from '@getstrata/core/queue';
-import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
-import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { createJobFlowMigration, JobFlows } from '@getstrata/core/queue/publicQueue';
-import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import type { FailedJobRecord } from '@getstrata/core/queue/types';
-import { defineProvider } from '@getstrata/core/runtime/application';
-import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
-import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
-import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
-import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
-import { RedisClient, SQL } from 'bun';
+} from '#core/queue/index';
+import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
+import { createJobFlowMigration, JobFlows } from '#core/queue/publicQueue';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import type { FailedJobRecord } from '#core/queue/types';
+import { defineProvider } from '#core/runtime/application';
+import { createScimTokenResolver } from '#core/security/scimTenantTokens';
+import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
+import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
+import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
-import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,

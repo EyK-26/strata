@@ -4,14 +4,11 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const fixture = await createGeneratedSecurityApp('none', [
-	'--auth=cookie',
-	'--tenancy=none',
-	'--cache=array',
-	'--queue=sync',
-	'--mail=log',
-	'--no-docker',
-]);
+const fixture = await createGeneratedSecurityApp(
+	'none',
+	['--auth=cookie', '--tenancy=none', '--cache=array', '--queue=sync', '--mail=log', '--no-docker'],
+	{ sources: true },
+);
 
 try {
 	const contract = await readFile(

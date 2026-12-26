@@ -1,7 +1,7 @@
+import type { ApplicationDefinition } from '#bootstrap/application';
 /** Compiled against packed public declarations in every generated-app case. */
-import type { JobManifestEntry } from '@getstrata/bootstrap';
-import type { ApplicationDefinition } from '@getstrata/bootstrap/application';
-import { Job } from '@getstrata/core/queue';
+import type { JobManifestEntry } from '#bootstrap/discovery';
+import { Job } from '#core/queue/index';
 
 class Declared extends Job {
 	static override jobName = 'declared';

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { ValidationError } from '@getstrata/core/errors/http';
+import { ValidationError } from '#core/errors/http';
 import {
 	buildRequestCacheKey,
 	expectObject,
@@ -16,7 +16,7 @@ import {
 	readRequiredEnum,
 	readRequiredPositiveInt,
 	readRequiredString,
-} from '@getstrata/core/http/validation';
+} from '#core/http/validation';
 
 describe('getQueryParams', () => {
 	test('returns empty params when request is omitted', () => {

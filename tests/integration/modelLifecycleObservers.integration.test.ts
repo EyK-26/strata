@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
 
-import { type ServiceDeclaration, valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { type ServiceDeclaration, valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
 import {
 	type AfterCommitModelListener,
 	modelEffects,
 	type ModelObserver,
 	type TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
+} from '#core/database/definitions';
+import { RecordNotFoundError } from '#core/database/errors';
+import { defineModel, field, type ModelAttributes } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
 
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 

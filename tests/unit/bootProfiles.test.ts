@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { TransportDefinition } from '@getstrata/core/contracts/application';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { SqlOutbox } from '@getstrata/core/events/outbox';
-import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import type { TransportDefinition } from '#core/contracts/application';
+import { createServiceToken } from '#core/contracts/token';
+import type { SqlOutbox } from '#core/events/outbox/index';
+import type { JobRegistry } from '#core/queue/jobRegistry';
 
 import type { BootMode } from '../../src/bootstrap/application/compose';
 import {

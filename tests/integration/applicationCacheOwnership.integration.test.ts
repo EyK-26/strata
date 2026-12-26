@@ -2,12 +2,13 @@ import { describe, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import { createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
-import { createServiceToken, resourceService, service } from '@getstrata/core';
-import type { CacheRepository } from '@getstrata/core/cache/repository';
-import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '@getstrata/core/cache/tokens';
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createCacheBindings } from '#bootstrap/bindings/cache';
+import type { CacheRepository } from '#core/cache/repository';
+import { CACHE_TOKEN, CORE_CACHE_BACKEND_TOKEN } from '#core/cache/tokens';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
+import { resourceService, service } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createApplication } from '#core/runtime/application';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 

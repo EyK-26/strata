@@ -12,16 +12,16 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
-import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
-import { renderAuthConfig } from '../../../packages/strata-starter/src/renderAuth.ts';
-import { renderApplicationTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
-import { renderEnvExample } from '../../../packages/strata-starter/src/renderEnv.ts';
-import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
+} from '../../../packages/create-strata/src/generate.ts';
+import { defaultLayers, exampleAppLayers } from '../../../packages/create-strata/src/presets.ts';
+import { renderAuthConfig } from '../../../packages/create-strata/src/renderAuth.ts';
+import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap.ts';
+import { renderEnvExample } from '../../../packages/create-strata/src/renderEnv.ts';
+import { renderHttpFiles } from '../../../packages/create-strata/src/renderHttp.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
@@ -315,7 +315,7 @@ test.each([false, true])(
 		mkdirSync(moduleDirectory, { recursive: true });
 		writeFileSync(
 			join(moduleDirectory, 'index.ts'),
-			`import { defineRoutes, get } from "@getstrata/bootstrap/routes";
+			`import { defineRoutes, get } from "#bootstrap/routes";
 export const seen: string[] = [];
 class Api { constructor() { seen.push("api"); } show() { return new Response("api"); } }
 class Web { constructor() { seen.push("web"); } show() { return new Response("web"); } }
@@ -335,14 +335,14 @@ export default {
 			);
 		}
 
-		config.compilerOptions.paths['@getstrata/core/database/migrations'] = [
+		config.compilerOptions.paths['#core/database/migrations/runner'] = [
 			join(repository, 'src/core/database/migrations/runner.ts'),
 		];
 		writeFileSync(join(options.targetDir, 'source-tsconfig.json'), JSON.stringify(config));
 		writeFileSync(
 			join(options.targetDir, 'probe.ts'),
 			`import {strict as assert} from "node:assert";
-import {bootApplication} from "@getstrata/bootstrap/application";
+import {bootApplication} from "#bootstrap/application";
 import definition from "./src/app.ts";
 import {seen} from "./src/modules/owned/index.ts";
 const app=await bootApplication(definition,{migrate:false});

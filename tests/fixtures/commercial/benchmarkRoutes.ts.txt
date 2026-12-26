@@ -1,11 +1,11 @@
-import type { AppModule } from '@getstrata/bootstrap/contracts';
+import type { AppModule } from '#bootstrap/contracts';
 import {
 	type Context,
 	defineRoutes,
 	get,
 	type ModuleServices,
 	post,
-} from '@getstrata/bootstrap/routes';
+} from '#bootstrap/routes';
 
 import { workerBenchListeners } from '../../../benchWorkers.ts';
 import { Product, toCatalogProduct } from '../shop/index.ts';

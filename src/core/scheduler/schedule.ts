@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { isProductionEnv } from '../runtime/appEnv';
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';

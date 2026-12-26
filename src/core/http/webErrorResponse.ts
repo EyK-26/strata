@@ -1,11 +1,6 @@
-import { PersistenceError } from '@getstrata/core/database/errors';
-import {
-	type HttpError,
-	InvalidCredentialsError,
-	ValidationError,
-} from '@getstrata/core/errors/http';
-import { appLogger } from '@getstrata/core/logging/logger';
-
+import { PersistenceError } from '../database/errors';
+import { type HttpError, InvalidCredentialsError, ValidationError } from '../errors/http';
+import { appLogger } from '../logging/logger';
 import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 

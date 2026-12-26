@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
-import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { createServiceToken } from '#core/contracts/token';
+import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
+import { createQueueHandoff } from '#core/queue/createAppQueue';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import type {
 	AppDefinition,

@@ -1,4 +1,4 @@
-import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
+import { BadRequestError, PayloadTooLargeError } from '../errors/http';
 
 import { normalizeMimeType } from './mimeType';
 import { parseMultipartUploadStream } from './streamingUpload';

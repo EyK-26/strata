@@ -1,10 +1,10 @@
-import type { BoundModel } from '@getstrata/core/database/definitions';
-import type { Model } from '@getstrata/core/database/model';
-import { op } from '@getstrata/core/database/model';
-import type { Blueprint, FullTextIndexOptions } from '@getstrata/core/database/schema';
+import type { BoundModel } from '#core/database/definitions';
+import type { Model } from '#core/database/model';
+import { op } from '#core/database/model';
+import type { Blueprint, FullTextIndexOptions } from '#core/database/schema/index';
 /** Compiled against source and packed public declarations; never executed. */
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
-import type { FullTextOptions, ModelWhere, QuerySelectItem } from '@getstrata/core/database/types';
+import type { TableQuery } from '#core/database/tableQuery';
+import type { FullTextOptions, ModelWhere, QuerySelectItem } from '#core/database/types';
 
 type Row = { id: number; title: string; body: string | null; active: boolean };
 

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
-import { runDiagnostic } from '../../../packages/strata-cli/src/commands/diagnostics';
+import { runDiagnostic } from '#cli/commands/diagnostics';
+
 import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';

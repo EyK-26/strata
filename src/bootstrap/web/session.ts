@@ -1,11 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 
-import {
-	isAccountActive,
-	isValidAuthVersion,
-	matchesAuthVersion,
-} from '@getstrata/core/auth/accountState';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
+import { isAccountActive, isValidAuthVersion, matchesAuthVersion } from '#core/auth/accountState';
+import type { AuthUser } from '#core/auth/authContext';
 import {
 	authenticateProof,
 	type AuthGuard,
@@ -13,15 +9,15 @@ import {
 	type AuthManagerOptions,
 	type AuthOutcome,
 	authUserFromOutcome,
-} from '@getstrata/core/auth/guard';
-import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-import { readRequestCookie } from '@getstrata/core/http/cookies';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
-import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
+} from '#core/auth/guard';
+import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
+import type { ScopedPolicy } from '#core/contracts/persistence';
+import type { DatabaseSession, TransactionSession } from '#core/database/session';
+import { UnauthorizedError } from '#core/errors/http';
+import { readRequestCookie } from '#core/http/cookies';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
+import type { AuthEvents } from '#core/security/securityEvents';
+import { timingSafeCompareString } from '#core/security/timingSafeCompare';
 
 import { recordAuthEventAfterCommit } from '../auth/authEvents';
 

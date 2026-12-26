@@ -1,6 +1,7 @@
-import type { Application } from '@getstrata/core/contracts/application';
 /** Fixture-owned resources and counters; not a startup validator or runtime adapter. */
 import type { Server } from 'bun';
+
+import type { Application } from '#core/contracts/application';
 
 import type { Mode } from './types.ts';
 

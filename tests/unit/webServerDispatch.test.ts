@@ -3,10 +3,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ownedPublicHttpRoute } from '@getstrata/bootstrap/ownedHttpRoute';
-import { createWebServer, webServerResource } from '@getstrata/bootstrap/web/server';
-import { createWebErrorView } from '@getstrata/core/view/webErrorView';
 import type { BunRequest, Server } from 'bun';
+
+import { ownedPublicHttpRoute } from '#bootstrap/ownedHttpRoute';
+import { createWebServer, webServerResource } from '#bootstrap/web/server';
+import { createWebErrorView } from '#core/view/webErrorView';
 
 const servers: Server<unknown>[] = [];
 

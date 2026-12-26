@@ -1,17 +1,18 @@
 import { expect, spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken, eraseServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { ModelObserver, ModelState } from '@getstrata/core/database/definitions';
-import { defineModel, getModelBinding, Model } from '@getstrata/core/database/model';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
+
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken, eraseServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import type { ModelObserver, ModelState } from '#core/database/definitions';
+import { defineModel, getModelBinding, Model } from '#core/database/model';
+import type { DatabaseSession } from '#core/database/session';
+import { DATABASE_MANAGER_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { prepareRegistry, snapshotRegistry } from '../../src/core/database/modelRegistry';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

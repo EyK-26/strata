@@ -1,11 +1,11 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { createCsrfProtection, DEFAULT_CSRF_TTL_MS } from '@getstrata/core/http/csrfProtection';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { createCsrfProtection, DEFAULT_CSRF_TTL_MS } from '#core/http/csrfProtection';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import { runQueueJob } from '@getstrata/core/queue/jobRunner';
+import { runQueueJob } from '#core/queue/jobRunner';
 
 import { overrideQueueRecorder, withQueuePersistence } from '../helpers/queuePersistence';
 

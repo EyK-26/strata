@@ -5,8 +5,7 @@ import {
 	type JobFactory,
 	type JobTenantScope,
 	type QueuePriority,
-} from '@getstrata/core/queue/job';
-
+} from './job';
 import { snapshotQueuePayload } from './queuePayload';
 import type { FailedJobRecord } from './types';
 

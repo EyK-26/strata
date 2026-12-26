@@ -1,8 +1,8 @@
-import type * as AuthContext from '@getstrata/core/auth/authContext';
-import type * as Model from '@getstrata/core/database/model';
-import type * as Table from '@getstrata/core/database/table';
-import type * as TableQuery from '@getstrata/core/database/tableQuery';
-import type * as View from '@getstrata/core/view';
+import type * as AuthContext from '#core/auth/authContext';
+import type * as Model from '#core/database/model';
+import type * as Table from '#core/database/table';
+import type * as TableQuery from '#core/database/tableQuery';
+import type * as View from '#core/view/index';
 
 type Absent<T, K extends PropertyKey> = Extract<keyof T, K> extends never ? true : never;
 

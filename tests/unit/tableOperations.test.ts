@@ -6,10 +6,10 @@ import {
 	hasMany,
 	hasManyThrough,
 	indexHasManyRelation,
-} from '@getstrata/core/database/relationships';
-import { defineTable } from '@getstrata/core/database/table';
-import { NotFoundError } from '@getstrata/core/errors/http';
-import { errorResponse } from '@getstrata/core/http/response';
+} from '#core/database/relationships';
+import { defineTable } from '#core/database/table';
+import { NotFoundError } from '#core/errors/http';
+import { errorResponse } from '#core/http/response';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import {

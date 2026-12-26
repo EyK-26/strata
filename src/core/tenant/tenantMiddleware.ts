@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
+import { BadRequestError, ForbiddenError } from '../errors/http';
 
 import type { TenantContext } from './tenantContext';
 

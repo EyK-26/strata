@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
-import { createHealthRoutes as buildHealthRoutes, pingDatabase } from '@getstrata/bootstrap/health';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import type { Application } from '@getstrata/core/contracts/application';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createHealthRoutes as buildHealthRoutes, pingDatabase } from '#bootstrap/health';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import type { Application } from '#core/contracts/application';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { createApplication } from '#core/runtime/application';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
 import { ServiceContainer } from '../../src/core/contracts/container';

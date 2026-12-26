@@ -1,7 +1,8 @@
-import { defineApplication } from '@getstrata/bootstrap/application';
-import type { TenantContext, TenantResolver, ThrottleQuotaPolicy } from '@getstrata/core';
+import { defineApplication } from '#bootstrap/application';
 /** Checked against source and packed packages; never executed. */
-import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
+import { createThrottleMiddleware, type ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
+import type { TenantContext } from '#core/tenant/tenantContext';
+import type { TenantResolver } from '#core/tenant/tenantMiddleware';
 
 export function quotaContracts(): void {
 	const tenant: TenantContext = {
@@ -51,7 +52,7 @@ export function quotaContracts(): void {
 	});
 }
 
-import { createMemoryThrottleMiddleware } from '@getstrata/core/http/memoryThrottleMiddleware';
+import { createMemoryThrottleMiddleware } from '#core/http/memoryThrottleMiddleware';
 
 export function boundedMemoryContracts(): void {
 	const throttle = createMemoryThrottleMiddleware({
@@ -69,9 +70,9 @@ export function boundedMemoryContracts(): void {
 	createMemoryThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60, maxBuckets: 'unbounded' });
 }
 
-import * as login from '@getstrata/core/http/loginThrottleMiddleware';
-import { createRedisThrottleConsumer } from '@getstrata/core/http/redisThrottleStore';
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
+import * as login from '#core/http/loginThrottleMiddleware';
+import { createRedisThrottleConsumer } from '#core/http/redisThrottleStore';
+import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
 
 export function redisOwnershipContracts(): void {
 	const options = {

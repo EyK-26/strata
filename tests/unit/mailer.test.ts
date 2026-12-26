@@ -13,7 +13,7 @@ import {
 	smtpEnvelopeAddress,
 	SmtpMailDriver,
 	snapshotSmtpConfig,
-} from '@getstrata/core/mail/mailer';
+} from '#core/mail/mailer';
 
 import { assertProductionSecrets } from '../../src/bootstrap/secretsGuard';
 
@@ -310,7 +310,7 @@ describe('Mailer', () => {
 	});
 
 	test('buildSmtpPayload emits multipart alternative when html is present', async () => {
-		const { buildSmtpPayload } = await import('@getstrata/core/mail/mailer');
+		const { buildSmtpPayload } = await import('#core/mail/mailer');
 
 		const payload = buildSmtpPayload('noreply@example.test', {
 			to: 'user@example.test',

@@ -3,18 +3,15 @@ import { describe, expect, test } from 'bun:test';
 import {
 	createMetadataAuthManager,
 	type MetadataAuthOptions,
-} from '@getstrata/bootstrap/auth/metadataAuthManager';
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { createOidcClient } from '@getstrata/core/auth/oauth/oidcIdToken';
-import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
-import {
-	AuthAccountNotFoundError,
-	type AuthUserRecord,
-} from '@getstrata/core/contracts/authUserDirectory';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
-import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
+} from '#bootstrap/auth/metadataAuthManager';
+import { assertProductionSecrets } from '#bootstrap/secretsGuard';
+import type { AuthUser } from '#core/auth/authContext';
+import { createOidcClient } from '#core/auth/oauth/oidcIdToken';
+import { hashPassword, verifyPassword } from '#core/auth/password';
+import { AuthAccountNotFoundError, type AuthUserRecord } from '#core/contracts/authUserDirectory';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
+import { resolveScimTenantFromToken } from '#core/security/scimTenantTokens';
 
 const secret = 'auth-boundary-regression-signing-secret-at-least-32-bytes';
 

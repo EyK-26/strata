@@ -1,10 +1,8 @@
-import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
-import type { ServiceResolver, ServiceToken } from '@getstrata/core/contracts/token';
-
-import type { SessionOwnerIdentity } from '#strata-orm-internal';
-
 import type { ExecutionContext } from '../../contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '../../contracts/persistence';
+import type { ServiceDeclaration } from '../../contracts/services';
+import type { ServiceResolver, ServiceToken } from '../../contracts/token';
+import type { SessionOwnerIdentity } from '../../database/ormInternal';
 import type { TransactionSession } from '../../database/session';
 import type { TenantContext } from '../../tenant/tenantContext';
 

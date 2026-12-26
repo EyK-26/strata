@@ -1,8 +1,8 @@
 /** A normal module extension in a fresh generated app, with deliberate failure inputs. */
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
+import type { AppModule } from '#bootstrap/contracts';
+import { defineRoutes, get } from '#bootstrap/routes';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 
 import { acquire, current } from './state.ts';
 

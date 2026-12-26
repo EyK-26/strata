@@ -1,16 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	rewriteFields,
-	tokenize,
-	UnsupportedFields,
-} from '../../../packages/strata-cli/src/modelRewrite';
-import {
-	columnFieldType,
-	compareColumns,
-	driftLines,
-	type ModelShape,
-} from '../../../packages/strata-cli/src/modelSchema';
+import { rewriteFields, tokenize, UnsupportedFields } from '#cli/modelRewrite';
+import { columnFieldType, compareColumns, driftLines, type ModelShape } from '#cli/modelSchema';
 
 const column = (name: string, base: string, nullable = false, enumerated = false) => ({
 	name,
@@ -27,9 +18,7 @@ const shape = (fields: ModelShape['fields']): ModelShape => ({
 	fields,
 });
 
-const source = (
-	fields: string,
-) => `import { defineModel, field } from "@getstrata/core/database/model";
+const source = (fields: string) => `import { defineModel, field } from "#core/database/model";
 
 // defineModel({ table: "notes", fields: { commented: field.string() } })
 const pattern = /defineModel\\(\\{[}]/;

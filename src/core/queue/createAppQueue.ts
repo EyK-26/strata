@@ -1,4 +1,4 @@
-import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { FAILED_JOB_SERVICE_TOKEN } from '../contracts/serviceTokens';
 
 import {
 	createFailedJobService,
@@ -10,8 +10,8 @@ import {
 } from './publicQueue';
 import { resolveQueueConfig } from './queueConfig';
 
-export type { QueueHandoff, QueueIdentity } from '@getstrata/core/queue/queueHandoff';
-export { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
+export type { QueueHandoff, QueueIdentity } from './queueHandoff';
+export { createIdentityQueue, createQueueHandoff } from './queueHandoff';
 export type {
 	QueueInvocation,
 	QueueInvocationConfig,

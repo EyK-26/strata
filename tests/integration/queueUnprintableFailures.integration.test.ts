@@ -1,18 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { DurableListener } from '@getstrata/core/events/outbox';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
-import type { QueueServices } from '@getstrata/core/queue/queueServices';
+import { RedisClient } from 'bun';
+
+import type { DurableListener } from '#core/events/outbox/index';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { createRedisQueueQuarantine } from '#core/queue/queueQuarantine';
+import type { QueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
-import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
+import { ResilientQueue } from '#core/queue/resilientQueue';
 
 import { withOutboxes } from '../helpers/outboxApplication';
 import { withQueuePersistence } from '../helpers/queuePersistence';

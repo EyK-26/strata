@@ -1,40 +1,29 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { createDecipheriv } from 'node:crypto';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import {
-	type Context,
-	defineRoutes,
-	get,
-	post,
-	put,
-	redirect,
-	view,
-} from '@getstrata/bootstrap/routes';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
-import { ValidationError } from '@getstrata/core/errors/http';
-import {
-	createCsrfTokenCookie,
-	csrfTokenOptionsFromEnvironment,
-} from '@getstrata/core/http/csrfToken';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { type Context, defineRoutes, get, post, put, redirect, view } from '#bootstrap/routes';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
+import { ValidationError } from '#core/errors/http';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import {
 	formFailureResponse,
 	type FormRequestOptions,
 	readFormState,
 	recordFormFailure,
 	recordSubmittedForm,
-} from '@getstrata/core/http/formState';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
-import { appLogger } from '@getstrata/core/logging/logger';
-import { purposeKey } from '@getstrata/core/security/purposeKey';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { rule } from '@getstrata/core/validation/rules';
-import { ViewRenderer } from '@getstrata/core/view';
-import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
+} from '#core/http/formState';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { WebFormRequest } from '#core/http/webFormRequest';
+import { appLogger } from '#core/logging/logger';
+import { purposeKey } from '#core/security/purposeKey';
+import { runWithTenant } from '#core/tenant/tenantContext';
+import { rule } from '#core/validation/rules';
+import { ViewRenderer } from '#core/view/index';
+import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

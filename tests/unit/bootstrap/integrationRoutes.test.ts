@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
+import type { MigrationDatabase } from '#core/database/migrations/types';
 
 import { createScimSchemaMigration } from '../../../src/bootstrap/auth/accountSchema';
 import {

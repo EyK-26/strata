@@ -1,8 +1,4 @@
-import {
-	type DnsLookup,
-	pinUrlToAddress,
-	resolveSafeOutboundTarget,
-} from '@getstrata/core/security/safeUrl';
+import { type DnsLookup, pinUrlToAddress, resolveSafeOutboundTarget } from './safeUrl';
 
 const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 

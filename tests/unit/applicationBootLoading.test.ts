@@ -111,7 +111,7 @@ describe('a command prints a load failure without the secrets it quotes', () => 
 			const root = await application({ 'src/jobs/broken.ts': throwing });
 
 			const run = Bun.spawnSync(
-				[process.execPath, join(repository, 'packages/strata-cli/cli.ts'), command],
+				[process.execPath, join(repository, 'packages/strata-framework/cli/cli.ts'), command],
 				{
 					cwd: root,
 					env: {
@@ -139,7 +139,7 @@ test.each(['start', 'doctor', 'route:list'])(
 		const root = await application({ 'src/app.ts': 'export default {\n  name: (\n};\n' });
 
 		const run = Bun.spawnSync(
-			[process.execPath, join(repository, 'packages/strata-cli/cli.ts'), command],
+			[process.execPath, join(repository, 'packages/strata-framework/cli/cli.ts'), command],
 			{ cwd: root, env: { PATH: process.env.PATH, ...environment } },
 		);
 

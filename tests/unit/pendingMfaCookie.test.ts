@@ -1,18 +1,18 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import { matchesAuthVersion } from '@getstrata/core/auth/accountState';
+import { matchesAuthVersion } from '#core/auth/accountState';
 import {
 	createPasswordConfirmCookie,
 	hasFreshPasswordConfirmation,
 	passwordConfirmOptionsFromEnvironment,
-} from '@getstrata/core/auth/passwordConfirmCookie';
+} from '#core/auth/passwordConfirmCookie';
 import {
 	clearPendingMfaCookie,
 	createPendingMfaCookie,
 	pendingMfaCookieOptionsFromEnvironment,
 	readPendingMfaCookie,
-} from '@getstrata/core/auth/pendingMfaCookie';
+} from '#core/auth/pendingMfaCookie';
 
 import { purposeKey } from '../../src/core/security/purposeKey';
 

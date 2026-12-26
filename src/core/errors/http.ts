@@ -1,6 +1,6 @@
-import { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
-import { PolicyDeniedError } from '@getstrata/core/auth/policy';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
+import { AuthenticationRequiredError } from '../auth/authOutcome';
+import { PolicyDeniedError } from '../auth/policy';
+import { RecordNotFoundError } from '../database/errors';
 
 /** Client-safe default messages, shared by the framework error classes. */
 const DEFAULT_HTTP_MESSAGES: Readonly<Record<number, string>> = Object.freeze({

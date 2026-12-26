@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentAuthUser, runWithAuthUser } from '@getstrata/core/auth/authContext';
+import { currentAuthUser, runWithAuthUser } from '#core/auth/authContext';
 import {
 	currentOrganizationIds,
 	currentOrgRole,
@@ -8,10 +8,10 @@ import {
 	hasOrgMembership,
 	isWorkspaceAdmin,
 	runWithMembershipContext,
-} from '@getstrata/core/auth/membershipContext';
-import { createMembershipContextMiddleware } from '@getstrata/core/auth/membershipContextMiddleware';
-import type { MembershipLookup } from '@getstrata/core/contracts/membership';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+} from '#core/auth/membershipContext';
+import { createMembershipContextMiddleware } from '#core/auth/membershipContextMiddleware';
+import type { MembershipLookup } from '#core/contracts/membership';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 

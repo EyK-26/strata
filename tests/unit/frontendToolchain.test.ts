@@ -3,11 +3,8 @@ import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs';
+import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate';
+import { layersFromFlags, parseCreateStrataArgs } from '../../packages/create-strata/src/parseArgs';
 
 describe('frontend toolchain', () => {
 	for (const mode of ['react', 'api'] as const) {
@@ -43,7 +40,6 @@ describe('frontend toolchain', () => {
 				expect(manifest.scripts['frontend:dev']).toBeUndefined();
 				// The React starter includes the page renderer and the authenticator setup QR code.
 				expect(Object.keys(manifest.dependencies).sort()).toEqual([
-					'@getstrata/cli',
 					'@getstrata/framework',
 					...(mode === 'react' ? ['qrcode.react', 'react', 'react-dom'] : []),
 				]);

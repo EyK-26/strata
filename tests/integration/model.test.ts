@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { BoundModel } from '@getstrata/core/database/definitions';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { defineModel, Model } from '@getstrata/core/database/model';
-import { belongsTo, hasMany } from '@getstrata/core/database/relationships';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
+import type { BoundModel } from '#core/database/definitions';
+import { RecordNotFoundError } from '#core/database/errors';
+import { defineModel, Model } from '#core/database/model';
+import { belongsTo, hasMany } from '#core/database/relationships';
+import type { DatabaseSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
 
 import type { TableQuery } from '../../src/core/database/tableQuery';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

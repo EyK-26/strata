@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { EventBus } from '@getstrata/core/events';
+import { EventBus } from '#core/events/index';
 
 describe('EventBus', () => {
 	test('dispatches events to registered listeners in registration order', async () => {
@@ -173,7 +173,7 @@ describe('EventBus', () => {
 });
 
 test('events subpath shares the bus class and buses dispatch only to their own listeners', async () => {
-	const surface = await import('@getstrata/core/events');
+	const surface = await import('#core/events/index');
 
 	expect(surface.EventBus).toBe(EventBus);
 	const first = new EventBus();

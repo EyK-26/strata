@@ -1,11 +1,10 @@
-import { databaseFailure } from '@getstrata/core/database/errors';
-
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionOperations } from '../contracts/executionOperations';
 import type { OwnedExecution } from '../contracts/executionOwnership';
 import { markFrameworkAuthority } from '../contracts/handlerScope';
 
 import type { SqlStatement, TransactionOptions } from './driverPorts';
+import { databaseFailure } from './errors';
 import type { DatabaseManager } from './manager';
 import { createBoundRegistryFactory, type PreparedRegistry } from './modelRegistry';
 import { recordDatabaseQuery } from './queryDiagnostics';

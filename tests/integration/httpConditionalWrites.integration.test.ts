@@ -1,19 +1,16 @@
 import { expect, mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
-import { defineModel, field, Model } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
-import {
-	ConflictError,
-	ForbiddenError,
-	PreconditionFailedError,
-} from '@getstrata/core/errors/http';
-import { etagFromModel, etagFromResource } from '@getstrata/core/http/etag';
-import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 import { SQL } from 'bun';
+
+import { CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
+import type { BusinessRequestPorts } from '#bootstrap/persistenceContracts';
+import { defineModel, field, Model } from '#core/database/model';
+import type { TransactionSession } from '#core/database/session';
+import { defineTable } from '#core/database/table';
+import { ConflictError, ForbiddenError, PreconditionFailedError } from '#core/errors/http';
+import { etagFromModel, etagFromResource } from '#core/http/etag';
+import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

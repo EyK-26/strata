@@ -6,7 +6,7 @@ import {
 	REPEATED_SIGNAL_WINDOW_MS,
 	resolveSupervisorPid,
 	shutdownTimeoutWithMargin,
-} from '@getstrata/core/lifecycle/gracefulShutdown';
+} from '#core/lifecycle/gracefulShutdown';
 
 const signalCleanups: (() => void)[] = [];
 

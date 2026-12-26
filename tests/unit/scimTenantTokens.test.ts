@@ -4,7 +4,7 @@ import {
 	createScimTokenResolver,
 	parseScimTenantTokens,
 	resolveScimTenantFromToken,
-} from '@getstrata/core/security/scimTenantTokens';
+} from '#core/security/scimTenantTokens';
 
 import { TEST_SCIM_BEARER_TOKEN } from '../../src/domain/scim';
 

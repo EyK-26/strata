@@ -1,9 +1,9 @@
 import {
 	createPublicTenantSelector,
 	type PublicTenancyOptions,
-} from '@getstrata/core/tenant/publicTenantHost';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { resolveHostTenant, type TenantResolver } from '@getstrata/core/tenant/tenantMiddleware';
+} from '#core/tenant/publicTenantHost';
+import { runWithTenant } from '#core/tenant/tenantContext';
+import { resolveHostTenant, type TenantResolver } from '#core/tenant/tenantMiddleware';
 
 export interface HostTenantOptions {
 	readonly production: boolean;

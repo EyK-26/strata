@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import {
-	routeParams,
-	toRouteRequest,
-	wrapSecuredRouteModelByKey,
-} from '@getstrata/bootstrap/web/routing';
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
-import { withErrorHandling } from '@getstrata/core/http/response';
+import { routeParams, toRouteRequest, wrapSecuredRouteModelByKey } from '#bootstrap/web/routing';
+import { Policy, PolicyGate } from '#core/auth/policy';
+import { withErrorHandling } from '#core/http/response';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

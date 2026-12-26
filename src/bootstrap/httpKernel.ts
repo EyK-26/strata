@@ -1,20 +1,20 @@
-import type { AuthReader } from '@getstrata/core/auth/authReader';
-import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
+import type { AuthReader } from '#core/auth/authReader';
+import type { AppRouteDeclarations, AppRouteMap } from '#core/contracts/di';
+import type { TransactionSession } from '#core/database/session';
+import { createLoginAdmission } from '#core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
 	createMemoryThrottleStore,
-} from '@getstrata/core/http/memoryThrottleMiddleware';
-import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
-import { selectThrottleStore } from '@getstrata/core/http/redisThrottleStore';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { RouteRequest } from '@getstrata/core/http/route';
-import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
+} from '#core/http/memoryThrottleMiddleware';
+import type { Middleware, RouteHandler } from '#core/http/middleware';
+import { selectThrottleStore } from '#core/http/redisThrottleStore';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
+import type { RouteRequest } from '#core/http/route';
+import { withMiddleware } from '#core/http/routeMiddleware';
 import {
 	createScimThrottleMiddleware,
 	type ScimThrottleOptions,
-} from '@getstrata/core/http/scimThrottleMiddleware';
+} from '#core/http/scimThrottleMiddleware';
 import {
 	checksModelPrecondition,
 	prepareModelAuthorization,
@@ -22,7 +22,7 @@ import {
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
 	securedBindRouteModelByKey,
-} from '@getstrata/core/http/securedRouteModelBinding';
+} from '#core/http/securedRouteModelBinding';
 import {
 	admissionMiddleware,
 	type ApplicationThrottles,
@@ -36,19 +36,7 @@ import {
 	type ThrottleStore,
 	throttleUnavailableResponse,
 	validateThrottles,
-} from '@getstrata/core/http/throttleMiddleware';
-
-import type { ComposedRouteHandler } from '#strata-http-route';
-import {
-	assertHttpHandler,
-	businessPorts,
-	identityModes,
-	isThrottled,
-	ownedHttpRoute,
-	ownedPublicHttpRoute,
-	scimMiddleware,
-	verifiedTenantResolver,
-} from '#strata-http-route';
+} from '#core/http/throttleMiddleware';
 
 import {
 	APPLICATION_SETTINGS,
@@ -71,6 +59,17 @@ import {
 	type RouteServices,
 } from './httpRoutePolicy';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
+import type { ComposedRouteHandler } from './ownedHttpRoute';
+import {
+	assertHttpHandler,
+	businessPorts,
+	identityModes,
+	isThrottled,
+	ownedHttpRoute,
+	ownedPublicHttpRoute,
+	scimMiddleware,
+	verifiedTenantResolver,
+} from './ownedHttpRoute';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,

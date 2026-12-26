@@ -5,11 +5,10 @@
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { ValidationError } from '@getstrata/core/errors/http';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
-
+import { currentAuthUser } from '../auth/authContext';
+import { ValidationError } from '../errors/http';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
+import { currentTenant } from '../tenant/tenantContext';
 
 import { requestPrefersJson } from './contentNegotiation';
 import { readRequestCookie } from './cookies';

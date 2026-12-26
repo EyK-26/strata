@@ -5,7 +5,7 @@ import { starterInstallIdentity } from '../../helpers/starterInstallIdentity';
 test('profile dependency sharing rejects changed archive, optional peers, hooks and overrides', () => {
 	const base = {
 		name: 'one',
-		dependencies: { '@getstrata/core': 'file:/owned/core.tgz' },
+		dependencies: { '@getstrata/framework': 'file:/owned/framework.tgz' },
 		devDependencies: { typescript: '7.0.2' },
 		scripts: { check: 'tsc --noEmit' },
 		overrides: { 'bun-types': '>=1.5.0' },
@@ -21,7 +21,7 @@ test('profile dependency sharing rejects changed archive, optional peers, hooks 
 
 	expect(starterInstallIdentity(base)).toBe(starterInstallIdentity(same));
 	for (const change of [
-		{ dependencies: { '@getstrata/core': 'file:/other/core.tgz' } },
+		{ dependencies: { '@getstrata/framework': 'file:/other/framework.tgz' } },
 		{ optionalDependencies: { 'optional-adapter': '1.0.0' } },
 		{ peerDependencies: { 'optional-adapter': '2.0.0' } },
 		{ scripts: { ...base.scripts, postinstall: 'bun setup.ts' } },

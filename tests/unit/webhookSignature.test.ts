@@ -1,16 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 
-import { UnauthorizedError } from '@getstrata/core/errors/http';
-import { webhookSignatureHeader } from '@getstrata/core/runtime/appKeyPrefix';
+import { UnauthorizedError } from '#core/errors/http';
+import { webhookSignatureHeader } from '#core/runtime/appKeyPrefix';
 import {
 	signedWebhookHeaders,
 	signWebhookPayload,
 	verifyWebhookSignature,
 	webhookSignatureHeaderValue,
-} from '@getstrata/core/security/webhookSignature';
+} from '#core/security/webhookSignature';
 
 const secret = 'hook-secret';
 
@@ -31,14 +29,6 @@ const signature = hmac(`${timestamp}.${id}.${body}`);
 const header = `t=${timestamp},id=${id},v1=${signature}`;
 
 describe('webhook signing', () => {
-	test('published @getstrata/core/security/webhookSignature is exported', async () => {
-		const pkg = JSON.parse(
-			await readFile(join(import.meta.dir, '../../packages/strata-core/package.json'), 'utf8'),
-		) as { exports: Record<string, unknown> };
-
-		expect(pkg.exports['./security/webhookSignature']).toBeDefined();
-	});
-
 	test('signs timestamp.id.body and sends t, id and v1 in one header', () => {
 		const input = { secret, body, id, timestamp };
 

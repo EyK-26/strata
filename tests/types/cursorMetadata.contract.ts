@@ -1,5 +1,5 @@
 /** Compiled against source and packed public exports; never executed. */
-import type { CursorPaginationMeta, KeysetCursor } from '@getstrata/core/pagination';
+import type { CursorPaginationMeta, KeysetCursor } from '#core/pagination/index';
 
 export function cursorMetadataContracts(
 	scalar: CursorPaginationMeta<number>,

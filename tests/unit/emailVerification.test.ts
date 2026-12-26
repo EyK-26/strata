@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { hasVerifiedEmail } from '@getstrata/core/auth/emailVerification';
+import { hasVerifiedEmail } from '#core/auth/emailVerification';
 
 describe('emailVerification', () => {
 	test('hasVerifiedEmail treats missing, undefined, and null timestamps as unverified', () => {

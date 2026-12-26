@@ -1,12 +1,12 @@
 /** Compiled against source and packed package exports; not executed. */
-import { createMetricsRoutes, createMetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
+import { createMetricsRoutes, createMetricsRuntime } from '#bootstrap/metricsRoutes';
+import type { ServiceToken } from '#core/contracts/token';
 import {
 	type DatabasePoolMetrics,
 	type DatabasePoolSnapshot,
 	renderDatabasePoolMetrics,
-} from '@getstrata/core/database/acquisitionMetrics';
-import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
+} from '#core/database/acquisitionMetrics';
+import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 
 export function databasePoolMetricsContract(
 	metrics: DatabasePoolMetrics,

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
-import { createAppSchedule, createScheduleRunOptions } from '@getstrata/bootstrap/schedule';
-import { type AuditExportSql, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { createAppSchedule, createScheduleRunOptions } from '#bootstrap/schedule';
+import { type AuditExportSql, createAuditExporter } from '#core/audit/exportAuditLogs';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import {

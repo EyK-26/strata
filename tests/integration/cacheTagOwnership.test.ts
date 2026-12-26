@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import type { CacheStore } from '@getstrata/core/cache/store';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import type { CacheStore } from '#core/cache/store';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 /**
  * An entry's tags are the tags of the write that stored its value. A later write replaces

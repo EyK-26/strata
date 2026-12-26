@@ -9,8 +9,8 @@ import {
 	misplacedDirectories,
 	partitionListeners,
 	snapshotRegistered,
-} from '@getstrata/bootstrap/discovery';
-import { withoutSecrets } from '@getstrata/core/runtime/appEnv';
+} from '#bootstrap/discovery';
+import { withoutSecrets } from '#core/runtime/appEnv';
 
 const source = (path: string) => JSON.stringify(join(import.meta.dir, '../../src', path));
 
@@ -341,9 +341,9 @@ test('providers are service declarations, one or a list, with application lifeti
 
 	expect(await values('providers', root)).toHaveLength(1);
 
-	const { service } = await import('@getstrata/core/contracts/services');
+	const { service } = await import('#core/contracts/services');
 
-	const { createServiceToken } = await import('@getstrata/core/contracts/token');
+	const { createServiceToken } = await import('#core/contracts/token');
 
 	const scoped = service(createServiceToken<number>('per.execution'), {
 		lifetime: 'execution',

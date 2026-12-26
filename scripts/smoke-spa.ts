@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate.ts';
 import {
 	createIsolatedPostgres,
 	type IsolatedPostgres,
@@ -11,10 +11,8 @@ import {
 import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 import { fixtureLayers, parseFixtureArgs } from '../tests/helpers/starterFixture.ts';
 
-import { useStrataPackages } from './candidate-packages';
+import { candidatePackage, useStrataPackage } from './candidate-packages';
 import { loadGeneratedApp } from './generated-app.ts';
-
-const repoRoot = join(import.meta.dir, '..');
 
 function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) {
@@ -22,7 +20,7 @@ function assert(condition: unknown, message: string): asserts condition {
 	}
 }
 
-type ApplicationOwner = import('@getstrata/core/contracts/application').Application;
+type ApplicationOwner = import('#core/contracts/application').Application;
 
 type ChildOwner = Pick<ReturnType<typeof Bun.spawn>, 'exited' | 'kill'>;
 
@@ -97,7 +95,7 @@ async function main(): Promise<void> {
 			dependencies: Record<string, string>;
 		};
 
-		await useStrataPackages(pkg, (part) => join(repoRoot, `packages/strata-${part}`));
+		useStrataPackage(pkg, await candidatePackage('sources', root), 'sources');
 		await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		await runChild(['bun', 'install'], app, children);

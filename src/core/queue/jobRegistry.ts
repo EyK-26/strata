@@ -2,10 +2,10 @@ import {
 	createDeferredServices,
 	createServiceToken,
 	type ServiceResolver,
-} from '@getstrata/core/contracts/token';
-import type { JobFactory } from '@getstrata/core/queue/job';
+} from '../contracts/token';
 
 import type { Job } from './index';
+import type { JobFactory } from './job';
 
 class JobRegistry {
 	private readonly factories = new Map<string, JobFactory>();

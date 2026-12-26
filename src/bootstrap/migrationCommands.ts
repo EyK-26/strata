@@ -4,19 +4,19 @@ import {
 	loadMigrationsFromDirectory,
 	migrateDatabase,
 	rollbackDatabase,
-} from '@getstrata/core/database/migrations';
+} from '#core/database/migrations/runner';
 import type {
 	Migration,
 	MigrationDatabase,
 	MigrationStatus,
-} from '@getstrata/core/database/migrations/types';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
-import { effectiveAppEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+} from '#core/database/migrations/types';
+import type { DatabaseConnectionOptions } from '#core/database/session';
+import { effectiveAppEnv, isProductionEnv } from '#core/runtime/appEnv';
 import {
 	type PostgresRuntimeGrants,
 	postgresTenantSchemaProblemsSql,
 	postgresUrlUsername,
-} from '@getstrata/core/tenant/enableTenantRls';
+} from '#core/tenant/enableTenantRls';
 
 import { LOCAL_WORKSPACE_SLUG } from './auth/accountSchema';
 import { assertAccountSchemaMatches } from './auth/accountSchemaCheck';

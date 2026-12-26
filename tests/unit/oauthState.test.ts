@@ -13,7 +13,7 @@ import {
 	sealOidcPkceCookie,
 	verifySamlState,
 	verifySignedOAuthStateValue,
-} from '@getstrata/core/security/oauthState';
+} from '#core/security/oauthState';
 
 import { purposeKey } from '../../src/core/security/purposeKey';
 

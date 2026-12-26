@@ -5,16 +5,17 @@
 
 import assert from 'node:assert/strict';
 
-import { CACHE_TOKEN, QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { service, type ServiceDeclaration, valueService } from '@getstrata/core/contracts/services';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
-import { StorageManager } from '@getstrata/core/storage/storage';
-import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
+
+import { CACHE_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
+import { service, type ServiceDeclaration, valueService } from '#core/contracts/services';
+import type { TransactionSession } from '#core/database/session';
+import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { apiPrefix } from '#core/runtime/appKeyPrefix';
+import { StorageManager } from '#core/storage/storage';
+import type { TenantContext } from '#core/tenant/tenantContext';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
 import type { BootstrappedApp } from '../application/compose';
 import {

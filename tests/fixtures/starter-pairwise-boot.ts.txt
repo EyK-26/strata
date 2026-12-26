@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import type { Application } from "@getstrata/core/contracts/application";
-import { bootApplication } from "@getstrata/bootstrap/application";
+import { bootApplication } from "@getstrata/framework/application";
 import definition from "./src/app.ts";
-let owner: Application | undefined;
+let owner: Awaited<ReturnType<typeof bootApplication>>["application"] | undefined;
 try {
   const app = await bootApplication(definition, { mode: "http", migrate: false, environment: { ...process.env, PORT: "0", HOST: "127.0.0.1" } });
   owner = app.application;

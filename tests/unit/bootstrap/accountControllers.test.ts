@@ -1,26 +1,20 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { AccountApiController } from '@getstrata/bootstrap/auth/accountApiController';
-import {
-	type AccountViews,
-	AccountWebController,
-} from '@getstrata/bootstrap/auth/accountWebController';
-import * as parsers from '@getstrata/bootstrap/auth/accountWorkflows';
-import type { AccountFlows } from '@getstrata/bootstrap/auth/accounts';
-import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
-import { acceptWorkspaceInvite } from '@getstrata/bootstrap/membershipService';
-import type {
-	BusinessRequestPorts,
-	BusinessRouteHandler,
-} from '@getstrata/bootstrap/persistenceContracts';
-import type { AuthUser, CredentialSource } from '@getstrata/core/auth/authContext';
-import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { ConflictError, UnauthorizedError } from '@getstrata/core/errors/http';
-import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
-import { createRequireVerifiedMiddleware } from '@getstrata/core/http/requireVerifiedMiddleware';
-import { errorResponse } from '@getstrata/core/http/response';
-import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
+import { AccountApiController } from '#bootstrap/auth/accountApiController';
+import { type AccountViews, AccountWebController } from '#bootstrap/auth/accountWebController';
+import * as parsers from '#bootstrap/auth/accountWorkflows';
+import type { AccountFlows } from '#bootstrap/auth/accounts';
+import { createAuthRuntimeConfig } from '#bootstrap/auth/runtimeConfig';
+import { acceptWorkspaceInvite } from '#bootstrap/membershipService';
+import type { BusinessRequestPorts, BusinessRouteHandler } from '#bootstrap/persistenceContracts';
+import type { AuthUser, CredentialSource } from '#core/auth/authContext';
+import { runWithEstablishedAuth } from '#core/auth/authReader';
+import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
+import { ConflictError, UnauthorizedError } from '#core/errors/http';
+import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
+import { createRequireVerifiedMiddleware } from '#core/http/requireVerifiedMiddleware';
+import { errorResponse } from '#core/http/response';
+import { temporarySignedUrl } from '#core/http/signedUrl';
 
 import { authControllerPorts } from '../../helpers/authControllerPorts.ts';
 

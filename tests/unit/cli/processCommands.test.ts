@@ -3,12 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { cliCommands } from '../../../packages/strata-cli/src/commandDefinitions.ts';
-import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
-import { runCommand } from '../../../packages/strata-cli/src/commands/run.ts';
-import { startCommand } from '../../../packages/strata-cli/src/commands/start.ts';
-import * as loader from '../../../packages/strata-cli/src/loadApplication';
-import type { StrataAppConfig } from '../../../packages/strata-cli/src/types.ts';
+import { cliCommands } from '#cli/commandDefinitions';
+import { devCommand } from '#cli/commands/dev';
+import { runCommand } from '#cli/commands/run';
+import { startCommand } from '#cli/commands/start';
+import * as loader from '#cli/loadApplication';
+import type { StrataAppConfig } from '#cli/types';
+
 import type { ComposedApplication } from '../../../src/bootstrap/application';
 
 test('build writes the page scripts of the application it is run for', async () => {

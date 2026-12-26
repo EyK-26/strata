@@ -1,5 +1,5 @@
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
+import { currentAuthUser } from '../auth/authContext';
+import { currentTenant, type TenantContext } from '../tenant/tenantContext';
 
 import { readClientIp, throttleAddressIdentity } from './clientIp';
 import type { Middleware } from './middleware';

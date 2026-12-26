@@ -6,9 +6,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { quoteSqlIdentifier, quoteSqlLiteral } from '@getstrata/core/tenant/postgresAppRole';
 import type { SQL } from 'bun';
 import type { Browser, Page } from 'playwright';
+
+import { quoteSqlIdentifier, quoteSqlLiteral } from '#core/tenant/postgresAppRole';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';

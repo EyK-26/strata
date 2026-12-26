@@ -1,4 +1,4 @@
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
+import type { AppRouteDeclarations } from '#core/contracts/di';
 /**
  * The account JSON API and the routes that sit beside it (workspace membership, SCIM). Which
  * endpoints exist, and every security option on them, follows from the auth configuration.
@@ -7,7 +7,7 @@ import type {
 	OpenApiParameter,
 	OpenApiResponse,
 	OpenApiSchema,
-} from '@getstrata/core/openapi/registeredRoute';
+} from '#core/openapi/registeredRoute';
 
 import type { createHttpKernel } from '../httpKernel';
 import { compileRouteMap } from '../routeCompiler';

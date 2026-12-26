@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { authenticatedAuth } from '@getstrata/core/auth/authOutcome';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
+import { currentAuthUser } from '#core/auth/authContext';
+import { authenticatedAuth } from '#core/auth/authOutcome';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { createApplication } from '#core/runtime/application';
+import { currentTenant } from '#core/tenant/tenantContext';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';

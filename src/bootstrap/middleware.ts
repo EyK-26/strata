@@ -1,5 +1,5 @@
-import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
-import { type Middleware, requestIdMiddleware } from '@getstrata/core/http/middleware';
+import { createAuthMiddleware } from '#core/http/authMiddleware';
+import { type Middleware, requestIdMiddleware } from '#core/http/middleware';
 
 import { CORE_AUTH_TOKEN } from './config';
 import type { AppDependencies } from './contracts';

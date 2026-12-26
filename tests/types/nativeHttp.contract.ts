@@ -1,8 +1,12 @@
-/** Compiled against source and packed bootstrap by the generated-app gate. */
-import type { NativeServerOptions } from '@getstrata/bootstrap';
-import { createWebServer, type WebServerOptions } from '@getstrata/bootstrap/web/server';
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import type { Server } from 'bun';
+
+/** Compiled against source and packed bootstrap by the generated-app gate. */
+import {
+	createWebServer,
+	type NativeServerOptions,
+	type WebServerOptions,
+} from '#bootstrap/web/server';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 
 export function nativeHttpContract(): void {
 	const native: NativeServerOptions<{ userId: number }> = {

@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { DB, defineModel, field } from '@getstrata/core/database/model';
-import type { DurableListener } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
+
+import { DB, defineModel, field } from '#core/database/model';
+import type { DurableListener } from '#core/events/outbox/index';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';

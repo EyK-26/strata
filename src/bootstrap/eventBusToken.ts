@@ -1,5 +1,5 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { EventBus } from '@getstrata/core/events';
+import { createServiceToken } from '#core/contracts/token';
+import type { EventBus } from '#core/events/index';
 
 import type { ModuleServices } from './contracts';
 

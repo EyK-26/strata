@@ -1,6 +1,6 @@
 /** What a test boot hands to the harness: the parts of the application its helpers act through. */
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import type { SqlOutbox } from '@getstrata/core/events/outbox';
+import type { PersistenceInvocation } from '#core/contracts/persistence';
+import type { SqlOutbox } from '#core/events/outbox/index';
 
 import type { ApplicationAuthServices } from '../application/compose';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';

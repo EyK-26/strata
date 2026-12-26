@@ -1,13 +1,13 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { PolicyGate } from '@getstrata/core/auth/policy';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { PolicyGate } from '#core/auth/policy';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { createApplication } from '#core/runtime/application';
+import { createStorageDriver, StorageManager } from '#core/storage/storage';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import {

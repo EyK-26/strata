@@ -2,20 +2,21 @@ import { expect, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { defineEventListener } from '@getstrata/bootstrap/listeners';
-import { defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { CACHE_TOKEN } from '@getstrata/core/cache/tokens';
-import { MAIL_TOKEN, QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { DB, defineModel, field } from '@getstrata/core/database/model';
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
-import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
+
+import type { AppModule } from '#bootstrap/contracts';
+import { defineEventListener } from '#bootstrap/listeners';
+import { defineRoutes, get } from '#bootstrap/routes';
+import { CACHE_TOKEN } from '#core/cache/tokens';
+import { MAIL_TOKEN, QUEUE_TOKEN } from '#core/contracts/serviceTokens';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+import { DB, defineModel, field } from '#core/database/model';
+import { Job, type JobContext } from '#core/queue/index';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
+import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
+import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import {
 	type AppDefinition,

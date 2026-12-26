@@ -1,4 +1,4 @@
-import { assertDefinition } from '@getstrata/core/database/definitions';
+import { assertDefinition } from './definitions';
 
 /**
  * Detach an admitted terminal plan before hooks or SQL can yield. Only containers

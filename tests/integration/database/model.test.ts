@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
-import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { filterMassAssignable, hydrateValue, Model } from '@getstrata/core/database/model';
-import { belongsTo, hasMany } from '@getstrata/core/database/relationships';
-import { defineTable } from '@getstrata/core/database/table';
-import type { TableQuery } from '@getstrata/core/database/tableQuery';
+import { type BoundModel, defineModel } from '#core/database/definitions';
+import { RecordNotFoundError } from '#core/database/errors';
+import { filterMassAssignable, hydrateValue, Model } from '#core/database/model';
+import { belongsTo, hasMany } from '#core/database/relationships';
+import { defineTable } from '#core/database/table';
+import type { TableQuery } from '#core/database/tableQuery';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';

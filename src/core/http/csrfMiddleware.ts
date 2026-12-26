@@ -1,6 +1,6 @@
-import { currentAuthUser, currentCredentialSource } from '@getstrata/core/auth/authContext';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { envFlagEnabled } from '@getstrata/core/runtime/appEnv';
+import { currentAuthUser, currentCredentialSource } from '../auth/authContext';
+import { ForbiddenError } from '../errors/http';
+import { envFlagEnabled } from '../runtime/appEnv';
 
 import { createCsrfOriginPolicy } from './csrfOriginPolicy';
 import {

@@ -1,19 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
-import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { Job } from '@getstrata/core/queue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import type { QueueServices } from '@getstrata/core/queue/queueServices';
+import { RedisClient } from 'bun';
+
+import type { QueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsWorker,
 	STREAM_GROUP,
 	streamQueueKey,
 	streamRetryKey,
-} from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+} from '#core/queue/redisQueue';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 

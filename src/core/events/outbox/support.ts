@@ -1,9 +1,8 @@
+import type { SelectedSession } from '../../contracts/persistence';
 import {
 	canRetryPostgresFailure as retryable,
 	classifyPostgresFailure,
-} from '@getstrata/core/database/errors';
-
-import type { SelectedSession } from '../../contracts/persistence';
+} from '../../database/errors';
 
 import type { DurableEvent, DurableListener } from './types';
 

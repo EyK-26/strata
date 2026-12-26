@@ -1,4 +1,4 @@
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken } from '../contracts/token';
 
 import type { DatabaseManager } from './manager';
 import type { DatabasePoolMetrics, DatabaseSession } from './session';

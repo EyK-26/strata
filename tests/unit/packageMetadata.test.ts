@@ -60,10 +60,10 @@ async function edit(root: string, file: string, change: (text: string) => string
 	await writeFile(path, changed);
 }
 
-const core = PACKAGE_DIRS['@getstrata/core'] ?? '';
+const framework = PACKAGE_DIRS['@getstrata/framework'] ?? '';
 
 /** The exact pin a published manifest uses for the release this checkout is on. */
-const release = (await Bun.file(join(ROOT, core)).json()).version;
+const release = (await Bun.file(join(ROOT, framework)).json()).version;
 
 test('the repository metadata passes', async () => {
 	expect(await verifyPackageMetadata()).toEqual([]);
@@ -86,23 +86,23 @@ test.each([
 	[
 		'one package LICENSE that differs',
 		(root: string) =>
-			edit(root, 'packages/strata-cli/LICENSE', (text) => text.replace('MIT License', 'MIT')),
-		['@getstrata/cli: LICENSE must match the repository license.'],
+			edit(root, 'packages/create-strata/LICENSE', (text) => text.replace('MIT License', 'MIT')),
+		['create-strata: LICENSE must match the repository license.'],
 	],
 	[
 		'a package version out of lockstep',
 		(root: string) =>
-			edit(root, 'packages/strata-cli/package.json', (text) =>
+			edit(root, 'packages/create-strata/package.json', (text) =>
 				text.replace(/"version": "[^"]*"/, '"version": "0.0.1"'),
 			),
 		[
-			`@getstrata/cli: expected ${release} to match @getstrata/core (the packages release in lockstep), got 0.0.1`,
+			`create-strata: expected ${release} to match @getstrata/framework (the packages release in lockstep), got 0.0.1`,
 		],
 	],
 	[
 		'a missing author',
-		(root: string) => edit(root, core, (text) => text.replace(/\n\t"author": "[^"]*",/, '')),
-		['@getstrata/core: author must be "EyK-26".'],
+		(root: string) => edit(root, framework, (text) => text.replace(/\n\t"author": "[^"]*",/, '')),
+		['@getstrata/framework: author must be "EyK-26".'],
 	],
 	[
 		'another author',
@@ -115,10 +115,8 @@ test.each([
 	[
 		'a package engine below .bun-version',
 		(root: string) =>
-			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
-				text.replace('"bun": ">=1.5.0"', '"bun": ">=1.4.5"'),
-			),
-		['@getstrata/bootstrap: engines.bun must be >=1.5.0 to match .bun-version.'],
+			edit(root, framework, (text) => text.replace('"bun": ">=1.5.0"', '"bun": ">=1.4.5"')),
+		['@getstrata/framework: engines.bun must be >=1.5.0 to match .bun-version.'],
 	],
 	[
 		'a workspace engine below .bun-version',
@@ -129,10 +127,10 @@ test.each([
 	[
 		'a README that names another minimum',
 		(root: string) =>
-			edit(root, 'packages/strata-starter/README.md', (text) =>
+			edit(root, 'packages/create-strata/README.md', (text) =>
 				text.replace('Requires Bun >=1.5.0', 'Requires Bun >=1.4.5'),
 			),
-		['@getstrata/starter: README must state "Requires Bun >=1.5.0".'],
+		['create-strata: README must state "Requires Bun >=1.5.0".'],
 	],
 	[
 		'a .bun-version that moves without the engines',
@@ -150,31 +148,31 @@ test.each([
 	[
 		'an exact external version',
 		(root: string) =>
-			edit(root, core, (text) =>
+			edit(root, framework, (text) =>
 				text.replace('"@opentelemetry/api": "^1.10.0"', '"@opentelemetry/api": "1.10.0"'),
 			),
 		[
-			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a caret range, got "1.10.0".',
+			'packages/strata-framework/package.json: dependencies.@opentelemetry/api must be a caret range, got "1.10.0".',
 		],
 	],
 	[
 		'an unbounded pre-1.0 runtime dependency',
 		(root: string) =>
-			edit(root, core, (text) =>
+			edit(root, framework, (text) =>
 				text.replace('"@xmldom/xmldom": "^0.9.12"', '"@xmldom/xmldom": ">=0.9.12"'),
 			),
 		[
-			'packages/strata-core/package.json: dependencies.@xmldom/xmldom must be a caret range, got ">=0.9.12".',
+			'packages/strata-framework/package.json: dependencies.@xmldom/xmldom must be a caret range, got ">=0.9.12".',
 		],
 	],
 	[
 		'a published range with a noncanonical version',
 		(root: string) =>
-			edit(root, core, (text) =>
+			edit(root, framework, (text) =>
 				text.replace('"@xmldom/xmldom": "^0.9.12"', '"@xmldom/xmldom": "^0.09.12"'),
 			),
 		[
-			'packages/strata-core/package.json: dependencies.@xmldom/xmldom must be a caret range, got "^0.09.12".',
+			'packages/strata-framework/package.json: dependencies.@xmldom/xmldom must be a caret range, got "^0.09.12".',
 		],
 	],
 	[
@@ -198,14 +196,14 @@ test.each([
 	[
 		'a minimum with an upper bound',
 		(root: string) =>
-			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
+			edit(root, framework, (text) =>
 				text.replace(
 					'"@simplewebauthn/server": "^14.2.1"',
 					'"@simplewebauthn/server": ">=14.2.1 <15.0.0"',
 				),
 			),
 		[
-			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a caret range, got ">=14.2.1 <15.0.0".',
+			'packages/strata-framework/package.json: peerDependencies.@simplewebauthn/server must be a caret range, got ">=14.2.1 <15.0.0".',
 		],
 	],
 	[
@@ -224,7 +222,7 @@ test.each([
 	[
 		'a minimum below or above the version bun.lock resolves',
 		async (root: string) => {
-			await edit(root, core, (text) =>
+			await edit(root, framework, (text) =>
 				text.replace('"@node-saml/node-saml": "^5.2.0"', '"@node-saml/node-saml": "^5.1.0"'),
 			);
 			await edit(root, 'package.json', (text) =>
@@ -232,7 +230,7 @@ test.each([
 			);
 		},
 		[
-			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got "^5.1.0".',
+			'packages/strata-framework/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got "^5.1.0".',
 			'package.json: devDependencies.typescript must start at 7.1.2, the version bun.lock resolves, got ">=7.2.0".',
 		],
 	],
@@ -247,88 +245,45 @@ test.each([
 	[
 		'a framework range that is not the exact release',
 		async (root: string) => {
-			await edit(root, 'packages/strata-bootstrap/package.json', (text) =>
-				text.replace(`"@getstrata/core": "${release}"`, `"@getstrata/core": "^${release}"`),
+			await edit(root, 'packages/create-strata/package.json', (text) =>
+				text.replace(
+					'"engines"',
+					`"devDependencies": { "@getstrata/framework": "^${release}" },\n\t"engines"`,
+				),
 			);
 			await edit(root, 'package.json', (text) =>
-				text.replace('"@getstrata/cli": "workspace:*"', `"@getstrata/cli": "${release}"`),
+				text.replace('"lefthook"', `"@getstrata/framework": "${release}",\n\t\t"lefthook"`),
 			);
 		},
 		[
-			`packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ${release}; framework packages move together.`,
-			'package.json: dependencies.@getstrata/cli must be workspace:*; framework packages move together.',
+			`packages/create-strata/package.json: devDependencies.@getstrata/framework must be ${release}; framework packages move together.`,
+			'package.json: devDependencies.@getstrata/framework must be workspace:*; framework packages move together.',
 		],
 	],
 	[
-		'SAML and WebAuthn peers required by default',
-		async (root: string) => {
-			for (const file of [core, 'packages/strata-bootstrap/package.json']) {
-				await edit(root, file, (text) => text.replace('"optional": true', '"optional": false'));
-			}
-		},
-		[
-			'@getstrata/core: @node-saml/node-saml must be declared only as an optional peer.',
-			'@getstrata/bootstrap: @simplewebauthn/server must be declared only as an optional peer.',
-		],
+		'optional peers required by default',
+		(root: string) =>
+			edit(root, framework, (text) => text.replaceAll('"optional": true', '"optional": false')),
+		['@node-saml/node-saml', '@simplewebauthn/server', 'react', 'react-dom'].map(
+			(peer) => `@getstrata/framework: ${peer} must be declared only as an optional peer.`,
+		),
 	],
 	[
 		'an optional peer also listed as a direct runtime dependency',
 		(root: string) =>
-			edit(root, core, (text) =>
+			edit(root, framework, (text) =>
 				text.replace(
 					'"@xmldom/xmldom": "^0.9.12"',
 					'"@xmldom/xmldom": "^0.9.12",\n\t\t"@node-saml/node-saml": "^5.2.0"',
 				),
 			),
-		['@getstrata/core: @node-saml/node-saml must be declared only as an optional peer.'],
-	],
-	[
-		'tracked shims or build output in a package built from src',
-		async (root: string) => {
-			for (const file of [
-				'packages/strata-core/entries/database/model.d.ts',
-				'packages/strata-core/entries/README.md',
-				'packages/strata-core/index.ts',
-				'packages/strata-bootstrap/internal/ownedHttpRoute.ts',
-				'packages/strata-bootstrap/dist/index.js',
-			]) {
-				await mkdir(dirname(join(root, file)), { recursive: true });
-				await writeFile(join(root, file), 'export {};\n');
-			}
-
-			git(root, 'add', '-f', 'packages');
-		},
-		[
-			'packages/strata-bootstrap/dist/index.js: packages/strata-bootstrap is built from src; track only its manifest, documents and tsconfig.types.json.',
-			'packages/strata-bootstrap/internal/ownedHttpRoute.ts: packages/strata-bootstrap is built from src; track only its manifest, documents and tsconfig.types.json.',
-			'packages/strata-core/entries/README.md: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
-			'packages/strata-core/entries/database/model.d.ts: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
-			'packages/strata-core/index.ts: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
-		],
+		['@getstrata/framework: @node-saml/node-saml must be declared only as an optional peer.'],
 	],
 ])('rejects %s', async (_name, change, expected) => {
 	const root = await metadataCopy();
 
 	await change(root);
 	expect((await verifyPackageMetadata(root)).sort()).toEqual([...expected].sort());
-});
-
-test("untracked build output, the declaration config and other packages' sources pass", async () => {
-	const root = await metadataCopy();
-
-	for (const file of [
-		'packages/strata-core/dist/index.js',
-		'packages/strata-core/dist/framework/public-api.d.ts',
-		'packages/strata-core/tsconfig.types.json',
-		'packages/strata-bootstrap/tsconfig.types.json',
-		'packages/strata-cli/src/runCli.ts',
-	]) {
-		await mkdir(dirname(join(root, file)), { recursive: true });
-		await writeFile(join(root, file), 'export {};\n');
-	}
-
-	git(root, 'add', 'packages/*/tsconfig.types.json', 'packages/strata-cli/src');
-	expect(await verifyPackageMetadata(root)).toEqual([]);
 });
 
 test('the >= rule exempts framework packages and workspace links, which stay pinned together', () => {
@@ -339,9 +294,9 @@ test('the >= rule exempts framework packages and workspace links, which stay pin
 	// Published manifests: framework peers and dependencies on the release major, no >= needed.
 	expect(
 		checkDependencyRanges(
-			'packages/strata-cli/package.json',
+			'packages/strata-framework/package.json',
 			{
-				peerDependencies: { '@getstrata/core': '^7.0.0', '@getstrata/bootstrap': '^7.0.0' },
+				peerDependencies: { '@getstrata/framework': '^7.0.0' },
 				dependencies: { 'create-strata': '^7.0.0' },
 				devDependencies: { eslint: '>=10.16.0' },
 			},
@@ -353,7 +308,7 @@ test('the >= rule exempts framework packages and workspace links, which stay pin
 	expect(
 		checkDependencyRanges(
 			'package.json',
-			{ dependencies: { '@getstrata/core': 'workspace:*', eslint: '>=10.16.0' } },
+			{ dependencies: { '@getstrata/framework': 'workspace:*', eslint: '>=10.16.0' } },
 			locked,
 			() => 'workspace:*',
 		),

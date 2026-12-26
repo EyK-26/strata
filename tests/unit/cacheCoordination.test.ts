@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository, createGuardedCache } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
 
 import { withCacheLock } from '../../src/core/cache/lock';
 

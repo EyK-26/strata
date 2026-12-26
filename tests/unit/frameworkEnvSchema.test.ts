@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { EnvValidationError, validateEnv } from '@getstrata/core/config/envSchema';
-import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
+import { EnvValidationError, validateEnv } from '#core/config/envSchema';
+import { apiPrefix } from '#core/runtime/appKeyPrefix';
 
 import { FRAMEWORK_FLAGS, frameworkEnvSchema } from '../../src/bootstrap/env';
 

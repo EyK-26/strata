@@ -5,8 +5,8 @@ import type {
 	StorageDriver,
 	StorageManager,
 	TemporaryUrlStorage,
-} from '@getstrata/core/storage/storage';
-import { requireStreamingStorage, temporaryUrlStorage } from '@getstrata/core/storage/storage';
+} from '#core/storage/storage';
+import { requireStreamingStorage, temporaryUrlStorage } from '#core/storage/storage';
 
 /** Compiled only: every storage implementation exposes the same idempotent delete result. */
 export function storageContracts(driver: StorageDriver, storage: StorageManager): void {

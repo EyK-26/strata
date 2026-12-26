@@ -1,5 +1,5 @@
 /** Checked against source and packed packages; never executed. */
-import { defineApplication } from '@getstrata/bootstrap/application';
+import { defineApplication } from '#bootstrap/application';
 
 export function definitionContracts(): void {
 	defineApplication({ name: 'contract', tenants: { publicHost: async () => 1 } });

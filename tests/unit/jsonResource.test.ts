@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildPaginationMeta, paginatedResponse } from '@getstrata/core/http/pagination';
+import { buildPaginationMeta, paginatedResponse } from '#core/http/pagination';
 import {
 	defineJsonResource,
 	JsonResource,
@@ -10,7 +10,7 @@ import {
 	toPaginatedResourceCollection,
 	toResourceCollection,
 	whenLoaded,
-} from '@getstrata/core/http/resources';
+} from '#core/http/resources';
 
 describe('JsonResource', () => {
 	test('wraps toArray output and supports when/whenLoaded/additional', () => {

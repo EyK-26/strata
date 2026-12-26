@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
+import { LocalStorageDriver, StorageManager } from '#core/storage/storage';
 
 test('local storage uses the same canonical keys for buffered, streamed and metadata operations', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-storage-contract-'));

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { assertPathUnderRoot, assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
+import { assertPathUnderRoot, assertUrlPathUnderRoot } from '#core/security/safePath';
 
 describe('assertPathUnderRoot', () => {
 	const root = mkdtempSync(join(tmpdir(), 'strata-safe-path-'));

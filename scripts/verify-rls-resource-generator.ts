@@ -48,8 +48,8 @@ async function edit(app: string, file: string, update: (source: string) => strin
 async function registerWidgetResource(app: string) {
 	await writeFile(
 		join(app, 'src/policies/WidgetPolicy.ts'),
-		`import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { Policy } from '@getstrata/core/auth/policy';
+		`import type { AuthUser } from '@getstrata/framework/auth';
+import { Policy } from '@getstrata/framework/auth';
 import type { Widget } from '../models/Widget.ts';
 
 class WidgetPolicy extends Policy {
@@ -541,7 +541,7 @@ async function verifyProfile({ frontend, auth }: (typeof profiles)[number]) {
 		await writeFile(
 			join(fixture.app, 'src/seed-branch.ts'),
 			`import assert from 'node:assert/strict';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src')}';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier('src')}';
 
 const app = await bootApplication(definition, { migrate: false, mode: 'command' });
 try {
@@ -557,9 +557,8 @@ try {
 		await writeFile(
 			join(fixture.app, 'src/scoped-fixtures.ts'),
 			`import assert from 'node:assert/strict';
-import type { TransactionSession } from '@getstrata/core/database/session';
-import { DB } from '@getstrata/core/database/model';
-import {bootApplication} from '@getstrata/bootstrap/application';import definition from '${applicationSpecifier('src')}';
+import { DB, type TransactionSession } from '@getstrata/framework/database';
+import {bootApplication} from '@getstrata/framework/application';import definition from '${applicationSpecifier('src')}';
 import { createSeededNoteFactory } from './db/factories/SeededNoteFactory.ts';
 import SeededNoteSeeder from './db/seeders/SeededNoteSeeder.ts';
 import { SeededNote } from './models/SeededNote.ts';

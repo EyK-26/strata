@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { buildSelectQuery, buildWhereClause } from '@getstrata/core/database/query';
-import { postgresDialect } from '@getstrata/core/database/sqlDialects';
-import { defineTable } from '@getstrata/core/database/table';
+import { buildSelectQuery, buildWhereClause } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
+import { defineTable } from '#core/database/table';
 
 type Invoice = { id: number; status: string; total: number };
 

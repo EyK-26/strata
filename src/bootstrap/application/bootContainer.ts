@@ -6,7 +6,7 @@ import {
 	type ServiceToken,
 	serviceTokenKey,
 	serviceTokenName,
-} from '@getstrata/core/contracts/token';
+} from '#core/contracts/token';
 
 function createBootContainer() {
 	const values = new Map<symbol, unknown>();

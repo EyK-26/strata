@@ -1,5 +1,4 @@
-import type { Middleware } from '@getstrata/core/http/middleware';
-
+import type { Middleware } from '../http/middleware';
 import { currentRequestMeta, requestMethod } from '../http/requestMetaContext';
 
 import type { TracingRuntime } from './otel';

@@ -24,18 +24,25 @@ test('a bundled application uses explicit discovery without directory imports', 
 		await writeFile(
 			join(root, 'tsconfig.json'),
 			JSON.stringify({
-				compilerOptions: { module: 'Preserve', moduleResolution: 'bundler' },
+				compilerOptions: {
+					module: 'Preserve',
+					moduleResolution: 'bundler',
+					paths: {
+						'#core/*': [join(import.meta.dir, '../../src/core/*')],
+						'#bootstrap/*': [join(import.meta.dir, '../../src/bootstrap/*')],
+					},
+				},
 			}),
 		);
 		await writeFile(
 			join(root, 'entry.ts'),
 			`
-import {buildApplication,bootApplication,defineApplication} from '@getstrata/bootstrap/application';
-import {defineAuth} from '@getstrata/bootstrap/auth/accounts';
-import {defineModel,field} from '@getstrata/core/database/model';
-import {Job} from '@getstrata/core/queue';
-import {resourceService} from '@getstrata/core/contracts/services';
-import {createServiceToken} from '@getstrata/core/contracts/token';
+import {buildApplication,bootApplication,defineApplication} from '#bootstrap/application';
+import {defineAuth} from '#bootstrap/auth/accounts';
+import {defineModel,field} from '#core/database/model';
+import {Job} from '#core/queue/index';
+import {resourceService} from '#core/contracts/services';
+import {createServiceToken} from '#core/contracts/token';
 let handled=0, booted=0;
 class BundledJob extends Job {
  static jobName='bundle.declared';
@@ -92,7 +99,6 @@ try {
 			entrypoints: [join(root, 'entry.ts')],
 			outdir: join(root, 'bundle'),
 			target: 'bun',
-			external: ['@getstrata/core', '@getstrata/core/*'],
 		});
 
 		if (!built.success) {

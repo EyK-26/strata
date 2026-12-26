@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
-import * as stateHelpers from '@getstrata/core/security/oauthState';
-import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
+import * as stateHelpers from '#core/security/oauthState';
+import { AuthEvents } from '#core/security/securityEvents';
 
 import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 

@@ -2,12 +2,12 @@ import {
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
-} from '@getstrata/core/auth/passwordConfirmCookie';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
-import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
+} from '#core/auth/passwordConfirmCookie';
+import { resolveTokenPepper } from '#core/auth/tokenHash';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
+import { createScimTokenResolver } from '#core/security/scimTenantTokens';
+import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { createEnterpriseConfig } from './enterpriseConfig';
 

@@ -1,21 +1,21 @@
 import { expect, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '@getstrata/bootstrap/config';
-import type { RecordPolicyContext } from '@getstrata/bootstrap/persistenceContracts';
-import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { type Context, defineRoutes, resource } from '@getstrata/bootstrap/routes';
-import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
-import type { AuthUser } from '@getstrata/core/auth/authContext';
-import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
-import { defineModel, field } from '@getstrata/core/database/model';
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { FormRequest } from '@getstrata/core/http/formRequest';
-import { defineJsonResource } from '@getstrata/core/http/resources';
-import { noContentResponse } from '@getstrata/core/http/response';
-import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
-import { rule } from '@getstrata/core/validation/rules';
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
+import type { RecordPolicyContext } from '#bootstrap/persistenceContracts';
+import { getRouteInventory } from '#bootstrap/routePlan';
+import { type Context, defineRoutes, resource } from '#bootstrap/routes';
+import { createInProcessHandler } from '#bootstrap/web/server';
+import type { AuthUser } from '#core/auth/authContext';
+import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
+import { Policy, PolicyGate } from '#core/auth/policy';
+import { defineModel, field } from '#core/database/model';
+import { ForbiddenError } from '#core/errors/http';
+import { FormRequest } from '#core/http/formRequest';
+import { defineJsonResource } from '#core/http/resources';
+import { noContentResponse } from '#core/http/response';
+import { generateOpenApiSpec } from '#core/openapi/generator';
+import { rule } from '#core/validation/rules';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

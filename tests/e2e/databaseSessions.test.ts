@@ -1,14 +1,18 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { candidatePackage } from '../../scripts/candidate-packages';
+const root = join(import.meta.dir, '../..');
 
-async function run(args: string[], cwd: string, timeout = 30000) {
-	const child = Bun.spawn(args, { cwd, env: process.env, stdout: 'pipe', stderr: 'pipe', timeout });
+/** The last line the consumer prints, which is its report. */
+async function consume(fixture: string, ...args: string[]) {
+	const child = Bun.spawn([process.execPath, `tests/fixtures/${fixture}`, ...args], {
+		cwd: root,
+		env: process.env,
+		stdout: 'pipe',
+		stderr: 'pipe',
+		timeout: 60000,
+	});
 
 	const [stdout, stderr, exit] = await Promise.all([
 		new Response(child.stdout).text(),
@@ -16,110 +20,24 @@ async function run(args: string[], cwd: string, timeout = 30000) {
 		child.exited,
 	]);
 
-	assert.equal(exit, 0, `${args[0]} failed (${exit})\n${stdout}\n${stderr}`);
+	assert.equal(exit, 0, `${fixture} failed (${exit})\n${stdout}\n${stderr}`);
 
-	return stdout;
+	return JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
 }
 
-test('installed explicit database sessions preserve package identity, native PostgreSQL semantics and strict public types', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-database-consumer-'));
+test('explicit database sessions keep native PostgreSQL semantics', async () => {
+	const report = await consume('databaseSessionConsumer.ts');
 
-	const root = join(import.meta.dir, '../..');
-
-	const dependencies: Record<string, string> = {};
-
-	const archives: Record<string, string> = {};
-
-	try {
-		for (const part of ['core'] as const) {
-			const archive = await candidatePackage(part, directory);
-
-			dependencies[`@getstrata/${part}`] = `file:${archive}`;
-			archives[part] = createHash('sha256')
-				.update(await readFile(archive))
-				.digest('hex');
-		}
-
-		// Root imports retain existing optional peers; pin the same installed versions,
-		// with an independent consumer dependency tree and no framework source aliases.
-		for (const name of ['@node-saml/node-saml', 'typescript', '@types/bun']) {
-			const manifest = JSON.parse(
-				await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8'),
-			);
-
-			dependencies[name] = manifest.version;
-		}
-
-		await writeFile(
-			join(directory, 'package.json'),
-			JSON.stringify({ private: true, type: 'module', dependencies }),
-		);
-		await run([process.execPath, 'install', '--ignore-scripts'], directory, 120000);
-		for (const part of ['core']) {
-			const installed = join(directory, 'node_modules/@getstrata', part);
-
-			assert.equal(
-				await realpath(installed),
-				installed,
-				'Framework package must not be a workspace symlink',
-			);
-		}
-
-		await copyFile(
-			join(root, 'tests/fixtures/databaseSessionConsumer.ts'),
-			join(directory, 'consumer.ts'),
-		);
-		await writeFile(
-			join(directory, 'tsconfig.json'),
-			JSON.stringify({
-				compilerOptions: {
-					target: 'ESNext',
-					module: 'Preserve',
-					moduleResolution: 'bundler',
-					strict: true,
-					noEmit: true,
-					skipLibCheck: true,
-					types: ['bun'],
-					allowImportingTsExtensions: true,
-				},
-				include: ['consumer.ts'],
-			}),
-		);
-		await run(
-			[join(directory, 'node_modules/.bin/tsc'), '--noEmit', '-p', 'tsconfig.json'],
-			directory,
-		);
-		const report = JSON.parse((await run([process.execPath, 'consumer.ts'], directory)).trim());
-
-		assert.equal(report.canonicalToken, true);
-		assert.equal(report.canonicalPersistenceError, true);
-		assert.equal(report.neutralConstraintHttpMapping, true);
-		assert.equal(report.internalTokensHidden, true);
-		assert.equal(report.namedIsolation, true);
-		assert.equal(report.transaction, true);
-		assert.equal(report.staleAuthorityRejected, true);
-		assert.equal(report.paths.length, 8);
-		assert.deepEqual(
-			report.postgresMetrics,
-			(process.env.M3A_PG_RUNTIME_URL ??
-				process.env.RLS_TEST_DATABASE_URL ??
-				process.env.APP_DATABASE_URL)
-				? { status: 'passed', acquired: 1 }
-				: { status: 'omitted-no-runtime-url' },
-		);
-		const lockHash = createHash('sha256')
-			.update(await readFile(join(directory, 'bun.lock')))
-			.digest('hex');
-
-		console.log(
-			JSON.stringify({
-				archives,
-				consumerLockSha256: lockHash,
-				compiler: dependencies.typescript,
-				report,
-			}),
-		);
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-}, 180000);
+	assert.equal(report.neutralConstraintHttpMapping, true);
+	assert.equal(report.namedIsolation, true);
+	assert.equal(report.transaction, true);
+	assert.equal(report.staleAuthorityRejected, true);
+	assert.deepEqual(
+		report.postgresMetrics,
+		(process.env.M3A_PG_RUNTIME_URL ??
+			process.env.RLS_TEST_DATABASE_URL ??
+			process.env.APP_DATABASE_URL)
+			? { status: 'passed', acquired: 1 }
+			: { status: 'omitted-no-runtime-url' },
+	);
+}, 90000);

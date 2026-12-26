@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { ForbiddenError } from '#core/errors/http';
 import {
 	absoluteTemporarySignedUrl,
 	assertValidSignature,
 	createValidateSignatureMiddleware,
 	hasValidSignature,
 	temporarySignedUrl,
-} from '@getstrata/core/http/signedUrl';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
+} from '#core/http/signedUrl';
+import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 

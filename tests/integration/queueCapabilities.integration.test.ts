@@ -1,10 +1,11 @@
 import { afterEach, expect } from 'bun:test';
 
-import { Job, type JobContext } from '@getstrata/core/queue';
-import { createProductionQueue } from '@getstrata/core/queue/createAppQueue';
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
+
+import { createProductionQueue } from '#core/queue/createAppQueue';
+import { Job, type JobContext } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { streamQueueKey } from '#core/queue/redisQueue';
 
 import { redisTest } from '../helpers/infrastructure';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';

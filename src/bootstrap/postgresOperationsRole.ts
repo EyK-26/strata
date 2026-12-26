@@ -1,6 +1,6 @@
-import { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { quoteSqlIdentifier, quoteSqlLiteral } from '@getstrata/core/tenant/enableTenantRls';
+import { createBunSqlPool } from '#core/database/bunSql';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '#core/tenant/enableTenantRls';
 
 import { connectionIdentity } from './operationsDatabase';
 

@@ -66,7 +66,7 @@ test('published package counts ignore double-cast text in comments and generated
 		'/* const ignored = value as unknown as Comment; */',
 	].join('\n');
 
-	expect(countCastAssertions(source, 'packages/strata-starter/src/template.ts')).toEqual({
+	expect(countCastAssertions(source, 'packages/create-strata/src/template.ts')).toEqual({
 		double: 2,
 		single: 1,
 	});
@@ -76,7 +76,7 @@ test('published cast counts include assertions inside TSX expressions', () => {
 	expect(
 		countCastAssertions(
 			'const item = <Item value={value as unknown as ItemValue} data={values as const} />;',
-			'packages/strata-cli/src/component.tsx',
+			'packages/strata-framework/cli/component.tsx',
 		),
 	).toEqual({ double: 1, single: 0 });
 });

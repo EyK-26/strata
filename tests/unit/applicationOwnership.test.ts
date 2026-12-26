@@ -6,7 +6,7 @@ import {
 	createApplication,
 	type OpenOutcome,
 	type ProviderScope,
-} from '@getstrata/core/runtime/application';
+} from '#core/runtime/application';
 
 import {
 	bounded,

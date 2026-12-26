@@ -1,20 +1,21 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
-import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
-import { type Context, defineRoutes, get } from '@getstrata/bootstrap/routes';
-import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { type AfterCommitModelListener, defineModel } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
-import { Schema } from '@getstrata/core/database/schema';
-import { defineTable } from '@getstrata/core/database/table';
-import { appLogger } from '@getstrata/core/logging/logger';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { SQL } from 'bun';
+
+import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
+import { CORE_AUTH_TOKEN } from '#bootstrap/config';
+import { type Context, defineRoutes, get } from '#bootstrap/routes';
+import { createWebServer } from '#bootstrap/web/server';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
+import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { type AfterCommitModelListener, defineModel } from '#core/database/definitions';
+import { Model } from '#core/database/model';
+import { Schema } from '#core/database/schema/index';
+import { defineTable } from '#core/database/table';
+import { appLogger } from '#core/logging/logger';
+import { PrometheusRegistry } from '#core/metrics/prometheus';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';

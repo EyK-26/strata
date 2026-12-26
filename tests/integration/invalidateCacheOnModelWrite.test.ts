@@ -1,23 +1,23 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { CACHE_TAGS } from '@getstrata/core/cache/tags';
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, field, Model } from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import { CACHE_TAGS } from '#core/cache/tags';
+import type { CacheLike } from '#core/contracts/cache';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
+import { defineModel, field, Model } from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
+import type { QueueDispatcher } from '#core/queue/index';
+import { createApplication } from '#core/runtime/application';
+import { runWithTenant } from '#core/tenant/tenantContext';
 
-import type { CacheLike } from '../../src/types/services';
 import { fixtureModules } from '../helpers/fixtureModules';
 import { inlineQueue } from '../helpers/inlineQueue';
 import {

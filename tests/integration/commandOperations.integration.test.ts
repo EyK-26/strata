@@ -4,8 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Application } from '@getstrata/core/contracts/application';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { Application } from '#core/contracts/application';
+import { createServiceToken } from '#core/contracts/token';
 
 import {
 	type AppDefinition,

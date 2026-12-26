@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { AuthAccountLookup } from '@getstrata/core/contracts/authUserDirectory';
+import type { AuthAccountLookup } from '#core/contracts/authUserDirectory';
 import {
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	isAbilityChecker,
 	isAuthUserDirectory,
 	resolveAuthUserDirectory,
-} from '@getstrata/core/contracts/serviceTokens';
+} from '#core/contracts/serviceTokens';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
 

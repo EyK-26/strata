@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveTemplateRoot } from '../../../packages/strata-starter/src/generate.ts';
-import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
+import { resolveTemplateRoot } from '../../../packages/create-strata/src/generate.ts';
+import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import {
 	generateWorkTrackerProject,

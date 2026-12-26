@@ -3,7 +3,7 @@ import {
 	composeMiddleware,
 	type RouteHandler,
 	wrapRouteHandler,
-} from '@getstrata/core/http/middleware';
+} from '#core/http/middleware';
 
 function contracts(request: Request, server: { port: number }) {
 	const single: RouteHandler = () => new Response('single');

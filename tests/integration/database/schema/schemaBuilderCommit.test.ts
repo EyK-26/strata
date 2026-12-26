@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { createSchemaBuilder } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
+
+import type { MigrationDatabase } from '#core/database/migrations/types';
+import { createSchemaBuilder } from '#core/database/schema/index';
 
 import { postgresUrlOptions } from '../../../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../../../helpers/isolatedPostgres';

@@ -2,9 +2,9 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { classifyPostgresFailure, PersistenceError } from '@getstrata/core/database/errors';
-import { type HttpError, toHttpError } from '@getstrata/core/errors/http';
-import { maskSensitiveText } from '@getstrata/core/logging/logger';
+import { classifyPostgresFailure, PersistenceError } from '../database/errors';
+import { type HttpError, toHttpError } from '../errors/http';
+import { maskSensitiveText } from '../logging/logger';
 
 import { generateCspNonce } from './contentSecurityPolicy';
 import { ApplicationUnavailableError } from './requestError';

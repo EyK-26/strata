@@ -70,26 +70,6 @@ function resolveLockstepVersion(packages: readonly PackageVersion[]): ReleaseRea
 	return { version: packages[0]?.version ?? null, errors: [] };
 }
 
-function checkPackagePeerCompatibility(packages: readonly PackageVersion[]): string[] {
-	const versions = new Map(packages.map((entry) => [entry.name, entry.version]));
-
-	const errors: string[] = [];
-
-	for (const entry of packages) {
-		for (const [name, range] of Object.entries(entry.peerDependencies ?? {})) {
-			const version = versions.get(name);
-
-			if (version && !Bun.semver.satisfies(version, range)) {
-				errors.push(
-					`${entry.name} requires ${name}@${range}, incompatible with released ${version}.`,
-				);
-			}
-		}
-	}
-
-	return errors;
-}
-
 function checkReleaseReadiness(input: {
 	packages: readonly PackageVersion[];
 	tag?: string;
@@ -97,7 +77,7 @@ function checkReleaseReadiness(input: {
 }): ReleaseReadiness {
 	const lockstep = resolveLockstepVersion(input.packages);
 
-	const errors = [...lockstep.errors, ...checkPackagePeerCompatibility(input.packages)];
+	const errors = [...lockstep.errors];
 
 	const version = lockstep.version;
 
@@ -124,4 +104,4 @@ function checkReleaseReadiness(input: {
 }
 
 export type { PackageVersion, ReleaseReadiness };
-export { checkPackagePeerCompatibility, checkReleaseReadiness, parseReleaseTag };
+export { checkReleaseReadiness, parseReleaseTag };

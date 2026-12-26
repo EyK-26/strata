@@ -1,14 +1,14 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { valueService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	type AfterCommitModelListener,
 	type AfterCommitModelRegistration,
 	modelEffects,
 	type TransactionalModelListener,
-} from '@getstrata/core/database/definitions';
+} from '#core/database/definitions';
 import {
 	DB,
 	defineModel,
@@ -16,10 +16,10 @@ import {
 	Model,
 	type ModelAttributes,
 	modelTable,
-} from '@getstrata/core/database/model';
-import { defineTable } from '@getstrata/core/database/table';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/database/model';
+import { defineTable } from '#core/database/table';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { createApplication } from '#core/runtime/application';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { withBoundDatabase } from '../helpers/boundTableHarness';

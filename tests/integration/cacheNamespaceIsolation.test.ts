@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import type { CacheStore } from '@getstrata/core/cache/store';
-import { resolveTenantCacheScope, runInCacheScope } from '@getstrata/core/cache/tenantCacheScope';
-import { runWithTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
+import { createCacheStore } from '#core/cache/createCacheStore';
+import { CacheRepository } from '#core/cache/repository';
+import { SimpleCache } from '#core/cache/simpleCache';
+import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
+import type { CacheStore } from '#core/cache/store';
+import { resolveTenantCacheScope, runInCacheScope } from '#core/cache/tenantCacheScope';
+import { runWithTenant, type TenantContext } from '#core/tenant/tenantContext';
 
 import { DEFAULT_CACHE_NAMESPACE } from '../../src/core/cache/redisCacheStore';
 import { ScopedCacheStore } from '../../src/core/cache/scopedCacheStore';

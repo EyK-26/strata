@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readBunRequestCookie, readRequestCookie } from '@getstrata/core/http/cookies';
+import { readBunRequestCookie, readRequestCookie } from '#core/http/cookies';
 
 describe('readRequestCookie', () => {
 	test('malformed percent encoding is an absent cookie while unrelated valid cookies remain readable', () => {

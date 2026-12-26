@@ -1,10 +1,10 @@
 import { afterAll, expect, test } from 'bun:test';
 
-import { ValidationError } from '@getstrata/core/errors/http';
-import { createWebErrorMiddleware } from '@getstrata/core/http/response';
-import { tooManyRequestsResponse } from '@getstrata/core/http/throttleResponse';
-import * as view from '@getstrata/core/view';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import { ValidationError } from '#core/errors/http';
+import { createWebErrorMiddleware } from '#core/http/response';
+import { tooManyRequestsResponse } from '#core/http/throttleResponse';
+import * as view from '#core/view/index';
+import { CORE_WEB_ERROR_VIEW_TOKEN } from '#core/view/tokens';
 
 import * as providers from '../../src/bootstrap/viewProvider';
 import { fakePageRenderer } from '../helpers/fakePageRenderer';
@@ -158,7 +158,7 @@ test('missing and failed owned templates use escaped safe chrome without borrowi
 });
 
 test('two transports render their own missing assets and null routes with isolated safe defaults', async () => {
-	const { createWebServer } = await import('@getstrata/bootstrap/web/server');
+	const { createWebServer } = await import('#bootstrap/web/server');
 
 	const first = await owner('transport-first');
 

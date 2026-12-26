@@ -1,6 +1,5 @@
-import { getBindingPorts } from '#strata-orm-internal';
-import type { Session } from '#strata-orm-internal';
-
+import { getBindingPorts } from '../ormInternal';
+import type { Session } from '../ormInternal';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { buildInClause } from '../queryMembership.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';

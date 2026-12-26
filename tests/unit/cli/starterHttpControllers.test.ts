@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
+import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan.ts';
+import { renderHttpFiles } from '../../../packages/create-strata/src/renderHttp.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { renderWorkTrackerHttp } from '../../helpers/workTracker/renderWorkTracker.ts';
 

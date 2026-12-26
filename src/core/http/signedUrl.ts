@@ -1,10 +1,9 @@
 import { createHmac } from 'node:crypto';
 
-import { ForbiddenError } from '@getstrata/core/errors/http';
-import { requireSigningKey } from '@getstrata/core/runtime/appKeyPrefix';
-import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
-
+import { ForbiddenError } from '../errors/http';
+import { requireSigningKey } from '../runtime/appKeyPrefix';
 import { purposeKey } from '../security/purposeKey';
+import { timingSafeCompareString } from '../security/timingSafeCompare';
 
 import type { Middleware } from './middleware';
 

@@ -1,8 +1,8 @@
-import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
-import type { SelectedSession } from '@getstrata/core/contracts/persistence';
-import { isUniqueConstraintError } from '@getstrata/core/database/errors';
-import type { OpenApiRouteMap } from '@getstrata/core/openapi/registeredRoute';
-import type { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { revokeUserSessions } from '#core/auth/oneTimeToken';
+import type { SelectedSession } from '#core/contracts/persistence';
+import { isUniqueConstraintError } from '#core/database/errors';
+import type { OpenApiRouteMap } from '#core/openapi/registeredRoute';
+import type { AuthEvents } from '#core/security/securityEvents';
 
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 

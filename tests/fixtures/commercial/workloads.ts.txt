@@ -1,11 +1,11 @@
 // Runs in the generated shop. Keep the privileged observation connection out of app configuration.
 import assert from 'node:assert/strict';
 
-import { accountsOf, bootApplication, type BootstrappedApp } from '@getstrata/bootstrap/application';
-import { hashPassword } from '@getstrata/core/auth/password';
-import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
-import { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
+import { accountsOf, bootApplication, type BootstrappedApp } from '#bootstrap/application';
+import { hashPassword } from '#core/auth/password';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
+import { createBunSqlPool } from '#core/database/bunSql';
+import { DATABASE_POOL_METRICS_TOKEN } from '#core/database/tokens';
 
 import { startPostgresWire } from './benchWire.ts';
 import application from './src/app.ts';

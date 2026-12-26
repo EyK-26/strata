@@ -1,6 +1,5 @@
-import { getBindingPorts } from '#strata-orm-internal';
-
 import { getModelBinding, Model, saveRelatedModel } from '../model.ts';
+import { getBindingPorts } from '../ormInternal';
 import { qualifyColumn } from '../query.ts';
 import { capQueryLimit } from '../queryClauses.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';

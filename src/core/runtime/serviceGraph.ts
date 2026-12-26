@@ -1,6 +1,8 @@
-import { CORE_EXECUTION_CONTEXT_TOKEN } from '@getstrata/core/contracts/executionContext';
-import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import type { ResourceSpec } from '../contracts/application';
+import type { ServiceContainer } from '../contracts/container';
+import { CORE_EXECUTION_CONTEXT_TOKEN } from '../contracts/executionContext';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '../contracts/executionOperations';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '../contracts/executionOwnership';
 import {
 	aliasService,
 	isServiceDeclaration,
@@ -10,17 +12,14 @@ import {
 	type ServiceDeclaration,
 	type ServiceLifetime,
 	valueService,
-} from '@getstrata/core/contracts/services';
+} from '../contracts/services';
 import {
 	type AnyServiceToken,
 	assertServiceToken,
 	eraseServiceToken,
 	serviceTokenKey,
 	serviceTokenName,
-} from '@getstrata/core/contracts/token';
-
-import type { ResourceSpec } from '../contracts/application';
-import type { ServiceContainer } from '../contracts/container';
+} from '../contracts/token';
 
 import type { ExecutionResourceTemplate, ResourceGroup, ResourceJournal } from './resourceJournal';
 

@@ -1,12 +1,12 @@
 /** Compiled by check; intentionally not executed as a runtime test. */
-import type { CorsOptions as RootCorsOptions } from '@getstrata/core';
 import {
 	type CorsConfig,
 	type CorsOptions,
+	type CorsOptions as RootCorsOptions,
 	createCorsMiddleware,
 	resolveCorsConfig,
-} from '@getstrata/core/http/corsMiddleware';
-import type { Middleware } from '@getstrata/core/http/middleware';
+} from '#core/http/corsMiddleware';
+import type { Middleware } from '#core/http/middleware';
 
 export function corsContractFixtures(): void {
 	const names = ['Idempotency-Key'] as const;
@@ -27,8 +27,8 @@ export function corsContractFixtures(): void {
 	createCorsMiddleware({ additionalAllowedHeaders: null });
 }
 
-import { resolveHttpResponsePolicy } from '@getstrata/bootstrap';
-import type { WebServerOptions } from '@getstrata/bootstrap/web/server';
+import { resolveHttpResponsePolicy } from '#bootstrap/httpResponsePolicy';
+import type { WebServerOptions } from '#bootstrap/web/server';
 
 export function nativeCorsContract(): WebServerOptions[] {
 	const policy = resolveHttpResponsePolicy({});

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
+import { timingSafeCompareString } from '#core/security/timingSafeCompare';
 
 describe('timingSafeCompareString', () => {
 	test('returns true for equal strings', () => {

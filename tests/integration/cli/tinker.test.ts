@@ -3,11 +3,12 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { defineModel, field } from '@getstrata/core/database/model';
 import { SQL } from 'bun';
 
-import { runTinker } from '../../../packages/strata-cli/src/commands/tinker';
-import { runTool } from '../../../packages/strata-cli/src/commands/tools';
+import { runTinker } from '#cli/commands/tinker';
+import { runTool } from '#cli/commands/tools';
+import { defineModel, field } from '#core/database/model';
+
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { type DefinedApplication, defineTestApplication } from '../../helpers/definedApplication';
 import { createGeneratedCliApp } from '../../helpers/generatedCliApp';

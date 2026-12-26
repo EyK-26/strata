@@ -1,19 +1,19 @@
 import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { resourceService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { resourceService } from '#core/contracts/services';
+import { createServiceToken } from '#core/contracts/token';
+import { createDatabaseBindings } from '#core/database/bindings';
 import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservationExecutor,
-} from '@getstrata/core/database/ownedReadOnlyObservation';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
+} from '#core/database/ownedReadOnlyObservation';
+import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
 	createFailedJobMetricsCollector,
 	type FailedJobMetricsCollector,
-} from '@getstrata/core/queue/failedJobMetrics';
-import { createApplication } from '@getstrata/core/runtime/application';
+} from '#core/queue/failedJobMetrics';
+import { createApplication } from '#core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {

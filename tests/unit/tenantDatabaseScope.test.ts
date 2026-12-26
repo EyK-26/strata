@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentTenant, currentTenantId } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
+import { currentTenant, currentTenantId } from '#core/tenant/tenantContext';
+import { runWithTenantDatabase } from '#core/tenant/tenantDatabaseScope';
 
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 

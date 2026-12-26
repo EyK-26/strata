@@ -1,4 +1,4 @@
-import { effectiveAppEnv } from '@getstrata/core/runtime/appEnv';
+import { effectiveAppEnv } from '#core/runtime/appEnv';
 
 interface AppConfig {
 	name: string;

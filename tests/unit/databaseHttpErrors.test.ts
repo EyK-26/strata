@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
-import { PersistenceError, QueryInputError } from '@getstrata/core/database/errors';
+import { PersistenceError, QueryInputError } from '#core/database/errors';
 import {
 	BadRequestError,
 	ConflictError,
 	ForbiddenError,
 	HttpError,
 	UnprocessableEntityError,
-} from '@getstrata/core/errors/http';
-import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
+} from '#core/errors/http';
+import { mapDatabaseHttpError } from '#core/http/databaseError';
 
 describe('mapDatabaseHttpError', () => {
 	test('returns existing http errors unchanged', () => {

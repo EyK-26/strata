@@ -1,19 +1,20 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import type { Server } from 'bun';
+
 import {
 	InMemorySamlAssertionReplayStore,
 	type NodeSamlModule,
 	SamlServiceProvider,
-} from '@getstrata/core/auth/saml/samlServiceProvider';
-import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
-import type { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
-import { resolveSafeOutboundTarget } from '@getstrata/core/security/safeUrl';
-import type { Server } from 'bun';
+} from '#core/auth/saml/samlServiceProvider';
+import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
+import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
+import type { PrometheusRegistry } from '#core/metrics/prometheus';
+import { createApplication } from '#core/runtime/application';
+import { runDueScheduledTasks, Schedule } from '#core/scheduler/schedule';
+import { resolveSafeOutboundTarget } from '#core/security/safeUrl';
 
 import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';

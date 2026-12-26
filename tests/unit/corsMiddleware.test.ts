@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
+import { createCorsMiddleware, resolveCorsConfig } from '#core/http/corsMiddleware';
 
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 

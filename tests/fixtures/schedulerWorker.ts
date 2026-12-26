@@ -1,9 +1,10 @@
+import { RedisClient } from 'bun';
+
 import {
 	createSchedulerLeaseStore,
 	runDueScheduledTasks,
 	Schedule,
-} from '@getstrata/core/scheduler/schedule';
-import { RedisClient } from 'bun';
+} from '#core/scheduler/schedule';
 
 const [namespace, date, mode] = process.argv.slice(2);
 if (!namespace || !date || !mode || !process.env.REDIS_URL)

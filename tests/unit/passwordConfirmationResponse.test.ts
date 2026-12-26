@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
+import { runWithAuthUser } from '#core/auth/authContext';
 import {
 	createPasswordConfirmCookie,
 	passwordConfirmOptionsFromEnvironment,
-} from '@getstrata/core/auth/passwordConfirmCookie';
+} from '#core/auth/passwordConfirmCookie';
 import {
 	createSessionCookie,
 	readSession,
 	sessionCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/sessionCookie';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { createRequirePasswordConfirmMiddleware } from '@getstrata/core/http/requirePasswordConfirmMiddleware';
+} from '#core/auth/sessionCookie';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
+import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 
 for (const authenticated of [false, true]) {
 	test(`explicit API password confirmation stays JSON for HTMX headers (authenticated=${authenticated})`, async () => {

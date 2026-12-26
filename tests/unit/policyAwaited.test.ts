@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { Policy, PolicyDeniedError, PolicyGate } from '@getstrata/core/auth/policy';
-import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
-import { withJsonErrorHandling } from '@getstrata/core/http/response';
-import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
-import { createApplication } from '@getstrata/core/runtime/application';
+import { runWithAuthUser } from '#core/auth/authContext';
+import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
+import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
+import { withJsonErrorHandling } from '#core/http/response';
+import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
+import { createApplication } from '#core/runtime/application';
 
 import { deferred } from '../fixtures/applicationOwnershipSupport';
 

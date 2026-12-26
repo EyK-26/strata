@@ -309,7 +309,7 @@ for (const profile of PROFILES) {
 
 			await writeFile(
 				path,
-				`import { defineMigration } from "@getstrata/core/database/migrations";
+				`import { defineMigration } from "#core/database/migrations/runner";
 
 export default defineMigration({
   name: "0200_unpaired",
@@ -497,7 +497,7 @@ FROM (VALUES (900002), (900003)) v(id), tenant t WHERE t.slug = 'home'`);
 
 				await writeFile(
 					join(app.directory, `src/models/${name}.ts`),
-					`import { defineModel, field } from "@getstrata/core/database/model";
+					`import { defineModel, field } from "#core/database/model";
 
 export class ${name} extends defineModel({
   table: "${table}",
@@ -510,7 +510,7 @@ export class ${name} extends defineModel({
 				);
 				await writeFile(
 					join(migrations, `0100_${table}.ts`),
-					`import { defineMigration } from "@getstrata/core/database/migrations";
+					`import { defineMigration } from "#core/database/migrations/runner";
 
 export default defineMigration({
   name: "0100_${table}",
@@ -624,7 +624,7 @@ export default defineMigration({
 
 			await writeFile(
 				join(app.directory, 'src/db/migrations/99990101000000_doubled.ts'),
-				`import { defineMigration } from "@getstrata/core/database/migrations";
+				`import { defineMigration } from "#core/database/migrations/runner";
 
 export default defineMigration({
   name: "99990101000000_doubled",
@@ -888,7 +888,7 @@ GRANT SELECT ON archive_records TO ${app.roles.runtime}`,
 			await writeFile(
 				join(app.directory, 'tests/feature/SampleForms.test.ts'),
 				`import { expect, test } from "bun:test";
-import { useApplication } from "@getstrata/bootstrap/testing";
+import { useApplication } from "#bootstrap/testing";
 
 const app = useApplication();
 

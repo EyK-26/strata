@@ -1,6 +1,5 @@
-import { MigrationRollbackError } from '@getstrata/core/database/errors';
-
 import { assertSafeIdentifier } from '../../tenant/tenantRlsPolicy.ts';
+import { MigrationRollbackError } from '../errors';
 
 import type { MigrationDownContext } from './types.ts';
 

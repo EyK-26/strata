@@ -4,11 +4,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineRoutes, get, post } from '@getstrata/bootstrap/routes';
-import { absentAuth } from '@getstrata/core/auth/guard';
-import type { Application } from '@getstrata/core/contracts/application';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { defineRoutes, get, post } from '#bootstrap/routes';
+import { absentAuth } from '#core/auth/guard';
+import type { Application } from '#core/contracts/application';
+import { createServiceToken } from '#core/contracts/token';
+import { currentRequestMeta } from '#core/http/requestMetaContext';
 
 import {
 	type ApplicationAuthServices,

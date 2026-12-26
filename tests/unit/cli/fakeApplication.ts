@@ -1,28 +1,61 @@
-import { lstat, mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mock } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
-import { version } from '../../../packages/strata-cli/package.json';
+import * as bootstrap from '#bootstrap/application';
 
-/** Turns a linked directory into one of its own that links each entry, so writes stay here. */
-async function ownDirectory(path: string): Promise<void> {
-	if (!(await lstat(path).catch(() => undefined))?.isSymbolicLink()) {
-		return;
-	}
+import * as fake from './fakeBootstrap';
 
-	const target = await realpath(path);
+const FAKE = join(import.meta.dir, 'fakeBootstrap.ts');
 
-	await rm(path);
-	await mkdir(path);
+const ENTRY = join(import.meta.dir, '../../../src/bootstrap/application.ts');
 
-	for (const entry of await readdir(target)) {
-		await symlink(join(target, entry), join(path, entry));
-	}
+/** The command line's files that load the bootstrap entry, in this checkout or an installed copy. */
+const LOADERS = /[\\/]cli[\\/](loadApplication|serveEntry)\.ts$/;
+
+/** Taken before any mock replaces the entry's exports. */
+const genuine = { ...bootstrap };
+
+/** Marks a directory as a stand-in application, and preloads the processes started in it. */
+const MARKER = 'fake-bootstrap.js';
+
+/**
+ * In this process the entry is mocked, and composes every other application for real. A process
+ * the command line starts in the application reads its bunfig.toml, which gives the command line's
+ * own imports the stand-in and leaves the application's imports alone.
+ */
+async function installFakeBootstrap(root: string): Promise<void> {
+	mock.module(ENTRY, () => ({
+		...genuine,
+		buildApplication: (...args: Parameters<typeof genuine.buildApplication>) =>
+			existsSync(join(args[1]?.root ?? '', MARKER))
+				? Reflect.apply(fake.buildApplication, undefined, args)
+				: genuine.buildApplication(...args),
+	}));
+	await writeFile(join(root, 'bunfig.toml'), `preload = ["./${MARKER}"]\n`);
+	await writeFile(
+		join(root, MARKER),
+		`Bun.plugin({
+  name: 'fake-bootstrap',
+  setup(build) {
+    build.onLoad({ filter: ${LOADERS} }, async ({ path }) => ({
+      contents: (await Bun.file(path).text()).replaceAll(
+        "'#bootstrap/application'",
+        ${JSON.stringify(JSON.stringify(FAKE))},
+      ),
+      loader: 'ts',
+    }));
+  },
+});
+`,
+	);
 }
 
 /**
  * A stand-in application for the CLI. `module`, relative to the root, exports by name what a
- * command runs, and a server.ts at the root is what `start` and `dev` run. The framework
- * installed beside them hands those back as a composed definition. `choices` are properties of
+ * command runs, and a server.ts at the root is what `start` and `dev` run. A stand-in for the
+ * framework's bootstrap entry hands those back as a composed definition. `choices` are properties of
  * the definition src/app.ts exports.
  */
 export async function writeFakeApplication(
@@ -30,80 +63,8 @@ export async function writeFakeApplication(
 	module?: string,
 	choices = '',
 ): Promise<string> {
-	const bootstrap = join(root, 'node_modules/@getstrata/bootstrap');
-
-	await ownDirectory(join(root, 'node_modules'));
-	await ownDirectory(join(root, 'node_modules/@getstrata'));
-	// Never write through a link into the repository's own packages.
-	await rm(bootstrap, { recursive: true, force: true });
-	await mkdir(bootstrap, { recursive: true });
 	await mkdir(join(root, 'src'), { recursive: true });
-	await writeFile(
-		join(bootstrap, 'package.json'),
-		JSON.stringify({
-			name: '@getstrata/bootstrap',
-			type: 'module',
-			exports: { './application': './application.js' },
-		}),
-	);
-	// The command line takes bootstrap from beside the application's framework package.
-	const published = join(root, 'node_modules/@getstrata/framework');
-
-	await rm(published, { recursive: true, force: true });
-	await mkdir(published, { recursive: true });
-	await writeFile(
-		join(published, 'package.json'),
-		JSON.stringify({
-			name: '@getstrata/framework',
-			version,
-			type: 'module',
-			exports: { './application': './application.js' },
-		}),
-	);
-	await writeFile(join(published, 'application.js'), 'export {};\n');
-	await writeFile(
-		join(bootstrap, 'application.js'),
-		`import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-
-export async function serveApplication(start) {
-  await start();
-}
-
-export async function buildApplication(application, { root }) {
-  const start = application.boot;
-  const server = join(root, 'server.ts');
-
-  return {
-    ...application,
-    boot: async (options) => {
-      if (options.mode === 'http' && existsSync(server)) {
-        return import(pathToFileURL(server).href);
-      }
-      const seed = (run) => run({ environment: options.environment });
-      return { seed, ...(await start({ migrate: false, ...options })) };
-    },
-    loadModules: application.loadAppModules ?? (() => []),
-  };
-}
-`,
-	);
-
-	// A tsconfig that maps the framework to its source must give the stand-in instead.
-	const tsconfig = Bun.file(join(root, 'tsconfig.json'));
-
-	if (await tsconfig.exists()) {
-		const config = await tsconfig.json();
-
-		const paths = config.compilerOptions?.paths;
-
-		if (paths) {
-			paths['@getstrata/bootstrap/application'] = [join(bootstrap, 'application.js')];
-			paths['@getstrata/framework/application'] = [join(published, 'application.js')];
-			await writeFile(join(root, 'tsconfig.json'), JSON.stringify(config));
-		}
-	}
+	await installFakeBootstrap(root);
 
 	// An application with pages keeps them in resources/js.
 	if (choices.includes('react')) {

@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { Policy, PolicyGate, policyResourceName } from '@getstrata/core/auth/policy';
-import { CORE_POLICY_GATE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { Policy, PolicyGate, policyResourceName } from '#core/auth/policy';
+import { CORE_POLICY_GATE_TOKEN } from '#core/contracts/serviceTokens';
 
 import { createPolicyProvider } from '../../src/bootstrap/application/policy';
 import { ServiceContainer } from '../../src/core/contracts/container';

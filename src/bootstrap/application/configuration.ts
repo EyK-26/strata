@@ -1,16 +1,16 @@
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
-import { resolveAuditExportConfig } from '@getstrata/core/audit/exportAuditLogs';
-import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
-import { displayableValue, type EnvSchema, validateEnv } from '@getstrata/core/config/envSchema';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
+import { resolveAuditExportConfig } from '#core/audit/exportAuditLogs';
+import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
+import { displayableValue, type EnvSchema, validateEnv } from '#core/config/envSchema';
+import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
+import { isProductionEnv } from '#core/runtime/appEnv';
+import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
+import { resolveTracingEndpoint } from '#core/tracing/tracingMiddleware';
 
 import type { AccountCapabilityFlags } from '../auth/accounts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import { resolveOperationsDatabase } from '../operationsDatabase';
 import { assertRuntimeConnection, suppliedEnvironment } from '../resolvedDatabase';
+import { assertProductionSecrets } from '../secretsGuard';
 import { assertResolvedTestDatabase, selectedTestDatabase } from '../testDatabase';
 
 import type { AppDefinition, ApplicationAuthServices, BootstrapOptions } from './compose';
