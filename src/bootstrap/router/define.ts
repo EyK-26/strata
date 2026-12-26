@@ -127,6 +127,7 @@ interface RoutePlanEntry {
 	readonly parent?: ParentBinding;
 	/** Set on the routes a resource expands into; their record is always `:id`. */
 	readonly resource?: {
+		readonly model: AnyModelClass;
 		/** Added on the API unless the route names its own token ability. */
 		readonly tokenAbility?: string;
 		/**
@@ -305,8 +306,17 @@ function checkRoute(name: string, methods: readonly string[], options: RouteOpti
 		refuse(name, 'a recordPolicy() check needs the model it is bound to.');
 	}
 
-	if (options.model && !options.policy) {
+	if (options.model && policy === undefined) {
 		refuse(name, 'a bound model needs a policy, such as { resource: "tasks", action: "view" }.');
+	}
+
+	// Leaving a record unchecked is said for a read alone.
+	if (policy === false && !(options.model && reads)) {
+		refuse(name, 'policy: false applies to a GET that binds a model.');
+	}
+
+	if (policy === false && options.conceal !== undefined) {
+		refuse(name, 'conceal applies to a record a policy checks.');
 	}
 
 	for (const key of ['key', 'conceal', 'requireIfMatch'] as const) {
@@ -544,6 +554,7 @@ function resourceBuilder(
 			handler: Object.freeze([controller, route.method]),
 			parent,
 			resource: Object.freeze({
+				model,
 				tokenAbility:
 					abilities === false || own.tokenAbility !== undefined
 						? undefined

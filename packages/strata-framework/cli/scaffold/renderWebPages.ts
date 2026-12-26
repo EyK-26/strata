@@ -89,6 +89,9 @@ function fieldBlock(spec: FieldSpec): string {
 	return `      <Field form={form} name="${name}" label="${label(name)}"${attributes} />`;
 }
 
+/** What was refused without a field to show it by, such as a record others depend on. */
+const FORM_ERROR = '{form.errors.form && <p className="error" role="alert">{form.errors.form}</p>}';
+
 interface WebNames {
 	/** The model and class prefix, such as `Project`. */
 	readonly leaf: string;
@@ -139,6 +142,7 @@ ${fields.map((spec) => `    ${spec.name}: ${startValue(spec)},`).join('\n')}
     <section className="section">
       <h1>New ${label(leaf).toLowerCase()}</h1>
       <Form form={form}>
+        ${FORM_ERROR}
         <${leaf}Fields form={form} />
         <button type="submit">Create</button>
       </Form>
@@ -172,6 +176,7 @@ ${fields.map((spec) => `      ${spec.name}: ${recordValue(record, spec)},`).join
     <section className="section">
       <h1>Edit ${label(leaf).toLowerCase()}</h1>
       <Form form={form}>
+        ${FORM_ERROR}
         <${leaf}Fields form={form} />
         <button type="submit">Save</button>
       </Form>
@@ -195,6 +200,7 @@ function Delete({ id }: { id: number }) {
 
   return (
     <Form form={form}>
+      ${FORM_ERROR}
       <button type="submit">Delete</button>
     </Form>
   );

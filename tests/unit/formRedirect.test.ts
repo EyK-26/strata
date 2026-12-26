@@ -2,10 +2,22 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { createDecipheriv } from 'node:crypto';
 
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
-import { type Context, defineRoutes, get, post, put, redirect, view } from '#bootstrap/routes';
+import { CORE_ABILITY_CHECKER_TOKEN, CORE_POLICY_GATE_TOKEN } from '#bootstrap/config';
+import {
+	type Context,
+	defineRoutes,
+	get,
+	post,
+	put,
+	redirect,
+	resource,
+	view,
+} from '#bootstrap/routes';
 import { createInProcessHandler } from '#bootstrap/web/server';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
+import { Policy, PolicyGate } from '#core/auth/policy';
+import { defineModel, field } from '#core/database/model';
 import { ValidationError } from '#core/errors/http';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
@@ -176,7 +188,45 @@ function ProfilePage(_props: { title?: string }) {
 	return null;
 }
 
+class Account extends defineModel({ table: 'profiles', fields: { id: field.number() } }) {}
+
+/** What the driver throws when a write meets a unique index no rule checked. */
+const duplicate = (table: string) => () => {
+	throw Object.assign(new Error('duplicate key value violates unique constraint'), {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '23505',
+		table,
+		constraint: `${table}_tenant_id_name_key`,
+		detail: 'Key (tenant_id, name)=(1, Ada) already exists.',
+	});
+};
+
+/** Writes the resource's own table. */
+class Clashes {
+	store() {
+		return duplicate('profiles')();
+	}
+}
+
+/** Fails in a table written beside the resource's, as an audit row is. */
+class Elsewhere {
+	store() {
+		return duplicate('audit_log')();
+	}
+}
+
+const clashing = (controller: typeof Clashes | typeof Elsewhere, path: string) =>
+	resource(path, controller, { model: Account, only: ['store'], input: { store: Profile } });
+
+class ClashPolicy extends Policy {
+	override create() {
+		return true;
+	}
+}
+
 const web = defineRoutes({
+	clash: clashing(Clashes, '/clash'),
+	elsewhere: clashing(Elsewhere, '/elsewhere'),
 	form: get('/profile', () => view(ProfilePage, { title: 'Profile' })),
 	save: post('/profile', ({ input }: Context<{ input: typeof Profile }>) => redirect(input.name), {
 		input: Profile,
@@ -209,12 +259,23 @@ const web = defineRoutes({
 });
 
 const api = defineRoutes({
+	clash: clashing(Clashes, '/clash'),
+	elsewhere: clashing(Elsewhere, '/elsewhere'),
 	move: post('/move', () => redirect('/elsewhere')),
 	save: post('/profile', () => ({}), { input: Profile }),
 });
 
 function application(signedIn = false) {
 	const container = new ServiceContainer();
+
+	container.set(
+		CORE_POLICY_GATE_TOKEN,
+		new PolicyGate({ clash: new ClashPolicy(), elsewhere: new ClashPolicy() }),
+	);
+	container.set(CORE_ABILITY_CHECKER_TOKEN, {
+		requireAbility: () => undefined,
+		tokenCan: () => true,
+	});
 
 	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
 		features: {
@@ -291,7 +352,7 @@ function application(signedIn = false) {
 			}),
 		);
 
-	return { handle, submit, read };
+	return { handle, submit, read, csrf, token };
 }
 
 /** The JSON the stub renderer and the error responses send. */
@@ -299,6 +360,43 @@ const parsed = async (response: Response) => JSON.parse(await response.text());
 
 const formCookieOf = (response: Response) =>
 	response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${flash.cookieName}_form=`));
+
+test('a unique violation is a refusal of the field, for a form and for JSON', async () => {
+	const { handle, submit, read, csrf, token } = application(true);
+
+	const signedIn = { 'x-test-user': '1' };
+
+	const post = (path: string) =>
+		handle(
+			new Request(`https://example.test/api/v1${path}`, {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/json',
+					accept: 'application/json',
+					cookie: csrf,
+					'x-csrf-token': token,
+					origin: 'https://example.test',
+					...signedIn,
+				},
+				body: JSON.stringify({ name: 'Ada' }),
+			}),
+		);
+
+	const refused = await submit({ name: 'Ada' }, signedIn, '/clash');
+
+	expect(refused.status).toBe(303);
+	const page = await parsed(await read('/profile', formCookieOf(refused) as string, signedIn));
+
+	expect(page.errors).toEqual({ name: ['The value is already in use.'] });
+
+	const api = await post('/clash');
+
+	expect(api.status).toBe(422);
+	expect((await parsed(api)).details).toEqual({ name: ['The value is already in use.'] });
+
+	// The same column of another table is not the field that was sent.
+	expect((await post('/elsewhere')).status).toBe(409);
+});
 
 describe('a form that follows redirects itself', () => {
 	test('is told where to go instead of being redirected', async () => {

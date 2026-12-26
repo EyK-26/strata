@@ -157,7 +157,6 @@ postgresAdminTest(
 					runtimeUrl: runtime.href,
 					migrationUrl: migration.href,
 					operationsUrl: operations.href,
-					password: decodeURIComponent(runtime.password),
 					production: false,
 					provision: true,
 					rls: true,

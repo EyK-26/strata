@@ -68,6 +68,8 @@ interface RouteModelContract {
 	readonly keyType?: 'string';
 	readonly parameter: string;
 	readonly action: string;
+	/** The route shows the record to any caller: no record policy is asked. */
+	readonly open?: true;
 	readonly etag?: boolean;
 	readonly etagEnabled: boolean;
 	readonly requireIfMatch?: boolean;

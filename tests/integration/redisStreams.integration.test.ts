@@ -561,6 +561,127 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 		});
 	}
 
+	test.each(['the stream was deleted', 'the group was destroyed'])(
+		'a worker recreates its consumer group when %s',
+		async (how) => {
+			await fixture(async (client, keys, services) => {
+				const ran: unknown[] = [];
+
+				const job = new (class extends Job {
+					async handle(payload: object) {
+						ran.push(payload);
+					}
+				})();
+
+				tracked(job);
+
+				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+				const key = keys[1];
+
+				const worker = createFixtureWorker(redisUrl, services, jobRegistry, 0, [key]);
+
+				try {
+					await queue.enqueue(job, { n: 1 });
+					expect(await worker.processNext()).toBe(true);
+
+					if (how === 'the stream was deleted') {
+						// The next publish creates the stream again, without the group.
+						await client.send('DEL', [streamQueueKey(key)]);
+						await queue.enqueue(job, { n: 2 });
+					} else {
+						await queue.enqueue(job, { n: 2 });
+						await client.send('XGROUP', ['DESTROY', streamQueueKey(key), STREAM_GROUP]);
+					}
+
+					// The call that finds the group missing says so; the next one creates it.
+					await expect(worker.processNext()).rejects.toThrow('NOGROUP');
+					expect(await worker.processNext()).toBe(true);
+					expect(ran).toEqual([{ n: 1 }, { n: 2 }]);
+				} finally {
+					worker.close();
+					queue.close();
+				}
+			});
+		},
+	);
+
+	test('a running worker ends a job before its recreated group delivers it again', async () => {
+		await fixture(async (client, keys, services) => {
+			let running = 0;
+
+			let most = 0;
+
+			let starts = 0;
+
+			const first = Promise.withResolvers<void>();
+
+			const second = Promise.withResolvers<void>();
+
+			const job = new (class extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					starts++;
+					running++;
+					most = Math.max(most, running);
+
+					try {
+						if (starts > 1) {
+							second.resolve();
+
+							return;
+						}
+
+						first.resolve();
+						const aborted = new Promise<void>((resolve) =>
+							context?.signal.addEventListener('abort', () => resolve(), { once: true }),
+						);
+
+						// A second copy beside this one releases it too, so that the test ends.
+						await Promise.race([aborted, second.promise]);
+						context?.signal.throwIfAborted();
+					} finally {
+						running--;
+					}
+				}
+			})();
+
+			tracked(job);
+
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+			const key = keys[1];
+
+			// The lease outlasts the test: only the poll of the free slot finds the group missing.
+			const worker = new RedisStreamsWorker(
+				redisUrl,
+				services,
+				jobRegistry,
+				0.05,
+				[key],
+				undefined,
+				60_000,
+				2,
+			);
+
+			const stopped = worker.run();
+
+			try {
+				await queue.enqueue(job, { n: 1 });
+				await bounded(first.promise);
+				await client.send('XGROUP', ['DESTROY', streamQueueKey(key), STREAM_GROUP]);
+				await bounded(second.promise);
+
+				expect(most).toBe(1);
+				expect(starts).toBe(2);
+			} finally {
+				worker.requestStop();
+				await stopped;
+				worker.close();
+				queue.close();
+			}
+		});
+	});
+
 	test('failure logs classify storage and settlement failures with safe transport codes', async () => {
 		await fixture(async (client, keys, services) => {
 			const refused = await refusedSqlError();
@@ -632,17 +753,17 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					})),
 				).toEqual([
 					{
+						level: 'warn',
+						message: 'Queue failure storage unavailable',
+						attempt: 1,
+						...postgres,
+					},
+					{
 						level: 'error',
 						message: 'Queue job failed',
 						attempt: 1,
 						errorName: 'Error',
 						codes: [],
-					},
-					{
-						level: 'warn',
-						message: 'Queue failure storage unavailable',
-						attempt: 1,
-						...postgres,
 					},
 					{
 						level: 'error',

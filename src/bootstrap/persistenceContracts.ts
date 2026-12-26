@@ -106,6 +106,7 @@ export interface HttpPersistenceOptions {
 	}>;
 	readonly intendedUrl?: import('#core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
 	readonly flash?: import('#core/http/flashSession').FlashSessionOptions;
+	readonly cookies?: import('#core/http/cookieJar').CookieJarOptions;
 	/** Expire only a supplied cookie rejected by the session authenticator; never retries as guest. */
 	readonly invalidSessionCookie?: Readonly<{ name: string; expiredHeader: string }>;
 	readonly responsePolicy?: Readonly<{

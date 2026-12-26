@@ -17,6 +17,9 @@ bun run db:seed
 bun run dev
 ```
 
+Choose other parts when you create it: `--tenancy rls`, `--cache redis`, `--queue redis`,
+`--mail smtp`, `--registration`, or `--frontend api`. `bunx create-strata --help` lists all.
+
 Open <http://localhost:3000>. `db:seed` created a member you can sign in with:
 `demo@example.com`, password `StrataDemo!ChangeMe`.
 

@@ -68,17 +68,45 @@ const standardLogSink: LogSink = Object.freeze({
 const sensitive =
 	/password|secret|token|authorization|cookie|credential|api.?key|session|payload|body|headers|email|address|useragent/i;
 
+/** A name that holds a credential, with whatever stands before it: `STRIPE_SECRET_KEY`. */
+const CREDENTIAL_NAME = /(?:password|passwd|secret|token|api[_-]?key)(?:s?$|[_-]|key$|value$)/i;
+
 /**
- * Masks connection-URL credentials, bearer values and `password=`-style assignments, and limits
- * the result to `maximum` characters.
+ * A name, its separator and its value: quoted, quoted inside a quoted string, or bare. The
+ * lookbehind starts a name only at the start of a word, which keeps a long line linear.
+ */
+const ASSIGNMENT =
+	/(?<![\w-])([\w-]+)((?:\\*["'])?[ \t]*(?:=>|[:=])[ \t]*)("[^"\\\n]*(?:\\.[^"\\\n]*)*"?|'[^'\\\n]*(?:\\.[^'\\\n]*)*'?|\\+["'][^"'\\\n]*(?:\\+["'])?|(?:[^\s,;&"']|&(?![\w-]+=))+)/g;
+
+/** An `Authorization` header or member, of any scheme. */
+const AUTHORIZATION =
+	/(authorization(?:\\*["'])?[ \t]*(?:=>|[:=])[ \t]*(?:\\*["'])?(?:[a-z][\w-]{0,30}[ \t]+)?)[^\s,;"'\\]+/gi;
+
+function maskedAssignment(match: string, name: string, separator: string, value: string): string {
+	if (!CREDENTIAL_NAME.test(name)) {
+		return match;
+	}
+
+	const quote = /^\\*["']/.exec(value)?.[0] ?? '';
+
+	const closing = quote && value.length > quote.length && value.endsWith(quote) ? quote : '';
+
+	return `${name}${separator}${quote}[redacted]${closing}`;
+}
+
+/**
+ * Masks the known forms of credentials: connection-URL passwords, `Authorization` values, bearer
+ * values and assignments to names such as `password` or `client_secret`. It limits the result to
+ * `maximum` characters.
  */
 function maskSensitiveText(value: string, maximum = 1024): string {
 	// The margin keeps a credential that straddles the limit whole while it is matched.
 	return value
 		.slice(0, maximum + 1024)
-		.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s/@]+@/gi, '$1[redacted]@')
-		.replace(/\b(Bearer|Basic)\s+[^\s,;]+/gi, '$1 [redacted]')
-		.replace(/\b(password|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+		.replace(/([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]*:[^\s/@]+@/gi, '$1[redacted]@')
+		.replace(/\b(Bearer|Basic)\s+[^\s,;"'\\]+/gi, '$1 [redacted]')
+		.replace(AUTHORIZATION, '$1[redacted]')
+		.replace(ASSIGNMENT, maskedAssignment)
 		.slice(0, maximum);
 }
 

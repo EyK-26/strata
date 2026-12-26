@@ -8,7 +8,7 @@ import {
 	HttpError,
 	UnprocessableEntityError,
 } from '#core/errors/http';
-import { mapDatabaseHttpError } from '#core/http/databaseError';
+import { mapDatabaseHttpError, uniqueFieldError } from '#core/http/databaseError';
 
 describe('mapDatabaseHttpError', () => {
 	test('returns existing http errors unchanged', () => {
@@ -337,4 +337,75 @@ test('database unavailability maps a native connection failure to 503', () => {
 	expect(result.status).toBe(503);
 	expect(result.message).toBe('Database is temporarily unavailable.');
 	expect(result.cause).toBe(native);
+});
+
+describe('uniqueFieldError', () => {
+	const violation = (properties: Record<string, unknown>) =>
+		Object.assign(new Error('duplicate'), {
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23505',
+			table: 'products',
+			...properties,
+		});
+
+	const fields = ['slug', 'order', 'name', 'a'.repeat(60)];
+
+	const named = (error: unknown, table: string | undefined = 'products') =>
+		Object.keys(Object(uniqueFieldError(error, fields, table)?.details));
+
+	test.each([
+		[{ detail: 'Key (slug)=(a) already exists.' }, ['slug']],
+		[{ detail: 'Key (tenant_id, slug)=(1, a) already exists.' }, ['slug']],
+		[{ detail: 'Key ("order")=(1) already exists.' }, ['order']],
+		// Row-level security leaves the detail out.
+		[{ constraint: 'products_slug_key' }, ['slug']],
+		[{ constraint: 'products_tenant_id_slug_key' }, ['slug']],
+		[{ constraint: 'idx_products_slug_unique' }, ['slug']],
+		[{ constraint: 'idx_products_tenant_id_name_unique' }, ['name']],
+		[{ detail: 'Key (slug, name)=(a, b) already exists.' }, []],
+		[{ detail: 'Key (sku)=(a) already exists.' }, []],
+		[{ detail: 'Key (lower(slug))=(a) already exists.' }, []],
+		[{ constraint: 'products_pkey' }, []],
+		[{ constraint: 'products_slug_name_key' }, []],
+		[{}, []],
+		[{ errno: '23503', detail: 'Key (slug)=(a) already exists.' }, []],
+	])('names the one input field the constraint covers: %o', (properties, expected) => {
+		expect(named(violation(properties))).toEqual(expected);
+		expect(named(new PersistenceError('DATABASE_OPERATION_FAILED'))).toEqual([]);
+	});
+
+	test.each([{ detail: 'Key (slug)=(a) already exists.' }, { constraint: 'audit_log_slug_key' }])(
+		'leaves a violation in another table than the route writes a conflict: %o',
+		(properties) => {
+			const elsewhere = violation({ table: 'audit_log', ...properties });
+
+			expect(named(elsewhere)).toEqual([]);
+			expect(named(elsewhere, 'audit_log')).toEqual(['slug']);
+			expect(mapDatabaseHttpError(elsewhere).status).toBe(409);
+		},
+	);
+
+	test('names no field where the route has no model', () => {
+		const own = violation({ detail: 'Key (slug)=(a) already exists.' });
+
+		expect(uniqueFieldError(own, fields, undefined)).toBeUndefined();
+	});
+
+	test('names no field for a conflict without the violation itself', () => {
+		expect(named(new PersistenceError('DATABASE_UNIQUE_CONSTRAINT'))).toEqual([]);
+	});
+
+	test('reads through the wrappers of a rolled-back transaction, and no committed write', () => {
+		const cause = new PersistenceError('DATABASE_UNIQUE_CONSTRAINT', {
+			cause: violation({ constraint: 'products_slug_key' }),
+		});
+
+		expect(
+			named(new PersistenceError('DATABASE_TRANSACTION_FAILED', { cause, data: 'rolled-back' })),
+		).toEqual(['slug']);
+		expect(
+			named(new PersistenceError('DATABASE_POST_COMMIT_FAILED', { cause, data: 'committed' })),
+		).toEqual([]);
+		expect(named(new Error('plain'))).toEqual([]);
+	});
 });

@@ -162,7 +162,10 @@ interface FieldProps {
 interface FormHandle<Fields extends object> {
 	readonly values: Fields;
 	set<Field extends keyof Fields>(field: Field, value: Fields[Field]): void;
-	/** The first message of each refused field; `form` is for the form as a whole. */
+	/**
+	 * The first message of each refused field. `form` is for the form as a whole, and for a
+	 * refused name the form has no field for.
+	 */
 	readonly errors: Errors<keyof Fields & string>;
 	setError(field: (keyof Fields & string) | 'form', message: string): void;
 	/** Put fields, or every field, back to their initial values and drop their errors. */
@@ -488,6 +491,14 @@ function useForm<Name extends FormName>(
 
 	const id = useId();
 
+	// A refusal no field of the form can show is shown for the form.
+	const orphan = Object.entries(errors).find(
+		([field]) => field !== 'form' && !Object.hasOwn(start, field),
+	)?.[1];
+
+	const shownErrors =
+		orphan === undefined || errors.form !== undefined ? errors : { ...errors, form: orphan };
+
 	const values: Fields = { ...initial };
 
 	for (const [field, value] of Object.entries(raw)) {
@@ -581,7 +592,7 @@ function useForm<Name extends FormName>(
 	const handle: FormHandle<Fields> & { readonly target: FormTarget } = {
 		values,
 		set: (field, value) => setRaw((previous) => ({ ...previous, [field]: value })),
-		errors: Object.assign<Errors<keyof Fields & string>, Record<string, string>>({}, errors),
+		errors: Object.assign<Errors<keyof Fields & string>, Record<string, string>>({}, shownErrors),
 		setError: (field, message) => setErrors((previous) => ({ ...previous, [field]: message })),
 		reset: (...fields) => {
 			const names: string[] = fields.length ? fields : Object.keys(start);

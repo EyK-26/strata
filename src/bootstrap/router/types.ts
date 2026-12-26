@@ -60,8 +60,12 @@ interface GroupOptions extends Omit<AccessOptions, 'csrf'> {
 interface RouteOptions extends AccessOptions {
 	readonly home?: WebGuestHome;
 	readonly token?: 'identity';
-	/** A record-less policy check, or the record check of the model the route binds. */
+	/**
+	 * A record-less policy check, or the record check of the model the route binds. `false` on a
+	 * read that binds a model: whoever may reach the route may see any row.
+	 */
 	readonly policy?:
+		| false
 		| RoutePolicy
 		| { readonly resource: string; readonly action: 'view' | 'update' | 'delete' }
 		| CheckedRecordPolicy<never>;
@@ -249,6 +253,8 @@ interface RequestContext {
 	readonly user: AuthUser;
 	/** The signed-in user, or `null` on a public page. */
 	readonly visitor: AuthUser | null;
+	/** The application's own cookies: signed, HttpOnly, set on the response returned. */
+	readonly cookies: import('#core/http/cookieJar').Cookies;
 	/** Refuse with 403 what the policy of `resource` does not allow the signed-in user. */
 	readonly authorize: (resource: string, action: string, record?: unknown) => Promise<void>;
 }

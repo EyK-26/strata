@@ -9,7 +9,7 @@ import { convertAppRoutesToBunRoutes, createWebServer } from '#bootstrap/web/ser
 import { Logger } from '#core/logging/logger';
 
 import { compileRouteMap } from '../../src/bootstrap/routeCompiler';
-import { indexRoutes } from '../../src/bootstrap/web/routeIndex';
+import { indexRoutes, UNDECODABLE } from '../../src/bootstrap/web/routeIndex';
 
 const hostname = '127.0.0.1';
 
@@ -196,20 +196,27 @@ test('a native file keeps a large callable map on Bun and wins over overlapping 
 	}
 });
 
-test('a parameter that does not decode is refused with the error body', async () => {
+test('a parameter that does not decode is told apart from a missing route', async () => {
 	const dispatch = indexRoutes({ '/items/:id': 'item' });
 
 	if (typeof dispatch !== 'function') {
 		throw new Error('Expected an index.');
 	}
 
-	const refused = dispatch(new Request('http://app.test/items/%E0'), '/items/%E0');
+	expect(dispatch(new Request('http://app.test/items/%E0'), '/items/%E0')).toBe(UNDECODABLE);
 
-	expect(refused).toBeInstanceOf(Response);
-	const response = refused as Response;
+	const framework = frameworkServer(declarations(256), false);
 
-	expect([response.status, await response.json()]).toEqual([
-		400,
-		{ code: 'bad_request', error: 'Bad Request' },
-	]);
+	try {
+		const response = await fetch(new URL('/items/%E0', framework.url), {
+			headers: { accept: 'application/json' },
+		});
+
+		expect([response.status, await response.json()]).toEqual([
+			400,
+			{ code: 'bad_request', error: 'Bad Request' },
+		]);
+	} finally {
+		await framework.stop(true);
+	}
 });

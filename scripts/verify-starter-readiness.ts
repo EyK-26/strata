@@ -179,9 +179,9 @@ try {
 
 	assert.ok(generated.includes(startup));
 	assert.ok(readme.includes(startup));
-	const services = ['postgres', 'redis', 'mailpit'];
+	const services = ['postgres', 'redis', 'redis-test', 'mailpit'];
 
-	const ports = { postgres: [5432], redis: [6379], mailpit: [1025, 8025] };
+	const ports = { postgres: [5432], redis: [6379], 'redis-test': [6379], mailpit: [1025, 8025] };
 
 	await writeFile(
 		join(app, 'ports.yml'),
@@ -221,7 +221,8 @@ try {
 			const hostPort = address.split(':').at(-1);
 
 			assert.ok(hostPort);
-			text = replaceFixtureLoopbackPort(text, port, hostPort);
+			// The tests' Redis listens on 6379 in its container and is 6380 in `.env`.
+			text = replaceFixtureLoopbackPort(text, service === 'redis-test' ? 6380 : port, hostPort);
 
 			if (service === 'mailpit' && port === 1025) {
 				text = text.replace(/^MAIL_PORT=.*$/m, `MAIL_PORT=${hostPort}`);

@@ -484,7 +484,6 @@ postgresAdminTest(
 						runtimeUrl: cluster.url(runtime, 'original-password', database),
 						migrationUrl,
 						production,
-						password: 'different-password-must-not-replace-original',
 						rls,
 						provision: true,
 					}),
@@ -575,7 +574,6 @@ postgresAdminTest(
 						runtimeUrl: cluster.url(runtime, 'original-password', database),
 						migrationUrl,
 						production: true,
-						password: 'must-not-rotate',
 						rls: true,
 						provision: true,
 					}),
@@ -637,7 +635,6 @@ postgresAdminTest(
 					runtimeUrl,
 					migrationUrl,
 					production: true,
-					password: 'original-password',
 					provision: true,
 					rls,
 				});
@@ -666,7 +663,6 @@ postgresAdminTest(
 					runtimeUrl,
 					migrationUrl,
 					production: true,
-					password: 'different-password-must-not-rotate',
 					provision: true,
 					rls,
 				});

@@ -194,3 +194,25 @@ test('schema-based form requests check only validated values against request-sco
 		new CreatePost().validate(request('{"category":"10","slug":"posted"}')),
 	).resolves.toEqual({ category: 10, slug: 'posted' });
 });
+
+test('database rules receive the parameters of the route', async () => {
+	const seen: unknown[] = [];
+
+	class UpdatePost extends FormRequest.rules({ slug: [rule.string()] }) {
+		protected override databaseRules(_request: Request, params: Readonly<Record<string, string>>) {
+			seen.push(params.id);
+
+			return undefined;
+		}
+	}
+
+	const request = new Request('https://example.test/posts/7', {
+		method: 'PUT',
+		headers: { 'content-type': 'application/json' },
+		body: '{"slug":"a"}',
+	});
+
+	Object.defineProperty(request, 'params', { value: { id: '7' } });
+	await new UpdatePost().validate(request);
+	expect(seen).toEqual(['7']);
+});

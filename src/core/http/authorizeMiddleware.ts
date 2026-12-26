@@ -3,7 +3,7 @@ import type { AuthReader } from '../auth/authReader';
 import { ForbiddenError } from '../errors/http';
 
 import type { Middleware } from './middleware';
-import { errorResponse } from './response';
+import { negotiatedErrorResponse } from './response';
 
 /** The decision a route policy needs: an action checked with the user alone. */
 interface RoutePolicyDecider {
@@ -22,7 +22,7 @@ function createAuthorizeMiddleware(
 		if (!(await gate.allows(resource, action, user))) {
 			const error = new ForbiddenError();
 
-			return errorResponse(error);
+			return negotiatedErrorResponse(error, request);
 		}
 
 		return await next();

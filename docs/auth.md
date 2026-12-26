@@ -30,13 +30,17 @@ export default defineAuth({
 | `apiTokenScheme`                   | `Bearer`      | The `Authorization` scheme of API tokens.            |
 
 `registration`, `github`, `oidc`, `saml` and `scim` also accept a function of the environment.
-`bun strata install <name>` switches a capability on and adds what it needs.
+`bun strata install <name>` switches a capability on and adds what it needs. So registration is
+off until you set `registration: true`, or create the application with `--registration`.
 
 ## Browser accounts
 
 A React app serves `/login`, `/register`, `/forgot-password`, `/login/mfa`, `/account/mfa`,
 `/email/verify` and `/confirm-password`. The layout's sign-out button posts to `auth.logout`.
 `bun run db:seed` creates a local member, `demo@example.com` / `StrataDemo!ChangeMe`.
+
+A page that needs sign-in brings the visitor back afterwards. A link does too:
+`/login?redirect=/checkout`, with a path of your application.
 
 Passwords have at least 8 characters and at most 256 bytes. A session lasts
 `SESSION_TTL_SECONDS` at most (14 days by default) and ends after 2 idle hours. A password or email change, a password reset, or a suspension signs the

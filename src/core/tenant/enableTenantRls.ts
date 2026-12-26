@@ -125,6 +125,7 @@ export {
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	postgresTenantSchemaProblemsSql,
+	postgresUrlPassword,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,

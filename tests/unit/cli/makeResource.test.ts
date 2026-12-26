@@ -99,6 +99,39 @@ test('grouped resource files agree on model, validation, projection and policy',
 `);
 	}));
 
+test('a unique field is checked by both requests, and an update leaves out its own row', () =>
+	workspace(async () => {
+		await makeResourceCommand(
+			'Category',
+			'--crud',
+			'--fields',
+			'name:string,slug:string:unique,rank:integer?:unique',
+		);
+		const store = await readFile('src/http/requests/StoreCategoryRequest.ts', 'utf8');
+
+		const update = await readFile('src/http/requests/UpdateCategoryRequest.ts', 'utf8');
+
+		expect(store).toContain('import { Category } from "../../models/Category.ts";');
+		expect(store).toContain('slug: unique((value: string) => Category.where({ slug: value })),');
+		expect(store).toContain('rank: unique((value: number) => Category.where({ rank: value })),');
+		expect(update).toContain('{ id }: Readonly<Record<string, string>>');
+		expect(update).toContain('Category.where({ slug: value }).whereNotIn("id", [Number(id)])');
+		expect(store).not.toContain('name: unique');
+	}));
+
+test.each(['class', 'default', 'new', 'value'])('a unique field named %s generates', (name) =>
+	workspace(async () => {
+		await makeResourceCommand('Category', '--crud', '--fields', `${name}:string:unique`);
+
+		for (const request of ['StoreCategoryRequest', 'UpdateCategoryRequest']) {
+			const source = await readFile(`src/http/requests/${request}.ts`, 'utf8');
+
+			expect(source).toContain(`${name}: unique((value: string) =>`);
+			expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source)).not.toThrow();
+		}
+	}),
+);
+
 test('a second resource extends the routes that are already declared', () =>
 	workspace(async () => {
 		await writeFile(
@@ -327,6 +360,13 @@ test('--web writes the pages, a controller for them and the routes its forms nee
 
 		expect(create).toContain('useForm("products.store"');
 		expect(create).toContain('<Form ');
+
+		// What belongs to no field is shown by the form that was refused.
+		for (const name of ['create', 'edit', 'index']) {
+			expect(await readFile(`resources/js/pages/products/${name}.tsx`, 'utf8')).toContain(
+				'{form.errors.form && ',
+			);
+		}
 
 		// Hydrating, so that a refused post keeps text too long to travel back.
 		for (const name of ['create', 'edit']) {

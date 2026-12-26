@@ -84,6 +84,14 @@ function errorResponse(
 }
 
 /**
+ * The answer to a request refused before its handler: the error page for a browser where the
+ * application has pages, the JSON of `errorResponse` otherwise.
+ */
+async function negotiatedErrorResponse(error: unknown, request: Request): Promise<Response> {
+	return (await webErrorResponse(error, request)) ?? errorResponse(error, request);
+}
+
+/**
  * A refusal a handler answers with instead of throwing, so that what it wrote so far is kept.
  * The body is that of a thrown `HttpError`.
  */
@@ -179,6 +187,7 @@ export {
 	createWebErrorMiddleware,
 	errorResponse,
 	jsonResponse,
+	negotiatedErrorResponse,
 	privateJsonResponse,
 	refusalResponse,
 	withErrorHandling,

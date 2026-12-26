@@ -15,6 +15,7 @@ import type { CacheLike } from '#core/contracts/cache';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { CORE_HTTP_CLEANUP_TOKEN } from '#core/contracts/serviceTokens';
 import { createDatabaseBindings } from '#core/database/bindings';
+import { cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
 import { csrfMiddlewareOptionsFromEnvironment } from '#core/http/csrfMiddleware';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { isProductionEnv } from '#core/runtime/appEnv';
@@ -189,6 +190,7 @@ function createMockDependencies(
 				etagEnabled: environment.FEATURE_ETAG !== 'false',
 			},
 			intendedUrl: intendedUrlCookieOptionsFromEnvironment(environment),
+			cookies: cookieJarOptionsFromEnvironment(environment),
 			...(passwordSecret ? { flash: flashSessionOptionsFromEnvironment(environment) } : {}),
 			...(secret(['SESSION_SECRET', 'CSRF_SECRET'], 'csrf-secret')
 				? { csrf: csrfMiddlewareOptionsFromEnvironment(environment) }

@@ -69,6 +69,68 @@ test('masks a connection URL password with or without a user name, and no path',
 	expect(maskSensitiveText('http://h:80/x@y')).toBe('http://h:80/x@y');
 });
 
+test.each([
+	[
+		'JSON members',
+		'{"password":"hunter2","api_key":"sk_1"}',
+		'{"password":"[redacted]","api_key":"[redacted]"}',
+	],
+	[
+		'escaped JSON members',
+		String.raw`{\"password\":\"hunter2\"}`,
+		String.raw`{\"password\":\"[redacted]\"}`,
+	],
+	[
+		'a quoted value with spaces',
+		"client_secret: 'two words' left",
+		"client_secret: '[redacted]' left",
+	],
+	[
+		'form pairs',
+		'client_secret=abc&access_token=def&page=2',
+		'client_secret=[redacted]&access_token=[redacted]&page=2',
+	],
+	['an environment assignment', 'STRIPE_SECRET_KEY=sk_live_1', 'STRIPE_SECRET_KEY=[redacted]'],
+	['a camel case name', 'clientSecret => abc', 'clientSecret => [redacted]'],
+	['an ampersand in a value', 'password=a&b', 'password=[redacted]'],
+	['an unfinished value', '"password":"hunt', '"password":"[redacted]'],
+	['a token authorization', 'Authorization: Token abc123', 'Authorization: Token [redacted]'],
+	['a bearer authorization', 'authorization: Bearer abc123', 'authorization: Bearer [redacted]'],
+	['a bare authorization', 'Proxy-Authorization=abc123', 'Proxy-Authorization=[redacted]'],
+	[
+		'an authorization member',
+		'{"Authorization":"ApiKey abc123"}',
+		'{"Authorization":"ApiKey [redacted]"}',
+	],
+])('masks %s', (_form, line, masked) => {
+	expect(maskSensitiveText(line)).toBe(masked);
+});
+
+test('keeps the names of errors and ordinary settings', () => {
+	const line = 'TokenExpiredError: jwt expired; page=2 tokenizer: simple';
+
+	expect(maskSensitiveText(line)).toBe(line);
+});
+
+test.each([
+	['one word', 'a'],
+	['dashed words', 'a-'],
+	['a credential name repeated', 'password'],
+	['colons after a scheme', 'a://:'],
+	['quotes and backslashes', 'password="\\'],
+	['blank space after a name', 'authorization   '],
+])('masks a 100 KB line of %s in linear time', (_shape, unit) => {
+	const line = unit.repeat(Math.ceil(100_000 / unit.length));
+
+	const started = performance.now();
+
+	maskSensitiveText(line, line.length);
+	maskSensitiveText(`postgres://${line}`, line.length + 16);
+
+	// Backtracking over this much takes many seconds.
+	expect(performance.now() - started).toBeLessThan(1000);
+});
+
 test('the standard sink drops a line whose reader has gone and reports other failures', async () => {
 	const write = spyOn(Bun, 'write');
 

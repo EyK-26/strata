@@ -24,7 +24,10 @@ import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
 type RouteModelAuthorization<Model = unknown> = (
-	{ resource: string; action: 'view' | 'update' | 'delete' } | CheckedRecordPolicy<Model>
+	| { resource: string; action: 'view' | 'update' | 'delete' }
+	| CheckedRecordPolicy<Model>
+	/** A read any visitor of the route may make of any row: no policy is asked. */
+	| { open: true; action: 'view' }
 ) & {
 	readonly requireIfMatch?: boolean;
 	/** Set false when a request does not act on the bound record: its validators are ignored. */
@@ -146,9 +149,13 @@ function isReboundModel<M extends object>(original: M, rebound: object): rebound
 async function authorizeBoundModel(
 	request: Request,
 	model: unknown,
-	authorization: Pick<RouteModelAuthorization, 'resource' | 'action' | 'conceal'>,
+	authorization: RouteModelAuthorization<never>,
 	ports: RouteModelBindingPorts,
 ) {
+	if ('open' in authorization) {
+		return;
+	}
+
 	const user = await ports.auth.resolve(request);
 
 	try {

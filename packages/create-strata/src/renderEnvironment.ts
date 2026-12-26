@@ -104,7 +104,12 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 				]
 			: []),
 		...(decisions.redis
-			? ['# bun test needs a Redis of its own: TEST_REDIS_URL=redis://127.0.0.1:6380']
+			? [
+					plan.services.docker.includes('redis')
+						? '# bun test uses a Redis of its own, the redis-test service of Compose.'
+						: '# bun test needs a Redis of its own: redis-server --port 6380',
+					'TEST_REDIS_URL=redis://127.0.0.1:6380',
+				]
 			: []),
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,

@@ -927,6 +927,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			responsePolicy,
 			intendedUrl,
 			flash,
+			cookies,
 			config,
 		} = resolveBootConfiguration(definition, environment, schema, options.mode === 'http');
 
@@ -1254,6 +1255,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				responsePolicy,
 				intendedUrl,
 				flash,
+				cookies,
 				features: {
 					emailVerificationRequired: auth.config.emailVerification !== false,
 					viewsEnabled: isViewsMode(frontendMode),

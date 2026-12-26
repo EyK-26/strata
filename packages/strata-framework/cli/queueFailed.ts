@@ -1,4 +1,5 @@
 import type { Application } from '#core/contracts/application';
+import { maskSensitiveText } from '#core/logging/logger';
 import type { QueueInvocation, QueueServices } from '#core/queue/createAppQueue';
 import { assertFailedJobId, failedJobReason } from '#core/queue/failedJobService';
 import type { QueueCapabilities } from '#core/queue/index';
@@ -6,7 +7,6 @@ import type { JobRegistry } from '#core/queue/jobRegistry';
 import type { QueueQuarantine } from '#core/queue/queueQuarantine';
 import type { QueueWorkerConnectionMetrics } from '#core/queue/queueWorkerTransport';
 import type { FailedJobRecord } from '#core/queue/types';
-import { type EnvRecord, isProductionEnv } from '#core/runtime/appEnv';
 
 import type { StrataCommand } from './types.ts';
 
@@ -73,8 +73,6 @@ async function withQueueApplication<T>(
 
 const SHOW_REASON = '--show-reason';
 
-const localReasonRequired = 'queue:failed --show-reason requires APP_ENV=local.';
-
 /** Limit what reaches a terminal and neutralize control characters, including direction changes. */
 function displayLine(text: string): string {
 	const line = /^[^\r\n\u0085\u2028\u2029]{0,240}/u.exec(text)?.[0] ?? '';
@@ -102,7 +100,6 @@ function printFailedJob(job: FailedJobDiagnostic, reason = failedJobReason(job.e
 async function queueFailedCommand(
 	boot: QueueFailedBoot,
 	args: readonly string[] = [],
-	environment: Readonly<EnvRecord> = {},
 ): Promise<void> {
 	const id = args[0] === SHOW_REASON ? args[1] : args[0];
 
@@ -117,15 +114,7 @@ async function queueFailedCommand(
 			throw new Error('queue:failed --show-reason requires a positive integer failed job id.');
 		}
 
-		if (environment.APP_ENV?.trim().toLowerCase() !== 'local' || isProductionEnv(environment)) {
-			throw new Error(localReasonRequired);
-		}
-
-		await withQueueApplication(boot, async ({ config, queueServices }) => {
-			if (config?.environment?.toLowerCase() !== 'local' || config.production !== false) {
-				throw new Error(localReasonRequired);
-			}
-
+		await withQueueApplication(boot, async ({ queueServices }) => {
 			const job = await queueServices.findFailure(id);
 
 			const reason = failedJobReason(job.exception);
@@ -137,7 +126,8 @@ async function queueFailedCommand(
 				: job.exception;
 
 			printFailedJob(job, reason);
-			console.log(displayLine(text) || 'No exception message recorded.');
+			// An exception may carry credentials: one bounded line of it, masked as a log line is.
+			console.log(displayLine(maskSensitiveText(text)) || 'No exception message recorded.');
 		});
 
 		return;
@@ -258,14 +248,13 @@ async function queueFlushFailedCommand(boot: QueueFailedBoot, ...args: string[])
 function createQueueFailedCommands(
 	boot: QueueFailedBoot,
 	quarantine: QueueRetryQuarantine,
-	environment: Readonly<EnvRecord> = {},
 ): {
 	queueFailedCommand: StrataCommand;
 	queueRetryCommand: StrataCommand;
 	queueFlushFailedCommand: StrataCommand;
 } {
 	return {
-		queueFailedCommand: (...args) => queueFailedCommand(boot, args, environment),
+		queueFailedCommand: (...args) => queueFailedCommand(boot, args),
 		queueRetryCommand: (id?: string) => queueRetryCommand(id, boot, quarantine),
 		queueFlushFailedCommand: (...args) => queueFlushFailedCommand(boot, ...args),
 	};

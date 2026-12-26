@@ -51,7 +51,6 @@ const env = {
 	FEATURE_FIELD_ENCRYPTION: 'false',
 	APP_DATABASE_URL: runtime.href,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
-	STRATA_APP_PASSWORD: ownedPassword,
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	TENANCY_DRIVER: 'rls',
 	AUTH_DRIVER: 'cookie',
@@ -85,7 +84,6 @@ async function run(args: string[], runtimeOnly = false) {
 			'MIGRATION_DATABASE_URL',
 			'RLS_TEST_DATABASE_URL',
 			'POSTGRES_PASSWORD',
-			'STRATA_APP_PASSWORD',
 			'ADMIN_API_TOKEN',
 			'MEMBER_API_TOKEN',
 			'SCIM_BEARER_TOKEN',
@@ -120,7 +118,7 @@ import { createFailedJobService } from "#core/queue/createAppQueue";
 import {defineTable} from '#core/database/table';
 import {bootApplication} from '#bootstrap/application';import definition from "${applicationSpecifier()}";
 import { Note } from "./src/models/Note.ts";
-for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
+for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD'])assert.equal(process.env[key],undefined);
 const futureNotes=defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']});
 let owner:Application|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
 try {
@@ -234,6 +232,8 @@ try {
 
 	await installQualificationNotes(fixture.app, 'rls');
 	provisioningStarted = true;
+	// `migrate` keeps the password of an existing login.
+	await admin.unsafe(`ALTER ROLE strata_app PASSWORD '${ownedPassword}'`);
 	await run([cli, 'migrate']);
 	await run([cli, 'make:migration', 'create_acl_future_notes']);
 	const directory = join(fixture.app, 'src/db/migrations');
@@ -308,7 +308,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	assert.match(operations.password, /^[a-f0-9]+$/);
 	// Use the fixture's database and owned logins for every emitted
 	// role/privilege statement unchanged, without installed-package patches or altered ACLs.
-	assert.equal(emitted.split("PASSWORD 'dev-strata-app-change-me'").length - 1, 2);
+	assert.equal(emitted.split("PASSWORD 'dev-strata-app-change-me'").length - 1, 1);
 	const configured = emitted
 		.replaceAll(`strata_${originalName}_operations`, operations.username)
 		.replaceAll(`ON DATABASE "${originalName}"`, `ON DATABASE "${actualName}"`)

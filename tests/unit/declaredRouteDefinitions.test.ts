@@ -181,6 +181,21 @@ describe('route definitions', () => {
 			'a bound model needs a policy',
 		],
 		[
+			'an unchecked write',
+			() => unchecked({ a: post('/a/:id', run, { model: Task, policy: false }) }),
+			'policy: false applies to a GET that binds a model.',
+		],
+		[
+			'policy: false without a model',
+			() => unchecked({ a: get('/a', run, { policy: false }) }),
+			'policy: false applies to a GET that binds a model.',
+		],
+		[
+			'conceal without a check',
+			() => unchecked({ a: get('/a/:id', run, { model: Task, policy: false, conceal: false }) }),
+			'conceal applies to a record a policy checks.',
+		],
+		[
 			'model without parameter',
 			() =>
 				unchecked({

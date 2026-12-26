@@ -1,4 +1,5 @@
 import { currentAuthUser } from '../auth/authContext';
+import { HttpError } from '../errors/http';
 import { currentTenant, type TenantContext } from '../tenant/tenantContext';
 
 import { readClientIp, throttleAddressIdentity } from './clientIp';
@@ -7,6 +8,7 @@ import { type RedisThrottleStoreOptions, selectThrottleStore } from './redisThro
 import { currentRequestMeta, requestMethod } from './requestMetaContext';
 import { refusalResponse } from './response';
 import { tooManyRequestsResponse } from './throttleResponse';
+import { webErrorResponse } from './webErrorResponse';
 
 interface ThrottleQuotaContext {
 	readonly request: Request;
@@ -126,9 +128,18 @@ function resolveThrottleIdentity(): string {
 
 type DisposableThrottle = Middleware & { dispose(): void };
 
-function throttleUnavailableResponse(): Response {
-	const response = refusalResponse(503, 'Rate limiting is temporarily unavailable.');
+async function throttleUnavailableResponse(): Promise<Response> {
+	const message = 'Rate limiting is temporarily unavailable.';
 
+	const { request } = currentRequestMeta();
+
+	const page =
+		request &&
+		(await webErrorResponse(new HttpError(503, message), request, { logServerError: false }));
+
+	const response = page || refusalResponse(503, message);
+
+	response.headers.set('cache-control', 'private, no-store');
 	response.headers.set('retry-after', '1');
 
 	return response;

@@ -146,8 +146,8 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 		let limitBody = bodyLimits.get(maxBodyBytes);
 
 		if (!limitBody) {
-			limitBody = createBodyLimit(maxBodyBytes, (request, response) =>
-				present(request, () => edgeErrorResponse(request, response.status, 'Payload Too Large')),
+			limitBody = createBodyLimit(maxBodyBytes, (request) =>
+				present(request, () => edgeErrorResponse(request, 413, 'Payload Too Large')),
 			);
 			bodyLimits.set(maxBodyBytes, limitBody);
 		}

@@ -53,6 +53,23 @@ function isRawBody(body: unknown): body is NonNullable<RequestInit['body']> {
 	);
 }
 
+/** The `name=value` pairs of a Cookie header, the first of a name winning. */
+function cookiePairs(header: string): Map<string, string> {
+	const pairs = new Map<string, string>();
+
+	for (const pair of header.split(';')) {
+		const equals = pair.indexOf('=');
+
+		const name = pair.slice(0, equals).trim();
+
+		if (equals > 0 && name && !pairs.has(name)) {
+			pairs.set(name, pair.slice(equals + 1).trim());
+		}
+	}
+
+	return pairs;
+}
+
 /** The cookies of one host: kept by name and path, dropped when the server expires them. */
 export function cookieJar() {
 	const cookies = new Map<string, { name: string; value: string; path: string }>();
@@ -176,15 +193,18 @@ export function createClient(
 			headers.set('authorization', `Bearer ${bearer}`);
 		}
 
+		// The request's cookies join the client's own, and win for the names they share.
+		const given = cookiePairs(headers.get('cookie') ?? '');
+
 		if (app.csrf && !bearer && !SAFE_METHODS.has(method)) {
 			const cookie = csrfCookieName(app.csrf);
 
-			if (jar.get(cookie) === undefined) {
+			if (!given.has(cookie) && jar.get(cookie) === undefined) {
 				jar.accept([createCsrfTokenCookie(app.csrf).cookie]);
 			}
 
 			if (!headers.has('x-csrf-token')) {
-				headers.set('x-csrf-token', decodeURIComponent(jar.get(cookie) ?? ''));
+				headers.set('x-csrf-token', decodeURIComponent(given.get(cookie) ?? jar.get(cookie) ?? ''));
 			}
 
 			if (!headers.has('origin')) {
@@ -192,9 +212,11 @@ export function createClient(
 			}
 		}
 
-		const cookies = jar.header(url.pathname);
+		const cookies = [...new Map([...cookiePairs(jar.header(url.pathname)), ...given])]
+			.map(([cookie, value]) => `${cookie}=${value}`)
+			.join('; ');
 
-		if (cookies && !headers.has('cookie')) {
+		if (cookies) {
 			headers.set('cookie', cookies);
 		}
 

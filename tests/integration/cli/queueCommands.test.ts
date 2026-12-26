@@ -323,6 +323,7 @@ describe('queueFailedCommand', () => {
 				errorName: 'Error',
 				codes: [],
 				message: 'Queue job failed',
+				failedJobId: (await fixture.services.listRecent())[0]?.id,
 			});
 			expect(workerLogs.join('\n')).not.toContain(reason);
 			expect(workerLogs.join('\n')).not.toContain('private-payload');
@@ -330,9 +331,7 @@ describe('queueFailedCommand', () => {
 			const [row] = await fixture.services.listRecent();
 
 			await record(fixture, 'other-job');
-			await queueFailedCommand(fixture.boot, [String(row?.id), '--show-reason'], {
-				APP_ENV: 'local',
-			});
+			await queueFailedCommand(fixture.boot, [String(row?.id), '--show-reason']);
 			expect(output.logs).toEqual([
 				`#${row?.id} ${name} failed at ${row?.failed_at.toISOString()} [${jobId}] Job handler failed`,
 				`Error: ${reason}`,

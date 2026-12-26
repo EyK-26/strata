@@ -1,9 +1,14 @@
 import {
+	classifyPostgresFailure,
 	isPostgresError,
 	mapDatabaseError,
 	PersistenceError,
 	QueryInputError,
 } from '../database/errors';
+import {
+	defaultIndexBaseName,
+	indexIdentifier,
+} from '../database/schema/grammars/compileStatements';
 import {
 	BadRequestError,
 	ConflictError,
@@ -11,6 +16,7 @@ import {
 	InternalServerError,
 	toHttpError,
 	UnprocessableEntityError,
+	ValidationError,
 } from '../errors/http';
 
 function preserveCause(mapped: HttpError, cause: unknown): HttpError {
@@ -101,4 +107,90 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	}
 }
 
-export { mapDatabaseHttpError };
+/** The column of the isolation every tenant-scoped unique constraint starts with. */
+const TENANT_COLUMN = 'tenant_id';
+
+function textProperty(value: object, name: string): string | undefined {
+	const property: unknown = Object.getOwnPropertyDescriptor(value, name)?.value;
+
+	return typeof property === 'string' ? property : undefined;
+}
+
+/**
+ * The one field among `fields` that the violated constraint of `table` covers. PostgreSQL names the
+ * columns in `detail`, except under row-level security, where only the constraint's name is
+ * left: the default name of a unique constraint or index over that column.
+ */
+function violatedField(
+	failure: object,
+	fields: Iterable<string>,
+	table: string,
+): string | undefined {
+	// A column of the same name in another table is not the field that was sent.
+	if (textProperty(failure, 'table') !== table) {
+		return undefined;
+	}
+
+	const columns = /^Key \((.+?)\)=/.exec(textProperty(failure, 'detail') ?? '')?.[1];
+
+	const candidates = [...fields];
+
+	if (columns) {
+		const own = columns
+			.split(', ')
+			.map((column) => column.replace(/^"(.*)"$/, '$1'))
+			.filter((column) => column !== TENANT_COLUMN);
+
+		return own.length === 1 ? candidates.find((field) => field === own[0]) : undefined;
+	}
+
+	const constraint = textProperty(failure, 'constraint');
+
+	const matches = candidates.filter((field) =>
+		[[field], [TENANT_COLUMN, field]].some(
+			(covered) =>
+				constraint === `${table}_${covered.join('_')}_key` ||
+				constraint === indexIdentifier(defaultIndexBaseName(table, covered, 'unique')),
+		),
+	);
+
+	return matches.length === 1 ? matches[0] : undefined;
+}
+
+/**
+ * A unique violation of `table` that no validation rule caught, as the refusal of the input
+ * field it belongs to. Anything else, a write that did commit included, is left to the caller.
+ */
+function uniqueFieldError(
+	error: unknown,
+	fields: Iterable<string>,
+	table: string | undefined,
+): ValidationError | undefined {
+	if (table === undefined || (!(error instanceof PersistenceError) && !isPostgresError(error))) {
+		return undefined;
+	}
+
+	if (!(mapDatabaseHttpError(error) instanceof ConflictError)) {
+		return undefined;
+	}
+
+	let failure: unknown = error;
+
+	for (let depth = 0; depth < 32 && failure instanceof PersistenceError; depth += 1) {
+		failure = Object.getOwnPropertyDescriptor(failure, 'cause')?.value;
+	}
+
+	if (!isPostgresError(failure) || classifyPostgresFailure(failure)?.kind !== 'unique') {
+		return undefined;
+	}
+
+	const field = violatedField(failure, fields, table);
+
+	return field === undefined
+		? undefined
+		: new ValidationError('The given data was invalid.', {
+				[field]: ['The value is already in use.'],
+			});
+}
+
+export { mapDatabaseHttpError, uniqueFieldError };

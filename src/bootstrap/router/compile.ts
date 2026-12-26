@@ -27,7 +27,8 @@ import {
 	conditionalJsonResponse,
 	snapshotJsonResponsePolicy,
 } from '#core/http/conditionalResponse';
-import { recordFormFailure } from '#core/http/formState';
+import { uniqueFieldError } from '#core/http/databaseError';
+import { declaredFields, recordFormFailure } from '#core/http/formState';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import type { RouteModelAuthorization } from '#core/http/securedRouteModelBinding';
 import { buildRequestCacheKey, parsePositiveIntParam } from '#core/http/validation';
@@ -36,8 +37,9 @@ import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
 import { bootRefusal } from '../bootRefusal';
 import type { AppDependencies } from '../contracts';
 import type { HttpKernel, HttpRouteOptions } from '../httpKernel';
+import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
 import { applicationUrl, createModuleServices } from '../moduleServices';
-import type { BusinessRequestPorts } from '../persistenceContracts';
+import type { BusinessRequestPorts, HttpPersistenceOptions } from '../persistenceContracts';
 import type { RouteSource } from '../routeCompiler';
 import { recordRouteDescription } from '../routeContract';
 
@@ -159,6 +161,16 @@ function cacheKey(
 	return `strata:route:${plan.name}:${createHash('sha256').update(identity).digest('hex')}`;
 }
 
+function cookieOptions({ container }: AppDependencies) {
+	const { cookies } = container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS);
+
+	if (!cookies) {
+		throw new TypeError('Explicit cookie configuration is required to use cookies.');
+	}
+
+	return cookies;
+}
+
 /** The application's JSON response policy: ETags are sent unless it turned them off. */
 function responsePolicy({ container }: AppDependencies) {
 	return snapshotJsonResponsePolicy(
@@ -221,10 +233,13 @@ function endpoint(
 	plan: ResponsePlan,
 	options: Pick<RouteOptions, 'input' | 'query' | 'cache'>,
 	action: Action,
+	written: AnyModelClass | undefined,
 ): Endpoint {
 	const { dependencies } = compile;
 
 	const { input: Input, query: Query, cache } = options;
+
+	const table = written ? modelTable(written).name : undefined;
 
 	const views = () => dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
@@ -237,6 +252,7 @@ function endpoint(
 			return url;
 		},
 		gate: () => dependencies.container.resolve(CORE_POLICY_GATE_TOKEN),
+		cookies: () => cookieOptions(dependencies),
 		policyProblem: (resource: string, action: string) =>
 			policyProblem(dependencies, resource, action),
 	});
@@ -246,43 +262,49 @@ function endpoint(
 	const shape = cache ? JSON.stringify(outputShape(plan)) : '';
 
 	const handle: Endpoint = async (request, ports, record, parent) => {
-		const input = Input ? await new Input().validate(request) : undefined;
+		try {
+			const input = Input ? await new Input().validate(request) : undefined;
 
-		const query = Query ? await new Query().validate(withoutFormVerb(request)) : undefined;
+			const query = Query ? await new Query().validate(withoutFormVerb(request)) : undefined;
 
-		const context = new RouteContext(request, ports, services, {
-			input,
-			query,
-			record,
-			parent,
-			cached: cache ? plan.name : undefined,
-		});
+			const context = new RouteContext(request, ports, services, {
+				input,
+				query,
+				record,
+				parent,
+				cached: cache ? plan.name : undefined,
+			});
 
-		if (!cachedJson) {
-			return respond(plan, await action(context), request, views);
+			if (!cachedJson) {
+				return context.withCookies(await respond(plan, await action(context), request, views));
+			}
+
+			const tags =
+				typeof cache.tags === 'function' ? cache.tags(context.params) : (cache.tags ?? []);
+
+			return await cachedJson(
+				cacheKey(plan, shape, request, ports),
+				async () => {
+					const value = await action(context);
+
+					if (
+						value === undefined ||
+						value instanceof Response ||
+						value instanceof ViewResult ||
+						value instanceof RedirectResult
+					) {
+						throw new TypeError(`Route "${plan.name}" is cached: return the data to send.`);
+					}
+
+					return document(plan, value);
+				},
+				[...tags],
+				request,
+			);
+		} catch (error) {
+			// A unique violation no rule caught is a refusal of the field it belongs to.
+			throw (Input && uniqueFieldError(error, declaredFields(Input), table)) ?? error;
 		}
-
-		const tags = typeof cache.tags === 'function' ? cache.tags(context.params) : (cache.tags ?? []);
-
-		return cachedJson(
-			cacheKey(plan, shape, request, ports),
-			async () => {
-				const value = await action(context);
-
-				if (
-					value === undefined ||
-					value instanceof Response ||
-					value instanceof ViewResult ||
-					value instanceof RedirectResult
-				) {
-					throw new TypeError(`Route "${plan.name}" is cached: return the data to send.`);
-				}
-
-				return document(plan, value);
-			},
-			[...tags],
-			request,
-		);
 	};
 
 	if (plan.surface !== 'web') {
@@ -335,6 +357,10 @@ function recordAuthorization(options: RouteOptions): RouteModelAuthorization<obj
 
 	const settings = { conceal, etag, requireIfMatch };
 
+	if (policy === false) {
+		return { open: true, action: 'view', ...settings };
+	}
+
 	if (policy && isRecordPolicy(policy)) {
 		return { ...policy, ...settings };
 	}
@@ -349,7 +375,9 @@ function recordAuthorization(options: RouteOptions): RouteModelAuthorization<obj
 }
 
 /** The policy of a route that binds no record; the kernel refuses a record action. */
-function isRoutePolicy(policy: NonNullable<RouteOptions['policy']>): policy is RoutePolicy {
+function isRoutePolicy(
+	policy: Exclude<NonNullable<RouteOptions['policy']>, false>,
+): policy is RoutePolicy {
 	return !isCheckedRecordPolicy(policy) || isCheckedRoutePolicy(policy);
 }
 
@@ -600,7 +628,7 @@ function compileRoute(compile: CompileOptions, entry: RoutePlanEntry, name: stri
 		rowEtag,
 	});
 
-	const run = endpoint(compile, plan, options, action);
+	const run = endpoint(compile, plan, options, action, options.model ?? entry.resource?.model);
 
 	const tokenAbility =
 		access.tokenAbility ?? (surface === 'api' ? entry.resource?.tokenAbility : undefined);

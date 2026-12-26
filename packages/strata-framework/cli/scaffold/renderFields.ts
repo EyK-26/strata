@@ -307,12 +307,46 @@ function requestRules(spec: FieldSpec, optional: boolean): string[] {
 	];
 }
 
-/** The request method that holds each account reference to the workspace's members. */
-function memberRules(columns: readonly string[]): string {
-	return `  protected override databaseRules() {
-    return { ${columns.map((column) => `${column}: activeWorkspaceMember()`).join(', ')} };
+const NUMBER_TYPES: ReadonlySet<string> = new Set(['integer', 'float']);
+
+/**
+ * The request method with the checks that query the database: each account reference names a
+ * member of the workspace, and no other row holds the value of a unique column. An update
+ * leaves out the row it changes.
+ */
+function databaseRulesMethod(
+	members: readonly string[],
+	uniques: readonly FieldSpec[],
+	model: string,
+	partial: boolean,
+): string {
+	const own = partial && uniques.length > 0;
+
+	const except = own ? '.whereNotIn("id", [Number(id)])' : '';
+
+	const entries = [
+		...members.map((column) => `      ${column}: activeWorkspaceMember(),`),
+		...uniques.map(({ name, type }) => {
+			const value = NUMBER_TYPES.has(type) ? 'number' : 'string';
+
+			return `      ${name}: unique((value: ${value}) => ${model}.where({ ${name}: value })${except}),`;
+		}),
+	];
+
+	const parameters = own ? '_request: Request, { id }: Readonly<Record<string, string>>' : '';
+
+	// Members alone fit one line.
+	const object = uniques.length
+		? `{\n${entries.join('\n')}\n    }`
+		: `{ ${members.map((column) => `${column}: activeWorkspaceMember()`).join(', ')} }`;
+
+	return `  protected override databaseRules(${parameters}) {
+    return ${object};
   }`;
 }
+
+/** The request method that holds each account reference to the workspace's members. */
+const memberRules = (columns: readonly string[]) => databaseRulesMethod(columns, [], '', false);
 
 /**
  * A request class over `fields`. A `partial` one (updates) validates only the fields the client
@@ -326,7 +360,15 @@ function renderRequest(
 		named = false,
 		web = false,
 		tenant,
-	}: { partial?: boolean; named?: boolean; web?: boolean; tenant: boolean },
+		model,
+	}: {
+		partial?: boolean;
+		named?: boolean;
+		web?: boolean;
+		tenant: boolean;
+		/** With it, a `:unique` field is checked before the write. */
+		model?: { readonly name: string; readonly from: string };
+	},
 ): string {
 	const rules = fields.filter(isRequestField).map((spec) => ({
 		name: spec.name,
@@ -341,14 +383,26 @@ function renderRequest(
 				.map((spec) => spec.name)
 		: [];
 
+	const uniques = model ? fields.filter((spec) => isRequestField(spec) && spec.unique) : [];
+
+	const imports = [
+		members.length ? 'import { activeWorkspaceMember } from "@getstrata/framework/auth";\n' : '',
+		model && uniques.length ? `import { ${model.name} } from ${model.from};\n` : '',
+	].join('');
+
+	const method =
+		members.length || uniques.length
+			? `\n${databaseRulesMethod(members, uniques, model?.name ?? '', partial)}\n`
+			: '';
+
 	// A web request also takes the fields of an HTML form.
 	const base = web ? 'WebFormRequest' : 'FormRequest';
 
-	return `import { ${base}, rule } from "@getstrata/framework/validation";
-${members.length ? 'import { activeWorkspaceMember } from "@getstrata/framework/auth";\n' : ''}
+	return `import { ${base}, rule${uniques.length ? ', unique' : ''} } from "@getstrata/framework/validation";
+${imports}
 ${named ? 'export ' : ''}class ${className} extends ${base}.rules({
 ${rules.map(({ name, list }) => `  ${name}: [${list.join(', ')}],`).join('\n')}
-}) {${members.length ? `\n${memberRules(members)}\n` : ''}}
+}) {${method}}
 ${
 	named
 		? ''
@@ -466,6 +520,7 @@ export {
 	fieldSource,
 	isExposed,
 	isRequestField,
+	memberRules,
 	migrationColumns,
 	modelEntry,
 	ownerEntry,
@@ -474,5 +529,4 @@ export {
 	testValue,
 	requestRules,
 	presenterField,
-	memberRules,
 };

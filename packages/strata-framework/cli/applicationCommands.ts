@@ -47,11 +47,7 @@ function applicationRuntime(application: StrataAppConfig): ApplicationRuntime {
 
 	const boot = async () => (await load()).boot({ mode: 'command' });
 
-	const failed = createQueueFailedCommands(
-		boot,
-		environmentQuarantineOpener(process.env),
-		process.env,
-	);
+	const failed = createQueueFailedCommands(boot, environmentQuarantineOpener(process.env));
 
 	const outboxFailed = createOutboxFailedCommands(boot);
 

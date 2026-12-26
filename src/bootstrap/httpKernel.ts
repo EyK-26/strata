@@ -299,6 +299,7 @@ class HttpKernel {
 			parameter: param,
 			...('key' in resolve ? { keyType: 'string' as const } : {}),
 			action: policy.action,
+			...('open' in policy ? { open: true as const } : {}),
 			etagEnabled: conditional,
 			etag: policy.etag,
 			requireIfMatch: policy.requireIfMatch,

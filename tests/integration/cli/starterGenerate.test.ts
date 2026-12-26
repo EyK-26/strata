@@ -329,7 +329,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 				TEST_DATABASE_URL: runtime.href,
 				TEST_OPERATIONS_DATABASE_URL: tenancy === 'rls' ? operations.href : undefined,
 				TEST_MIGRATION_DATABASE_URL: testUrl,
-				STRATA_APP_PASSWORD: tenancy === 'rls' ? runtime.password : crypto.randomUUID(),
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				MAIL_DRIVER: 'log',
@@ -943,7 +942,9 @@ describe('create-strata generate', () => {
 		const ensureSql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
 		expect(ensureSql).toContain('already-existing volume');
-		expect(ensureSql).toContain('ALTER ROLE "strata_app" WITH LOGIN PASSWORD');
+		// A role that already exists keeps its password.
+		expect(ensureSql).toContain('CREATE ROLE "strata_app" LOGIN PASSWORD');
+		expect(ensureSql).toContain('ALTER ROLE "strata_app" WITH LOGIN\n');
 		expect(ensureSql).toContain(
 			'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public',
 		);

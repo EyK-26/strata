@@ -22,7 +22,7 @@ function localEnvVars(services: DockerServiceName[]): string[] {
 function ports(services: readonly DockerServiceName[]): string {
 	const variables: Record<DockerServiceName, string[]> = {
 		postgres: ['`POSTGRES_PORT` (5432)'],
-		redis: ['`REDIS_PORT` (6379)'],
+		redis: ['`REDIS_PORT` (6379)', '`TEST_REDIS_PORT` (6380)'],
 		mailpit: ['`MAILPIT_SMTP_PORT` (1025)', '`MAILPIT_UI_PORT` (8025)'],
 		adminer: ['`ADMINER_PORT` (8080)'],
 	};

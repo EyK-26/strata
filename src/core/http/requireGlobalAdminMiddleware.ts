@@ -4,17 +4,17 @@ import { ForbiddenError } from '../errors/http';
 import { AuthEvents } from '../security/securityEvents';
 
 import type { Middleware } from './middleware';
-import { errorResponse } from './response';
+import { negotiatedErrorResponse } from './response';
 
 function createRequireGlobalAdminMiddleware(events = new AuthEvents()): Middleware {
-	return async (_request: Request, next: () => Promise<Response>) => {
+	return async (request: Request, next: () => Promise<Response>) => {
 		const user = currentAuthUser();
 
 		if (!isGlobalAdmin(user)) {
 			events.record('privilege-escalation', 'denied');
 			const error = new ForbiddenError('Platform admin access required.');
 
-			return errorResponse(error);
+			return negotiatedErrorResponse(error, request);
 		}
 
 		return await next();

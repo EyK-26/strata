@@ -1,6 +1,7 @@
 import { resolveAuditExportConfig } from '#core/audit/exportAuditLogs';
 import { intendedUrlCookieOptionsFromEnvironment } from '#core/auth/intendedUrlCookie';
 import { displayableValue, type EnvSchema, validateEnv } from '#core/config/envSchema';
+import { cookieJarOptionsFromEnvironment } from '#core/http/cookieJar';
 import { flashSessionOptionsFromEnvironment } from '#core/http/flashSession';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '#core/runtime/frontendMode';
@@ -232,6 +233,7 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		responsePolicy,
 		intendedUrl,
 		flash,
+		cookies: cookieJarOptionsFromEnvironment(env),
 		config,
 	};
 }

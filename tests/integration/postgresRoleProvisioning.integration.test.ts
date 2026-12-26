@@ -157,7 +157,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		}
 	}, 15_000);
 
-	test('existing-role updates wait for commit across databases and apply explicit credentials', async () => {
+	test('existing-role updates wait for commit across databases', async () => {
 		const config = options(databases[0]);
 
 		const left = connection(databases[0]);
@@ -165,7 +165,6 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		const right = connection(databases[1]);
 
 		await ensurePostgresAppRole(left, config);
-		const rotated = `Rotated-${crypto.randomUUID()}!'`;
 
 		let release!: () => void;
 
@@ -182,17 +181,13 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		const pid = await backendPid(right);
 
 		const first = left.begin(async (transaction) => {
-			await ensurePostgresAppRole(transaction, { ...config, password: rotated });
+			await ensurePostgresAppRole(transaction, config);
 			acquired();
 			await held;
 		});
 
 		await ready;
-		const second = ensurePostgresAppRole(right, {
-			...config,
-			database: databases[1],
-			password: rotated,
-		});
+		const second = ensurePostgresAppRole(right, { ...config, database: databases[1] });
 
 		const settled = Promise.allSettled([first, second]);
 
@@ -203,11 +198,11 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		}
 		expect((await settled).map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
 		for (const database of databases) {
-			await assertLogin(database, config.role, rotated);
+			await assertLogin(database, config.role, config.password);
 		}
 	}, 15_000);
 
-	test('transaction rollback releases ownership and reverts credential changes', async () => {
+	test('transaction rollback releases ownership', async () => {
 		const config = options(databases[0]);
 
 		const left = connection(databases[0]);
@@ -228,7 +223,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		const pid = await backendPid(right);
 
 		const first = left.begin(async (transaction) => {
-			await ensurePostgresAppRole(transaction, { ...config, password: 'fixture-rolled-back' });
+			await ensurePostgresAppRole(transaction, config);
 			acquired();
 			await held;
 			throw new Error('fixture rollback');
@@ -395,4 +390,22 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		}
 		await assertLogin(databases[0], config.role, config.password);
 	}, 15_000);
+
+	test('running the role script again keeps the password and restores the restrictions', async () => {
+		const selected = options(databases[0]);
+
+		const admin = connection(databases[0]);
+
+		await ensurePostgresAppRole(admin, selected);
+		await admin.unsafe(`ALTER ROLE ${selected.role} PASSWORD 'Changed-by-the-owner' CREATEDB`);
+		await ensurePostgresAppRole(admin, selected);
+
+		await assertLogin(databases[0], selected.role, 'Changed-by-the-owner');
+
+		const [row] = await admin.unsafe<{ rolcreatedb: boolean }[]>(
+			`SELECT rolcreatedb FROM pg_roles WHERE rolname = '${selected.role}'`,
+		);
+
+		expect(row?.rolcreatedb).toBe(false);
+	});
 });

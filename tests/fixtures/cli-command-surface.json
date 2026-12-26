@@ -1229,7 +1229,7 @@
 		},
 		"published queue:failed": {
 			"help": [
-				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the exception message of the job; only with APP_ENV=local.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the first line of the job’s exception, with known credential forms\n                     masked.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",
@@ -2313,7 +2313,7 @@
 		},
 		"reference queue:failed": {
 			"help": [
-				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the exception message of the job; only with APP_ENV=local.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Description:\n  List failed jobs, or show one failure’s message\n\nUsage:\n  bun strata queue:failed [id] [options]\n\nArguments:\n  id  A failed job\n\nOptions:\n      --show-reason  Print the first line of the job’s exception, with known credential forms\n                     masked.\n\nExamples:\n  bun strata queue:failed\n  bun strata queue:failed 12 --show-reason\n\nGuide:\n  https://github.com/EyK-26/strata/blob/main/docs/jobs.md\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 [[]]",

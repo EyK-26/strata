@@ -382,4 +382,11 @@ function readFormState(request: Request): { state: FormState; consume: string } 
 }
 
 export type { FormRequestOptions, FormState, RefusedPost };
-export { formFailureResponse, readFormState, recordFormFailure, recordSubmittedForm, sourcePage };
+export {
+	declaredFields,
+	formFailureResponse,
+	readFormState,
+	recordFormFailure,
+	recordSubmittedForm,
+	sourcePage,
+};

@@ -118,6 +118,14 @@ function postgresUrlUsername(raw: string): string | null {
 	return decodeURIComponent(new URL(raw).username);
 }
 
+function postgresUrlPassword(raw: string): string | null {
+	if (!isPostgresUrl(raw)) {
+		return null;
+	}
+
+	return decodeURIComponent(new URL(raw).password);
+}
+
 function postgresDatabaseNameFromUrl(raw: string): string {
 	let name = '';
 
@@ -459,7 +467,7 @@ function postgresAppRoleCreateSql(
 	const existingRole = options.preserveExistingRole
 		? ''
 		: `ELSE
-    ALTER ROLE ${role} WITH LOGIN PASSWORD ${password}
+    ALTER ROLE ${role} WITH LOGIN
       NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
 `;
 
@@ -1161,6 +1169,7 @@ export {
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	postgresTenantSchemaProblemsSql,
+	postgresUrlPassword,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,

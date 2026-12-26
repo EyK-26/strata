@@ -1,7 +1,7 @@
 import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { PayloadTooLargeError } from '../errors/http';
 
-import { errorResponse } from './response';
+import { negotiatedErrorResponse } from './response';
 
 type BodyGuard = {
 	maxBytes: number;
@@ -354,6 +354,10 @@ function resolveMaxBodyBytes(value?: string): number {
 	return resolveEnv(bodySizeEnvSchema, { MAX_REQUEST_BODY_BYTES: value }).MAX_REQUEST_BODY_BYTES;
 }
 
+function tooLargeError(maxBytes: number): PayloadTooLargeError {
+	return new PayloadTooLargeError(`Request body exceeds the ${maxBytes} byte limit.`);
+}
+
 /**
  * The limit as the transport applies it. `serverFramed` states that a socket delivered the
  * request, so Bun framed the body by its `Content-Length`; a Request built in process can
@@ -361,10 +365,8 @@ function resolveMaxBodyBytes(value?: string): number {
  */
 function createBodyLimit(
 	maxBytes = resolveMaxBodyBytes(),
-	onRejected: (request: Request, response: Response) => Response | Promise<Response> = (
-		_request,
-		response,
-	) => response,
+	onRejected: (request: Request) => Response | Promise<Response> = (request) =>
+		negotiatedErrorResponse(tooLargeError(maxBytes), request),
 ) {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
 		throw new RangeError('Body limit must be a positive safe integer.');
@@ -375,11 +377,7 @@ function createBodyLimit(
 		next: () => Promise<Result>,
 		serverFramed: boolean,
 	): Promise<Response | Result> => {
-		const tooLarge = () => {
-			const error = new PayloadTooLargeError(`Request body exceeds the ${maxBytes} byte limit.`);
-
-			return onRejected(request, errorResponse(error));
-		};
+		const tooLarge = () => onRejected(request);
 
 		const existing = guards.get(request);
 
@@ -439,7 +437,7 @@ function createBodyLimit(
 
 function createBodySizeLimitMiddleware(
 	maxBytes?: number,
-	onRejected?: (request: Request, response: Response) => Response | Promise<Response>,
+	onRejected?: (request: Request) => Response | Promise<Response>,
 ) {
 	const limit = createBodyLimit(maxBytes, onRejected);
 

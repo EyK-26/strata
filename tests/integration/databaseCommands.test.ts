@@ -54,7 +54,6 @@ test('local pre-migration provisioning preserves a restricted login and rejects 
 		const options = {
 			runtimeUrl: database.runtimeUrl,
 			migrationUrl: database.url,
-			password: 'fixture-provisioning-password',
 			production: false,
 			provision: true,
 			beforeMigration: true,
@@ -143,31 +142,29 @@ test('provisioning validates administrative credentials and identifiers before c
 	};
 
 	await expect(ensureDatabase(options)).rejects.toThrow('MIGRATION_DATABASE_URL');
-	await expect(
-		ensureDatabase({ ...options, migrationUrl: 'postgresql://admin@localhost/app' }),
-	).rejects.toThrow('STRATA_APP_PASSWORD');
-	await expect(
-		ensureDatabase({
-			...options,
-			migrationUrl: 'postgresql://admin@localhost/app',
-			password: 'dev-strata-app-change-me',
-		}),
-	).rejects.toThrow('STRATA_APP_PASSWORD');
+	for (const password of ['', ':dev-strata-app-change-me']) {
+		await expect(
+			ensureDatabase({
+				...options,
+				runtimeUrl: `postgresql://runtime${password}@localhost/app`,
+				migrationUrl: 'postgresql://admin@localhost/app',
+			}),
+		).rejects.toThrow(/password in DATABASE_URL|placeholder values for DATABASE_URL/);
+	}
 
 	await expect(
 		ensureDatabase({
 			...options,
-			runtimeUrl: 'postgresql://localhost/app',
+			runtimeUrl: 'postgresql://:explicit-production-secret@localhost/app',
 			migrationUrl: 'postgresql://admin@localhost/app',
-			password: 'explicit-production-secret',
 		}),
 	).rejects.toThrow('requires an explicit runtime login');
 
 	await expect(
 		ensureDatabase({
 			...options,
+			runtimeUrl: 'postgresql://runtime:explicit-production-secret@localhost/app',
 			migrationUrl: 'postgresql://runtime@localhost/app',
-			password: 'explicit-production-secret',
 		}),
 	).rejects.toThrow('distinct from the migration login');
 });
@@ -270,9 +267,8 @@ test('provisioning rejects malformed and missing database names before native co
 
 	await expect(
 		ensureDatabase({
-			runtimeUrl: `postgresql://app@localhost/${'n'.repeat(64)}`,
+			runtimeUrl: `postgresql://app:explicit-production-secret@localhost/${'n'.repeat(64)}`,
 			migrationUrl: 'postgresql://admin@localhost/unused',
-			password: 'explicit-production-secret',
 			production: true,
 			provision: true,
 		}),
@@ -304,8 +300,6 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 				await ensureDatabase({
 					runtimeUrl: runtime.href,
 					migrationUrl: migration.href,
-					// Re-provisioning keeps the runtime role's existing password.
-					password: decodeURIComponent(runtime.password) || undefined,
 					production: false,
 					provision: true,
 				}),

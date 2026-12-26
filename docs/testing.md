@@ -56,6 +56,9 @@ const app = useApplication({
 });
 ```
 
+`TEST_REDIS_URL` must name another server than `REDIS_URL`; in a generated app it is the `redis-test`
+service of Compose.
+
 `services: [valueService(TOKEN, fake)]` replaces a service. Without `redis`, the cache is in memory and jobs run inline.
 
 ## Users and requests
@@ -71,6 +74,13 @@ sends an API token with those abilities.
 handled. A target is a path, a route name, or `['api.products.show', { id }]`. A plain object is
 sent as JSON, `FormData` and `URLSearchParams` as they are. `{ match: response }` sends `If-Match`
 with that response's `ETag`; `headers` sets anything else.
+
+Each client keeps the cookies it is sent, so a guest's cart carries to the next request. A
+`cookie` header joins them and wins only for the names it holds: the client stays signed in.
+
+Options of one request: `headers`, `query` (`{ page: 2 }`) and `match`. To reach another
+workspace's host, send `headers: { host: 'acme.localhost:3000' }`. `app.schedule.run(date)` runs
+each due task once per minute: a second run at the same minute does nothing.
 
 ## Assertions
 

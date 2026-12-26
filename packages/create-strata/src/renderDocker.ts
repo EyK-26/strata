@@ -81,7 +81,15 @@ ${renderServiceHealthcheck(['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis
     volumes:
       - redisdata:/data
     ports:
-      - "127.0.0.1:\${REDIS_PORT:-6379}:6379"`);
+      - "127.0.0.1:\${REDIS_PORT:-6379}:6379"
+
+  # For \`bun test\` only, through TEST_REDIS_URL: it keeps nothing.
+  redis-test:
+    image: redis:8.12-alpine
+${renderServiceHealthcheck(['CMD', 'redis-cli', 'ping'])}
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:\${TEST_REDIS_PORT:-6380}:6379"`);
 	}
 
 	if (selectedSet.has('mailpit')) {

@@ -123,3 +123,25 @@ test('route:show refuses a missing or unknown name', () => {
 	expect(() => showRoute(routes, [])).toThrow('No route has that name');
 	expect(() => showRoute(routes, ['nope'])).toThrow('No route has that name');
 });
+
+test('a route that any visitor reads a record from says so in every listing', () => {
+	const open: readonly RegisteredRoute[] = [
+		{
+			method: 'GET',
+			path: '/open/:id',
+			middleware: ['global'],
+			model: { parameter: 'id', action: 'view', open: true, etagEnabled: true },
+			declared: { name: 'open.show', action: 'function' },
+		},
+	];
+
+	for (const output of [
+		printed(() => printRoutes(open, [])),
+		printed(() => showRoute(open, ['open.show'])),
+	]) {
+		expect(output).toContain('any row, no policy');
+		expect(output).not.toContain('record policy');
+	}
+
+	expect(JSON.parse(printed(() => printRoutes(open, ['--json'])))).toMatchObject([{ open: true }]);
+});

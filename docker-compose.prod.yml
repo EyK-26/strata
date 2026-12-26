@@ -109,7 +109,6 @@ services:
       MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
       APP_DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD:?STRATA_APP_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-app}
       DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
-      STRATA_APP_PASSWORD: ${STRATA_APP_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy

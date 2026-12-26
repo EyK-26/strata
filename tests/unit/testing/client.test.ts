@@ -113,6 +113,30 @@ describe('the test client', () => {
 		expect(seen.at(-1)?.headers.get('cookie')).toBeNull();
 	});
 
+	test("a cookie header joins the client's cookies instead of replacing the session", async () => {
+		const seen: Request[] = [];
+
+		const client = createClient(
+			() => host(seen),
+			'user 1',
+			async () => ({ cookie: 'session=signed; Path=/' }),
+		);
+
+		await client.calls.get('/things', { headers: { cookie: 'cart=abc; theme="a=b"' } });
+		await client.calls.post('/things', {}, { headers: { cookie: 'seen=given; csrf=mine%3D' } });
+
+		expect(seen[0]?.headers.get('cookie')).toBe('session=signed; cart=abc; theme="a=b"');
+		const posted = seen[1]?.headers.get('cookie')?.split('; ');
+
+		expect(posted).toContain('session=signed');
+		expect(posted).toContain('seen=given');
+		expect(posted).not.toContain('seen=yes');
+		expect(seen[1]?.headers.get('x-csrf-token')).toBe('mine=');
+		// The header counts for its own request only.
+		await client.calls.get('/things');
+		expect(seen[2]?.headers.get('cookie')).toBe('session=signed; seen=yes');
+	});
+
 	test('a bearer token needs no CSRF and a response without an ETag cannot be matched', async () => {
 		const seen: Request[] = [];
 

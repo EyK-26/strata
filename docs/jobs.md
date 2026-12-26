@@ -109,17 +109,17 @@ Without `tenantScope`, use `context.withTenantDatabase(work)` for a short transa
 
 A job that uses up its attempts is stored in the `failed_job` table.
 
-| Command                                                            | Does                                                                                       |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `queue:failed`                                                     | Lists failures. `queue:failed 3 --show-reason` shows the error, with `APP_ENV=local` only. |
-| `queue:retry <id>`                                                 | Runs it again.                                                                             |
-| `queue:flush-failed --force`                                       | Deletes all.                                                                               |
-| `queue:monitor`                                                    | Counts per priority.                                                                       |
-| `queue:quarantined`                                                | Lists messages the worker could not read or record.                                        |
-| `queue:forget-quarantined <id>`, `queue:flush-quarantined --force` | Deletes them.                                                                              |
-| `queue:recover-quarantined --force`                                | After a database outage, records them as failed jobs.                                      |
+| Command                                                            | Does                                                                                                       |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `queue:failed`                                                     | Lists failures. `queue:failed 3 --show-reason` adds the error's first line, known credential forms masked. |
+| `queue:retry <id>`                                                 | Runs it again.                                                                                             |
+| `queue:flush-failed --force`                                       | Deletes all.                                                                                               |
+| `queue:monitor`                                                    | Counts per priority.                                                                                       |
+| `queue:quarantined`                                                | Lists messages the worker could not read or record.                                                        |
+| `queue:forget-quarantined <id>`, `queue:flush-quarantined --force` | Deletes them.                                                                                              |
+| `queue:recover-quarantined --force`                                | After a database outage, records them as failed jobs.                                                      |
 
-The logs show job name, id, attempt and error class, never the payload or message. Keep `failed_job` rows private: they can hold personal data.
+The logs show job name, id, attempt, error class and the `failed_job` row's id, never the payload or message. Keep `failed_job` rows private: they can hold personal data.
 
 ## Workers
 

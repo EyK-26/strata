@@ -17,6 +17,8 @@ interface FormRequestClass<T extends FormRequest<unknown> = FormRequest<unknown>
 	readonly schema?: OpenApiSchema;
 }
 
+const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
+
 abstract class FormRequest<TOutput> {
 	/** Override for custom parsers; rules-based subclasses inherit the derived schema. */
 	static readonly schema: OpenApiSchema | undefined;
@@ -59,7 +61,11 @@ abstract class FormRequest<TOutput> {
 		return undefined;
 	}
 
-	protected databaseRules(_request: Request): DatabaseRules<TOutput> | undefined {
+	/** `params` are those of the route, such as the `id` of the record an update is for. */
+	protected databaseRules(
+		_request: Request,
+		_params: Readonly<Record<string, string>>,
+	): DatabaseRules<TOutput> | undefined {
 		return undefined;
 	}
 
@@ -90,7 +96,7 @@ abstract class FormRequest<TOutput> {
 			await files;
 		}
 
-		const rules = this.databaseRules(request);
+		const rules = this.databaseRules(request, Reflect.get(request, 'params') ?? NO_PARAMS);
 
 		if (rules) {
 			await validateDatabaseRules(payload, rules);

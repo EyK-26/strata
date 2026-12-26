@@ -38,7 +38,9 @@ test.skipIf(!adminUrl)(
 				`CREATE ROLE ${ownerRole} LOGIN PASSWORD ${quoteSqlLiteral(password)} NOSUPERUSER NOCREATEROLE NOBYPASSRLS`,
 			);
 			createdRoles.push(ownerRole);
-			await control.unsafe(`CREATE ROLE ${appRole} NOSUPERUSER NOCREATEROLE NOBYPASSRLS`);
+			await control.unsafe(
+				`CREATE ROLE ${appRole} PASSWORD ${quoteSqlLiteral(password)} NOSUPERUSER NOCREATEROLE NOBYPASSRLS`,
+			);
 			createdRoles.push(appRole);
 			await control.unsafe(`CREATE DATABASE ${database} OWNER ${ownerRole}`);
 			created = true;

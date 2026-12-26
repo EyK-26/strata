@@ -334,4 +334,4 @@ function compileBlueprint(blueprint: Blueprint): string[] {
 	}
 }
 
-export { compileBlueprint, defaultIndexName, indexIdentifier };
+export { compileBlueprint, defaultIndexBaseName, defaultIndexName, indexIdentifier };

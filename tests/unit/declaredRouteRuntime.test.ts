@@ -413,6 +413,27 @@ describe('declared routes at runtime', () => {
 		});
 	});
 
+	test('binds a record for any visitor where the route says policy: false', async () => {
+		const open = defineRoutes({
+			shown: get('/open/:id', ({ record }) => ({ title: String(record.get('title')) }), {
+				model: Task,
+				policy: false,
+			}),
+		});
+
+		await serve(open, async ({ json, inventory }) => {
+			expect(inventory[0]?.model).toMatchObject({ action: 'view', open: true });
+
+			// The same record is a 404 to this caller where the policy is asked.
+			const shown = await json('/open/1', 0, 'GET', undefined);
+
+			expect(shown.status).toBe(200);
+			expect(await shown.json()).toEqual({ title: expect.any(String) });
+			expect((await json('/open/99', 0, 'GET', undefined)).status).toBe(404);
+			expect(journal).not.toContain('policy');
+		});
+	});
+
 	test('sends a record, a page and an empty result through the declared output', async () => {
 		constructed = 0;
 		await serve(tasks(), async ({ request }) => {

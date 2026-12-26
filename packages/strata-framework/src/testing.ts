@@ -1,5 +1,6 @@
 export { testEnvironment } from '#bootstrap/testDatabase';
 export { useApplication } from '#bootstrap/testing';
+export { signWebhookPayload, webhookSignatureHeaderValue } from '#core/security/webhookSignature';
 export type {
 	RecordedMail,
 	TestHarness,

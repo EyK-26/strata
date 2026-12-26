@@ -51,7 +51,6 @@ test('provisioning passes what the environment names, with the RLS settings only
 		DATABASE_URL: RUNTIME,
 		MIGRATION_DATABASE_URL: 'postgres://owner@127.0.0.1:1/app',
 		OPERATIONS_DATABASE_URL: 'postgres://operations@127.0.0.1:1/app',
-		STRATA_APP_PASSWORD: 'role-password',
 		RLS_UNISOLATED_TABLES: ' plans, , countries ',
 	};
 
@@ -64,7 +63,6 @@ test('provisioning passes what the environment names, with the RLS settings only
 		const shared = {
 			runtimeUrl: RUNTIME,
 			migrationUrl: environment.MIGRATION_DATABASE_URL,
-			password: 'role-password',
 			production: false,
 			beforeMigration: undefined,
 		};
@@ -96,7 +94,6 @@ test.each(['production', 'staging'])(
 			APP_ENV,
 			DATABASE_URL: 'postgres://runtime:secret@localhost/existing',
 			MIGRATION_DATABASE_URL: 'postgres://runtime:secret@localhost/existing',
-			STRATA_APP_PASSWORD: 'dev-strata-app-change-me',
 		};
 
 		try {
@@ -104,29 +101,56 @@ test.each(['production', 'staging'])(
 			await expect(
 				ensure({
 					provision: true,
-					environment: {
-						...environment,
-						MIGRATION_DATABASE_URL: '',
-						STRATA_APP_PASSWORD: 'explicit-private-role-password',
-					},
+					environment: { ...environment, MIGRATION_DATABASE_URL: '' },
 				}),
 			).rejects.toThrow('MIGRATION_DATABASE_URL');
-			await expect(ensure({ provision: true, environment })).rejects.toThrow('STRATA_APP_PASSWORD');
 
-			const chosen = { ...environment, STRATA_APP_PASSWORD: 'explicit-private-role-password' };
+			for (const password of ['', 'dev-strata-app-change-me']) {
+				await expect(
+					ensure({
+						provision: true,
+						environment: {
+							...environment,
+							DATABASE_URL: `postgres://runtime:${password}@localhost/existing`,
+						},
+					}),
+				).rejects.toThrow(/password in DATABASE_URL|placeholder values for DATABASE_URL/);
+			}
 
-			await expect(ensure({ provision: true, environment: chosen })).rejects.toThrow(
+			await expect(ensure({ provision: true, environment })).rejects.toThrow(
 				'distinct from the migration login',
 			);
 			expect(provision).not.toHaveBeenCalled();
 			await ensure({
 				provision: true,
 				environment: {
-					...chosen,
+					...environment,
 					MIGRATION_DATABASE_URL: 'postgres://owner:secret@localhost/existing',
 				},
 			});
 			expect(provision).toHaveBeenCalledTimes(1);
+		} finally {
+			provision.mockRestore();
+		}
+	},
+);
+
+test.each([
+	['strata_app', 'postgres://strata_app:own%40password@localhost/app', 'own@password'],
+	['shop_runtime', 'postgres://shop_runtime:own@localhost/app', 'own'],
+	[undefined, 'postgres://postgres:admin@localhost/app', 'dev-strata-app-change-me'],
+])(
+	'a missing role %s is provisioned with the password the application connects with',
+	async (role, DATABASE_URL, password) => {
+		const provision = spyOn(databaseProvisioning, 'provisionDatabaseRoles').mockResolvedValue();
+
+		try {
+			await environmentProvisioning('none')({
+				provision: true,
+				environment: { APP_ENV: 'local', DATABASE_URL },
+			});
+
+			expect(provision.mock.calls[0]?.[0]).toMatchObject({ role, password });
 		} finally {
 			provision.mockRestore();
 		}

@@ -58,6 +58,9 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 
 	// Redis 8 images no longer declare VOLUME /data; a named volume keeps it across `down`.
 	expect(services.redis?.volumes).toEqual(['redisdata:/data']);
+	// The tests' own server, which .env names in TEST_REDIS_URL: nothing is kept.
+	expect(services['redis-test']?.healthcheck?.test).toEqual(['CMD', 'redis-cli', 'ping']);
+	expect(services['redis-test']?.volumes).toBeUndefined();
 	expect(compileStarterFeatures(layers).decisions.composeUpCommand).toBe(
 		'docker compose --profile debug up -d --wait --wait-timeout 180',
 	);

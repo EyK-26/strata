@@ -14,6 +14,7 @@ export default function Contact() {
 
 	return (
 		<Form form={form}>
+			{form.errors.form && <p role='alert'>{form.errors.form}</p>}
 			<label htmlFor={form.field('message').id}>Message</label>
 			<textarea {...form.field('message')} />
 			{form.errors.message && <p id={form.errorId('message')}>{form.errors.message}</p>}
@@ -97,11 +98,50 @@ token and sends `PUT`, `PATCH` and `DELETE` routes as `?_method=`.
 | `processing`, `progress`  | While a hydrated page sends the form.                |
 
 A field that starts as `null` or a `File` is sent as multipart. After a refused post the page
-shows the errors and what was typed, except files and secrets. To refuse from a handler, throw
+shows the errors and what was typed, except files and secrets. Show `errors.form` in every form:
+it holds what belongs to no field, such as a conflict or an error for a name the form lacks. To refuse from a handler, throw
 `ValidationError` from `@getstrata/framework/errors` with messages by field.
 
 `redirect(path, { flash })` shows the message once on the next page. Use
 `{ level: 'error', message }` for another level.
+
+## Remember a guest
+
+`cookies` in a handler reads and writes your application's cookies. A guest's cart:
+
+```ts
+// src/routes/cart.ts
+import { type Context, defineRoutes, get, post, redirect } from '@getstrata/framework/routes';
+
+const WEEK = 7 * 24 * 60 * 60;
+
+const items = (saved: string | undefined): string[] => (saved ? saved.split(',') : []);
+
+export default defineRoutes({
+	cart: get('/cart', ({ cookies }) => new Response(items(cookies.get('cart')).join(', '))),
+	add: post('/cart/:product', ({ cookies, params }: Context) => {
+		// Product ids only, the last twenty: the cookie stays well under its limit.
+		const cart = [...items(cookies.get('cart')), String(Number(params.product))].slice(-20);
+
+		cookies.set('cart', cart.join(','), { maxAge: WEEK });
+
+		return redirect('/cart', { flash: 'Added to your cart.' });
+	}),
+});
+```
+
+`set(name, value, options)`, `get(name)` and `delete(name)` work on whatever the handler returns:
+data, a page, a redirect or a stream. A cookie is signed, `HttpOnly`, `SameSite=Lax` and, in
+production, `Secure`. One that was changed, has expired or comes from another application or
+workspace reads as `undefined`. The browser knows it as `strata_c_cart` (your `APP_KEY_PREFIX`),
+so it never meets a framework cookie.
+
+The value is signed, not secret: the visitor can read it. Keep ids, a bounded number of them, and
+store the rest; a cookie holds 4 KB. Options: `maxAge` in seconds (without it the cookie ends with the browser), `sameSite`,
+`httpOnly`, and `signed: false` for a value your scripts write, read with
+`get(name, { signed: false })`. A response that sets or reads one is sent `private, no-store`
+unless it is already private. A handler that throws sends none of the cookies it set. A cached
+route has no cookies.
 
 ## Links
 
@@ -142,7 +182,9 @@ files, and a `<script nonce={cspNonce}>` or `<style nonce={cspNonce}>` in the la
 
 `resources/js/pages/errors/error.tsx` shows every error. Add `errors/not-found.tsx` or
 `errors/forbidden.tsx` for 404 and 403. They receive `status`, `title`, `message`, `errors` and
-`membershipRequired`.
+`membershipRequired`. A browser gets this page for every refusal, those made before the handler
+included (admin, policy, CSRF, rate limit, body size, maintenance); `/api` paths and requests
+that ask for JSON get JSON.
 
 ## When something fails
 

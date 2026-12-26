@@ -44,7 +44,7 @@ import {
 	type RequestBudget,
 	runWithRequestBudget,
 } from './requestBudget';
-import { indexRoutes } from './routeIndex';
+import { indexRoutes, UNDECODABLE } from './routeIndex';
 import { findPublicAsset, isPublicAsset, staticFileResponse } from './staticFileResponse';
 
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
@@ -765,8 +765,8 @@ function openWebServer<T>(
 			}
 
 			return enterTransportRequest(request, server, track, transport, fallbackBudget, async () => {
-				if (matched) {
-					return respond(request, () => matched);
+				if (matched === UNDECODABLE) {
+					return respond(request, () => edgeErrorResponse(request, 400, 'Bad Request'));
 				}
 
 				const url = selectedUrl ?? new URL(request.url);
@@ -1126,15 +1126,17 @@ export function createInProcessHandler(options: {
 		const response =
 			typeof selected === 'function'
 				? await selected(request)
-				: (selected ??
-					(await runWithRequestMeta(
+				: await runWithRequestMeta(
 						{
 							...currentRequestMeta(),
 							viewsEnabled: policy.securityHeaders.frontendMode === 'react',
 							jsonErrorRenderer: options.renderJsonError,
 						},
-						() => missingRouteResponse(request),
-					)));
+						() =>
+							selected === UNDECODABLE
+								? edgeErrorResponse(request, 400, 'Bad Request')
+								: missingRouteResponse(request),
+					);
 
 		if (request.method !== 'HEAD') {
 			return response;

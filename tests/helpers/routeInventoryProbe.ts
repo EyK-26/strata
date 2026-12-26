@@ -9,6 +9,7 @@ import { SingleSignOnController } from '../../src/bootstrap/auth/enterpriseHttp'
 import { HttpKernel } from '../../src/bootstrap/httpKernel';
 
 import { generatedApplication } from './generatedApplication';
+import { inventoryLine } from './routeInventoryLine';
 
 const PROBE = 'x-probe';
 
@@ -115,16 +116,7 @@ const routes: Record<string, unknown> = {};
 for (const entry of inventory) {
 	const { [PROBE]: probe, ...openApi } = (entry.openApi ?? {}) as Record<string, unknown>;
 
-	const { handler, options } = (probe ?? {}) as { handler?: string; options?: unknown };
-
-	routes[`${entry.path} ${entry.method}`] = {
-		...(handler ? { handler } : {}),
-		labels: entry.middleware,
-		...(entry.implicitHead ? { implicitHead: true } : {}),
-		...(options ? { options } : {}),
-		...(entry.credentials ? { credentials: entry.credentials } : {}),
-		...(Object.keys(openApi).length ? { openApi } : {}),
-	};
+	routes[`${entry.path} ${entry.method}`] = inventoryLine(entry, probe, openApi);
 }
 
 console.log(`ROUTE_INVENTORY ${JSON.stringify(routes)}`);

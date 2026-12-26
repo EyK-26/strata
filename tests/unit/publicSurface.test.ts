@@ -84,7 +84,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'StorageDriver',
 	},
 	testing: {
-		values: 'testEnvironment useApplication',
+		values: 'signWebhookPayload testEnvironment useApplication webhookSignatureHeaderValue',
 		types: 'RecordedMail TestHarness TestResponse TestUser UseApplicationOptions',
 	},
 	validation: {

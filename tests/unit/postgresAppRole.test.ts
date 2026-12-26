@@ -20,6 +20,7 @@ import {
 	postgresRoleWarnings,
 	type PostgresSql,
 	postgresTenantSchemaProblemsSql,
+	postgresUrlPassword,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,
@@ -212,6 +213,8 @@ describe('postgresAppRole', () => {
 		expect(isPostgresUrl('mysql://app:secret@localhost/app')).toBe(false);
 		expect(isPostgresUrl('not a url')).toBe(false);
 		expect(postgresUrlUsername('postgresql://strata_app:secret@localhost/app')).toBe('strata_app');
+		expect(postgresUrlPassword('postgresql://strata_app:s%40cret@localhost/app')).toBe('s@cret');
+		expect(postgresUrlPassword('redis://:secret@localhost')).toBeNull();
 		expect(postgresUrlUsername('')).toBeNull();
 		expect(postgresUrlUsername('   ')).toBeNull();
 		expect(postgresUrlUsername('postgres://localhost/app')).toBe('');
@@ -373,7 +376,7 @@ describe('postgresAppRole', () => {
 		expect(sql).toContain('NOBYPASSRLS');
 		expect(sql).toContain('already-existing volume');
 		expect(sql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
-		expect(sql).toContain('ALTER ROLE "strata_app" WITH LOGIN PASSWORD');
+		expect(sql).toMatch(/ALTER ROLE "strata_app" WITH LOGIN\s+NOSUPERUSER/);
 		expect(postgresAppRoleCreateSql()).toContain('CREATE ROLE "strata_app" LOGIN');
 	});
 

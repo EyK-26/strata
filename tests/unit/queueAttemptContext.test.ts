@@ -100,10 +100,29 @@ for (const inline of [false, true]) {
 
 		expect(
 			lines.map((line) => {
-				const { level, message, jobName, jobId, attempt, nextDelayMs, errorName, codes } =
-					JSON.parse(line);
+				const {
+					level,
+					message,
+					jobName,
+					jobId,
+					attempt,
+					nextDelayMs,
+					errorName,
+					codes,
+					failedJobId,
+				} = JSON.parse(line);
 
-				return { level, message, jobName, jobId, attempt, nextDelayMs, errorName, codes };
+				return {
+					level,
+					message,
+					jobName,
+					jobId,
+					attempt,
+					nextDelayMs,
+					errorName,
+					codes,
+					failedJobId,
+				};
 			}),
 		).toEqual([
 			{
@@ -113,6 +132,7 @@ for (const inline of [false, true]) {
 				jobId,
 				attempt: 1,
 				nextDelayMs: inline ? 0 : 750,
+				failedJobId: undefined,
 				...diagnostics,
 			},
 			{
@@ -122,6 +142,7 @@ for (const inline of [false, true]) {
 				jobId,
 				attempt: 2,
 				nextDelayMs: inline ? 0 : 1750,
+				failedJobId: undefined,
 				...diagnostics,
 			},
 			{
@@ -131,6 +152,7 @@ for (const inline of [false, true]) {
 				jobId,
 				attempt: 3,
 				nextDelayMs: null,
+				failedJobId: 1,
 				...diagnostics,
 			},
 		]);

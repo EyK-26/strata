@@ -494,18 +494,25 @@ async function runQueueJob(
 			return;
 		}
 
-		appLogger.error('Queue job failed', {
-			...attempt,
-			nextDelayMs: null,
-			...failureDiagnostics(error),
-		});
-		await failedJobs.recordFailure({
-			jobName: envelope.name,
-			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-			jobId: context.jobId,
-			payload: envelope.payload,
-			exception: attempt.reason + '\n' + describeThrownValue(error),
-		});
+		let record: Awaited<ReturnType<typeof failedJobs.recordFailure>> | undefined;
+
+		try {
+			record = await failedJobs.recordFailure({
+				jobName: envelope.name,
+				...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
+				jobId: context.jobId,
+				payload: envelope.payload,
+				exception: attempt.reason + '\n' + describeThrownValue(error),
+			});
+		} finally {
+			// One line, stored or not. The row's id leads an operator to the stored reason.
+			appLogger.error('Queue job failed', {
+				...attempt,
+				nextDelayMs: null,
+				...(record ? { failedJobId: record.id } : {}),
+				...failureDiagnostics(error),
+			});
+		}
 
 		options.onFailureRecorded?.();
 		throw error;

@@ -5,6 +5,7 @@ type Purpose =
 	| 'password-confirm'
 	| 'pending-mfa'
 	| 'flash'
+	| 'cookie'
 	| 'form'
 	| 'csrf'
 	| 'signed-url'

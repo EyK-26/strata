@@ -23,19 +23,22 @@ export default {
 } satisfies NamedCommand;
 ```
 
-In a controller you query the same way, without `withDatabase`. With workspaces, a command uses `withWorkspace(id, ...)`.
+A controller queries the same way, without `withDatabase`. With workspaces, a command uses `withWorkspace(id, ...)`.
 
 ## Filters
 
-| Method                                               | Meaning                                  |
-| ---------------------------------------------------- | ---------------------------------------- |
-| `where({ a: 1, b: 2 })`, `orWhere(...)`              | Equality, joined with AND.               |
-| `where((q) => q.where(...).orWhere(...))`            | A group in parentheses.                  |
-| `whereNull`, `whereNotNull`, `whereIn`, `whereNotIn` | Null and list tests.                     |
-| `when(value, (q, value) => ...)`                     | Adds a filter only if `value` is truthy. |
-| `withTrashed()`, `onlyTrashed()`                     | Include soft-deleted rows.               |
+| Method                                               | Meaning                                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| `where({ a: 1, b: 2 })`, `orWhere(...)`              | Equality, joined with AND.                                            |
+| `where((q) => q.where(...).orWhere(...))`            | A group in parentheses.                                               |
+| `whereNull`, `whereNotNull`, `whereIn`, `whereNotIn` | Null and list tests.                                                  |
+| `when(value, (q, value) => ...)`                     | Adds a filter only if `value` is truthy.                              |
+| `whereFullText(['name'], text)`, `orWhereFullText`   | PostgreSQL text search. Index the same columns with `table.fullText`. |
+| `withTrashed()`, `onlyTrashed()`                     | Include soft-deleted rows.                                            |
 
 `op` combines comparisons for one column: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`, `notIn`, `isNull`, `ilike`, `tsMatch`, `json`, `array`. `escapeLike` makes user text safe inside an `ilike` pattern. `null` means `IS NULL`.
+
+Awaiting runs a query, so an `async` function that returns one returns its rows.
 
 Never pass `undefined`: build optional filters with `when` or `if`. A missing workspace or owner id must fail the request, not widen the query.
 
@@ -109,7 +112,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-`DB.table` knows nothing about your model. It bypasses scopes, casts, `$fillable` and observers, and it shows soft-deleted rows unless the table declares `softDeletes: true`. A query scope is not access control: check the user's rights yourself.
+`DB.table` bypasses your model: scopes, casts, `$fillable` and observers. It shows soft-deleted rows unless the table declares `softDeletes: true`. A query scope is not access control: check the user's rights yourself.
 
 ## Transactions
 
@@ -135,11 +138,11 @@ export default {
 } satisfies NamedCommand;
 ```
 
-- A record can be read before a transaction and saved inside it, or the other way round. It stays with the workspace it was loaded or first used in: load it again in another one.
+- A record can be read before a transaction and saved inside it, or the reverse. It stays with its workspace: load it again in another one.
 - Build a query where you run it. One built before a transaction and run inside it is refused.
 - A helper that takes the database types it as `Database` from `@getstrata/framework/database`, which accepts the database of a command or job and a transaction: `async function rename(database: Database, name: string)`.
 - A nested `DB.transaction` is a savepoint. A failed statement rolls back its transaction even if you catch the error; put it in a nested transaction to continue.
-- `DB.transaction(work, { attempts: 3 })` runs the work again after a serialization failure or a deadlock, with a short random wait, then throws the last error. Queries, after-commit work and dispatched jobs of a failed attempt are undone; an HTTP call is not. Only the outermost transaction takes `attempts`. With workspaces, each request and each `withWorkspace` call is already a transaction, so it is refused there.
+- `DB.transaction(work, { attempts: 3 })` retries after a serialization failure or a deadlock. Queries, after-commit work and dispatched jobs of a failed attempt are undone; an HTTP call is not. Only the outermost transaction takes `attempts`. With workspaces, each request and each `withWorkspace` call is already a transaction, so it is refused there.
 - `afterCommit` runs after the commit. If it fails, the data is already saved: do not repeat the write.
 - `lockForUpdate({ wait: "skipLocked" })` and `sharedLock()` need a transaction.
 - For your own SQL: `tx.execute({ text: "SELECT ... WHERE id = $1", params: [id] })`. Never build the text from input.

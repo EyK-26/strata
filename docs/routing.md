@@ -26,9 +26,9 @@ export default defineRoutes({
 });
 ```
 
-The key names the route: `api.version`, `api.reports.rebuild`, `api.products.show`. A web
-route has no prefix: `home`, `products.index`. Use the name with `url()`, `route()`, `useForm`
-and `bun strata route:show`. `bun strata route:list` lists every route.
+The key names the route: `api.version`, `api.products.show`, and on the web, without a prefix,
+`products.index`. Use it with `url()`, `route()`, `useForm` and `bun strata route:show`.
+`bun strata route:list` lists every route.
 
 The verbs are `get`, `post`, `put`, `patch`, `del` and `match(['GET', 'POST'], ...)`. A path
 parameter is written `:id`. A path is exact, including a trailing slash.
@@ -60,8 +60,8 @@ The context has `request`, `params`, `input` (validated body), `query`, `record`
 
 An API handler returns plain data, or models when the route has an `output` that shapes them. A
 web handler returns `view(Page, data)` for a [page](pages.md), `redirect(path)` or a `Response`.
-See [responses and middleware](responses.md) for `output`, headers, cookies, middleware and signed
-links.
+See [responses and middleware](responses.md) for `output`, headers, middleware and signed links,
+and [pages](pages.md#remember-a-guest) for cookies.
 
 ## Resources
 
@@ -101,7 +101,9 @@ store({ parent, input }: Context<{ parent: Product; input: typeof StoreReviewReq
 
 ## One record on your own route
 
-`model` binds the record named by the path parameter. `policy` decides:
+`model` binds the record named by the path parameter. `policy` decides who may see it, and
+`policy: false`, on a `GET` alone, says anyone who reaches the route may see any row of the
+workspace:
 
 ```ts
 // src/routes/web.ts
@@ -118,27 +120,36 @@ export default defineRoutes({
 });
 ```
 
-## Access options
+## Route options
 
-A route or a `group` takes these:
+A route takes these, and a `group` those that control access, besides `prefix`:
 
-| Option                    | Who gets in                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `auth: 'required'`        | Signed-in users.                                                                     |
-| `auth: 'verified'`        | Signed-in users with a verified email.                                               |
-| `auth: 'guest'`           | Signed-out visitors.                                                                 |
-| `auth: 'public-read'`     | Anyone, when `FEATURE_PUBLIC_READS=true`.                                            |
-| `admin: true`             | Platform administrators.                                                             |
-| `ability`, `tokenAbility` | See [abilities](authorization.md#abilities).                                         |
-| `passwordConfirm: true`   | Users who confirmed their password recently.                                         |
-| `signed: true`            | [Signed links](responses.md#signed-links).                                           |
-| `csrf: 'exempt'`          | Skips the CSRF check. Only for calls that prove themselves, such as signed webhooks. |
+| Option                    | What it does                                                                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `auth`                    | `'required'`, `'verified'` (also the email), `'guest'` (signed out) or `'public-read'` (anyone, when `FEATURE_PUBLIC_READS=true`). |
+| `home`                    | Where a `'guest'` route sends a signed-in user.                                                                                    |
+| `admin: true`             | Platform administrators only.                                                                                                      |
+| `ability`, `tokenAbility` | See [abilities](authorization.md#abilities).                                                                                       |
+| `token: 'identity'`       | A token without abilities may call it.                                                                                             |
+| `policy`                  | Ask a [policy](authorization.md).                                                                                                  |
+| `model`, `key`, `conceal` | Bind a record; by another column; `false` answers 403, not 404.                                                                    |
+| `passwordConfirm: true`   | The password, confirmed recently.                                                                                                  |
+| `signed: true`            | [Signed links](responses.md#signed-links).                                                                                         |
+| `csrf: 'exempt'`          | No CSRF check. Only for calls that prove themselves, such as signed webhooks.                                                      |
+| `verifiedTenant`          | A signed call names its workspace.                                                                                                 |
+| `throttle`, `request`     | See [limits](#limits).                                                                                                             |
+| `input`, `query`          | Validate the body or query before the handler.                                                                                     |
+| `output`, `pagination`    | Shape the JSON; wrap a page as `{ data, meta }`.                                                                                   |
+| `etag`, `requireIfMatch`  | Send the record's `ETag`, and fail a stale write with 412; require `If-Match`.                                                     |
+| `cache: { tags }`         | Keep a `GET` answer per visitor until a tagged model changes. Declare `policy` too.                                                |
+| `status`, `middleware`    | The success status; your own `Middleware` functions.                                                                               |
+| `summary`, `openApi`      | What `openapi:generate` says about it.                                                                                             |
 
 A route without `auth` is open to everyone. Answers that need sign-in are sent
 `Cache-Control: private, no-store`.
 
-`asset('/terms', Bun.file('terms.pdf'))` serves a file, folder or `Response` as it is: without
-sign-in, security headers or limits. Put only public content there.
+`asset('/terms', Bun.file('terms.pdf'))` serves a file, folder or `Response` without sign-in,
+security headers or limits: public content only.
 
 ## Limits
 
@@ -167,17 +178,6 @@ A request body is limited to 1 MiB (`MAX_REQUEST_BODY_BYTES`). For an upload rou
 `request: { maxBodyBytes: 5_000_000 }`. A handler has 9 seconds to start its response; set
 `request: { deadlineMs: 30_000 }` for slow ones.
 
-## More options
-
-| Option            | What it does                                                                                 |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| `input`, `query`  | Validate the body or query before the handler.                                               |
-| `output`          | Shape the JSON; `pagination: true` wraps a page as `{ data, meta }`.                         |
-| `etag: true`      | Send an `ETag` for the record. A write with `If-Match` fails with 412 when stale.            |
-| `cache: { tags }` | Keep a `GET` answer per visitor until a tagged model changes. Declare `policy` on the route. |
-| `status`          | The success status.                                                                          |
-| `middleware`      | Your own `Middleware` functions.                                                             |
-
 ## Errors
 
 Throw an error from `@getstrata/framework/errors`, such as `NotFoundError` or
@@ -187,8 +187,8 @@ Throw an error from `@getstrata/framework/errors`, such as `NotFoundError` or
 `precondition_failed`, `too_many_requests` or `internal_error`. Browsers get the pages in
 `resources/js/pages/errors/`.
 
-With `APP_ENV=local`, a server error shows its message and stack in the browser. The server then
-listens on `127.0.0.1` only. `HOST=0.0.0.0` opens it, so do that only on a network you trust.
+With `APP_ENV=local`, a server error shows its message and stack in the browser, and the server
+listens on `127.0.0.1` only. Set `HOST=0.0.0.0` only on a network you trust.
 
 ## When something fails
 

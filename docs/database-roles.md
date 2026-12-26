@@ -29,7 +29,7 @@ Then migrate with both URLs set:
 APP_ENV=production MIGRATION_DATABASE_URL=postgres://shop_owner:..@db/shop DATABASE_URL=postgres://shop_runtime:..@db/shop bun strata migrate
 ```
 
-`migrate` grants the runtime login its rights, every time it runs. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates the roles, which needs one. If your database needs an extension, install it as an administrator first.
+`migrate` grants the runtime login its rights, every time it runs. With `APP_ENV=production` it needs no superuser. Elsewhere it also creates a missing role, with the password in its URL, which needs one. It never changes the password of an existing role. If your database needs an extension, install it as an administrator first.
 
 ## Grant the operations login
 
@@ -77,6 +77,7 @@ As the runtime login, `CREATE TABLE t (x int);` must fail, and with workspaces `
 | -------------------------------------------- | -------------------------------------------------------------------------- |
 | `permission denied for table ...` (42501)    | Grant it, from the table above. For your own table, run `migrate`.         |
 | Password rejected (28P01)                    | Check that login's URL.                                                    |
+| An existing role has another password        | `migrate` keeps it. Put it in the URL, or `ALTER ROLE` as administrator.   |
 | Refusal about the runtime role at startup    | Use a new restricted login.                                                |
 | A migration cannot create a role or database | Do it as a cluster administrator.                                          |
 | `migrate:status` fails on history            | The login needs `CONNECT`, `USAGE` and `SELECT` on `framework_migrations`. |

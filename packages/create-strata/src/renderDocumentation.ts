@@ -467,7 +467,7 @@ A feature test talks HTTP to the application, for example after \`make:resource 
 \`\`\`ts
 ${FEATURE_TEST_EXAMPLE}\`\`\`
 
-\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? ' Set `TEST_REDIS_URL` to a disposable Redis server, which the tests of the Redis drivers need.' : ''}${layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
+\`bun test\` reads \`TEST_DATABASE_URL\`${decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL`' : ''} from \`.env\`: a separate database, never the development one; \`bun run db:fresh:test\` resets it.${decisions.rls ? ' The migration creates workspace 1 on an empty test database.' : ''}${decisions.redis ? (plan.services.docker.includes('redis') ? ' The tests of the Redis drivers use `TEST_REDIS_URL`, the `redis-test` service of Compose.' : ' The tests of the Redis drivers use `TEST_REDIS_URL`, a second Redis server that keeps nothing: `redis-server --port 6380`.') : ''}${layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on every push to main and every pull request.' : ''} See [testing](${GUIDES}/testing.md).
 
 ## OpenAPI
 

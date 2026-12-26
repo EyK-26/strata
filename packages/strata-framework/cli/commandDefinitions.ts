@@ -502,7 +502,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		options: {
 			'show-reason': {
 				type: 'boolean',
-				description: 'Print the exception message of the job; only with APP_ENV=local.',
+				description:
+					'Print the first line of the job’s exception, with known credential forms masked.',
 			},
 		},
 		examples: ['bun strata queue:failed', 'bun strata queue:failed 12 --show-reason'],

@@ -34,7 +34,6 @@ function environmentProvisioning(tenancy: 'none' | 'rls') {
 		ensureDatabase({
 			runtimeUrl: environmentDatabase(environment).url,
 			migrationUrl: environment.MIGRATION_DATABASE_URL,
-			password: environment.STRATA_APP_PASSWORD,
 			production: isProductionEnv(environment),
 			provision,
 			beforeMigration,

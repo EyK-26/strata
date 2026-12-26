@@ -300,6 +300,12 @@ describe('a form with JavaScript', () => {
 		expect(form.progress).toBeNull();
 		expect(document.activeElement?.getAttribute('name')).toBe('title');
 		expect(find('input[name=title]').getAttribute('aria-describedby')).toBe(form.errorId('title'));
+
+		// A name the form has no field for is shown for the form as a whole.
+		answer = { status: 422, body: { details: { title: ['Taken.'], owner_id: ['No owner.'] } } };
+		await submit();
+		expect(form.errors.form).toBe('No owner.');
+		expect(form.errors.title).toBe('Taken.');
 	});
 
 	test('takes over what was entered before it hydrated', async () => {

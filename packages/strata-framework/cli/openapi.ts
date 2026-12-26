@@ -244,7 +244,11 @@ function accessRules({ middleware, model }: RegisteredRoute): string[] {
 			return known ? known[1] + label.slice(known[0].length) : (ACCESS_WORDS[label] ?? label);
 		});
 
-	return model ? [...rules, `record policy ${model.action}`] : rules;
+	if (!model) {
+		return rules;
+	}
+
+	return [...rules, model.open ? 'any row, no policy' : `record policy ${model.action}`];
 }
 
 /** Share the compiled route inventory with OpenAPI without printing schemas, cookies or examples. */
@@ -265,13 +269,14 @@ export function printRoutes(routes: readonly RegisteredRoute[], args: string[]) 
 	if (json) {
 		console.log(
 			JSON.stringify(
-				selected.map(({ method, path, middleware, implicitHead, declared }) => ({
+				selected.map(({ method, path, middleware, implicitHead, declared, model }) => ({
 					method,
 					path,
 					name: declared?.name,
 					action: declared?.action,
 					middleware,
 					implicitHead,
+					open: model?.open,
 				})),
 			),
 		);

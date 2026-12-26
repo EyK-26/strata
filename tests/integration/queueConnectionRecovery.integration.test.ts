@@ -765,13 +765,20 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 
 		let writes = 0;
 
+		const services = overrideQueueRecorder(persistence, {
+			async recordFailure() {
+				writes++;
+			},
+		});
+
 		const worker = new RedisStreamsWorker(
 			server.url,
-			overrideQueueRecorder(persistence, {
-				async recordFailure() {
-					writes++;
-				},
-			}),
+			{
+				...services,
+				// The failed attempt leaves here and reaches the fence before the next turn.
+				runAttempt: (...args: Parameters<typeof services.runAttempt>) =>
+					services.runAttempt(...args).finally(() => terminalAttempt.resolve()),
+			},
 			registry,
 			0,
 			['serial'],
@@ -782,24 +789,12 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 		const send = spyOn(connection(worker), 'send');
 
 		try {
-			const run = runWithLogger(
-				{
-					debug() {},
-					info() {},
-					warn() {},
-					error(message) {
-						if (message === 'Queue job failed') {
-							terminalAttempt.resolve();
-						}
-					},
-				},
-				() => worker.processNext(),
-			);
+			const run = worker.processNext();
 
 			const respond = await bounded(heartbeat.promise);
 
 			await bounded(terminalAttempt.promise);
-			// The terminal log and the call into the fence occur in the same turn.
+			await new Promise(setImmediate);
 			// Inspect send calls here: Bun can buffer a command behind the first reply.
 			expect(
 				send.mock.calls.filter(([name, args]) => name === 'EVAL' && args[9] === 'renew'),

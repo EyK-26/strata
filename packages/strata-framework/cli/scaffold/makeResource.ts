@@ -235,16 +235,31 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	const policyName = `${leaf}Policy`;
 
+	/** The model as a request imports it. */
+	const uniqueModel = {
+		name: model.name,
+		from: importPath(['src', 'http', 'requests', ...groups, `${requestName}.ts`], model.segments),
+	};
+
 	const requestFile = {
 		label: 'Request',
 		segments: ['src', 'http', 'requests', ...groups, `${requestName}.ts`],
-		content: renderRequest(requestName, requested, { tenant: rls, web: withWeb }),
+		content: renderRequest(requestName, requested, {
+			tenant: rls,
+			web: withWeb,
+			model: uniqueModel,
+		}),
 	};
 
 	const update = {
 		label: 'Request',
 		segments: ['src', 'http', 'requests', ...groups, `${updateName}.ts`],
-		content: renderRequest(updateName, requested, { partial: true, tenant: rls, web: withWeb }),
+		content: renderRequest(updateName, requested, {
+			partial: true,
+			tenant: rls,
+			web: withWeb,
+			model: uniqueModel,
+		}),
 	};
 
 	const route = toKebabCase(table);

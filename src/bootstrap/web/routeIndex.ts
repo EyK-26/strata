@@ -1,6 +1,3 @@
-import { BadRequestError } from '#core/errors/http';
-import { errorResponse } from '#core/http/response';
-
 interface Entry<H> {
 	handler: H;
 	params: readonly [name: string, position: number][];
@@ -12,6 +9,9 @@ interface Branch<H> {
 	exact?: Entry<H>;
 	fallback?: Entry<H>;
 }
+
+/** What the index answers for a path it routes whose parameters do not decode. */
+export const UNDECODABLE: unique symbol = Symbol('undecodable route parameters');
 
 function branch<H>(): Branch<H> {
 	return { literals: new Map() };
@@ -82,7 +82,7 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 		);
 	}
 
-	return (request: Request, pathname: string): H | Response | undefined => {
+	return (request: Request, pathname: string): H | typeof UNDECODABLE | undefined => {
 		const parts = pathname.split('/').slice(1);
 
 		const entry = match(root, parts, 0);
@@ -99,7 +99,7 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 				params[name] = decodeURIComponent(parts[position] ?? '');
 			}
 		} catch {
-			return errorResponse(new BadRequestError(), request, false);
+			return UNDECODABLE;
 		}
 		Object.defineProperty(request, 'params', { value: params, configurable: true });
 

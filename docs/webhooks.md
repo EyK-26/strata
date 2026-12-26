@@ -89,6 +89,31 @@ The header looks like `t=<unix seconds>,id=<delivery id>,v1=<hex HMAC-SHA256 of 
 Deliveries from a Strata app use `x-<APP_KEY_PREFIX>-signature` (`WEBHOOK_SIGNATURE_HEADER`).
 Store the id and skip repeats.
 
+A test signs a delivery the same way. `webhookSignatureHeaderValue` gives the whole header, and
+`signWebhookPayload` its `v1` part for a provider with a header of its own:
+
+```ts
+// tests/feature/OrderHook.test.ts
+import { test } from 'bun:test';
+
+import { useApplication, webhookSignatureHeaderValue } from '@getstrata/framework/testing';
+
+const app = useApplication({ environment: { HOOK_SECRET: 'test-secret' } });
+
+test('takes a signed delivery', async () => {
+	const body = JSON.stringify({ order: 1 });
+	const signature = webhookSignatureHeaderValue({
+		secret: 'test-secret',
+		body,
+		id: 'delivery-1',
+		timestamp: Math.floor(Date.now() / 1000),
+	});
+	const headers = { 'x-signature': signature, 'content-type': 'application/json' };
+
+	(await app.post('/api/v1/hooks/orders', body, { headers })).assertOk();
+});
+```
+
 ## Call other services
 
 ```ts

@@ -45,6 +45,11 @@ function isRedisConnectionClosed(error: unknown): boolean {
 	);
 }
 
+/** Redis was flushed or replaced, or the consumer group removed. */
+function isGroupMissing(error: unknown): boolean {
+	return error instanceof Error && error.message.includes('NOGROUP');
+}
+
 type StreamWorkerServices = Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> &
 	Partial<Pick<QueueServices, 'assertStorageReady'>>;
 
@@ -188,13 +193,25 @@ class RedisStreamsWorker {
 				return null;
 			}
 
-			const polled = await pollStreamPriorities(
-				this.client,
-				this.queueKeys,
-				owner,
-				this.queueKeys.map((key) => this.cursors.get(key) ?? '0-0'),
-				this.visibilityMs,
-			);
+			let polled: Awaited<ReturnType<typeof pollStreamPriorities>>;
+
+			try {
+				polled = await pollStreamPriorities(
+					this.client,
+					this.queueKeys,
+					owner,
+					this.queueKeys.map((key) => this.cursors.get(key) ?? '0-0'),
+					this.visibilityMs,
+				);
+			} catch (error) {
+				if (isGroupMissing(error)) {
+					// The next call creates the group again.
+					this.initialized = false;
+					this.cursors.clear();
+				}
+
+				throw error;
+			}
 
 			this.reportConnectionRecovery();
 
@@ -525,21 +542,34 @@ class RedisStreamsWorker {
 					(await fenceFailure()) &&
 					heartbeat.check()
 				) {
-					appLogger.error('Queue job failed', {
+					const stopped = cancelled ? cancellationError : deadlineError;
+
+					const failure = {
 						jobName: envelope.name,
 						jobId,
 						attempt: envelope.attempts + 1,
-						nextDelayMs: null,
-						...failureDiagnostics(cancelled ? cancellationError : deadlineError),
-					});
+					};
+
+					let record: Awaited<ReturnType<typeof recordFailure>> | undefined;
+
 					try {
-						await recordFailure({
-							jobName: envelope.name,
-							jobId,
-							...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-							payload: envelope.payload,
-							exception: cancelled ? cancellationError.message : deadlineError.message,
-						});
+						try {
+							record = await recordFailure({
+								jobName: envelope.name,
+								jobId,
+								...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
+								payload: envelope.payload,
+								exception: stopped.message,
+							});
+						} finally {
+							appLogger.error('Queue job failed', {
+								...failure,
+								nextDelayMs: null,
+								...(record ? { failedJobId: record.id } : {}),
+								...failureDiagnostics(stopped),
+							});
+						}
+
 						acknowledge = true;
 					} catch (error) {
 						if (reservation.deliveries < FAILURE_STORAGE_DELIVERY_LIMIT) {
@@ -632,6 +662,8 @@ class RedisStreamsWorker {
 
 			if (isRedisConnectionClosed(error)) {
 				this.reportConnectionLoss();
+			} else if (isGroupMissing(error)) {
+				appLogger.warn('Queue consumer group missing, recreating it', failureDiagnostics(error));
 			}
 		};
 
@@ -639,9 +671,15 @@ class RedisStreamsWorker {
 			while (true) {
 				if (failures.length) {
 					await Promise.all(active.values());
-					const closed = failures.every(isRedisConnectionClosed);
+					// A new group reads its stream from the start. Settled entries are deleted, so
+					// that repeats no finished job; an unfinished one is delivered again. The jobs
+					// of this process end first. One still running in another process can run
+					// beside its second delivery until its next lease renewal aborts it.
+					const recoverable = failures.every(
+						(failure) => isRedisConnectionClosed(failure) || isGroupMissing(failure),
+					);
 
-					if (!closed) {
+					if (!recoverable) {
 						if (failures.length === 1) {
 							throw failures[0];
 						}

@@ -2,6 +2,7 @@
 
 import type { PolicyAuthorizer } from '#core/auth/policy';
 import { UnauthorizedError } from '#core/errors/http';
+import { CookieJar, type CookieJarOptions, type Cookies } from '#core/http/cookieJar';
 import { parsePaginationQuery } from '#core/http/pagination';
 
 import type { BusinessRequestPorts } from '../persistenceContracts';
@@ -16,6 +17,8 @@ interface ContextServices {
 	gate(): PolicyAuthorizer;
 	/** Why no policy can decide `action` on `resource`, or `undefined` if one can. */
 	policyProblem(resource: string, action: string): string | undefined;
+	/** How the application's cookies are named and signed. */
+	cookies(): CookieJarOptions;
 }
 
 /** What the route resolved before its handler runs. */
@@ -46,6 +49,8 @@ class RouteContext {
 	readonly #services: ContextServices;
 
 	readonly #cached: string | undefined;
+
+	#cookies: CookieJar | undefined;
 
 	constructor(
 		readonly request: Request & { readonly params?: Readonly<Record<string, string>> },
@@ -85,6 +90,23 @@ class RouteContext {
 				.gate()
 				.authorizeRecord(resource, action, user, record, { database: this.database });
 		};
+	}
+
+	get cookies(): Cookies {
+		if (this.#cached !== undefined) {
+			throw new TypeError(
+				`Route "${this.#cached}" is cached: its response is shared, so it has no cookies.`,
+			);
+		}
+
+		this.#cookies ??= new CookieJar(this.request, this.#services.cookies(), String(this.tenant.id));
+
+		return this.#cookies;
+	}
+
+	/** The response with what the handler did to the cookies. */
+	withCookies(response: Response): Response {
+		return this.#cookies ? this.#cookies.apply(response) : response;
 	}
 
 	/** A plain copy: what Bun puts on the request is not data a handler can return. */

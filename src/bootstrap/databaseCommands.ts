@@ -9,6 +9,7 @@ import {
 	POSTGRES_APP_ROLE_PASSWORD,
 	postgresDatabaseNameFromUrl,
 	type PostgresRuntimeGrants,
+	postgresUrlPassword,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	resolvePostgresAdminUrl,
@@ -124,7 +125,6 @@ export function resolveDatabaseOptions(
 interface ProvisionDatabaseOptions {
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
-	readonly password?: string;
 	readonly production: boolean;
 	readonly provision?: boolean;
 	/** Defer table and sequence grants until the built-in migration finishes. */
@@ -148,7 +148,6 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		assertNoPlaceholderSecrets({
 			DATABASE_URL: options.runtimeUrl,
 			MIGRATION_DATABASE_URL: options.migrationUrl,
-			STRATA_APP_PASSWORD: options.password,
 			OPERATIONS_DATABASE_URL: options.operationsUrl,
 		});
 
@@ -156,9 +155,9 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
 		}
 
-		if (!options.password?.trim() || options.password === POSTGRES_APP_ROLE_PASSWORD) {
+		if (!postgresUrlPassword(options.runtimeUrl)) {
 			throw new Error(
-				'Set an explicit non-development STRATA_APP_PASSWORD for production/staging provisioning.',
+				'Set the runtime role password in DATABASE_URL for production/staging provisioning.',
 			);
 		}
 	}
@@ -197,7 +196,8 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			runtimeGrants: options.runtimeGrants,
 			unisolatedTables: { exempt: options.sharedRelations ?? [] },
 			beforeMigration: options.beforeMigration,
-			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+			// A missing role is created with the password the application connects with.
+			password: (role && postgresUrlPassword(options.runtimeUrl)) || POSTGRES_APP_ROLE_PASSWORD,
 			role,
 			preserveExistingRole: role !== undefined && role !== POSTGRES_APP_ROLE,
 		},
