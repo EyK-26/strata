@@ -64,7 +64,7 @@
 		"@xmldom/xmldom": ">=0.9.12"
 	},
 	"devDependencies": {
-		"@biomejs/biome": ">=2.6.11",
+		"@biomejs/biome": ">=2.6.12",
 		"@happy-dom/global-registrator": ">=21.0.4",
 		"@node-saml/node-saml": ">=5.2.0",
 		"@simplewebauthn/server": ">=14.2.1",
