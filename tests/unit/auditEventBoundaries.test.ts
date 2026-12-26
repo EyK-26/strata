@@ -16,7 +16,6 @@ function rejectingSession(onExecute: (statement: SqlStatement) => never): Databa
 			rowLocks: true,
 			postgresRls: true,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		},
 		async execute(statement) {

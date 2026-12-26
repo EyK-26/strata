@@ -226,10 +226,5 @@ function createRedisCommandChannel(options: RedisCommandChannelOptions): RedisCo
 	};
 }
 
-export type {
-	RedisChannelConnection,
-	RedisCommandChannel,
-	RedisCommandChannelOptions,
-	RedisCommandClient,
-};
+export type { RedisChannelConnection, RedisCommandChannel, RedisCommandClient };
 export { createRedisCommandChannel };

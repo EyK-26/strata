@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-import { ensureDirectory } from '#cli/scaffold';
 
 import { captureConsole, repoRoot } from '../../unit/cli/helpers';
 
@@ -39,7 +37,7 @@ afterEach(async () => {
 describe('makeModuleCommand', () => {
 	test('creates a module scaffold in a temp directory', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -84,7 +82,7 @@ describe('makeModuleCommand', () => {
 
 	test('creates web scaffolds when --web is passed', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -106,8 +104,8 @@ describe('makeModuleCommand', () => {
 
 	test('writes React pages under resources/js/pages even when views/ exists', async () => {
 		await withTempWorkspace(async (workspace) => {
-			await ensureDirectory(join(workspace, 'views'));
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			await mkdir(join(workspace, 'views'), { recursive: true });
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -125,7 +123,7 @@ describe('makeModuleCommand', () => {
 
 	test('make:module registers its model and abilities in its own manifest', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -154,14 +152,14 @@ describe('makeModuleCommand', () => {
 	});
 
 	test('requires a module name', async () => {
-		const { makeModuleCommand } = await import('#cli/scaffold');
+		const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeModuleCommand()).rejects.toThrow('make:module requires a name.');
 	});
 
 	test('rejects duplicate modules', async () => {
 		await withTempWorkspace(async () => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			await makeModuleCommand('duplicate-module');
 			await expect(makeModuleCommand('duplicate-module')).rejects.toThrow('Module already exists:');
@@ -172,9 +170,9 @@ describe('makeModuleCommand', () => {
 		'RLS app writes a tenant-owned API module and separate migration (explicit flag %s)',
 		async (explicit) => {
 			await withTempWorkspace(async (workspace) => {
-				const { makeModuleCommand } = await import('#cli/scaffold');
+				const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
-				await ensureDirectory(join(workspace, 'src'));
+				await mkdir(join(workspace, 'src'), { recursive: true });
 				await writeFile(
 					join(workspace, 'src/app.ts'),
 					'export default { tenancy: "rls", auth: {} };',
@@ -220,9 +218,9 @@ describe('makeModuleCommand', () => {
 
 	test('a React RLS app can scaffold the API and workspace list page together', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
-			await ensureDirectory(join(workspace, 'src'));
+			await mkdir(join(workspace, 'src'), { recursive: true });
 			await writeFile(
 				join(workspace, 'src/app.ts'),
 				'export default { tenancy: "rls", frontend: "react", auth: {} };',
@@ -243,10 +241,10 @@ describe('makeModuleCommand', () => {
 
 	test('RLS mode requires an app configured for RLS before writing output', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
-			await ensureDirectory(join(workspace, 'src'));
+			await mkdir(join(workspace, 'src'), { recursive: true });
 			await writeFile(
 				join(workspace, 'src/app.ts'),
 				'export default { tenancy: "none", auth: {} };',
@@ -258,14 +256,14 @@ describe('makeModuleCommand', () => {
 
 	test('RLS mode leaves a retryable workspace when the migration cannot be written', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
-			await ensureDirectory(join(workspace, 'src'));
+			await mkdir(join(workspace, 'src'), { recursive: true });
 			await writeFile(
 				join(workspace, 'src/app.ts'),
 				'export default { tenancy: "rls", auth: {} };',
 			);
-			await ensureDirectory(join(workspace, 'src/db'));
+			await mkdir(join(workspace, 'src/db'), { recursive: true });
 			const destination = join(workspace, 'src/db/migrations');
 
 			await writeFile(destination, 'existing file');
@@ -279,7 +277,7 @@ describe('makeModuleCommand', () => {
 	});
 
 	test('rejects invalid module names', async () => {
-		const { makeModuleCommand } = await import('#cli/scaffold');
+		const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeModuleCommand('!!!')).rejects.toThrow(
 			'make:module requires a valid relative name',
@@ -290,7 +288,7 @@ describe('makeModuleCommand', () => {
 describe('makeMigrationCommand', () => {
 	test('creates a migration file in the temp migrations directory', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeMigrationCommand } = await import('#cli/scaffold');
+			const { makeMigrationCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -322,13 +320,13 @@ describe('makeMigrationCommand', () => {
 	});
 
 	test('requires a migration name', async () => {
-		const { makeMigrationCommand } = await import('#cli/scaffold');
+		const { makeMigrationCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeMigrationCommand()).rejects.toThrow('make:migration requires a name.');
 	});
 
 	test('rejects invalid migration names', async () => {
-		const { makeMigrationCommand } = await import('#cli/scaffold');
+		const { makeMigrationCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeMigrationCommand('!!!')).rejects.toThrow(
 			'make:migration requires a valid relative name',
@@ -339,9 +337,9 @@ describe('makeMigrationCommand', () => {
 describe('makeFactoryCommand', () => {
 	test('creates a factory file for an existing module', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
-			const { makeFactoryCommand } = await import('#cli/scaffold');
+			const { makeFactoryCommand } = await import('../../helpers/scaffoldCommands');
 
 			await makeModuleCommand('widget');
 
@@ -374,7 +372,7 @@ describe('makeFactoryCommand', () => {
 	});
 
 	test('requires a model name', async () => {
-		const { makeFactoryCommand } = await import('#cli/scaffold');
+		const { makeFactoryCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeFactoryCommand()).rejects.toThrow('make:factory requires a model name.');
 	});
@@ -383,7 +381,7 @@ describe('makeFactoryCommand', () => {
 describe('makeJobCommand', () => {
 	test('creates a job file under src/jobs', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeJobCommand } = await import('#cli/scaffold');
+			const { makeJobCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -405,7 +403,7 @@ describe('makeJobCommand', () => {
 	});
 
 	test('requires a job name', async () => {
-		const { makeJobCommand } = await import('#cli/scaffold');
+		const { makeJobCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeJobCommand()).rejects.toThrow('make:job requires a job name.');
 	});
@@ -414,7 +412,7 @@ describe('makeJobCommand', () => {
 describe('makePolicyCommand', () => {
 	test('creates a named policy without requiring a module', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makePolicyCommand } = await import('#cli/scaffold');
+			const { makePolicyCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -465,7 +463,7 @@ assert.equal(await policy[action](user,{id:5}),user?.role==="admin",action);
 	});
 
 	test('requires a policy name', async () => {
-		const { makePolicyCommand } = await import('#cli/scaffold');
+		const { makePolicyCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makePolicyCommand()).rejects.toThrow('make:policy requires a policy name.');
 	});
@@ -474,7 +472,7 @@ assert.equal(await policy[action](user,{id:5}),user?.role==="admin",action);
 describe('makeRequestCommand', () => {
 	test('creates a named FormRequest without requiring a module', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeRequestCommand } = await import('#cli/scaffold');
+			const { makeRequestCommand } = await import('../../helpers/scaffoldCommands');
 
 			await makeRequestCommand('StoreCatalogRequest');
 			const path = join(workspace, 'src/http/requests/StoreCatalogRequest.ts');
@@ -489,7 +487,7 @@ describe('makeRequestCommand', () => {
 	});
 
 	test('requires a request name', async () => {
-		const { makeRequestCommand } = await import('#cli/scaffold');
+		const { makeRequestCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeRequestCommand()).rejects.toThrow('make:request requires a request name.');
 	});
@@ -498,7 +496,7 @@ describe('makeRequestCommand', () => {
 describe('makeListenerCommand', () => {
 	test('creates a listener file under src/listeners', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeListenerCommand } = await import('#cli/scaffold');
+			const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
 			const output = captureConsole();
 
@@ -520,7 +518,7 @@ describe('makeListenerCommand', () => {
 	});
 
 	test('requires a listener name', async () => {
-		const { makeListenerCommand } = await import('#cli/scaffold');
+		const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeListenerCommand('--event', 'invoice.paid')).rejects.toThrow(
 			'make:listener takes one name, --event',
@@ -529,9 +527,9 @@ describe('makeListenerCommand', () => {
 
 	test('rejects an invalid event directory before writing a listener', async () => {
 		await withTempWorkspace(async (workspace) => {
-			const { makeListenerCommand } = await import('#cli/scaffold');
+			const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
-			await ensureDirectory(join(workspace, 'src'));
+			await mkdir(join(workspace, 'src'), { recursive: true });
 			await writeFile(join(workspace, 'src/events'), 'this path is a file');
 			await expect(makeListenerCommand('InvoicePaid', '--event', 'invoice.paid')).rejects.toThrow();
 			expect(await Bun.file(join(workspace, 'src/listeners/InvoicePaid.ts')).exists()).toBe(false);
@@ -597,7 +595,7 @@ test('make:model emits an executable class usable through session registration a
 
 test('job names with a Job suffix do not repeat it', async () => {
 	await withTempWorkspace(async (workspace) => {
-		const { makeJobCommand } = await import('#cli/scaffold');
+		const { makeJobCommand } = await import('../../helpers/scaffoldCommands');
 
 		await makeJobCommand('SendInvoiceJob');
 		const source = await Bun.file(join(workspace, 'src/jobs/SendInvoiceJob.ts')).text();
@@ -613,9 +611,9 @@ test('model listeners reference existing standalone and module model classes', a
 	await withTempWorkspace(async (workspace) => {
 		const { makeModelCommand } = await import('#cli/scaffold/makeModel');
 
-		const { makeModuleCommand } = await import('#cli/scaffold');
+		const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
-		const { makeListenerCommand } = await import('#cli/scaffold');
+		const { makeListenerCommand } = await import('../../helpers/scaffoldCommands');
 
 		await expect(makeListenerCommand('missing', '--event=contacts.created')).rejects.toThrow(
 			'Model Contact was not found',
@@ -656,12 +654,12 @@ test('module compatibility checks selected app choices before writes or boot', a
 		{ views: true, tenancy: 'rls' },
 	]) {
 		await withTempWorkspace(async (workspace) => {
-			await ensureDirectory(join(workspace, 'src'));
+			await mkdir(join(workspace, 'src'), { recursive: true });
 			await writeFile(
 				join(workspace, 'src/app.ts'),
 				`export default { ${choices.views ? 'frontend: "react", ' : ''}tenancy: "${choices.tenancy}", auth: {} };`,
 			);
-			const { makeModuleCommand } = await import('#cli/scaffold');
+			const { makeModuleCommand } = await import('../../helpers/scaffoldCommands');
 
 			if (choices.tenancy === 'rls') {
 				await makeModuleCommand('Product', '--web');

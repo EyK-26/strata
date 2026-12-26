@@ -2,7 +2,7 @@ import type { DatabaseSession } from '../database/session';
 import type { AuthEvents } from '../security/securityEvents';
 import type { TenantContext } from '../tenant/tenantContext';
 
-export interface ScimAuthenticationOptions {
+interface ScimAuthenticationOptions {
 	readonly resolveToken: (token: string) => number | null;
 	readonly resolveTenant: (database: DatabaseSession, id: number) => Promise<TenantContext | null>;
 	/** Receives `auth.provisioning` denied events for refused SCIM credentials. */

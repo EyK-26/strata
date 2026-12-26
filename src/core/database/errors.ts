@@ -14,9 +14,6 @@ class QueryInputError extends TypeError {
 	}
 }
 
-/** A migration author's explicit instructions for a blocked rollback. */
-export class MigrationRollbackError extends Error {}
-
 /** A schema builder feature the selected driver cannot express. */
 class UnsupportedSchemaFeatureError extends Error {
 	constructor(feature: string, driver: string) {
@@ -335,16 +332,6 @@ function isUniqueConstraintError(error: unknown): boolean {
 	return classifyPostgresFailure(error)?.kind === 'unique';
 }
 
-interface TransientRetryOptions {
-	/** The callback must be safe to repeat, including every external effect it performs. */
-	readonly idempotent: true;
-	/** Total attempts, including the first; between 1 and 10. */
-	readonly maxAttempts?: number;
-	/** Delay between attempts; between 0 and 1000 milliseconds. */
-	readonly delayMs?: number;
-	readonly signal?: AbortSignal;
-}
-
 function canRetryPostgresFailure(error: unknown): boolean {
 	const seen = new Set<unknown>();
 
@@ -379,82 +366,7 @@ function canRetryPostgresFailure(error: unknown): boolean {
 	return Boolean(failure?.transient && (failure.kind !== 'connection' || confirmed));
 }
 
-function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const abort = () => {
-			clearTimeout(timer);
-			signal?.removeEventListener('abort', abort);
-			reject(signal?.reason);
-		};
-
-		const timer = setTimeout(() => {
-			signal?.removeEventListener('abort', abort);
-			resolve();
-		}, delayMs);
-
-		signal?.addEventListener('abort', abort, { once: true });
-
-		if (signal?.aborted) {
-			abort();
-		}
-	});
-}
-
-/** Opt-in retry of bounded, idempotent work; never guesses an unknown transaction's outcome. */
-async function retryTransient<T>(
-	operation: (attempt: number) => T | Promise<T>,
-	options: TransientRetryOptions,
-): Promise<T> {
-	const idempotent = options?.idempotent;
-
-	const maxAttempts = options?.maxAttempts ?? 3;
-
-	const delayMs = options?.delayMs ?? 25;
-
-	const signal = options?.signal;
-
-	if (
-		typeof operation !== 'function' ||
-		idempotent !== true ||
-		!Number.isInteger(maxAttempts) ||
-		maxAttempts < 1 ||
-		maxAttempts > 10 ||
-		!Number.isInteger(delayMs) ||
-		delayMs < 0 ||
-		delayMs > 1000 ||
-		(signal !== undefined && !(signal instanceof AbortSignal))
-	) {
-		throw new TypeError(
-			'Transient retries require idempotent work, 1–10 attempts and a 0–1000ms delay.',
-		);
-	}
-
-	for (let attempt = 1; ; attempt++) {
-		signal?.throwIfAborted();
-
-		try {
-			return await operation(attempt);
-		} catch (error) {
-			if (attempt >= maxAttempts || !canRetryPostgresFailure(error)) {
-				throw error;
-			}
-
-			if (delayMs > 0) {
-				await waitForRetry(delayMs, signal);
-			}
-		}
-	}
-}
-
-export type {
-	PersistenceErrorCode,
-	PersistenceErrorOptions,
-	PersistenceResult,
-	PostgresFailure,
-	PostgresFailureKind,
-	TransactionDataDisposition,
-	TransientRetryOptions,
-};
+export type { PersistenceErrorCode, PersistenceErrorOptions };
 export {
 	databaseFailure,
 	canRetryPostgresFailure,
@@ -465,7 +377,6 @@ export {
 	PersistenceError,
 	QueryInputError,
 	RecordNotFoundError,
-	retryTransient,
 	UnsupportedSchemaFeatureError,
 	withDatabaseErrorHandling,
 };

@@ -5,7 +5,6 @@ import { createModelCacheInvalidationEffects } from '#bootstrap/listeners/invali
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import { CACHE_TAGS } from '#core/cache/tags';
 import type { CacheLike } from '#core/contracts/cache';
 import { valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
@@ -134,7 +133,7 @@ describe('createModelCacheInvalidationEffects', () => {
 						text: 'CREATE TABLE organization (id INTEGER PRIMARY KEY)',
 						params: [],
 					});
-					await cache.tags(CACHE_TAGS.organizations).remember('class-orgs', async () => []);
+					await cache.tags('organizations').remember('class-orgs', async () => []);
 					await expect(
 						database.transaction(async (tx) => {
 							await tx.model(Organization).create({ id: 1 });
@@ -233,13 +232,11 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const job = new InvalidateCacheTagsJob(cache);
 
-		await cache
-			.tags(CACHE_TAGS.organizations)
-			.remember('/organizations', async () => ({ data: [] }));
+		await cache.tags('organizations').remember('/organizations', async () => ({ data: [] }));
 
 		expect(await cache.get('/organizations')).toBeDefined();
 
-		await job.handle({ tags: [CACHE_TAGS.organizations], scope: null });
+		await job.handle({ tags: ['organizations'], scope: null });
 
 		expect(await cache.get('/organizations')).toBeUndefined();
 	});

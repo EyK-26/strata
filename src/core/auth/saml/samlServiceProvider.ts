@@ -4,7 +4,6 @@ import type { OAuthProfile } from '../oauth/types';
 
 import {
 	createSqlSamlAssertionReplayStore,
-	InMemorySamlAssertionReplayStore,
 	REPLAY_RETENTION_MS,
 	type SamlAssertionReplayStore,
 } from './samlAssertionReplay';
@@ -560,7 +559,6 @@ export type {
 export {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
-	InMemorySamlAssertionReplayStore,
 	isStableSamlSubject,
 	REPLAY_RETENTION_MS,
 	createMemorySamlRequestCache,

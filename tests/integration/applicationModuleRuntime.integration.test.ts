@@ -14,8 +14,6 @@ import { createServiceToken } from '#core/contracts/token';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { DB, defineModel, field } from '#core/database/model';
 import { Job, type JobContext } from '#core/queue/index';
-import { createQueueHandoff } from '#core/queue/queueHandoff';
-import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
 import {
@@ -44,6 +42,7 @@ import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { UNOPENED_POSTGRES, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 function guestDefinition(
 	overrides: Partial<AppDefinition<ApplicationAuthServices>> = {},
@@ -103,25 +102,14 @@ test('command boot runs module jobs and due schedules through its owned services
 			},
 		};
 
-		const systemJobs = [SendReceipt.jobName];
-
 		const app = composeDefinition(
 			guestDefinition({
-				queueIdentity: {
-					handoff: createQueueHandoff({
-						key: crypto.getRandomValues(new Uint8Array(32)),
-						audience: 'receipt-fixture',
-					}),
-					systemJobs,
-				},
 				register: {
 					models: [ModuleReceipt],
 					modules: [module, { name: 'unscheduled' }],
 				},
 			}),
 		);
-
-		systemJobs.length = 0;
 
 		const environment = testEnvironment(
 			{ TEST_DATABASE_URL: fixture.url, OTEL_SDK_DISABLED: 'true' },

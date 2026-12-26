@@ -10,11 +10,7 @@ export type {
 	AppRouteValue,
 	MutableAppDependencies,
 } from '#core/contracts/di';
-export {
-	assertAppDependenciesComplete,
-	getRequiredDependency,
-	resolveService,
-} from '#core/contracts/di';
+export { assertAppDependenciesComplete, getRequiredDependency } from '#core/contracts/di';
 
 import type { QueueDispatcher } from '#core/queue/index';
 
@@ -182,12 +178,4 @@ export type {
 	HttpPersistenceOptions,
 	RecordPolicyContext,
 } from './persistenceContracts';
-export type {
-	AppModule,
-	ApplicationCommand,
-	ModuleAbilities,
-	ModuleServices,
-	ModuleWorkspaceAbilities,
-	NamedCommand,
-	SeedContext,
-};
+export type { AppModule, ApplicationCommand, ModuleServices, NamedCommand, SeedContext };

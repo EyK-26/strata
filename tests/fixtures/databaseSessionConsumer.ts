@@ -10,7 +10,6 @@ import {
 	type OwnedBoundary,
 	type OwnedExecution,
 } from '#core/contracts/executionOwnership';
-import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { PersistenceError } from '#core/database/errors';
 import { buildInsertQuery, buildSelectQuery } from '#core/database/query';
@@ -284,8 +283,7 @@ const pgRuntimeUrl =
 	process.env.M3A_PG_RUNTIME_URL ??
 	process.env.RLS_TEST_DATABASE_URL ??
 	process.env.APP_DATABASE_URL;
-let postgresMetrics: { status: 'passed'; acquired: number } | { status: 'omitted-no-runtime-url' } =
-	{ status: 'omitted-no-runtime-url' };
+let postgresRuntime: 'passed' | 'omitted-no-runtime-url' = 'omitted-no-runtime-url';
 if (pgRuntimeUrl) {
 	const pg = createApplication({
 		providers: [],
@@ -294,30 +292,18 @@ if (pgRuntimeUrl) {
 			connections: { main: { url: pgRuntimeUrl, max: 1 } },
 		}),
 	});
-	const metrics = createTransactionAcquisitionMetrics();
 	try {
 		await pg.start();
 		await pg.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
-			assert.equal(db.capabilities.observableCheckout, true);
 			assert.equal(db.capabilities.cancellableCheckout, true);
 			const rows = await db.transaction(
 				(tx) => tx.execute<{ value: number }>({ text: 'SELECT 1 AS value', params: [] }),
-				{ acquisitionMetrics: metrics, acquisitionSignal: new AbortController().signal },
+				{ acquisitionSignal: new AbortController().signal },
 			);
 			assert.deepEqual([...rows], [{ value: 1 }]);
 		});
-		const snapshot = metrics.snapshot();
-		assert.equal(snapshot.inflight, 0);
-		const acquired = snapshot.outcomes.find((outcome) => outcome.outcome === 'acquired')?.count;
-		assert.equal(
-			acquired,
-			1,
-			'core-root metric instance must record checkout inside installed bindings adapter',
-		);
-		assert.equal(snapshot.outcomes.find((outcome) => outcome.outcome === 'failed')?.count, 0);
-		assert.equal(snapshot.outcomes.find((outcome) => outcome.outcome === 'aborted')?.count, 0);
-		postgresMetrics = { status: 'passed', acquired };
+		postgresRuntime = 'passed';
 	} finally {
 		await pg.stop();
 	}
@@ -332,6 +318,6 @@ console.log(
 		namedIsolation: true,
 		transaction: true,
 		staleAuthorityRejected: true,
-		postgresMetrics,
+		postgresRuntime,
 	}),
 );

@@ -7,7 +7,6 @@ import type { OwnedExecution } from '#core/contracts/executionOwnership';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '#core/contracts/executionOwnership';
 import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
-import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	Decision,
@@ -513,7 +512,6 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 			rowLocks: false,
 			postgresRls: false,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
 		async execute<Row>(statement: SqlStatement) {
@@ -1385,31 +1383,26 @@ test('configuration rejects malformed native options without native effects and 
 	);
 });
 
-test('synthetic checkout options require genuine signals and advertised signal/metrics proof before effects', async () => {
+test('synthetic checkout options require genuine signals and advertised signal support before effects', async () => {
 	const unsupported = syntheticPool();
 
 	const signal = new AbortController();
 
-	const metrics = createTransactionAcquisitionMetrics();
-
 	await unsupported.app.start();
 	try {
-		const outcomes = await unsupported.app.run(async (scope) => {
-			const db = scope.resolve(DATABASE_SESSION_TOKEN);
+		const result = await unsupported.app.run((scope) =>
+			attempt(() =>
+				scope
+					.resolve(DATABASE_SESSION_TOKEN)
+					.transaction(() => 1, { acquisitionSignal: signal.signal }),
+			),
+		);
 
-			return [
-				await attempt(() => db.transaction(() => 1, { acquisitionSignal: signal.signal })),
-				await attempt(() => db.transaction(() => 1, { acquisitionMetrics: metrics })),
-			];
-		});
+		assert.equal(result.ok, false);
 
-		for (const result of outcomes) {
-			assert.equal(result.ok, false);
-
-			if (!result.ok) {
-				assert.ok(result.error instanceof PersistenceError);
-				assert.equal(result.error.code, 'DATABASE_UNSUPPORTED_CAPABILITY');
-			}
+		if (!result.ok) {
+			assert.ok(result.error instanceof PersistenceError);
+			assert.equal(result.error.code, 'DATABASE_UNSUPPORTED_CAPABILITY');
 		}
 
 		assert.deepEqual(unsupported.events, []);
@@ -1425,7 +1418,6 @@ test('synthetic checkout options require genuine signals and advertised signal/m
 			rowLocks: false,
 			postgresRls: false,
 			cancellableCheckout: true,
-			observableCheckout: true,
 			isolatedDiscard: false,
 		}),
 	});
@@ -1442,11 +1434,11 @@ test('synthetic checkout options require genuine signals and advertised signal/m
 		const value = await enabled.app.run((scope) =>
 			scope
 				.resolve(DATABASE_SESSION_TOKEN)
-				.transaction(() => 29, { acquisitionSignal: signal.signal, acquisitionMetrics: metrics }),
+				.transaction(() => 29, { acquisitionSignal: signal.signal }),
 		);
 
 		assert.equal(value, 29);
-		assert.deepEqual(observedOptions, { signal: signal.signal, metrics });
+		assert.deepEqual(observedOptions, { signal: signal.signal });
 		assert.equal(Object.isFrozen(observedOptions), true);
 		const aborted = new AbortController();
 
@@ -1492,7 +1484,6 @@ test('synthetic acquisition cancellation after checkout but before callback admi
 				rowLocks: false,
 				postgresRls: false,
 				cancellableCheckout: true,
-				observableCheckout: false,
 				isolatedDiscard: false,
 			}),
 		},
@@ -2171,7 +2162,6 @@ test('synthetic unsupported savepoints and invalid callbacks reject before nativ
 			rowLocks: false,
 			postgresRls: false,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
 	});

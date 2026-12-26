@@ -312,17 +312,12 @@ type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize' | 'authorizeReco
 type PolicyRegistry = Pick<PolicyGate, 'problem' | 'register'>;
 
 export type {
-	CheckedRoutePolicy,
 	CheckedRecordPolicy,
-	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
 	PolicyClass,
-	PolicyGateOptions,
 	PolicyRegistry,
-	RecordPolicyAction,
 	RoutePolicy,
-	RoutePolicyAction,
 };
 export {
 	resourceActionPolicy,

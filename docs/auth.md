@@ -38,8 +38,8 @@ A React app serves `/login`, `/register`, `/forgot-password`, `/login/mfa`, `/ac
 `/email/verify` and `/confirm-password`. The layout's sign-out button posts to `auth.logout`.
 `bun run db:seed` creates a local member, `demo@example.com` / `StrataDemo!ChangeMe`.
 
-Passwords have at least 8 characters and at most 256 bytes. A session lasts 14 days at most and
-ends after 2 idle hours. A password or email change, a password reset, or a suspension signs the
+Passwords have at least 8 characters and at most 256 bytes. A session lasts
+`SESSION_TTL_SECONDS` at most (14 days by default) and ends after 2 idle hours. A password or email change, a password reset, or a suspension signs the
 account out everywhere and revokes its tokens.
 
 ## JSON clients

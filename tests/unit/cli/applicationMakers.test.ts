@@ -5,10 +5,10 @@ import { join } from 'node:path';
 
 import { runApplicationCommand } from '#cli/projectCommands';
 import { resolveApp } from '#cli/resolveApp';
-import { scaffoldCommands } from '#cli/scaffold';
 import { isServiceDeclaration } from '#core/contracts/services';
 import { EventBus } from '#core/events/index';
 
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { writeFakeApplication } from './fakeApplication';

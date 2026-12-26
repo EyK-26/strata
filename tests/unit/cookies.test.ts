@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readBunRequestCookie, readRequestCookie } from '#core/http/cookies';
+import { readRequestCookie } from '#core/http/cookies';
 
 describe('readRequestCookie', () => {
 	test('malformed percent encoding is an absent cookie while unrelated valid cookies remain readable', () => {
@@ -35,18 +35,5 @@ describe('readRequestCookie', () => {
 		};
 
 		expect(readRequestCookie(request, 'session')).toBe('from-map');
-	});
-
-	test('readBunRequestCookie uses BunRequest cookies first', () => {
-		const request = {
-			cookies: {
-				get(name: string) {
-					return name === 'csrf' ? 'token' : null;
-				},
-			},
-			headers: new Headers({ cookie: 'csrf=legacy' }),
-		} as never;
-
-		expect(readBunRequestCookie(request, 'csrf')).toBe('token');
 	});
 });

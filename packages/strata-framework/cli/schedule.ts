@@ -196,5 +196,4 @@ function createScheduleRunCommand(
 	};
 }
 
-export type { CloseScheduledApp, LoadAppSchedule, ScheduleRunSettings };
 export { createScheduleRunCommand };

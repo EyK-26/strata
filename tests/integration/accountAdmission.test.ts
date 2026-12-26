@@ -4,17 +4,9 @@ import { CookieSessionGuard, CookieSessionStore, type SessionUser } from '#boots
 import { isAccountActive, isAuthUserActive, matchesAuthVersion } from '#core/auth/accountState';
 import type { AuthUser } from '#core/auth/authContext';
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
-import { ApiTokenGuard, AuthManager, CompositeGuard, DatabaseTokenGuard } from '#core/auth/guard';
+import { AuthManager, CompositeGuard, DatabaseTokenGuard } from '#core/auth/guard';
 import { hashPassword } from '#core/auth/password';
 import { completePasswordLogin } from '#core/auth/passwordLogin';
-import {
-	createSessionCookie,
-	createSessionReader,
-	readSession,
-	sessionCookieName,
-	sessionCookieOptionsFromEnvironment,
-} from '#core/auth/sessionCookie';
-import { SessionGuard } from '#core/auth/sessionGuard';
 import type {
 	AuthCredentialVerifier,
 	AuthEmailLookup,
@@ -25,6 +17,7 @@ import type { ScopedPolicy } from '#core/contracts/persistence';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { DatabaseSession } from '#core/database/session';
 
+import { ApiTokenGuard } from '../helpers/apiTokenGuard';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
@@ -44,20 +37,6 @@ afterEach(() => {
 
 	Object.assign(process.env, original);
 });
-function sessionGuard(directory: AuthUserDirectory) {
-	return new SessionGuard(directory, {
-		read: createSessionReader({
-			cookieName: sessionCookieName(process.env),
-			secret,
-		}),
-		hasCredential: (request) => request.headers.has('cookie'),
-		abilities: (role) => (role === 'admin' ? ['*'] : []),
-		validity: directory.hasActiveBrowserSession
-			? (directory as Required<Pick<AuthUserDirectory, 'hasActiveBrowserSession'>>)
-			: null,
-	});
-}
-
 function basic(directory: AuthUserDirectory) {
 	const persistRecovery = async () => {
 		throw new Error('No recovery proof may be consumed by these account admission fixtures.');
@@ -136,68 +115,6 @@ function directoryFor(record: AuthUserRecord): AuthUserDirectory {
 		},
 	};
 }
-
-test('versioned signed sessions reject stale or missing versions and records without account state', async () => {
-	process.env.SESSION_SECRET = secret;
-	const record = { id: 1, role: 'member', is_active: true, auth_version: 0 };
-
-	const guard = sessionGuard(directoryFor(record));
-
-	const old = createSessionCookie(
-		1,
-		{ authVersion: 0 },
-		sessionCookieOptionsFromEnvironment(process.env),
-	);
-
-	expect(
-		readSession(cookieRequest(old), sessionCookieOptionsFromEnvironment(process.env)),
-	).toMatchObject({ userId: 1, authVersion: 0 });
-	expect(await guard.resolve(cookieRequest(old))).toMatchObject({ id: 1 });
-	record.is_active = false;
-	expect(await guard.resolve(cookieRequest(old))).toBeNull();
-	record.is_active = true;
-	record.auth_version = 1;
-	expect(await guard.resolve(cookieRequest(old))).toBeNull();
-	for (const remember of [false, true]) {
-		const fresh = createSessionCookie(
-			1,
-			{ authVersion: 1, remember },
-			sessionCookieOptionsFromEnvironment(process.env),
-		);
-
-		expect(await guard.resolve(cookieRequest(fresh))).toMatchObject({ id: 1 });
-		const encoded = fresh.split(';')[0] ?? '';
-
-		const damaged = encoded.replace(/.$/, (x) => (x === '0' ? '1' : '0'));
-
-		expect(
-			readSession(
-				new Request('http://localhost', { headers: { cookie: damaged } }),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-	}
-
-	for (const authVersion of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
-		expect(() =>
-			createSessionCookie(1, { authVersion }, sessionCookieOptionsFromEnvironment(process.env)),
-		).toThrow();
-	}
-
-	for (const state of MALFORMED_ACCOUNT_STATES) {
-		const unversioned = sessionGuard(directoryFor(malformedRecord(state)));
-
-		for (const options of [{ authVersion: 0 }, { authVersion: 0, remember: true }]) {
-			expect(
-				await unversioned.resolve(
-					cookieRequest(
-						createSessionCookie(1, options, sessionCookieOptionsFromEnvironment(process.env)),
-					),
-				),
-			).toBeNull();
-		}
-	}
-});
 
 test('disabled password and Basic paths deny before accepting MFA or consuming recovery', async () => {
 	const record = {
@@ -564,59 +481,7 @@ test('required account state fails closed for missing or malformed status and ep
 	}
 });
 
-test('versioned session parsing rejects malformed fields, expires and preserves configured cookie flags', () => {
-	process.env.SESSION_SECRET = secret;
-	process.env.SESSION_TTL_SECONDS = '60';
-	process.env.SESSION_COOKIE_NAME = 'account-fixture';
-	process.env.APP_ENV = 'production';
-	const originalNow = Date.now,
-		now = originalNow();
-
-	Date.now = () => now;
-	try {
-		const cookie = createSessionCookie(
-			1,
-			{ authVersion: 0 },
-			sessionCookieOptionsFromEnvironment(process.env),
-		);
-
-		expect(cookie).toContain('account-fixture=');
-		expect(cookie).toContain('HttpOnly; SameSite=Lax');
-		expect(cookie).toContain('; Secure');
-		const pair = cookie.split(';')[0] ?? '',
-			separator = pair.indexOf('='),
-			parts = decodeURIComponent(pair.slice(separator + 1)).split('.');
-
-		for (const [index, value] of [
-			[1, '0'],
-			[1, '01'],
-			[2, '9007199254740992'],
-			[3, '0'],
-			[4, '-1'],
-			[4, 'x'],
-			[4, ''],
-		] as const) {
-			const mutated = [...parts];
-
-			mutated[index] = value;
-			expect(
-				readSession(
-					cookieRequest(`${pair.slice(0, separator + 1)}${encodeURIComponent(mutated.join('.'))}`),
-					sessionCookieOptionsFromEnvironment(process.env),
-				),
-			).toBeNull();
-		}
-
-		Date.now = () => now + 61000;
-		expect(
-			readSession(cookieRequest(cookie), sessionCookieOptionsFromEnvironment(process.env)),
-		).toBeNull();
-	} finally {
-		Date.now = originalNow;
-	}
-});
-
-test('malformed session cookie encoding is denied through native HTTP and shared session readers', async () => {
+test('malformed session cookie encoding is denied through native HTTP', async () => {
 	process.env.SESSION_COOKIE_NAME = 'malformed-fixture';
 	process.env.SESSION_SECRET = secret;
 	const sql = {
@@ -664,12 +529,6 @@ test('malformed session cookie encoding is denied through native HTTP and shared
 
 					expect(response.status).toBe(401);
 					await response.text();
-					expect(
-						readSession(
-							cookieRequest(`malformed-fixture=${value}`),
-							sessionCookieOptionsFromEnvironment(process.env),
-						),
-					).toBeNull();
 				}
 			} finally {
 				await server.stop(true);

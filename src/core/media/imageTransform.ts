@@ -34,7 +34,7 @@ interface ImageTransformOptions {
 	readonly contentType?: string;
 }
 
-interface ImageTransformResult {
+export interface ImageTransformResult {
 	readonly body: Uint8Array;
 	readonly contentType: 'image/jpeg' | 'image/png' | 'image/webp';
 	readonly width: number;
@@ -43,29 +43,6 @@ interface ImageTransformResult {
 
 function isImageMimeType(mimeType: string): boolean {
 	return IMAGE_MIME_TYPES.has(normalizeMimeType(mimeType));
-}
-
-function parseThumbnailWidth(
-	raw: string | null | undefined,
-	options: { defaultWidth?: number; minWidth?: number; maxWidth?: number } = {},
-): number {
-	const defaultWidth = options.defaultWidth ?? 200;
-
-	const minWidth = options.minWidth ?? 16;
-
-	const maxWidth = options.maxWidth ?? 800;
-
-	if (!raw?.trim()) {
-		return defaultWidth;
-	}
-
-	const parsed = Number.parseInt(raw, 10);
-
-	if (!Number.isInteger(parsed)) {
-		return defaultWidth;
-	}
-
-	return Math.min(maxWidth, Math.max(minWidth, parsed));
 }
 
 function dimension(value: unknown): asserts value is number {
@@ -314,11 +291,5 @@ async function transformImageContents(
 	return { body, contentType: CONTENT_TYPES[format], width: source.width, height: source.height };
 }
 
-export type { ImageOutputFormat, ImageTransformOptions, ImageTransformResult };
-export {
-	IMAGE_MIME_TYPES,
-	isImageMimeType,
-	normalizeMimeType,
-	parseThumbnailWidth,
-	transformImageContents,
-};
+export type { ImageTransformOptions };
+export { isImageMimeType, normalizeMimeType, transformImageContents };

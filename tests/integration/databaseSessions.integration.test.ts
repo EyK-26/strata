@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { SQL } from 'bun';
 
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '#core/contracts/executionOperations';
-import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { DatabaseSession } from '#core/database/session';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
@@ -134,17 +133,10 @@ if (pgUrl) {
 
 					expect(rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
 					expect(db.capabilities.cancellableCheckout).toBe(true);
-					expect(db.capabilities.observableCheckout).toBe(true);
-					const metrics = createTransactionAcquisitionMetrics();
 
 					await db.transaction((tx) => query(tx, 'SELECT 1'), {
-						acquisitionMetrics: metrics,
 						acquisitionSignal: new AbortController().signal,
 					});
-					const snapshot = metrics.snapshot();
-
-					expect(snapshot.inflight).toBe(0);
-					expect(snapshot.outcomes.find((item) => item.outcome === 'acquired')?.count).toBe(1);
 					const cancelled = new AbortController();
 
 					cancelled.abort(new Error('owned pre-aborted checkout'));

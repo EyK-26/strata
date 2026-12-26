@@ -11,15 +11,14 @@ import { defineTable } from '#core/database/table';
 import { NotFoundError } from '#core/errors/http';
 import { errorResponse } from '#core/http/response';
 
-import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import {
 	delegateOrmTerminal,
 	getBindingPorts,
 	ormTerminalRun,
 } from '../../src/core/database/ormInternal';
-import { pluckNumbers } from '../../src/core/database/tableAggregates';
 import { getTableBinding, TableQuery } from '../../src/core/database/tableQuery';
 import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../helpers/databaseConnection';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 type CrewMember = {
@@ -453,17 +452,12 @@ describe('table operations', () => {
 		});
 	});
 
-	test('projects averages, plucked numbers, grouped counts, and hasMany lookups', async () => {
+	test('projects averages, grouped counts, and hasMany lookups', async () => {
 		const connection = new FakeConnection();
 
 		await withTables(connection, [crewMemberTable] as const, async ([table]) => {
 			connection.queue([{ value: '2.4' }]);
 			expect(await table.avg('squad_id')).toBe('2.4');
-
-			connection.queue([{ value: 1 }, { value: null }, { value: 3 }]);
-			expect(
-				await pluckNumbers(getTableBinding(table), '"crew_member"."squad_id"', 'value', {}),
-			).toEqual([1, 3]);
 
 			connection.queue([{ value: 1, count: '2' }]);
 			expect(await table.countGroupedBy('squad_id')).toEqual([{ value: 1, count: 2 }]);

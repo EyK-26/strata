@@ -4,14 +4,11 @@ import { RedisClient } from 'bun';
 
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
-import { readRedisQueueDepth } from '#core/queue/queueMetrics';
 import type { QueueServices } from '#core/queue/queueServices';
 import {
 	ensureStreamGroup,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
-	reserveStreamJob,
 	STREAM_GROUP,
 	streamQueueKey,
 	streamRetryKey,
@@ -19,6 +16,7 @@ import {
 } from '#core/queue/redisQueue';
 
 import { pollStreamPriorities } from '../../src/core/queue/redisStreams';
+import { reserveStreamJob } from '../helpers/redisStreams';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
@@ -183,34 +181,5 @@ describe('RedisStreamsWorker stop', () => {
 		waiting.requestStop();
 		expect(await pending).toBe(false);
 		expect(performance.now() - started).toBeLessThan(2000);
-	});
-});
-
-describe('readRedisQueueDepth', () => {
-	test('counts stream depth across every priority and scheduled retries', async () => {
-		const prefix = `strata:test:pending:${crypto.randomUUID()}`;
-
-		const config = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: prefix });
-
-		const client = new RedisClient(redisUrl);
-
-		const [high, standard, low] = config.queueKeys;
-
-		cleanups.push(async () => {
-			await client.del(
-				...config.queueKeys.flatMap((key) => [streamQueueKey(key), streamRetryKey(key)]),
-			);
-			client.close();
-		});
-		await client.send('XADD', [streamQueueKey(high), '*', 'payload', '{}']);
-		await client.send('XADD', [streamQueueKey(high), '*', 'payload', '{}']);
-		await client.send('XADD', [streamQueueKey(low), '*', 'payload', '{}']);
-		expect((await readRedisQueueDepth(redisUrl, config.queueKeys)).total).toBe(3);
-		await client.send('ZADD', [streamRetryKey(standard), String(Date.now() + 60_000), 'retry']);
-		expect((await readRedisQueueDepth(redisUrl, config.queueKeys)).total).toBe(4);
-	});
-
-	test('uses the process configuration by default', async () => {
-		expect((await readRedisQueueDepth(redisUrl)).total).toBeGreaterThanOrEqual(0);
 	});
 });

@@ -7,14 +7,12 @@ import { generatedRlsBootstrapSql } from '#core/tenant/enableTenantRls';
 import { migrateDatabase } from '../../src/core/database/migrations/runner.ts';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
-import {
-	ensurePostgresAppRole,
-	grantPostgresAppRolePrivileges,
-} from '../../src/core/tenant/postgresAppRole.ts';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole.ts';
 import { defined } from '../helpers/defined';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { withOutboxes } from '../helpers/outboxApplication';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 import {
 	capturePostgresFailure,
 	postgresIdentity,

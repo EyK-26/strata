@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 
-import { assertFixtureSchema } from '../../../src/bootstrap/schemaTarget';
+import { assertFixtureSchema } from '../../../src/cli/schemaTarget';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
 const previous = {

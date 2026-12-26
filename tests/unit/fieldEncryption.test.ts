@@ -1,12 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	createFieldEncryptionCodec,
-	emailLookupForQuery,
-	isFieldEncryptionEnabled,
-	protectEmail,
-	revealEmail,
-} from '#core/crypto/fieldEncryption';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
@@ -16,41 +10,39 @@ describe('fieldEncryption', () => {
 	test('encrypts normalized emails with randomized ciphertext and deterministic lookups', () => {
 		const codec = createFieldEncryptionCodec(env);
 
-		const first = protectEmail(' Admin@Strata.test ', codec);
+		const first = codec.protectEmail(' Admin@Strata.test ');
 
-		const second = protectEmail('admin@strata.test', codec);
+		const second = codec.protectEmail('admin@strata.test');
 
 		expect(first.storedEmail.startsWith('enc:v2:test:')).toBe(true);
 		expect(first.storedEmail).not.toBe(second.storedEmail);
 		expect(first.emailLookup).toBe(second.emailLookup);
 		expect(first.emailLookup).not.toBe('admin@strata.test');
-		expect(revealEmail(first.storedEmail, codec)).toBe('admin@strata.test');
-		expect(emailLookupForQuery('ADMIN@strata.test', codec)).toBe(first.emailLookup);
+		expect(codec.revealEmail(first.storedEmail)).toBe('admin@strata.test');
+		expect(codec.emailLookupForQuery('ADMIN@strata.test')).toBe(first.emailLookup);
 	});
 
 	test('leaves normalized plaintext when encryption is disabled or not configured', () => {
 		for (const options of [{}, { ...env, FEATURE_FIELD_ENCRYPTION: 'false' }]) {
 			const codec = createFieldEncryptionCodec(options);
 
-			expect(isFieldEncryptionEnabled(codec)).toBe(false);
-			expect(protectEmail(' Plain@Example.com ', codec)).toEqual({
+			expect(codec.isFieldEncryptionEnabled()).toBe(false);
+			expect(codec.protectEmail(' Plain@Example.com ')).toEqual({
 				storedEmail: 'plain@example.com',
 				emailLookup: 'plain@example.com',
 			});
-			expect(revealEmail('plain@example.com', codec)).toBe('plain@example.com');
-			expect(emailLookupForQuery('Plain@Example.com', codec)).toBe('plain@example.com');
+			expect(codec.revealEmail('plain@example.com')).toBe('plain@example.com');
+			expect(codec.emailLookupForQuery('Plain@Example.com')).toBe('plain@example.com');
 		}
 	});
 
 	test('requires keys for enabled encryption and uses configured keys by default', () => {
-		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(env))).toBe(true);
+		expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(true);
 		expect(
-			isFieldEncryptionEnabled(
-				createFieldEncryptionCodec({
-					...env,
-					FEATURE_FIELD_ENCRYPTION: 'true',
-				}),
-			),
+			createFieldEncryptionCodec({
+				...env,
+				FEATURE_FIELD_ENCRYPTION: 'true',
+			}).isFieldEncryptionEnabled(),
 		).toBe(true);
 		expect(() => createFieldEncryptionCodec({ FEATURE_FIELD_ENCRYPTION: 'true' })).toThrow(
 			'Field encryption requires KMS_ENCRYPTION_KEYRING.',

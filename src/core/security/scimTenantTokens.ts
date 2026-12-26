@@ -76,11 +76,4 @@ function createScimTokenResolver(
 	};
 }
 
-function resolveScimTenantFromToken(
-	token: string,
-	env: Readonly<Record<string, string | undefined>>,
-): number | null {
-	return createScimTokenResolver(env)(token);
-}
-
-export { createScimTokenResolver, parseScimTenantTokens, resolveScimTenantFromToken };
+export { createScimTokenResolver, parseScimTenantTokens };

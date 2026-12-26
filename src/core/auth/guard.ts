@@ -1,6 +1,5 @@
 import type { AuthBearerResolver } from '../contracts/authUserDirectory';
 import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
-import { timingSafeCompareString } from '../security/timingSafeCompare';
 
 import { isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';
@@ -74,39 +73,6 @@ class GuestGuard implements AuthGuard {
 	}
 	resolve(request: Request): AuthUser | null {
 		return authUserFromOutcome(this.authenticate(request));
-	}
-}
-
-class ApiTokenGuard implements AuthGuard {
-	readonly schemes = Object.freeze(['bearer']);
-
-	constructor(
-		private readonly options: {
-			token: string;
-			user: AuthUser;
-		},
-	) {}
-
-	authenticate(request: Request): AuthOutcome {
-		if (authorizationScheme(request) !== 'bearer') {
-			return absentAuth;
-		}
-
-		const user = this.resolveUser(request);
-
-		return user ? authenticatedAuth(user, 'bearer') : invalidAuth('bearer');
-	}
-	resolve(request: Request): AuthUser | null {
-		return authUserFromOutcome(this.authenticate(request));
-	}
-	private resolveUser(request: Request): AuthUser | null {
-		const token = readBearerToken(request);
-
-		if (!token || !timingSafeCompareString(token, this.options.token)) {
-			return null;
-		}
-
-		return isAuthUserActive(this.options.user) ? this.options.user : null;
 	}
 }
 
@@ -333,7 +299,6 @@ class AuthManager {
 
 export type { AuthGuard, AuthManagerOptions, AuthOutcome, AuthUser };
 export {
-	ApiTokenGuard,
 	apiTokenScheme,
 	AuthManager,
 	absentAuth,

@@ -6,10 +6,10 @@ import {
 } from '#bootstrap/auth/metadataAuthManager';
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import { DatabaseTokenGuard } from '#core/auth/guard';
-import { SessionGuard } from '#core/auth/sessionGuard';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
+import { stubSessionGuard } from '../helpers/stubSessionGuard';
 
 const accounts = {
 	findByIdOrThrow: async (id: number) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
@@ -25,19 +25,10 @@ function options(mechanisms: MetadataAuthOptions['mechanisms']): MetadataAuthOpt
 		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
 		production: true,
 		allowDevHeaders: false,
-		hasSessionCredential: () => true,
-		readSession: () => null,
 		abilities: { admin: ['*'], member: [] },
 		roleAbilities: () => [],
 	};
 }
-
-const session = {
-	hasCredential: () => true,
-	read: () => null,
-	abilities: () => [],
-	validity: null,
-};
 
 describe('selected authentication capabilities', () => {
 	test('rejects unknown mechanism names from untyped configuration', () => {
@@ -69,25 +60,14 @@ describe('selected authentication capabilities', () => {
 		).toThrow(TypeError);
 		expect(() =>
 			createMetadataAuthManager(
-				{ ...accounts, hasActiveBrowserSession: 'invalid' as never },
-				options(['session']),
-				recover,
-			),
-		).toThrow(TypeError);
-		expect(() =>
-			createMetadataAuthManager(
 				{},
 				{ ...options(['session']), sessionGuard: {} as never },
 				recover,
 			),
 		).toThrow(TypeError);
-		expect(() =>
-			createMetadataAuthManager(
-				accounts,
-				{ ...options(['session']), readSession: undefined as never },
-				recover,
-			),
-		).toThrow(TypeError);
+		expect(() => createMetadataAuthManager(accounts, options(['session']), recover)).toThrow(
+			TypeError,
+		);
 	});
 
 	test('does not require capabilities for disabled mechanisms or a custom session guard', async () => {
@@ -147,23 +127,6 @@ describe('selected authentication capabilities', () => {
 		});
 	});
 
-	test('a selected session validity capability retains its receiver and can revoke a fresh account', async () => {
-		class Registry {
-			#active = false;
-			async hasActiveBrowserSession() {
-				return this.#active;
-			}
-		}
-
-		const guard = new SessionGuard(accounts, {
-			...session,
-			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
-			validity: new Registry(),
-		});
-
-		expect(await guard.resolve(new Request('http://example.test/'))).toBeNull();
-	});
-
 	test('supplied invalid bearer and Basic credentials never fall through to a valid session', async () => {
 		let sessionReads = 0;
 
@@ -171,11 +134,11 @@ describe('selected authentication capabilities', () => {
 			{ ...accounts, ...email, resolveUserFromToken: async () => null },
 			{
 				...options(['api', 'basic', 'session']),
-				readSession: () => {
+				sessionGuard: stubSessionGuard(() => {
 					sessionReads++;
 
-					return { userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 };
-				},
+					return { id: 1, role: 'member', isActive: true, authVersion: 0 };
+				}),
 			},
 			recover,
 		);
@@ -264,12 +227,6 @@ describe('selected authentication capabilities', () => {
 			expect(() => new DatabaseTokenGuard(tokens as never)).toThrow(TypeError);
 		}
 
-		expect(() => new SessionGuard(accounts, { ...session, validity: undefined as never })).toThrow(
-			TypeError,
-		);
-		expect(() => new SessionGuard(accounts, { ...session, validity: {} as never })).toThrow(
-			TypeError,
-		);
 		expect(
 			() =>
 				new BasicAuthGuard({

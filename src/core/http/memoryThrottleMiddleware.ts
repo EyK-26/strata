@@ -6,14 +6,7 @@ import {
 } from '../runtime/boundedThrottleStore';
 
 import type { Middleware } from './middleware';
-import {
-	admissionMiddleware,
-	assertThrottlePolicy,
-	createThrottleAdmission,
-	type ThrottleAttempt,
-	type ThrottlePolicy,
-	type ThrottleStore,
-} from './throttleMiddleware';
+import type { ThrottleAttempt, ThrottlePolicy, ThrottleStore } from './throttleMiddleware';
 
 interface MemoryThrottleStoreOptions extends MemoryThrottleStorageOptions {
 	/**
@@ -174,30 +167,11 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 	});
 }
 
-/** A throttle over its own memory store; `stats()` reports that store. */
-function createMemoryThrottleMiddleware(options: MemoryThrottleOptions): DisposableMemoryThrottle {
-	assertThrottlePolicy(options);
-
-	const store = createMemoryThrottleStore(options);
-
-	const throttle = admissionMiddleware(
-		createThrottleAdmission(store, options, 'memory-throttle'),
-		() => store.dispose(),
-	);
-
-	return Object.assign(throttle, { stats: () => store.stats() });
-}
-
 export type {
 	DisposableMemoryThrottle,
 	MemoryThrottleOptions,
 	MemoryThrottleStats,
 	MemoryThrottleStorageOptions,
-	MemoryThrottleStore,
 	MemoryThrottleStoreOptions,
 };
-export {
-	assertMemoryThrottleStoreOptions,
-	createMemoryThrottleMiddleware,
-	createMemoryThrottleStore,
-};
+export { assertMemoryThrottleStoreOptions, createMemoryThrottleStore };

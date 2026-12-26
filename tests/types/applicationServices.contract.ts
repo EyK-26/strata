@@ -1,7 +1,6 @@
 /** Compiled in source and clean packed consumers; this function is never executed. */
 
 import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
-import { configEnum, configInteger, parseApplicationConfig } from '#core/config/applicationConfig';
 import {
 	aliasService,
 	resourceService,
@@ -21,39 +20,12 @@ import {
 	type ResourceSpec,
 } from '#core/runtime/application';
 
-interface Settings {
-	port: number;
-	driver: 'array' | 'redis';
-	nested: { flags: boolean[] };
-}
-
 export function applicationServiceContracts(scope: CommandScope): void {
 	const N = createServiceToken<number>('number');
 
 	const S = createServiceToken<string>('string');
 
-	const settings = parseApplicationConfig(
-		{ PORT: { required: true }, OPTIONAL: {} },
-		{ PORT: '42' },
-		(env) => {
-			const required: string = env.PORT;
-
-			const optional: string | undefined = env.OPTIONAL;
-
-			void optional;
-			// @ts-expect-error An optional validated setting is not guaranteed present.
-			const missing: string = env.OPTIONAL;
-
-			void missing;
-			const config: Settings = {
-				port: configInteger('PORT', required),
-				driver: configEnum('DRIVER', 'array', ['array', 'redis']),
-				nested: { flags: [true] },
-			};
-
-			return config;
-		},
-	);
+	const settings: { readonly port: number } = { port: 42 };
 
 	const Settings = createServiceToken<typeof settings>('settings');
 
@@ -129,14 +101,6 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	const widened: ServiceToken<string | number> = S;
 
 	void widened;
-	// @ts-expect-error Parsed settings are deeply readonly.
-	settings.nested.flags.push(false);
-	// @ts-expect-error Enum helpers preserve their exact union.
-	const wrongDriver: 'other' = settings.driver;
-
-	void wrongDriver;
-	// @ts-expect-error A validated input mapping is mandatory; ambient defaults are forbidden.
-	parseApplicationConfig({}, () => ({}));
 	resourceService(N, {
 		lifetime: 'execution',
 		dependencies: [S, Settings],

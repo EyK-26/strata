@@ -5,18 +5,15 @@ import { ensurePostgresDatabaseAndAppRole as ensureFromEnableTenantRls } from '.
 import {
 	assertPostgresIdentifier,
 	assertPostgresRoleCannotBypassRls,
-	dropPostgresTablesAsAdmin,
-	ensurePostgresAppRole,
 	ensurePostgresDatabaseAndAppRole,
 	grantPostgresAppRolePrivileges,
-	inspectCurrentPostgresRole,
 	isPostgresUrl,
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
 	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_SUPERUSER_PASSWORD,
-	postgresAdminUrls,
+	postgresAdminCandidates,
 	postgresAppRoleCreateSql,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
@@ -29,6 +26,11 @@ import {
 	resolvePostgresAdminUrl,
 } from '../../src/core/tenant/postgresAppRole.ts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+/** The URLs provisioning tries, in order, each once. */
+const postgresAdminUrls = (options: Parameters<typeof postgresAdminCandidates>[0]) => [
+	...new Set(postgresAdminCandidates(options).map(({ url }) => url)),
+];
 
 const supportedVersion = { server_version_num: '190000' };
 
@@ -725,15 +727,14 @@ describe('postgresAppRole', () => {
 	});
 
 	test('inspects the live role and rejects bypass capabilities', async () => {
-		const allowed = await inspectCurrentPostgresRole(fakeSql([]));
-
-		expect(allowed).toEqual({
+		const allowed = {
 			rolname: 'strata_app',
 			rolsuper: false,
 			rolbypassrls: false,
 			owns_rls_tables: false,
 			has_privileged_membership: false,
-		});
+		};
+
 		assertPostgresRoleCannotBypassRls(allowed, 'APP_DATABASE_URL');
 		expect(() =>
 			assertPostgresRoleCannotBypassRls({ ...allowed, owns_rls_tables: 0 } as never),
@@ -782,7 +783,6 @@ describe('postgresAppRole', () => {
 		expect(full.indexOf('pg_advisory_xact_lock')).toBeLessThan(
 			full.indexOf('LOCK TABLE pg_catalog.pg_authid'),
 		);
-		await ensurePostgresAppRole(fakeSql(calls), { database: 'strata_db' });
 	});
 
 	test('reruns GRANT on an already-existing database without CREATE DATABASE', async () => {
@@ -816,13 +816,12 @@ describe('postgresAppRole', () => {
 		const calls: string[] = [];
 
 		await expect(
-			dropPostgresTablesAsAdmin(['notes'], {
+			openPostgresAdminConnection({
 				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/requested',
 				connect: () => fakeSql(calls),
 			}),
 		).rejects.toThrow('different database');
-		expect(calls.some((query) => query.startsWith('DROP'))).toBe(false);
 		expect(calls).toContain('close');
 	});
 	test('uses Bun.SQL when no connect override is provided', async () => {
@@ -854,94 +853,6 @@ describe('postgresAppRole', () => {
 			}),
 		).rejects.toThrow('administrative database URL must be a PostgreSQL URL');
 		expect(tried).toEqual([]);
-	});
-
-	test('inspectCurrentPostgresRole returns null when pg_roles is empty', async () => {
-		const sql: PostgresSql = {
-			async unsafe() {
-				return [];
-			},
-		};
-
-		expect(await inspectCurrentPostgresRole(sql)).toBeNull();
-	});
-
-	test('dropPostgresTablesAsAdmin drops as the superuser on the app database', async () => {
-		const cluster = createFakeCluster(['strata_db']);
-
-		await dropPostgresTablesAsAdmin(['notes', 'users'], {
-			...LOCAL,
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
-			connect: cluster.connect,
-		});
-		expect(cluster.tried[0]).toMatch(/\/strata_db$/);
-		expect(
-			cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS "notes" CASCADE')),
-		).toBe(true);
-		expect(
-			cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS "users" CASCADE')),
-		).toBe(true);
-	});
-
-	test('dropPostgresTablesAsAdmin rejects invalid table names before connecting', async () => {
-		const tried: string[] = [];
-
-		await expect(
-			dropPostgresTablesAsAdmin(['notes', 't'.repeat(64)], {
-				...LOCAL,
-				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-				connect: (url) => {
-					tried.push(url);
-
-					return fakeSql([]);
-				},
-			}),
-		).rejects.toThrow('Postgres table name');
-		expect(tried).toEqual([]);
-	});
-
-	test('dropPostgresTablesAsAdmin still closes when DROP throws', async () => {
-		const sql: PostgresSql = {
-			async unsafe<T>(query: string) {
-				if (query === 'SELECT current_database() AS name') {
-					return [{ name: 'strata_db' }] as T[];
-				}
-
-				throw new Error('cannot drop');
-			},
-		};
-
-		await expect(
-			dropPostgresTablesAsAdmin(['notes'], {
-				...LOCAL,
-				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-				connect: () => sql,
-			}),
-		).rejects.toThrow('cannot drop');
-	});
-
-	test('ignores close failures after a successful DROP', async () => {
-		await dropPostgresTablesAsAdmin(['notes'], {
-			...LOCAL,
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			connect: () => ({
-				async unsafe<T>(query: string) {
-					if (query === POSTGRES_SERVER_VERSION_SQL) {
-						return [supportedVersion] as T[];
-					}
-
-					if (query === 'SELECT current_database() AS name') {
-						return [{ name: 'strata_db' }] as T[];
-					}
-
-					return [];
-				},
-				async close() {
-					throw new Error('close failed');
-				},
-			}),
-		});
 	});
 
 	test('a candidate whose ping fails is closed and reported, even when closing fails', async () => {

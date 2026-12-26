@@ -5,8 +5,6 @@ import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName } from '../runtime/appKeyPrefix';
 import { browserCookieName } from '../security/purposeKey';
 
-const INTENDED_URL_COOKIE = 'strata_intended';
-
 const DEFAULT_INTENDED_URL_TTL_SECONDS = 10 * 60;
 
 /** The typed intended-URL variables the framework reads, with the defaults it applies. */
@@ -132,7 +130,6 @@ export {
 	createIntendedUrlCookie,
 	createIntendedUrlCookieFromRequest,
 	DEFAULT_INTENDED_URL_TTL_SECONDS,
-	INTENDED_URL_COOKIE,
 	intendedUrlCookieName,
 	intendedUrlTtlSeconds,
 	isStashableIntendedPath,

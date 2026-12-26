@@ -37,6 +37,7 @@ import {
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
+import { stubSessionGuard } from '../helpers/stubSessionGuard';
 
 test('BP7 actual API and web wrappers roll back writes before error conversion and Basic recovery authenticates once', async () => {
 	const { app, database } = await isolatedApplication();
@@ -107,17 +108,17 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					tokenPepper: resolveTokenPepper(process.env),
 					production: false,
 					allowDevHeaders: true,
-					hasSessionCredential: () => true,
-					readSession() {
+					sessionGuard: stubSessionGuard(() => {
 						sessionReads++;
 
 						return {
-							userId: 1,
+							id: 1,
 							role: 'admin',
+							isActive: true,
 							authVersion: 0,
-							issuedAt: Math.floor(Date.now() / 1000),
+							abilities: ['*'],
 						};
-					},
+					}),
 					abilities: { admin: ['*'], member: [] },
 					roleAbilities: () => ['*'],
 				},
@@ -982,6 +983,49 @@ test('established auth user and membership snapshots restore through nested and 
 		assert.deepEqual(currentOrganizationIds(), []);
 	} finally {
 		entered.resolve();
+		await fixture.close();
+	}
+});
+
+test('a failing membership lookup refuses the request before its handler', async () => {
+	let handled = 0;
+
+	const fixture = await compositionFixture({
+		tenancy: 'none',
+		production: false,
+		allowTenantDevHeaders: false,
+		metadata: () => ({
+			authenticate: async () => ({
+				status: 'authenticated',
+				user: { isActive: true, authVersion: 0, id: 1, role: 'member' },
+				credentialSource: 'session',
+			}),
+			memberships: async () => {
+				throw new Error('membership store unavailable');
+			},
+			workspaceAbilities: () => [],
+			tenant: async () => null,
+		}),
+	});
+
+	const route = fixture.kernel.route(
+		async () => {
+			handled++;
+
+			return new Response('handled');
+		},
+		{ auth: 'required' },
+	);
+
+	try {
+		const response = await route(
+			new Request('http://example.test/identity', { headers: { accept: 'application/json' } }),
+		);
+
+		assert.equal(response.status, 500);
+		assert.equal((await response.text()).includes('membership store'), false);
+		assert.equal(handled, 0);
+	} finally {
 		await fixture.close();
 	}
 });

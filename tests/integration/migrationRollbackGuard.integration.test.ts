@@ -4,9 +4,9 @@ import { SQL } from 'bun';
 
 import {
 	freshDatabase,
-	guardMigrationRollback,
 	migrateDatabase,
 	rollbackDatabase,
+	whileTablesEmptySql,
 } from '#core/database/migrations/runner';
 import type { Migration } from '#core/database/migrations/types';
 import { Schema } from '#core/database/schema/index';
@@ -17,8 +17,6 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 test('guarded application history survives rollback; a fresh reset reapplies', async () => {
 	return withIsolatedPostgres(async (database) => {
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
-
-		let reads = 0;
 
 		const migration: Migration = {
 			name: 'application_history',
@@ -31,19 +29,17 @@ test('guarded application history survives rollback; a fresh reset reapplies', a
 				});
 			},
 			async down(connection, context) {
-				await guardMigrationRollback(context, {
-					async hasHistory() {
-						reads++;
+				const drop = 'DROP TABLE application_history';
 
-						return (
-							(await connection.unsafe('SELECT id FROM application_history LIMIT 1')).length > 0
-						);
-					},
-					message: 'Retain application audit history',
-				});
-				await Schema.run(connection, (schema) => {
-					schema.drop('application_history');
-				});
+				await connection.unsafe(
+					context?.operation === 'fresh'
+						? drop
+						: whileTablesEmptySql({
+								tables: ['application_history'],
+								message: 'Retain application audit history',
+								statements: [drop],
+							}),
+				);
 			},
 		};
 
@@ -55,18 +51,14 @@ test('guarded application history survives rollback; a fresh reset reapplies', a
 			await db.unsafe('INSERT INTO application_history (note) VALUES ($1)', ['Retained effect']);
 			await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
 				message:
-					'Migration application_history failed during down. Retain application audit history',
-				cause: { message: 'Retain application audit history' },
+					'Migration application_history failed during down. PostgreSQL P0001: Retain application audit history',
 			});
 			expect(Array.from(await db.unsafe('SELECT note FROM application_history'))).toEqual([
 				{ note: 'Retained effect' },
 			]);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
-			const beforeFresh = reads;
-
 			await freshDatabase(db, [migration]);
 			await freshDatabase(db, [migration]);
-			expect(reads).toBe(beforeFresh);
 			expect(Array.from(await db.unsafe('SELECT note FROM application_history'))).toEqual([]);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
 		} finally {
@@ -92,12 +84,10 @@ test('a guard that refuses late in a batch leaves every earlier down undone', as
 
 		// The starter's account-state migration refuses every ordinary rollback.
 		const refusing = table('t2_account_state', {
-			async down(connection, context) {
-				await guardMigrationRollback(context, {
-					hasHistory: () => true,
-					message: 'Removing account state requires an explicit procedure.',
-				});
-				await connection.unsafe('DROP TABLE t2_account_state');
+			async down(connection) {
+				await connection.unsafe(
+					"DO $$ BEGIN RAISE EXCEPTION 'Removing account state requires an explicit procedure.'; END $$",
+				);
 			},
 		});
 
@@ -123,7 +113,7 @@ test('a guard that refuses late in a batch leaves every earlier down undone', as
 				rollbackDatabase(db, batch, { onRolledBack: (name) => rolledBack.push(name) }),
 			).rejects.toMatchObject({
 				message:
-					'Migration t2_account_state failed during down. Removing account state requires an explicit procedure. None of the 4 migrations in this transaction was rolled back.',
+					'Migration t2_account_state failed during down. PostgreSQL P0001: Removing account state requires an explicit procedure. None of the 4 migrations in this transaction was rolled back.',
 			});
 			expect(rolledBack).toEqual([]);
 			expect(await tables()).toEqual(['t1_base', 't2_account_state', 't3_later', 't4_model']);
@@ -148,7 +138,7 @@ test('a guard that refuses late in a batch leaves every earlier down undone', as
 				rollbackDatabase(db, separated, { onRolledBack: (name) => rolledBack.push(name) }),
 			).rejects.toMatchObject({
 				message:
-					'Migration t2_account_state failed during down. Removing account state requires an explicit procedure. None of the 2 migrations in this transaction was rolled back.',
+					'Migration t2_account_state failed during down. PostgreSQL P0001: Removing account state requires an explicit procedure. None of the 2 migrations in this transaction was rolled back.',
 			});
 			expect(rolledBack).toEqual(['t4_model', 't3_later']);
 			expect(await tables()).toEqual(['t1_base', 't2_account_state']);

@@ -283,29 +283,6 @@ function indexHasManyRelation<
 	return result;
 }
 
-function indexHasOneRelation<
-	TParent,
-	TChild,
-	LocalKey extends keyof TParent & string,
-	ForeignKey extends keyof TChild & string,
->(
-	parents: readonly TParent[],
-	children: readonly TChild[],
-	relation: HasOneRelation<TParent, TChild, LocalKey, ForeignKey>,
-): Map<TParent[LocalKey], TChild | undefined> {
-	const grouped = indexHasManyRelation(parents, children, relation);
-
-	const result = new Map<TParent[LocalKey], TChild | undefined>();
-
-	for (const parent of parents) {
-		const matches = getByRelationKey(grouped, parent[relation.localKey]) ?? [];
-
-		result.set(parent[relation.localKey], matches[0]);
-	}
-
-	return result;
-}
-
 function indexBelongsToRelation<
 	TChild,
 	TParent,
@@ -560,30 +537,6 @@ function indexMorphManyRelation<
 	return result;
 }
 
-function indexMorphOneRelation<
-	TParent,
-	TChild,
-	LocalKey extends keyof TParent & string,
-	MorphTypeKey extends keyof TChild & string,
-	MorphIdKey extends keyof TChild & string,
->(
-	parents: readonly TParent[],
-	children: readonly TChild[],
-	relation: MorphOneRelation<TParent, TChild, LocalKey, MorphTypeKey, MorphIdKey>,
-): Map<TParent[LocalKey], TChild | undefined> {
-	const grouped = indexMorphManyRelation(parents, children, relation);
-
-	const result = new Map<TParent[LocalKey], TChild | undefined>();
-
-	for (const parent of parents) {
-		const matches = getByRelationKey(grouped, parent[relation.localKey]) ?? [];
-
-		result.set(parent[relation.localKey], matches[0]);
-	}
-
-	return result;
-}
-
 function indexHasManyThroughRelation<
 	TParent,
 	TFar,
@@ -681,9 +634,7 @@ export {
 	indexBelongsToRelation,
 	indexHasManyRelation,
 	indexHasManyThroughRelation,
-	indexHasOneRelation,
 	indexMorphManyRelation,
-	indexMorphOneRelation,
 	indexMorphToRelation,
 	morphMany,
 	morphOne,

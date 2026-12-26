@@ -7,12 +7,10 @@ import {
 	changeWorkspaceMember,
 	createWorkspacePolicy,
 	requireWorkspaceRole,
-	runWorkspaceAction,
 	workspaceMetadata,
 } from '#bootstrap/membershipService';
 import { authenticatedAuth, AuthManager } from '#core/auth/guard';
 import { currentOrgRole } from '#core/auth/membershipContext';
-import type { ApplicationConfig, ExecutionActor } from '#core/contracts/application';
 
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
@@ -283,6 +281,17 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 				await changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role: 'member' });
 			});
 			expect(await (await visit(other, true)).json()).toEqual({ role: 'member', abilities: [] });
+			// A pool has no commit hooks: the change opens its own transaction.
+			const pool = {
+				transaction: <T>(work: Parameters<typeof app.tenant<T>>[1]) => app.tenant(2, work),
+			};
+
+			expect(
+				await changeWorkspaceMember(pool as never, owner, {
+					action: 'revoke',
+					emailLookup: 'absent@example.test',
+				}),
+			).toBe(false);
 
 			for (const action of ['suspend', 'resume', 'remove'] as const) {
 				await app.tenant(2, (db) => changeWorkspaceMember(db, owner, { action, userId: 1 }));
@@ -304,180 +313,6 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 		}
 	}, 'workspace_roles');
 }, 15_000);
-
-test(
-	'workspace actions recheck live accounts, tokens and membership before writing',
-	() =>
-		withIsolatedPostgres(async (isolated) => {
-			const app = await createNativePersistenceApplication({
-				default: 'main',
-				connections: { main: isolatedConnection(isolated, 1) },
-			});
-
-			const query = <T>(text: string) => app.run((db) => sessionSql(db).unsafe<T>(text));
-
-			try {
-				await query(`CREATE FUNCTION app_current_tenant_id() RETURNS integer
-				LANGUAGE sql AS $$ SELECT current_setting('app.tenant_id')::integer $$`);
-				await query(`CREATE TABLE users (id int PRIMARY KEY, is_active bool, auth_version int,
-				email_verified_at timestamptz, mfa_enabled bool)`);
-				await query(`CREATE TABLE workspace_memberships (
-				tenant_id int, user_id int, role text, status text, PRIMARY KEY (tenant_id, user_id))`);
-				await query(`CREATE TABLE api_tokens (id int PRIMARY KEY, tenant_id int, user_id int,
-				expires_at timestamptz, abilities jsonb)`);
-				await query('CREATE TABLE workspace_entries (tenant_id int, user_id int, token_id int)');
-				await query(`CREATE TABLE workspace_invitations (id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id int, email_lookup text,
-					email text, role text, created_at timestamptz, expires_at timestamptz,
-					PRIMARY KEY (tenant_id, email_lookup))`);
-				await query(`CREATE TABLE workspace_invitation_mail (tenant_id int, email_lookup text,
-					sent_at timestamptz, PRIMARY KEY (tenant_id, email_lookup))`);
-				await query("INSERT INTO users VALUES (7, true, 3, '2026-01-01T00:00:00Z', true)");
-				await query(`INSERT INTO workspace_memberships VALUES
-				(1, 7, 'admin', 'active'), (2, 7, 'owner', 'active')`);
-				await query(`INSERT INTO api_tokens VALUES
-				(13, 1, 7, now() + interval '1 hour', '["workspace:manage"]'),
-				(14, 2, 7, now() + interval '1 hour', '["workspace:manage"]'),
-				(15, 1, 8, now() + interval '1 hour', '["workspace:manage"]'),
-				(16, 1, 7, now() - interval '1 hour', '["workspace:manage"]'),
-				(17, 1, 7, now() + interval '1 hour', '["read"]')`);
-
-				const ability = 'workspace:manage';
-
-				const tenant = { id: 1 };
-
-				const claims = { id: 7, authVersion: 3, abilities: [ability, 'billing'] };
-
-				const actor = (overrides: ApplicationConfig = {}): ExecutionActor => ({
-					kind: 'principal',
-					claims: { ...claims, ...overrides },
-				});
-
-				const policy = createWorkspacePolicy(['read'], {
-					member: [],
-					admin: [ability],
-					owner: [ability, 'billing'],
-				});
-
-				const invoke = createPersistenceInvocation(app.application, 'main');
-
-				const execute = (principal: ExecutionActor, required = ability, useWorkerPort = false) =>
-					invoke({ kind: 'command', actor: principal, tenant }, (ports) =>
-						runWorkspaceAction(
-							{
-								actor: principal,
-								tenant,
-								policy: ports.policy,
-								...(useWorkerPort
-									? {
-											withTenantDatabase: (work) =>
-												ports.policy.run(
-													ports.database,
-													{ kind: 'tenant', tenantId: tenant.id },
-													work,
-												),
-										}
-									: { database: ports.database }),
-							},
-							policy,
-							{ role: 'admin', ability: required },
-							async (tx, user) => {
-								await tx.execute({
-									text: 'INSERT INTO workspace_entries VALUES(app_current_tenant_id(), $1, $2)',
-									params: [user.id, user.tokenId ?? null],
-								});
-
-								return user;
-							},
-						),
-					);
-
-				await expect(execute({ kind: 'system', policy: 'fixture' })).rejects.toThrow(
-					'Workspace principal required.',
-				);
-				const invalidClaims: ApplicationConfig[] = [
-					{ id: '7' },
-					{ id: 0 },
-					{ authVersion: -1 },
-					{ authVersion: 1.5 },
-					{ abilities: ability },
-					{ abilities: ['read'] },
-					{ tokenId: '13' },
-					{ tokenId: 0 },
-				];
-
-				for (const invalid of invalidClaims) {
-					await expect(execute(actor(invalid))).rejects.toThrow(
-						'Dispatch did not authorize this action.',
-					);
-				}
-
-				await expect(execute(actor({ authVersion: 2 }))).rejects.toThrow(
-					'Account no longer authorizes this action.',
-				);
-				await query('UPDATE users SET is_active = false');
-				await expect(execute(actor())).rejects.toThrow('Account no longer authorizes this action.');
-				await query('UPDATE users SET is_active = true, mfa_enabled = false');
-				await expect(execute(actor())).rejects.toThrow('Active workspace role required.');
-				await query('UPDATE users SET mfa_enabled = true');
-				await query("UPDATE workspace_memberships SET status = 'suspended' WHERE tenant_id = 1");
-				await expect(execute(actor())).rejects.toThrow('Active workspace role required.');
-				await query("UPDATE workspace_memberships SET status = 'active' WHERE tenant_id = 1");
-
-				for (const tokenId of [14, 15, 16, 17, 18]) {
-					await expect(execute(actor({ tokenId }))).rejects.toThrow(
-						'Token no longer authorizes this action.',
-					);
-				}
-
-				await expect(execute(actor(), 'billing')).rejects.toThrow('Workspace ability required.');
-				expect(await query('SELECT * FROM workspace_entries')).toEqual([]);
-
-				const expected = {
-					id: 7,
-					authVersion: 3,
-					isActive: true,
-					mfaEnabled: true,
-					emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
-					abilities: [ability],
-				};
-
-				expect(await execute(actor())).toEqual(expected);
-				expect(await execute(actor({ tokenId: 13 }), ability, true)).toEqual({
-					...expected,
-					tokenId: 13,
-				});
-				expect(
-					await query('SELECT * FROM workspace_entries ORDER BY token_id NULLS FIRST'),
-				).toEqual([
-					{ tenant_id: 1, user_id: 7, token_id: null },
-					{ tenant_id: 1, user_id: 7, token_id: 13 },
-				]);
-
-				await app.run(async (db) => {
-					await sessionSql(db).unsafe("SELECT set_config('app.tenant_id', '2', false)");
-
-					try {
-						expect(
-							await changeWorkspaceMember(db, expected, {
-								action: 'invite',
-								emailLookup: 'eight@example.test',
-								storedEmail: 'eight@example.test',
-								role: 'member',
-							}),
-						).toBe(true);
-					} finally {
-						await sessionSql(db).unsafe('RESET app.tenant_id');
-					}
-				});
-				expect(await query('SELECT tenant_id, email_lookup FROM workspace_invitations')).toEqual([
-					{ tenant_id: 2, email_lookup: 'eight@example.test' },
-				]);
-			} finally {
-				await app.close();
-			}
-		}, 'workspace_action'),
-	15_000,
-);
 
 test('a revoked invitation never becomes a membership, however the accept interleaves', async () => {
 	await withIsolatedPostgres(async (isolated) => {

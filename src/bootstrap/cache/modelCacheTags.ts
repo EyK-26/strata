@@ -15,10 +15,4 @@ function cacheTagsForModelWrite(
 	return [...new Set([...baseTags, ...extras])];
 }
 
-function discoverModelTableNames(modules: readonly AppModule[]): string[] {
-	return modules
-		.map((module) => module.tableName)
-		.filter((name): name is string => name !== undefined);
-}
-
-export { cacheTagsForModelWrite, discoverModelTableNames };
+export { cacheTagsForModelWrite };

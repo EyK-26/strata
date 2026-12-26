@@ -2,9 +2,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { generateProject, resolveTemplateRoot } from '../packages/create-strata/src/generate.ts';
-import { exampleAppLayers } from '../packages/create-strata/src/presets.ts';
 
 import { useStrataPackage } from './candidate-packages';
+import { exampleAppLayers } from './exampleApps.ts';
 
 // Build input for the framework's acceptance image, never a deployable product demo.
 const app = resolve(process.argv[2] ?? '/opt/strata-acceptance');

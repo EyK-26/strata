@@ -2,7 +2,6 @@ import { describe, expect, mock, test } from 'bun:test';
 
 import { runWithAuthUser } from '#core/auth/authContext';
 import {
-	consumeRedisThrottle,
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
 } from '#core/http/redisThrottleStore';
@@ -250,7 +249,10 @@ describe('distributed throttle failure boundaries', () => {
 	});
 
 	test('invalid deadlines/TTLs and invalid counters are rejected', async () => {
-		const client = { send: async () => 0 };
+		const consume = createRedisThrottleConsumer({
+			redisUrl: '',
+			redisClient: { send: async () => 0 },
+		});
 
 		for (const commandTimeoutMs of [0, 1.5, 2_147_483_648]) {
 			expect(() => createRedisThrottleConsumer({ redisUrl: 'unused', commandTimeoutMs })).toThrow(
@@ -258,18 +260,9 @@ describe('distributed throttle failure boundaries', () => {
 			);
 		}
 
-		await expect(consumeRedisThrottle(client, 'test', -1)).rejects.toThrow(
-			'Invalid throttle expiry',
-		);
-		await expect(consumeRedisThrottle(client, 'test', Number.MAX_VALUE)).rejects.toThrow(
-			'Invalid throttle expiry',
-		);
-		await expect(consumeRedisThrottle(client, 'test', 1, 0)).rejects.toThrow(
-			'Invalid throttle expiry',
-		);
-		await expect(consumeRedisThrottle(client, 'test', 1)).rejects.toThrow(
-			'Invalid throttle store response',
-		);
+		await expect(consume('test', -1)).rejects.toThrow('Invalid throttle expiry');
+		await expect(consume('test', Number.MAX_VALUE)).rejects.toThrow('Invalid throttle expiry');
+		await expect(consume('test', 1)).rejects.toThrow('Invalid throttle store response');
 	});
 });
 
@@ -546,52 +539,5 @@ describe('Redis throttle ownership', () => {
 			expect(admitted).toBe(false);
 			expect((await throttle(request, async () => new Response('bypass'))).status).toBe(503);
 		}
-	});
-
-	test('aborted consumption sends no command', async () => {
-		const controller = new AbortController();
-
-		controller.abort();
-		await expect(
-			consumeRedisThrottle(
-				{
-					send: async () => {
-						throw new Error('must not send');
-					},
-				},
-				'key',
-				60,
-				1000,
-				controller.signal,
-			),
-		).rejects.toThrow('disposed');
-	});
-
-	test('aborting a consumption in flight rejects it and refuses the late reply', async () => {
-		const controller = new AbortController();
-
-		const reply = Promise.withResolvers<number>();
-
-		let sent = 0;
-
-		const pending = consumeRedisThrottle(
-			{
-				send: () => {
-					sent++;
-
-					return reply.promise;
-				},
-			},
-			'key',
-			60,
-			60_000,
-			controller.signal,
-		);
-
-		await Promise.resolve();
-		expect(sent).toBe(1);
-		controller.abort();
-		reply.resolve(1);
-		await expect(pending).rejects.toThrow('Throttle consumer is disposed.');
 	});
 });

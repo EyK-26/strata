@@ -45,13 +45,9 @@ function createMfaSecretCodec(
 	});
 }
 
-function protectMfaSecret(secret: string, codec: MfaSecretCodec): string {
-	return codec.protectMfaSecret(secret);
-}
-
 function revealMfaSecret(secret: string | null | undefined, codec: MfaSecretCodec): string | null {
 	return codec.revealMfaSecret(secret);
 }
 
 export type { MfaSecretCodec };
-export { createMfaSecretCodec, protectMfaSecret, revealMfaSecret };
+export { createMfaSecretCodec, revealMfaSecret };

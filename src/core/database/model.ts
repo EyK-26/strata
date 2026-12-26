@@ -94,6 +94,7 @@ import type {
 import type { DatabaseSession, TransactionOptions, TransactionSession } from './session';
 import type { TableDefinition } from './table';
 import type { TableQuery } from './tableQuery.ts';
+import { runTransactionAttempts } from './transactionAttempts.ts';
 import type { QueryJsonValue, QueryOptions } from './types.ts';
 
 /*
@@ -128,13 +129,24 @@ export const DB = Object.freeze({
 	table<R extends object, K extends keyof R & string>(table: TableDefinition<R, K>) {
 		return currentModelSession().table(table);
 	},
+	/**
+	 * `attempts` runs the outermost transaction again when PostgreSQL aborts it for a
+	 * serialization failure or a deadlock. The work must be safe to repeat: after-commit work
+	 * and dispatched jobs of a failed attempt never run, but other effects do.
+	 */
 	async transaction<T>(
 		work: (tx: TransactionSession) => T | Promise<T>,
-		options?: TransactionOptions,
+		options?: TransactionOptions & { readonly attempts?: number },
 	): Promise<T> {
 		const session = currentModelSession();
 
 		if ('requestRollback' in session) {
+			if (options?.attempts !== undefined) {
+				throw new TypeError(
+					'Transaction attempts apply to the outermost transaction, and this one is inside another. With workspaces, each request and withWorkspace call is a transaction.',
+				);
+			}
+
 			if (options !== undefined) {
 				throw new TypeError('Transaction options require a root transaction.');
 			}
@@ -142,7 +154,9 @@ export const DB = Object.freeze({
 			return session.transaction(work);
 		}
 
-		return session.transaction(work, options);
+		const { attempts = 1, ...settings } = options ?? {};
+
+		return runTransactionAttempts(() => session.transaction(work, settings), attempts);
 	},
 });
 

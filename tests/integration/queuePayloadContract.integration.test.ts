@@ -4,9 +4,11 @@ import { RedisClient } from 'bun';
 
 import { Job, type QueueDispatcher } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { RedisStreamsQueue, streamQueueKey } from '#core/queue/redisQueue';
 import { ResilientQueue } from '#core/queue/resilientQueue';
+
+import { createIdentityQueue } from '../helpers/identityQueue';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 

@@ -5,7 +5,6 @@ import type { ExecutionPersistence } from '#core/contracts/persistence';
 import { resourceService } from '#core/contracts/services';
 import type { ServiceToken } from '#core/contracts/token';
 import { createDatabaseBindings } from '#core/database/bindings';
-import { withJsonErrorHandling } from '#core/http/response';
 import { createApplication } from '#core/runtime/application';
 import { currentTenant, runWithTenant } from '#core/tenant/tenantContext';
 
@@ -19,6 +18,7 @@ import type {
 } from '../../src/core/database/driverPorts';
 import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { defaultTestTenant } from '../unit/testHelpers';
 
 type SqlCall = { query: string; params: readonly unknown[] };
@@ -106,7 +106,6 @@ async function fixture(
 			rowLocks: true,
 			postgresRls: true,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		},
 		execute: (statement) => raw.execute(statement),

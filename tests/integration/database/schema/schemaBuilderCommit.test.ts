@@ -3,10 +3,10 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { createSchemaBuilder } from '#core/database/schema/index';
 
 import { postgresUrlOptions } from '../../../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../../../helpers/isolatedPostgres';
+import { createSchemaBuilder } from '../../../helpers/schemaBuilder';
 
 test('a bound schema builder commits its queued statements to its own database', async () => {
 	await withIsolatedPostgres(async (database) => {

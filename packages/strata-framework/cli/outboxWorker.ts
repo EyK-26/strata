@@ -154,5 +154,5 @@ async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<voi
 	}
 }
 
-export type { OutboxWorkerApplication, OutboxWorkerBoot, OutboxWorkerOptions };
+export type { OutboxWorkerOptions };
 export { runOutboxWorkerCommand };

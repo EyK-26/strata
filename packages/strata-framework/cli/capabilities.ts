@@ -7,7 +7,7 @@ export type CapabilityName =
 	'api-tokens' | 'passkeys' | 'github' | 'oidc' | 'saml' | 'scim' | 'billing' | 'webhooks';
 
 /** The framework factory a migration file of the application calls. */
-export interface CapabilityMigration {
+interface CapabilityMigration {
 	readonly suffix: string;
 	readonly factory: string;
 	readonly from: string;

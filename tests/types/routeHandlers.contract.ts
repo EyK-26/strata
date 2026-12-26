@@ -1,10 +1,10 @@
 import { Policy, routePolicy } from '#core/auth/policy';
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
-import { withErrorHandling, withJsonErrorHandling } from '#core/http/response';
+import { withErrorHandling } from '#core/http/response';
 import type { RouteRequest } from '#core/http/route';
 import { withMiddleware } from '#core/http/routeMiddleware';
-import { bindRouteModel } from '#core/http/routeModelBinding';
 
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { routeHandler } from '../helpers/routeHandler';
 
 /** Compiled against both source and packed public declarations; not executed. */
@@ -23,16 +23,10 @@ export function routeHandlerContracts(request: ItemRequest, plain: Request): voi
 
 	const middleware: Middleware = async (_req, next) => next();
 
-	const bound = bindRouteModel(
-		'id',
-		async (_id, _req: ItemRequest) => ({ title: 'item' }),
-		(req, item) => new Response(`${req.params.id}:${item.title}`),
-	);
-
 	const wrapped = [
 		composeMiddleware(middleware)(handler),
 		withMiddleware(middleware)(handler),
-		withJsonErrorHandling(bound),
+		withJsonErrorHandling(handler),
 	] as const;
 
 	const noWidening: Extract<(typeof wrapped)[number], RouteHandler> extends never ? true : false =
@@ -47,12 +41,6 @@ export function routeHandlerContracts(request: ItemRequest, plain: Request): voi
 
 	// @ts-expect-error Composition cannot erase required route parameters.
 	composed(plain);
-	bindRouteModel(
-		// @ts-expect-error The parameter name must match the request contract.
-		'slug',
-		async (_id, _req: ItemRequest) => ({}),
-		(req: ItemRequest) => new Response(req.params.id),
-	);
 }
 
 class InvoicePolicy extends Policy {

@@ -12,8 +12,6 @@ interface MetricsRuntimeOptions {
 	failedJobs?: FailedJobMetricsOptions;
 	/** Borrowed: the existing tracing provider retains flush/shutdown ownership. */
 	tracing?: MetricsRoutesOptions['tracing'];
-	/** Borrowed: callers choose which transactions to instrument. */
-	transactionAcquisition?: MetricsRoutesOptions['transactionAcquisition'];
 	/** Borrowed: owned database pools retain their existing resource lifecycle. */
 	databasePools?: MetricsRoutesOptions['databasePools'];
 	/** Borrowed: the application's password-reset dispatcher. */
@@ -42,7 +40,6 @@ function createMetricsRuntime(options: MetricsRuntimeOptions = {}): MetricsRunti
 			outbox,
 			failedJobs,
 			tracing: options.tracing,
-			transactionAcquisition: options.transactionAcquisition,
 			databasePools: options.databasePools,
 			passwordResets: options.passwordResets,
 		}),

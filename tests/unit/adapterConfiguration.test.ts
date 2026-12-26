@@ -5,27 +5,21 @@ import { join } from 'node:path';
 
 import {
 	createMailDriver,
-	MAIL_TOKEN,
 	Mailer,
 	resolveSmtpConfig,
 	SmtpMailDriver,
+	snapshotSmtpConfig,
 } from '#core/mail/mailer';
-import { createApplication } from '#core/runtime/application';
 import {
 	createStorageDriver,
 	LocalStorageDriver,
 	resolveStorageConfig,
 	snapshotStorageConfig,
-	STORAGE_TOKEN,
 } from '#core/storage/storage';
-
-import { createMailBindings } from '../../src/bootstrap/bindings/mail';
-import { createStorageBindings } from '../../src/bootstrap/bindings/storage';
-import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 
 const message = { to: 'recipient@example.test', subject: 'fixture', body: 'fixture' };
 
-test('two applications keep storage roots captured before cwd, environment and caller config mutations', async () => {
+test('two storage drivers keep roots captured before cwd, environment and caller config mutations', async () => {
 	const originalCwd = process.cwd();
 
 	const directory = await mkdtemp(join(tmpdir(), 'strata-config-'));
@@ -34,24 +28,19 @@ test('two applications keep storage roots captured before cwd, environment and c
 
 	const original = { driver: 'local' as const, rootDirectory: join(directory, 'one') };
 
-	const one = createApplication({ providers: [], services: createStorageBindings(original) });
+	const one = createStorageDriver(snapshotStorageConfig(original));
 
 	const env = { STORAGE_PATH: join(directory, 'two') };
 
-	const two = createApplication({
-		providers: [],
-		services: createStorageBindings(resolveStorageConfig(env)),
-	});
+	const two = createStorageDriver(resolveStorageConfig(env));
 
 	try {
 		original.rootDirectory = join(directory, 'redirected');
 		env.STORAGE_PATH = original.rootDirectory;
 		process.env.STORAGE_PATH = original.rootDirectory;
 		process.chdir(directory);
-		await one.start();
-		await two.start();
-		await one.run((scope) => scope.resolve(STORAGE_TOKEN).put('same.txt', 'one'));
-		await two.run((scope) => scope.resolve(STORAGE_TOKEN).put('same.txt', 'two'));
+		await one.put('same.txt', 'one');
+		await two.put('same.txt', 'two');
 		expect(await readFile(join(directory, 'one/same.txt'), 'utf8')).toBe('one');
 		expect(await readFile(join(directory, 'two/same.txt'), 'utf8')).toBe('two');
 		expect(await Bun.file(join(directory, 'redirected/same.txt')).exists()).toBe(false);
@@ -64,8 +53,6 @@ test('two applications keep storage roots captured before cwd, environment and c
 			process.env.STORAGE_PATH = previous;
 		}
 
-		await one.stop();
-		await two.stop();
 		await rm(directory, { recursive: true, force: true });
 	}
 });
@@ -142,15 +129,12 @@ test('invalid adapter configuration rejects during declaration before any applic
 		}),
 	).toThrow();
 	expect(() =>
-		createMailBindings({
-			driver: 'smtp',
-			smtp: {
-				host: 'smtp.test',
-				port: 2525,
-				from: 'sender@example.test',
-				secure: false,
-				username: 'without-password',
-			},
+		snapshotSmtpConfig({
+			host: 'smtp.test',
+			port: 2525,
+			from: 'sender@example.test',
+			secure: false,
+			username: 'without-password',
 		}),
 	).toThrow();
 	expect(() => createStorageDriver({ driver: 'other' } as never)).toThrow();
@@ -166,52 +150,11 @@ test('invalid adapter configuration rejects during declaration before any applic
 			},
 		}),
 	).toThrow();
-	expect(() => createStorageBindings({ driver: 'local', rootDirectory: '' })).toThrow();
+	expect(() => snapshotStorageConfig({ driver: 'local', rootDirectory: '' })).toThrow();
 	expect(
 		() =>
 			new SmtpMailDriver({ host: 'smtp.test', port: 2525, from: 'bad\r\naddress', secure: false }),
 	).toThrow();
-});
-
-test('custom mail and storage capabilities initialize independently of unused invalid environment', async () => {
-	let sent = 0;
-
-	const stored = new Map<string, Uint8Array>();
-
-	const app = createApplication({
-		providers: [],
-		services: [
-			...createMailBindings({
-				driver: 'custom',
-				mail: {
-					async send() {
-						sent++;
-					},
-				},
-			}),
-			...createStorageBindings({
-				driver: 'custom',
-				storage: memoryStorageDriver(stored),
-			}),
-		],
-	});
-
-	try {
-		await app.start();
-		await app.run(async (scope) => {
-			await scope.resolve(MAIL_TOKEN).send(message);
-			const storage = scope.resolve(STORAGE_TOKEN);
-
-			await storage.put('fixture', 'value');
-			expect(new TextDecoder().decode((await storage.get('fixture')) ?? new Uint8Array())).toBe(
-				'value',
-			);
-			expect(await storage.delete('fixture')).toBeUndefined();
-		});
-		expect(sent).toBe(1);
-	} finally {
-		expect((await app.stop()).successful).toBe(true);
-	}
 });
 
 test('environment SMTP assembly captures EHLO and returns immutable settings', () => {
@@ -229,7 +172,7 @@ test('environment SMTP assembly captures EHLO and returns immutable settings', (
 	expect(new Mailer(createMailDriver({ MAIL_DRIVER: 'log' }))).toBeInstanceOf(Mailer);
 });
 
-test('S3 application assembly snapshots endpoint, region and credentials against later changes', async () => {
+test('the S3 driver snapshots endpoint, region and credentials against later changes', async () => {
 	const requests: { url: string; headers: Headers }[] = [];
 
 	const server = Bun.serve({
@@ -256,15 +199,14 @@ test('S3 application assembly snapshots endpoint, region and credentials against
 		},
 	};
 
-	const app = createApplication({ providers: [], services: createStorageBindings(options) });
+	const driver = createStorageDriver(snapshotStorageConfig(options));
 
 	try {
 		options.s3.endpoint = 'http://127.0.0.1:1';
 		options.s3.accessKeyId = 'redirected-key';
 		process.env.AWS_ENDPOINT = 'http://127.0.0.1:1';
 		process.env.AWS_REGION = 'redirected-region';
-		await app.start();
-		await app.run((scope) => scope.resolve(STORAGE_TOKEN).put('fixture.txt', 'data'));
+		await driver.put('fixture.txt', 'data');
 		expect(requests).toHaveLength(1);
 		expect(requests[0]?.headers.get('authorization')).toContain('Credential=original-key/');
 		expect(requests[0]?.headers.get('authorization')).toContain('/us-east-1/s3/');
@@ -277,7 +219,6 @@ test('S3 application assembly snapshots endpoint, region and credentials against
 			s3: { region: 'us-east-1', endpoint: 'https://s3.us-east-1.amazonaws.com' },
 		});
 	} finally {
-		await app.stop();
 		await server.stop(true);
 		for (const key of keys) {
 			const value = previous[key];

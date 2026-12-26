@@ -70,7 +70,6 @@ export type {
 	ApplicationCommand,
 	ApplicationCommandMap,
 	CommandArgument,
-	CommandCapabilities,
 	CommandContract,
 	CommandContracts,
 	CommandOption,

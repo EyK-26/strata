@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	isGlobalAdmin,
-	requireAuthenticatedUser,
-	resolveUserId,
-	ROLE_RANK,
-	roleAllows,
-} from '#core/auth/accessControl';
-import { runWithAuthUser } from '#core/auth/authContext';
+import { isGlobalAdmin, resolveUserId, ROLE_RANK, roleAllows } from '#core/auth/accessControl';
 import { ForbiddenError } from '#core/errors/http';
 
 describe('accessControl', () => {
@@ -30,20 +23,6 @@ describe('accessControl', () => {
 		expect(roleAllows('admin', 'member')).toBe(true);
 		expect(roleAllows('owner', 'admin')).toBe(true);
 		expect(ROLE_RANK.owner).toBeGreaterThan(ROLE_RANK.admin);
-	});
-
-	test('requireAuthenticatedUser throws when no user is in context', () => {
-		expect(() => requireAuthenticatedUser()).toThrow(ForbiddenError);
-		expect(() => requireAuthenticatedUser()).toThrow('Authentication required.');
-
-		runWithAuthUser({ isActive: true, authVersion: 0, id: 1, role: 'member' }, () => {
-			expect(requireAuthenticatedUser()).toEqual({
-				isActive: true,
-				authVersion: 0,
-				id: 1,
-				role: 'member',
-			});
-		});
 	});
 
 	test('resolveUserId validates numeric user ids', () => {

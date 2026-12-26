@@ -204,5 +204,4 @@ function renderHelp(command: string, contract: CommandContract, width = terminal
 	].join('\n');
 }
 
-export type { ListOptions };
-export { listData, renderHelp, renderList, VERBOSE_HELP };
+export { listData, renderHelp, renderList };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createCacheStore } from '#core/cache/createCacheStore';
-import { CacheRepository, createGuardedCache } from '#core/cache/repository';
+import { CacheRepository } from '#core/cache/repository';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -182,44 +182,6 @@ for (const driver of ['array', 'redis'] as const) {
 					).rejects.toThrow('ttlMs');
 					expect(calls).toBe(0);
 				}
-			});
-		});
-
-		test('scoped put and forever reject stale authority without mutating the backend', async () => {
-			await usingCache(async (backend) => {
-				let active = true;
-
-				const assertActive = () => {
-					if (!active) {
-						throw new Error('scope closed');
-					}
-				};
-
-				const scoped = createGuardedCache(backend, {
-					assertActive,
-					operation: async (work) => {
-						assertActive();
-
-						return work();
-					},
-				});
-
-				const tags = scoped.tags('orders');
-
-				await scoped.put('item', 1);
-				await tags.forever('tagged', 2);
-				active = false;
-				for (const call of [
-					() => scoped.put('item', 3),
-					() => scoped.forever('item', 3),
-					() => tags.put('tagged', 3),
-					() => tags.forever('tagged', 3),
-				]) {
-					await expect(call()).rejects.toThrow('scope closed');
-				}
-
-				expect(await backend.get('item')).toBe(1);
-				expect(await backend.get('tagged')).toBe(2);
 			});
 		});
 	});

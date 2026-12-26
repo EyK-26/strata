@@ -65,10 +65,6 @@ function createFieldEncryptionCodec(
 	});
 }
 
-function isFieldEncryptionEnabled(codec: FieldEncryptionCodec): boolean {
-	return codec.isFieldEncryptionEnabled();
-}
-
 function hashLookupValue(normalizedValue: string, key: Buffer): string {
 	return createHmac('sha256', key).update(normalizedValue).digest('hex');
 }
@@ -77,28 +73,8 @@ function normalizeEmail(email: string): string {
 	return email.trim().toLowerCase();
 }
 
-function protectEmail(email: string, codec: FieldEncryptionCodec) {
-	return codec.protectEmail(email);
-}
-
-function revealEmail(storedEmail: string, codec: FieldEncryptionCodec) {
-	return codec.revealEmail(storedEmail);
-}
-
-function emailLookupForQuery(email: string, codec: FieldEncryptionCodec) {
-	return codec.emailLookupForQuery(email);
-}
-
 export type { FieldEncryptionCodec };
-export {
-	createFieldEncryptionCodec,
-	emailLookupForQuery,
-	hashLookupValue,
-	isFieldEncryptionEnabled,
-	normalizeEmail,
-	protectEmail,
-	revealEmail,
-};
+export { createFieldEncryptionCodec, hashLookupValue, normalizeEmail };
 
 interface FieldEncryptionKeyringOptions {
 	/** Public stable identifiers; never reuse an ID for different key material. */

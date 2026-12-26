@@ -3,11 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { runWithAuthUser } from '#core/auth/authContext';
 import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 import { createAuthorizeMiddleware } from '#core/http/authorizeMiddleware';
-import { withJsonErrorHandling } from '#core/http/response';
 import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
 import { createApplication } from '#core/runtime/application';
 
 import { deferred } from '../fixtures/applicationOwnershipSupport';
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
 const request = () => new Request('http://example.test/records/1');
 

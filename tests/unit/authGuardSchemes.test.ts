@@ -4,7 +4,6 @@ import { createMetadataAuthManager } from '#bootstrap/auth/metadataAuthManager';
 import { roleAllows } from '#core/auth/accessControl';
 import {
 	absentAuth,
-	ApiTokenGuard,
 	authenticatedAuth,
 	type AuthGuard,
 	AuthManager,
@@ -15,6 +14,9 @@ import {
 } from '#core/auth/guard';
 import { hasMinimumOrgRole, runWithMembershipSnapshot } from '#core/auth/membershipContext';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
+
+import { ApiTokenGuard } from '../helpers/apiTokenGuard';
+import { stubSessionGuard } from '../helpers/stubSessionGuard';
 
 const request = (authorization?: string) =>
 	new Request('https://auth.example.test/', {
@@ -299,12 +301,11 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 			production: true,
 			allowDevHeaders: false,
 			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
-			hasSessionCredential: () => true,
-			readSession: () => {
+			sessionGuard: stubSessionGuard(() => {
 				session++;
 
-				return { userId: 1, role: 'member', authVersion: 0, issuedAt: Date.now() };
-			},
+				return { id: 1, role: 'member', authVersion: 0, isActive: true };
+			}),
 			abilities: { admin: [], member: [] },
 			roleAbilities: () => [],
 		},

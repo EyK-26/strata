@@ -441,15 +441,7 @@ function installGracefulShutdownSignals(
 	return uninstall;
 }
 
-export type {
-	GracefulShutdownOptions,
-	ShutdownSignalDecision,
-	ShutdownContext,
-	ShutdownFailure,
-	ShutdownHandler,
-	ShutdownPhase,
-	ShutdownResult,
-};
+export type { ShutdownHandler, ShutdownPhase };
 export {
 	createShutdownSignalPolicy,
 	installGracefulShutdownSignals,

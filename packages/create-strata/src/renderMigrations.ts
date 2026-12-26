@@ -1,16 +1,5 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
-/** Column fragments shared by the generated PostgreSQL schema migrations. */
-const SQL_COLUMNS = Object.freeze({
-	id: 'SERIAL PRIMARY KEY',
-	text: 'TEXT',
-	keyText: 'TEXT',
-	defaultText: 'TEXT',
-	timestamp: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-	timestampNull: 'TIMESTAMPTZ',
-	bool: 'BOOLEAN NOT NULL DEFAULT FALSE',
-});
-
 /** The development-only demo seed: `strata db:seed` or `strata migrate --seed`. */
 function renderSeedTs(): string {
 	return `import type { SeedContext } from "@getstrata/framework/application";
@@ -45,4 +34,4 @@ export default createAccountSchemaMigration("0002_account_schema", { rls: ${plan
 `;
 }
 
-export { SQL_COLUMNS, renderAccountSchemaMigration, renderFrameworkSchemaMigration, renderSeedTs };
+export { renderAccountSchemaMigration, renderFrameworkSchemaMigration, renderSeedTs };

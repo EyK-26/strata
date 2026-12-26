@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { browserCookieName } from '../security/purposeKey';
 
-import { effectiveAppEnv, type EnvRecord, isProductionEnv } from './appEnv';
+import { type EnvRecord, isProductionEnv } from './appEnv';
 
 function appKeyPrefix(env: EnvRecord = process.env): string {
 	return env.APP_KEY_PREFIX?.trim() || 'strata';
@@ -95,10 +95,6 @@ function smtpEhloHost(env: EnvRecord): string {
 	return safe || 'strata.local';
 }
 
-function siemEventType(env: EnvRecord): string {
-	return env.SIEM_EVENT_TYPE?.trim() || `${appKeyPrefix(env)}.audit`;
-}
-
 function appUserAgent(env: EnvRecord): string {
 	return env.APP_USER_AGENT?.trim() || appKeyPrefix(env);
 }
@@ -113,14 +109,6 @@ function webhookSignatureHeader(env: EnvRecord): string {
 
 function appDisplayName(env: EnvRecord = process.env): string {
 	return env.APP_NAME?.trim() || 'Strata';
-}
-
-function appEnv(env: EnvRecord): string {
-	return effectiveAppEnv(env);
-}
-
-function appUrl(env: EnvRecord): string {
-	return (env.APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, '');
 }
 
 function apiPrefix(env: EnvRecord): string {
@@ -146,14 +134,11 @@ export {
 	apiPrefix,
 	appCookieName,
 	appDisplayName,
-	appEnv,
 	appKeyPrefix,
-	appUrl,
 	appUserAgent,
 	otelServiceName,
 	requireConfiguredSecret,
 	requireSigningKey,
-	siemEventType,
 	smtpEhloHost,
 	webhookSignatureHeader,
 };

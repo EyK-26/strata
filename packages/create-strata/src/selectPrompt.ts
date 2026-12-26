@@ -540,7 +540,7 @@ async function promptMultiSelect<T extends string>(
 	);
 }
 
-export type { MultiSelectChoice, SelectChoice, SelectIo, SelectKeyEvent };
+export type { SelectIo };
 export {
 	consumeSelectKeys,
 	hasRawMode,
@@ -549,8 +549,5 @@ export {
 	promptConfirm,
 	promptMultiSelect,
 	promptSelect,
-	renderConfirmLines,
-	renderMultiSelectLines,
-	renderSelectLines,
 	resolveSelectIo,
 };

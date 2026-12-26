@@ -3,8 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { ValidationError } from '#core/errors/http';
 import { rule, validateObject, validationObjectSchema } from '#core/validation/rules';
 
-import * as barrel from '../../src/core/validation';
-
 describe('validateObject', () => {
 	test('returns validated values for a matching payload', () => {
 		const result = validateObject(
@@ -604,10 +602,6 @@ describe('nullable and dateTimeRule', () => {
 			}
 		});
 	}
-});
-
-test('the validation entrypoint offers the rules themselves', () => {
-	expect(barrel.rule).toBe(rule);
 });
 
 test('a bigint rule takes a signed 64-bit integer as text, whole', () => {

@@ -34,4 +34,3 @@ class ExportAuditLogsJob extends Job<ExportAuditLogsPayload> {
 
 export { ExportAuditLogsJob };
 export default ExportAuditLogsJob;
-export type { ExportAuditLogsPayload };

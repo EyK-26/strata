@@ -36,7 +36,7 @@ function validateFields<T>(
 	}
 }
 
-export interface AccountWebControllerOptions {
+interface AccountWebControllerOptions {
 	/** Send verification links when registering an account. */
 	readonly emailVerification?: boolean;
 	/** Offer passkeys on the sign-in page. */

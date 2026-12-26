@@ -3,6 +3,14 @@ import { describe, expect, test } from 'bun:test';
 import { SimpleCache } from '#core/cache/simpleCache';
 
 describe('SimpleCache', () => {
+	test('refuses a size that holds no entry', () => {
+		for (const maxEntries of [0, 1.5]) {
+			expect(() => new SimpleCache(1_000, maxEntries)).toThrow(
+				'maxEntries must be a positive integer.',
+			);
+		}
+	});
+
 	test('deduplicates inflight requests for the same key', async () => {
 		const cache = new SimpleCache(1_000, 10);
 

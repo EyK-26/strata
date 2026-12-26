@@ -113,7 +113,7 @@ function createQueueWorker(
 }
 
 export type { QueueHandoff, QueueIdentity } from './queueHandoff';
-export { createIdentityQueue, createQueueHandoff } from './queueHandoff';
+export { createQueueHandoff } from './queueHandoff';
 export type { QueueInvocation, QueueInvocationConfig, QueueServices } from './queueServices';
 export {
 	createFailedJobService,

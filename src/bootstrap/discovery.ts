@@ -694,7 +694,6 @@ async function misplacedDirectories(root: string): Promise<readonly string[]> {
 }
 
 export type {
-	DiscoveredJobClass,
 	DiscoverOptions,
 	Found,
 	JobManifestEntry,
@@ -705,7 +704,6 @@ export type {
 export {
 	discover,
 	importApplicationFile,
-	isDurableListener,
 	isListener,
 	isPolicyClass,
 	misplacedDirectories,

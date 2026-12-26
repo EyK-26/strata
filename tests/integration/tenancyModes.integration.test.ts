@@ -5,11 +5,7 @@ import { SQL } from 'bun';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createServiceToken } from '#core/contracts/token';
 import { createSqlOutboxBindings } from '#core/events/outbox/index';
-import {
-	ensurePostgresAppRole,
-	generatedRlsBootstrapSql,
-	POSTGRES_APP_ROLE_PASSWORD,
-} from '#core/tenant/enableTenantRls';
+import { generatedRlsBootstrapSql, POSTGRES_APP_ROLE_PASSWORD } from '#core/tenant/enableTenantRls';
 import { isRlsTenancy, isTenancyEnabled, readTenancyDriver } from '#core/tenant/tenancyConfig';
 import { currentTenantId } from '#core/tenant/tenantContext';
 
@@ -26,6 +22,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { SqlOutbox } from '../../src/core/events/outbox/sqlOutbox';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 const unavailable: PersistenceInvocation = async () => {
 	throw new Error('Rejected configuration must not invoke persistence.');

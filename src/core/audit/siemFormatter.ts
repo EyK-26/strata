@@ -78,5 +78,4 @@ function formatCefLine(event: SiemAuditEvent, displayName = 'Strata'): string {
 	return `CEF:0|${cefValue(displayName, true)}|API|1.0|${cefValue(event.action, true)}|${cefValue(event.subject_type, true)}|5|${extension}`;
 }
 
-export type { SiemAuditEvent };
 export { formatCefLine, formatSiemAuditEvent };

@@ -17,11 +17,12 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/create-strata/src/generate.ts';
-import { defaultLayers, exampleAppLayers } from '../../../packages/create-strata/src/presets.ts';
+import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
 import { renderAuthConfig } from '../../../packages/create-strata/src/renderAuth.ts';
 import { renderApplicationTs } from '../../../packages/create-strata/src/renderBootstrap.ts';
 import { renderEnvExample } from '../../../packages/create-strata/src/renderEnv.ts';
 import { renderHttpFiles } from '../../../packages/create-strata/src/renderHttp.ts';
+import { exampleAppLayers } from '../../../scripts/exampleApps.ts';
 import { createAccountSchemaMigration } from '../../../src/bootstrap/auth/accountSchema.ts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';

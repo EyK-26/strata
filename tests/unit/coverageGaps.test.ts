@@ -2,18 +2,11 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import { hashPassword, verifyPassword } from '#core/auth/password';
 import { Policy, PolicyGate } from '#core/auth/policy';
-import {
-	clearSessionCookie,
-	createSessionCookie,
-	readSessionUserId,
-	sessionCookieOptionsFromEnvironment,
-} from '#core/auth/sessionCookie';
+import { clearSessionCookie } from '#core/auth/sessionCookie';
 import { hashApiToken, resolveTokenPepper } from '#core/auth/tokenHash';
 import {
 	createFieldEncryptionCodec,
-	isFieldEncryptionEnabled,
 	normalizeEmail,
-	protectEmail,
 	resolveFieldEncryptionKeyring,
 } from '#core/crypto/fieldEncryption';
 import { defineFactory, Factory } from '#core/database/factory';
@@ -24,7 +17,6 @@ import { EventBus } from '#core/events/index';
 import { FailedJobService } from '#core/queue/failedJobService';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { guestCanViewResource, isPublicReadsEnabled } from '#core/security/publicReads';
 import { assertSafeOutboundUrl, isBlockedHostname } from '#core/security/safeUrl';
 import { parseScimTenantTokens } from '#core/security/scimTenantTokens';
 import { verifyStripeWebhookSignature } from '#core/security/stripeWebhook';
@@ -95,42 +87,10 @@ describe('coverage gap helpers', () => {
 		expect(missingPersistence.make()).toEqual({ value: 1 });
 	});
 
-	test('covers session cookie and oauth state edge branches', () => {
-		const cookie = createSessionCookie(
-			5,
-			{ authVersion: 0 },
-			sessionCookieOptionsFromEnvironment(process.env),
-		);
-
-		const request = new Request('http://example.test/', {
-			headers: { cookie: cookie.split(';')[0] ?? '' },
-		});
-
-		expect(readSessionUserId(request, sessionCookieOptionsFromEnvironment(process.env))).toBe(5);
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/'),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-		expect(clearSessionCookie(sessionCookieOptionsFromEnvironment(process.env))).toContain(
+	test('clears the session cookie', () => {
+		expect(clearSessionCookie({ cookieName: 'strata_session', production: false })).toContain(
 			'Max-Age=0',
 		);
-
-		const decoded = decodeURIComponent(cookie.split('=')[1]?.split(';')[0] ?? '');
-
-		const [userIdRaw, issuedAtRaw] = decoded.split('.');
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`${userIdRaw}.${issuedAtRaw}.`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
 	});
 
 	test('covers safe url, scim token parsing, and encryption helpers', () => {
@@ -145,9 +105,9 @@ describe('coverage gap helpers', () => {
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
 		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
-		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec({}))).toBeTypeOf('boolean');
+		expect(createFieldEncryptionCodec({}).isFieldEncryptionEnabled()).toBeTypeOf('boolean');
 		expect(resolveFieldEncryptionKeyring({})).toBeNull();
-		expect(protectEmail('plain@example.com', createFieldEncryptionCodec({})).storedEmail).toBe(
+		expect(createFieldEncryptionCodec({}).protectEmail('plain@example.com').storedEmail).toBe(
 			'plain@example.com',
 		);
 	});
@@ -285,8 +245,6 @@ describe('coverage gap helpers', () => {
 		expect(validateObject({ amount: 42, other: 1 }, { amount: [rule.optional()] })).toEqual({
 			amount: 42,
 		});
-		expect(isPublicReadsEnabled()).toBeTypeOf('boolean');
-		expect(guestCanViewResource()).toBe(isPublicReadsEnabled());
 
 		const hashed = await hashPassword('password');
 
@@ -299,12 +257,10 @@ describe('coverage gap helpers', () => {
 
 		process.env.FEATURE_FIELD_ENCRYPTION = 'true';
 		expect(
-			isFieldEncryptionEnabled(
-				createFieldEncryptionCodec({
-					FEATURE_FIELD_ENCRYPTION: 'true',
-					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-				}),
-			),
+			createFieldEncryptionCodec({
+				FEATURE_FIELD_ENCRYPTION: 'true',
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+			}).isFieldEncryptionEnabled(),
 		).toBe(true);
 	});
 });

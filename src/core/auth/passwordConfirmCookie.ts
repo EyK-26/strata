@@ -12,8 +12,6 @@ import { isValidAuthVersion, matchesAuthVersion } from './accountState';
 import { currentAuthUser, currentCredentialSource, isTokenCredential } from './authContext';
 import { sessionBrowserCookieName } from './sessionCookie';
 
-const PASSWORD_CONFIRM_COOKIE = 'strata_password_confirmed';
-
 /** Where a token or Basic client sends the proof back. Such clients keep no cookies. */
 const PASSWORD_CONFIRM_HEADER = 'X-Password-Confirmation';
 
@@ -282,23 +280,12 @@ function createPasswordConfirmCookie(
 	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${secure}`;
 }
 
-function clearPasswordConfirmCookie(
-	options: Pick<PasswordConfirmWriteOptions, 'production' | 'cookieName'>,
-): string {
-	const secure = options.production ? '; Secure' : '';
-
-	return `${browserCookieName(options.cookieName, options.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
-}
-
 export {
 	passwordConfirmEnvSchema,
-	clearPasswordConfirmCookie,
 	createPasswordConfirmCookie,
 	createPasswordConfirmToken,
 	DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS,
 	hasFreshPasswordConfirmation,
-	PASSWORD_CONFIRM_COOKIE,
-	PASSWORD_CONFIRM_HEADER,
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
 	usesHeaderConfirmation,

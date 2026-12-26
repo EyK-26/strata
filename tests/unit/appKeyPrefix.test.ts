@@ -4,13 +4,10 @@ import {
 	apiPrefix,
 	appCookieName,
 	appDisplayName,
-	appEnv,
 	appKeyPrefix,
-	appUrl,
 	appUserAgent,
 	otelServiceName,
 	requireConfiguredSecret,
-	siemEventType,
 	smtpEhloHost,
 	webhookSignatureHeader,
 } from '../../src/core/runtime/appKeyPrefix';
@@ -24,7 +21,6 @@ describe('appKeyPrefix', () => {
 		expect(appCookieName('session', env)).toBe('strata_session');
 		expect(appCookieName('csrf', env)).toBe('strata_csrf');
 		expect(smtpEhloHost(env)).toBe('strata.local');
-		expect(siemEventType(env)).toBe('strata.audit');
 		expect(appUserAgent(env)).toBe('strata');
 		expect(otelServiceName(env)).toBe('strata-api');
 		expect(webhookSignatureHeader(env)).toBe('x-strata-signature');
@@ -42,7 +38,6 @@ describe('appKeyPrefix', () => {
 			expect(appCookieName('session', env)).toBe('forum_session');
 			expect(appCookieName('mfa_pending', env)).toBe('forum_mfa_pending');
 			expect(smtpEhloHost(env)).toBe('forum.local');
-			expect(siemEventType(env)).toBe('forum.audit');
 			expect(appUserAgent(env)).toBe('forum');
 			expect(otelServiceName(env)).toBe('forum-api');
 			expect(webhookSignatureHeader(env)).toBe('x-forum-signature');
@@ -63,16 +58,13 @@ describe('appKeyPrefix', () => {
 
 		expect(smtpEhloHost(env)).toBe('mail.forum.test');
 		expect(smtpEhloHost({ MAIL_EHLO: '!!!' })).toBe('strata.local');
-		expect(siemEventType(env)).toBe('forum.siem');
 		expect(appUserAgent(env)).toBe('ForumBot/1.0');
 		expect(otelServiceName(env)).toBe('forum-web');
 		expect(webhookSignatureHeader(env)).toBe('x-forum-hook');
 		expect(appDisplayName(env)).toBe('Forum');
 	});
 
-	test('resolves app URL, env and API prefix from caller input', () => {
-		expect(appEnv({ NODE_ENV: 'test' })).toBe('test');
-		expect(appUrl({})).toBe('http://localhost:3000');
+	test('resolves the API prefix from caller input', () => {
 		expect(apiPrefix({})).toBe('/api/v1');
 
 		const env = {
@@ -82,8 +74,6 @@ describe('appKeyPrefix', () => {
 			APP_NAME: 'Forum',
 		};
 
-		expect(appEnv(env)).toBe('production');
-		expect(appUrl(env)).toBe('https://forum.test');
 		expect(apiPrefix(env)).toBe('/api/v2');
 		expect(apiPrefix({ API_PREFIX: '///' })).toBe('/api/v1');
 	});

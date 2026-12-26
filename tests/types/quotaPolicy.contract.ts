@@ -1,5 +1,6 @@
 import { defineApplication } from '#bootstrap/application';
 /** Checked against source and packed packages; never executed. */
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { createThrottleMiddleware, type ThrottleQuotaPolicy } from '#core/http/throttleMiddleware';
 import type { TenantContext } from '#core/tenant/tenantContext';
 import type { TenantResolver } from '#core/tenant/tenantMiddleware';
@@ -52,22 +53,15 @@ export function quotaContracts(): void {
 	});
 }
 
-import { createMemoryThrottleMiddleware } from '#core/http/memoryThrottleMiddleware';
-
 export function boundedMemoryContracts(): void {
-	const throttle = createMemoryThrottleMiddleware({
-		maxAttempts: 1,
-		decaySeconds: 60,
-		maxBuckets: 100,
-		pruneBatchSize: 4,
-	});
+	const store = createMemoryThrottleStore({ maxBuckets: 100, pruneBatchSize: 4 });
 
-	const retained: number = throttle.stats().retainedBuckets;
+	const retained: number = store.stats().retainedBuckets;
 
-	throttle.dispose();
+	store.dispose?.();
 	void retained;
 	// @ts-expect-error Capacity bounds are numeric.
-	createMemoryThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60, maxBuckets: 'unbounded' });
+	createMemoryThrottleStore({ maxBuckets: 'unbounded' });
 }
 
 import * as login from '#core/http/loginThrottleMiddleware';

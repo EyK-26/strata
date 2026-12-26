@@ -5,7 +5,7 @@ import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { Policy, PolicyDeniedError, PolicyGate } from '#core/auth/policy';
 import { NotFoundError, PreconditionFailedError, ValidationError } from '#core/errors/http';
 import { conditionalJsonResponse } from '#core/http/conditionalResponse';
-import { etagFromResource } from '#core/http/etag';
+import { etagFromModel } from '#core/http/etag';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	type RouteModelBindingPorts,
@@ -83,7 +83,7 @@ describe('securedBindRouteModel', () => {
 			updated_at: '2026-01-01T00:00:00.000Z',
 		};
 
-		const etag = etagFromResource(model);
+		const etag = etagFromModel(model);
 
 		const response = await handler({
 			params: { id: '1' },
@@ -150,7 +150,7 @@ describe('securedBindRouteModel', () => {
 			updated_at: '2026-01-01T00:00:00.000Z',
 		};
 
-		const etag = etagFromResource(model);
+		const etag = etagFromModel(model);
 
 		const handler = securedBindRouteModel(
 			'id',
@@ -297,7 +297,7 @@ test('an explicit ETag opt-out serves matching conditional requests without a va
 
 	const request = Object.assign(
 		new Request('https://example.test/widgets/1', {
-			headers: { 'if-none-match': etagFromResource(model) },
+			headers: { 'if-none-match': etagFromModel(model) },
 		}),
 		{ params: { id: '1' } },
 	);
@@ -333,7 +333,7 @@ test('relationships and appended data use the complete application representatio
 		ports,
 	);
 
-	const response = await untagged(send({ 'if-none-match': etagFromResource(order) }));
+	const response = await untagged(send({ 'if-none-match': etagFromModel(order) }));
 
 	expect(response.status).toBe(200);
 	expect(response.headers.has('etag')).toBe(false);

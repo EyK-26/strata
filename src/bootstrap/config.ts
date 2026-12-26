@@ -12,8 +12,6 @@ interface RuntimeSettings {
 
 const APPLICATION_SETTINGS = createServiceToken<RuntimeSettings>('application.settings');
 
-const DEFAULT_APP_PORT = 3000;
-
 export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
@@ -32,4 +30,4 @@ export {
 } from '#core/contracts/serviceTokens';
 
 export type { RuntimeSettings };
-export { APPLICATION_SETTINGS, DEFAULT_APP_PORT };
+export { APPLICATION_SETTINGS };

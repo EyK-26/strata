@@ -4,12 +4,12 @@ import { defineModel } from '#core/database/definitions';
 import { belongsToMany, hasManyThrough } from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 
-import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { getModelBinding, Model } from '../../../src/core/database/model';
 import { buildLimitedHasManyQuery } from '../../../src/core/database/querySelect';
 import { postgresDialect } from '../../../src/core/database/sqlDialects';
 import { TableQuery } from '../../../src/core/database/tableQuery';
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../../helpers/databaseConnection';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Parent = { id: number };

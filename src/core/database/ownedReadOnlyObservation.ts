@@ -119,5 +119,5 @@ function createOwnedReadOnlyObservation(
 	};
 }
 
-export type { ReadOnlyObservation, ReadOnlyObservationExecutor, ReadOnlyObservationOptions };
+export type { ReadOnlyObservation, ReadOnlyObservationExecutor };
 export { createOwnedReadOnlyObservation };

@@ -7,11 +7,6 @@ import {
 	createCookieSessionAuthManager,
 	type SessionUser,
 } from '#bootstrap/web/session';
-import {
-	createSessionCookie,
-	sessionCookieName,
-	sessionCookieOptionsFromEnvironment,
-} from '#core/auth/sessionCookie';
 import { UnauthorizedError } from '#core/errors/http';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
@@ -195,20 +190,6 @@ describe('CookieSessionGuard', () => {
 				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
 			).toEqual({ isActive: true, authVersion: 0, id: 9, role: 'admin' });
 			expect(cookie.startsWith('strata_session=')).toBe(true);
-
-			const hmacCookie =
-				createSessionCookie(
-					9,
-					{ authVersion: 0 },
-					sessionCookieOptionsFromEnvironment(process.env),
-				).split(';')[0] ?? '';
-
-			expect(hmacCookie.startsWith(`${sessionCookieName(process.env)}=`)).toBe(true);
-			expect(
-				await auth.resolve(
-					new Request('http://example.test/', { headers: { cookie: hmacCookie } }),
-				),
-			).toBeNull();
 		});
 	});
 

@@ -3,7 +3,7 @@ import { assertPage } from '../react/assertPage';
 
 const SHOWN = 2_000;
 
-export interface SentRequest {
+interface SentRequest {
 	readonly method: string;
 	readonly path: string;
 	/** Who sent it, as the failure message names them. */

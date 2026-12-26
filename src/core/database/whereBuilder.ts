@@ -117,5 +117,5 @@ class WhereBuilder<
 	}
 }
 
-export type { ExistsClause, WhereNode };
+export type { WhereNode };
 export { WhereBuilder };

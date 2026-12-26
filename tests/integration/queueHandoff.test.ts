@@ -10,10 +10,11 @@ import {
 	runQueueJob,
 	snapshotQueueJobEnvelope,
 } from '../../src/core/queue/jobRunner';
-import { createIdentityQueue, createQueueHandoff } from '../../src/core/queue/queueHandoff';
+import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import { ResilientQueue } from '../../src/core/queue/resilientQueue';
 import { defined } from '../helpers/defined';
+import { createIdentityQueue } from '../helpers/identityQueue';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 const identity = {
@@ -26,30 +27,6 @@ const resolveTenant = async (id: number) => ({ id, slug: `tenant-${id}` });
 const key = new Uint8Array(32).fill(71);
 
 const policy = { maxAttempts: 2, backoffMs: 0 };
-
-test('identity dispatch refuses to sign an unregistered job before calling the queue', async () => {
-	class Unregistered extends Job {
-		async handle() {
-			throw new Error('Unregistered work must not run');
-		}
-	}
-
-	let dispatched = false;
-
-	const queue = createIdentityQueue(
-		{
-			async dispatch() {
-				dispatched = true;
-			},
-		},
-		new JobRegistry(),
-		createQueueHandoff({ key, audience: 'app-a' }),
-		identity,
-	);
-
-	await expect(queue.dispatch(new Unregistered(), {})).rejects.toThrow('Job is not registered');
-	expect(dispatched).toBe(false);
-});
 
 test('a job the registry cannot construct is recorded under its name and never retried', async () => {
 	await withQueuePersistence(async (fixture) => {
@@ -87,7 +64,7 @@ test('a job the registry cannot construct is recorded under its name and never r
 });
 
 describe('authenticated queue identity handoff', () => {
-	test('snapshots explicit identity, enters fresh owned attempts after producer execution closes, retries stable identity', async () => {
+	test('enters fresh owned attempts for the signed identity and retries it unchanged', async () => {
 		await withQueuePersistence(async (fixture) => {
 			const handoff = createQueueHandoff({ key, audience: 'app-a' });
 
@@ -135,15 +112,8 @@ describe('authenticated queue identity handoff', () => {
 
 			const queue = new ResilientQueue(services, registry, policy);
 
-			const mutable = structuredClone(identity);
+			const dispatcher = createIdentityQueue(queue, registry, handoff, identity);
 
-			let dispatcher!: ReturnType<typeof createIdentityQueue>;
-
-			await fixture.application.run({ kind: 'request', ...mutable }, () => {
-				dispatcher = createIdentityQueue(queue, registry, handoff, mutable);
-			});
-			mutable.actor.claims.id = 999;
-			mutable.tenant.id = 999;
 			await dispatcher.dispatch(job, { value: 3 });
 			await queue.close();
 			expect(attempts).toBe(2);

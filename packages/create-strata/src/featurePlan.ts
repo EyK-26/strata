@@ -19,7 +19,7 @@ import {
 
 type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
 
-export interface FeatureRequirement {
+interface FeatureRequirement {
 	readonly feature: keyof CorporateExtras | 'passkeys' | 'tenancy:rls' | 'auth:accounts';
 	readonly capability:
 		| 'database:postgres'

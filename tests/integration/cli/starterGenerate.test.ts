@@ -2,6 +2,7 @@ import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
 import { generateTotp } from '#core/security/totp';
 
+import { exampleAppLayers } from '../../../scripts/exampleApps.ts';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
@@ -70,7 +71,7 @@ import {
 	parseCreateStrataArgs,
 	usage,
 } from '../../../packages/create-strata/src/parseArgs.ts';
-import { defaultLayers, exampleAppLayers } from '../../../packages/create-strata/src/presets.ts';
+import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
 import {
 	type Prompter,
 	promptLayers,

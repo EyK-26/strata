@@ -8,9 +8,9 @@ import { defineModel, Model } from '#core/database/model';
 import { Schema } from '#core/database/schema/index';
 import { defineTable } from '#core/database/table';
 
-import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../helpers/databaseConnection';
 import { defined } from '../helpers/defined';
 
 for (const driver of ['pgsql'] as const) {

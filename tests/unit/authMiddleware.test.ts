@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { MEMBER_ABILITIES } from '#core/auth/abilityCatalog';
-import { currentAuthUser, currentCredentialSource } from '#core/auth/authContext';
-import { authenticatedAuth } from '#core/auth/authOutcome';
-import { ApiTokenGuard, AuthManager, GuestGuard } from '#core/auth/guard';
-import { createAuthMiddleware } from '#core/http/authMiddleware';
-import { composeMiddleware } from '#core/http/middleware';
+import { AuthManager, GuestGuard } from '#core/auth/guard';
 
 import {
 	enableDevAuthHeaders,
@@ -43,52 +39,4 @@ describe('GuestGuard', () => {
 			emailVerifiedAt: null,
 		});
 	});
-});
-
-describe('createAuthMiddleware', () => {
-	test('stores the authenticated user in ALS without identity response headers', async () => {
-		const auth = new AuthManager(
-			new ApiTokenGuard({
-				token: 'secret-token',
-				user: { isActive: true, authVersion: 0, id: 42, role: 'admin' },
-			}),
-		);
-
-		const handler = composeMiddleware(createAuthMiddleware(auth))(async () => {
-			return Response.json({
-				id: currentAuthUser()?.id,
-				source: currentCredentialSource(),
-			});
-		});
-
-		const response = await handler(
-			new Request('http://example.test/organizations', {
-				headers: { authorization: 'Bearer secret-token' },
-			}),
-		);
-
-		expect(response.headers.get('x-authenticated-user-id')).toBeNull();
-		expect(await response.json()).toEqual({ id: 42, source: 'bearer' });
-	});
-});
-
-test('authentication middleware accepts an authenticate-only adapter', async () => {
-	const request = new Request('http://example.test');
-
-	const middleware = createAuthMiddleware({
-		authenticate: async (received) => {
-			expect(received).toBe(request);
-
-			return authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'session');
-		},
-	});
-
-	const response = await middleware(request, async () => {
-		expect(currentAuthUser()?.id).toBe('custom');
-		expect(currentCredentialSource()).toBe('session');
-
-		return new Response('ok');
-	});
-
-	expect(response.status).toBe(200);
 });

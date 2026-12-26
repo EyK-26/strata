@@ -187,19 +187,5 @@ class GitHubOAuthProvider implements OAuthProvider {
 	}
 }
 
-class MockOAuthProvider implements OAuthProvider {
-	readonly name = 'mock';
-
-	constructor(private readonly profile: OAuthProfile) {}
-
-	async exchangeCode(code: string): Promise<OAuthProfile> {
-		if (code !== 'valid-code') {
-			throw new Error('Invalid OAuth code.');
-		}
-
-		return this.profile;
-	}
-}
-
 export type { GitHubOAuthOptions };
-export { GitHubOAuthProvider, MockOAuthProvider };
+export { GitHubOAuthProvider };

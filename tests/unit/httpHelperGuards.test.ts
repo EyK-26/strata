@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError } from '#core/errors/http';
-import { pageContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
+import { resolveHtmlContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
 import { applyConditionalGet } from '#core/http/etag';
 import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { sanitizeInternalPath } from '#core/http/safeInternalPath';
@@ -10,7 +10,7 @@ import { redirectResponse } from '#core/view/htmlResponse';
 
 describe('pageContentSecurityPolicy', () => {
 	test('serializes the page baseline without inline allowances', () => {
-		expect(pageContentSecurityPolicy()).toBe(
+		expect(resolveHtmlContentSecurityPolicy({ frontendMode: 'react' })).toBe(
 			"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
 				"img-src 'self' data: https:; font-src 'self'; media-src 'self' https:; " +
 				'frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com; ' +
@@ -19,7 +19,7 @@ describe('pageContentSecurityPolicy', () => {
 	});
 
 	test('adds the request nonce to script and style sources', () => {
-		const policy = pageContentSecurityPolicy('abc123');
+		const policy = resolveHtmlContentSecurityPolicy({ frontendMode: 'react', nonce: 'abc123' });
 
 		expect(policy).toContain("script-src 'self' 'nonce-abc123'");
 		expect(policy).toContain("style-src 'self' 'nonce-abc123'");

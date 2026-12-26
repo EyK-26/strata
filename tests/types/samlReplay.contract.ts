@@ -1,7 +1,6 @@
 /** Explicit replay authority is separate from pure environment metadata; never executed. */
 import {
 	createSamlServiceProvider,
-	InMemorySamlAssertionReplayStore,
 	type SamlServiceProviderConfig,
 	type SamlServiceProviderOptions,
 } from '#core/auth/saml/samlServiceProvider';
@@ -9,7 +8,7 @@ import {
 export function samlReplayContracts(config: SamlServiceProviderConfig) {
 	const options: SamlServiceProviderOptions = {
 		...config,
-		replayStore: new InMemorySamlAssertionReplayStore(),
+		replayStore: { consume: async () => {} },
 	};
 
 	createSamlServiceProvider(options);

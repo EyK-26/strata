@@ -2,127 +2,11 @@ import { RedisClient } from 'bun';
 
 import {
 	DEFAULT_QUEUE_VISIBILITY_MS,
-	type QueueConfig,
 	type QueueRuntimeConfig,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
-import type { QueueServices } from './queueServices';
-import type { QueueWorkerTransport } from './queueWorkerTransport';
-import {
-	readStreamQueueDepth,
-	STREAM_GROUP,
-	streamDeadLetterKey,
-	streamQueueKey,
-	streamRetryKey,
-} from './redisQueue';
+import { STREAM_GROUP, streamDeadLetterKey, streamQueueKey, streamRetryKey } from './redisQueue';
 import { defaultQueueKeys } from './redisQueueKeys';
-
-interface QueueDepthMetrics {
-	high: number;
-	default: number;
-	low: number;
-	total: number;
-}
-
-interface QueueMetricsSnapshot {
-	driver: string;
-	pending: QueueDepthMetrics;
-	failedCount: number;
-}
-
-/**
- * Reconnection attempts for a client that serves one command's reads. Bun 1.5 otherwise keeps
- * retrying a silent, busy or refusing server for almost four minutes; three retries give up
- * within about half a second.
- */
-const ONE_SHOT_REDIS_RETRIES = 3;
-
-async function readRedisQueueDepth(
-	redisUrl: string,
-	queueKeys: QueueRuntimeConfig['queueKeys'] = defaultQueueKeys(),
-): Promise<QueueDepthMetrics> {
-	const keys = snapshotQueueRuntimeConfig({
-		queueKeys,
-		visibilityMs: DEFAULT_QUEUE_VISIBILITY_MS,
-	}).queueKeys;
-
-	const client = new RedisClient(redisUrl, { maxRetries: ONE_SHOT_REDIS_RETRIES });
-
-	let high: number;
-
-	let defaultQueue: number;
-
-	let low: number;
-
-	try {
-		const readDepth = async (key: string) => readStreamQueueDepth(client, key);
-
-		[high, defaultQueue, low] = await Promise.all([
-			readDepth(keys[0]),
-			readDepth(keys[1]),
-			readDepth(keys[2]),
-		]);
-	} finally {
-		client.close();
-	}
-
-	return {
-		high: Number(high ?? 0),
-		default: Number(defaultQueue ?? 0),
-		low: Number(low ?? 0),
-		total: Number(high ?? 0) + Number(defaultQueue ?? 0) + Number(low ?? 0),
-	};
-}
-
-interface QueueMetricsOptions {
-	readonly driver: QueueConfig['driver'];
-	readonly redisUrl?: string;
-	readonly queueKeys?: QueueRuntimeConfig['queueKeys'];
-}
-
-async function collectQueueMetrics(
-	failedJobs: Pick<QueueServices, 'countForMetrics'>,
-	options: QueueMetricsOptions = { driver: 'sync' },
-): Promise<QueueMetricsSnapshot> {
-	const { driver, redisUrl } = options;
-
-	const failedCount = await failedJobs.countForMetrics();
-
-	if (driver !== 'redis') {
-		return {
-			driver,
-			pending: {
-				high: 0,
-				default: 0,
-				low: 0,
-				total: 0,
-			},
-			failedCount,
-		};
-	}
-
-	if (!redisUrl) {
-		return {
-			driver,
-			pending: {
-				high: 0,
-				default: 0,
-				low: 0,
-				total: 0,
-			},
-			failedCount,
-		};
-	}
-
-	return {
-		driver,
-		pending: await readRedisQueueDepth(redisUrl, options.queueKeys),
-		failedCount,
-	};
-}
-
-export type { QueueDepthMetrics, QueueMetricsOptions, QueueMetricsSnapshot };
-export { collectQueueMetrics, readRedisQueueDepth };
 
 interface RedisQueueSnapshotOptions {
 	queueKeys?: QueueRuntimeConfig['queueKeys'];
@@ -392,22 +276,3 @@ export type {
 export { createFailedJobMetricsCollector, renderFailedJobMetrics } from './failedJobMetrics';
 export type { QueuePrioritySnapshot, RedisQueueSnapshot, RedisQueueSnapshotOptions };
 export { INFLIGHT_SAMPLE_LIMIT, readRedisQueueSnapshot, renderRedisQueueMetrics };
-
-/** Operations-only dashboard data. Redis, failure storage and worker snapshots are sampled independently. */
-export async function readQueueDashboard(
-	redisUrl: string,
-	failedJobs: Pick<QueueServices, 'countForMetrics'>,
-	options: RedisQueueSnapshotOptions & { worker?: Pick<QueueWorkerTransport, 'snapshot'> } = {},
-) {
-	const [snapshot, failedCount] = await Promise.all([
-		readRedisQueueSnapshot(redisUrl, options),
-		failedJobs.countForMetrics(),
-	]);
-
-	return {
-		...snapshot,
-		failedCount,
-		worker: options.worker?.snapshot() ?? null,
-		observedAtMs: Date.now(),
-	};
-}

@@ -3,16 +3,13 @@
 import type { AuthReader } from '#core/auth/authReader';
 import { BasicAuthGuard } from '#core/auth/basicAuthGuard';
 import { DatabaseTokenGuard } from '#core/auth/guard';
-import { SessionGuard } from '#core/auth/sessionGuard';
 import type {
 	AuthAccountLookup,
 	AuthBearerResolver,
 	AuthCredentialVerifier,
 	AuthEmailLookup,
-	AuthSessionValidity,
 } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
-import { createAuthMiddleware } from '#core/http/authMiddleware';
 import { createRequireAuthMiddleware } from '#core/http/requireAuthMiddleware';
 
 export function authCapabilityContracts(
@@ -20,23 +17,10 @@ export function authCapabilityContracts(
 	tokens: AuthBearerResolver,
 	emailLookup: AuthEmailLookup,
 	credentials: AuthCredentialVerifier,
-	validity: AuthSessionValidity,
 ) {
 	const persistRecovery = async () => false;
 
 	new DatabaseTokenGuard(tokens);
-	new SessionGuard(accounts, {
-		read: () => null,
-		hasCredential: () => false,
-		abilities: () => [],
-		validity,
-	});
-	new SessionGuard(accounts, {
-		read: () => null,
-		hasCredential: () => false,
-		abilities: () => [],
-		validity: null,
-	});
 	new BasicAuthGuard({
 		mfaSecrets: createMfaSecretCodec(process.env),
 		accounts,
@@ -51,13 +35,6 @@ export function authCapabilityContracts(
 	});
 	// @ts-expect-error An account lookup is not a bearer resolver.
 	new DatabaseTokenGuard(accounts);
-	new SessionGuard(
-		// @ts-expect-error A bearer resolver is not an account lookup.
-		tokens,
-		{ read: () => null, hasCredential: () => false, abilities: () => [], validity: null },
-	);
-	// @ts-expect-error Session registry selection is explicit, including account-only null.
-	new SessionGuard(accounts, { read: () => null, hasCredential: () => false, abilities: () => [] });
 	// @ts-expect-error Basic requires at least one credential lookup capability.
 	new BasicAuthGuard({ mfaSecrets: createMfaSecretCodec(process.env), accounts, persistRecovery });
 }
@@ -67,10 +44,7 @@ export function middlewareCapabilityContracts(
 	authenticator: Pick<AuthReader, 'authenticate'>,
 	checker: Pick<AuthReader, 'check'>,
 ) {
-	createAuthMiddleware(authenticator);
 	createRequireAuthMiddleware(checker);
-	// @ts-expect-error A checker cannot authenticate and establish an identity.
-	createAuthMiddleware(checker);
 	// @ts-expect-error Authentication outcomes do not replace the boolean check capability.
 	createRequireAuthMiddleware(authenticator);
 }

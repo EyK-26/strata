@@ -8,7 +8,6 @@ import { validateUploadFile } from '#core/http/parseMultipartUpload';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { withMiddleware } from '#core/http/routeMiddleware';
 import { createThrottleMiddleware } from '#core/http/throttleMiddleware';
-import { isPublicReadsEnabled } from '#core/security/publicReads';
 import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -210,8 +209,6 @@ test('public upload, token expiry and public-read helpers consume explicit polic
 	).toBe(5);
 	expect(resolveDefaultTokenExpiryDays('7')).toBe(7);
 	expect(resolveDefaultTokenExpiryDays()).toBe(30);
-	expect(isPublicReadsEnabled(true)).toBe(true);
-	expect(isPublicReadsEnabled()).toBe(false);
 });
 
 test('native HTTP preflights retain independent owner policies after ambient environment changes', async () => {

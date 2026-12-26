@@ -999,14 +999,10 @@ const rule = Object.freeze({
 });
 
 export type {
-	DatabaseRule,
 	DatabaseRules,
-	IntegerValidationOptions,
-	NumberValidationOptions,
 	ValidatedObject,
 	ValidationRule,
 	ValidationSchema,
 	ValueValidationRule,
 };
 export { exists, rule, unique, validateDatabaseRules, validateObject, validationObjectSchema };
-export { createTranslator } from './translator';

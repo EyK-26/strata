@@ -2,13 +2,11 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import {
-	ensurePostgresAppRole,
-	grantPostgresAppRolePrivileges,
-} from '#core/tenant/enableTenantRls';
+import { grantPostgresAppRolePrivileges } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { type PostgresSql, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
 

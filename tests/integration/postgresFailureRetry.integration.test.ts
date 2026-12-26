@@ -9,10 +9,14 @@ import {
 	isUniqueConstraintError,
 	mapDatabaseError,
 	PersistenceError,
-	retryTransient,
 } from '#core/database/errors';
+import { DB } from '#core/database/model';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
+import { deferUntilCommit } from '#core/database/transactionSession';
 import { mapDatabaseHttpError } from '#core/http/databaseError';
+import { Job } from '#core/queue/index';
+import { JobRegistry } from '#core/queue/jobRegistry';
+import { ResilientQueue } from '#core/queue/resilientQueue';
 import { createApplication } from '#core/runtime/application';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -68,80 +72,200 @@ test('Bun PostgreSQL errors retain their native SQLSTATE and safe uniqueness con
 	}, 'retry_error');
 });
 
-test('explicit idempotent retry resolves a real PostgreSQL serialization conflict', async () => {
+test('DB.transaction runs a serialization conflict again, without the failed attempt effects', async () => {
 	await withIsolatedPostgres(async (database) => {
-		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 3 });
-
-		let snapshotReady!: () => void;
-
-		let release!: () => void;
-
-		const snapshot = new Promise<void>((resolve) => {
-			snapshotReady = resolve;
+		const app = createApplication({
+			providers: [],
+			services: createDatabaseBindings({
+				default: 'main',
+				connections: { main: isolatedConnection(database, 2) },
+			}),
 		});
 
-		const competitorFinished = new Promise<void>((resolve) => {
-			release = resolve;
-		});
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
-		let pending: Promise<number> | undefined;
+		const jobs = new JobRegistry();
+
+		const ran: number[] = [];
+
+		class Record extends Job<{ attempt: number }> {
+			override async handle({ attempt }: { attempt: number }) {
+				ran.push(attempt);
+			}
+		}
+
+		const record = new Record();
+
+		jobs.register('test.record', () => record);
+		jobs.track('test.record', record);
 
 		try {
+			await app.start();
 			await sql.unsafe('CREATE TABLE retry_rows (id integer PRIMARY KEY, value integer NOT NULL)');
 			await sql.unsafe('INSERT INTO retry_rows VALUES (1, 0)');
-			const failures: unknown[] = [];
+			await app.run(async (scope) => {
+				const selected = scope.resolve(DATABASE_SESSION_TOKEN);
 
-			let attempts = 0;
+				const queue = new ResilientQueue(
+					{
+						recordFailure: async () => ({}) as never,
+						recordRetryFailure: async () => ({}) as never,
+						runAttempt: (_envelope, context, work) => work(context),
+					},
+					jobs,
+					undefined,
+					undefined,
+					deferUntilCommit,
+				);
 
-			pending = retryTransient(
-				async (attempt) => {
-					attempts++;
-					try {
-						return await sql.begin('ISOLATION LEVEL SERIALIZABLE', async (transaction) => {
-							await transaction.unsafe('SELECT value FROM retry_rows WHERE id = 1');
+				const committed: number[] = [];
+
+				let attempts = 0;
+
+				const value = await DB.run(selected, () =>
+					DB.transaction(
+						async (tx) => {
+							const attempt = ++attempts;
+
+							const read = async () =>
+								(
+									await tx.execute<{ value: number }>({
+										text: 'SELECT value FROM retry_rows WHERE id = 1',
+										params: [],
+									})
+								)[0]?.value;
+
+							await read();
+							tx.afterCommit(() => {
+								committed.push(attempt);
+							});
+							await queue.dispatch(record, { attempt });
 
 							if (attempt === 1) {
-								snapshotReady();
-								await competitorFinished;
+								await sql.unsafe('UPDATE retry_rows SET value = value + 1 WHERE id = 1');
 							}
 
-							const rows = await transaction.unsafe<Array<{ value: number }>>(
-								'UPDATE retry_rows SET value = value + 1 WHERE id = 1 RETURNING value',
-							);
+							await tx.execute({
+								text: 'UPDATE retry_rows SET value = value + 1 WHERE id = 1',
+								params: [],
+							});
 
-							if (!rows[0]) {
-								throw new Error('Expected the updated retry row.');
-							}
+							return read();
+						},
+						{ isolation: 'serializable', attempts: 3 },
+					),
+				);
 
-							return rows[0].value;
-						});
-					} catch (error) {
-						failures.push(error);
-						throw error;
-					}
-				},
-				{ idempotent: true, maxAttempts: 3, delayMs: 0 },
-			);
+				expect(value).toBe(2);
+				expect(attempts).toBe(2);
+				expect(committed).toEqual([2]);
+				expect(ran).toEqual([2]);
 
-			await Promise.race([
-				snapshot,
-				pending.then(() => {
-					throw new Error('Transaction completed before taking its snapshot.');
-				}),
-			]);
-			await sql.unsafe('UPDATE retry_rows SET value = value + 1 WHERE id = 1');
-			release();
-			expect(await pending).toBe(2);
-			expect(attempts).toBe(2);
-			expect(failures).toHaveLength(1);
-			expect(classifyPostgresFailure(failures[0])?.sqlState).toBe('40001');
+				await DB.run(selected, async () => {
+					expect(await DB.transaction(async () => 'ran', { attempts: undefined })).toBe('ran');
+				});
+
+				await DB.run(selected, () =>
+					DB.transaction(async () => {
+						await expect(DB.transaction(async () => {}, { attempts: 2 })).rejects.toThrow(
+							'outermost transaction',
+						);
+					}),
+				);
+			});
 		} finally {
-			release();
-			await pending?.catch(() => {});
 			await sql.close();
+			await app.stop();
 		}
 	}, 'retry_conflict');
 });
+
+test.each(['a deadlock', 'a conflict found at COMMIT'])(
+	'DB.transaction runs %s between two transactions again',
+	async (failure) => {
+		await withIsolatedPostgres(async (database) => {
+			const app = createApplication({
+				providers: [],
+				services: createDatabaseBindings({
+					default: 'main',
+					connections: { main: isolatedConnection(database, 2) },
+				}),
+			});
+
+			const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
+
+			const met = Promise.withResolvers<void>();
+
+			const committed: number[] = [];
+
+			let runs = 0;
+
+			/** Neither side goes on before both have done their first half. */
+			async function meet() {
+				if (++runs === 2) {
+					met.resolve();
+				}
+
+				await met.promise;
+			}
+
+			const add = (id: number) => ({
+				text: 'UPDATE pair_rows SET value = value + 1 WHERE id = $1',
+				params: [id],
+			});
+
+			try {
+				await app.start();
+				await sql.unsafe('CREATE TABLE pair_rows (id integer PRIMARY KEY, value integer NOT NULL)');
+				await sql.unsafe('INSERT INTO pair_rows VALUES (1, 0), (2, 0)');
+				await app.run(async (scope) => {
+					const selected = scope.resolve(DATABASE_SESSION_TOKEN);
+
+					const side = (own: number, other: number) =>
+						DB.run(selected, () =>
+							DB.transaction(
+								async (tx) => {
+									tx.afterCommit(() => {
+										committed.push(own);
+									});
+
+									if (failure === 'a deadlock') {
+										await tx.execute(add(own));
+										await meet();
+										await tx.execute(add(other));
+
+										return;
+									}
+
+									// Each side reads what the other writes: only COMMIT can tell.
+									await tx.execute({ text: 'SELECT sum(value) FROM pair_rows', params: [] });
+									await tx.execute(add(own));
+									await meet();
+								},
+								{
+									attempts: 4,
+									...(failure === 'a deadlock' ? {} : { isolation: 'serializable' as const }),
+								},
+							),
+						);
+
+					await Promise.all([side(1, 2), side(2, 1)]);
+				});
+				expect(runs).toBe(3);
+				expect(committed.toSorted()).toEqual([1, 2]);
+				const both = failure === 'a deadlock' ? 2 : 1;
+
+				expect([...(await sql`SELECT value FROM pair_rows ORDER BY id`)]).toEqual([
+					{ value: both },
+					{ value: both },
+				]);
+			} finally {
+				await sql.close();
+				await app.stop();
+			}
+		}, 'retry_pair');
+	},
+);
 
 test('PostgreSQL deferred FK and unique errors prove rollback only at outer commit', async () => {
 	await withIsolatedPostgres(async (database) => {
@@ -184,11 +308,11 @@ test('PostgreSQL deferred FK and unique errors prove rollback only at outer comm
 				] as const) {
 					let attempts = 0;
 
-					const failure = await retryTransient(
-						() => {
-							attempts++;
+					const failure = await DB.run(selected, () =>
+						DB.transaction(
+							async (root) => {
+								attempts++;
 
-							return selected.transaction(async (root) => {
 								const nested = await root.transaction(async (child) => {
 									await child.execute({
 										text: 'INSERT INTO commit_children VALUES (2, $1, $2)',
@@ -204,9 +328,9 @@ test('PostgreSQL deferred FK and unique errors prove rollback only at outer comm
 								expect(nested).toBe('savepoint released');
 
 								return 'business finished';
-							});
-						},
-						{ idempotent: true, delayMs: 0 },
+							},
+							{ attempts: 3 },
+						),
 					).catch((error: unknown) => error);
 
 					expect(failure).toBeInstanceOf(PersistenceError);

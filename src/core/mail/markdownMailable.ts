@@ -26,5 +26,4 @@ async function sendMarkdownMail(mailer: MailSender, input: MarkdownMailableInput
 	await mailer.send(buildMarkdownMailMessage(input));
 }
 
-export type { MarkdownMailableInput };
 export { buildMarkdownMailMessage, sendMarkdownMail };

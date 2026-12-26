@@ -3,25 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import type { AuthAccountLookup } from '#core/contracts/authUserDirectory';
 import {
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
-	isAbilityChecker,
 	isAuthUserDirectory,
 	resolveAuthUserDirectory,
 } from '#core/contracts/serviceTokens';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
-
-describe('isAbilityChecker', () => {
-	test('accepts objects exposing both ability methods', () => {
-		expect(isAbilityChecker({ tokenCan: () => true, requireAbility: () => undefined })).toBe(true);
-	});
-
-	test('rejects non-objects and objects missing an ability method', () => {
-		expect(isAbilityChecker(null)).toBe(false);
-		expect(isAbilityChecker('checker')).toBe(false);
-		expect(isAbilityChecker({ tokenCan: () => true })).toBe(false);
-		expect(isAbilityChecker({ tokenCan: true, requireAbility: () => undefined })).toBe(false);
-	});
-});
 
 describe('resolveAuthUserDirectory', () => {
 	test('is null when no directory is registered', () => {

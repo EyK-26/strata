@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { assertAppDependenciesComplete, resolveService } from '#core/contracts/di';
+import { assertAppDependenciesComplete } from '#core/contracts/di';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { createServiceToken } from '#core/contracts/token';
 
@@ -64,7 +64,7 @@ describe('core contracts', () => {
 		expect(container.resolve(sameName).count).toBe(11);
 		const dependencies = { container, invoke, cache: {} as never, storage: {} as never };
 
-		expect(resolveService(dependencies, token).count).toBe(10);
+		expect(dependencies.container.resolve(token).count).toBe(10);
 		expect(() => container.resolve(createServiceToken<number>('missing'))).toThrow(
 			'Service "missing" is not registered.',
 		);
@@ -93,24 +93,6 @@ describe('core contracts', () => {
 			'Application persistence invocation must be a function.',
 		);
 		expect(() => assertAppDependenciesComplete({ ...base, invoke })).not.toThrow();
-	});
-
-	test('resolveService reads from the app dependency container', () => {
-		const container = new ServiceContainer();
-
-		container.set(Demo, 'value');
-
-		expect(
-			resolveService<string>(
-				{
-					container,
-					invoke,
-					cache: {} as never,
-					storage: {} as never,
-				},
-				Demo,
-			),
-		).toBe('value');
 	});
 });
 

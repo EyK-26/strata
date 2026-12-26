@@ -13,8 +13,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { scaffoldCommands } from '#cli/scaffold';
 import { renderModuleScaffold } from '#cli/scaffold/renderModule';
+
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 async function workspace(
 	run: (root: string, command: (...args: string[]) => Promise<void>) => Promise<void>,

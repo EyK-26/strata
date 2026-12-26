@@ -22,6 +22,18 @@ describe('createCacheStore', () => {
 		expect(await store.get<string>('key')).toBe('value');
 	});
 
+	test('refuses a driver it does not know', () => {
+		expect(() => createCacheStore({ driver: 'memcached' as never, ttlMs: 1_000 })).toThrow(
+			'Unknown cache driver.',
+		);
+	});
+
+	test('a tenant-scoped store refuses an empty lock name', async () => {
+		const store = createCacheStore({ driver: 'array', ttlMs: 1_000 });
+
+		await expect(store.lock('', 1_000, async () => 1)).rejects.toThrow('nonempty lock name');
+	});
+
 	test('requires REDIS_URL when the redis driver is selected', () => {
 		expect(() =>
 			createCacheStore({

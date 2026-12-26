@@ -138,7 +138,7 @@ function address(value: unknown): string {
 }
 
 /** Entra may send strings for active; the only supported spellings are true and false. */
-export function scimActive(value: unknown): boolean {
+function scimActive(value: unknown): boolean {
 	if (typeof value === 'boolean') {
 		return value;
 	}

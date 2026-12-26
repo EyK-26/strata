@@ -22,11 +22,11 @@ import {
 } from '#core/queue/queueWorkerTransport';
 import {
 	ensureStreamGroup,
+	pollStreamPriorities,
 	QUEUE_DEFAULT_KEY,
 	queueKeyForPriority,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
-	reserveStreamJob,
 	STREAM_GROUP,
 	streamQueueKey,
 	updateStreamReservation,
@@ -160,13 +160,16 @@ try {
 	assert.deepEqual(effects, ['first-stream']);
 	await streams.dispatch(job, { kind: 'reservation' });
 	await ensureStreamGroup(observer, queueKey);
-	const { reservation } = await reserveStreamJob(
+	const { hit } = await pollStreamPriorities(
 		observer,
-		queueKey,
+		[queueKey],
 		'owned-consumer',
-		'0-0',
+		['0-0'],
 		queueRuntime.visibilityMs,
 	);
+
+	const reservation = hit?.reservation;
+
 	assert.ok(reservation);
 	assert.equal(
 		await updateStreamReservation(

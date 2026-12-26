@@ -4,8 +4,6 @@ import { postgresDialect } from '#core/database/sqlDialects';
 import type { FailedJobObservation } from '#core/queue/failedJobMetrics';
 import { createFailedJobMetricsCollector, renderFailedJobMetrics } from '#core/queue/queueMetrics';
 
-import { runWithDatabaseConnection } from '../../src/core/database/connectionContext';
-
 let schema: unknown[];
 
 let records: unknown[];
@@ -124,26 +122,6 @@ test('failed-job rendering validates capped-count semantics and emits a fixed vo
 	}
 
 	await collector.close();
-});
-
-test('explicit observation never selects an ambient raw connection', async () => {
-	const collector = createFailedJobMetricsCollector({ observeReadOnly });
-
-	try {
-		const snapshot = await runWithDatabaseConnection(
-			{
-				async unsafe() {
-					return [];
-				},
-			},
-			() => collector.collect(),
-		);
-
-		expect(snapshot).toEqual({ sampleLimit: 500, count: 0, capped: false });
-		expect(calls.some((call) => call.query.includes('FROM pg_class'))).toBe(true);
-	} finally {
-		await collector.close();
-	}
 });
 
 test('close drains late rollback/release after a response deadline and does not admit duplicate work', async () => {

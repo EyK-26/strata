@@ -223,11 +223,6 @@ function postgresAdminCandidates(
 	];
 }
 
-/** Administrative URLs in the order they are tried. */
-function postgresAdminUrls(options: Omit<PostgresAdminOptions, 'connect' | 'warn'>): string[] {
-	return [...new Set(postgresAdminCandidates(options).map(({ url }) => url))];
-}
-
 function defaultConnect(url: string): PostgresSql {
 	return createBunSqlPool({ url, max: 1 });
 }
@@ -490,7 +485,7 @@ const POSTGRES_PRIVILEGE_LOCK_SQL =
 	"SELECT pg_advisory_xact_lock(hashtext('strata:postgres-privileges'), hashtext(current_database()))";
 
 /** Row privileges a runtime-grant declaration may give the runtime role. */
-type PostgresRuntimePrivilege = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
+export type PostgresRuntimePrivilege = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
 
 /**
  * The runtime role's privileges on one table of an RLS database. `forced` grants only while
@@ -498,7 +493,7 @@ type PostgresRuntimePrivilege = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
  * which the isolation check does not refuse. `null` keeps the table behind the operations or
  * migration connection.
  */
-type PostgresRuntimeTableGrant = {
+export type PostgresRuntimeTableGrant = {
 	readonly privileges: readonly PostgresRuntimePrivilege[];
 	readonly forced?: boolean;
 	readonly shared?: boolean;
@@ -1019,15 +1014,6 @@ async function grantPostgresAppRolePrivileges(
 	);
 }
 
-async function ensurePostgresAppRole(
-	sql: PostgresSql,
-	options: PostgresAppRoleGrants & { password?: string; preserveExistingRole?: boolean },
-): Promise<void> {
-	// One batch keeps the catalog lock through the grants too, including default
-	// ACL updates that would otherwise race on concurrent calls in the same database.
-	await sql.unsafe(postgresAppRoleSql(options));
-}
-
 async function ensurePostgresDatabaseAndAppRole(
 	options: Omit<PostgresAdminOptions, 'superuserPassword'> & {
 		role?: string;
@@ -1096,35 +1082,12 @@ async function ensurePostgresDatabaseAndAppRole(
 	return options.runtimeUrl;
 }
 
-async function dropPostgresTablesAsAdmin(
-	tables: readonly string[],
-	options: PostgresAdminOptions,
-): Promise<void> {
-	const quotedTables = tables.map((table) => quoteSqlIdentifier(table, 'table name'));
-
-	const sql = await openPostgresAdminConnection(options);
-
-	try {
-		for (const table of quotedTables) {
-			await sql.unsafe(`DROP TABLE IF EXISTS ${table} CASCADE`);
-		}
-	} finally {
-		await closePostgres(sql);
-	}
-}
-
 const POSTGRES_RUNTIME_ROLE_SQL = `SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls,
  EXISTS (SELECT 1 FROM pg_class c WHERE c.relrowsecurity AND pg_has_role(r.oid,c.relowner,'MEMBER')) AS owns_rls_tables,
  EXISTS (SELECT 1 FROM pg_roles b WHERE (b.rolsuper OR b.rolbypassrls)
    AND b.oid <> r.oid AND pg_has_role(r.oid,b.oid,'MEMBER')) AS has_privileged_membership,
  has_database_privilege(r.oid, current_database(), 'TEMPORARY') AS can_create_temp
  FROM pg_roles r WHERE r.rolname = current_user`;
-
-async function inspectCurrentPostgresRole(sql: PostgresSql): Promise<LivePostgresRole | null> {
-	const rows = await sql.unsafe<LivePostgresRole>(POSTGRES_RUNTIME_ROLE_SQL);
-
-	return rows[0] ?? null;
-}
 
 function assertPostgresRoleCannotBypassRls(
 	role: LivePostgresRole | null,
@@ -1176,26 +1139,16 @@ function postgresRoleWarnings(role: LivePostgresRole, source = 'DATABASE_URL'): 
 		: [];
 }
 
-export type {
-	ConnectPostgres,
-	LivePostgresRole,
-	PostgresAdminOptions,
-	PostgresRuntimeGrants,
-	PostgresRuntimePrivilege,
-	PostgresRuntimeTableGrant,
-	PostgresSql,
-};
+export type { LivePostgresRole, PostgresRuntimeGrants, PostgresSql };
 export {
 	assertPostgresApplicationDatabase,
 	assertPostgresIdentifier,
 	assertPostgresRoleCannotBypassRls,
-	dropPostgresTablesAsAdmin,
-	ensurePostgresAppRole,
 	ensurePostgresDatabaseAndAppRole,
 	grantPostgresAppRolePrivileges,
-	inspectCurrentPostgresRole,
 	isPostgresUrl,
 	openPostgresAdminConnection,
+	postgresAdminCandidates,
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
@@ -1203,7 +1156,6 @@ export {
 	POSTGRES_RLS_FRAMEWORK_TABLES,
 	POSTGRES_SUPERUSER_PASSWORD,
 	POSTGRES_SYSTEM_DATABASES,
-	postgresAdminUrls,
 	postgresAppRoleCreateSql,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,

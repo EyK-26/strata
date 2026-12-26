@@ -4,8 +4,6 @@ const FRONTEND_MODES = ['api', 'react'] as const;
 
 type FrontendMode = (typeof FRONTEND_MODES)[number];
 
-const FRONTEND_MODE_PATTERN = new RegExp(`^(${FRONTEND_MODES.join('|')})$`);
-
 /** The one rule for FRONTEND_MODE: unset or blank selects `api`, anything else is exact. */
 const frontendModeEnvSchema = Object.freeze({
 	FRONTEND_MODE: { oneOf: FRONTEND_MODES, default: 'api' },
@@ -21,10 +19,4 @@ function isViewsMode(mode: FrontendMode): boolean {
 }
 
 export type { FrontendMode };
-export {
-	FRONTEND_MODE_PATTERN,
-	FRONTEND_MODES,
-	frontendModeEnvSchema,
-	isViewsMode,
-	parseFrontendMode,
-};
+export { FRONTEND_MODES, frontendModeEnvSchema, isViewsMode, parseFrontendMode };

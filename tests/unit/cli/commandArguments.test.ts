@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import { applicationCommands } from '#cli/applicationCommands';
 import { runCli } from '#cli/runCli';
-import { scaffoldCommands } from '#cli/scaffold';
 
 import { compileStarterFeatures } from '../../../packages/create-strata/src/featurePlan';
 import { renderReadme } from '../../../packages/create-strata/src/renderDocumentation';
@@ -13,6 +12,7 @@ import {
 	commands as repositoryCommands,
 	contracts as repositoryContracts,
 } from '../../../src/cli/register';
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 import { captureConsole, repoRoot } from './helpers';

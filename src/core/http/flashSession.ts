@@ -6,8 +6,6 @@ import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { readRequestCookie } from './cookies';
 
-const FLASH_COOKIE = 'strata_flash';
-
 const FLASH_TTL_MS = 60 * 1000;
 
 /** Browsers keep no larger cookie, name, value and attributes together. */
@@ -178,13 +176,5 @@ function withFlashClear(response: Response, options: FlashSessionOptions): Respo
 	});
 }
 
-export type { FlashLevel, FlashMessage };
-export {
-	clearFlashCookie,
-	createFlashCookie,
-	FLASH_COOKIE,
-	flashCookieName,
-	flashResponse,
-	pullFlash,
-	withFlashClear,
-};
+export type { FlashMessage };
+export { createFlashCookie, flashCookieName, flashResponse, pullFlash, withFlashClear };

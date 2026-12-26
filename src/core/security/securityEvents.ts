@@ -104,5 +104,5 @@ class AuthEvents {
 	}
 }
 
-export type { AuthEventAction, AuthEventLogger, AuthEventMechanism, AuthEventOutcome };
+export type { AuthEventLogger };
 export { AuthEvents };

@@ -5,9 +5,9 @@ import type { MigrationDatabase, MigrationDownContext } from '../migrations/type
 import { Blueprint } from './blueprint.ts';
 import { PostgresGrammar } from './grammars/postgresGrammar.ts';
 
-type BlueprintCallback = (table: Blueprint) => void;
+export type BlueprintCallback = (table: Blueprint) => void;
 
-type SchemaCallback = (schema: SchemaBuilder) => void | Promise<void>;
+export type SchemaCallback = (schema: SchemaBuilder) => void | Promise<void>;
 
 class SchemaBuilder {
 	readonly #statements: string[] = [];
@@ -146,15 +146,4 @@ class Schema {
 	}
 }
 
-function createSchemaBuilder(db: MigrationDatabase): SchemaBuilder & { commit(): Promise<void> } {
-	const builder = Schema.builder();
-
-	return Object.assign(builder, {
-		async commit(): Promise<void> {
-			await builder.execute(db);
-		},
-	});
-}
-
-export type { BlueprintCallback, SchemaCallback };
-export { createSchemaBuilder, Schema, SchemaBuilder };
+export { Schema, SchemaBuilder };

@@ -11,10 +11,11 @@ import {
 	verifyCsrfTokenValue,
 } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
-import { createWebErrorMiddleware, withJsonErrorHandling } from '#core/http/response';
+import { createWebErrorMiddleware } from '#core/http/response';
 import { createWebLayoutDataResolver } from '#core/view/webLayoutData';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
 const options = {
 	secret: 'native-csrf-lifecycle-fixture-secret-at-least-32-characters',

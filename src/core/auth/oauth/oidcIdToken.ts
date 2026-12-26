@@ -553,11 +553,5 @@ async function verifyOidcIdToken(
 	return payload;
 }
 
-export type {
-	OidcIdTokenAlgorithm,
-	OidcClient,
-	OidcDiscovery,
-	OidcNetworkPolicy,
-	OidcVerificationOptions,
-};
+export type { OidcIdTokenAlgorithm, OidcClient, OidcNetworkPolicy };
 export { createOidcClient, isOidcIdTokenAlgorithm, oidcAccessTokenHash };

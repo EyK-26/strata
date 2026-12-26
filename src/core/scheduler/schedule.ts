@@ -432,10 +432,8 @@ async function runDueScheduledTasks(
 
 export type { SchedulerAcquireOptions, SchedulerLease, SchedulerLeaseStore } from './leases';
 export type {
-	ScheduledTask,
 	ScheduledTaskContext,
 	ScheduledTaskOptions,
-	SchedulerCoordination,
 	SchedulerCoordinationSettings,
 	SchedulerRunOptions,
 };
@@ -443,7 +441,6 @@ export {
 	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
-	SCHEDULER_COORDINATIONS,
 	Schedule,
 	SchedulerLeaseLostError,
 	schedulerCoordination,

@@ -15,7 +15,7 @@ import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { absoluteTemporarySignedUrl } from '#core/http/signedUrl';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createFailedJobService, createSystemQueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
@@ -23,6 +23,8 @@ import {
 	streamDeadLetterKey,
 	streamQueueKey,
 } from '#core/queue/redisQueue';
+
+import { createIdentityQueue } from '../helpers/identityQueue';
 
 type Row = { id: number; title: string };
 /** The account model the auth definition needs; no request here signs in. */

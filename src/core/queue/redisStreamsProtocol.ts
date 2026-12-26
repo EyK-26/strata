@@ -6,10 +6,7 @@ import type { QueueReservationAction } from './queueQuarantine';
 import { streamQueueKey } from './redisQueueKeys';
 import {
 	CANCEL_STREAM,
-	CLAIM_STREAM,
 	POLL_STREAM_PRIORITIES,
-	PROMOTE_RETRIES,
-	READ_STREAM,
 	SCHEDULE_RETRY,
 	UPDATE_STREAM,
 } from './redisStreamsScripts.ts';
@@ -194,12 +191,6 @@ async function scheduleStreamRetry(
 	}
 }
 
-async function promoteStreamRetries(client: RedisCommandClient, key: string): Promise<number> {
-	return Number(
-		await client.send('EVAL', [PROMOTE_RETRIES, '2', streamQueueKey(key), streamRetryKey(key)]),
-	);
-}
-
 // One script walks priorities in order: promote due retries, reclaim one idle entry, then read one new entry.
 // Idle workers pay one Redis round trip instead of a claim and a read on every priority.
 
@@ -270,19 +261,7 @@ async function pollStreamPriorities(
 	};
 }
 
-async function readStreamQueueDepth(client: RedisCommandClient, key: string): Promise<number> {
-	// An atomic snapshot avoids double-counting during promotion or scheduling.
-	return Number(
-		await client.send('EVAL', [
-			"return redis.call('XLEN', KEYS[1]) + redis.call('ZCARD', KEYS[2])",
-			'2',
-			streamQueueKey(key),
-			streamRetryKey(key),
-		]),
-	);
-}
-
-type StreamReservation = { id: string; owner: string; payload: string };
+export type StreamReservation = { id: string; owner: string; payload: string };
 
 type CountedStreamReservation = StreamReservation & { deliveries: number };
 
@@ -326,13 +305,6 @@ function parseStreamEntry(value: unknown): StreamEntry {
 	};
 }
 
-function readStreamEntry(value: unknown, owner: string): StreamReservation | null {
-	const entry = parseStreamEntry(value);
-
-	// Missing envelope fields are quarantined by the same worker path as malformed JSON.
-	return { id: entry.id, owner, payload: entry.field('payload') ?? '' };
-}
-
 async function updateStreamReservation(
 	client: RedisCommandClient,
 	key: string,
@@ -363,66 +335,15 @@ async function updateStreamReservation(
 	);
 }
 
-async function reserveStreamJob(
-	client: RedisCommandClient,
-	key: string,
-	owner: string,
-	cursor = '0-0',
-	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
-): Promise<{ reservation: StreamReservation | null; cursor: string }> {
-	// COUNT 1 bounds Redis's pending scan; retain its cursor across polling cycles.
-	const claimed = await client.send('EVAL', [
-		CLAIM_STREAM,
-		'1',
-		streamQueueKey(key),
-		STREAM_GROUP,
-		owner,
-		String(visibilityMs),
-		cursor,
-	]);
-
-	if (!Array.isArray(claimed) || typeof claimed[0] !== 'string' || !Array.isArray(claimed[1])) {
-		throw new Error('Invalid Redis XAUTOCLAIM response');
-	}
-
-	const nextCursor = claimed[0];
-
-	if (claimed[1].length > 0) {
-		return { reservation: readStreamEntry(claimed[1][0], owner), cursor: nextCursor };
-	}
-
-	const fresh = await client.send('EVAL', [
-		READ_STREAM,
-		'1',
-		streamQueueKey(key),
-		STREAM_GROUP,
-		owner,
-	]);
-
-	if (fresh === null) {
-		return { reservation: null, cursor: nextCursor };
-	}
-
-	if (!Array.isArray(fresh) || !Array.isArray(fresh[0]) || !Array.isArray(fresh[0][1])) {
-		throw new Error('Invalid Redis XREADGROUP response');
-	}
-
-	return { reservation: readStreamEntry(fresh[0][1][0], owner), cursor: nextCursor };
-}
-
 export {
 	MAX_TIMER_MS,
 	STREAM_GROUP,
 	cancelStreamJob,
 	ensureStreamGroup,
 	pollStreamPriorities,
-	promoteStreamRetries,
 	readStreamCancellation,
 	parseStreamEntry,
-	readStreamEntry,
-	readStreamQueueDepth,
 	readStreamTime,
-	reserveStreamJob,
 	scheduleStreamRetry,
 	streamControlKey,
 	streamDeadLetterKey,
@@ -431,4 +352,4 @@ export {
 	updateStreamReservation,
 	watchStreamDeadline,
 };
-export type { CountedStreamReservation, StreamReservation, StreamsEnqueueOptions };
+export type { CountedStreamReservation, StreamsEnqueueOptions };

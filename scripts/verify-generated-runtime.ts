@@ -247,61 +247,6 @@ console.log('Packed outbound consumers use injected resolvers, address pinning a
 `,
 	);
 	await run([outboundProbe]);
-	const membershipProbe = join(fixture.app, 'acceptance-membership.ts');
-
-	await Bun.write(
-		membershipProbe,
-		`import assert from 'node:assert/strict';
-import {loadMembershipSnapshot,runWithMembershipContext,runWithMembershipSnapshot,currentOrganizationIds,currentOrgRole} from '#core/auth/membershipContext';
-import {createMembershipContextMiddleware} from '#core/auth/membershipContextMiddleware';
-import MembershipService from '#core/auth/membershipService';
-const row=(user,org)=>({id:user,organization_id:org,user_id:user,role:'member',created_at:new Date(0)});
-const rowsA=[row(4,7),row(5,9)],rowsB=[row(4,107),row(5,109)];
-function lookup(rows){return Object.freeze({
-  async listForUser(user){await Promise.resolve();return rows.filter(item=>item.user_id===user);},
-  async findMembership(user,org){return (await this.listForUser(user)).find(item=>item.organization_id===org)??null;},
-  async listForOrganization(org){return rows.filter(item=>item.organization_id===org);},
-  async addMember(){throw new Error('not used');},async removeMember(){throw new Error('not used');},async updateMemberRole(){throw new Error('not used');}
-});}
-const lookupA=lookup(rowsA),lookupB=lookup(rowsB);
-const serviceA=new MembershipService(lookupA),serviceB=new MembershipService(lookupB);
-assert.deepEqual(await serviceA.listOrganizationIdsForUser(4),[7]);
-assert.deepEqual(await serviceB.listOrganizationIdsForUser(4),[107]);
-assert.deepEqual(await serviceA.listOrganizationIdsForUser(5),[9]);
-const user=id=>({id,role:'member'});
-const [a4,a5,a6,b4]=await Promise.all([loadMembershipSnapshot(lookupA,user(4)),loadMembershipSnapshot(lookupA,user(5)),loadMembershipSnapshot(lookupA,user(6)),loadMembershipSnapshot(lookupB,user(4))]);
-assert.equal(Object.isFrozen(a4),true);assert.equal(Object.isFrozen(a4[0]),true);
-rowsA[0].organization_id=700;rowsA[0].role='owner';
-assert.deepEqual(await serviceA.listOrganizationIdsForUser(4),[700],'The injected lookup still reads its live rows; captured snapshots alone are immutable.');
-assert.deepEqual(a4,[{organization_id:7,role:'member'}]);
-function gate(){let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};}
-const enteredA=gate(),enteredB=gate();
-function request(snapshot,own,other){return createMembershipContextMiddleware(snapshot)(new Request('https://app.example.test/member'),async()=>{
-  const before=currentOrganizationIds();own?.resolve();if(other)await other.promise;await Promise.resolve();
-  assert.deepEqual(currentOrganizationIds(),before);return Response.json(currentOrganizationIds());
-});}
-const simultaneous=await Promise.all([request(a4,enteredA,enteredB),request(b4,enteredB,enteredA),request(a5),request(a6)]);
-assert.deepEqual(await Promise.all(simultaneous.map(response=>response.json())),[[7],[107],[9],[]]);
-assert.deepEqual(currentOrganizationIds(),[],'Pre-established snapshot middleware restores its own context; it does not own an Application.');
-await runWithMembershipSnapshot(a4,async()=>{
-  assert.deepEqual(currentOrganizationIds(),[7]);assert.equal(currentOrgRole(7),'member');
-  await runWithMembershipSnapshot(b4,async()=>{await Promise.resolve();assert.deepEqual(currentOrganizationIds(),[107]);});
-  assert.deepEqual(currentOrganizationIds(),[7]);
-});
-assert.deepEqual(currentOrganizationIds(),[]);
-assert.deepEqual(await runWithMembershipContext(lookupB,user(5),()=>currentOrganizationIds()),[109]);
-for(const reason of [new Error('lookup unavailable'),false]){
-  const failing=Object.freeze({...lookupA,async listForUser(){throw reason;}});
-  for(const work of [()=>loadMembershipSnapshot(failing,user(4)),()=>runWithMembershipContext(failing,user(4),()=>{throw new Error('must not enter failed snapshot');}),()=>new MembershipService(failing).listOrganizationIdsForUser(4)]){
-    let caught=false,actual;try{await work();}catch(error){caught=true;actual=error;}
-    assert.equal(caught,true);assert.equal(actual,reason,'Explicit lookup failures retain exact opaque identity.');
-    assert.deepEqual(currentOrganizationIds(),[]);
-  }
-}
-console.log('Packed explicit lookup/service injection and immutable pre-established membership snapshots passed overlapping users, restoration and exact failures (not Application ownership).');
-`,
-	);
-	await run([membershipProbe]);
 	const errorViewProbe = join(fixture.app, 'acceptance-error-view.ts');
 
 	await Bun.write(
@@ -310,7 +255,7 @@ console.log('Packed explicit lookup/service injection and immutable pre-establis
 import {createWebErrorView,htmlErrorResponse,notFoundHtmlResponse} from '#core/view/index';
 import {webErrorResponse} from '#core/http/webErrorResponse';
 import {runWithRequestMeta} from '#core/http/requestMetaContext';
-import {withErrorHandling,withJsonErrorHandling} from '#core/http/response';
+import {errorResponse,withErrorHandling} from '#core/http/response';
 import {ValidationError} from '#core/errors/http';
 const request=new Request('https://app.example.test/profile',{headers:{accept:'text/html'}});
 const marker='configured-application-error-view';
@@ -330,7 +275,7 @@ await runWithRequestMeta({ipAddress:null,userAgent:null,webErrorView:render,view
     assert.ok(response.headers.get('content-type')?.includes('text/html'));
     assert.equal(await response.text(),marker+':'+['first','second'][index],'Wrapped errors must use the configured renderer and their own error input.');
   }
-  const api=await withJsonErrorHandling(()=>{throw error;})(request);
+  const api=errorResponse(error);
   assert.equal(api.status,422);
   assert.equal(api.headers.get('cache-control'),'no-store');
   assert.ok(api.headers.get('content-type')?.includes('application/json'));

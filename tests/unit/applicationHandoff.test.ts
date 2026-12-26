@@ -1,11 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createCacheBindings } from '#bootstrap/bindings/cache';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import { CACHE_TOKEN, type CacheLike, CORE_CACHE_BACKEND_TOKEN } from '#core/cache/tokens';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
@@ -21,13 +19,22 @@ import {
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 
-const cacheBindings = () =>
-	createCacheBindings({
-		driver: 'array',
-		ttlMs: 60000,
-		maxEntries: 8,
-		namespace: 'handoff:cache:v3:',
-	});
+const BACKEND_TOKEN = createServiceToken<CacheRepository>('handoff backend');
+
+const cacheBindings = () => [
+	resourceService(BACKEND_TOKEN, {
+		lifetime: 'application',
+		dependencies: [] as const,
+		create: () => ({
+			name: 'handoff.backend',
+			open: () => ({
+				ok: true,
+				value: new CacheRepository(new SimpleCacheStore(new SimpleCache())),
+			}),
+			close: (backend) => backend.close(),
+		}),
+	}),
+];
 
 const observe = <T>(promise: Promise<T>) =>
 	promise.then(
@@ -67,15 +74,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 
 	let targetOperations!: ExecutionOperations;
 
-	let sourceCache!: CacheLike;
-
-	let targetCache!: CacheLike;
-
 	let wrongOperation: unknown;
-
-	let wrongCache: unknown;
-
-	let targetValue: unknown;
 
 	let targetLiveAfterRelease = false;
 
@@ -89,7 +88,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 			...cacheBindings(),
 			resourceService(Resource, {
 				lifetime: 'execution',
-				dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, CORE_CACHE_BACKEND_TOKEN],
+				dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, BACKEND_TOKEN],
 				create(context) {
 					const value = { context, live: true };
 
@@ -117,20 +116,14 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 			sourceScope = scope;
 			sourceHandle = scope.resolve(Resource);
 			sourceOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-			sourceCache = scope.resolve(CACHE_TOKEN);
 			job = app.run({ kind: 'job', actor: chosenActor, tenant: chosenTenant }, async (target) => {
 				targetHandle = target.resolve(Resource);
 				targetOperations = target.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
-				targetCache = target.resolve(CACHE_TOKEN);
 				try {
 					sourceOperations.assertActive();
 				} catch (error) {
 					wrongOperation = error;
 				}
-				const wrong = await observe(sourceCache.get('source-key'));
-
-				wrongCache = wrong.ok ? undefined : wrong.error;
-				targetValue = await targetCache.remember('target-key', async () => 41);
 				targetEntered.resolve();
 				await targetRelease.promise;
 				targetLiveAfterRelease = targetHandle.live;
@@ -158,18 +151,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 			'source operations reject use from the fresh job while source body remains active',
 		);
 		errorCode(wrongOperation, 'APPLICATION_SCOPE_EXPIRED');
-		assert.ok(
-			wrongCache instanceof Error,
-			'source cache rejects use from the fresh job while source body remains active',
-		);
-		errorCode(wrongCache, 'APPLICATION_SCOPE_EXPIRED');
-		assert.equal(
-			targetValue,
-			41,
-			'fresh target cache works while captured source cache is rejected',
-		);
 		assert.notEqual(targetOperations, sourceOperations);
-		assert.notEqual(targetCache, sourceCache);
 		assert.notEqual(targetHandle, sourceHandle, 'explicit job obtains a fresh execution resource');
 		assert.notEqual(targetHandle.context, sourceHandle.context);
 		assert.notEqual(targetHandle.context.executionId, sourceHandle.context.executionId);
@@ -384,7 +366,7 @@ test('application stop joins handed-off jobs and strict descendants before closi
 			...cacheBindings(),
 			resourceService(Resource, {
 				lifetime: 'execution',
-				dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, CORE_CACHE_BACKEND_TOKEN],
+				dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, BACKEND_TOKEN],
 				create(context) {
 					creates++;
 					const value = { live: true };
@@ -404,7 +386,7 @@ test('application stop joins handed-off jobs and strict descendants before closi
 			}),
 		],
 		overrides: [
-			resourceService(CORE_CACHE_BACKEND_TOKEN, {
+			resourceService(BACKEND_TOKEN, {
 				lifetime: 'application',
 				dependencies: [],
 				create: () => ({
@@ -538,7 +520,7 @@ test('request success stays independent of observed target body and cleanup fail
 				...cacheBindings(),
 				resourceService(Resource, {
 					lifetime: 'execution',
-					dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, CORE_CACHE_BACKEND_TOKEN],
+					dependencies: [CORE_EXECUTION_CONTEXT_TOKEN, BACKEND_TOKEN],
 					create(context) {
 						return {
 							name: 'observed job resource',

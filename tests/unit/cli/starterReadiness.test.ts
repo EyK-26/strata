@@ -9,7 +9,6 @@ import {
 	renderDockerCompose,
 	renderDockerfile,
 } from '../../../packages/create-strata/src/renderEnv.ts';
-import { dockerComposeUpCommand } from '../../../packages/create-strata/src/types.ts';
 
 test(`generated postgres and supporting services have real readiness probes`, () => {
 	const layers = layersFromFlags(
@@ -59,7 +58,7 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 
 	// Redis 8 images no longer declare VOLUME /data; a named volume keeps it across `down`.
 	expect(services.redis?.volumes).toEqual(['redisdata:/data']);
-	expect(dockerComposeUpCommand(layers)).toBe(
+	expect(compileStarterFeatures(layers).decisions.composeUpCommand).toBe(
 		'docker compose --profile debug up -d --wait --wait-timeout 180',
 	);
 });
@@ -69,7 +68,9 @@ test('required services without Adminer also wait and Local never adds services'
 
 	const layers = layersFromFlags(parseCreateStrataArgs(flags));
 
-	expect(dockerComposeUpCommand(layers)).toBe('docker compose up -d --wait --wait-timeout 180');
+	expect(compileStarterFeatures(layers).decisions.composeUpCommand).toBe(
+		'docker compose up -d --wait --wait-timeout 180',
+	);
 	expect(renderDockerCompose('ready-app', compileStarterFeatures(layers))).not.toContain(
 		'adminer:',
 	);

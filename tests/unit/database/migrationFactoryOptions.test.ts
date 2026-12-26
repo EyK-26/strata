@@ -3,9 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { createAccountStateMigration } from '#core/auth/accountStateMigration';
 import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { createSchemaBuilder, Schema, type SchemaBuilder } from '#core/database/schema/index';
+import { Schema, type SchemaBuilder } from '#core/database/schema/index';
 
 import { createOutboxMigration } from '../../../src/core/events/outbox/migration';
+import { createSchemaBuilder } from '../../helpers/schemaBuilder';
 
 // PostgreSQL is the only database: the schema builder and the core migration factories take no
 // driver argument, and a value in the wrong position fails before any SQL runs.

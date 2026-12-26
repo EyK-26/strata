@@ -76,5 +76,5 @@ function renderMarkdownMail(
 	return { html, text };
 }
 
-export type { MarkdownMailLayoutOptions, RenderedMarkdownMail };
+export type { MarkdownMailLayoutOptions };
 export { markdownToHtml, renderMarkdownMail, stripMarkdown, wrapMarkdownMailLayout };

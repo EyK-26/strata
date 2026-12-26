@@ -13,7 +13,7 @@ import {
 import { defineModel, field } from '#core/database/model';
 import { ConflictError, NotFoundError, ValidationError } from '#core/errors/http';
 import { FormRequest } from '#core/http/formRequest';
-import { paginatedResponse, parsePaginationQuery } from '#core/http/pagination';
+import { parsePaginationQuery } from '#core/http/pagination';
 import { defineJsonResource } from '#core/http/resources';
 import { parsePositiveIntParam } from '#core/http/validation';
 import { transformImageContents } from '#core/media/imageTransform';
@@ -100,7 +100,7 @@ class ShopController {
 
 	async catalog(context: Context) {
 		const { products, meta } = await catalogPage(context);
-		return paginatedResponse(products, meta, { headers: { 'cache-control': 'private, no-store' } });
+		return Response.json({ data: products, meta }, { headers: { 'cache-control': 'private, no-store' } });
 	}
 
 	async page(context: Context) {

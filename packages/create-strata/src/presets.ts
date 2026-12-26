@@ -1,23 +1,8 @@
-import {
-	type CorporateExtras,
-	dockerLayerForNeeded,
-	type ExampleAppId,
-	type StarterLayers,
-} from './types.ts';
+import { type CorporateExtras, dockerLayerForNeeded, type StarterLayers } from './types.ts';
 
 const noneExtras: CorporateExtras = {
 	scim: false,
 	metrics: false,
-	oauthGithub: false,
-	oidc: false,
-	saml: false,
-	billing: false,
-	webhooks: false,
-};
-
-const enterpriseExtras: CorporateExtras = {
-	scim: true,
-	metrics: true,
 	oauthGithub: false,
 	oidc: false,
 	saml: false,
@@ -50,36 +35,4 @@ function defaultLayers(): StarterLayers {
 	);
 }
 
-const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
-	'strata-hobby': defaultLayers(),
-	'strata-team': withDocker(
-		{
-			frontend: 'react',
-			auth: 'cookie',
-			tenancy: 'none',
-			cache: 'redis',
-			queue: 'redis',
-			mail: 'log',
-			extras: { ...noneExtras, metrics: true },
-		},
-		true,
-	),
-	'strata-enterprise': withDocker(
-		{
-			frontend: 'react',
-			auth: 'cookie-token',
-			tenancy: 'rls',
-			cache: 'redis',
-			queue: 'redis',
-			mail: 'smtp',
-			extras: { ...enterpriseExtras },
-		},
-		true,
-	),
-};
-
-function exampleAppLayers(id: ExampleAppId): StarterLayers {
-	return structuredClone(EXAMPLE_APPS[id]);
-}
-
-export { defaultLayers, exampleAppLayers };
+export { defaultLayers };

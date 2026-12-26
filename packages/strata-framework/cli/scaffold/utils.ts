@@ -1,5 +1,4 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { kebabCase as toKebabCase } from '#core/database/inflection';
@@ -72,10 +71,6 @@ function nextMigrationTimestamp(directory: string, now: Date = new Date()): stri
 			Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1, hour ?? 0, minute ?? 0, (second ?? 0) + 1),
 		),
 	);
-}
-
-async function ensureDirectory(path: string): Promise<void> {
-	await mkdir(path, { recursive: true });
 }
 
 function moduleDirectory(name: string): string {
@@ -181,7 +176,6 @@ function webViewsDirectory(pluralSlug: string): string {
 export {
 	assertAccounts,
 	assertUnreservedTableName,
-	ensureDirectory,
 	migrationDirectory,
 	moduleDirectory,
 	RLS_MODULE_TABLE_PREFIX,

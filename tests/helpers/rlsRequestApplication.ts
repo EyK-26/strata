@@ -14,7 +14,7 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { defineModel, field } from '#core/database/model';
 import { createApplication } from '#core/runtime/application';
 import { AuthEvents } from '#core/security/securityEvents';
-import { enableTenantRlsSql, ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
+import { enableTenantRlsSql } from '#core/tenant/enableTenantRls';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -24,6 +24,7 @@ import { createMockDependencies } from '../unit/testHelpers';
 import { ApiToken, AuthOneTimeToken, createAccountFlowSchema, User } from './accountFlowFixture';
 import { encryptionKeyring } from './encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from './isolatedPostgres';
+import { ensurePostgresAppRole } from './postgresAppRole';
 import { createPostgresWireCounter } from './postgresWireCounter';
 
 const secret = 'rls-request-application-secret-0123456789';
@@ -60,7 +61,6 @@ function accountServices(settings: Settings) {
 			allowDevHeaders: false,
 			sessionSecret: secret,
 			signatureSecret: secret,
-			readSession: () => null,
 			abilities: { admin: ['*'], member: ['read'] },
 			roleAbilities: () => ['read'],
 			authEvents: new AuthEvents({ info() {}, warn() {} }),

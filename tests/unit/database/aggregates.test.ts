@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 
-import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../../helpers/databaseConnection';
 
 type Order = {
 	id: number;

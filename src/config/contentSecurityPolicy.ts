@@ -4,8 +4,6 @@ export type {
 } from '../core/http/contentSecurityPolicy';
 export {
 	generateCspNonce,
-	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
-	pageContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '../core/http/contentSecurityPolicy';

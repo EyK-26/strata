@@ -25,7 +25,7 @@ export function createBrowserSessions(
 		AccountFlowContext,
 		'csrf' | 'intendedUrl' | 'oidcLogout' | 'pendingMfa' | 'session'
 	> &
-		AccountSettings<'enterpriseSession' | 'passwordConfirmation'>,
+		AccountSettings<'enterpriseSession' | 'passwordConfirmation' | 'sessionCookie'>,
 ) {
 	const { config } = context;
 
@@ -55,7 +55,17 @@ export function createBrowserSessions(
 		record: AccountRecord,
 		scope?: SessionCreateMeta['scope'],
 	) {
-		const { setCookie } = await session(ports).signIn(sessionUser(record), { request, scope });
+		const { setCookie } = await session(ports).signIn(sessionUser(record), {
+			request,
+			// SESSION_TTL_SECONDS may have been lowered since the scope was issued.
+			scope: scope && {
+				...scope,
+				expiresAt: Math.min(
+					scope.expiresAt,
+					Date.now() + config.sessionCookie.maxAgeSeconds * 1000,
+				),
+			},
+		});
 
 		return setCookie;
 	}
@@ -107,9 +117,16 @@ export function createBrowserSessions(
 		const location =
 			requestedLoginDestination(request) ?? readIntendedUrl(request, context.intendedUrl) ?? '/';
 
+		// A provider's session never outlives the application's own.
+		const scope = proof && {
+			value: proof.scope,
+			expiresAt:
+				Date.now() + Math.min(proof.maxAgeSeconds, config.sessionCookie.maxAgeSeconds) * 1000,
+		};
+
 		const signed = await session(ports).signInRedirect(sessionUser(record), location, 302, {
 			request,
-			scope: proof && { value: proof.scope, expiresAt: Date.now() + proof.maxAgeSeconds * 1000 },
+			scope,
 		});
 
 		if (confirm) {

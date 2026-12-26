@@ -184,5 +184,4 @@ function createQueueQuarantineCommands(
 	};
 }
 
-export type { QueueQuarantineOpener };
 export { createQueueQuarantineCommands, environmentQuarantineOpener, openEnvironmentQuarantine };

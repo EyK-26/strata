@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 import type { TCPSocketListener } from 'bun';
 
-import { readRedisQueueDepth } from '#core/queue/queueMetrics';
 import { createRedisQueueQuarantine } from '#core/queue/queueQuarantine';
 
 // A server that accepts and closes every connection: each reconnection attempt is one
@@ -31,7 +30,6 @@ afterEach(() => {
 });
 
 const commands: readonly [string, (url: string) => Promise<unknown>][] = [
-	['queue depth', (url) => readRedisQueueDepth(url)],
 	[
 		'queue quarantine',
 		async (url) => {

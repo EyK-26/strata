@@ -236,4 +236,4 @@ function envInitCommand(root: string, args: readonly string[]): void {
 	);
 }
 
-export { envInitCommand, initEnvironmentFile, settingKeys, withFreshSecrets };
+export { envInitCommand, initEnvironmentFile, withFreshSecrets };

@@ -9,7 +9,6 @@ import { runOutboxWorkerCommand } from '#cli/outboxWorker';
 import type { ResourceSpec } from '#core/contracts/application';
 import { resourceService } from '#core/contracts/services';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
-import { createTransactionAcquisitionMetrics } from '#core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type {
 	Decision,
@@ -707,15 +706,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		let admissions = 0;
 
-		const metrics = createTransactionAcquisitionMetrics();
-
 		try {
 			await expect(
 				runInTransaction(
 					async () => {
 						admissions++;
 					},
-					{ acquisitionSignal: AbortSignal.timeout(50), acquisitionMetrics: metrics },
+					{ acquisitionSignal: AbortSignal.timeout(50) },
 				),
 			).rejects.toThrow();
 		} finally {
@@ -727,9 +724,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		}
 		await Bun.sleep(20);
 		expect(admissions).toBe(0);
-		expect(metrics.snapshot().inflight).toBe(0);
-		expect(metrics.snapshot().outcomes[2]?.count).toBe(1);
-		expect(metrics.snapshot().outcomes[2]?.sumSeconds).toBeGreaterThan(0.03);
 		await runInTransaction(
 			async (selected) => {
 				const connection = sessionSql(selected);
@@ -746,45 +740,28 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		);
 	});
 
-	test('native acquisition measures a saturated pool wait and keeps restricted-role tenant scopes', async () => {
+	test('a transaction waits for a saturated pool and keeps restricted-role tenant scopes', async () => {
 		const reserved = await saturate();
-
-		const metrics = createTransactionAcquisitionMetrics();
 
 		const operation = invoke(
 			{ kind: 'command', tenant: { id: tenant.id } },
 			({ database, policy }) =>
-				database.transaction(
-					async (selected) => {
-						const observed = metrics.snapshot();
+				database.transaction(async (selected) => {
+					await policy.run(selected, { kind: 'tenant', tenantId: tenant.id }, async (scoped) => {
+						const db = sessionSql(scoped);
 
-						expect(observed.inflight).toBe(0);
-						expect(observed.outcomes[0]?.count).toBe(1);
-						expect(observed.outcomes[0]?.sumSeconds).toBeGreaterThan(0.025);
-						await policy.run(selected, { kind: 'tenant', tenantId: tenant.id }, async (scoped) => {
-							const db = sessionSql(scoped);
+						const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
+							"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
+						);
 
-							const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
-								"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
-							);
-
-							expect(settings?.tenant).toBe('101');
-							expect(settings?.bypass).not.toBe('true');
-							await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
-							await Bun.sleep(20);
-						});
-						expect(metrics.snapshot()).toEqual(observed);
-					},
-					{ acquisitionMetrics: metrics },
-				),
+						expect(settings?.tenant).toBe('101');
+						expect(settings?.bypass).not.toBe('true');
+						await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
+						await Bun.sleep(20);
+					});
+				}),
 		);
 
-		// Invocation admission is asynchronous; wait until native acquisition starts.
-		for (let i = 0; i < 100 && metrics.snapshot().inflight === 0; i++) {
-			await Bun.sleep(1);
-		}
-
-		expect(metrics.snapshot().inflight).toBe(1);
 		const release = setTimeout(() => {
 			reserved[0]?.release();
 		}, 40);
@@ -799,8 +776,6 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			await Promise.all(reserved.map((connection) => connection.done));
 		}
-		expect(metrics.snapshot().inflight).toBe(0);
-		expect(metrics.snapshot().outcomes.map((state) => state.count)).toEqual([1, 0, 0]);
 		expect(
 			await runInTransaction((selected) =>
 				sessionSql(selected).unsafe('SELECT * FROM strata_outbox_event'),

@@ -455,5 +455,4 @@ function renderChecks(checks: readonly DoctorCheck[]): string {
 		.join('\n');
 }
 
-export type { DoctorCheck };
 export { advisory, bootFailure, failed, renderChecks, runDoctorChecks };

@@ -89,7 +89,6 @@ const options: AccountServicesOptions = {
 	allowDevHeaders: false,
 	sessionSecret: secret,
 	signatureSecret: secret,
-	readSession: () => null,
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: (role) => (role === 'admin' ? ['*'] : ['read']),
 	authEvents: new AuthEvents({
@@ -1751,6 +1750,26 @@ describe('account paths deny malformed persisted state as inactive', () => {
 	}
 });
 
+test('SESSION_TTL_SECONDS sets the session length', async () => {
+	const short = createAccountServices(
+		{ ...options, environment: { ...options.environment, SESSION_TTL_SECONDS: '60' } },
+		browserConfig,
+		directory,
+	);
+
+	const { email } = await createUser();
+
+	const signed = await run((ports) =>
+		short.workflows.signIn(ports, request(), { email, password }),
+	);
+
+	if (signed.status !== 'signed-in') {
+		throw new Error('Expected a session');
+	}
+
+	expect(signed.setCookie).toContain('Max-Age=60');
+});
+
 test('workspace SSO policy admits only the selected enterprise session, including after MFA', async () => {
 	let discoveryAvailable = false;
 
@@ -1775,38 +1794,37 @@ test('workspace SSO policy admits only the selected enterprise session, includin
 	});
 
 	try {
-		const protectedServices = createAccountServices(
-			{
-				...options,
-				environment: {
-					...options.environment,
-					// The map configures workspace 1 here, so the flat connection is unset.
-					OIDC_ISSUER: '',
-					OIDC_CLIENT_ID: '',
-					OIDC_CLIENT_SECRET: '',
-					ENTERPRISE_SSO_WORKSPACES: JSON.stringify({
-						1: {
-							required: true,
-							sessionMaxAgeSeconds: 240,
-							oidc: {
-								OIDC_ISSUER: idp.url.origin,
-								OIDC_CLIENT_ID: 'workspace-one',
-								OIDC_CLIENT_SECRET: secret,
-								OIDC_REDIRECT_URI: 'https://app.test/auth/oidc/callback',
-								OIDC_RP_INITIATED_LOGOUT: 'true',
-							},
-						},
-						2: {
-							oidc: {
-								OIDC_ISSUER: idp.url.origin,
-								OIDC_CLIENT_ID: 'workspace-two',
-								OIDC_CLIENT_SECRET: secret,
-								OIDC_REDIRECT_URI: 'https://second.app.test/auth/oidc/callback',
-							},
-						},
-					}),
+		const environment = {
+			...options.environment,
+			// The map configures workspace 1 here, so the flat connection is unset.
+			OIDC_ISSUER: '',
+			OIDC_CLIENT_ID: '',
+			OIDC_CLIENT_SECRET: '',
+			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({
+				1: {
+					required: true,
+					sessionMaxAgeSeconds: 240,
+					oidc: {
+						OIDC_ISSUER: idp.url.origin,
+						OIDC_CLIENT_ID: 'workspace-one',
+						OIDC_CLIENT_SECRET: secret,
+						OIDC_REDIRECT_URI: 'https://app.test/auth/oidc/callback',
+						OIDC_RP_INITIATED_LOGOUT: 'true',
+					},
 				},
-			},
+				2: {
+					oidc: {
+						OIDC_ISSUER: idp.url.origin,
+						OIDC_CLIENT_ID: 'workspace-two',
+						OIDC_CLIENT_SECRET: secret,
+						OIDC_REDIRECT_URI: 'https://second.app.test/auth/oidc/callback',
+					},
+				},
+			}),
+		};
+
+		const protectedServices = createAccountServices(
+			{ ...options, environment },
 			browserConfig,
 			directory,
 		);
@@ -1969,6 +1987,31 @@ test('workspace SSO policy admits only the selected enterprise session, includin
 			throw new Error('Expected the new directory account to start an enterprise session.');
 		}
 
+		// The provider's 240 seconds never outlive the application's own session length.
+		const brief = createAccountServices(
+			{ ...options, environment: { ...environment, SESSION_TTL_SECONDS: '60' } },
+			browserConfig,
+			directory,
+		);
+
+		const capped = await run((ports) =>
+			brief.workflows.completeSsoLogin(
+				ports,
+				first,
+				{
+					...profile,
+					email: `brief-enterprise-${++sequence}@example.test`,
+					providerUserId: 'company-account-brief',
+				},
+				'oidc',
+			),
+		);
+
+		expect(capped.status).toBe('signed-in');
+		expect(capped.status === 'signed-in' && capped.response.headers.getSetCookie()[0]).toContain(
+			'Max-Age=60',
+		);
+
 		const initialCookies = unverifiedMfa.response.headers.getSetCookie().map(cookieOf).join('; ');
 
 		const initialRequest = new Request(first, { headers: { cookie: initialCookies } });
@@ -1989,9 +2032,10 @@ test('workspace SSO policy admits only the selected enterprise session, includin
 			secured.beginMfaEnrollment(ports, initial.user, request()),
 		);
 
+		// The session began with 240 seconds; the application now allows 60.
 		const replaced = await run((ports) =>
 			runWithAuthContext(initial.user, 'session', () =>
-				secured.enrollMfa(ports, initialRequest, initial.user, {
+				brief.workflows.enrollMfa(ports, initialRequest, initial.user, {
 					setupToken: enrollment.setupToken,
 					code: generateTotp(enrollment.secret),
 				}),
@@ -2004,11 +2048,12 @@ test('workspace SSO policy admits only the selected enterprise session, includin
 
 		const replacement = new Request(first, { headers: { cookie: cookieOf(replaced.setCookie) } });
 
-		expect(
-			await run(async (ports) =>
-				protectedServices.session(ports).store.sessionScopeFromRequest(replacement),
-			),
-		).toEqual(initialScope);
+		const replacedScope = await run(async (ports) =>
+			protectedServices.session(ports).store.sessionScopeFromRequest(replacement),
+		);
+
+		expect(replacedScope?.value).toBe(initialScope.value);
+		expect(replacedScope?.expiresAt).toBeLessThanOrEqual(Date.now() + 60_000);
 		expect(
 			await run((ports) => protectedServices.session(ports).authenticate(initialRequest)),
 		).toMatchObject({ status: 'invalid' });

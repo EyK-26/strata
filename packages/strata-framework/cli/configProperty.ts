@@ -106,7 +106,7 @@ function valueFrom(tokens: readonly Token[], from: number): Token[] {
 }
 
 /** `on` and `off` are literals this module can rewrite; anything else is the application's code. */
-export type PropertyState = 'on' | 'off' | 'absent' | 'code';
+type PropertyState = 'on' | 'off' | 'absent' | 'code';
 
 export function readFlag(source: string, call: string, name: string, item?: string): PropertyState {
 	const value = propertyValue(source, call, name);

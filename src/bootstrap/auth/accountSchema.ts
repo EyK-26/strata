@@ -12,7 +12,7 @@ import {
 	generatedRlsBootstrapSql,
 } from '#core/tenant/enableTenantRls';
 
-export interface AccountSchemaMigrationOptions {
+interface AccountSchemaMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspaces and forced row-level security. */
 	readonly rls?: boolean;
 	/** SCIM provisioning without tenancy. An RLS schema always carries its tables. */
@@ -20,7 +20,7 @@ export interface AccountSchemaMigrationOptions {
 }
 
 /** What a migration wrote, compared with the application's configuration before it runs. */
-export interface AccountSchemaMigration extends Migration {
+interface AccountSchemaMigration extends Migration {
 	readonly accountSchema: { readonly rls?: boolean; readonly scim: boolean };
 }
 

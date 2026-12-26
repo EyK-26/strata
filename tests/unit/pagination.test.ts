@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError } from '#core/errors/http';
-import {
-	buildPaginationMeta,
-	paginatedResponse,
-	parsePaginationQuery,
-} from '#core/http/pagination';
+import { buildPaginationMeta, parsePaginationQuery } from '#core/http/pagination';
 
 describe('parsePaginationQuery', () => {
 	test('defaults page and per_page when query params are omitted', () => {
@@ -92,26 +88,6 @@ describe('buildPaginationMeta', () => {
 			per_page: 15,
 			total: 0,
 			last_page: 1,
-		});
-	});
-});
-
-describe('paginatedResponse', () => {
-	test('returns a data/meta JSON payload', async () => {
-		const response = paginatedResponse(
-			[{ id: 1 }],
-			buildPaginationMeta({ page: 1, perPage: 15, total: 1 }),
-		);
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({
-			data: [{ id: 1 }],
-			meta: {
-				page: 1,
-				per_page: 15,
-				total: 1,
-				last_page: 1,
-			},
 		});
 	});
 });

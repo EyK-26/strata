@@ -1,16 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
 import { CORE_AUTH_TOKEN } from '#bootstrap/config';
-import * as web from '#bootstrap/web/index';
-import * as routing from '#bootstrap/web/routing';
-import * as server from '#bootstrap/web/server';
-import * as session from '#bootstrap/web/session';
-import { slugify } from '#bootstrap/web/slug';
 import { AuthManager, GuestGuard } from '#core/auth/guard';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import { createCsrfProtection as coreCreateCsrfProtection } from '#core/http/csrfProtection';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -19,41 +13,7 @@ import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
 
-describe('slugify', () => {
-	test('lowercases, collapses non-alphanumerics into single dashes and trims dashes', () => {
-		expect(slugify('  Hello, World!  ')).toBe('hello-world');
-		expect(slugify('--Already--Dashed__Title--')).toBe('already-dashed-title');
-		expect(slugify('Café au lait')).toBe('caf-au-lait');
-		expect(slugify('!!!')).toBe('');
-	});
-
-	test('caps slugs at 80 characters', () => {
-		expect(slugify('a'.repeat(120))).toBe('a'.repeat(80));
-	});
-});
-
-describe('web bootstrap barrel', () => {
-	test('re-exports the same bindings as its source modules', () => {
-		expect(web.createCsrfProtection).toBe(coreCreateCsrfProtection);
-		expect(web.slugify).toBe(slugify);
-		expect(web.routeParams).toBe(routing.routeParams);
-		expect(web.toRouteRequest).toBe(routing.toRouteRequest);
-		expect(web.wrapSecuredRouteModelByKey).toBe(routing.wrapSecuredRouteModelByKey);
-		expect(web.convertAppRoutesToBunRoutes).toBe(server.convertAppRoutesToBunRoutes);
-		expect(web.createWebServer).toBe(server.createWebServer);
-		expect(web.CookieSessionAuthManager).toBe(session.CookieSessionAuthManager);
-		expect(web.CookieSessionGuard).toBe(session.CookieSessionGuard);
-		expect(web.CookieSessionStore).toBe(session.CookieSessionStore);
-		expect(web.createCookieSessionAuthManager).toBe(session.createCookieSessionAuthManager);
-	});
-});
-
-describe('web routing helpers', () => {
-	test('routeParams returns an empty map for requests Bun did not route', () => {
-		expect(routing.routeParams(new Request('http://example.test/items/1'))).toEqual({});
-		expect(routing.toRouteRequest(new Request('http://example.test/items/1')).params).toEqual({});
-	});
-
+describe('web routes on the HTTP kernel', () => {
 	function kernel() {
 		const container = new ServiceContainer();
 
@@ -66,20 +26,6 @@ describe('web routing helpers', () => {
 			),
 		);
 	}
-
-	test('createHttpKernel builds an HttpKernel for the given dependencies', async () => {
-		const container = new ServiceContainer();
-
-		container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
-		const dependencies = createMockDependencies(container);
-
-		const routeKernel = createHttpKernel(dependencies);
-
-		expect(routeKernel).toBeInstanceOf(createHttpKernel(dependencies).constructor);
-		const page = routeKernel.route(async () => new Response('page'), { surface: 'web' });
-
-		expect(await (await page(new Request('http://example.test/page'))).text()).toBe('page');
-	});
 
 	test('web registration route swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
 		const previous = process.env.FRONTEND_MODE;

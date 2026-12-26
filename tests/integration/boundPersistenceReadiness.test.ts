@@ -169,7 +169,6 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 			rowLocks: false,
 			postgresRls: false,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
 		async execute<Row>(
@@ -258,7 +257,6 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 			rowLocks: false,
 			postgresRls: false,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
 		async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {

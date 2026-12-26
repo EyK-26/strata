@@ -158,7 +158,6 @@ function fixture(
 			rowLocks: false,
 			postgresRls: false,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
 		async execute<R>() {

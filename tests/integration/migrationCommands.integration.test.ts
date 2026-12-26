@@ -8,10 +8,7 @@ import { SQL } from 'bun';
 
 import * as placeholders from '../../src/bootstrap/credentialPlaceholders';
 import * as migrationConnections from '../../src/bootstrap/databaseCommands';
-import {
-	composeMigrationCommands,
-	createMigrationCommands,
-} from '../../src/bootstrap/migrationCommands.ts';
+import { composeMigrationCommands } from '../../src/bootstrap/migrationCommands.ts';
 import { testEnvironment } from '../../src/bootstrap/testDatabase';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
@@ -118,13 +115,13 @@ test('local workspace migration is idempotent and refuses noncanonical default w
 			MIGRATION_DATABASE_URL: database.url,
 		};
 
-		const migrations = createMigrationCommands({
+		const migrations = composeMigrationCommands({
 			directory,
 			tenancy: 'rls',
 			initializeLocalWorkspace: true,
 			database: () => ({ url: database.runtimeUrl }),
 			runtimeGrants: { unisolated_notes: { privileges: ['SELECT'] } },
-		});
+		}).commands;
 
 		const migrate = () => migrations.migrate(environment, { log: () => undefined });
 
@@ -192,12 +189,12 @@ test('workspace initialization refuses a connection without transaction capabili
 
 		try {
 			await writeFile(join(directory, '001_tenant.ts'), tenantMigration(false));
-			const migrations = createMigrationCommands({
+			const migrations = composeMigrationCommands({
 				directory,
 				tenancy: 'rls',
 				initializeLocalWorkspace: true,
 				database: () => ({ url: database.runtimeUrl }),
-			});
+			}).commands;
 
 			await expect(
 				migrations.migrate(
@@ -231,11 +228,11 @@ test('an application runs migrate, status, rollback, fresh and schema work on it
 				migrationSource('002_second', 'second_table'),
 			);
 
-			const migrations = createMigrationCommands({
+			const migrations = composeMigrationCommands({
 				directory,
 				tenancy: 'none',
 				database: (environment) => ({ url: environment.DATABASE_URL ?? '', max: 1 }),
-			});
+			}).commands;
 
 			const environment = {
 				APP_ENV: 'test',
@@ -314,11 +311,11 @@ test('a failing down reports the migrations already rolled back and keeps the re
 				migrationSource('002_undone', 'undone_table', 'DROP TABLE undone_table', false),
 			);
 
-			const migrations = createMigrationCommands({
+			const migrations = composeMigrationCommands({
 				directory,
 				tenancy: 'none',
 				database: (environment) => ({ url: environment.DATABASE_URL ?? '', max: 1 }),
-			});
+			}).commands;
 
 			const environment = {
 				APP_ENV: 'test',
@@ -372,14 +369,14 @@ test('all public migration operations reject a resolver targeting development wi
 					'SELECT rolname, rolsuper, rolcreaterole, rolbypassrls FROM pg_roles ORDER BY rolname',
 				);
 
-				const migrations = createMigrationCommands({
+				const migrations = composeMigrationCommands({
 					directory,
 					tenancy: 'none',
 					database: () => ({ url: development.url }),
 					ensureDatabase: async () => {
 						provisions++;
 					},
-				});
+				}).commands;
 
 				const environment = {
 					APP_ENV: 'test',
@@ -441,11 +438,11 @@ test('valid isolated testEnvironment migrations use the selected database and re
 					join(directory, '001_isolated.ts'),
 					migrationSource('001_isolated', 'isolated_table'),
 				);
-				const migrations = createMigrationCommands({
+				const migrations = composeMigrationCommands({
 					directory,
 					tenancy: 'none',
 					database: (environment) => ({ url: environment.APP_DATABASE_URL ?? '' }),
-				});
+				}).commands;
 
 				const environment = testEnvironment(
 					{ DATABASE_URL: development.url, TEST_DATABASE_URL: isolated.runtimeUrl },
@@ -482,11 +479,11 @@ test('a changed applied migration names the reset command for that database, out
 	withMigrationPostgres(async (database) => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-changed-migration-'));
 
-		const migrations = createMigrationCommands({
+		const migrations = composeMigrationCommands({
 			directory,
 			tenancy: 'none',
 			database: () => ({ url: database.runtimeUrl }),
-		});
+		}).commands;
 
 		const environment = {
 			APP_ENV: 'local',

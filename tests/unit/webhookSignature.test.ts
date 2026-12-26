@@ -2,9 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
 import { UnauthorizedError } from '#core/errors/http';
-import { webhookSignatureHeader } from '#core/runtime/appKeyPrefix';
 import {
-	signedWebhookHeaders,
 	signWebhookPayload,
 	verifyWebhookSignature,
 	webhookSignatureHeaderValue,
@@ -29,15 +27,11 @@ const signature = hmac(`${timestamp}.${id}.${body}`);
 const header = `t=${timestamp},id=${id},v1=${signature}`;
 
 describe('webhook signing', () => {
-	test('signs timestamp.id.body and sends t, id and v1 in one header', () => {
+	test('signs timestamp.id.body and sends t, id and v1 in one value', () => {
 		const input = { secret, body, id, timestamp };
 
 		expect(signWebhookPayload(input)).toBe(signature);
 		expect(webhookSignatureHeaderValue(input)).toBe(header);
-		expect(signedWebhookHeaders(input)).toEqual({ [webhookSignatureHeader({})]: header });
-		expect(signedWebhookHeaders(input, 'x-shop-signature')).toEqual({
-			'x-shop-signature': header,
-		});
 	});
 
 	test('two deliveries of the same body are distinguishable', () => {

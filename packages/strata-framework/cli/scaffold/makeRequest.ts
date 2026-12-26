@@ -46,4 +46,4 @@ async function makeRequestCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { makeRequestCommand, requestScaffold };
+export { makeRequestCommand };

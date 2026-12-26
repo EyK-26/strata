@@ -585,13 +585,7 @@ function createHealthRoutes(
 	return new HealthRoutes(dependencies, options);
 }
 
-export type {
-	CreateHealthRoutesOptions,
-	HealthProbeOptions,
-	HealthProbeRuntime,
-	HealthRedisClient,
-	SchemaReport,
-};
+export type { HealthProbeOptions, HealthProbeRuntime };
 export {
 	checkRedis,
 	createHealthProbeBindings,

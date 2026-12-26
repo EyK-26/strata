@@ -26,7 +26,6 @@ import type { MailMessage } from '#core/mail/mailer';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
 import { AuthEvents } from '#core/security/securityEvents';
 import { generateTotp } from '#core/security/totp';
-import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
@@ -38,6 +37,7 @@ import {
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 class ProfileUser extends defineModel({
 	table: 'users',
@@ -135,7 +135,6 @@ function accountFixture(
 		allowDevHeaders: false,
 		sessionSecret: secret,
 		signatureSecret: secret,
-		readSession: () => null,
 		abilities: { admin: ['*'], member: ['read'] },
 		roleAbilities: (role) => (role === 'admin' ? ['*'] : ['read']),
 		authEvents: new AuthEvents(assertions),

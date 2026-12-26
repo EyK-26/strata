@@ -100,11 +100,6 @@ function requestMethod(request: Request): string {
 	return currentRequestMeta().formMethod ?? request.method;
 }
 
-/** Resolve the current HTML policy nonce only when a renderer needs one. */
-export function currentCspNonce(): string | undefined {
-	return currentRequestMeta().resolveCspNonce?.();
-}
-
 /**
  * A client-supplied id is only a correlation hint: it flows into logs, traces and execution
  * envelopes, so anything but a short token (empty, oversized or free text) is replaced.

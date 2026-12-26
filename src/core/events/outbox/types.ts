@@ -41,7 +41,7 @@ interface DurableListener {
 	): Promise<void>;
 }
 
-type OutboxDeliveryStatus = 'pending' | 'processing' | 'failed' | 'completed';
+export type OutboxDeliveryStatus = 'pending' | 'processing' | 'failed' | 'completed';
 
 interface OutboxDeliverySnapshot {
 	readonly status: OutboxDeliveryStatus;
@@ -121,7 +121,6 @@ export type {
 	EventRow,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
-	OutboxDeliveryStatus,
 	SqlOutboxBindingOptions,
 	SqlOutboxBindings,
 	SqlOutboxOptions,

@@ -134,7 +134,7 @@ function loginDenied(error: PasswordLoginDenial['error']): Response {
 	return refusalResponse(status, message, error);
 }
 
-export interface AccountApiControllerOptions {
+interface AccountApiControllerOptions {
 	/** Issue signed links to the browser account pages when those pages are mounted. */
 	readonly browserLinks?: boolean;
 	/** Include the selected workspace in the current account resource. */

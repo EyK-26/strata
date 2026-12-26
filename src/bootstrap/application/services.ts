@@ -96,7 +96,7 @@ export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>(
 );
 
 /** The settings the application services are built from, resolved once per boot. */
-export type ApplicationServiceConfig = Readonly<{
+type ApplicationServiceConfig = Readonly<{
 	retryPolicy: ReturnType<typeof resolveQueueConfig>;
 	runtime: ReturnType<typeof resolveQueueRuntimeConfig>;
 	storageConfig: ReturnType<typeof resolveStorageConfig>;
@@ -135,12 +135,6 @@ export function resolveApplicationServiceConfig(
 	});
 }
 
-export interface ApplicationQueueIdentity {
-	readonly handoff: import('#core/queue/createAppQueue').QueueHandoff;
-	/** Unsigned jobs admitted in addition to the framework's own (SYSTEM_JOB_NAMES). */
-	readonly systemJobs?: readonly string[];
-}
-
 /**
  * The one check of operations authority: RLS needs a separate operations invocation, and only
  * RLS may have one.
@@ -176,20 +170,21 @@ function createApplicationAuditExporter(
 
 /**
  * Failed-job storage and attempt admission. With a handoff verifier, unsigned work is admitted
- * only for the framework's system jobs and the application's own allowlist.
+ * only for the framework's system jobs.
  */
 export function createApplicationQueueServices(
 	invoke: PersistenceInvocation,
 	options: Readonly<{
 		operations: PersistenceInvocation;
-		queueIdentity?: ApplicationQueueIdentity;
+		/** Under RLS, verifies the workspace a job was signed for at dispatch. */
+		handoff?: import('#core/queue/createAppQueue').QueueHandoff;
 		resolveTenant?: DatabaseTenantResolver;
 		jobContext: Readonly<Required<Pick<JobContext, 'cache' | 'auditExport'>>>;
 	}>,
 ): QueueServices {
 	return createSystemQueueServices(invoke, {
-		handoff: options.queueIdentity?.handoff,
-		systemJobs: [...SYSTEM_JOB_NAMES, ...(options.queueIdentity?.systemJobs ?? [])],
+		handoff: options.handoff,
+		systemJobs: SYSTEM_JOB_NAMES,
 		invokeRecovery: options.operations,
 		jobContext: options.jobContext,
 		resolveTenant: createPrivilegedTenantResolver(
@@ -235,7 +230,6 @@ export function createApplicationServices(
 	invoke: PersistenceInvocation,
 	root: string,
 	options: Readonly<{
-		queueIdentity?: ApplicationQueueIdentity;
 		tenantScopedCache?: boolean;
 		resolveTenant?: DatabaseTenantResolver;
 		operations?: PersistenceInvocation;
@@ -258,10 +252,7 @@ export function createApplicationServices(
 
 	const invokeJob = env.TENANCY_DRIVER === 'rls' ? invoke : withApplicationModelScope(invoke);
 
-	const workspaceJobs =
-		env.TENANCY_DRIVER === 'rls' && !options.queueIdentity
-			? workspaceQueueIdentity(env)
-			: undefined;
+	const workspaceJobs = env.TENANCY_DRIVER === 'rls' ? workspaceQueueIdentity(env) : undefined;
 
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
 		options.config ?? resolveApplicationServiceConfig(env, root, options);
@@ -333,7 +324,7 @@ export function createApplicationServices(
 			create: (cache, auditExport) =>
 				createApplicationQueueServices(invokeJob, {
 					operations,
-					queueIdentity: options.queueIdentity ?? workspaceJobs,
+					handoff: workspaceJobs?.handoff,
 					resolveTenant: options.resolveTenant,
 					jobContext: { cache, auditExport },
 				}),

@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test';
 import { createWebServer } from '#bootstrap/web/server';
 import { parseFormBody } from '#core/http/parseFormBody';
 import { withErrorHandling } from '#core/http/response';
-import { readRequiredPositiveInt } from '#core/http/validation';
 import { WebFormRequest } from '#core/http/webFormRequest';
 import { rule, validateObject } from '#core/validation/rules';
 
@@ -33,12 +32,6 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 
 			if (path === '/core') {
 				return Response.json(await parseFormBody(request));
-			}
-
-			if (path === '/reader') {
-				return Response.json({
-					quantity: readRequiredPositiveInt({ quantity: 'bad' }, 'quantity'),
-				});
 			}
 
 			const result = await validator.validate(request);
@@ -120,14 +113,6 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 		expect(html.status).toBe(422);
 		expect(html.headers.get('content-type')).toContain('text/html');
 		expect(await html.text()).toContain('quantity');
-		const reader = await submit('{}', 'application/json', '/reader');
-
-		expect(reader.status).toBe(422);
-		expect(await reader.json()).toEqual({
-			error: '"quantity" is required and must be a positive integer.',
-			code: 'validation_failed',
-		});
-
 		const malformedEscape = await submit(
 			'name=100%25+done&stray=%&unicode=%E0%A4%A&bad=%GG&flag',
 			'application/x-www-form-urlencoded',

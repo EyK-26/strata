@@ -409,9 +409,5 @@ async function runFieldEncryptionRotationBatch<
 	}
 }
 
-export type {
-	FieldEncryptionRotationBatch,
-	FieldEncryptionRotationMigrationOptions,
-	FieldEncryptionRotationOptions,
-};
+export type { FieldEncryptionRotationOptions };
 export { createFieldEncryptionRotationMigration, runFieldEncryptionRotationBatch };

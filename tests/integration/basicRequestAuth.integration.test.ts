@@ -4,9 +4,7 @@ import { createPersistentAuthManager } from '#bootstrap/auth/metadataAuthManager
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { hashPassword } from '#core/auth/password';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
-import { createMfaSecretCodec, protectMfaSecret } from '#core/crypto/mfaSecret';
-import { createAuthMiddleware } from '#core/http/authMiddleware';
-import { composeMiddleware } from '#core/http/middleware';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { withErrorHandling } from '#core/http/response';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
@@ -16,7 +14,7 @@ import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPos
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-test('actual Basic HTTP middleware and controller resolve one recovery proof once per request', () =>
+test('actual Basic HTTP requests resolve one recovery proof once per request', () =>
 	withIsolatedPostgres(async (database) => {
 		const encryptionBefore = process.env.KMS_ENCRYPTION_KEYRING;
 
@@ -35,7 +33,7 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 
 			const secret = generateTotpSecret();
 
-			const storedSecret = protectMfaSecret(secret, createMfaSecretCodec(process.env));
+			const storedSecret = createMfaSecretCodec(process.env).protectMfaSecret(secret);
 
 			const [used, keep] = generateRecoveryCodes(2);
 
@@ -95,7 +93,6 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 							mechanisms: ['basic'],
 							production: true,
 							allowDevHeaders: false,
-							readSession: () => null,
 							abilities: { member: [], admin: [] },
 							roleAbilities: () => [],
 							mfaSecrets: createMfaSecretCodec(process.env),
@@ -107,20 +104,16 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 						},
 					);
 
-					const controller = composeMiddleware(createAuthMiddleware(auth))(async (request) => {
-						const [user, allowed, again] = await Promise.all([
-							auth.requireUser(request),
-							auth.check(request),
-							auth.user(request),
-						]);
+					const [user, allowed, again] = await Promise.all([
+						auth.requireUser(request),
+						auth.check(request),
+						auth.user(request),
+					]);
 
-						expect(allowed).toBe(true);
-						expect(again?.id).toBe(user.id);
+					expect(allowed).toBe(true);
+					expect(again?.id).toBe(user.id);
 
-						return Response.json({ id: user.id });
-					});
-
-					return controller(request);
+					return Response.json({ id: user.id });
 				}),
 			);
 

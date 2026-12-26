@@ -42,6 +42,13 @@ test('auth runtime snapshots feature policy and resolves documented blank defaul
 	expect(config.tokenExpiryDays).toBe(30);
 	expect(Object.isFrozen(config)).toBe(true);
 });
+test('a session length the cookie and the database cannot hold is refused at start', () => {
+	expect(sessionTtlSeconds({ SESSION_TTL_SECONDS: '2147483647' })).toBe(2147483647);
+	expect(() => sessionTtlSeconds({ SESSION_TTL_SECONDS: '2147483648' })).toThrow(
+		'SESSION_TTL_SECONDS',
+	);
+});
+
 test.each(['12junk', '1.5', '1e3', '9007199254740992', '0'])(
 	'integer environment consumers reject invalid explicit values: %s',
 	(raw) => {
@@ -108,10 +115,8 @@ test('password confirmation snapshots its protected destination and browser sess
 	);
 
 	expect(config.passwordConfirmation.fallbackPath).toBe('/account/mfa');
-	expect(config.passwordConfirmation.sessionCookie).toEqual({
-		cookieName: 'app_session',
-		production: true,
-	});
+	expect(config.sessionCookie).toMatchObject({ cookieName: 'app_session', production: true });
+	expect(config.passwordConfirmation.sessionCookie).toEqual(config.sessionCookie);
 });
 
 test('provider credentials are ignored until the provider is registered', () => {
@@ -179,7 +184,11 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 
 	environment.SCIM_TENANT_TOKENS = '9:replacement';
 	expect(config.appUrl).toBe('https://app.example.test');
-	expect(config.sessionCookie).toEqual({ cookieName: 'acme_session', production: true });
+	expect(config.sessionCookie).toEqual({
+		cookieName: 'acme_session',
+		maxAgeSeconds: 14 * 24 * 60 * 60,
+		production: true,
+	});
 	expect(config.signatureSecret).toBe('session-secret-for-runtime-tests');
 	expect(config.oauth.secret).toBe(config.signatureSecret);
 	expect(config.passwordConfirmation.ttlSeconds).toBe(90);
@@ -720,4 +729,23 @@ test.each([
 			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 1: mappedWorkspace('one') }),
 		}),
 	).toThrow('Workspace 1 is configured by both');
+});
+
+test('the session cookie takes its name and length from the environment', () => {
+	const sessionCookie = (environment: Record<string, string>) =>
+		createAuthRuntimeConfig(
+			{ environment: { APP_ENV: 'test', ...environment }, production: false },
+			features,
+		).sessionCookie;
+
+	expect(sessionCookie({})).toEqual({
+		cookieName: 'strata_session',
+		maxAgeSeconds: 14 * 24 * 60 * 60,
+		production: false,
+	});
+	expect(sessionCookie({ APP_KEY_PREFIX: 'shop' }).cookieName).toBe('shop_session');
+	expect(
+		sessionCookie({ APP_KEY_PREFIX: 'shop', SESSION_COOKIE_NAME: ' custom ' }).cookieName,
+	).toBe('custom');
+	expect(sessionCookie({ SESSION_TTL_SECONDS: '600' }).maxAgeSeconds).toBe(600);
 });

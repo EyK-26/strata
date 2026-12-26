@@ -4,7 +4,7 @@ import type { Storage } from '../storage/storage';
 
 import type { CacheLike } from './cache';
 import type { PersistenceInvocation } from './persistence';
-import type { ServiceResolver, ServiceToken } from './token';
+import type { ServiceResolver } from './token';
 
 /**
  * A route callback: a handler of a compiled route (callable with the request alone, with its
@@ -61,7 +61,7 @@ const requiredDependencyKeys = [
 	'storage',
 ] as const satisfies readonly (keyof AppDependencies)[];
 
-function getRequiredDependency<K extends keyof AppDependencies>(
+export function getRequiredDependency<K extends keyof AppDependencies>(
 	dependencies: Partial<AppDependencies>,
 	key: K,
 ): AppDependencies[K] {
@@ -86,10 +86,6 @@ function assertAppDependenciesComplete(
 	}
 }
 
-function resolveService<T>(dependencies: AppDependencies, token: ServiceToken<T>): T {
-	return dependencies.container.resolve(token);
-}
-
 export type {
 	AppDependencies,
 	AppNativeRouteValue,
@@ -102,4 +98,4 @@ export type {
 	AppRouteValue,
 	MutableAppDependencies,
 };
-export { assertAppDependenciesComplete, getRequiredDependency, resolveService };
+export { assertAppDependenciesComplete };

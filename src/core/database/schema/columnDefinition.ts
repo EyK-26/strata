@@ -18,7 +18,7 @@ type ColumnKind =
 	| 'jsonb'
 	| 'foreignId';
 
-interface ForeignKeyOptions {
+export interface ForeignKeyOptions {
 	referencesTable: string;
 	referencesColumn: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
@@ -176,7 +176,7 @@ class ForeignIdColumnDefinition extends ColumnDefinition {
 	}
 }
 
-function inferReferencedTable(columnName: string): string {
+export function inferReferencedTable(columnName: string): string {
 	if (!columnName.endsWith('_id')) {
 		throw new Error(`Cannot infer referenced table from column ${columnName}`);
 	}
@@ -184,5 +184,5 @@ function inferReferencedTable(columnName: string): string {
 	return columnName.slice(0, -3);
 }
 
-export type { ColumnKind, ForeignKeyOptions };
-export { ColumnDefinition, ForeignIdColumnDefinition, inferReferencedTable };
+export type { ColumnKind };
+export { ColumnDefinition, ForeignIdColumnDefinition };

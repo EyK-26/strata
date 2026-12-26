@@ -10,7 +10,7 @@ import type { DatabaseSession, TransactionSession } from '../database/session';
 import { transactionOpenedWith } from '../database/transactionOpening';
 
 export type { EstablishedDatabasePolicy, ScopedPolicy } from '../contracts/persistence';
-export function assertBypassIdentifier(identifier: string | number): void {
+function assertBypassIdentifier(identifier: string | number): void {
 	if (
 		typeof identifier === 'number'
 			? Number.isSafeInteger(identifier) && identifier > 0

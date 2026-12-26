@@ -392,5 +392,4 @@ export {
 	resolveProjectTarget,
 	resolveTemplateRoot,
 	runCreateStrata,
-	starterPackageRoot,
 };

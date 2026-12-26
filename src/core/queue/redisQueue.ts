@@ -8,10 +8,9 @@ export {
 export type { StreamReservation, StreamsEnqueueOptions } from './redisStreams';
 export {
 	ensureStreamGroup,
-	readStreamQueueDepth,
+	pollStreamPriorities,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
-	reserveStreamJob,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,

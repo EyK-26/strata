@@ -1,5 +1,3 @@
-import { whileTablesEmptySql } from '../database/migrations/rollbackGuard';
-import type { Migration } from '../database/migrations/types';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '../tenant/enableTenantRls';
 
 function auditLogStatements(rls = false): string[] {
@@ -31,35 +29,4 @@ function auditLogStatements(rls = false): string[] {
 	];
 }
 
-/** Apply through the application's normal migration owner so its role grants remain authoritative. */
-function createAuditLogMigration(name: string, options: { rls?: boolean } = {}): Migration {
-	if (!name.trim()) {
-		throw new TypeError('Audit migration name is required.');
-	}
-
-	const statements = auditLogStatements(options.rls);
-
-	return {
-		name,
-		async up(database) {
-			for (const statement of statements) {
-				await database.unsafe(statement);
-			}
-		},
-		async down(database, context) {
-			const drop = 'DROP TABLE audit_log';
-
-			await database.unsafe(
-				context?.operation === 'fresh'
-					? drop
-					: whileTablesEmptySql({
-							tables: ['audit_log'],
-							message: 'Cannot roll back audit_log while it contains data.',
-							statements: [drop],
-						}),
-			);
-		},
-	};
-}
-
-export { auditLogStatements, createAuditLogMigration };
+export { auditLogStatements };

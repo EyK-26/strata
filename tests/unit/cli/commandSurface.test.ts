@@ -10,10 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { runCli } from '#cli/runCli';
-import { scaffoldCommands } from '#cli/scaffold';
 import type { CommandContracts, StrataCommandMap } from '#cli/types';
 
 import { commands as repositoryCommands, contracts } from '../../../src/cli/register';
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 import { captureConsole } from './helpers';
 

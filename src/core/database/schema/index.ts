@@ -18,4 +18,4 @@ export { compileBlueprint } from './grammars/compileStatements.ts';
 export type { Grammar } from './grammars/grammar.ts';
 export { PostgresGrammar } from './grammars/index.ts';
 export type { BlueprintCallback, SchemaCallback } from './schema.ts';
-export { createSchemaBuilder, Schema, SchemaBuilder } from './schema.ts';
+export { Schema, SchemaBuilder } from './schema.ts';

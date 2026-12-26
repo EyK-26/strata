@@ -148,7 +148,6 @@ type UpdateValues<
 > = Partial<Omit<TEntity, PrimaryKey>>;
 
 export type {
-	DatabaseComparable,
 	DatabaseScalar,
 	FullTextColumn,
 	FullTextOptions,
@@ -162,8 +161,6 @@ export type {
 	QueryFilterValue,
 	QueryJsonValue,
 	QueryJoin,
-	QueryJoinOn,
-	QueryLock,
 	QueryLockOptions,
 	QueryOperator,
 	QueryOptions,

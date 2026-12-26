@@ -10,35 +10,6 @@ interface SamlAssertionReplayStore {
 /** Also caps the validity of accepted bearer confirmations, including clock skew. */
 const REPLAY_RETENTION_MS = 60 * 60 * 1000;
 
-class InMemorySamlAssertionReplayStore implements SamlAssertionReplayStore {
-	private readonly seen = new Map<string, number>();
-
-	async consume(assertionId: string): Promise<void> {
-		this.gc();
-		const consumedAt = this.seen.get(assertionId);
-
-		if (consumedAt !== undefined && Date.now() - consumedAt < REPLAY_RETENTION_MS) {
-			throw new Error('SAML assertion replay detected.');
-		}
-
-		this.seen.set(assertionId, Date.now());
-	}
-
-	clear(): void {
-		this.seen.clear();
-	}
-
-	private gc(): void {
-		const cutoff = Date.now() - REPLAY_RETENTION_MS;
-
-		for (const [id, at] of this.seen) {
-			if (at < cutoff) {
-				this.seen.delete(id);
-			}
-		}
-	}
-}
-
 type ReplayConnection = Readonly<{
 	dialect: SqlDialect;
 	execute: (statement: SqlStatement) => Promise<unknown>;
@@ -84,4 +55,4 @@ function createSqlSamlAssertionReplayStore(
 }
 
 export type { SamlAssertionReplayStore };
-export { createSqlSamlAssertionReplayStore, InMemorySamlAssertionReplayStore, REPLAY_RETENTION_MS };
+export { createSqlSamlAssertionReplayStore, REPLAY_RETENTION_MS };

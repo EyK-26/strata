@@ -345,7 +345,7 @@ const appLogger: LogWriter = {
 		(loggerContext.getStore() ?? fallbackLogger).error(message, context),
 };
 
-export type { LogContext, LogLevel, LoggerOptions, LogSink, LogWriter };
-export { appLogger, consoleLogSink, Logger, maskSensitiveText, runWithLogger, standardLogSink };
+export type { LogContext, LogLevel, LogSink, LogWriter };
+export { appLogger, Logger, maskSensitiveText, runWithLogger, standardLogSink };
 export type { BufferedLogOptions } from './bufferedLogSink';
 export { BufferedLogSink } from './bufferedLogSink';

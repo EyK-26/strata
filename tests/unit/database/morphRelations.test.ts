@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	indexMorphManyRelation,
-	indexMorphOneRelation,
 	indexMorphToRelation,
 	morphMany,
 	morphOne,
@@ -11,8 +10,8 @@ import {
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 
-import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../../helpers/databaseConnection';
 
 type Thread = { id: number; title: string };
 
@@ -97,27 +96,6 @@ describe('morph relation indexing', () => {
 		);
 
 		expect(grouped.get(1)).toHaveLength(1);
-	});
-
-	test('indexMorphOneRelation returns first child', () => {
-		const relation = morphOne<Thread, Reaction, 'id', 'reactable_type', 'reactable_id'>({
-			name: 'featured_reaction',
-			localKey: 'id',
-			morphTypeKey: 'reactable_type',
-			morphIdKey: 'reactable_id',
-			morphType: 'forum_thread',
-		});
-
-		const indexed = indexMorphOneRelation(
-			[{ id: 1, title: 'Thread' }],
-			[
-				{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-				{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-			],
-			relation,
-		);
-
-		expect(indexed.get(1)?.id).toBe(10);
 	});
 
 	test('indexMorphToRelation resolves parent by morph map', () => {

@@ -1,7 +1,7 @@
 import type { OrganizationMemberRole } from '../contracts/membership';
 import { ForbiddenError } from '../errors/http';
 
-import { type AuthUser, currentAuthUser } from './authContext';
+import type { AuthUser } from './authContext';
 
 const ROLE_RANK: Readonly<Record<OrganizationMemberRole, number>> = Object.freeze({
 	member: 1,
@@ -24,16 +24,6 @@ function roleAllows(
 	return ROLE_RANK[role] >= ROLE_RANK[minimum];
 }
 
-function requireAuthenticatedUser(): AuthUser {
-	const user = currentAuthUser();
-
-	if (!user) {
-		throw new ForbiddenError('Authentication required.');
-	}
-
-	return user;
-}
-
 function resolveUserId(user: AuthUser | null | undefined): number {
 	const id = user?.id;
 
@@ -54,4 +44,4 @@ function resolveUserId(user: AuthUser | null | undefined): number {
 	return userId;
 }
 
-export { isGlobalAdmin, requireAuthenticatedUser, resolveUserId, ROLE_RANK, roleAllows };
+export { isGlobalAdmin, resolveUserId, ROLE_RANK, roleAllows };

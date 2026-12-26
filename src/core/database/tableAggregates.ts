@@ -132,35 +132,6 @@ export async function sumRowsBy<
 	]);
 }
 
-export async function pluckNumbers<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
->(
-	binding: TableBinding<TEntity, PrimaryKey>,
-	expression: string,
-	alias: string,
-	options: QueryOptions<TEntity>,
-): Promise<NumericAggregateValue[]> {
-	const dialect = binding.dialect;
-
-	const statement = buildProjectionQuery(
-		dialect,
-		binding.table,
-		expression,
-		alias,
-		options,
-		options.whereNodes,
-	);
-
-	const rows = await binding.session.execute<Record<string, unknown>>(statement);
-
-	return rows.flatMap((row) => {
-		const value = row[alias];
-
-		return value === null || value === undefined ? [] : [numericAggregateValue(value)];
-	});
-}
-
 export async function countRowsGroupedBy<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,

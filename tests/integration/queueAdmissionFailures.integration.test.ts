@@ -27,13 +27,13 @@ import {
 import {
 	ensureStreamGroup,
 	RedisStreamsWorker,
-	reserveStreamJob,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
 } from '../../src/core/queue/redisStreams';
 import { ResilientQueue } from '../../src/core/queue/resilientQueue';
 import { withQueuePersistence } from '../helpers/queuePersistence';
+import { reserveStreamJob } from '../helpers/redisStreams';
 
 /**
  * Every way a queued job can fail before its handler runs, and where each one ends up on the

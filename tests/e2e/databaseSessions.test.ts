@@ -32,12 +32,12 @@ test('explicit database sessions keep native PostgreSQL semantics', async () => 
 	assert.equal(report.namedIsolation, true);
 	assert.equal(report.transaction, true);
 	assert.equal(report.staleAuthorityRejected, true);
-	assert.deepEqual(
-		report.postgresMetrics,
+	assert.equal(
+		report.postgresRuntime,
 		(process.env.M3A_PG_RUNTIME_URL ??
 			process.env.RLS_TEST_DATABASE_URL ??
 			process.env.APP_DATABASE_URL)
-			? { status: 'passed', acquired: 1 }
-			: { status: 'omitted-no-runtime-url' },
+			? 'passed'
+			: 'omitted-no-runtime-url',
 	);
 }, 90000);

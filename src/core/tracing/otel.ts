@@ -66,7 +66,7 @@ function ensureContextManager(context: (typeof import('@opentelemetry/api'))['co
 	state[key] = true;
 }
 
-const TRACES_SAMPLERS = [
+export const TRACES_SAMPLERS = [
 	'always_on',
 	'always_off',
 	'traceidratio',
@@ -306,6 +306,5 @@ export {
 	createTracingRuntime,
 	createTracingRuntimeIfEnabled,
 	resolveTracingEndpoint,
-	TRACES_SAMPLERS,
 	tracingEnvSchema,
 };

@@ -116,4 +116,4 @@ export function formatGeneratedTree(directory: string): void {
 	}
 }
 
-export { applyGeneratedModes, copyTree, generatedFileMode, removeIfExists, writeText };
+export { applyGeneratedModes, copyTree, removeIfExists, writeText };

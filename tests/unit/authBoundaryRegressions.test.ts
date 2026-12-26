@@ -11,7 +11,7 @@ import { hashPassword, verifyPassword } from '#core/auth/password';
 import { AuthAccountNotFoundError, type AuthUserRecord } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import { createScimThrottleMiddleware } from '#core/http/scimThrottleMiddleware';
-import { resolveScimTenantFromToken } from '#core/security/scimTenantTokens';
+import { createScimTokenResolver } from '#core/security/scimTenantTokens';
 
 const secret = 'auth-boundary-regression-signing-secret-at-least-32-bytes';
 
@@ -21,7 +21,6 @@ function authOptions(overrides: Partial<MetadataAuthOptions> = {}): MetadataAuth
 		production: true,
 		allowDevHeaders: false,
 		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }, { required: false }),
-		readSession: () => null,
 		abilities: { admin: ['*'], member: ['profile:read'] },
 		roleAbilities: (role) => (role === 'admin' ? ['*'] : ['profile:read']),
 		...overrides,
@@ -176,7 +175,7 @@ describe('authentication boundary regressions', () => {
 			maxAttempts: 1,
 			decaySeconds: 60,
 			resolveTenant: (token) =>
-				resolveScimTenantFromToken(token, { SCIM_TENANT_TOKENS: 'invalid-configuration' }),
+				createScimTokenResolver({ SCIM_TENANT_TOKENS: 'invalid-configuration' })(token),
 		});
 
 		try {

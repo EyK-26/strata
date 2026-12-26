@@ -6,12 +6,6 @@ function authorizationScheme(request: Request): string {
 	return scheme ? scheme.toLowerCase() : '';
 }
 
-function requestUsesHeaderCredentials(request: Request): boolean {
-	const scheme = authorizationScheme(request);
-
-	return scheme === 'bearer' || scheme === 'basic';
-}
-
 function readBearerToken(request: Request, scheme = 'bearer'): string | null {
 	const header = request.headers.get('authorization')?.trim() ?? '';
 
@@ -49,4 +43,4 @@ function readBasicCredentials(request: Request): { username: string; password: s
 	};
 }
 
-export { authorizationScheme, readBasicCredentials, readBearerToken, requestUsesHeaderCredentials };
+export { authorizationScheme, readBasicCredentials, readBearerToken };

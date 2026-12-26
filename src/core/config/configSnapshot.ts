@@ -1,4 +1,4 @@
-import type { ApplicationConfig, ApplicationConfigValue } from '../contracts/application';
+import type { ApplicationConfigValue } from '../contracts/application';
 
 type DeepReadonly<T> = T extends object ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> } : T;
 
@@ -27,18 +27,6 @@ function copyPlainValue<T extends object | string | number | boolean | null>(
 function copyPlainValue(value: unknown, subject: string): ApplicationConfigValue;
 function copyPlainValue(value: unknown, subject: string): ApplicationConfigValue {
 	return copyPlainData(value, new Set<object>(), subject);
-}
-
-/**
- * Object form of copyApplicationConfig() for callers that need an ApplicationConfig record
- * (for example a tenant attached to an execution). Arrays are rejected.
- */
-function copyApplicationConfigObject(value: object): ApplicationConfig {
-	if (Array.isArray(value)) {
-		throw new TypeError('Application config must be a plain object.');
-	}
-
-	return copyPlainRecord(value, new Set<object>(), 'Application config');
 }
 
 function copyPlainData(
@@ -157,4 +145,4 @@ function copyPlainRecord(
 }
 
 export type { DeepReadonly };
-export { copyApplicationConfig, copyApplicationConfigObject, copyPlainValue };
+export { copyApplicationConfig, copyPlainValue };

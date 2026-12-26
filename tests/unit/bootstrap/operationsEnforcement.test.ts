@@ -3,13 +3,9 @@ import { tmpdir } from 'node:os';
 
 import { createServiceToken } from '#core/contracts/token';
 import { ExportAuditLogsJob } from '#core/jobs/exportAuditLogsJob';
-import { createQueueHandoff } from '#core/queue/createAppQueue';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
-import type {
-	AppDefinition,
-	ApplicationAuthServices,
-} from '../../../src/bootstrap/application/compose';
+import type { ApplicationAuthServices } from '../../../src/bootstrap/application/compose';
 import { composeDefinition } from '../../../src/bootstrap/application/compose';
 import {
 	createApplicationServices,
@@ -24,15 +20,11 @@ const runtimeUrl =
 const operationsUrl =
 	'postgresql://operations:operations-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
 
-function fixture(
-	tenancy: 'none' | 'rls',
-	queueIdentity?: AppDefinition<ApplicationAuthServices>['queueIdentity'],
-) {
+function fixture(tenancy: 'none' | 'rls') {
 	const effects = { auth: 0, provision: 0, migration: 0, construction: 0 };
 
 	const app = composeDefinition({
 		root: tmpdir(),
-		queueIdentity,
 		frontend: 'api',
 		tenancy,
 
@@ -78,15 +70,7 @@ function environment(APP_ENV: string) {
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	test(`every ${APP_ENV} RLS boot requires explicit operations before side effects`, async () => {
 		for (const mode of ['command', 'http', 'worker', 'outbox-worker'] as const) {
-			const handoff = createQueueHandoff({
-				key: crypto.getRandomValues(new Uint8Array(32)),
-				audience: 'operations',
-			});
-
-			const { app, effects } = fixture(
-				'rls',
-				mode === 'worker' ? { handoff, systemJobs: ['maintenance'] } : undefined,
-			);
+			const { app, effects } = fixture('rls');
 
 			await expect(
 				app.boot({
@@ -207,23 +191,6 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 			}),
 		),
 	).resolves.toBeUndefined();
-});
-
-test('malformed queue identity must not silently enable unsigned system work', () => {
-	expect(() => fixture('rls', JSON.parse('{"systemJobs":["maintenance"]}'))).toThrow(
-		'signed handoff',
-	);
-});
-
-test('queue configuration rejects a string in place of a system job allowlist', () => {
-	const handoff = createQueueHandoff({
-		key: crypto.getRandomValues(new Uint8Array(32)),
-		audience: 'operations',
-	});
-
-	expect(() => fixture('rls', { handoff, systemJobs: JSON.parse('"maintenance"') })).toThrow(
-		'allowlist',
-	);
 });
 
 test('workspace queue identity captures the current tenant only for application jobs', async () => {

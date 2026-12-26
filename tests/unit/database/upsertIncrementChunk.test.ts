@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '#core/database/dialect';
 import { buildIncrementQuery, buildSelectQuery, buildUpsertQuery } from '#core/database/query';
+import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
-import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../../helpers/databaseConnection';
 
 type Counter = {
 	id: number;
@@ -36,7 +36,7 @@ class FakeConnection implements DatabaseConnection {
 
 describe('upsert', () => {
 	test('postgres uses ON CONFLICT DO UPDATE with excluded', () => {
-		const { text } = buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, [
+		const { text } = buildUpsertQuery(postgresDialect, counterTable, { slug: 'a', hits: 1 }, [
 			'slug',
 		]) as unknown as { text: string };
 
@@ -46,7 +46,7 @@ describe('upsert', () => {
 
 	test('an empty update list becomes DO NOTHING', () => {
 		const { text } = buildUpsertQuery(
-			currentSqlDialect(),
+			postgresDialect,
 			counterTable,
 			{ slug: 'a' },
 			['slug'],
@@ -57,7 +57,7 @@ describe('upsert', () => {
 	});
 
 	test('conflict columns are excluded from the update set by default', () => {
-		const { text } = buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, [
+		const { text } = buildUpsertQuery(postgresDialect, counterTable, { slug: 'a', hits: 1 }, [
 			'slug',
 		]) as unknown as { text: string };
 
@@ -65,7 +65,7 @@ describe('upsert', () => {
 	});
 
 	test('values are bound, never inlined', () => {
-		const { params } = buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, [
+		const { params } = buildUpsertQuery(postgresDialect, counterTable, { slug: 'a', hits: 1 }, [
 			'slug',
 		]) as unknown as { params: unknown[] };
 
@@ -73,10 +73,10 @@ describe('upsert', () => {
 	});
 
 	test('no values or no conflict columns is an error', () => {
-		expect(() => buildUpsertQuery(currentSqlDialect(), counterTable, {}, ['slug'])).toThrow(
+		expect(() => buildUpsertQuery(postgresDialect, counterTable, {}, ['slug'])).toThrow(
 			/without any column/,
 		);
-		expect(() => buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, [])).toThrow(
+		expect(() => buildUpsertQuery(postgresDialect, counterTable, { slug: 'a' }, [])).toThrow(
 			/without any conflict/,
 		);
 	});
@@ -97,7 +97,7 @@ describe('upsert', () => {
 describe('increment and decrement', () => {
 	test('increment emits a self-referential assignment', () => {
 		const { text, params } = buildIncrementQuery(
-			currentSqlDialect(),
+			postgresDialect,
 			counterTable,
 			1,
 			'hits',
@@ -109,7 +109,7 @@ describe('increment and decrement', () => {
 	});
 
 	test('extra columns are set alongside the counter', () => {
-		const { text } = buildIncrementQuery(currentSqlDialect(), counterTable, 1, 'hits', 1, {
+		const { text } = buildIncrementQuery(postgresDialect, counterTable, 1, 'hits', 1, {
 			slug: 'b',
 		} as never) as unknown as { text: string };
 
@@ -129,24 +129,24 @@ describe('increment and decrement', () => {
 	});
 
 	test('an unknown column is rejected', () => {
-		expect(() =>
-			buildIncrementQuery(currentSqlDialect(), counterTable, 1, 'nope' as never, 1),
-		).toThrow(/Unknown column/);
+		expect(() => buildIncrementQuery(postgresDialect, counterTable, 1, 'nope' as never, 1)).toThrow(
+			/Unknown column/,
+		);
 	});
 
 	test('a non-finite amount is rejected', () => {
+		expect(() => buildIncrementQuery(postgresDialect, counterTable, 1, 'hits', Number.NaN)).toThrow(
+			/finite/,
+		);
 		expect(() =>
-			buildIncrementQuery(currentSqlDialect(), counterTable, 1, 'hits', Number.NaN),
-		).toThrow(/finite/);
-		expect(() =>
-			buildIncrementQuery(currentSqlDialect(), counterTable, 1, 'hits', Number.POSITIVE_INFINITY),
+			buildIncrementQuery(postgresDialect, counterTable, 1, 'hits', Number.POSITIVE_INFINITY),
 		).toThrow(/finite/);
 	});
 });
 
 describe('subquery counts', () => {
 	test('the subquery is aliased and its placeholders are renumbered before the where clause', () => {
-		const { text, params } = buildSelectQuery(currentSqlDialect(), counterTable, {
+		const { text, params } = buildSelectQuery(postgresDialect, counterTable, {
 			select: [
 				{ kind: 'column', table: 'counters', column: 'id' },
 				{

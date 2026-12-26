@@ -446,10 +446,8 @@ export type {
 	ChildSignal,
 	NativeChild,
 	NativeHost,
-	NativeSpawn,
 	NativeSpawnOptions,
 	ParentSignal,
-	PrimaryFailure,
 	SignalHost,
 };
 export { bunExecutable, ChildSupervisorError, createBunChildSupervisor, defaultSupervision };

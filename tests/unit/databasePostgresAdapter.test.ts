@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { createTransactionAcquisitionMetrics } from '../../src/core/database/acquisitionMetrics';
 import {
 	createRawPostgresPoolFromNative,
 	type PostgresNativePool,
@@ -212,15 +211,13 @@ test('PostgreSQL native adapter forwards signal, records actual checkout metrics
 		{ sql: 'COMMIT', command: 'ROLLBACK' },
 	]);
 
-	const metrics = createTransactionAcquisitionMetrics();
-
 	const signal = new AbortController().signal;
 
 	try {
 		expect(await fixture.pool.execute({ text: 'SELECT explicit_parameter', params: [7] })).toEqual(
 			Object.assign([{ value: 7 }], { command: undefined }),
 		);
-		const opened = await fixture.pool.checkout({ signal, metrics });
+		const opened = await fixture.pool.checkout({ signal });
 
 		assert.equal(opened.ok, true);
 		expect(fixture.reserves).toHaveLength(2);
@@ -247,31 +244,23 @@ test('PostgreSQL native adapter forwards signal, records actual checkout metrics
 		);
 		expect(terminal.stage).toEqual({ kind: 'decided', decision: { finish: 'commit', result: 9 } });
 		expect(await opened.value.release()).toEqual({ ok: true });
-		expect(metrics.snapshot().inflight).toBe(0);
-		expect(metrics.snapshot().outcomes.find((value) => value.outcome === 'acquired')?.count).toBe(
-			1,
-		);
 		fixture.done();
 	} finally {
 		await fixture.pool.close();
 	}
 });
 
-test('PostgreSQL pre-aborted checkout never reserves and records aborted admission', async () => {
+test('PostgreSQL pre-aborted checkout never reserves', async () => {
 	const fixture = scriptedPostgres([]);
 
 	const controller = new AbortController();
 
 	controller.abort();
-	const metrics = createTransactionAcquisitionMetrics();
-
-	const outcome = await fixture.pool.checkout({ signal: controller.signal, metrics });
+	const outcome = await fixture.pool.checkout({ signal: controller.signal });
 
 	assert.equal(outcome.ok, false);
 	expect(outcome.error).toBe(controller.signal.reason);
 	expect(outcome.disposition).toBe('not-acquired');
-	expect(metrics.snapshot().inflight).toBe(0);
-	expect(metrics.snapshot().outcomes.find((value) => value.outcome === 'aborted')?.count).toBe(1);
 	await fixture.pool.close();
 	const afterClose = await fixture.pool.checkout();
 

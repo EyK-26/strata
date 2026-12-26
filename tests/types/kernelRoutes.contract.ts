@@ -1,12 +1,12 @@
 import { Policy, routePolicy } from '#core/auth/policy';
 import { composeMiddleware, type Middleware, type RouteHandler } from '#core/http/middleware';
-import { withErrorHandling, withJsonErrorHandling } from '#core/http/response';
+import { withErrorHandling } from '#core/http/response';
 import type { RouteRequest } from '#core/http/route';
 import { withMiddleware } from '#core/http/routeMiddleware';
-import { bindRouteModel } from '#core/http/routeModelBinding';
 
 /** The framework's own kernel, compiled against source only; not executed. */
 import type { HttpKernel } from '../../src/bootstrap/httpKernel';
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 
 type ItemRequest = RouteRequest<{ id: string }>;
 
@@ -26,12 +26,6 @@ export function routeHandlerContracts(
 	const handler: RouteHandler<ItemRequest> = (req) => new Response(req.params.id);
 
 	const middleware: Middleware = async (_req, next) => next();
-
-	const bound = bindRouteModel(
-		'id',
-		async (_id, _req: ItemRequest) => ({ title: 'item' }),
-		(req, item) => new Response(`${req.params.id}:${item.title}`),
-	);
 
 	const wrapped = [
 		composeMiddleware(middleware)(handler),
@@ -58,7 +52,7 @@ export function routeHandlerContracts(
 		kernel.route(handler, { throttle: 'register' }),
 		kernel.route(handler, { surface: 'web', throttle: 'login', onThrottled: handler }),
 		kernel.route(handler, { surface: 'web', throttle: 'register', onThrottled: handler }),
-		kernel.route(withJsonErrorHandling(bound), { auth: 'public-read' }),
+		kernel.route(withJsonErrorHandling(handler), { auth: 'public-read' }),
 	] as const;
 
 	const noWidening: Extract<(typeof wrapped)[number], RouteHandler> extends never ? true : false =

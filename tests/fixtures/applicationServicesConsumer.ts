@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 
-import { createMailBindings } from '#bootstrap/bindings/mail';
-import { createStorageBindings } from '#bootstrap/bindings/storage';
 import { CACHE_TOKEN as bootstrapCacheToken } from '#bootstrap/config';
 import { createServiceToken as bootstrapToken } from '#bootstrap/contracts';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { CACHE_TOKEN, CACHE_TOKEN as cacheToken } from '#core/cache/tokens';
-import { configInteger, parseApplicationConfig } from '#core/config/applicationConfig';
 import { CORE_EXECUTION_CONTEXT_TOKEN } from '#core/contracts/executionContext';
 import * as Execution from '#core/contracts/executionContext';
 import {
@@ -56,11 +53,7 @@ const ManagedAlias = Tokens.createServiceToken<{ count: number }>('packed manage
 const managedValue = { count: 9 };
 const managedLifecycle: string[] = [];
 let managedOpens = 0;
-const settings = parseApplicationConfig(
-	{ PORT: { required: true, integer: true } },
-	{ PORT: '42' },
-	(input) => ({ port: configInteger('PORT', input.PORT) }),
-);
+const settings = Object.freeze({ port: 42 });
 const Settings = Tokens.createServiceToken<typeof settings>('settings');
 const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
 const sent: Mail.MailMessage[] = [];
@@ -105,18 +98,15 @@ function memoryStorageDriver(store: Map<string, Uint8Array>): Storage.StorageDri
 const app = createApplication({
 	providers: [],
 	services: [
-		...createMailBindings({
-			driver: 'custom',
-			mail: {
+		valueService(
+			MAIL_TOKEN,
+			new Mail.Mailer({
 				async send(message) {
 					sent.push(message);
 				},
-			},
-		}),
-		...createStorageBindings({
-			driver: 'custom',
-			storage: memoryStorageDriver(objects),
-		}),
+			}),
+		),
+		valueService(STORAGE_TOKEN, new Storage.StorageManager(memoryStorageDriver(objects))),
 		resourceService(Managed, {
 			lifetime: 'application',
 			dependencies: [second],

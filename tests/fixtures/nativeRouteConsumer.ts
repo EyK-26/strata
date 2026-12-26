@@ -6,7 +6,6 @@ import type { BunRequest, Server } from 'bun';
 import { bootApplication } from '#bootstrap/application';
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import { asset, type Context, defineRoutes, get, post } from '#bootstrap/routes';
-import { routeParams, toRouteRequest } from '#bootstrap/web/routing';
 import { createWebServer } from '#bootstrap/web/server';
 import type { Application } from '#core/contracts/application';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
@@ -178,15 +177,7 @@ const server = createWebServer({
 		'/things/:id': rawNativeHandler,
 		'/posted/:id': { POST: rawNativeHandler },
 		'/encoded/:id': (request: BunRequest<'/encoded/:id'>) => {
-			const nativeParams = request.params;
-			const native = { ...request.params };
-			const copied = routeParams(request);
-			assert.equal(request.params, nativeParams);
-			assert.deepEqual({ ...request.params }, native);
-			assert.equal(toRouteRequest(request), request);
-			const first = { ...request.params };
-			assert.equal(toRouteRequest(request), request);
-			return Response.json({ native, copied, first, second: request.params });
+			return Response.json({ ...request.params });
 		},
 	},
 	onRequest(request) {
@@ -243,12 +234,7 @@ try {
 	]) {
 		const response = await fetch(new URL(`/encoded/${encoded}`, server.url));
 		assert.equal(response.status, 200);
-		assert.deepEqual(await response.json(), {
-			native: { id },
-			copied: { id },
-			first: { id },
-			second: { id },
-		});
+		assert.deepEqual(await response.json(), { id });
 	}
 	assert.equal(template.bodyUsed, false);
 } finally {
@@ -300,53 +286,3 @@ try {
 	await draining.stop(true);
 }
 console.log('PASS installed native static/method responses, server callbacks, admission and drain');
-
-// A native key that coincides with Object.prototype must remain an own string value.
-const ownKeyServer = createWebServer({
-	port: 0,
-	native: { hostname: '127.0.0.1' },
-	routes: {
-		'/keys/:__proto__': (request: BunRequest<'/keys/:__proto__'>) => {
-			const nativeOwn = Object.hasOwn(request.params, '__proto__');
-			const nativeValue = Reflect.get(request.params, '__proto__');
-			const copied = routeParams(request);
-			const first = toRouteRequest<{ __proto__: string }>(request);
-			const firstOwn = Object.hasOwn(first.params, '__proto__');
-			const firstValue = Object.getOwnPropertyDescriptor(first.params, '__proto__')?.value;
-			const second = toRouteRequest<{ __proto__: string }>(request);
-			return Response.json({
-				nativeOwn,
-				nativeValue,
-				copiedOwn: Object.hasOwn(copied, '__proto__'),
-				copiedValue: Object.getOwnPropertyDescriptor(copied, '__proto__')?.value,
-				copiedPrototypeUnchanged: Object.getPrototypeOf(copied) === Object.prototype,
-				firstOwn,
-				firstValue,
-				secondOwn: Object.hasOwn(second.params, '__proto__'),
-				secondValue: Object.getOwnPropertyDescriptor(second.params, '__proto__')?.value,
-				requestIdentityPreserved: first === request && second === request,
-				adaptedPrototypeUnchanged: Object.getPrototypeOf(second.params) === Object.prototype,
-			});
-		},
-	},
-});
-try {
-	const response = await fetch(new URL('/keys/100%25', ownKeyServer.url));
-	assert.equal(response.status, 200);
-	assert.deepEqual(await response.json(), {
-		nativeOwn: true,
-		nativeValue: '100%',
-		copiedOwn: true,
-		copiedValue: '100%',
-		copiedPrototypeUnchanged: true,
-		firstOwn: true,
-		firstValue: '100%',
-		secondOwn: true,
-		secondValue: '100%',
-		requestIdentityPreserved: true,
-		adaptedPrototypeUnchanged: true,
-	});
-	console.log('PASS installed native own-parameter keys and plain-object/request identity');
-} finally {
-	await ownKeyServer.stop(true);
-}

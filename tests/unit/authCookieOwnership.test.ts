@@ -10,11 +10,6 @@ import {
 	passwordConfirmOptionsFromEnvironment,
 } from '#core/auth/passwordConfirmCookie';
 import {
-	createSessionCookie,
-	readSession,
-	sessionCookieOptionsFromEnvironment,
-} from '#core/auth/sessionCookie';
-import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 	verifyCsrfToken,
@@ -37,12 +32,10 @@ test('two applications keep cookie names, keys, flags and lifetimes when source 
 		APP_ENV: 'production',
 		APP_KEY_PREFIX: 'app_a',
 		SESSION_SECRET: 'app-a-session-secret',
-		SESSION_TTL_SECONDS: '120',
 		PASSWORD_CONFIRM_TIMEOUT: '90',
 	};
 
-	const sessionA = sessionCookieOptionsFromEnvironment(env),
-		passwordA = passwordConfirmOptionsFromEnvironment(env),
+	const passwordA = passwordConfirmOptionsFromEnvironment(env),
 		intendedA = intendedUrlCookieOptionsFromEnvironment(env),
 		flashA = flashSessionOptionsFromEnvironment(env),
 		csrfA = csrfTokenOptionsFromEnvironment(env);
@@ -51,23 +44,12 @@ test('two applications keep cookie names, keys, flags and lifetimes when source 
 		APP_ENV: 'local',
 		APP_KEY_PREFIX: 'app_b',
 		SESSION_SECRET: 'app-b-session-secret',
-		SESSION_TTL_SECONDS: '900',
 		PASSWORD_CONFIRM_TIMEOUT: '600',
 	});
-	const sessionB = sessionCookieOptionsFromEnvironment(env),
-		passwordB = passwordConfirmOptionsFromEnvironment(env),
+	const passwordB = passwordConfirmOptionsFromEnvironment(env),
 		flashB = flashSessionOptionsFromEnvironment(env),
 		csrfB = csrfTokenOptionsFromEnvironment(env);
 
-	const session = createSessionCookie(7, { authVersion: 3 }, sessionA);
-
-	expect(session).toContain('app_a_session=');
-	expect(session).toContain('Max-Age=120; Secure');
-	expect(readSession(request(session), sessionA)?.userId).toBe(7);
-	expect(readSession(request(session), sessionB)).toBeNull();
-	expect(
-		readSession(request(session), { ...sessionB, cookieName: sessionA.cookieName }),
-	).toBeNull();
 	const password = createPasswordConfirmCookie(7, 3, passwordA);
 
 	expect(password).toContain('Max-Age=90; Secure');
@@ -89,8 +71,8 @@ test('two applications keep cookie names, keys, flags and lifetimes when source 
 	expect(
 		verifyCsrfToken(request(csrf.cookie), csrf.token, { ...csrfB, cookieName: csrfA.cookieName }),
 	).toBe(false);
-	const signed = temporarySignedUrl('/download', 60, {}, sessionA.secret);
+	const signed = temporarySignedUrl('/download', 60, {}, passwordA.secret);
 
-	expect(hasValidSignature(signed, sessionA.secret)).toBe(true);
-	expect(hasValidSignature(signed, sessionB.secret)).toBe(false);
+	expect(hasValidSignature(signed, passwordA.secret)).toBe(true);
+	expect(hasValidSignature(signed, passwordB.secret)).toBe(false);
 });

@@ -38,9 +38,4 @@ interface CacheLike {
 	size(): Promise<number>;
 }
 
-/** Read-through consumers need no invalidation or backend lifecycle authority. */
-type CacheReader = Pick<CacheLike, 'get' | 'remember'>;
-
-type CacheWriter = Pick<CacheLike, 'put' | 'forever' | 'forget'>;
-
-export type { CacheLike, CacheReader, CacheWriter };
+export type { CacheLike };

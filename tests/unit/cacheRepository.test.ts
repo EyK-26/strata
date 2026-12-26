@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
-import { CACHE_TAGS } from '#core/cache/tags';
 
 describe('CacheRepository', () => {
 	test('remember stores and returns cached values', async () => {
@@ -40,16 +39,16 @@ describe('CacheRepository', () => {
 		const repository = new CacheRepository(new SimpleCacheStore(new SimpleCache(1_000, 10)));
 
 		await repository
-			.tags(CACHE_TAGS.organizations)
+			.tags('organizations')
 			.remember('organizations?page=1', async () => [{ id: 1 }]);
-		await repository.tags(CACHE_TAGS.projects).remember('projects?page=1', async () => [{ id: 2 }]);
+		await repository.tags('projects').remember('projects?page=1', async () => [{ id: 2 }]);
 		await repository
-			.tags(CACHE_TAGS.organizations, CACHE_TAGS.reports)
+			.tags('organizations', 'reports')
 			.remember('reports/summary', async () => ({ total: 3 }));
 
 		expect(await repository.size()).toBe(3);
 
-		expect(await repository.tags(CACHE_TAGS.organizations).flush()).toBeUndefined();
+		expect(await repository.tags('organizations').flush()).toBeUndefined();
 		expect(await repository.get('organizations?page=1')).toBeUndefined();
 		expect(await repository.get('reports/summary')).toBeUndefined();
 		expect(await repository.get<Array<{ id: number }>>('projects?page=1')).toEqual([{ id: 2 }]);

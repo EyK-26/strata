@@ -12,7 +12,7 @@ import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { defineTable } from '#core/database/table';
 import { BadRequestError, ForbiddenError, ValidationError } from '#core/errors/http';
-import { etagFromResource } from '#core/http/etag';
+import { etagFromModel } from '#core/http/etag';
 import type { RouteRequest } from '#core/http/route';
 import {
 	type RouteModelAuthorization,
@@ -331,7 +331,7 @@ for (const kind of ['numeric', 'key'] as const) {
 				ports,
 			);
 
-			const result = await html(request('GET', { 'if-none-match': etagFromResource(row) }));
+			const result = await html(request('GET', { 'if-none-match': etagFromModel(row) }));
 
 			assert.equal(result.status, etag === true ? 304 : 200);
 		}
@@ -537,7 +537,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 		a.features.etagEnabled = false;
 		b.features.etagEnabled = true;
 		process.env.FEATURE_ETAG = 'false';
-		const tag = etagFromResource({ ...row, name: 'app-a' });
+		const tag = etagFromModel({ ...row, name: 'app-a' });
 
 		assert.equal((await a.route('view')(request('GET', { 'if-none-match': tag }))).status, 304);
 		process.env.FEATURE_ETAG = 'true';

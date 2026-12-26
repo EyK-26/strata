@@ -8,7 +8,6 @@ import {
 	resolveEnv,
 	validateEnv,
 } from '#core/config/envSchema';
-import { FRONTEND_MODE_PATTERN } from '#core/runtime/frontendMode';
 
 describe('validateEnv', () => {
 	test('requires the caller to supply environment values', () => {
@@ -71,7 +70,7 @@ describe('validateEnv', () => {
 		expect(() =>
 			validateEnv(
 				defineEnvSchema({
-					FRONTEND_MODE: { default: 'api', pattern: FRONTEND_MODE_PATTERN },
+					FRONTEND_MODE: { default: 'api', pattern: /^(api|react)$/ },
 				}),
 				{ FRONTEND_MODE: 'react' },
 			),
@@ -79,7 +78,7 @@ describe('validateEnv', () => {
 		expect(() =>
 			validateEnv(
 				defineEnvSchema({
-					FRONTEND_MODE: { default: 'api', pattern: FRONTEND_MODE_PATTERN },
+					FRONTEND_MODE: { default: 'api', pattern: /^(api|react)$/ },
 				}),
 				{ FRONTEND_MODE: 'htmx' },
 			),

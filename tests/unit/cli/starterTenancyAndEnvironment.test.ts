@@ -32,13 +32,14 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/create-strata/src/parseArgs.ts';
-import { defaultLayers, exampleAppLayers } from '../../../packages/create-strata/src/presets.ts';
+import { defaultLayers } from '../../../packages/create-strata/src/presets.ts';
 import { renderEnvExample } from '../../../packages/create-strata/src/renderEnvironment.ts';
 import {
 	AUTH_STACKS,
 	FRONTENDS,
 	TENANCY_DRIVERS,
 } from '../../../packages/create-strata/src/types.ts';
+import { exampleAppLayers } from '../../../scripts/exampleApps.ts';
 
 const directories: string[] = [];
 

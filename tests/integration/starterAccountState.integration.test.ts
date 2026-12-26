@@ -17,7 +17,7 @@ import type {
 	SelectedSession,
 } from '#core/contracts/persistence';
 import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
-import { createMfaSecretCodec, protectMfaSecret } from '#core/crypto/mfaSecret';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { Model } from '#core/database/model';
 import { generateRecoveryCodes, hashRecoveryCode } from '#core/security/recoveryCodes';
 import { AuthEvents } from '#core/security/securityEvents';
@@ -517,7 +517,7 @@ for (const tenancy of ['rls'] as const) {
 								'mfa_recovery_codes',
 								JSON.stringify(recoveryCodes.map((code) => hashRecoveryCode(code, pepper))),
 							)
-							.set('mfa_secret', protectMfaSecret(secret, createMfaSecretCodec(process.env)))
+							.set('mfa_secret', createMfaSecretCodec(process.env).protectMfaSecret(secret))
 							.save();
 
 						return directoryAccount.user_id;
@@ -1018,7 +1018,6 @@ for (const tenancy of ['rls'] as const) {
 						allowDevHeaders: false,
 						sessionSecret: process.env.SESSION_SECRET,
 						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
-						readSession: () => null,
 						abilities: { admin: ['*'], member: [] },
 						roleAbilities: () => [],
 						credentialAdmission: async () => undefined,

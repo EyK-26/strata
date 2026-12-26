@@ -50,15 +50,5 @@ function parsePaginationQuery(request?: Request): PaginationQuery {
 	return { page, perPage };
 }
 
-function paginatedResponse<T>(data: T[], meta: PaginationMeta, init: ResponseInit = {}): Response {
-	return Response.json({ data, meta }, init);
-}
-
 export type { PaginatedResult, PaginationMeta, PaginationQuery };
-export {
-	buildPaginationMeta,
-	DEFAULT_PER_PAGE,
-	MAX_PER_PAGE,
-	paginatedResponse,
-	parsePaginationQuery,
-};
+export { buildPaginationMeta, DEFAULT_PER_PAGE, MAX_PER_PAGE, parsePaginationQuery };

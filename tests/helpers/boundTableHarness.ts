@@ -7,7 +7,6 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import type { DatabaseSession } from '#core/database/session';
 import { createApplication } from '#core/runtime/application';
 
-import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import type {
 	DatabaseDefinition,
 	Decision,
@@ -20,6 +19,7 @@ import { postgresDialect } from '../../src/core/database/sqlDialects';
 import type { TableDefinition } from '../../src/core/database/table';
 import type { TableQuery } from '../../src/core/database/tableQuery';
 
+import type { DatabaseConnection } from './databaseConnection';
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
 type SqlFixture = Pick<DatabaseConnection, 'unsafe' | 'begin'>;
@@ -111,7 +111,6 @@ function syntheticTablePool(connection: SqlFixture): RawPool {
 			rowLocks: true,
 			postgresRls: true,
 			cancellableCheckout: false,
-			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
 		execute: (statement) => connection.unsafe(statement.text, statement.params),

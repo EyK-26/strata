@@ -254,5 +254,5 @@ async function tableDeclaration(
 	return declaration;
 }
 
-export type { KeyColumn, TableDeclaration };
+export type { KeyColumn };
 export { tableDeclaration };

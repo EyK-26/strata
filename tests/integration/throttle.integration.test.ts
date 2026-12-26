@@ -4,7 +4,6 @@ import { RedisClient } from 'bun';
 
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import {
-	consumeRedisThrottle,
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
 } from '#core/http/redisThrottleStore';
@@ -160,7 +159,9 @@ describeRedis('atomic distributed throttles', () => {
 			expect(ttl).toBeGreaterThan(0);
 			expect(ttl).toBeLessThanOrEqual(60_000);
 			await clients[0].set(key, '4'); // A counter left without an expiry.
-			expect(await consumeRedisThrottle(clients[1], key, 60)).toBe(5);
+			expect(
+				await createRedisThrottleConsumer({ redisUrl, redisClient: clients[1] })(key, 60),
+			).toBe(5);
 			expect(Number(await clients[0].send('PTTL', [key]))).toBeGreaterThan(0);
 		} finally {
 			await clients[0].del(key);

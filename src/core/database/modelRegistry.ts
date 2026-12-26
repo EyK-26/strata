@@ -755,11 +755,5 @@ function createBoundRegistryFactory(
 }
 
 export type { ModelObserver } from './definitions';
-export type {
-	AttachedSession,
-	BoundRegistry,
-	PreparedRegistry,
-	RegistrySnapshot,
-	SessionAuthority,
-};
+export type { AttachedSession, BoundRegistry, PreparedRegistry, SessionAuthority };
 export { createBoundRegistryFactory, prepareRegistry, snapshotRegistry };

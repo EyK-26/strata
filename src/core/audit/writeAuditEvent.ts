@@ -6,7 +6,7 @@ import { currentTraceId } from '../tracing/traceContext';
 
 import { redactAuditPayload } from './auditPayload';
 
-interface AuditEvent {
+export interface AuditEvent {
 	readonly action: string;
 	readonly subjectType: string;
 	readonly subjectId?: number | null;
@@ -15,7 +15,7 @@ interface AuditEvent {
 }
 
 /** Application-established metadata, never copied from an HTTP body or unverified job payload. */
-interface AuditEventContext {
+export interface AuditEventContext {
 	readonly userId?: number | null;
 	readonly tenantId?: number | null;
 	readonly traceId?: string | null;
@@ -168,5 +168,4 @@ async function writeAuditEvent(
 	return id;
 }
 
-export type { AuditEvent, AuditEventContext };
 export { writeAuditEvent };

@@ -1,7 +1,5 @@
 /** Compiled in source and installed consumers; never executed. */
 
-import { type CacheBindingOptions, createCacheBindings } from '#bootstrap/bindings/cache';
-import type { createGuardedCache } from '#core/cache/repository';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN,
 	CORE_EXECUTION_OPERATIONS_TOKEN as RootOperations,
@@ -13,12 +11,7 @@ import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 import { conditionalJsonResponse, type JsonResponsePolicy } from '#core/http/conditionalResponse';
 import type { CommandScope, ExecutionTaskOutcome } from '#core/runtime/application';
 
-export function operationContracts(
-	scope: CommandScope,
-	options: CacheBindingOptions,
-	policy: JsonResponsePolicy,
-	cache: ReturnType<typeof createGuardedCache>,
-) {
+export function operationContracts(scope: CommandScope, policy: JsonResponsePolicy) {
 	const operations: ExecutionOperations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
 	const root: RootCapability = scope.resolve(RootOperations);
@@ -68,21 +61,6 @@ export function operationContracts(
 		dependencies: [CORE_EXECUTION_OPERATIONS_TOKEN],
 		create: (capability) => capability,
 	});
-	createCacheBindings(options);
-	createCacheBindings({
-		driver: 'array',
-		ttlMs: 1000,
-		maxEntries: 8,
-		namespace: 'explicit',
-		redis: undefined,
-		redisUrl: undefined,
-	});
-	// @ts-expect-error Canonical bindings require an explicit full namespace.
-	createCacheBindings({ driver: 'array', ttlMs: 1000, maxEntries: 8 });
-	// @ts-expect-error Driver capability is array or redis, not an unknown spelling.
-	createCacheBindings({ driver: 'other', ttlMs: 1000, maxEntries: 8, namespace: 'explicit' });
-	// @ts-expect-error Required binding settings are readonly snapshots at the API boundary.
-	options.namespace = 'changed';
 	// @ts-expect-error Policy is immutable at its API boundary.
 	policy.etagEnabled = false;
 	conditionalJsonResponse(undefined, {}, policy, { status: 201 });
@@ -90,15 +68,4 @@ export function operationContracts(
 	conditionalJsonResponse(undefined, {});
 	// @ts-expect-error A third-position response init cannot replace the explicit policy.
 	conditionalJsonResponse(undefined, {}, { status: 201 });
-	const tagged = cache.tags('a', 'b');
-
-	const remembered: Promise<number> = tagged.remember('key', async () => 7);
-
-	const flushed: Promise<void> = tagged.flush();
-
-	void [remembered, flushed];
-	// @ts-expect-error Scoped cache facade exposes no backend close authority.
-	cache.close();
-	// @ts-expect-error CacheLike adds no raw backend set mutation capability.
-	cache.set('key', 1);
 }

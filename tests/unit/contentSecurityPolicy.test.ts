@@ -1,46 +1,15 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 
 import {
-	pageContentSecurityPolicy,
-	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '#core/http/contentSecurityPolicy';
 import { createSecurityHeadersMiddleware } from '#core/http/securityHeadersMiddleware';
 
-import { restoreEnvVar } from '../helpers/restoreEnv';
-
-describe('resolveContentSecurityPolicy', () => {
-	const previousMode = process.env.FRONTEND_MODE;
-
-	afterEach(() => {
-		if (previousMode === undefined) {
-			delete process.env.FRONTEND_MODE;
-		} else {
-			restoreEnvVar('FRONTEND_MODE', previousMode);
-		}
-	});
-
-	test('keeps strict CSP for JSON API responses', () => {
-		process.env.FRONTEND_MODE = 'react';
-
-		const policy = resolveContentSecurityPolicy(
-			Response.json({ ok: true }, { headers: { 'content-type': 'application/json' } }),
-		);
-
-		expect(policy).toBe(strictApiContentSecurityPolicy());
-		expect(policy).toBe("default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
-	});
-
+describe('resolveHtmlContentSecurityPolicy', () => {
 	test('uses page CSP for React HTML', () => {
-		process.env.FRONTEND_MODE = 'react';
+		const policy = resolveHtmlContentSecurityPolicy({ frontendMode: 'react' });
 
-		const policy = resolveContentSecurityPolicy(
-			new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
-			{ frontendMode: 'react' },
-		);
-
-		expect(policy).toBe(pageContentSecurityPolicy());
 		expect(policy).toContain("style-src 'self'");
 		expect(policy.split('; ').find((directive) => directive.startsWith('style-src '))).toBe(
 			"style-src 'self'",
@@ -55,7 +24,6 @@ describe('resolveContentSecurityPolicy', () => {
 	});
 
 	test('apps can extend the page baseline with one extra script host', () => {
-		process.env.FRONTEND_MODE = 'react';
 		const policy = resolveHtmlContentSecurityPolicy({
 			frontendMode: 'react',
 			directives: { 'script-src': 'https://cdn.jsdelivr.net' },
@@ -66,7 +34,6 @@ describe('resolveContentSecurityPolicy', () => {
 	});
 
 	test('createSecurityHeadersMiddleware accepts a directives override', async () => {
-		process.env.FRONTEND_MODE = 'react';
 		const middleware = createSecurityHeadersMiddleware({
 			frontendMode: 'react',
 			directives: { 'script-src': ['https://cdn.example.com'] },
@@ -86,30 +53,30 @@ describe('resolveContentSecurityPolicy', () => {
 		expect(policy).not.toContain("'unsafe-inline'");
 	});
 
-	test('keeps strict CSP for HTML in api mode', () => {
-		process.env.FRONTEND_MODE = 'api';
-
-		const policy = resolveContentSecurityPolicy(
-			new Response('<html></html>', { headers: { 'content-type': 'text/html' } }),
-		);
-
-		expect(policy).toBe(strictApiContentSecurityPolicy());
-	});
-
 	test('page CSP supports explicit request nonces', () => {
-		process.env.FRONTEND_MODE = 'react';
+		const policy = resolveHtmlContentSecurityPolicy({
+			frontendMode: 'react',
+			nonce: 'owned-nonce',
+		});
 
-		const policy = resolveContentSecurityPolicy(
-			new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
-			{ frontendMode: 'react', nonce: 'owned-nonce' },
-		);
-
-		expect(policy).toBe(pageContentSecurityPolicy('owned-nonce'));
 		expect(policy).toContain("script-src 'self' 'nonce-owned-nonce'");
 		expect(policy).toContain("style-src 'self' 'nonce-owned-nonce'");
 		expect(policy).not.toContain('sha256-');
 		expect(policy).not.toContain('https://unpkg.com');
 	});
+});
+
+test('an API response gets the strict policy even where pages are React', async () => {
+	const middleware = createSecurityHeadersMiddleware({ frontendMode: 'react' });
+
+	// The native JSON reply alone takes the prepared headers; one more header takes the other path.
+	for (const headers of [undefined, { 'x-owned': '1' }]) {
+		const response = await middleware(new Request('http://example.test/api'), async () =>
+			Response.json({ ok: true }, headers ? { headers } : undefined),
+		);
+
+		expect(response.headers.get('content-security-policy')).toBe(strictApiContentSecurityPolicy());
+	}
 });
 
 test("security headers retain the owner's CSP and production policy across caller and environment mutation", async () => {
@@ -164,10 +131,8 @@ test("security headers retain the owner's CSP and production policy across calle
 	}
 });
 
-test('explicit CSP directives preserve removal, nonce, alias and non-HTML restrictions', () => {
-	const html = new Response('ok', { headers: { 'content-type': 'text/html' } });
-
-	const custom = resolveContentSecurityPolicy(html, {
+test('explicit CSP directives preserve removal, nonce, and alias restrictions', () => {
+	const custom = resolveHtmlContentSecurityPolicy({
 		frontendMode: 'react',
 		directives: {
 			'script-src': ['https://a.test https://b.test', 'https://a.test'],
@@ -181,8 +146,5 @@ test('explicit CSP directives preserve removal, nonce, alias and non-HTML restri
 	expect(custom).toContain('sandbox');
 	expect(resolveHtmlContentSecurityPolicy({ csp: 'default-src https://override.test' })).toBe(
 		'default-src https://override.test',
-	);
-	expect(resolveContentSecurityPolicy(Response.json({}), { csp: 'default-src *' })).toBe(
-		strictApiContentSecurityPolicy(),
 	);
 });

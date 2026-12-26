@@ -83,5 +83,4 @@ function buildModuleRoutes(
 	return only && !others.length ? only : composeRouteMaps(...maps);
 }
 
-export type { BuildModuleRoutesOptions, RouteSurface };
 export { buildModuleRoutes };

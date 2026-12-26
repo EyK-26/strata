@@ -67,7 +67,7 @@ function resolveApiRateLimitPerMinute(env: RateLimitEnvironment = {}): number {
 	return resolveEnv(rateLimitEnvSchema, env).RATE_LIMIT_PER_MINUTE;
 }
 
-export type { LoginRateLimitConfig, RateLimitEnvironment };
+export type { LoginRateLimitConfig };
 export {
 	LOCAL_LOGIN_RATE_LIMIT,
 	PRODUCTION_LOGIN_RATE_LIMIT,

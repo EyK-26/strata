@@ -287,7 +287,7 @@ class OidcProvider implements OAuthProvider {
 	}
 }
 
-export type { OidcHandshake, OidcProviderOptions };
+export type { OidcProviderOptions };
 export {
 	createOidcHandshake,
 	isOidcIdTokenAlgorithm,

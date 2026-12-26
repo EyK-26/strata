@@ -14,7 +14,7 @@ import { posix } from 'node:path';
 
 import { parseForESLint } from 'eslint-parser-oxc';
 
-export const AMBIENT_ENV_LIMIT = 21;
+export const AMBIENT_ENV_LIMIT = 19;
 
 type AstNode = { type: string; [key: string]: unknown };
 

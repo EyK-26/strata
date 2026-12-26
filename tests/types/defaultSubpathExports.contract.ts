@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 
-import MembershipService from '#core/auth/membershipService';
 import CacheRepository from '#core/cache/repository';
 import SimpleCache from '#core/cache/simpleCache';
 import SimpleCacheStore from '#core/cache/simpleCacheStore';
@@ -13,7 +12,6 @@ import FailedJobService from '#core/queue/failedJobService';
 // Executed against installed tarballs too; source aliases alone cannot qualify this contract.
 for (const value of [
 	TableQuery,
-	MembershipService,
 	CacheRepository,
 	SimpleCache,
 	SimpleCacheStore,

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { createModelCacheInvalidationListener } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
@@ -14,8 +13,9 @@ import {
 } from '#core/database/definitions';
 import { Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
-import { withJsonErrorHandling } from '#core/http/response';
 
+import { durableCacheListener } from '../helpers/durableCacheListener';
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
 
@@ -54,8 +54,7 @@ async function withCacheOutbox<T>(
 	return withOutboxes(
 		[
 			{
-				listeners:
-					options.listeners === false ? [] : [createModelCacheInvalidationListener(options.cache)],
+				listeners: options.listeners === false ? [] : [durableCacheListener(options.cache)],
 				retryDelayMs: 1,
 			},
 		],

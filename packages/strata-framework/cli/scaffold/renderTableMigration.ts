@@ -115,5 +115,5 @@ ${operation === 'drop' ? note : ''}${down}
 	);
 }
 
-export type { AlterMigration, TableMigration };
+export type { TableMigration };
 export { renderAlterMigration, renderTableMigration };

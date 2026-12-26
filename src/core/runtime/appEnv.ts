@@ -113,6 +113,5 @@ export {
 	findApplicationRoot,
 	isDevelopmentEnv,
 	isProductionEnv,
-	NON_PRODUCTION_APP_ENVS,
 	withoutSecrets,
 };

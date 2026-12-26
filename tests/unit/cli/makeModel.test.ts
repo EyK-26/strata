@@ -13,13 +13,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { makeResourceCommand } from '#cli/scaffold/makeResource';
+
 import {
 	makeControllerCommand,
 	makeMigrationCommand,
 	makeModuleCommand,
 	scaffoldCommands,
-} from '#cli/scaffold';
-import { makeResourceCommand } from '#cli/scaffold/makeResource';
+} from '../../helpers/scaffoldCommands';
 
 async function workspace(
 	run: (root: string, command: (...args: string[]) => Promise<void>) => Promise<void>,

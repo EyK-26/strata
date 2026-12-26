@@ -9,8 +9,6 @@ const AUTH_ONE_TIME_PURPOSES = {
 	emailVerify: 'email_verify',
 } as const;
 
-type AuthOneTimePurpose = (typeof AUTH_ONE_TIME_PURPOSES)[keyof typeof AUTH_ONE_TIME_PURPOSES];
-
 function generateOneTimeToken(pepper: string): { plain: string; hash: string } {
 	const plain = randomBytes(32).toString('hex');
 
@@ -114,7 +112,6 @@ async function deleteOptionalCredentials(
 	]);
 }
 
-export type { AuthOneTimePurpose };
 export {
 	AUTH_ONE_TIME_PURPOSES,
 	consumeOneTimeToken,

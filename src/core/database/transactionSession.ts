@@ -169,18 +169,12 @@ function snapshotTransactionOptions(input: TransactionOptions): TransactionOptio
 
 	const result: {
 		acquisitionSignal?: AbortSignal;
-		acquisitionMetrics?: TransactionOptions['acquisitionMetrics'];
 		isolation?: TransactionOptions['isolation'];
 		readOnly?: boolean;
 	} = {};
 
 	for (const key of Reflect.ownKeys(input)) {
-		if (
-			key !== 'acquisitionSignal' &&
-			key !== 'acquisitionMetrics' &&
-			key !== 'isolation' &&
-			key !== 'readOnly'
-		) {
+		if (key !== 'acquisitionSignal' && key !== 'isolation' && key !== 'readOnly') {
 			throw new PersistenceError('DATABASE_CONFIG_INVALID');
 		}
 
@@ -989,10 +983,7 @@ class TransactionRuntime {
 
 			const opening = first === undefined ? undefined : snapshotStatement(first);
 
-			if (
-				(settings.acquisitionSignal !== undefined && !pool.capabilities.cancellableCheckout) ||
-				(settings.acquisitionMetrics !== undefined && !pool.capabilities.observableCheckout)
-			) {
+			if (settings.acquisitionSignal !== undefined && !pool.capabilities.cancellableCheckout) {
 				throw new PersistenceError('DATABASE_UNSUPPORTED_CAPABILITY');
 			}
 
@@ -1002,9 +993,6 @@ class TransactionRuntime {
 			const checkout = Object.freeze({
 				...(pool.capabilities.cancellableCheckout
 					? { signal: admission ?? this.context.signal }
-					: {}),
-				...(settings.acquisitionMetrics !== undefined
-					? { metrics: settings.acquisitionMetrics }
 					: {}),
 			});
 

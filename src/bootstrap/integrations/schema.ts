@@ -6,7 +6,7 @@ import type { Migration } from '#core/database/migrations/types';
 import { Schema } from '#core/database/schema/index';
 import { enableTenantRlsSql, type PostgresRuntimeGrants } from '#core/tenant/enableTenantRls';
 
-export interface IntegrationMigrationOptions {
+interface IntegrationMigrationOptions {
 	/** The application uses `tenancy: 'rls'`: workspace columns and forced row-level security. */
 	readonly rls?: boolean;
 }

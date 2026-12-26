@@ -9,14 +9,13 @@ import {
 	ensureStreamGroup,
 	pollStreamPriorities,
 	readStreamCancellation,
-	readStreamEntry,
 	readStreamTime,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
-	reserveStreamJob,
 	scheduleStreamRetry,
 	watchStreamDeadline,
 } from '../../src/core/queue/redisStreams';
+import { parseStreamEntry } from '../../src/core/queue/redisStreamsProtocol';
 
 test('streams dispatch requires a registered job before contacting Redis', async () => {
 	class UnknownJob extends Job {
@@ -238,42 +237,13 @@ describe('Streams protocol boundaries', () => {
 			).rejects.toThrow('Invalid Streams retry delay');
 		}
 	});
-	test('rejects invalid entry framing and retains missing payloads for quarantine', () => {
+	test('rejects invalid entry framing and reads only string fields', () => {
 		for (const value of [null, [], [1, []], ['1-0', null]]) {
-			expect(() => readStreamEntry(value, 'owner')).toThrow('Invalid Redis stream entry');
+			expect(() => parseStreamEntry(value)).toThrow('Invalid Redis stream entry');
 		}
 
-		expect(readStreamEntry(['1-0', ['other', 'field']], 'owner')).toEqual({
-			id: '1-0',
-			owner: 'owner',
-			payload: '',
-		});
-		expect(readStreamEntry(['1-0', ['payload', 3]], 'owner')?.payload).toBe('');
-	});
-	test('rejects invalid claim and read replies instead of treating corruption as an empty queue', async () => {
-		for (const value of [null, [], [1, []], ['0-0', null]]) {
-			await expect(reserveStreamJob(replies([value]) as never, 'key', 'owner')).rejects.toThrow(
-				'XAUTOCLAIM response',
-			);
-		}
-
-		for (const value of [{}, [], [[]], [['key', null]]]) {
-			await expect(
-				reserveStreamJob(replies([['0-0', []], value]) as never, 'key', 'owner'),
-			).rejects.toThrow('XREADGROUP response');
-		}
-
-		expect(await reserveStreamJob(replies([['10-0', []], null]) as never, 'key', 'owner')).toEqual({
-			reservation: null,
-			cursor: '10-0',
-		});
-		expect(
-			await reserveStreamJob(
-				replies([['0-0', []], [['key', [['1-0', ['payload', '{}']]]]]]) as never,
-				'key',
-				'owner',
-			),
-		).toEqual({ cursor: '0-0', reservation: { id: '1-0', owner: 'owner', payload: '{}' } });
+		expect(parseStreamEntry(['1-0', ['other', 'field']]).field('payload')).toBeUndefined();
+		expect(parseStreamEntry(['1-0', ['payload', 3]]).field('payload')).toBeUndefined();
 	});
 	test('only BUSYGROUP is accepted during concurrent group initialization', async () => {
 		const busy = {
@@ -364,26 +334,4 @@ test('unknown hit flags and truncated claimed entries cannot be delivered', asyn
 			pollStreamPriorities(replies([response]) as never, ['only'], 'owner', ['0-0']),
 		).rejects.toThrow('stream poll response');
 	}
-});
-
-test('claimed Streams entries preserve their owner and reclaim cursor without admitting a fresh entry', async () => {
-	let reads = 0;
-
-	const client = {
-		async send() {
-			reads++;
-
-			if (reads !== 1) {
-				throw new Error('A recovered reservation must not also read fresh work');
-			}
-
-			return ['42-7', [['9-3', ['payload', '{"name":"recovered","payload":{}}']]]];
-		},
-	};
-
-	expect(await reserveStreamJob(client as never, 'owned-key', 'new-owner', '1-0', 200)).toEqual({
-		cursor: '42-7',
-		reservation: { id: '9-3', owner: 'new-owner', payload: '{"name":"recovered","payload":{}}' },
-	});
-	expect(reads).toBe(1);
 });

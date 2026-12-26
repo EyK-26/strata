@@ -383,7 +383,7 @@ test('outbox metrics run on owned, bounded read-only platform sessions', async (
 	expect(admission).toBeGreaterThanOrEqual(0);
 	expect(admission).toBeLessThan(routes.indexOf('(await collect())'));
 	expect(routes).toMatch(
-		/!options\.queue\s*&&\s*!options\.outbox\s*&&\s*!options\.tracing\s*&&\s*!options\.transactionAcquisition\s*&&\s*!options\.databasePools\s*&&\s*!options\.failedJobs/,
+		/!options\.queue\s*&&\s*!options\.outbox\s*&&\s*!options\.tracing\s*&&\s*!options\.databasePools\s*&&\s*!options\.failedJobs/,
 	);
 });
 

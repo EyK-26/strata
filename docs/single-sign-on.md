@@ -106,7 +106,8 @@ signed in stay until you raise `sessionRevision` (below).
 
 `ENTERPRISE_SSO_WORKSPACES` is a JSON object keyed by workspace id, each with `oidc` and/or `saml`
 (with the same setting names), and optionally `required`, `sessionMaxAgeSeconds` and
-`sessionRevision`. The top-level settings are workspace 1. Keep it in your deployment secrets.
+`sessionRevision`. The top-level settings are workspace 1. An SSO session never
+outlasts `SESSION_TTL_SECONDS`. Keep it in your deployment secrets.
 
 ```json
 {

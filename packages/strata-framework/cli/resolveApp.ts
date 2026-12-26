@@ -266,11 +266,4 @@ async function loadAppCommands(
 	return Object.fromEntries([...commands].map(([name, { command }]) => [name, command]));
 }
 
-export {
-	definitionChoices,
-	discoverCommands,
-	isApplicationCommand,
-	lacksDescription,
-	loadAppCommands,
-	resolveApp,
-};
+export { definitionChoices, discoverCommands, loadAppCommands, resolveApp };

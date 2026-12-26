@@ -1,4 +1,4 @@
-export type CacheLockContext = {
+type CacheLockContext = {
 	readonly signal: AbortSignal;
 	assertOwnership(): Promise<void>;
 };

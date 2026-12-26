@@ -1,11 +1,5 @@
 export { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from './tokens';
-export {
-	htmlResponse,
-	redirectResponse,
-	rssResponse,
-	textResponse,
-	xmlResponse,
-} from './htmlResponse';
+export { htmlResponse, redirectResponse } from './htmlResponse';
 export type { PageReference, ViewEngine, ViewEngineOptions } from './viewEngine';
 export type { ViewResponseOptions } from './viewRenderer';
 export { ViewRenderer } from './viewRenderer';

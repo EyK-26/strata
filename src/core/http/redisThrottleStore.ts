@@ -120,40 +120,6 @@ function throttleCommand(
 	};
 }
 
-/** One attempt on a borrowed client, bounded by `timeoutMs` and cancelled by `signal`. */
-async function consumeRedisThrottle(
-	client: RedisThrottleClient,
-	key: string,
-	decaySeconds: number,
-	timeoutMs = 1000,
-	signal?: AbortSignal,
-	reservation?: RedisReservation,
-): Promise<number | string> {
-	const work = throttleCommand(key, decaySeconds, timeoutMs, reservation);
-
-	if (signal?.aborted) {
-		throw disposedError();
-	}
-
-	const channel = createRedisCommandChannel({
-		redisUrl: '',
-		client,
-		timeoutMs,
-		deadlineError,
-		closedError: disposedError,
-	});
-
-	const abort = () => channel.close();
-
-	signal?.addEventListener('abort', abort, { once: true });
-
-	try {
-		return await channel.run(work);
-	} finally {
-		signal?.removeEventListener('abort', abort);
-	}
-}
-
 /**
  * Counts attempts over the shared Redis command channel: one healthy connection, replaced
  * after a failure without cancelling another admitted request.
@@ -298,15 +264,5 @@ function selectThrottleStore(
 	return { store: fallback(), owned: true };
 }
 
-export type {
-	RedisThrottleClient,
-	RedisThrottleStoreOptions,
-	SelectedThrottleStore,
-	ThrottleStoreSelection,
-};
-export {
-	consumeRedisThrottle,
-	createRedisThrottleConsumer,
-	createRedisThrottleStore,
-	selectThrottleStore,
-};
+export type { RedisThrottleClient, RedisThrottleStoreOptions };
+export { createRedisThrottleConsumer, createRedisThrottleStore, selectThrottleStore };

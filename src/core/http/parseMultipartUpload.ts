@@ -6,7 +6,7 @@ import { assertUploadContentType, uploadTextDecoder, validateUploadText } from '
 import { assertUploadLimit } from './uploadLimit';
 import { DEFAULT_UPLOAD_POLICY, isAllowedMimeType, type UploadPolicy } from './uploads';
 
-interface ParsedUpload {
+export interface ParsedUpload {
 	fileName: string;
 	mimeType: string;
 	size: number;
@@ -81,5 +81,5 @@ async function parseMultipartUpload(
 }
 
 export { parseMultipartUploadStream, UploadedFile } from './streamingUpload';
-export type { ParsedUpload };
+
 export { parseMultipartUpload, sanitizeUploadFileName, validateUploadFile };

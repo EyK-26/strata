@@ -6,7 +6,6 @@ import type {
 	AfterCommitModelListener,
 	TransactionalModelListener,
 } from '#core/database/definitions';
-import { currentSqlDialect } from '#core/database/dialect';
 import { QueryInputError } from '#core/database/errors';
 import { defineModel, op } from '#core/database/model';
 import { buildConditionalWriteQuery } from '#core/database/query';
@@ -23,7 +22,7 @@ const table = defineTable<
 
 test('conditional mutation binding and RETURNING on PostgreSQL', () => {
 	const built = buildConditionalWriteQuery(
-		currentSqlDialect(),
+		postgresDialect,
 		table,
 		'update',
 		{ stock: 9 },

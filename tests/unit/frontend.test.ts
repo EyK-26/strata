@@ -2,12 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { EnvValidationError } from '#core/config/envSchema';
 
-import {
-	FRONTEND_MODE_PATTERN,
-	FRONTEND_MODES,
-	isViewsMode,
-	parseFrontendMode,
-} from '../../src/config/frontend';
+import { FRONTEND_MODES, isViewsMode, parseFrontendMode } from '../../src/config/frontend';
 
 describe('frontend mode', () => {
 	test('parseFrontendMode applies the framework schema rule, exact and without echoing a URL', () => {
@@ -26,12 +21,7 @@ describe('frontend mode', () => {
 		expect(isViewsMode('react')).toBe(true);
 		expect(isViewsMode('api')).toBe(false);
 		expect(FRONTEND_MODES).toEqual(['api', 'react']);
-		for (const mode of FRONTEND_MODES) {
-			expect(FRONTEND_MODE_PATTERN.test(mode)).toBe(true);
-		}
-
 		for (const invalid of ['server-htmx', 'spa-react', 'hybrid', 'garbage']) {
-			expect(FRONTEND_MODE_PATTERN.test(invalid)).toBe(false);
 			expect(() => parseFrontendMode(invalid)).toThrow('FRONTEND_MODE');
 		}
 	});

@@ -3,11 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { Server } from 'bun';
 
-import {
-	InMemorySamlAssertionReplayStore,
-	type NodeSamlModule,
-	SamlServiceProvider,
-} from '#core/auth/saml/samlServiceProvider';
+import { type NodeSamlModule, SamlServiceProvider } from '#core/auth/saml/samlServiceProvider';
 import { CORE_HTTP_METRICS_TOKEN } from '#core/contracts/serviceTokens';
 import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
@@ -19,6 +15,7 @@ import { resolveSafeOutboundTarget } from '#core/security/safeUrl';
 import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { createMetricsRoutes } from '../../src/bootstrap/metricsRoutes';
 import { webServerResource } from '../../src/bootstrap/web/server';
+import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
 
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
 	const services = createApplicationServices(

@@ -59,5 +59,4 @@ function defineJob<P extends object>(definition: JobDefinition<P>): DefinedJob<P
 	};
 }
 
-export type { DefinedJob, JobDefinition };
 export { defineJob };

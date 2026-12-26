@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { HttpError } from '#core/errors/http';
 import { errorResponse } from '#core/http/response';
 import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
-import { auditChecksum, DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/tenantMiddleware';
+import { DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/tenantMiddleware';
 
 import { hostTenantMiddleware, type HostTenantOptions } from '../helpers/hostTenantMiddleware';
 
@@ -185,10 +185,6 @@ describe('tenant selection by host and development header', () => {
 		});
 	}
 
-	test('audit checksum is a stable SHA256 digest', () => {
-		expect(auditChecksum({ action: 'login' })).toMatch(/^[a-f0-9]{64}$/);
-		expect(auditChecksum({ action: 'login' })).toBe(auditChecksum({ action: 'login' }));
-	});
 	test('handler errors propagate to the outer response boundary', async () => {
 		await expect(
 			hostTenantMiddleware(options())(new Request('http://example.test'), async () => {

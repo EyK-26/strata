@@ -1,4 +1,4 @@
-import { assertFixtureSchema } from '../../bootstrap/schemaTarget.ts';
+import { assertFixtureSchema } from '../schemaTarget.ts';
 
 async function migrateFreshCommand(...args: string[]): Promise<void> {
 	const shouldSeed = args.includes('--seed');

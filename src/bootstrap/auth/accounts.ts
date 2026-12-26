@@ -127,10 +127,7 @@ type Selects<G extends readonly AccountGuard[], K extends AccountGuard> = [K] ex
 		: false;
 
 /** The selection `defineAuth` returns: each flag is a literal when the guards are. */
-export type AuthSelection<
-	G extends readonly AccountGuard[],
-	F extends AuthFeatureSelection,
-> = Readonly<
+type AuthSelection<G extends readonly AccountGuard[], F extends AuthFeatureSelection> = Readonly<
 	F & {
 		readonly guards: Readonly<G>;
 		readonly users: G extends readonly [] ? false : AccountGuard[] extends G ? boolean : true;
@@ -433,6 +430,7 @@ export function createAccountServices(
 			production: snapshot.production,
 			rls,
 			cookieName: config.sessionCookie.cookieName,
+			maxAgeSeconds: config.sessionCookie.maxAgeSeconds,
 			mapUser: (user) => ({
 				id: user.id,
 				// A row without a name falls back to its stored email, which may be ciphertext.

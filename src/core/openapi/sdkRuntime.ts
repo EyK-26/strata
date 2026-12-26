@@ -462,5 +462,3 @@ export function sdkRuntime(features: SdkRuntimeFeatures): string {
 		.map(source)
 		.join('\n');
 }
-
-export type { SdkRuntimeFeatures };

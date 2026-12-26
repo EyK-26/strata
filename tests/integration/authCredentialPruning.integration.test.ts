@@ -7,7 +7,7 @@ import { createAppSchedule } from '#bootstrap/schedule';
 import { runDueScheduledTasks } from '#core/scheduler/schedule';
 
 import { compileStarterFeatures } from '../../packages/create-strata/src/featurePlan';
-import { exampleAppLayers } from '../../packages/create-strata/src/presets';
+import { exampleAppLayers } from '../../scripts/exampleApps.ts';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';

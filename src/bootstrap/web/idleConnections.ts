@@ -72,4 +72,3 @@ async function closeIdleConnections(
 }
 
 export { assertIdleConnectionGrace, closeIdleConnections };
-export type { IdleConnectionOptions };

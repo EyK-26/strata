@@ -283,7 +283,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 	});
 }
 
-interface SystemQueueServicesOptions {
+export interface SystemQueueServicesOptions {
 	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache' | 'auditExport'>>;
@@ -359,12 +359,5 @@ function createSystemQueueServices(
 	});
 }
 
-export type {
-	QueueAttemptAdmission,
-	QueueInvocation,
-	QueueInvocationConfig,
-	QueueServices,
-	QueueTenantResolver,
-	SystemQueueServicesOptions,
-};
+export type { QueueInvocation, QueueInvocationConfig, QueueServices, QueueTenantResolver };
 export { createFailedJobService, createQueueServices, createSystemQueueServices };

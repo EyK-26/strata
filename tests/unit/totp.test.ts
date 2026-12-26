@@ -5,8 +5,6 @@ import {
 	findTotpStep,
 	generateTotp,
 	generateTotpSecret,
-	isValidTotpEnrollmentSecret,
-	verifyTotp,
 } from '#core/security/totp';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -26,15 +24,15 @@ describe('totp', () => {
 
 		const code = generateTotp(secret, timestep);
 
-		expect(verifyTotp(secret, code)).toBe(true);
-		expect(verifyTotp(secret, generateTotp(secret, timestep - 1))).toBe(true);
-		expect(verifyTotp(secret, generateTotp(secret, timestep + 1))).toBe(true);
+		expect(findTotpStep(secret, code) !== null).toBe(true);
+		expect(findTotpStep(secret, generateTotp(secret, timestep - 1)) !== null).toBe(true);
+		expect(findTotpStep(secret, generateTotp(secret, timestep + 1)) !== null).toBe(true);
 	});
 
 	test('rejects invalid codes', () => {
-		expect(verifyTotp(secret, '000000')).toBe(false);
-		expect(verifyTotp(secret, '12345')).toBe(false);
-		expect(verifyTotp(secret, 'abcdef')).toBe(false);
+		expect(findTotpStep(secret, '000000') !== null).toBe(false);
+		expect(findTotpStep(secret, '12345') !== null).toBe(false);
+		expect(findTotpStep(secret, 'abcdef') !== null).toBe(false);
 	});
 
 	test('rejects invalid base32 secrets', () => {
@@ -42,23 +40,9 @@ describe('totp', () => {
 	});
 
 	test('verification rejects malformed or empty submitted secrets without throwing', () => {
-		expect(verifyTotp('!!!!', '123456')).toBe(false);
-		expect(verifyTotp('', generateTotp(''))).toBe(false);
-		expect(verifyTotp('A', generateTotp('A'))).toBe(false);
-	});
-
-	test('enrollment accepts only secrets with at least 128 bits', () => {
-		const below = 'A'.repeat(25);
-
-		const atLimit = 'A'.repeat(26);
-
-		const above = 'A'.repeat(28);
-
-		expect(isValidTotpEnrollmentSecret(below)).toBe(false);
-		expect(isValidTotpEnrollmentSecret(atLimit)).toBe(true);
-		expect(isValidTotpEnrollmentSecret(above)).toBe(true);
-		expect(isValidTotpEnrollmentSecret('!')).toBe(false);
-		expect(verifyTotp(below, generateTotp(below))).toBe(true);
+		expect(findTotpStep('!!!!', '123456') !== null).toBe(false);
+		expect(findTotpStep('', generateTotp('')) !== null).toBe(false);
+		expect(findTotpStep('A', generateTotp('A')) !== null).toBe(false);
 	});
 
 	test('generateTotpSecret produces a verifiable secret', () => {
@@ -67,7 +51,7 @@ describe('totp', () => {
 		expect(generated).toMatch(/^[A-Z2-7]+$/u);
 		const timestep = Math.floor(Date.now() / 30_000);
 
-		expect(verifyTotp(generated, generateTotp(generated, timestep))).toBe(true);
+		expect(findTotpStep(generated, generateTotp(generated, timestep)) !== null).toBe(true);
 	});
 
 	test('buildOtpauthUrl encodes issuer and account', () => {
@@ -125,7 +109,7 @@ test('step proofs identify the accepted counter and preserve boolean verificatio
 		expect(findTotpStep('!', '123456')).toBeNull();
 		Date.now = () => 0;
 		expect(findTotpStep(secret, generateTotp(secret, 0))).toBe(0);
-		expect(verifyTotp(secret, generateTotp(secret, 0))).toBe(true);
+		expect(findTotpStep(secret, generateTotp(secret, 0)) !== null).toBe(true);
 	} finally {
 		Date.now = originalNow;
 	}

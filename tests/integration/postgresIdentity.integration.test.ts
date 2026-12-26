@@ -7,12 +7,11 @@ import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { createBunSqlPool } from '../../src/core/database/postgresNative';
 import {
 	assertPostgresRoleCannotBypassRls,
-	dropPostgresTablesAsAdmin,
 	ensurePostgresDatabaseAndAppRole,
-	inspectCurrentPostgresRole,
 	openPostgresAdminConnection,
 } from '../../src/core/tenant/postgresAppRole';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { inspectCurrentPostgresRole } from '../helpers/postgresAppRole';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 test('administrative changes stay in the target database despite conflicting ambient PostgreSQL settings', () =>
@@ -68,11 +67,6 @@ test('administrative changes stay in the target database despite conflicting amb
 							(await observer.unsafe("SELECT to_regclass('framework_migrations') AS name"))[0],
 						).toEqual({ name: null });
 					}
-
-					await dropPostgresTablesAsAdmin(['guard'], options);
-					expect((await observer.unsafe("SELECT to_regclass('guard')::text AS name"))[0]).toEqual({
-						name: 'guard',
-					});
 				} finally {
 					if (prior === undefined) {
 						delete process.env.PGDATABASE;

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '#core/database/dialect';
 import { buildGroupedSumQuery } from '#core/database/query';
 import { hasMany } from '#core/database/relationships';
+import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 import { withTables } from '../../helpers/boundTableHarness';
@@ -34,7 +34,7 @@ test('grouped sums bind predicates, validate columns and quote identifiers on Po
 		},
 		[definition] as const,
 		async ([lines]) => {
-			const built = buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', {
+			const built = buildGroupedSumQuery(postgresDialect, table, 'product_id', 'quantity', {
 				where: { deleted_at: "malicious'; DROP TABLE lines;--" },
 			});
 
@@ -47,7 +47,7 @@ test('grouped sums bind predicates, validate columns and quote identifiers on Po
 				.getOptions();
 
 			expect(
-				buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', scoped).params,
+				buildGroupedSumQuery(postgresDialect, table, 'product_id', 'quantity', scoped).params,
 			).toEqual([1, 11, 2]);
 			expect(built.params).toEqual(["malicious'; DROP TABLE lines;--"]);
 			expect(built.text).not.toContain('DROP TABLE');
@@ -55,7 +55,7 @@ test('grouped sums bind predicates, validate columns and quote identifiers on Po
 			expect(built.text).toContain('GROUP BY');
 			expect(() =>
 				buildGroupedSumQuery(
-					currentSqlDialect(),
+					postgresDialect,
 					{ ...table, name: 'lines;DROP' },
 					'product_id',
 					'quantity',
@@ -65,7 +65,7 @@ test('grouped sums bind predicates, validate columns and quote identifiers on Po
 			for (const column of ['unknown', 'quantity); DROP TABLE lines;--']) {
 				expect(() =>
 					buildGroupedSumQuery(
-						currentSqlDialect(),
+						postgresDialect,
 						table,
 						JSON.parse(JSON.stringify(column)),
 						'quantity',
@@ -74,7 +74,7 @@ test('grouped sums bind predicates, validate columns and quote identifiers on Po
 			}
 
 			expect(() =>
-				buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', JSON.parse('"unknown"')),
+				buildGroupedSumQuery(postgresDialect, table, 'product_id', JSON.parse('"unknown"')),
 			).toThrow('declared columns');
 		},
 	);

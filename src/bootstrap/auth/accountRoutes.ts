@@ -35,7 +35,7 @@ export interface AccountRouteFeatures {
 	readonly scim: boolean;
 }
 
-export interface AccountRouteOptions {
+interface AccountRouteOptions {
 	readonly frontend: FrontendMode;
 	/** The application directory, where its pages live. */
 	readonly root: string;

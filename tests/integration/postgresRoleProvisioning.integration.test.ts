@@ -4,10 +4,8 @@ import { SQL } from 'bun';
 
 import { renderPostgresAppRoleInitSql } from '../../packages/create-strata/src/renderEnv.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import {
-	ensurePostgresAppRole,
-	postgresAppRoleSql,
-} from '../../src/core/tenant/postgresAppRole.ts';
+import { postgresAppRoleSql } from '../../src/core/tenant/postgresAppRole.ts';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL ?? '';
 

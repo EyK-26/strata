@@ -46,4 +46,4 @@ function createRequireVerifiedMiddleware(
 	};
 }
 
-export { createRequireVerifiedMiddleware, UNVERIFIED_MESSAGE, VERIFY_NOTICE_PATH };
+export { createRequireVerifiedMiddleware };

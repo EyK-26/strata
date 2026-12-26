@@ -132,10 +132,6 @@ function strictApiContentSecurityPolicy(): string {
 	return STRICT_API_POLICY;
 }
 
-function pageContentSecurityPolicy(nonce?: string): string {
-	return serializeDirectives(applyNonce(cloneDirectives(PAGE_DIRECTIVES), nonce));
-}
-
 function resolveHtmlContentSecurityPolicy(
 	options: ResolveContentSecurityPolicyOptions = {},
 ): string {
@@ -153,24 +149,5 @@ function resolveHtmlContentSecurityPolicy(
 	);
 }
 
-function resolveContentSecurityPolicy(
-	response: Response,
-	options: ResolveContentSecurityPolicyOptions = {},
-): string {
-	const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-
-	if (!contentType.includes('text/html')) {
-		return strictApiContentSecurityPolicy();
-	}
-
-	return resolveHtmlContentSecurityPolicy(options);
-}
-
 export type { ContentSecurityPolicyDirectives, ContentSecurityPolicyOptions };
-export {
-	generateCspNonce,
-	resolveContentSecurityPolicy,
-	resolveHtmlContentSecurityPolicy,
-	pageContentSecurityPolicy,
-	strictApiContentSecurityPolicy,
-};
+export { generateCspNonce, resolveHtmlContentSecurityPolicy, strictApiContentSecurityPolicy };

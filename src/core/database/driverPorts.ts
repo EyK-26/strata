@@ -1,11 +1,7 @@
 import type { OpenOutcome } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
 
-import type {
-	DatabasePoolMetrics,
-	DatabasePoolSnapshot,
-	TransactionAcquisitionMetrics,
-} from './acquisitionMetrics';
+import type { DatabasePoolMetrics, DatabasePoolSnapshot } from './acquisitionMetrics';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 
@@ -17,7 +13,6 @@ type DatabaseCapabilities = Readonly<{
 	rowLocks: boolean;
 	postgresRls: boolean;
 	cancellableCheckout: boolean;
-	observableCheckout: boolean;
 	isolatedDiscard: boolean;
 }>;
 
@@ -65,12 +60,10 @@ type TransactionCharacteristics = Readonly<{
 type TransactionOptions = TransactionCharacteristics &
 	Readonly<{
 		acquisitionSignal?: AbortSignal;
-		acquisitionMetrics?: TransactionAcquisitionMetrics;
 	}>;
 
 type CheckoutOptions = Readonly<{
 	signal?: AbortSignal;
-	metrics?: TransactionAcquisitionMetrics;
 }>;
 
 type FailureTag = Readonly<{ error: unknown }>;

@@ -304,7 +304,6 @@ export class ${controller} {
 `;
 }
 
-export type { WebNames };
 export {
 	formFields,
 	renderCreatePage,

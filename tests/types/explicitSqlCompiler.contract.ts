@@ -1,7 +1,7 @@
-import type { SqlDialect } from '#core/database/dialect';
 import * as Query from '#core/database/query';
 import { buildHasManyThroughQuery, buildPivotLookupQuery } from '#core/database/relationQueries';
 import type { DatabaseSession } from '#core/database/session';
+import type { SqlDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
 type Equal<A, B> =

@@ -13,7 +13,6 @@ import { defineModel, field } from '#core/database/model';
 import { ForbiddenError } from '#core/errors/http';
 import { FormRequest } from '#core/http/formRequest';
 import { defineJsonResource } from '#core/http/resources';
-import { noContentResponse } from '#core/http/response';
 import { generateOpenApiSpec } from '#core/openapi/generator';
 import { rule } from '#core/validation/rules';
 
@@ -213,7 +212,7 @@ test('declared resources share authorization, query and controller scope across 
 					expect(scoped(context)).toBe(true);
 					seenUpdates.add(context.record.get('id'));
 
-					return noContentResponse();
+					return new Response(null, { status: 204 });
 				}
 				destroy() {
 					throw new Error('Denied route must not dispatch.');

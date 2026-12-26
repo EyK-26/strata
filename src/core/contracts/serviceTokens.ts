@@ -75,19 +75,6 @@ const CORE_ABILITY_CHECKER_TOKEN = createServiceToken<AbilityChecker>('core.abil
 const CORE_AUTH_USER_DIRECTORY_TOKEN =
 	createServiceToken<AuthAccountLookup>('core.authUserDirectory');
 
-function isAbilityChecker(value: unknown): value is AbilityChecker {
-	if (!value || typeof value !== 'object') {
-		return false;
-	}
-
-	return (
-		'tokenCan' in value &&
-		typeof value.tokenCan === 'function' &&
-		'requireAbility' in value &&
-		typeof value.requireAbility === 'function'
-	);
-}
-
 function isAuthUserDirectory(value: unknown): value is AuthAccountLookup {
 	if (!value || typeof value !== 'object') {
 		return false;
@@ -136,7 +123,6 @@ export {
 	STORAGE_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 	FAILED_JOB_SERVICE_TOKEN,
-	isAbilityChecker,
 	isAuthUserDirectory,
 	resolveAbilityChecker,
 	resolveAuthUserDirectory,

@@ -21,8 +21,8 @@ import { defineTable } from '#core/database/table';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
 
-import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { withBoundDatabase } from '../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../helpers/databaseConnection';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import {
 	createIsolatedPostgres,

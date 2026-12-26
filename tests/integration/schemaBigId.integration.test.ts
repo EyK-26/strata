@@ -5,8 +5,8 @@ import { SQL } from 'bun';
 import { Schema } from '#core/database/schema/index';
 import { postgresDialect } from '#core/database/sqlDialects';
 
-import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import type { DatabaseConnection } from '../helpers/databaseConnection';
 
 for (const driver of ['pgsql'] as const) {
 	const enabled = Boolean(process.env.MIGRATION_DATABASE_URL);

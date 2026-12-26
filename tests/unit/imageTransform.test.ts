@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
 	type ImageTransformOptions,
 	isImageMimeType,
-	parseThumbnailWidth,
 	transformImageContents,
 } from '#core/media/imageTransform';
 
@@ -19,14 +18,6 @@ describe('imageTransform', () => {
 		expect(isImageMimeType('image/png')).toBe(true);
 		expect(isImageMimeType('image/jpeg; charset=binary')).toBe(true);
 		expect(isImageMimeType('text/plain')).toBe(false);
-	});
-
-	test('parseThumbnailWidth clamps and defaults', () => {
-		expect(parseThumbnailWidth(undefined)).toBe(200);
-		expect(parseThumbnailWidth('abc')).toBe(200);
-		expect(parseThumbnailWidth('12')).toBe(16);
-		expect(parseThumbnailWidth('9999')).toBe(800);
-		expect(parseThumbnailWidth('320')).toBe(320);
 	});
 });
 

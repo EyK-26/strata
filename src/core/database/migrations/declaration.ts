@@ -2,7 +2,7 @@ import { Schema, type SchemaBuilder } from '../schema/schema';
 
 import type { Migration, MigrationDatabase, MigrationDownContext } from './types';
 
-interface MigrationDeclaration {
+export interface MigrationDeclaration {
 	readonly name: string;
 	/** Applies to both up and down. Defaults to one transaction per migration. */
 	readonly transactional?: boolean;
@@ -39,5 +39,4 @@ function defineMigration(declaration: MigrationDeclaration): Migration {
 	});
 }
 
-export type { MigrationDeclaration };
 export { defineMigration };

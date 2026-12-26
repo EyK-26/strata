@@ -4,7 +4,7 @@ import {
 	ensureLocalPostgresOperationsRole,
 	resolveLocalOperationsRole,
 } from '../../src/bootstrap/postgresOperationsRole.ts';
-import { ensurePostgresAppRole } from '../../src/core/tenant/postgresAppRole.ts';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 import {
 	capturePostgresFailure,
 	postgresIdentity,

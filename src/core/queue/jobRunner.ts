@@ -512,5 +512,5 @@ async function runQueueJob(
 	}
 }
 
-export type { OutgoingQueueJobEnvelope, QueueJobEnvelope, QueueJobIdentityFields };
+export type { QueueJobEnvelope, QueueJobIdentityFields };
 export { admitQueueMessage, parseQueueJobEnvelope, runQueueJob, snapshotQueueJobEnvelope };

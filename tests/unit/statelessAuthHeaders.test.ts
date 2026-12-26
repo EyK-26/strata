@@ -1,21 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readBasicCredentials, requestUsesHeaderCredentials } from '#core/http/statelessAuth';
+import { readBasicCredentials } from '#core/http/statelessAuth';
 
 function withAuthorization(value?: string): Request {
 	return new Request('http://example.test/', {
 		headers: value === undefined ? {} : { authorization: value },
 	});
 }
-
-describe('requestUsesHeaderCredentials', () => {
-	test('is true only for bearer and basic schemes, in any case', () => {
-		expect(requestUsesHeaderCredentials(withAuthorization('Bearer abc'))).toBe(true);
-		expect(requestUsesHeaderCredentials(withAuthorization('BASIC dXNlcjpwdw=='))).toBe(true);
-		expect(requestUsesHeaderCredentials(withAuthorization('Digest x'))).toBe(false);
-		expect(requestUsesHeaderCredentials(withAuthorization())).toBe(false);
-	});
-});
 
 describe('readBasicCredentials', () => {
 	const encode = (value: string) => Buffer.from(value, 'utf8').toString('base64');

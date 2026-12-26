@@ -30,7 +30,7 @@ type OutputResource = {
 /** One value, or (written `[resource]`) a list of them. */
 type RouteOutput = OutputResource | readonly [OutputResource];
 
-interface CacheOptions {
+export interface CacheOptions {
 	/** Writes to a model with one of these cache tags drop the stored response. */
 	readonly tags?:
 		readonly string[] | ((params: Readonly<Record<string, string>>) => readonly string[]);
@@ -171,7 +171,7 @@ type ExactResource<Options> = Exact<Options, ResourceOptions> & {
 	};
 };
 
-interface ContextShape {
+export interface ContextShape {
 	readonly params?: object;
 	readonly input?: unknown;
 	readonly query?: unknown;
@@ -524,9 +524,7 @@ export type {
 	RouteTarget,
 	UrlFor,
 	UrlOf,
-	CacheOptions,
 	Context,
-	ContextShape,
 	ControllerClass,
 	Declaration,
 	Exact,

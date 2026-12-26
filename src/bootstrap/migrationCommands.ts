@@ -54,7 +54,7 @@ interface MigrationCommandOptions {
 	readonly migrate?: (environment?: Environment) => Promise<void> | Promise<number>;
 }
 
-interface MigrationReport {
+export interface MigrationReport {
 	/** Receives one line per migration as it runs; console.log when omitted. */
 	readonly log?: (line: string) => void;
 	/** False for a migration login that may not manage roles: they exist already. */
@@ -379,9 +379,5 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	return { commands, migrateFromBoot, loadMigrations: load };
 }
 
-function createMigrationCommands(options: MigrationCommandOptions): MigrationCommands {
-	return composeMigrationCommands(options).commands;
-}
-
-export type { MigrationCommandOptions, MigrationCommands, MigrationReport };
-export { composeMigrationCommands, createMigrationCommands };
+export type { MigrationCommands };
+export { composeMigrationCommands };

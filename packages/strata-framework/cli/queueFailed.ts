@@ -271,7 +271,7 @@ function createQueueFailedCommands(
 	};
 }
 
-export type { QueueCommandApplication, QueueFailedBoot, QueueRetryQuarantine };
+export type { QueueCommandApplication, QueueFailedBoot };
 export {
 	createQueueFailedCommands,
 	queueFailedCommand,

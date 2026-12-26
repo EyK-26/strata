@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createMigrationCommands } from '../../src/bootstrap/migrationCommands';
+import { composeMigrationCommands } from '#bootstrap/migrationCommands';
 
 const testUrl = 'postgres://app@127.0.0.1:1/shop_test';
 
@@ -22,11 +22,11 @@ async function refusals(resolved: string, message: string) {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-test-targets-'));
 
 	try {
-		const commands = createMigrationCommands({
+		const commands = composeMigrationCommands({
 			directory,
 			tenancy: 'none',
 			database: () => ({ url: resolved }),
-		});
+		}).commands;
 
 		for (const run of [
 			() => commands.migrate(environment),

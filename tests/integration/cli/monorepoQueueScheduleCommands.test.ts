@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { runCli } from '#cli/runCli';
-import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
 
 import {
 	queueFailedCommand,
@@ -18,6 +17,7 @@ import { commands, contracts } from '../../../src/cli/register';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
+import { ensurePostgresAppRole } from '../../helpers/postgresAppRole';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { captureConsole } from '../../unit/cli/helpers';
 

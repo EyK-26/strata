@@ -8,7 +8,7 @@ import { sessionBrowserCookieName } from '#core/auth/sessionCookie';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import type { Application } from '#core/contracts/application';
 import type { ServiceToken } from '#core/contracts/token';
-import { createMfaSecretCodec, protectMfaSecret } from '#core/crypto/mfaSecret';
+import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
 import type { MailMessage, MailSender } from '#core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '#core/security/totp';
 import type { LivePostgresRole } from '#core/tenant/enableTenantRls';
@@ -931,7 +931,7 @@ describe('Generated application security', () => {
 
 		await sql.unsafe(
 			'UPDATE users SET mfa_enabled = true, mfa_secret = $1, mfa_last_totp_step = NULL WHERE email = $2',
-			[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
+			[createMfaSecretCodec(process.env).protectMfaSecret(secret), 'demo@example.com'],
 		);
 		try {
 			const unauthenticated = await fetch(`${origin}/api/v1/auth/tokens`, {
@@ -1774,7 +1774,7 @@ describe('Generated application security', () => {
 
 					await sql.unsafe(
 						'UPDATE users SET mfa_enabled = true, mfa_secret = $1, mfa_last_totp_step = NULL WHERE email = $2',
-						[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
+						[createMfaSecretCodec(process.env).protectMfaSecret(secret), 'demo@example.com'],
 					);
 					const mfaFlow = await startFlow();
 

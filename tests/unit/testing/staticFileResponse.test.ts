@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createWebServer } from '../../../src/bootstrap/web/server';
 import { findPublicAsset, staticFileResponse } from '../../../src/bootstrap/web/staticFileResponse';
 
 const contents = 'Metadata validators: Žluťoučký kůň.\n';
@@ -182,5 +183,47 @@ test('asset aliases only serve visible files inside the public root', async () =
 		expect(await findPublicAsset(root, '/assets/outside-alias.txt')).toBeUndefined();
 	} finally {
 		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test('native public files revalidate and internal or external hidden files stay private', async () => {
+	const fixture = await mkdtemp(join(tmpdir(), 'strata-public-'));
+
+	const root = join(fixture, 'public');
+
+	await mkdir(join(root, 'assets'), { recursive: true });
+	await writeFile(join(root, 'robots.txt'), 'User-agent: *');
+	await writeFile(join(root, 'assets/.local'), 'local fixture');
+	await writeFile(join(fixture, 'private.txt'), 'outside fixture');
+	await symlink(join(fixture, 'private.txt'), join(root, 'assets/link.txt'));
+	const server = createWebServer({ port: 0, publicDir: root, native: { hostname: '127.0.0.1' } });
+
+	try {
+		const robots = await fetch(new URL('/robots.txt', server.url));
+
+		expect(await robots.text()).toBe('User-agent: *');
+		expect(robots.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate');
+		const etag = robots.headers.get('ETag');
+
+		if (!etag) {
+			throw new Error('Public asset has no validator');
+		}
+
+		const conditional = await fetch(new URL('/robots.txt', server.url), {
+			headers: { 'If-None-Match': etag },
+		});
+
+		expect(conditional.status).toBe(304);
+		expect(conditional.headers.get('Cache-Control')).toBe(robots.headers.get('Cache-Control'));
+
+		for (const path of ['/assets/%2elocal', '/assets/link.txt']) {
+			const response = await fetch(new URL(path, server.url));
+
+			expect(response.status).toBe(404);
+			await response.body?.cancel();
+		}
+	} finally {
+		await server.stop(true);
+		await rm(fixture, { recursive: true, force: true });
 	}
 });

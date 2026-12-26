@@ -3,12 +3,10 @@ import { createHmac } from 'node:crypto';
 
 import { type CredentialSource, runWithAuthContext } from '#core/auth/authContext';
 import {
-	clearPasswordConfirmCookie,
 	createPasswordConfirmCookie,
 	createPasswordConfirmToken,
 	DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS,
 	hasFreshPasswordConfirmation,
-	PASSWORD_CONFIRM_COOKIE,
 	passwordConfirmCookieName,
 	passwordConfirmOptionsFromEnvironment,
 	passwordConfirmTtlSeconds,
@@ -358,9 +356,6 @@ describe('passwordConfirmCookie', () => {
 		expect(
 			createPasswordConfirmCookie(1, 0, passwordConfirmOptionsFromEnvironment(process.env)),
 		).toContain('; Secure');
-		expect(
-			clearPasswordConfirmCookie(passwordConfirmOptionsFromEnvironment(process.env)),
-		).toContain('; Secure');
 	});
 
 	test('falls back through session secret environment variables', () => {
@@ -402,13 +397,9 @@ describe('passwordConfirmCookie', () => {
 	test('defaults to the Strata confirmation cookie name', () => {
 		delete process.env.PASSWORD_CONFIRM_COOKIE_NAME;
 
-		expect(PASSWORD_CONFIRM_COOKIE).toBe('strata_password_confirmed');
 		expect(passwordConfirmCookieName(process.env)).toBe('strata_password_confirmed');
 		expect(
 			createPasswordConfirmCookie(1, 0, passwordConfirmOptionsFromEnvironment(process.env)),
-		).toContain('strata_password_confirmed=');
-		expect(
-			clearPasswordConfirmCookie(passwordConfirmOptionsFromEnvironment(process.env)),
 		).toContain('strata_password_confirmed=');
 	});
 

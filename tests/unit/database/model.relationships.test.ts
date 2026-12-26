@@ -4,10 +4,8 @@ import {
 	belongsToMany,
 	getByRelationKey,
 	hasManyThrough,
-	hasOne,
 	indexBelongsToManyRelation,
 	indexHasManyThroughRelation,
-	indexHasOneRelation,
 	relationMatchKey,
 } from '#core/database/relationships';
 
@@ -32,53 +30,6 @@ describe('relation key matching', () => {
 		expect(getByRelationKey(byNumber, 10n)).toBe('alpha');
 		expect(getByRelationKey(byNumber, null)).toBeUndefined();
 		expect(getByRelationKey(byNumber, 99)).toBeUndefined();
-	});
-});
-
-describe('hasOne indexing', () => {
-	test('returns the first child per parent', () => {
-		type Parent = { id: number };
-
-		type Child = { id: number; parent_id: number; label: string };
-
-		const relation = hasOne<Parent, Child, 'id', 'parent_id'>({
-			name: 'profile',
-			localKey: 'id',
-			foreignKey: 'parent_id',
-		});
-
-		const indexed = indexHasOneRelation(
-			[{ id: 1 }, { id: 2 }],
-			[
-				{ id: 10, parent_id: 1, label: 'first' },
-				{ id: 11, parent_id: 1, label: 'second' },
-				{ id: 20, parent_id: 2, label: 'only' },
-			],
-			relation,
-		);
-
-		expect(indexed.get(1)).toEqual({ id: 10, parent_id: 1, label: 'first' });
-		expect(indexed.get(2)).toEqual({ id: 20, parent_id: 2, label: 'only' });
-	});
-
-	test('matches int4 parent keys to int8 child foreign keys', () => {
-		type Parent = { id: number };
-
-		type Child = { id: number; parent_id: bigint; label: string };
-
-		const relation = hasOne<Parent, Child, 'id', 'parent_id'>({
-			name: 'profile',
-			localKey: 'id',
-			foreignKey: 'parent_id',
-		});
-
-		const indexed = indexHasOneRelation(
-			[{ id: 1 }],
-			[{ id: 10, parent_id: 1n, label: 'first' }],
-			relation,
-		);
-
-		expect(indexed.get(1)).toEqual({ id: 10, parent_id: 1n, label: 'first' });
 	});
 });
 

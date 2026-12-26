@@ -1,13 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import { runWithAuthUser } from '#core/auth/authContext';
-import {
-	createMemoryThrottleMiddleware,
-	createMemoryThrottleStore,
-} from '#core/http/memoryThrottleMiddleware';
+import { createMemoryThrottleStore } from '#core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
+import { createMemoryThrottleMiddleware } from '../helpers/memoryThrottle';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('a disposed memory throttle cannot reserve a previously unseen partition', async () => {

@@ -72,13 +72,6 @@ function webhookSignatureHeaderValue(input: WebhookSignatureInput): string {
 	return `t=${input.timestamp},id=${input.id},v1=${signWebhookPayload(input)}`;
 }
 
-function signedWebhookHeaders(
-	input: WebhookSignatureInput,
-	headerName = 'x-strata-signature',
-): Record<string, string> {
-	return { [headerName]: webhookSignatureHeaderValue(input) };
-}
-
 function parseSignatureHeader(header: string): {
 	timestamp: string;
 	id: string;
@@ -179,10 +172,4 @@ function verifyWebhookSignature(
 	return Object.freeze({ id, timestamp: Number(timestamp) });
 }
 
-export type { VerifiedWebhookSignature, VerifyWebhookSignatureOptions, WebhookSignatureInput };
-export {
-	signedWebhookHeaders,
-	signWebhookPayload,
-	verifyWebhookSignature,
-	webhookSignatureHeaderValue,
-};
+export { signWebhookPayload, verifyWebhookSignature, webhookSignatureHeaderValue };

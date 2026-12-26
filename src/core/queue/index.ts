@@ -85,7 +85,6 @@ export type {
 	QueueController,
 	QueueDispatcher,
 	QueueDispatchOptions,
-	QueueEnqueueOptions,
 	QueuePriority,
 };
 export { Job, snapshotQueuePayload };

@@ -186,7 +186,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 
 			// The application's queue composition, given a signed handoff and its tenant lookup.
 			const services = createApplicationQueueServices(app.context.invoke, {
-				queueIdentity: { handoff },
+				handoff,
 				operations,
 				jobContext: {
 					cache: app.context.container.resolve(CACHE_TOKEN),

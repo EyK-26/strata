@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { COMMAND_DEFINITIONS } from '#cli/commandDefinitions';
 import { listData, renderHelp, renderList } from '#cli/commands/help';
 import { runCli } from '#cli/runCli';
-import { scaffoldCommands } from '#cli/scaffold';
 import { closest } from '#cli/suggest';
 import type { CommandContracts } from '#cli/types';
 
 import { commands, contracts } from '../../../src/cli/register';
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 import { writeFakeApplication } from './fakeApplication';
 import { captureConsole, repoRoot } from './helpers';

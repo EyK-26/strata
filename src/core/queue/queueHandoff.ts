@@ -4,8 +4,6 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import type { ExecutionActor, TenantRef } from '../contracts/application';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 
-import type { Job, QueueDispatcher, QueueDispatchOptions } from './index';
-import type { JobRegistry } from './jobRegistry';
 import type { QueueJobIdentityFields } from './jobRunner';
 import { snapshotQueuePayload } from './queuePayload';
 
@@ -174,32 +172,5 @@ function createQueueHandoff(options: {
 	});
 }
 
-/** Capture identity data only; no request scope, signal, database session or resolver survives dispatch. */
-function createIdentityQueue(
-	queue: QueueDispatcher,
-	registry: JobRegistry,
-	handoff: QueueHandoff,
-	identity: QueueIdentity,
-): QueueDispatcher {
-	const captured = snapshotIdentity(identity);
-
-	return Object.freeze({
-		async dispatch<TPayload extends object>(
-			job: Job<TPayload>,
-			payload: TPayload,
-			options?: QueueDispatchOptions,
-		): Promise<void> {
-			const name = registry.requireName(job);
-
-			const snapshot = snapshotQueuePayload(payload) as TPayload;
-
-			await queue.dispatch(job, snapshot, {
-				immediate: options?.immediate,
-				handoff: handoff.seal(name, snapshot, captured),
-			});
-		},
-	});
-}
-
 export type { QueueHandoff, QueueIdentity };
-export { createIdentityQueue, createQueueHandoff, QueueHandoffError };
+export { createQueueHandoff, QueueHandoffError };

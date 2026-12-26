@@ -53,10 +53,7 @@ type CacheStoreSnapshot = Readonly<CreateCacheStoreOptions> &
 	);
 
 /** Pure snapshot and driver validation shared by declarations and direct construction. */
-function snapshotCacheStoreOptions(
-	options: Readonly<CreateCacheStoreOptions>,
-	requireExplicitNamespace = false,
-): CacheStoreSnapshot {
+function snapshotCacheStoreOptions(options: Readonly<CreateCacheStoreOptions>): CacheStoreSnapshot {
 	if (options === null || typeof options !== 'object' || Array.isArray(options)) {
 		throw new TypeError('Cache options must be a plain data record.');
 	}
@@ -79,10 +76,6 @@ function snapshotCacheStoreOptions(
 	);
 
 	const copied = copyApplicationConfig(data);
-
-	if (requireExplicitNamespace) {
-		validateCacheNamespace(copied.namespace);
-	}
 
 	const namespace = copied.namespace === undefined ? DEFAULT_CACHE_NAMESPACE : copied.namespace;
 
@@ -135,5 +128,5 @@ function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 	return new SimpleCacheStore(new SimpleCache(copied.ttlMs, copied.maxEntries ?? 100));
 }
 
-export type { CacheDriver, CreateCacheStoreOptions, RedisCacheOptions };
-export { CACHE_DRIVERS, cacheEnvSchema, createCacheStore, snapshotCacheStoreOptions };
+export type { CreateCacheStoreOptions, RedisCacheOptions };
+export { cacheEnvSchema, createCacheStore, snapshotCacheStoreOptions };

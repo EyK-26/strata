@@ -13,7 +13,6 @@ import { createDatabaseBindings } from '#core/database/bindings';
 import { PersistenceError } from '#core/database/errors';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { createApplication } from '#core/runtime/application';
-import { runWithScopedTenantTransaction } from '#core/tenant/databaseTenantContext';
 import {
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_SERVER_VERSION_SQL,
@@ -602,25 +601,15 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 				assert.equal(role.rolbypassrls, false);
 				calls.length = 0;
 				await assert.rejects(
-					runWithScopedTenantTransaction(
-						database,
-						policy,
-						{ kind: 'forged' } as never,
-						async () => {
-							callbacks++;
+					policy.run(database, { kind: 'forged' } as never, async () => {
+						callbacks++;
 
-							return 'unreachable';
-						},
-					),
+						return 'unreachable';
+					}),
 					/Invalid established database policy/,
 				);
 				await assert.rejects(
-					runWithScopedTenantTransaction(
-						database,
-						policy,
-						{ kind: 'identifier', identifier: 1 },
-						null as never,
-					),
+					policy.run(database, { kind: 'identifier', identifier: 1 }, null as never),
 					/Policy callback must be a function/,
 				);
 				assert.equal(callbacks, 0);
@@ -634,37 +623,32 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 
 					assert.ok(initial);
 					before = initial;
-					const value = await runWithScopedTenantTransaction(
-						outer,
-						policy,
-						{ kind: 'tenant', tenantId: 1 },
-						async (child) => {
-							callbacks++;
-							assert.notEqual(
-								child,
-								outer,
-								'Public helper must forward the actual selected policy child',
-							);
-							const [observed] = await child.execute<Settings>(settings);
+					const value = await policy.run(outer, { kind: 'tenant', tenantId: 1 }, async (child) => {
+						callbacks++;
+						assert.notEqual(
+							child,
+							outer,
+							'Public helper must forward the actual selected policy child',
+						);
+						const [observed] = await child.execute<Settings>(settings);
 
-							assert.ok(observed);
-							childSettings = observed;
-							assert.deepEqual(
-								{
-									tenant: observed.tenant,
-									identifier: observed.identifier,
-								},
-								{ tenant: '1', identifier: '' },
-							);
-							assert.equal(
-								observed.pid,
-								before.pid,
-								'Policy child uses the original native transaction pin',
-							);
+						assert.ok(observed);
+						childSettings = observed;
+						assert.deepEqual(
+							{
+								tenant: observed.tenant,
+								identifier: observed.identifier,
+							},
+							{ tenant: '1', identifier: '' },
+						);
+						assert.equal(
+							observed.pid,
+							before.pid,
+							'Policy child uses the original native transaction pin',
+						);
 
-							return observed.pid;
-						},
-					);
+						return observed.pid;
+					});
 
 					assert.equal(value, before.pid, 'Public helper forwards the callback result');
 					const [restored] = await outer.execute<Settings>(settings);

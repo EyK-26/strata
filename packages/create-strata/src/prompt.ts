@@ -49,8 +49,6 @@ const EXTRA_CHOICES = [
 	{ value: 'webhooks', label: 'webhooks: outbound event delivery (webhook.dispatch)' },
 ] as const;
 
-type ExtraKey = (typeof EXTRA_CHOICES)[number]['value'];
-
 function isInteractive(flags: ParsedFlags): boolean {
 	if (flags.yes || flags.noInteractive) {
 		return false;
@@ -403,5 +401,5 @@ async function resolveStarterPlan(
 	}
 }
 
-export type { ExtraKey, Prompter };
+export type { Prompter };
 export { createReadlinePrompter, promptLayers, resolveStarterPlan };

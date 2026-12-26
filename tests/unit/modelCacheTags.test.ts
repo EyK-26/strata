@@ -1,30 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-import { cacheTagsForModelWrite, discoverModelTableNames } from '#bootstrap/cache/modelCacheTags';
-import { CACHE_TAGS } from '#core/cache/tags';
+import { cacheTagsForModelWrite } from '#bootstrap/cache/modelCacheTags';
 
 import { fixtureModules } from '../helpers/fixtureModules';
 
 const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
-
-const EMPTY_MODULES = join(import.meta.dir, '../fixtures/empty-modules');
 
 const modules = await fixtureModules(FIXTURE_MODULES);
 
 describe('cacheTagsForModelWrite', () => {
 	test('maps organization writes to organization and report tags', () => {
 		expect(cacheTagsForModelWrite('organization', 'created', modules)).toEqual([
-			CACHE_TAGS.organizations,
-			CACHE_TAGS.reports,
+			'organizations',
+			'reports',
 		]);
 	});
 
 	test('adds project tags when an organization is deleted', () => {
 		expect(cacheTagsForModelWrite('organization', 'deleted', modules)).toEqual([
-			CACHE_TAGS.organizations,
-			CACHE_TAGS.reports,
-			CACHE_TAGS.projects,
+			'organizations',
+			'reports',
+			'projects',
 		]);
 	});
 
@@ -35,15 +32,5 @@ describe('cacheTagsForModelWrite', () => {
 
 	test('returns no tags for audit log writes', () => {
 		expect(cacheTagsForModelWrite('audit_log', 'created', modules)).toEqual([]);
-	});
-});
-
-describe('discoverModelTableNames', () => {
-	test('discovers model tables from module metadata', () => {
-		expect(discoverModelTableNames(modules)).toEqual(['organization', 'audit_log']);
-	});
-
-	test('returns an empty list when no modules expose tableName', async () => {
-		expect(discoverModelTableNames(await fixtureModules(EMPTY_MODULES))).toEqual([]);
 	});
 });

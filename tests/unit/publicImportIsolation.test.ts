@@ -66,13 +66,10 @@ test('cold public imports share only context carriers globally and keep event bu
  process.env.SHUTDOWN_TIMEOUT_MS='invalid-but-no-owner-constructed';
  const core=await import('#core/database/bindings');const events=await import('#core/events/index');
  const runtime=await import('#core/runtime/application');const native=await import('#core/database/bunSql');
- const {createTransactionAcquisitionMetrics}=await import('#core/database/acquisitionMetrics');
- const {createDatabaseQueryProxy}=await import('#core/database/queryProxy');
  // Only per-execution context carriers are shared between bundle copies; no owner is global.
  const carriers=shared();for(const symbol of carriers)assert.ok(globalThis[symbol] instanceof AsyncLocalStorage,Symbol.keyFor(symbol));
  const bindings=await import('#core/events/index');assert.equal(bindings.EventBus,events.EventBus);
  assert.equal(typeof core.createDatabaseBindings,'function');assert.equal(typeof runtime.createApplication,'function');
- assert.equal(typeof createTransactionAcquisitionMetrics,'function');assert.equal(typeof createDatabaseQueryProxy,'function');
  assert.equal(typeof native.createBunSqlPool,'function');
  const bus=new events.EventBus();const other=new bindings.EventBus();let calls=0;
  bus.listen('orders.created',async()=>{await Promise.resolve();calls++;});

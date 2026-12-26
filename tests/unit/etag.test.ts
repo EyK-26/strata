@@ -6,9 +6,8 @@ import { conditionalJsonResponse } from '#core/http/conditionalResponse';
 import {
 	applyConditionalGet,
 	assertIfMatch,
-	computeEtagFromJson,
+	etagFromJsonText,
 	etagFromModel,
-	etagFromResource,
 	etagValuesMatch,
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
@@ -30,15 +29,15 @@ class Entry extends defineModel({
 	static $timestamps = false;
 }
 
-describe('etagFromResource', () => {
+describe('etagFromModel rows', () => {
 	test('uses a strong tag that changes with row content', () => {
-		const first = etagFromResource({
+		const first = etagFromModel({
 			id: 1,
 			updated_at: '2026-01-01T00:00:00.000Z',
 			created_at: '2025-01-01T00:00:00.000Z',
 		});
 
-		const second = etagFromResource({
+		const second = etagFromModel({
 			id: 1,
 			updated_at: '2026-02-01T00:00:00.000Z',
 			created_at: '2025-01-01T00:00:00.000Z',
@@ -53,17 +52,11 @@ describe('etagFromResource', () => {
 
 		const after = { id: 5, title: 'changed' };
 
-		expect(etagFromResource(before)).not.toBe(etagFromResource(after));
+		expect(etagFromModel(before)).not.toBe(etagFromModel(after));
 	});
 });
 
 describe('etagFromModel', () => {
-	test('matches etagFromResource for a plain row', () => {
-		const versioned = { id: 7, updated_at: new Date('2026-01-01T00:00:00.000Z'), name: 'x' };
-
-		expect(etagFromModel(versioned)).toBe(etagFromResource(versioned));
-	});
-
 	test('versioned Model instances reject stale preconditions and keep stable row versions', async () => {
 		await withBoundDatabase(
 			{
@@ -133,14 +126,6 @@ describe('etagFromModel', () => {
 	});
 });
 
-describe('computeEtagFromJson', () => {
-	test('returns stable weak etags for the same payload', () => {
-		const payload = { data: [{ id: 1 }], meta: { page: 1 } };
-
-		expect(computeEtagFromJson(payload)).toBe(computeEtagFromJson(payload));
-	});
-});
-
 describe('ifNoneMatchSatisfied', () => {
 	test('matches quoted etag values', () => {
 		const etag = 'W/"abc123"';
@@ -174,7 +159,7 @@ describe('ifMatchSatisfied', () => {
 			headers: { 'if-match': ' * ' },
 		});
 
-		const etag = etagFromResource({ id: 8 });
+		const etag = etagFromModel({ id: 8 });
 
 		expect(ifMatchSatisfied(request, etag)).toBe(true);
 		expect(() => assertIfMatch(request, etag, { required: true })).not.toThrow();
@@ -391,7 +376,7 @@ describe('applyConditionalGet', () => {
 	});
 
 	test('returns 304 when If-None-Match matches', async () => {
-		const etag = etagFromResource({ id: 1, updated_at: '2026-01-01T00:00:00.000Z' });
+		const etag = etagFromModel({ id: 1, updated_at: '2026-01-01T00:00:00.000Z' });
 
 		const request = new Request('http://example.test/items/1', {
 			headers: { 'if-none-match': etag },
@@ -407,7 +392,7 @@ describe('applyConditionalGet', () => {
 	});
 
 	test('adds ETag header to full responses', () => {
-		const etag = etagFromResource({ id: 1, updated_at: '2026-01-01T00:00:00.000Z' });
+		const etag = etagFromModel({ id: 1, updated_at: '2026-01-01T00:00:00.000Z' });
 
 		const request = new Request('http://example.test/items/1');
 
@@ -435,7 +420,7 @@ test('conditional JSON hashes the serialized representation once and preserves r
 
 	expect(await response.json()).toEqual({ value: 1 });
 	expect(serializations).toBe(1);
-	expect(response.headers.get('etag')).toBe(computeEtagFromJson({ value: 1 }));
+	expect(response.headers.get('etag')).toBe(etagFromJsonText(JSON.stringify({ value: 1 })));
 	expect(response.headers.get('cache-control')).toBe('private, no-store');
 	expect(response.headers.get('vary')).toBe('Accept, Authorization, X-Tenant-Id');
 

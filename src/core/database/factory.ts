@@ -404,15 +404,7 @@ class Factory<
 	}
 }
 
-export type {
-	FactoryBehavior,
-	FactoryConstruction,
-	FactoryDefinition,
-	FactoryMakeResult,
-	FactoryParent,
-	FactoryPersist,
-	StatelessFactoryConstruction,
-};
+export type { FactoryPersist };
 export { defineFactory, Factory };
 
 /** Create a factory with explicit persistence supplied by the active invocation. */

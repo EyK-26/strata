@@ -7,7 +7,6 @@ import type { MigrationDatabase } from '#core/database/migrations/types';
 import { Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 import {
-	ensurePostgresAppRole,
 	generatedRlsBootstrapSql,
 	grantPostgresAppRolePrivileges,
 } from '#core/tenant/enableTenantRls';
@@ -16,6 +15,7 @@ import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { createNativePersistenceApplication } from './nativePersistenceApplication';
+import { ensurePostgresAppRole } from './postgresAppRole';
 
 function sqlState(error: unknown): string {
 	if (!(error instanceof Error)) {

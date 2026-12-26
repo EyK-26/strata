@@ -229,5 +229,4 @@ class PrometheusRegistry {
 	}
 }
 
-export type { MetricLabels };
 export { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry };

@@ -12,8 +12,6 @@ const MAIL_DRIVERS = ['log', 'smtp'] as const;
 
 const DOCKER_SERVICE_NAMES = ['postgres', 'redis', 'mailpit', 'adminer'] as const;
 
-const EXAMPLE_APP_IDS = ['strata-hobby', 'strata-team', 'strata-enterprise'] as const;
-
 type FrontendMode = (typeof FRONTENDS)[number];
 
 type AuthStack = (typeof AUTH_STACKS)[number];
@@ -27,8 +25,6 @@ type QueueLayer = (typeof QUEUE_DRIVERS)[number];
 type MailLayer = (typeof MAIL_DRIVERS)[number];
 
 type DockerServiceName = (typeof DOCKER_SERVICE_NAMES)[number];
-
-type ExampleAppId = (typeof EXAMPLE_APP_IDS)[number];
 
 const DOCKER_SERVICE_LABELS: Record<DockerServiceName, string> = {
 	postgres: 'Postgres',
@@ -159,13 +155,6 @@ function selectedDockerServices(layers: StarterLayers): DockerServiceName[] {
 	return selected;
 }
 
-/** Selected debug tooling must be started explicitly by generated instructions. */
-function dockerComposeUpCommand(layers: StarterLayers): string {
-	return selectedDockerServices(layers).includes('adminer')
-		? 'docker compose --profile debug up -d --wait --wait-timeout 180'
-		: 'docker compose up -d --wait --wait-timeout 180';
-}
-
 function reconcileDocker(layers: StarterLayers): StarterLayers {
 	const selected = selectedDockerServices(layers);
 
@@ -192,9 +181,7 @@ export type {
 	AuthStack,
 	CacheLayer,
 	CorporateExtras,
-	DockerLayer,
 	DockerServiceName,
-	ExampleAppId,
 	FrontendMode,
 	GenerateOptions,
 	MailLayer,
@@ -209,16 +196,13 @@ export {
 	CACHE_DRIVERS,
 	DOCKER_SERVICE_LABELS,
 	DOCKER_SERVICE_NAMES,
-	dockerComposeUpCommand,
 	dockerLayerForNeeded,
 	emptyDockerServices,
 	enableDockerServices,
 	extraApplies,
 	FRONTENDS,
-	htmlAuthKit,
 	MAIL_DRIVERS,
 	neededDockerServices,
-	needsRedis,
 	QUEUE_DRIVERS,
 	reconcileDocker,
 	selectedDockerServices,

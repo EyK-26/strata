@@ -60,5 +60,4 @@ function createAccountStateMigration(
 	};
 }
 
-export type { AccountStateMigrationOptions };
 export { createAccountStateMigration };

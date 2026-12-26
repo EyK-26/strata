@@ -438,7 +438,7 @@ function createDatabaseOwnership(
 	return Object.freeze({ app: Object.freeze({}), connections: Object.freeze(connections) });
 }
 
-export type { ConfiguredPoolIdentity, DatabaseOwnership };
+export type { DatabaseOwnership };
 export { createDatabaseOwnership, DATABASE_OWNERSHIP_TOKEN };
 
 interface TransactionLineage {

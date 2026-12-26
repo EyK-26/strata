@@ -196,7 +196,6 @@ import {
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_WEBHOOKS,
-	type ApplicationQueueIdentity,
 	createApplicationProviders,
 	createApplicationServices,
 } from './services';
@@ -387,9 +386,6 @@ export type BootstrappedApp =
 /** Boot options that select `mode`. */
 export type BootOptionsFor<M extends BootMode> = BootstrapOptions & { readonly mode: M };
 
-/** Boot options of a command boot, the mode an omitted `mode` selects. */
-export type CommandBootOptions = BootstrapOptions & { readonly mode?: 'command' };
-
 /** The result of a boot in `mode`; a union when the mode is known only as a union. */
 export type BootstrappedAppFor<M extends BootMode> = Extract<BootstrappedApp, { readonly mode: M }>;
 
@@ -477,8 +473,6 @@ export interface ApplicationSettings extends ApplicationDriverFactories, Integra
 
 export interface AppDefinition<A extends ApplicationAuthServices> extends ApplicationSettings {
 	readonly root: string;
-	/** Opt into signed principal jobs. Only explicitly named system jobs may omit the signature. */
-	readonly queueIdentity?: ApplicationQueueIdentity;
 	/** The validated `throttles` setting of the application. */
 	readonly throttles?: ApplicationThrottles;
 	/**
@@ -583,10 +577,7 @@ type DefinedAccountServices<D> =
 		? AccountServices<WithApplicationSettings<D>>
 		: AccountServices<AccountConfig>;
 
-export type DefinedAccountsAppDefinition = Omit<
-	AppDefinition<AccountServices<AccountConfig>>,
-	'auth'
-> & {
+type DefinedAccountsAppDefinition = Omit<AppDefinition<AccountServices<AccountConfig>>, 'auth'> & {
 	readonly auth: AuthDefinition;
 };
 
@@ -744,25 +735,12 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		);
 	}
 
-	const identity = input.queueIdentity;
-
 	const httpExtensions = Object.freeze({ ...input.http });
 
 	for (const hook of ['beforeAuthentication', 'renderError'] as const) {
 		if (httpExtensions[hook] !== undefined && typeof httpExtensions[hook] !== 'function') {
 			throw new TypeError(`The HTTP ${hook} extension must be a function.`);
 		}
-	}
-
-	if (
-		identity !== undefined &&
-		(typeof identity?.handoff?.verify !== 'function' || typeof identity.handoff.seal !== 'function')
-	) {
-		throw new TypeError('Queue identity requires a signed handoff.');
-	}
-
-	if (identity?.systemJobs !== undefined && !Array.isArray(identity.systemJobs)) {
-		throw new TypeError('Queue system job allowlist must be an array.');
 	}
 
 	const schema = composeEnvSchemas(
@@ -773,12 +751,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 	const definition = Object.freeze({
 		...input,
 		http: httpExtensions,
-		queueIdentity:
-			identity &&
-			Object.freeze({
-				handoff: identity.handoff,
-				systemJobs: Object.freeze([...(identity.systemJobs ?? [])]),
-			}),
 		root: resolve(input.root),
 		database: input.database ?? environmentDatabase,
 		ensureDatabase:
@@ -1512,7 +1484,6 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 									notifications(mail, definition.notifications, env, options.testing?.notified),
 							}),
 							...createApplicationServices(env, run, definition.root, {
-								queueIdentity: definition.queueIdentity,
 								operations: isolated && operations,
 								resolveTenant: tenantResolver,
 								config: serviceConfig,

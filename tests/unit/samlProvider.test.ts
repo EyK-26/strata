@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import { SamlProvider } from '#core/auth/oauth/samlProvider';
 import {
 	createMemorySamlRequestCache,
 	createSamlServiceProvider,
-	InMemorySamlAssertionReplayStore,
 	type NodeSamlModule,
 	readSamlEnvOptions,
 	SamlServiceProvider,
 	type SamlServiceProviderOptions,
 } from '#core/auth/saml/samlServiceProvider';
 
+import { InMemorySamlAssertionReplayStore } from '../helpers/inMemorySamlReplayStore';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
 
@@ -77,18 +76,18 @@ afterEach(() => {
 	loadSaml = undefined;
 });
 
-describe('SamlProvider', () => {
+describe('SamlServiceProvider', () => {
 	test('rejects a value that is not an options object', () => {
-		// @ts-expect-error SamlProvider takes IdP options, not a login URL.
-		expect(() => new SamlProvider('https://idp.example.com/login')).toThrow(
+		// @ts-expect-error The provider takes IdP options, not a login URL.
+		expect(() => createSamlServiceProvider('https://idp.example.com/login')).toThrow(
 			'SAML requires an explicit replayStore with consume().',
 		);
 	});
 
-	test('oauth helpers throw so callers use authorizationUrl and consumePost', async () => {
+	test('the authorization URL carries a request and a blank response is refused', async () => {
 		const fixture = await createSignedSamlResponse();
 
-		const provider = new SamlProvider({
+		const provider = createSamlServiceProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -97,18 +96,10 @@ describe('SamlProvider', () => {
 			acsUrl: ACS,
 		});
 
-		expect(provider.name).toBe('saml');
-		await expect(provider.exchangeCode('saml:user@example.com:Jane')).rejects.toThrow(
-			'consumePost()',
-		);
-		const url = await provider.authorizationUrl('relay-state');
-
-		expect(url).toContain('SAMLRequest=');
+		expect(await provider.authorizationUrl('relay-state')).toContain('SAMLRequest=');
 		await expect(provider.consumePost('   ')).rejects.toThrow('SAML response is required');
 	});
-});
 
-describe('SamlServiceProvider', () => {
 	test('readSamlEnvOptions requires IdP metadata', () => {
 		const previous = {
 			sso: process.env.SAML_IDP_SSO_URL,
@@ -925,20 +916,6 @@ test('SAML captures validation config and exact store method; explicit instances
 	expect(
 		(await separate.consumePost((await solicited(separate, fixture)).responseB64, RELAY)).email,
 	).toBeTruthy();
-});
-
-test('SAML exports retain explicit stores and retire ambient replay hooks', async () => {
-	const api = await import('#core/auth/saml/samlServiceProvider');
-
-	for (const name of [
-		'consumeSamlAssertion',
-		'setSamlAssertionReplayStoreForTests',
-		'resetSamlReplayCacheForTests',
-	]) {
-		expect(Object.hasOwn(api, name)).toBe(false);
-	}
-
-	expect(typeof api.InMemorySamlAssertionReplayStore).toBe('function');
 });
 
 test('a supplied replay-store failure escapes the provider without replacement', async () => {

@@ -50,7 +50,6 @@ const options: AccountServicesOptions = {
 	production: false,
 	allowDevHeaders: false,
 	sessionSecret: secret,
-	readSession: () => null,
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: () => ['read'],
 	mail,

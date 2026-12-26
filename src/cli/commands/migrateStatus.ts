@@ -1,4 +1,4 @@
-import { assertFixtureSchema } from '../../bootstrap/schemaTarget.ts';
+import { assertFixtureSchema } from '../schemaTarget.ts';
 
 async function migrateStatusCommand(): Promise<void> {
 	assertFixtureSchema();

@@ -60,4 +60,4 @@ function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOpti
 	};
 }
 
-export { createRequirePasswordConfirmMiddleware, PASSWORD_CONFIRM_MESSAGE, PASSWORD_CONFIRM_PATH };
+export { createRequirePasswordConfirmMiddleware };

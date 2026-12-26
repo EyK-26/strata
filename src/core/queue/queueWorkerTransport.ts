@@ -12,7 +12,7 @@ import {
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
-import type { RedisStreamsWorker, StreamWorkerServices } from './redisStreamsWorker';
+import type { StreamWorkerServices } from './redisStreamsWorker';
 
 /** Process-local Redis outage observations of a worker. */
 interface QueueWorkerConnectionMetrics {
@@ -22,10 +22,7 @@ interface QueueWorkerConnectionMetrics {
 	readonly unavailable: boolean;
 }
 
-export type QueueWorkerSnapshot = ReturnType<RedisStreamsWorker['snapshot']>;
-
 interface QueueWorkerAdapter {
-	snapshot?(): QueueWorkerSnapshot;
 	requestStop(): void;
 	run(): Promise<void>;
 	processNext?(): Promise<boolean>;
@@ -34,7 +31,6 @@ interface QueueWorkerAdapter {
 }
 
 interface QueueWorkerTransport {
-	snapshot(): QueueWorkerSnapshot | undefined;
 	readonly transport: TransportDefinition;
 	/** Begin polling after the owning application is ready. Actual settlement is retained for drain. */
 	start(): Promise<void>;
@@ -172,9 +168,6 @@ function createQueueWorkerTransport(options: {
 				Promise.resolve().then(() => runWithLogger(options.logger ?? appLogger, () => poll())),
 			);
 		},
-		snapshot() {
-			return worker?.snapshot?.();
-		},
 		connectionMetrics() {
 			const metrics = worker?.connectionMetrics?.();
 
@@ -207,5 +200,5 @@ function renderQueueWorkerMetrics(metrics: QueueWorkerConnectionMetrics): string
 	].join('\n');
 }
 
-export type { QueueWorkerAdapter, QueueWorkerConnectionMetrics, QueueWorkerTransport };
+export type { QueueWorkerConnectionMetrics, QueueWorkerTransport };
 export { createQueueWorkerTransport, renderQueueWorkerMetrics };

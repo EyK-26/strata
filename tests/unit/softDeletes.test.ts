@@ -8,8 +8,8 @@ import { buildSelectQuery } from '#core/database/query';
 import { postgresDialect } from '#core/database/sqlDialects';
 import { defineTable } from '#core/database/table';
 
-import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../helpers/databaseConnection';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 type SoftRecord = {

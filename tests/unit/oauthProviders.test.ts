@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
-import {
-	type GitHubOAuthOptions,
-	GitHubOAuthProvider,
-	MockOAuthProvider,
-} from '#core/auth/oauth/providers';
+import { type GitHubOAuthOptions, GitHubOAuthProvider } from '#core/auth/oauth/providers';
 import type { DnsLookup } from '#core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -404,32 +400,6 @@ describe('GitHubOAuthProvider malformed responses', () => {
 				name: 'octo',
 			},
 		);
-	});
-});
-
-describe('MockOAuthProvider', () => {
-	test('returns the configured profile for a valid code', async () => {
-		const provider = new MockOAuthProvider({
-			providerUserId: 'mock-user',
-			email: 'mock@example.com',
-			name: 'Mock User',
-		});
-
-		await expect(provider.exchangeCode('valid-code')).resolves.toEqual({
-			providerUserId: 'mock-user',
-			email: 'mock@example.com',
-			name: 'Mock User',
-		});
-	});
-
-	test('rejects invalid oauth codes', async () => {
-		const provider = new MockOAuthProvider({
-			providerUserId: 'mock-user',
-			email: 'mock@example.com',
-			name: 'Mock User',
-		});
-
-		await expect(provider.exchangeCode('invalid')).rejects.toThrow('Invalid OAuth code.');
 	});
 });
 

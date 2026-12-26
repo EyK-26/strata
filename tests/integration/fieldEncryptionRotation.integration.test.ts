@@ -8,8 +8,6 @@ import { SQL } from 'bun';
 import {
 	createFieldEncryptionCodec,
 	createFieldEncryptionKeyring,
-	emailLookupForQuery,
-	revealEmail,
 } from '#core/crypto/fieldEncryption';
 import {
 	createFieldEncryptionRotationMigration,
@@ -210,14 +208,11 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 				version: 2,
 			});
 			for (const row of await query().withTrashed().get()) {
-				expect(revealEmail(row.email ?? '', createFieldEncryptionCodec(process.env))).toBe(
+				expect(createFieldEncryptionCodec(process.env).revealEmail(row.email ?? '')).toBe(
 					`user${row.id}@example.test`,
 				);
 				expect(row.lookup).toBe(
-					emailLookupForQuery(
-						`USER${row.id}@example.test`,
-						createFieldEncryptionCodec(process.env),
-					),
+					createFieldEncryptionCodec(process.env).emailLookupForQuery(`USER${row.id}@example.test`),
 				);
 				expect(revealMfaSecret(row.mfa, createMfaSecretCodec(process.env))).toBe(
 					row.mfa === null ? null : 'JBSWY3DPEHPK3PXP',
@@ -544,7 +539,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 
 			await tx.unsafe(RLS_HELPER_SQL);
 			await createFieldEncryptionRotationMigration('rotation', { rls: true }).up(
-				tx as unknown as import('../../src/core/database/connectionContracts').DatabaseConnection,
+				tx as unknown as import('../helpers/databaseConnection').DatabaseConnection,
 			);
 			await tx.unsafe(
 				`CREATE TABLE rotation_accounts(id INTEGER NOT NULL,tenant_id INTEGER NOT NULL,email TEXT,lookup TEXT,mfa TEXT,deleted_at TIMESTAMPTZ,PRIMARY KEY(id,tenant_id),UNIQUE(tenant_id,lookup)); ALTER TABLE rotation_accounts ENABLE ROW LEVEL SECURITY; ALTER TABLE rotation_accounts FORCE ROW LEVEL SECURITY; CREATE POLICY scope ON rotation_accounts USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer);GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA ${schema} TO strata_app`,

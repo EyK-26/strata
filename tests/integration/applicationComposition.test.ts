@@ -13,12 +13,10 @@ import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import type { QueueServices } from '#core/queue/createAppQueue';
 import type { QueueDispatcher } from '#core/queue/index';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '#core/queue/jobRegistry';
-import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createApplication, defineProvider } from '#core/runtime/application';
 
 import {
 	APPLICATION_QUEUE_SERVICES,
-	type ApplicationQueueIdentity,
 	createApplicationServices,
 } from '../../src/bootstrap/application/services';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -45,17 +43,15 @@ async function compose(
 	{
 		invoke,
 		operations,
-		queueIdentity,
 	}: {
 		readonly invoke: PersistenceInvocation;
 		readonly operations?: PersistenceInvocation;
-		readonly queueIdentity?: ApplicationQueueIdentity;
 	},
 ): Promise<Composed> {
 	const root = await mkdtemp(join(tmpdir(), 'strata-composition-'));
 
 	cleanups.push(() => rm(root, { recursive: true, force: true }));
-	const services = createApplicationServices(env, invoke, root, { operations, queueIdentity });
+	const services = createApplicationServices(env, invoke, root, { operations });
 
 	let composed: Composed | undefined;
 
@@ -215,14 +211,12 @@ describe(name, () => {
 		expect(exported[0]?.sql.join('\n')).toContain('FROM audit_log WHERE exported_at IS NULL');
 	});
 
-	test("a handoff admits unsigned framework jobs and the application's own, and no other", async () => {
+	test('under RLS only the framework jobs are admitted unsigned', async () => {
 		const { invoke } = recordingInvoke();
 
-		const handoff = createQueueHandoff({ key: new Uint8Array(32).fill(3), audience: name });
-
 		const { queueServices } = await compose(
-			{ ...base, TENANCY_DRIVER: 'none' },
-			{ invoke, queueIdentity: { handoff, systemJobs: ['app.maintenance'] } },
+			{ ...base, TENANCY_DRIVER: 'rls' },
+			{ invoke, operations: recordingInvoke().invoke },
 		);
 
 		const admit = (job: string) =>
@@ -231,11 +225,7 @@ describe(name, () => {
 				{ jobId: crypto.randomUUID(), signal: new AbortController().signal },
 			);
 
-		for (const job of [
-			InvalidateCacheTagsJob.jobName,
-			ExportAuditLogsJob.jobName,
-			'app.maintenance',
-		]) {
+		for (const job of [InvalidateCacheTagsJob.jobName, ExportAuditLogsJob.jobName]) {
 			expect(admit(job)).toEqual({ accepted: true });
 		}
 

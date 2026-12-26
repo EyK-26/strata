@@ -5,21 +5,19 @@ import {
 	createPasswordConfirmCookie,
 	hasFreshPasswordConfirmation,
 } from '#core/auth/passwordConfirmCookie';
-import { createSessionCookie, readSession } from '#core/auth/sessionCookie';
 import type { DnsLookup } from '#core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 let lookup: DnsLookup | undefined;
 
-test('session and password-confirmation writers reject missing owner keys instead of using ambient credentials', () => {
+test('the password-confirmation writer rejects missing owner keys instead of using ambient credentials', () => {
 	const previous = process.env.SESSION_SECRET;
 
 	process.env.SESSION_SECRET = 'ambient-session-key-must-not-be-selected';
 	const config = {
 		cookieName: 'owner_session',
 		ttlSeconds: 300,
-		rememberTtlSeconds: 600,
 		production: false,
 		secret: 'explicit-session-key',
 	};
@@ -28,16 +26,8 @@ test('session and password-confirmation writers reject missing owner keys instea
 
 	try {
 		expect(() =>
-			createSessionCookie(7, { authVersion: 0 }, { ...config, secret: undefined as never }),
-		).toThrow('Explicit session secret is required.');
-		expect(() =>
 			createPasswordConfirmCookie(7, 0, { ...confirmation, secret: undefined as never }),
 		).toThrow('Explicit password confirmation secret is required.');
-		const session = createSessionCookie(7, { authVersion: 0 }, config).split(';')[0] ?? '';
-
-		expect(
-			readSession(new Request('http://fixture', { headers: { cookie: session } }), config)?.userId,
-		).toBe(7);
 		const confirmed = createPasswordConfirmCookie(7, 0, confirmation).split(';')[0] ?? '';
 
 		expect(

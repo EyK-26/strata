@@ -7,10 +7,10 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ensurePostgresDatabaseAndAppRole,
 	grantPostgresAppRolePrivileges,
-	inspectCurrentPostgresRole,
 	quoteSqlIdentifier,
 } from '../../src/core/tenant/postgresAppRole';
 import { postgresAdminTest } from '../helpers/infrastructure';
+import { inspectCurrentPostgresRole } from '../helpers/postgresAppRole';
 
 type Cluster = {
 	readonly admin: (database?: string) => SQL;

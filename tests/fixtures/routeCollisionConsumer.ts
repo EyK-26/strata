@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { bootApplication } from '#bootstrap/application';
 import { buildModuleRoutes } from '#bootstrap/buildModuleRoutes';
 import type { AppModule } from '#bootstrap/contracts';
-import { mergeWebRoutes } from '#bootstrap/createWebRoutes';
+import { compileRoutePlan } from '#bootstrap/routeCompiler';
+import { publishRoutePlan } from '#bootstrap/routeMetadata';
 import { getRouteInventory } from '#bootstrap/routePlan';
 import { defineRoutes, get, post } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
@@ -49,8 +50,8 @@ try {
 		modules,
 	});
 	const apiInventory = getRouteInventory(apiRoutes);
-	const routes = mergeWebRoutes(app.context.dependencies, apiRoutes, {
-		viewsEnabled: true,
+	const webRoutes = buildModuleRoutes(app.context.dependencies, {
+		surfaces: ['web'],
 		modules: [
 			{
 				name: 'owned-web',
@@ -68,6 +69,11 @@ try {
 			},
 		],
 	});
+	const plan = compileRoutePlan([
+		{ name: 'web', routes: webRoutes },
+		{ name: 'application', routes: apiRoutes },
+	]);
+	const routes = publishRoutePlan(plan, plan.routes);
 	const inventory = getRouteInventory(routes);
 	assert.ok(Object.isFrozen(inventory));
 	assert.equal(Object.getOwnPropertySymbols(routes).length, 1);

@@ -289,12 +289,9 @@ export const webRoutes = defineRoutes({
 }
 
 export {
-	moduleModelImport,
-	renderModuleFormRequest,
 	renderModuleHttp,
 	renderModuleManifest,
 	renderModuleScaffold,
 	renderModuleWebScaffold,
 	moduleTable,
 };
-export type { ModuleRenderOptions };

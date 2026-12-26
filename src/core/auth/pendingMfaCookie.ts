@@ -138,7 +138,6 @@ function clearPendingMfaCookie(
 	return header('', 0, options);
 }
 
-export type { PendingMfaChallenge, PendingMfaCookieOptions };
 export {
 	clearPendingMfaCookie,
 	createPendingMfaCookie,

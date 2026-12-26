@@ -223,5 +223,5 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 	};
 }
 
-export type { LeaseHeartbeat, LeaseHeartbeatOptions, LeaseLoss, LeaseRenewalPurpose };
+export type { LeaseHeartbeat, LeaseLoss, LeaseRenewalPurpose };
 export { runLeaseHeartbeat };

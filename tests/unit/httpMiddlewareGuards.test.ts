@@ -9,8 +9,8 @@ import { createCsrfMiddleware } from '#core/http/csrfMiddleware';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { createFlashMiddleware } from '#core/http/flashMiddleware';
 import { createFlashCookie } from '#core/http/flashSession';
-import { applyMiddlewareToRoutes, composeMiddleware, type Middleware } from '#core/http/middleware';
-import { currentRequestMeta } from '#core/http/requestMetaContext';
+import { composeMiddleware, type Middleware } from '#core/http/middleware';
+import { currentRequestMeta, runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createRequireAbilityMiddleware } from '#core/http/requireAbilityMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 
@@ -150,18 +150,15 @@ describe('composeMiddleware holes', () => {
 	});
 
 	test('a handler that returns no Response fails naming the route instead of an empty 200', async () => {
-		const routes = applyMiddlewareToRoutes(
-			{
-				'/plain/:id': async () => ({ ok: true }) as never,
-				'/missing': async () => undefined as never,
-			},
-			[],
-		);
+		const call = (routeTemplate: string, result: unknown) =>
+			runWithRequestMeta({ ...currentRequestMeta(), routeTemplate }, () =>
+				composeMiddleware()(async () => result as never)(new Request('http://example.test/')),
+			);
 
-		await expect(routes['/plain/:id'](new Request('http://example.test/plain/1'))).rejects.toThrow(
+		await expect(call('/plain/:id', { ok: true })).rejects.toThrow(
 			'The handler for /plain/:id returned object instead of a Response.',
 		);
-		await expect(routes['/missing'](new Request('http://example.test/missing'))).rejects.toThrow(
+		await expect(call('/missing', undefined)).rejects.toThrow(
 			'The handler for /missing returned undefined instead of a Response.',
 		);
 		await expect(

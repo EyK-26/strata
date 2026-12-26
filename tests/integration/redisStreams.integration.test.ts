@@ -13,7 +13,6 @@ const jobRegistry = new JobRegistry();
 import { listen, RedisClient, SQL } from 'bun';
 
 import { Logger, runWithLogger } from '#core/logging/logger';
-import { readRedisQueueDepth } from '#core/queue/queueMetrics';
 import type { QueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
@@ -28,15 +27,16 @@ import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import {
 	cancelStreamJob,
 	ensureStreamGroup,
-	promoteStreamRetries,
+	pollStreamPriorities,
 	readStreamTime,
-	reserveStreamJob,
 	scheduleStreamRetry,
 	streamControlKey,
 	streamRetryKey,
 } from '../../src/core/queue/redisStreams';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
+import { queueDepth } from '../helpers/queueDepth';
 import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';
+import { promoteStreamRetries, reserveStreamJob } from '../helpers/redisStreams';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -1899,7 +1899,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					try {
 						expect(await worker.processNext()).toBe(true);
 						expect(identities.length).toBe(attempt + 1);
-						expect((await readRedisQueueDepth(redisUrl, keys)).total).toBe(attempt < 2 ? 1 : 0);
+						expect(await queueDepth(redisUrl, keys)).toBe(attempt < 2 ? 1 : 0);
 						expect(await worker.processNext()).toBe(false);
 						expect(await entries(client, keys[1])).toEqual([]);
 
@@ -2019,8 +2019,11 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				await expect(
 					scheduleStreamRetry(client, key, reservation, next, 0, FIXTURE_VISIBILITY_MS),
 				).rejects.toThrow('lease lost');
-				await expect(promoteStreamRetries(loseReply as never, key)).rejects.toThrow('Lost reply');
-				expect(await promoteStreamRetries(client, key)).toBe(0);
+				const poll = (through: unknown) =>
+					pollStreamPriorities(through as never, [key], 'next', ['0-0'], FIXTURE_VISIBILITY_MS);
+
+				await expect(poll(loseReply)).rejects.toThrow('Lost reply');
+				expect((await poll(client)).hit).toBeNull();
 				expect((await entries(client, key)).length).toBe(1);
 			} finally {
 				worker.close();
@@ -2036,16 +2039,17 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				await client.send('ZADD', [streamRetryKey(key), '0', JSON.stringify({ jobId: String(i) })]);
 			}
 
-			expect(await promoteStreamRetries(client, key)).toBe(100);
+			await ensureStreamGroup(client, key);
+
+			const poll = (through: RedisClient, at: string) =>
+				pollStreamPriorities(through, [at], 'owner', ['0-0'], FIXTURE_VISIBILITY_MS);
+
+			await poll(client, key);
 			expect(await client.send('ZCARD', [streamRetryKey(key)])).toBe(105);
 			const other = new RedisClient(redisUrl);
 
 			try {
-				expect(
-					(
-						await Promise.all([promoteStreamRetries(client, key), promoteStreamRetries(other, key)])
-					).sort((a, b) => a - b),
-				).toEqual([5, 100]);
+				await Promise.all([poll(client, key), poll(other, key)]);
 				expect((await entries(client, key)).length).toBe(205);
 				expect(await entries(client, keys[1])).toEqual([]);
 				expect(await client.send('EXISTS', [streamRetryKey(key)])).toBe(0);
@@ -2054,7 +2058,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			}
 			await client.send('ZADD', [streamRetryKey(keys[2]), '0', 'payload']);
 			await client.set(streamQueueKey(keys[2]), 'wrong type');
-			await expect(promoteStreamRetries(client, keys[2])).rejects.toThrow('promotion key type');
+			await expect(poll(client, keys[2])).rejects.toThrow('promotion key type');
 			expect(await client.send('ZCARD', [streamRetryKey(keys[2])])).toBe(1);
 		});
 	});
@@ -2085,13 +2089,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					await queue.dispatch(job, { marker: priority });
 				}
 
-				expect((await readRedisQueueDepth(redisUrl, keys)).total).toBe(3);
+				expect(await queueDepth(redisUrl, keys)).toBe(3);
 				for (let i = 0; i < 3; i++) {
 					expect(await worker.processNext()).toBe(true);
 				}
 
 				expect(seen).toEqual(['high', 'default', 'low']);
-				expect((await readRedisQueueDepth(redisUrl, keys)).total).toBe(0);
+				expect(await queueDepth(redisUrl, keys)).toBe(0);
 				for (const key of keys) {
 					expect(await entries(client, key)).toEqual([]);
 					expect(

@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { scaffoldCommands } from '#cli/scaffold';
-
 import { commands } from '../../../src/cli/register';
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 
 test('framework CLI runs the same public generators as generated apps', () => {
 	// runCli registers the published generators; a repository entry would replace them.

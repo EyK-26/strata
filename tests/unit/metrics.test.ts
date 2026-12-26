@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { createWebServer } from '#bootstrap/web/server';
 import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
-import { applyMiddlewareToRoutes, composeMiddleware } from '#core/http/middleware';
+import { composeMiddleware } from '#core/http/middleware';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry } from '#core/metrics/prometheus';
 
@@ -149,23 +149,22 @@ describe('bounded route metrics', () => {
 
 	test('real Bun JSON/HTML route maps preserve templates across concurrent requests', async () => {
 		prometheusRegistry.resetForTests();
-		const routes = applyMiddlewareToRoutes(
-			{
-				'/api/orders/:slug': {
-					GET: async () => {
-						await Bun.sleep(1);
+		const measured = composeMiddleware(createMetricsMiddleware(prometheusRegistry));
 
-						return Response.json({ route: currentRequestMeta().routeTemplate });
-					},
-				},
-				'/products/:slug': async () => {
+		const routes = {
+			'/api/orders/:slug': {
+				GET: measured(async () => {
 					await Bun.sleep(1);
 
-					return new Response(currentRequestMeta().routeTemplate);
-				},
+					return Response.json({ route: currentRequestMeta().routeTemplate });
+				}),
 			},
-			[createMetricsMiddleware(prometheusRegistry)],
-		);
+			'/products/:slug': measured(async () => {
+				await Bun.sleep(1);
+
+				return new Response(currentRequestMeta().routeTemplate);
+			}),
+		};
 
 		const unmatched = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(
 			() => new Response(null, { status: 404 }),

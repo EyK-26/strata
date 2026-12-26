@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 
 import { strictApiContentSecurityPolicy } from '#core/http/contentSecurityPolicy';
 import {
-	currentCspNonce,
 	currentRequestMeta,
 	type RequestMeta,
 	runWithRequestMeta,
@@ -65,7 +64,7 @@ test('each HTML request shares one lazy nonce across metadata copies, layout and
 		const reply = await secure(req, async () => {
 			const original = currentRequestMeta();
 
-			const nonce = currentCspNonce();
+			const nonce = currentRequestMeta().resolveCspNonce?.();
 
 			expect(original.resolveCspNonce?.()).toBe(nonce);
 
@@ -230,17 +229,6 @@ test('native throttle digests preserve the exact namespaced key across the upgra
 			expect(key).toBe(`store:api:` + digest);
 		}
 	}
-});
-
-test('custom rendering reads the nonce only from the active provider', () => {
-	expect(currentCspNonce()).toBeUndefined();
-	expect(
-		runWithRequestMeta(
-			{ ...currentRequestMeta(), resolveCspNonce: () => 'provided' },
-			currentCspNonce,
-		),
-	).toBe('provided');
-	expect(currentCspNonce()).toBeUndefined();
 });
 
 test('plain and custom JSON responses agree on status, policy headers and content', async () => {

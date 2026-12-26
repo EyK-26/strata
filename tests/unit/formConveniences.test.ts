@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { FormRequest, validationEndpoint } from '#core/http/formRequest';
 import {
-	createTranslator,
 	rule,
 	validateObject,
 	validationObjectSchema,
@@ -124,24 +123,6 @@ test('date, set, decimal and exact numeric step constraints', () => {
 	invalid(rule.decimal(2), 1.2, '1.2', '10.200');
 	valid(rule.decimal(2), '1.20');
 	expect(() => rule.decimal(4, 1)).toThrow();
-});
-
-test('locale fallback and replacement are scoped to one application', () => {
-	const entries = {
-		en: { error: 'Bad :name', hint: 'Enter :field' },
-		fr: { error: 'Invalide :name' },
-	};
-
-	const translate = createTranslator(entries, 'en');
-
-	entries.fr.error = 'changed';
-	expect(translate('fr-CA')('error', { name: 'TVA' })).toBe('Invalide TVA');
-	expect(translate('fr')('hint')).toBe('Enter :field');
-	expect(translate('other')('unknown')).toBe('unknown');
-	expect(
-		rule.message(rule.required(), translate('en')('error', { name: 'id' }))('id', null, {}),
-	).toBe('Bad id');
-	expect(() => createTranslator({}, 'en')).toThrow();
 });
 
 test('validation-only routes run request hooks in order, never a controller', async () => {

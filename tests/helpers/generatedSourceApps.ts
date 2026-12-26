@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { generateProject, resolveTemplateRoot } from '../../packages/create-strata/src/generate.ts';
-import { exampleAppLayers } from '../../packages/create-strata/src/presets.ts';
+import { exampleAppLayers } from '../../scripts/exampleApps.ts';
 import requiredFiles from '../fixtures/generated-source-files.json';
 
 /** Source inspection only; packed-package execution is covered by generated-app E2E. */

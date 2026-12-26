@@ -178,5 +178,5 @@ function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 	});
 }
 
-export type { ProxyTrust, ProxyTrustOptions };
+export type { ProxyTrust };
 export { createProxyTrust, NO_PROXY_TRUST, proxyTrustEnvSchema, proxyTrustFromEnvironment };

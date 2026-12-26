@@ -8,14 +8,11 @@ import {
 	requireAuthCapability,
 } from '#core/auth/guard';
 import { persistAcceptedTotpStep, persistConsumedRecoveryHash } from '#core/auth/passwordLogin';
-import type { readSession } from '#core/auth/sessionCookie';
-import { SessionGuard } from '#core/auth/sessionGuard';
 import type {
 	AuthAccountLookup,
 	AuthBearerResolver,
 	AuthCredentialVerifier,
 	AuthEmailLookup,
-	AuthSessionValidity,
 	AuthUserDirectory,
 	AuthUserRecord,
 } from '#core/contracts/authUserDirectory';
@@ -34,8 +31,6 @@ export interface MetadataAuthOptions {
 	readonly apiTokenScheme?: string;
 	readonly credentialAdmission?: CredentialAdmission;
 	readonly authEvents?: AuthEvents;
-	readonly hasSessionCredential?: (request: Request) => boolean;
-	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
 	readonly abilities: { readonly admin: readonly string[]; readonly member: readonly string[] };
 	/** Scoped credentials are narrowed again after workspace selection. */
 	readonly credentialCeiling?: () => string[];
@@ -123,30 +118,7 @@ export function createMetadataAuthManager(
 
 	if (enabled.has('session')) {
 		guards.push(
-			options.sessionGuard !== undefined
-				? requireAuthCapability<AuthGuard>(options.sessionGuard, ['authenticate'], 'custom session')
-				: new SessionGuard(
-						requireAuthCapability<AuthAccountLookup>(
-							directory,
-							['findByIdOrThrow'],
-							'session account',
-						),
-						{
-							read: options.readSession,
-							hasCredential: requireAuthCapability<
-								Required<Pick<MetadataAuthOptions, 'hasSessionCredential'>>
-							>(options, ['hasSessionCredential'], 'session presence').hasSessionCredential,
-							abilities: options.roleAbilities,
-							validity:
-								directory.hasActiveBrowserSession === undefined
-									? null
-									: requireAuthCapability<AuthSessionValidity>(
-											directory,
-											['hasActiveBrowserSession'],
-											'session validity',
-										),
-						},
-					),
+			requireAuthCapability<AuthGuard>(options.sessionGuard, ['authenticate'], 'session'),
 		);
 	}
 

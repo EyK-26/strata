@@ -5,13 +5,12 @@ import type { Socket, TLSOptions } from 'bun';
 import type { SmtpConfig } from '#core/mail/mailer';
 import {
 	defaultSmtpTransport,
-	MAIL_TOKEN,
+	Mailer,
 	resolveSmtpConfig,
+	SmtpMailDriver,
 	transportErrorCodes,
 } from '#core/mail/mailer';
-import { createApplication } from '#core/runtime/application';
 
-import { createMailBindings } from '../../src/bootstrap/bindings/mail';
 import { createSmtpCertificate } from '../helpers/smtpCertificate';
 
 type Mode =
@@ -441,7 +440,7 @@ test('native SMTP DATA cannot terminate early or inject commands from text/HTML'
 	}
 });
 
-test('two application SMTP bindings retain independent transports and EHLO after caller/env mutation', async () => {
+test('two SMTP mailers retain independent transports and EHLO after caller/env mutation', async () => {
 	const first = fixture('normal'),
 		second = fixture('normal');
 
@@ -460,15 +459,9 @@ test('two application SMTP bindings retain independent transports and EHLO after
 
 	const mutableConfig = { ...second.config, ehloHost: 'second.local' };
 
-	const one = createApplication({
-		providers: [],
-		services: createMailBindings({ driver: 'smtp', smtp: firstConfig }),
-	});
+	const one = new Mailer(new SmtpMailDriver(firstConfig));
 
-	const two = createApplication({
-		providers: [],
-		services: createMailBindings({ driver: 'smtp', smtp: mutableConfig }),
-	});
+	const two = new Mailer(new SmtpMailDriver(mutableConfig));
 
 	try {
 		env.MAIL_HOST = 'redirected.invalid';
@@ -478,10 +471,8 @@ test('two application SMTP bindings retain independent transports and EHLO after
 		mutableConfig.port = 1;
 		mutableConfig.ehloHost = 'redirected.local';
 		process.env.MAIL_EHLO = 'ambient-redirect.local';
-		await one.start();
-		await two.start();
-		await one.run((scope) => scope.resolve(MAIL_TOKEN).send({ ...message, body: 'first body' }));
-		await two.run((scope) => scope.resolve(MAIL_TOKEN).send({ ...message, body: 'second body' }));
+		await one.send({ ...message, body: 'first body' });
+		await two.send({ ...message, body: 'second body' });
 		expect(first.messages).toHaveLength(1);
 		expect(second.messages).toHaveLength(1);
 		expect(first.messages[0]).toContain('first body');
@@ -497,8 +488,6 @@ test('two application SMTP bindings retain independent transports and EHLO after
 			process.env.MAIL_EHLO = previousEhlo;
 		}
 
-		await one.stop();
-		await two.stop();
 		first.close();
 		second.close();
 	}

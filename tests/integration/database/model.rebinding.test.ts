@@ -7,8 +7,8 @@ import { defineModel, Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 import type { TableQuery } from '#core/database/tableQuery';
 
-import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withBoundDatabase, withTables } from '../../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../../helpers/databaseConnection';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 

@@ -164,13 +164,13 @@ test(
 				await writeFile(
 					join(root, 'app.ts'),
 					`
-				import { createMigrationCommands } from ${JSON.stringify(join(repo, 'src/bootstrap/migrationCommands.ts'))};
-				export const migrations = createMigrationCommands({
+				import { composeMigrationCommands } from ${JSON.stringify(join(repo, 'src/bootstrap/migrationCommands.ts'))};
+				export const migrations = composeMigrationCommands({
 					directory: ${JSON.stringify(directory)},
 					tenancy: 'none',
 					defaults: {},
 					database: (env) => ({ url: env.DATABASE_URL }),
-				});
+				}).commands;
 			`,
 				);
 

@@ -1,6 +1,3 @@
-import type { CacheLike } from '../contracts/cache';
-import type { ExecutionOperations } from '../contracts/executionOperations';
-
 import type { CacheStore, LockWork } from './store';
 import TaggedCache from './taggedCache';
 
@@ -122,69 +119,5 @@ class CacheRepository {
 	}
 }
 
-/** Scoped authority delegates to the existing backend; the kernel owns actual work. */
-function createGuardedCache(backend: CacheRepository, operations: ExecutionOperations): CacheLike {
-	const remember: CacheLike['remember'] = (key, loader, ttlMs) =>
-		operations.operation(() =>
-			backend.remember(key, (signal) => operations.operation(() => loader(signal)), ttlMs),
-		);
-
-	const forget: CacheLike['forget'] = (key) => operations.operation(() => backend.forget(key));
-
-	const flush: CacheLike['flush'] = () => operations.operation(() => backend.flush());
-
-	return Object.freeze({
-		lock: <T>(key: string, leaseMs: number, work: LockWork<T>) =>
-			operations.operation(() =>
-				backend.lock(key, leaseMs, (ctx) => operations.operation(() => work(ctx))),
-			),
-		flexible: <T>(
-			key: string,
-			intervals: readonly [number, number],
-			loader: (signal?: AbortSignal) => Promise<T>,
-		) =>
-			operations.operation(async () => {
-				const hit = await backend.flexible(key, intervals, (signal) =>
-					operations.operation(() => loader(signal)),
-				);
-
-				const pending = hit.refresh;
-
-				return { value: hit.value, refresh: pending && operations.operation(() => pending) };
-			}),
-		put: <T>(key: string, value: T, ttlMs?: number) =>
-			operations.operation(() => backend.put(key, value, ttlMs)),
-		forever: <T>(key: string, value: T) => operations.operation(() => backend.forever(key, value)),
-		get: <T>(key: string) => operations.operation(() => backend.get<T>(key)),
-		remember,
-		forget,
-		flush,
-		tags: (...names: string[]) => {
-			operations.assertActive();
-			const tags = [...names];
-
-			return Object.freeze({
-				put: <T>(key: string, value: T, ttlMs?: number) =>
-					operations.operation(() => backend.tags(...tags).put(key, value, ttlMs)),
-				forever: <T>(key: string, value: T) =>
-					operations.operation(() => backend.tags(...tags).forever(key, value)),
-				remember: <T>(key: string, loader: (signal?: AbortSignal) => Promise<T>, ttlMs?: number) =>
-					operations.operation(() =>
-						backend
-							.tags(...tags)
-							.remember(key, (signal) => operations.operation(() => loader(signal)), ttlMs),
-					),
-				flush: () => operations.operation(() => backend.tags(...tags).flush()),
-			});
-		},
-		getOrSet: remember,
-		invalidate: forget,
-		invalidateByPrefix: (prefix: string) =>
-			operations.operation(() => backend.invalidateByPrefix(prefix)),
-		clear: flush,
-		size: () => operations.operation(() => backend.size()),
-	});
-}
-
-export { CacheRepository, createGuardedCache };
+export { CacheRepository };
 export default CacheRepository;

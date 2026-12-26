@@ -452,11 +452,4 @@ function layersFromFlags(flags: ParsedFlags): StarterLayers {
 }
 
 export type { ParsedFlags };
-export {
-	applyFlagOverrides,
-	dockerFlagsProvided,
-	layersFromFlags,
-	parseCreateStrataArgs,
-	parseDockerServiceList,
-	usage,
-};
+export { applyFlagOverrides, dockerFlagsProvided, layersFromFlags, parseCreateStrataArgs, usage };

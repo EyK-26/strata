@@ -5,7 +5,6 @@ import { SQL } from 'bun';
 import { queueFailedCommand } from '#cli/queueFailed';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { createQueueHandoff } from '#core/queue/queueHandoff';
-import { collectQueueMetrics } from '#core/queue/queueMetrics';
 import { RedisStreamsWorker } from '#core/queue/redisQueue';
 
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
@@ -53,7 +52,7 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 
 test('queue metrics count a bounded sample without reading failed-job payloads', async () => {
 	await withQueuePersistence(async ({ run, services }) => {
-		expect((await collectQueueMetrics(services)).failedCount).toBe(0);
+		expect(await services.countForMetrics()).toBe(0);
 		await run((database) =>
 			database.execute({
 				text: `INSERT INTO failed_job (job_name, job_id, payload, exception)
@@ -62,7 +61,7 @@ test('queue metrics count a bounded sample without reading failed-job payloads',
 				params: [],
 			}),
 		);
-		expect((await collectQueueMetrics(services)).failedCount).toBe(1000);
+		expect(await services.countForMetrics()).toBe(1000);
 	});
 });
 

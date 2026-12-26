@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	htmlResponse,
-	notFoundHtmlResponse,
-	redirectResponse,
-	rssResponse,
-	textResponse,
-	xmlResponse,
-} from '#core/view/index';
+import { htmlResponse, notFoundHtmlResponse, redirectResponse } from '#core/view/index';
 
 describe('html response helpers', () => {
 	test('htmlResponse sets the HTML content type', async () => {
@@ -45,37 +38,5 @@ describe('html response helpers', () => {
 		expect(response.status).toBe(404);
 		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(await response.text()).toBe('<p>Private fixture detail</p>');
-	});
-
-	test('textResponse and xmlResponse set content types', async () => {
-		const text = textResponse('hello');
-
-		expect(text.headers.get('content-type')).toBe('text/plain; charset=utf-8');
-		expect(await text.text()).toBe('hello');
-
-		const xml = xmlResponse('<feed />');
-
-		expect(xml.headers.get('content-type')).toBe('application/xml; charset=utf-8');
-		expect(await xml.text()).toBe('<feed />');
-	});
-
-	test('xmlResponse accepts a contentType override and rssResponse uses RSS', async () => {
-		const custom = xmlResponse('<rss />', { contentType: 'application/rss+xml' });
-
-		expect(custom.headers.get('content-type')).toBe('application/rss+xml; charset=utf-8');
-
-		const alreadyHasCharset = xmlResponse('<rss />', {
-			contentType: 'application/rss+xml; charset=utf-8',
-		});
-
-		expect(alreadyHasCharset.headers.get('content-type')).toBe(
-			'application/rss+xml; charset=utf-8',
-		);
-
-		const rss = rssResponse('<rss />', { status: 200 });
-
-		expect(rss.status).toBe(200);
-		expect(rss.headers.get('content-type')).toBe('application/rss+xml; charset=utf-8');
-		expect(await rss.text()).toBe('<rss />');
 	});
 });

@@ -140,5 +140,5 @@ function bootProfile(mode: BootMode): (typeof BOOT_PROFILES)[BootMode] {
 	return BOOT_PROFILES[mode];
 }
 
-export type { BootModeParts, BootProfile, ModeAssembly, ModeFields, StartedParts };
+export type { BootModeParts };
 export { BOOT_PROFILES, bootProfile };

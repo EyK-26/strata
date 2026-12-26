@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { createModelCacheInvalidationListener } from '#bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
@@ -16,12 +15,13 @@ import {
 } from '#core/database/definitions';
 import { Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
-import { withJsonErrorHandling } from '#core/http/response';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '#core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { defined } from '../helpers/defined';
+import { durableCacheListener } from '../helpers/durableCacheListener';
+import { withJsonErrorHandling } from '../helpers/jsonErrors';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { withOutboxes } from '../helpers/outboxApplication';
@@ -120,7 +120,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				[
 					{
 						listeners: [
-							createModelCacheInvalidationListener(
+							durableCacheListener(
 								new Proxy(cache, {
 									get(target, key) {
 										if (unavailable) {

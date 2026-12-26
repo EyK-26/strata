@@ -389,17 +389,9 @@ async function resolveSafeOutboundTarget(
 	return { url: parsed, addresses: results.map((result) => result.address) };
 }
 
-async function assertSafeOutboundUrlResolved(
-	rawUrl: string,
-	options: SafeOutboundOptions = {},
-): Promise<URL> {
-	return (await resolveSafeOutboundTarget(rawUrl, options)).url;
-}
-
-export type { DnsLookup, ResolvedOutboundUrl, SafeOutboundOptions };
+export type { DnsLookup, SafeOutboundOptions };
 export {
 	assertSafeOutboundUrl,
-	assertSafeOutboundUrlResolved,
 	isBlockedHostname,
 	isBlockedIpAddress,
 	pinUrlToAddress,

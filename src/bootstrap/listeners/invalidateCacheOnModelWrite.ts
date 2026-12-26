@@ -18,7 +18,6 @@ import {
 	modelEffects,
 	modelTable,
 } from '#core/database/model';
-import type { DurableListener } from '#core/events/outbox/index';
 import { InvalidateCacheTagsJob } from '#core/jobs/invalidateCacheTagsJob';
 import { appLogger } from '#core/logging/logger';
 import { transportErrorCodes } from '#core/mail/mailer';
@@ -29,8 +28,6 @@ import type { AppModule } from '../contracts';
 import type { ListenerDeclarations } from '../listeners';
 
 const ACTIONS = ['created', 'updated', 'deleted', 'restored', 'force-deleted'] as const;
-
-const CACHE_EVENT = 'strata.cache.invalidate-tags';
 
 /** Immutable effect graph; declared dependencies prepare before database pool effects. */
 export function createModelCacheInvalidationEffects<
@@ -182,33 +179,4 @@ export function createModelCacheInvalidationEffects<
 		services: Object.freeze(services),
 		modelEffects: Object.freeze(effects),
 	});
-}
-
-export function createModelCacheInvalidationListener(cache: CacheLike): DurableListener {
-	return {
-		name: 'strata.cache.invalidate-tags.v1',
-		event: CACHE_EVENT,
-		async handle(event, { signal }) {
-			const payload = event.payload;
-
-			const tags =
-				typeof payload === 'object' && payload !== null && 'tags' in payload
-					? payload.tags
-					: undefined;
-
-			if (
-				event.version !== 1 ||
-				!Array.isArray(tags) ||
-				!tags.length ||
-				tags.length > 128 ||
-				!tags.every((tag) => typeof tag === 'string' && tag.length > 0 && tag.length <= 256)
-			) {
-				throw new Error('Invalid durable cache invalidation payload.');
-			}
-
-			signal.throwIfAborted();
-			await new InvalidateCacheTagsJob(cache).handle({ tags, scope: resolveTenantCacheScope() });
-			signal.throwIfAborted();
-		},
-	};
 }

@@ -159,7 +159,8 @@ function createBunSqlPool(options: CreateBunSqlPoolOptions): InstanceType<typeof
 	return new SQL(resolveNativePostgresOptions(options));
 }
 
-function isPostgresConstraintReply(connection: unknown, error: unknown): boolean {
+/** PostgreSQL's own answer that COMMIT failed on a constraint, a conflict or a deadlock: nothing was saved. */
+function isPostgresRollbackReply(connection: unknown, error: unknown): boolean {
 	// A lookalike failure from an injected adapter is not a PostgreSQL reply.
 	if (!(connection instanceof SQL) || !(error instanceof SQL.PostgresError)) {
 		return false;
@@ -170,7 +171,9 @@ function isPostgresConstraintReply(connection: unknown, error: unknown): boolean
 	const sqlState: unknown = Object.getOwnPropertyDescriptor(error, 'errno')?.value;
 
 	return (
-		code === postgresServerError && typeof sqlState === 'string' && /^23[0-9A-Z]{3}$/.test(sqlState)
+		code === postgresServerError &&
+		typeof sqlState === 'string' &&
+		/^(?:23[0-9A-Z]{3}|40001|40P01)$/.test(sqlState)
 	);
 }
 
@@ -201,7 +204,7 @@ export {
 	assertBunSqlPoolOptions,
 	createBunSqlPool,
 	databaseNamedInUrl,
-	isPostgresConstraintReply,
+	isPostgresRollbackReply,
 	postgresUrlOptions,
 	poolTimeoutMilliseconds,
 	resolveNativePostgresOptions,

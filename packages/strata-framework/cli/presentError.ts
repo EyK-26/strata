@@ -281,5 +281,5 @@ function presentVerbose(error: unknown, env: EnvRecord): string {
 	return escapeTerminal(withoutSecrets(Bun.inspect(error, { colors: false }), env));
 }
 
-export type { FailureContext, FailureDiagnosis, Login };
+export type { FailureContext };
 export { diagnoseFailure, grantGuide, isBootRefusal, presentError, presentVerbose, safeCause };

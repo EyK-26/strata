@@ -184,7 +184,6 @@ export {
 	HttpError,
 	InternalServerError,
 	InvalidCredentialsError,
-	isHttpErrorLike,
 	NotFoundError,
 	PayloadTooLargeError,
 	PreconditionFailedError,

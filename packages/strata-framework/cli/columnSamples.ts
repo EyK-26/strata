@@ -84,5 +84,4 @@ function columnSamples(column: ColumnDescription, spec: FieldSpec): ColumnSample
 		: {};
 }
 
-export type { ColumnSamples };
 export { columnSamples };

@@ -12,7 +12,6 @@ import { aliasService, resourceService, type ServiceDeclaration } from '#core/co
 import { createServiceToken, type ServiceResolver } from '#core/contracts/token';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
-	createIdentityQueue,
 	createProductionQueue,
 	createQueueHandoff,
 	createSystemQueueServices,
@@ -24,6 +23,7 @@ import { RedisStreamsWorker, streamQueueKey } from '#core/queue/redisStreams';
 import { currentTenant } from '#core/tenant/tenantContext';
 
 import { ServiceContainer } from '../../src/core/contracts/container';
+import { createIdentityQueue } from '../helpers/identityQueue';
 import { redisTest } from '../helpers/infrastructure';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 

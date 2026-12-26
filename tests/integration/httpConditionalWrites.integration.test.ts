@@ -9,7 +9,7 @@ import { defineModel, field, Model } from '#core/database/model';
 import type { TransactionSession } from '#core/database/session';
 import { defineTable } from '#core/database/table';
 import { ConflictError, ForbiddenError, PreconditionFailedError } from '#core/errors/http';
-import { etagFromModel, etagFromResource } from '#core/http/etag';
+import { etagFromModel } from '#core/http/etag';
 import { securedBindRouteModel } from '#core/http/securedRouteModelBinding';
 
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
@@ -357,7 +357,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 									scenario === 'stale'
 										? tag
 										: scenario === 'list'
-											? `${tag}, ${etagFromResource(replaced)}`
+											? `${tag}, ${etagFromModel(replaced)}`
 											: '*';
 
 								const second = send(path, secondMethod, {

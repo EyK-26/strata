@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
+import { authenticateProof } from '#core/auth/authOutcome';
 import {
 	absentAuth,
-	ApiTokenGuard,
 	authenticatedAuth,
 	AuthManager,
 	type AuthOutcome,
@@ -10,14 +10,11 @@ import {
 	GuestGuard,
 	invalidAuth,
 } from '#core/auth/guard';
-import { SessionGuard } from '#core/auth/sessionGuard';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { AuthAccountNotFoundError } from '#core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '#core/crypto/mfaSecret';
-import { ForbiddenError } from '#core/errors/http';
-import { createAuthMiddleware } from '#core/http/authMiddleware';
-import { withJsonErrorHandling } from '#core/http/response';
 
+import { ApiTokenGuard } from '../helpers/apiTokenGuard';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
@@ -82,15 +79,6 @@ test('composite stops on invalid/error outcomes and never consults a weaker guar
 });
 
 test('missing accounts deny while operational failures retain exact unknown errors', async () => {
-	const proof = new Request('http://example.test/', { headers: { cookie: 'session=proof' } });
-
-	const session = {
-		hasCredential: () => true,
-		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
-		abilities: () => [],
-		validity: null,
-	};
-
 	for (const error of [
 		new AuthAccountNotFoundError(),
 		new Error('directory failed'),
@@ -100,16 +88,13 @@ test('missing accounts deny while operational failures retain exact unknown erro
 		0,
 		'',
 	]) {
-		const guard = new SessionGuard(
-			{
-				findByIdOrThrow: async () => {
-					throw error;
-				},
+		const outcome = await authenticateProof(
+			'session',
+			() => true,
+			async () => {
+				throw error;
 			},
-			session,
 		);
-
-		const outcome = await guard.authenticate(proof);
 
 		if (error instanceof AuthAccountNotFoundError) {
 			expect(outcome).toEqual(invalidAuth('session'));
@@ -122,50 +107,6 @@ test('missing accounts deny while operational failures retain exact unknown erro
 
 			expect(Object.hasOwn(outcome, 'error')).toBe(true);
 			expect(outcome.error).toBe(error);
-		}
-	}
-});
-
-test('HTTP maps invalid proofs to 401 and every unknown error to 500 without running work', async () => {
-	for (const outcome of [
-		invalidAuth('bearer'),
-		...[
-			undefined,
-			null,
-			false,
-			0,
-			'',
-			new ForbiddenError('private credential store detail'),
-			{ status: 418, message: 'private credential store detail' },
-		].map((error): AuthOutcome => ({
-			status: 'error',
-			user: null,
-			credentialSource: 'bearer',
-			error,
-		})),
-	]) {
-		const manager = new AuthManager({ authenticate: () => outcome });
-
-		let handled = false;
-
-		const middleware = createAuthMiddleware(manager);
-
-		const response = await withJsonErrorHandling((request: Request) =>
-			middleware(request, async () => {
-				handled = true;
-
-				return new Response('ok');
-			}),
-		)(request());
-
-		expect(response.status).toBe(outcome.status === 'invalid' ? 401 : 500);
-		expect(handled).toBe(false);
-
-		if (outcome.status === 'error') {
-			expect(await response.json()).toEqual({
-				code: 'internal_error',
-				error: 'Internal server error.',
-			});
 		}
 	}
 });
@@ -238,19 +179,7 @@ test('malformed supplied browser cookies cannot downgrade to a development princ
 	expect((await auth.authenticate(unrelated)).status).toBe('authenticated');
 });
 
-test('session and recovery adapters must return exact true before authentication grants', async () => {
-	const accounts = {
-		findByIdOrThrow: async () => ({ id: 1, role: 'member', is_active: true, auth_version: 0 }),
-	};
-
-	const session = new SessionGuard(accounts, {
-		hasCredential: () => true,
-		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
-		abilities: () => [],
-		validity: { hasActiveBrowserSession: async () => 'false' as never },
-	});
-
-	expect(await session.authenticate(request())).toEqual(invalidAuth('session'));
+test('recovery adapters must return exact true before authentication grants', async () => {
 	const { BasicAuthGuard } = await import('#core/auth/basicAuthGuard');
 
 	const { hashRecoveryCode } = await import('#core/security/recoveryCodes');
@@ -281,27 +210,4 @@ test('session and recovery adapters must return exact true before authentication
 
 	proof.headers.set('x-mfa-code', code);
 	expect(await basic.authenticate(proof)).toEqual(invalidAuth('basic'));
-});
-
-test('session account lookup must return the exact identity carried by the proof', async () => {
-	let validityChecks = 0;
-
-	const guard = new SessionGuard(
-		{ findByIdOrThrow: async () => ({ id: 2, role: 'admin', is_active: true, auth_version: 0 }) },
-		{
-			hasCredential: () => true,
-			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
-			abilities: () => [],
-			validity: {
-				hasActiveBrowserSession: async () => {
-					validityChecks++;
-
-					return true;
-				},
-			},
-		},
-	);
-
-	expect(await guard.authenticate(request())).toEqual(invalidAuth('session'));
-	expect(validityChecks).toBe(0);
 });

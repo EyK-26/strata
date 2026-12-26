@@ -386,5 +386,5 @@ async function rotateAccountEncryption({
 	}
 }
 
-export type { AccountCommandApp, AccountCommandOptions, InitialAdminInput };
+export type { AccountCommandApp, InitialAdminInput };
 export { createWorkspace, provisionInitialAdmin, resetAccountMfa, rotateAccountEncryption };

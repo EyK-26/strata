@@ -151,5 +151,4 @@ function startTypecheck(
 	};
 }
 
-export type { Typecheck };
 export { diagnosticReporter, startTypecheck };

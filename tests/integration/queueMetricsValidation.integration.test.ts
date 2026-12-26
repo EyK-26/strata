@@ -3,9 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { RedisClient } from 'bun';
 
 import {
-	collectQueueMetrics,
 	type QueuePrioritySnapshot,
-	readRedisQueueDepth,
 	readRedisQueueSnapshot,
 	type RedisQueueSnapshot,
 	renderRedisQueueMetrics,
@@ -17,8 +15,6 @@ import { restoreEnvVar } from '../helpers/restoreEnv';
 import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
-
-const noFailures = { countForMetrics: async () => 0 };
 
 let scripted: ScriptedRedisServer | undefined;
 
@@ -64,20 +60,7 @@ function snapshotWith(patch: Partial<QueuePrioritySnapshot>): RedisQueueSnapshot
 	};
 }
 
-describe('collectQueueMetrics with the Redis driver', () => {
-	test('reports zero depth when no Redis URL is configured', async () => {
-		const metrics = await collectQueueMetrics(
-			{ countForMetrics: async () => 2 },
-			{ driver: 'redis' },
-		);
-
-		expect(metrics).toEqual({
-			driver: 'redis',
-			pending: { high: 0, default: 0, low: 0, total: 0 },
-			failedCount: 2,
-		});
-	});
-
+describe('readRedisQueueSnapshot priority keys', () => {
 	test('reads shared stream depth from Redis per priority', async () => {
 		const previous = process.env.APP_KEY_PREFIX;
 
@@ -95,13 +78,9 @@ describe('collectQueueMetrics with the Redis driver', () => {
 			await client.send('XADD', [high, '*', 'payload', 'b']);
 			await client.send('XADD', [low, '*', 'payload', 'c']);
 
-			const metrics = await collectQueueMetrics(noFailures, {
-				driver: 'redis',
-				redisUrl,
-				queueKeys,
-			});
+			const { priorities } = await readRedisQueueSnapshot(redisUrl, { queueKeys });
 
-			expect(metrics.pending).toEqual({ high: 2, default: 0, low: 1, total: 3 });
+			expect(priorities.map((row) => row.unfinished)).toEqual([2, 0, 1]);
 		} finally {
 			await client.del(high, low);
 			client.close();
@@ -122,14 +101,10 @@ describe('collectQueueMetrics with the Redis driver', () => {
 
 		try {
 			await client.send('XADD', [streamQueueKey(queueKeys[1]), '*', 'payload', 'private']);
-			const metrics = await collectQueueMetrics(noFailures, {
-				driver: 'redis',
-				redisUrl,
-				queueKeys,
-			});
+			const { priorities } = await readRedisQueueSnapshot(redisUrl, { queueKeys });
 
-			expect(metrics.pending).toEqual({ high: 0, default: 1, low: 0, total: 1 });
-			expect((await readRedisQueueSnapshot(redisUrl, { queueKeys })).priorities[1]?.ready).toBe(1);
+			expect(priorities.map((row) => row.unfinished)).toEqual([0, 1, 0]);
+			expect(priorities[1]?.ready).toBe(1);
 		} finally {
 			await client.del(streamQueueKey(queueKeys[1]));
 			client.close();
@@ -139,9 +114,6 @@ describe('collectQueueMetrics with the Redis driver', () => {
 	test('rejects invalid priority keys before connecting', async () => {
 		const queueKeys = ['duplicate', 'duplicate', 'low'] as const;
 
-		await expect(readRedisQueueDepth(redisUrl, queueKeys)).rejects.toThrow(
-			'Queue runtime requires three distinct nonempty priority keys.',
-		);
 		await expect(readRedisQueueSnapshot(redisUrl, { queueKeys })).rejects.toThrow(
 			'Queue runtime requires three distinct nonempty priority keys.',
 		);

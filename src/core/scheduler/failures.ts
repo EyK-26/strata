@@ -32,19 +32,8 @@ class SchedulerRunError extends AggregateError {
 		const failedTasks = Object.freeze(names);
 
 		Object.defineProperty(this, 'failedTasks', { value: failedTasks });
-		taskNames.set(this, failedTasks);
 	}
 }
 
-// A public cron callback may throw any value. Only expose metadata for errors
-// produced here, never a lookalike property supplied by application code.
-const taskNames = new WeakMap<Error, readonly string[]>();
-
-function failedTaskNames(error: unknown): readonly string[] | undefined {
-	const names = Error.isError(error) ? taskNames.get(error) : undefined;
-
-	return names?.every((name) => typeof name === 'string') ? names : undefined;
-}
-
 export type { TaskDiagnostic };
-export { failedTaskNames, SchedulerRunError, schedulerFailures, failedSchedule };
+export { SchedulerRunError, schedulerFailures, failedSchedule };

@@ -8,9 +8,9 @@ import {
 
 import { LEASE_SCRIPT } from './leaseScript.ts';
 
-type SchedulerLease = { taskId: string; occurrenceId: string; token: string };
+export type SchedulerLease = { taskId: string; occurrenceId: string; token: string };
 
-type SchedulerAcquireOptions = {
+export type SchedulerAcquireOptions = {
 	/** Also claim an occurrence recorded as failed (a deliberate operator retry). */
 	retryFailed?: boolean;
 };
@@ -37,9 +37,6 @@ interface SchedulerLeaseStore {
 // Lua errors do not roll back earlier commands. No keyspace scans are used.
 
 class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
-	get closed(): boolean {
-		return this.channel.closed;
-	}
 	private readonly channel: RedisCommandChannel;
 	private readonly namespace: string;
 	constructor(options: {
@@ -212,5 +209,5 @@ class SingleRunnerLeaseStore implements SchedulerLeaseStore {
 	}
 }
 
-export type { SchedulerAcquireOptions, SchedulerLease, SchedulerLeaseStore };
+export type { SchedulerLeaseStore };
 export { RedisSchedulerLeaseStore, SingleRunnerLeaseStore };

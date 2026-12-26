@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 /** Framework migrations roll back while their tables are empty and refuse once they hold rows. */
 import { SQL } from 'bun';
 
+import { composeMigrationCommands } from '#bootstrap/migrationCommands';
 import { createPersistenceInvocation } from '#bootstrap/persistenceInvocation';
 import { createFieldEncryptionRotationMigration } from '#core/crypto/fieldEncryptionRotation';
 import { createDatabaseBindings } from '#core/database/bindings';
@@ -18,7 +19,6 @@ import {
 	createAccountSchemaMigration,
 	createScimSchemaMigration,
 } from '../../src/bootstrap/auth/accountSchema';
-import { createMigrationCommands } from '../../src/bootstrap/migrationCommands';
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
 import { whileTablesEmptySql } from '../../src/core/database/migrations/rollbackGuard';
 import type { Migration } from '../../src/core/database/migrations/types';
@@ -202,13 +202,13 @@ for (const tenancy of ['none', 'rls'] as const) {
 					MIGRATION_DATABASE_URL: database.url,
 				};
 
-				const commands = createMigrationCommands({
+				const commands = composeMigrationCommands({
 					directory,
 					tenancy,
 					initializeLocalWorkspace: rls,
 					database: () => ({ url: database.runtimeUrl }),
 					runtimeGrants: {},
-				});
+				}).commands;
 
 				const report = { log() {} };
 

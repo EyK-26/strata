@@ -4,6 +4,9 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { factoryScaffold } from '#cli/scaffold/makeFactory';
+import { writeScaffoldFile } from '#cli/scaffold/scaffoldFile';
+
 import {
 	makeControllerCommand,
 	makeFactoryCommand,
@@ -14,9 +17,7 @@ import {
 	makePolicyCommand,
 	makeRequestCommand,
 	scaffoldCommands,
-} from '#cli/scaffold';
-import { factoryScaffold } from '#cli/scaffold/makeFactory';
-import { writeScaffoldFile } from '#cli/scaffold/scaffoldFile';
+} from '../../helpers/scaffoldCommands';
 
 import { captureConsole } from './helpers';
 

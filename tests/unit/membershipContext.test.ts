@@ -1,28 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentAuthUser, runWithAuthUser } from '#core/auth/authContext';
 import {
 	currentOrganizationIds,
 	currentOrgRole,
 	hasMinimumOrgRole,
-	hasOrgMembership,
 	isWorkspaceAdmin,
-	runWithMembershipContext,
+	runWithMembershipSnapshot,
 } from '#core/auth/membershipContext';
-import { createMembershipContextMiddleware } from '#core/auth/membershipContextMiddleware';
-import type { MembershipLookup } from '#core/contracts/membership';
 import { runWithTenant } from '#core/tenant/tenantContext';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 
 describe('membershipContext', () => {
 	test('a workspace administrator is an owner or admin of the current workspace with MFA', async () => {
-		const lookup = {
-			listForUser: async () => [
-				{ id: 1, organization_id: 5, user_id: 2, role: 'admin', created_at: new Date() },
-				{ id: 2, organization_id: 6, user_id: 2, role: 'member', created_at: new Date() },
-			],
-		} as unknown as MembershipLookup;
+		const memberships = [
+			{ organization_id: 5, role: 'admin' as const },
+			{ organization_id: 6, role: 'member' as const },
+		];
 
 		const administrator = {
 			id: 2,
@@ -33,7 +27,7 @@ describe('membershipContext', () => {
 			emailVerifiedAt: new Date(),
 		} as const;
 
-		await runWithMembershipContext(lookup, administrator, async () => {
+		await runWithMembershipSnapshot(memberships, async () => {
 			const inWorkspace = (id: number, user: Parameters<typeof isWorkspaceAdmin>[0]) =>
 				runWithTenant({ id, slug: 'test' }, () => isWorkspaceAdmin(user));
 
@@ -45,76 +39,20 @@ describe('membershipContext', () => {
 			expect(isWorkspaceAdmin(administrator)).toBe(false);
 		});
 	});
-
-	test('loads explicit memberships regardless of platform role and skips anonymous lookup', async () => {
-		const lookup = {
-			listForUser: async (id: number) => {
-				expect(id).toBe(2);
-
-				return [
-					{ id: 1, organization_id: 5, user_id: 2, role: 'admin' as const, created_at: new Date() },
-					{
-						id: 2,
-						organization_id: 6,
-						user_id: 2,
-						role: 'member' as const,
-						created_at: new Date(),
-					},
-				];
-			},
-			findMembership: async () => null,
-			listForOrganization: async () => [],
-			addMember: async () => {
-				throw new Error('unused');
-			},
-			removeMember: async () => undefined,
-			updateMemberRole: async () => {
-				throw new Error('unused');
-			},
-		};
-
-		await runWithAuthUser({ isActive: true, authVersion: 0, id: 2, role: 'member' }, async () => {
-			await runWithMembershipContext(lookup, currentAuthUser(), () => {
-				expect(currentOrganizationIds()).toEqual([5, 6]);
-				expect(currentOrgRole(5)).toBe('admin');
-				expect(hasOrgMembership(6)).toBe(true);
-				expect(hasOrgMembership(9)).toBe(false);
-				expect(hasMinimumOrgRole(5, 'admin')).toBe(true);
-				expect(hasMinimumOrgRole(6, 'admin')).toBe(false);
-				expect(hasMinimumOrgRole(9, 'member')).toBe(false);
-			});
-		});
-
-		await runWithMembershipContext(
-			lookup,
-			{ isActive: true, authVersion: 0, id: 2, role: 'admin' },
-			() => {
-				expect(currentOrganizationIds()).toEqual([5, 6]);
-				expect(currentOrgRole(6)).toBe('member');
-				expect(hasMinimumOrgRole(6, 'admin')).toBe(false);
-				expect(hasOrgMembership(9)).toBe(false);
-			},
-		);
-		await runWithMembershipContext(lookup, null, () => {
-			expect(currentOrganizationIds()).toEqual([]);
-		});
-	});
 });
 
-test('exported membership middleware restores nested snapshots and isolates overlapping requests', async () => {
-	const request = new Request('http://example.test/memberships');
+test('membership snapshots restore nested snapshots and isolates overlapping requests', async () => {
+	const run = (organizationId: number, role: 'owner' | 'admin' | 'member') => {
+		const snapshot = Object.freeze([{ organization_id: organizationId, role }]);
 
-	const outer = createMembershipContextMiddleware(
-		Object.freeze([{ organization_id: 11, role: 'owner' as const }]),
-	);
+		return (next: () => Promise<Response>) => runWithMembershipSnapshot(snapshot, next);
+	};
 
-	const inner = createMembershipContextMiddleware(
-		Object.freeze([{ organization_id: 22, role: 'admin' as const }]),
-	);
+	const outer = run(11, 'owner');
 
-	const competing = createMembershipContextMiddleware(
-		Object.freeze([{ organization_id: 33, role: 'member' as const }]),
-	);
+	const inner = run(22, 'admin');
+
+	const competing = run(33, 'member');
 
 	const innerEntered = deferred();
 
@@ -124,10 +62,10 @@ test('exported membership middleware restores nested snapshots and isolates over
 
 	const failure = new Error('nested membership handler failed');
 
-	const first = outer(request, async () => {
+	const first = outer(async () => {
 		expect(currentOrganizationIds()).toEqual([11]);
 		expect(currentOrgRole(11)).toBe('owner');
-		const nested = await inner(request, async () => {
+		const nested = await inner(async () => {
 			expect(currentOrganizationIds()).toEqual([22]);
 			expect(currentOrgRole(11)).toBeNull();
 			innerEntered.resolve();
@@ -141,7 +79,7 @@ test('exported membership middleware restores nested snapshots and isolates over
 		expect(await nested.text()).toBe('nested');
 		expect(currentOrganizationIds()).toEqual([11]);
 		await expect(
-			inner(request, async () => {
+			inner(async () => {
 				throw failure;
 			}),
 		).rejects.toBe(failure);
@@ -151,7 +89,7 @@ test('exported membership middleware restores nested snapshots and isolates over
 		return new Response('outer');
 	});
 
-	const second = competing(request, async () => {
+	const second = competing(async () => {
 		await bounded(innerEntered.promise);
 		expect(currentOrganizationIds()).toEqual([33]);
 		expect(hasMinimumOrgRole(33, 'admin')).toBe(false);

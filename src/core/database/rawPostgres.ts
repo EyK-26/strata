@@ -3,7 +3,6 @@ import type { OpenOutcome } from '../contracts/application';
 import {
 	DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS,
 	DATABASE_POOL_ACQUISITION_OUTCOMES,
-	observeTransactionAcquisition,
 } from './acquisitionMetrics';
 import type {
 	CheckoutOptions,
@@ -20,7 +19,7 @@ import type {
 import { driverRows, nativeTransaction } from './nativeTransactions';
 import {
 	createBunSqlPool,
-	isPostgresConstraintReply,
+	isPostgresRollbackReply,
 	poolTimeoutMilliseconds,
 	sendBehindBegin,
 } from './postgresNative';
@@ -226,7 +225,7 @@ function postgresPin(lease: PostgresLease): RawPin {
 		},
 		execute: async <Row>(statement: SqlStatement, cancel?: AbortSignal) =>
 			driverRows<Row>(await send(lease, statement, cancel)),
-		commitRolledBack: (error) => isPostgresConstraintReply(lease.native, error),
+		commitRolledBack: (error) => isPostgresRollbackReply(lease.native, error),
 		control: (sql) => confirmed(sql, lease.native.unsafe(sql, [])),
 		beginWith(sql, opening, cancel) {
 			// An aborted opening is not sent behind BEGIN; executing it then rejects.
@@ -446,7 +445,6 @@ function createRawPostgresPoolFromNative(
 			rowLocks: true,
 			postgresRls: true,
 			cancellableCheckout: true,
-			observableCheckout: true,
 			isolatedDiscard: true,
 		}),
 		async execute<Row>(
@@ -489,11 +487,7 @@ function createRawPostgresPoolFromNative(
 			}
 
 			try {
-				const acquire = () => reserve(checkout.signal);
-
-				const lease = await (checkout.metrics
-					? observeTransactionAcquisition(checkout.metrics, acquire, checkout.signal)
-					: acquire());
+				const lease = await reserve(checkout.signal);
 
 				return { ok: true, value: postgresPin(lease) };
 			} catch (error) {

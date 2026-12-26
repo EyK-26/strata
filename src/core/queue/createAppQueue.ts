@@ -11,7 +11,7 @@ import {
 import { resolveQueueConfig } from './queueConfig';
 
 export type { QueueHandoff, QueueIdentity } from './queueHandoff';
-export { createIdentityQueue, createQueueHandoff } from './queueHandoff';
+export { createQueueHandoff } from './queueHandoff';
 export type {
 	QueueInvocation,
 	QueueInvocationConfig,

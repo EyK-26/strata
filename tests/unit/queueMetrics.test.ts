@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { PrometheusRegistry } from '#core/metrics/prometheus';
-import { collectQueueMetrics } from '#core/queue/queueMetrics';
-
-import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const prometheusRegistry = new PrometheusRegistry();
 
@@ -35,32 +32,5 @@ describe('prometheusRegistry.getHttpRequestSummary', () => {
 			path: '/api/v1/projects',
 			count: 2,
 		});
-	});
-});
-
-describe('collectQueueMetrics', () => {
-	test('returns zero pending counts for sync driver', async () => {
-		const previousDriver = process.env.QUEUE_DRIVER;
-
-		process.env.QUEUE_DRIVER = 'sync';
-
-		try {
-			const metrics = await collectQueueMetrics({ countForMetrics: async () => 0 });
-
-			expect(metrics.driver).toBe('sync');
-			expect(metrics.pending).toEqual({
-				high: 0,
-				default: 0,
-				low: 0,
-				total: 0,
-			});
-			expect(metrics.failedCount).toBeGreaterThanOrEqual(0);
-		} finally {
-			if (previousDriver === undefined) {
-				delete process.env.QUEUE_DRIVER;
-			} else {
-				restoreEnvVar('QUEUE_DRIVER', previousDriver);
-			}
-		}
 	});
 });

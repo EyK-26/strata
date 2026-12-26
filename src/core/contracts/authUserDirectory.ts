@@ -44,10 +44,6 @@ interface AuthBearerResolver {
 	resolveUserFromToken(token: string): Promise<AuthUser | null>;
 }
 
-interface AuthSessionValidity {
-	hasActiveBrowserSession(userId: number, issuedAt: number): Promise<boolean>;
-}
-
 interface AuthEmailLookup {
 	findByEmail(email: string): Promise<AuthUserRecord | null>;
 }
@@ -61,14 +57,13 @@ interface AuthUserDirectory
 	extends
 		AuthAccountLookup,
 		AuthBearerResolver,
-		Partial<AuthSessionValidity & AuthEmailLookup & AuthCredentialVerifier> {}
+		Partial<AuthEmailLookup & AuthCredentialVerifier> {}
 
 export type {
 	AuthAccountLookup,
 	AuthBearerResolver,
 	AuthCredentialVerifier,
 	AuthEmailLookup,
-	AuthSessionValidity,
 	AuthUserDirectory,
 	AuthUserRecord,
 };

@@ -5,7 +5,7 @@ import { RedisClient } from 'bun';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
 import { parseQueueJobEnvelope, snapshotQueueJobEnvelope } from '#core/queue/jobRunner';
-import { createIdentityQueue, createQueueHandoff } from '#core/queue/queueHandoff';
+import { createQueueHandoff } from '#core/queue/queueHandoff';
 import { createSystemQueueServices } from '#core/queue/queueServices';
 import {
 	RedisStreamsQueue,
@@ -23,6 +23,7 @@ import {
 } from '#core/tracing/traceContext';
 import { createTracingMiddleware, createTracingRuntime } from '#core/tracing/tracingMiddleware';
 
+import { createIdentityQueue } from '../helpers/identityQueue';
 import { redisTest } from '../helpers/infrastructure';
 import { withOutboxes } from '../helpers/outboxApplication';
 import { withQueuePersistence } from '../helpers/queuePersistence';

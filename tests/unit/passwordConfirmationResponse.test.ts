@@ -5,11 +5,6 @@ import {
 	createPasswordConfirmCookie,
 	passwordConfirmOptionsFromEnvironment,
 } from '#core/auth/passwordConfirmCookie';
-import {
-	createSessionCookie,
-	readSession,
-	sessionCookieOptionsFromEnvironment,
-} from '#core/auth/sessionCookie';
 import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import { createRequirePasswordConfirmMiddleware } from '#core/http/requirePasswordConfirmMiddleware';
 
@@ -44,40 +39,28 @@ for (const authenticated of [false, true]) {
 }
 
 for (const authVersion of [0, 5]) {
-	test(`a signed session cannot replace password confirmation (authVersion=${authVersion})`, async () => {
+	test(`a a session cookie cannot replace password confirmation (authVersion=${authVersion})`, async () => {
 		const environment = {
 			APP_ENV: 'production',
 			SESSION_SECRET: 'shared-session-and-confirmation-regression-secret',
 		};
 
-		const sessionOptions = sessionCookieOptionsFromEnvironment(environment);
-
 		const confirmationOptions = passwordConfirmOptionsFromEnvironment(environment);
 
-		const sessionPair = createSessionCookie(7, { authVersion }, sessionOptions).split(';')[0] ?? '';
-
-		const sessionValue = sessionPair.slice(sessionPair.indexOf('=') + 1);
+		const sessionPair = 'strata_session=browser-session-credential';
 
 		const request = new Request('https://example.test/account/export', {
 			headers: {
 				accept: 'application/json',
-				cookie: `${sessionPair}; ${confirmationOptions.cookieName}=${sessionValue}`,
+				cookie: `${sessionPair}; ${confirmationOptions.cookieName}=browser-session-credential`,
 			},
 		});
 
-		const session = readSession(request, sessionOptions);
-
-		if (!session) {
-			throw new Error('Regression fixture must contain an authenticated session.');
-		}
-
-		expect(session.userId).toBe(7);
 		const requireConfirmation = createRequirePasswordConfirmMiddleware(confirmationOptions);
 
 		const authenticate = (request: Request) =>
-			runWithAuthUser(
-				{ id: session.userId, isActive: true, authVersion: session.authVersion },
-				() => requireConfirmation(request, async () => new Response('protected export')),
+			runWithAuthUser({ id: 7, isActive: true, authVersion }, () =>
+				requireConfirmation(request, async () => new Response('protected export')),
 			);
 
 		const substituted = await authenticate(request);
@@ -99,16 +82,5 @@ for (const authVersion of [0, 5]) {
 
 		expect(confirmed.status).toBe(200);
 		expect(await confirmed.text()).toBe('protected export');
-
-		const confirmationValue = confirmationPair.slice(confirmationPair.indexOf('=') + 1);
-
-		expect(
-			readSession(
-				new Request(request.url, {
-					headers: { cookie: `${sessionOptions.cookieName}=${confirmationValue}` },
-				}),
-				sessionOptions,
-			),
-		).toBeNull();
 	});
 }

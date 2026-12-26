@@ -6,12 +6,12 @@ import { defineModel, field } from '#core/database/model';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import { Job } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { createIdentityQueue } from '#core/queue/queueHandoff';
 import { ResilientQueue } from '#core/queue/resilientQueue';
 import { createApplication } from '#core/runtime/application';
 
 import { assertOperationsDatabase } from '../../src/bootstrap/operationsDatabase';
 import { RedisStreamsQueue } from '../../src/core/queue/redisStreams';
+import { createIdentityQueue } from '../helpers/identityQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 class RegisteredRecord extends defineModel({

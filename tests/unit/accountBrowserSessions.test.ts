@@ -14,6 +14,7 @@ test('browser transitions check the login path and require only configured proof
 				ttlSeconds: 60,
 			},
 			enterpriseSession: () => undefined,
+			sessionCookie: { cookieName: 'session', maxAgeSeconds: 60, production: false },
 		},
 	});
 

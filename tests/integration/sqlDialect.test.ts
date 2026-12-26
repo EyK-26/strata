@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { currentSqlDialect } from '#core/database/dialect';
 import { postgresDialect } from '#core/database/sqlDialects';
 
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -12,21 +11,6 @@ const SAMPLE = new Date('2026-09-20T18:41:51.597Z');
 describe('dialect timestampValue', () => {
 	test('postgres keeps ISO-8601 because TIMESTAMPTZ parses it', () => {
 		expect(postgresDialect.timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
-	});
-});
-
-describe('currentSqlDialect', () => {
-	test('is the PostgreSQL dialect without any context', () => {
-		expect(currentSqlDialect().timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
-	});
-
-	test('renders the current time', () => {
-		const before = Date.now();
-
-		const rendered = currentSqlDialect().timestampValue(new Date());
-
-		expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-		expect(new Date(rendered).getTime()).toBeGreaterThanOrEqual(before);
 	});
 });
 

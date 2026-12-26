@@ -186,7 +186,7 @@ class SchemaQueryRequest<TSchema extends ValidationSchema> extends QueryFormRequ
 	}
 }
 
-export type { FormRequestClass, SchemaFormRequest, SchemaQueryRequest };
+export type { FormRequestClass };
 export { FormRequest, QueryFormRequest };
 
 /**

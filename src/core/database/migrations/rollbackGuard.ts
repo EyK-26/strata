@@ -1,27 +1,4 @@
 import { assertSafeIdentifier } from '../../tenant/tenantRlsPolicy.ts';
-import { MigrationRollbackError } from '../errors';
-
-import type { MigrationDownContext } from './types.ts';
-
-interface MigrationRollbackGuard {
-	/** Application-owned history check. It is not evaluated during an explicit fresh reset. */
-	hasHistory(): boolean | Promise<boolean>;
-	message: string;
-}
-
-/** Await before destructive DDL. Predicate failures propagate; ordinary rollback remains guarded. */
-async function guardMigrationRollback(
-	context: MigrationDownContext | undefined,
-	guard: MigrationRollbackGuard,
-): Promise<void> {
-	if (context?.operation === 'fresh') {
-		return;
-	}
-
-	if (await guard.hasHistory()) {
-		throw new MigrationRollbackError(guard.message);
-	}
-}
 
 /** A table whose rows stop a rollback: every row, or those `holding` selects. */
 type GuardedTable = string | Readonly<{ name: string; holding: string }>;
@@ -57,5 +34,4 @@ END
 $rollback$`;
 }
 
-export type { MigrationRollbackGuard };
-export { guardMigrationRollback, whileTablesEmptySql };
+export { whileTablesEmptySql };

@@ -5,10 +5,10 @@ import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
 
-import { scaffoldCommands } from '#cli/scaffold';
 import { templateMaker } from '#cli/scaffold/makeApplication';
 import { makeModuleCommand } from '#cli/scaffold/makeModule';
 
+import { scaffoldCommands } from '../../helpers/scaffoldCommands';
 import { writeSourceTsconfig } from '../../helpers/sourceTsconfig';
 
 import { captureConsole } from './helpers';

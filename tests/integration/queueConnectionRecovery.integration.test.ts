@@ -3,7 +3,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { runWithLogger } from '#core/logging/logger';
 import { Job, type JobContext } from '#core/queue/index';
 import { JobRegistry } from '#core/queue/jobRegistry';
-import { readQueueDashboard } from '#core/queue/queueMetrics';
+import { readRedisQueueSnapshot } from '#core/queue/queueMetrics';
 
 const jobRegistry = new JobRegistry();
 
@@ -41,11 +41,7 @@ for (const boundary of ['poll', 'ack'] as const) {
 			class Effect extends Job {
 				override async handle() {
 					effects++;
-					expect(worker.snapshot()).toMatchObject({
-						active: 1,
-						attemptsStarted: effects,
-						running: true,
-					});
+					expect(worker.isRunning()).toBe(true);
 
 					if (boundary === 'ack' && effects === 1) {
 						connection(worker).close();
@@ -107,23 +103,13 @@ for (const boundary of ['poll', 'ack'] as const) {
 				expect(connection(worker)).not.toBe(original);
 				const queueKeys: [string, string, string] = [key + '-high', key, key + '-low'];
 
-				const dashboard = await readQueueDashboard(url, failedJobs, { worker, queueKeys });
+				const snapshot = await readRedisQueueSnapshot(url, { queueKeys });
 
-				expect(dashboard.worker).toMatchObject({
-					active: 0,
-					concurrency: 1,
-					attemptsStarted: effects,
-					outages: 1,
-					unavailable: false,
-					stopping: true,
-					closed: false,
-					running: false,
-				});
-				expect(dashboard.worker?.lastPollAtMs).toBeGreaterThan(0);
-				expect(dashboard.failedCount).toBe(0);
-				expect(dashboard.priorities[1]?.unfinished).toBe(0);
-				expect(JSON.stringify(dashboard)).not.toContain(key);
-				expect(JSON.stringify(dashboard)).not.toContain(name);
+				expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: false });
+				expect(await failedJobs.countForMetrics()).toBe(0);
+				expect(snapshot.priorities[1]?.unfinished).toBe(0);
+				expect(JSON.stringify(snapshot)).not.toContain(key);
+				expect(JSON.stringify(snapshot)).not.toContain(name);
 				expect(worker.isRunning()).toBe(false);
 				expect(warnings).toEqual([
 					'Queue Redis connection lost',

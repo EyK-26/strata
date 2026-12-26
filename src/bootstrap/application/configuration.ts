@@ -149,10 +149,6 @@ export function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	const validated = validateEnv(schema, env);
 
 	if (production) {
-		if (definition.http?.inspector) {
-			throw new Error('Local inspection is disabled in production.');
-		}
-
 		assertProductionSecrets(env, {
 			declaredSecrets: Object.fromEntries(
 				Object.entries(validated).filter(([name]) => schema[name]?.secret),

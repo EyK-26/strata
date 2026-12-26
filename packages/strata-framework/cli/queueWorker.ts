@@ -249,5 +249,4 @@ async function runQueueWorkerCommand(options: {
 	}
 }
 
-export type { QueueMetricsListener, QueueWorkerBoot };
 export { resolveQueueMetricsListener, runQueueWorkerCommand };

@@ -19,9 +19,10 @@ import { compileStarterFeatures } from '../../packages/create-strata/src/feature
 import { defaultLayers } from '../../packages/create-strata/src/presets';
 import { createAccountSchemaMigration } from '../../src/bootstrap/auth/accountSchema';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
-import { createAuditLogMigration } from '../../src/core/audit/auditSchema';
+import { auditLogStatements } from '../../src/core/audit/auditSchema';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { createFrameworkSchemaMigration } from '../../src/core/database/migrations/frameworkSchema';
+import { whileTablesEmptySql } from '../../src/core/database/migrations/rollbackGuard';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -30,6 +31,12 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
+
+const refusingDrop = whileTablesEmptySql({
+	tables: ['audit_log'],
+	message: 'Cannot roll back audit_log while it contains data.',
+	statements: ['DROP TABLE audit_log'],
+});
 
 for (const tenancy of ['none', 'rls'] as const) {
 	postgresAdminTest(
@@ -451,9 +458,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					try {
 						// FORCE RLS hides rows even from a non-bypass owner; rollback must fail closed.
 						await expect(
-							native.run((selected) =>
-								createAuditLogMigration('fixture_audit').down(sessionSql(selected)),
-							),
+							native.run((selected) => sessionSql(selected).unsafe(refusingDrop)),
 						).rejects.toThrow();
 						expect(await pending()).toBe(8);
 					} finally {
@@ -475,7 +480,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					withMigrationDatabase(
 						connection,
 						async (selected) => {
-							await createAuditLogMigration('fixture_audit').down(selected);
+							await selected.unsafe(refusingDrop);
 						},
 						controls,
 					),
@@ -647,22 +652,21 @@ for (const tenancy of ['none', 'rls'] as const) {
 						}
 
 						await selected.begin(async (transaction) => {
-							const migration = createAuditLogMigration('fixture_audit', {
-								rls: tenancy === 'rls',
-							});
-
 							const [before] = await transaction.unsafe<{ value: string }>(
 								"SELECT current_setting('row_security') AS value",
 							);
 
-							await migration.down(transaction);
+							await transaction.unsafe(refusingDrop);
 							const [after] = await transaction.unsafe<{ value: string }>(
 								"SELECT current_setting('row_security') AS value",
 							);
 
 							expect(after?.value).toBe(before?.value);
-							await migration.up(transaction);
-							await migration.down(transaction, { operation: 'fresh' });
+							for (const statement of auditLogStatements(tenancy === 'rls')) {
+								await transaction.unsafe(statement);
+							}
+
+							await transaction.unsafe('DROP TABLE audit_log');
 						});
 					},
 					controls,

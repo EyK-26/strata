@@ -281,5 +281,3 @@ export function defineDurableListener(definition: DurableListenerDefinition): Du
 		},
 	});
 }
-
-export type { DurableListenerDefinition };

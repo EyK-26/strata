@@ -216,5 +216,4 @@ ${body}  return createFactory<${modelName}Record, ${model}>({
 	return { segments, content, label: 'Factory' };
 }
 
-export type { FactorySignature };
 export { factoryScaffold, factorySignature, makeFactoryCommand };

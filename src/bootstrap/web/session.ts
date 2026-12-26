@@ -82,7 +82,7 @@ interface SessionRow {
 	last_active_at?: Date | string | null;
 }
 
-export type LoadSessionUser = (
+type LoadSessionUser = (
 	sql: Selected,
 	policy: ScopedPolicy,
 	rls: boolean,
@@ -104,7 +104,7 @@ export interface SessionCreateMeta {
 	scope?: SessionScope;
 }
 
-export interface BrowserSessionRecord {
+interface BrowserSessionRecord {
 	id: string;
 	user_id: number;
 	user_agent: string | null;
@@ -113,7 +113,7 @@ export interface BrowserSessionRecord {
 	expires_at: Date | string;
 }
 
-export type MapSessionUser = (user: SessionUser) => AuthUser;
+type MapSessionUser = (user: SessionUser) => AuthUser;
 
 function defaultMapSessionUser(user: SessionUser): AuthUser {
 	return {
@@ -609,7 +609,7 @@ export class CookieSessionAuthManager extends AuthManager {
 	}
 }
 
-export interface CreateCookieSessionAuthManagerOptions extends AuthManagerOptions {
+interface CreateCookieSessionAuthManagerOptions extends AuthManagerOptions {
 	readonly authEvents?: AuthEvents;
 	selected: Selected;
 	policy: ScopedPolicy;
@@ -643,5 +643,3 @@ export function createCookieSessionAuthManager(
 
 	return new CookieSessionAuthManager(store, options.mapUser ?? defaultMapSessionUser, options);
 }
-
-export { defaultMapSessionUser };

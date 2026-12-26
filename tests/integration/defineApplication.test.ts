@@ -48,7 +48,6 @@ import { createQueueHandoff } from '#core/queue/queueHandoff';
 import type { FailedJobRecord } from '#core/queue/types';
 import { defineProvider } from '#core/runtime/application';
 import { createScimTokenResolver } from '#core/security/scimTenantTokens';
-import { ensurePostgresAppRole } from '#core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '#core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '#core/tenant/tenantContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '#core/view/tokens';
@@ -85,6 +84,7 @@ import {
 } from '../helpers/isolatedPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { pageRoot } from '../helpers/pageRoot';
+import { ensurePostgresAppRole } from '../helpers/postgresAppRole';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { captureConsole } from '../unit/cli/helpers';
 
@@ -2709,12 +2709,6 @@ test('application auth factories receive no ambient session reader and role-scop
 
 	ok(captured);
 	expect(captured.sessionSecret).toBeTruthy();
-	// Sessions are read only by an application-supplied guard, never by the framework default.
-	expect(
-		captured.readSession(
-			new Request('http://localhost/', { headers: { cookie: 'test_session=forged' } }),
-		),
-	).toBeNull();
 	const admin = captured.roleAbilities('admin');
 
 	expect(admin).toEqual([...ADMIN_ABILITIES]);

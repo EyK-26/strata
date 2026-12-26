@@ -79,7 +79,6 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		sessionSecret: secret,
 		signatureSecret:
 			env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',
-		readSession: () => null,
 		abilities,
 		roleAbilities: abilities.resolveForRole,
 		moduleWorkspaceGrants: grants.workspace,

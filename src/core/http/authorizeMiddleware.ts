@@ -29,5 +29,4 @@ function createAuthorizeMiddleware(
 	};
 }
 
-export type { RoutePolicyDecider };
 export { createAuthorizeMiddleware };

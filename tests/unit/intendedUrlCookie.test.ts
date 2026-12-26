@@ -5,7 +5,6 @@ import {
 	createIntendedUrlCookie,
 	createIntendedUrlCookieFromRequest,
 	DEFAULT_INTENDED_URL_TTL_SECONDS,
-	INTENDED_URL_COOKIE,
 	intendedUrlCookieName,
 	intendedUrlCookieOptionsFromEnvironment,
 	intendedUrlTtlSeconds,
@@ -182,7 +181,6 @@ describe('intendedUrlCookie', () => {
 		delete process.env.INTENDED_URL_COOKIE_NAME;
 		delete process.env.APP_KEY_PREFIX;
 
-		expect(INTENDED_URL_COOKIE).toBe('strata_intended');
 		expect(intendedUrlCookieName(process.env)).toBe('strata_intended');
 		expect(
 			createIntendedUrlCookie('/account', intendedUrlCookieOptionsFromEnvironment(process.env)),

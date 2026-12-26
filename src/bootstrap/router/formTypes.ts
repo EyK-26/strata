@@ -139,4 +139,4 @@ type FormOptions<Name extends FormName> = Name extends FormName
 			]
 	: never;
 
-export type { FieldValue, FormFields, FormName, FormOptions };
+export type { FormFields, FormName, FormOptions };

@@ -129,25 +129,4 @@ function findTotpStep(secret: string, token: string, window = 1): number | null 
 	return matched;
 }
 
-/** Enrollment proposals must contain at least 128 bits of secret material. */
-function isValidTotpEnrollmentSecret(secret: string): boolean {
-	try {
-		return decodeBase32(secret).length >= 16;
-	} catch {
-		return false;
-	}
-}
-
-function verifyTotp(secret: string, token: string, window = 1): boolean {
-	return findTotpStep(secret, token, window) !== null;
-}
-
-export {
-	encodeBase32,
-	buildOtpauthUrl,
-	findTotpStep,
-	generateTotp,
-	generateTotpSecret,
-	isValidTotpEnrollmentSecret,
-	verifyTotp,
-};
+export { encodeBase32, buildOtpauthUrl, findTotpStep, generateTotp, generateTotpSecret };

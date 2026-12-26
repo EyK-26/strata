@@ -1,4 +1,4 @@
-import { assertFixtureSchema } from '../../bootstrap/schemaTarget.ts';
+import { assertFixtureSchema } from '../schemaTarget.ts';
 
 /** Private framework fixture command; generated apps use their own published CLI adapters. */
 async function migrateCommand(...args: string[]): Promise<void> {

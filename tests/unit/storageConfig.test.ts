@@ -146,3 +146,19 @@ describe('StorageManager over a buffered-only driver', () => {
 		);
 	});
 });
+
+test('a driver that is not an object or lacks any one operation is refused', () => {
+	const operations = ['put', 'get', 'delete', 'exists', 'readStream', 'writeStream'];
+
+	const complete = Object.fromEntries(operations.map((name) => [name, async () => null]));
+
+	expect(() => new StorageManager(complete as never)).not.toThrow();
+
+	for (const driver of [
+		null,
+		'local',
+		...operations.map((missing) => ({ ...complete, [missing]: undefined })),
+	]) {
+		expect(() => new StorageManager(driver as never)).toThrow(TypeError);
+	}
+});

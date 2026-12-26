@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '#core/database/dialect';
 import { op } from '#core/database/model';
 import { buildInsertQuery, buildSelectQuery } from '#core/database/query';
 import { postgresDialect } from '#core/database/sqlDialects';
@@ -16,7 +15,7 @@ const seatTable = defineTable<Seat, 'id'>({
 
 describe('SQL dialect', () => {
 	test('PostgreSQL uses numbered placeholders, double quotes, and ILIKE', () => {
-		const dialect = currentSqlDialect();
+		const dialect = postgresDialect;
 
 		expect(dialect).toBe(postgresDialect);
 		expect(Object.isFrozen(dialect)).toBe(true);
@@ -28,7 +27,7 @@ describe('SQL dialect', () => {
 		expect(dialect.nullsLastSuffix()).toBe(' NULLS LAST');
 		expect(dialect.castToText('$1')).toBe('$1::text');
 
-		const insert = buildInsertQuery(currentSqlDialect(), seatTable, { name: 'Backend' });
+		const insert = buildInsertQuery(postgresDialect, seatTable, { name: 'Backend' });
 
 		expect(insert.text).toContain('INSERT INTO "seats"');
 		expect(insert.text).toContain('$1');
@@ -36,13 +35,11 @@ describe('SQL dialect', () => {
 	});
 
 	test('rejects unsafe identifiers', () => {
-		expect(() => currentSqlDialect().quoteIdentifier('users;drop')).toThrow(
-			'Invalid SQL identifier',
-		);
+		expect(() => postgresDialect.quoteIdentifier('users;drop')).toThrow('Invalid SQL identifier');
 	});
 
 	test('full-text search compiles to a PostgreSQL text-search predicate', () => {
-		const built = buildSelectQuery(currentSqlDialect(), seatTable, {
+		const built = buildSelectQuery(postgresDialect, seatTable, {
 			where: { name: op({ tsMatch: 'backend' }) } as never,
 		});
 

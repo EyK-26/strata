@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createLocalInspector } from '#bootstrap/metricsRoutes';
 import { applicationCommands } from '#cli/applicationCommands';
 import { secretsCheckCommand } from '#cli/commands/secretsCheck';
 import * as loader from '#cli/loadApplication';
@@ -473,15 +472,6 @@ test('a stateless application refuses an auth factory that enables a session gua
 	).rejects.toThrow('Expected auth services without a session guard.');
 });
 
-test('application preflight rejects a local inspector on a production boot before any resources open', () => {
-	const http = { inspector: createLocalInspector() };
-
-	const app = composeDefinition(definition({ http }));
-
-	Reflect.deleteProperty(http, 'inspector');
-	expect(() => app.checkEnvironment(PRODUCTION)).toThrow('Local inspection');
-});
-
 test('a selected capability with missing settings stops HTTP boots and the check in every environment', async () => {
 	const capable = definition();
 
@@ -585,10 +575,6 @@ test('a definition that cannot be booted is refused where it is declared', () =>
 		composeDefinition(definition(overrides as Partial<AppDefinition<ApplicationAuthServices>>));
 
 	expect(refused({ tenancy: 'schema' })).toThrow('Application tenancy must be none or rls.');
-	expect(refused({ queueIdentity: {} })).toThrow('Queue identity requires a signed handoff.');
-	expect(
-		refused({ queueIdentity: { handoff: { seal() {}, verify() {} }, systemJobs: 'all' } }),
-	).toThrow('Queue system job allowlist must be an array.');
 });
 
 test.each(['not a url', 'ftp://example.test', 'https://user:pass@example.test'])(

@@ -1,5 +1,3 @@
-import type { BunRequest } from 'bun';
-
 interface CookieReader {
 	get(name: string): string | null | undefined;
 }
@@ -54,8 +52,4 @@ function readRequestCookie(request: Request, name: string): string | null {
 	return null;
 }
 
-function readBunRequestCookie(request: BunRequest, name: string): string | null {
-	return request.cookies.get(name) ?? readRequestCookie(request, name);
-}
-
-export { readBunRequestCookie, readRequestCookie };
+export { readRequestCookie };

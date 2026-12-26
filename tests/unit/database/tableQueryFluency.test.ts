@@ -4,8 +4,8 @@ import { op } from '#core/database/model';
 import { hasMany, morphTo } from '#core/database/relationships';
 import { defineTable } from '#core/database/table';
 
-import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
 import { withTables } from '../../helpers/boundTableHarness';
+import type { DatabaseConnection } from '../../helpers/databaseConnection';
 
 type Post = {
 	id: number;

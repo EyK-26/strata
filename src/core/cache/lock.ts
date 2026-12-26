@@ -5,7 +5,7 @@ import type { LockResult, LockWork } from './store';
 
 type LeaseOperation = 'claim' | 'renew' | 'release';
 
-export type LockTransport = (
+type LockTransport = (
 	op: LeaseOperation,
 	key: string,
 	token: string,

@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { BadRequestError, ForbiddenError } from '../errors/http';
 
 import type { TenantContext } from './tenantContext';
@@ -8,10 +6,6 @@ const DEFAULT_TENANT: TenantContext = {
 	id: 1,
 	slug: 'default',
 };
-
-function auditChecksum(payload: Record<string, unknown>): string {
-	return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-}
 
 type TenantResolver = (id: number) => Promise<TenantContext | null>;
 
@@ -88,4 +82,4 @@ async function resolveHostTenant(
 export type { PublicTenancyOptions } from './publicTenantHost';
 export { normalizeTenantHostname } from './publicTenantHost';
 export type { TenantResolver };
-export { auditChecksum, DEFAULT_TENANT, resolveHostTenant };
+export { DEFAULT_TENANT, resolveHostTenant };

@@ -1,10 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	createWorkspacePolicy,
-	parseWorkspaceChange,
-	runWorkspaceAction,
-} from '#bootstrap/membershipService';
+import { createWorkspacePolicy, parseWorkspaceChange } from '#bootstrap/membershipService';
 
 test('membership commands validate the action and integral account identity', () => {
 	for (const payload of [null, 'invite', { userId: 7 }, { action: 'remove' }]) {
@@ -87,27 +83,4 @@ test('workspace policies snapshot named grants independently from platform privi
 	expect(() => createWorkspacePolicy([], { ...extra, owner: [''] })).toThrow(
 		'individual abilities',
 	);
-});
-
-test('workspace actions reject a signed identity without an owned transaction capability', async () => {
-	const policy = createWorkspacePolicy([], { member: [], admin: ['manage'], owner: ['manage'] });
-
-	await expect(
-		runWorkspaceAction(
-			{
-				actor: { kind: 'principal', claims: { id: 7, authVersion: 1, abilities: ['manage'] } },
-				tenant: { id: 1 },
-				policy: {
-					async run() {
-						throw new Error('unexpected database access');
-					},
-				},
-			},
-			policy,
-			{ role: 'admin', ability: 'manage' },
-			async () => {
-				throw new Error('unexpected write');
-			},
-		),
-	).rejects.toThrow('Workspace principal required');
 });

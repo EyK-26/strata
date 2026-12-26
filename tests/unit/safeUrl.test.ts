@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
 	assertSafeOutboundUrl,
-	assertSafeOutboundUrlResolved as resolveNativeUrl,
 	type DnsLookup,
 	isBlockedHostname,
 	isBlockedIpAddress,
@@ -15,12 +14,12 @@ import { restoreEnvVar } from '../helpers/restoreEnv';
 
 let lookup: DnsLookup | undefined;
 
-function assertSafeOutboundUrlResolved(input: string, options: SafeOutboundOptions = {}) {
-	return resolveNativeUrl(input, { lookup, ...options });
-}
-
 function resolveSafeOutboundTarget(input: string, options: SafeOutboundOptions = {}) {
 	return resolveNativeTarget(input, { lookup, ...options });
+}
+
+async function resolvedUrl(input: string, options: SafeOutboundOptions = {}) {
+	return (await resolveSafeOutboundTarget(input, options)).url;
 }
 
 afterEach(() => {
@@ -73,10 +72,10 @@ describe('assertSafeOutboundUrl', () => {
 	});
 });
 
-describe('assertSafeOutboundUrlResolved', () => {
+describe('resolveSafeOutboundTarget', () => {
 	test('skips DNS lookup when resolveDns is false', async () => {
 		await expect(
-			assertSafeOutboundUrlResolved('https://example.com/hook', { resolveDns: false }),
+			resolvedUrl('https://example.com/hook', { resolveDns: false }),
 		).resolves.toMatchObject({ hostname: 'example.com' });
 	});
 
@@ -84,7 +83,7 @@ describe('assertSafeOutboundUrlResolved', () => {
 		lookup = async () => [{ address: '10.0.0.8', family: 4 }];
 
 		await expect(
-			assertSafeOutboundUrlResolved('https://public.example.com/hook', {
+			resolvedUrl('https://public.example.com/hook', {
 				allowHttp: true,
 				resolveDns: true,
 			}),
@@ -95,7 +94,7 @@ describe('assertSafeOutboundUrlResolved', () => {
 		lookup = async () => [{ address: '8.8.8.8', family: 4 }];
 
 		await expect(
-			assertSafeOutboundUrlResolved('https://public.example.com/hook', {
+			resolvedUrl('https://public.example.com/hook', {
 				allowHttp: true,
 				resolveDns: true,
 			}),
@@ -106,18 +105,14 @@ describe('assertSafeOutboundUrlResolved', () => {
 		lookup = async () => {
 			throw new Error('ENOTFOUND');
 		};
-		await expect(assertSafeOutboundUrlResolved('https://missing.example.com/hook')).rejects.toThrow(
-			/blocked host/,
-		);
+		await expect(resolvedUrl('https://missing.example.com/hook')).rejects.toThrow(/blocked host/);
 	});
 
 	test('rejects empty DNS results and skips lookup for private allowlists', async () => {
 		lookup = async () => [];
-		await expect(assertSafeOutboundUrlResolved('https://public.example.com/hook')).rejects.toThrow(
-			/blocked host/,
-		);
+		await expect(resolvedUrl('https://public.example.com/hook')).rejects.toThrow(/blocked host/);
 		await expect(
-			assertSafeOutboundUrlResolved('https://10.0.0.8/hook', { allowPrivate: true }),
+			resolvedUrl('https://10.0.0.8/hook', { allowPrivate: true }),
 		).resolves.toMatchObject({ hostname: '10.0.0.8' });
 	});
 

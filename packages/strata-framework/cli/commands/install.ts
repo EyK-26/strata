@@ -13,7 +13,7 @@ const APPLICATION = 'src/app.ts';
 
 const MIGRATIONS = 'src/db/migrations';
 
-export interface InstallPorts {
+interface InstallPorts {
 	/** Runs `bun add`; a non-zero exit code aborts the installation with its output. */
 	readonly add: (dependency: string, root: string) => Promise<{ exitCode: number; output: string }>;
 	readonly print: (line: string) => void;

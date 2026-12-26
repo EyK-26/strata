@@ -5,7 +5,7 @@ import { defineModel } from '#core/database/definitions';
 import { Model } from '#core/database/model';
 import { defineTable } from '#core/database/table';
 
-import { pluckNumbers, projectAverage } from '../../src/core/database/tableAggregates';
+import { projectAverage } from '../../src/core/database/tableAggregates';
 import { getTableBinding } from '../../src/core/database/tableQuery';
 import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -145,12 +145,6 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect(await entries.min('label')).toBe('001');
 			expect(await entries.max('big_value')).toBe('9007199254740993');
 			expect(await entries.min('recorded_at')).toEqual(raw.earliest);
-			expect(
-				await pluckNumbers(binding, 'SUM("total")', 'value', {
-					groupBy: 'parent_id',
-					orderBy: { column: 'parent_id', direction: 'ASC' },
-				}),
-			).toEqual(['0.300000000000000003']);
 			expect(await entries.sumBy('parent_id', 'total')).toEqual([
 				{ value: 1, sum: '0.300000000000000003' },
 				{ value: 2, sum: null },

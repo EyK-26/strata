@@ -387,9 +387,7 @@ export type {
 	QuarantinedQueueMessage,
 	QueueQuarantine,
 	QueueQuarantineReason,
-	QueueQuarantineRecovery,
 	QueueQuarantineRecoveryServices,
 	QueueReservationAction,
-	RedisQueueQuarantineOptions,
 };
-export { createRedisQueueQuarantine, isQueueQuarantineReason, QUEUE_QUARANTINE_REASONS };
+export { createRedisQueueQuarantine, QUEUE_QUARANTINE_REASONS };

@@ -109,7 +109,7 @@ export interface WebServerOptions<T = unknown> {
 }
 
 /** What the server takes from a resolved HTTP response policy. */
-export type WebServerResponsePolicy = Pick<
+type WebServerResponsePolicy = Pick<
 	ReturnType<typeof resolveHttpResponsePolicy>,
 	'cors' | 'maxBodyBytes' | 'maxUploadBytes' | 'proxyTrust' | 'securityHeaders'
 > & {

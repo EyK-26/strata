@@ -20,7 +20,7 @@ export interface ApplicationDriverFactories {
 	readonly storage?: (environment: Environment) => StorageDriver;
 }
 
-export interface ApplicationDrivers {
+interface ApplicationDrivers {
 	/** The one sender of the boot: auth mail and `MAIL_TOKEN` share it. */
 	readonly mail: MailSender;
 	/** The application's storage driver, or undefined to build the configured one. */

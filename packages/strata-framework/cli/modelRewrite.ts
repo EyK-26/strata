@@ -430,5 +430,4 @@ function rewriteFields(
 	return { source: result, before: block, after, comments };
 }
 
-export type { Rewrite };
 export { rewriteFields, tokenize, UnsupportedFields };

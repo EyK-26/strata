@@ -7,7 +7,7 @@ import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvo
 import { createDatabaseBindings } from '../../src/core/database/bindings';
 import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
-import { createIdentityQueue, createQueueHandoff } from '../../src/core/queue/queueHandoff';
+import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import {
 	RedisStreamsQueue,
@@ -20,6 +20,7 @@ import {
 import { createApplication } from '../../src/core/runtime/application';
 import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
 import { defined } from '../helpers/defined';
+import { createIdentityQueue } from '../helpers/identityQueue';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 const enabled = !!process.env.REDIS_URL && !!process.env.MIGRATION_DATABASE_URL;

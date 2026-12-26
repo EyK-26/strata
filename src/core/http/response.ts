@@ -23,14 +23,6 @@ function privateJsonResponse(data: unknown, init: ResponseInit = {}): Response {
 	return response;
 }
 
-function createdResponse(data: unknown, init: ResponseInit = {}): Response {
-	return jsonResponse(data, { ...init, status: init.status ?? 201 });
-}
-
-function noContentResponse(): Response {
-	return new Response(null, { status: 204 });
-}
-
 /** The JSON body of every error the framework answers with. */
 function errorBody({ message, code, details }: Pick<HttpError, 'message' | 'code' | 'details'>): {
 	error: string;
@@ -143,24 +135,6 @@ function withErrorHandling<TArgs extends unknown[]>(
 	};
 }
 
-function withJsonErrorHandling<THandler extends (request: Request) => Response | Promise<Response>>(
-	handler: THandler,
-): (...args: Parameters<THandler>) => Promise<Response>;
-function withJsonErrorHandling<TArgs extends unknown[]>(
-	handler: (...args: TArgs) => Response | Promise<Response>,
-): (...args: TArgs) => Promise<Response>;
-function withJsonErrorHandling<TArgs extends unknown[]>(
-	handler: (...args: TArgs) => Response | Promise<Response>,
-): (...args: TArgs) => Promise<Response> {
-	return async (...args: TArgs): Promise<Response> => {
-		try {
-			return await handler(...args);
-		} catch (error) {
-			return errorResponse(error);
-		}
-	};
-}
-
 async function renderJsonFailure(next: () => Promise<Response>): Promise<Response> {
 	try {
 		return await next();
@@ -201,14 +175,11 @@ function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middle
 }
 
 export {
-	createdResponse,
 	createJsonErrorMiddleware,
 	createWebErrorMiddleware,
 	errorResponse,
 	jsonResponse,
-	noContentResponse,
 	privateJsonResponse,
 	refusalResponse,
 	withErrorHandling,
-	withJsonErrorHandling,
 };

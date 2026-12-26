@@ -27,7 +27,6 @@ import {
 } from './compose';
 import type { ApplicationLoggingOptions } from './logging';
 import { NO_AUTH } from './noAuth';
-import type { ApplicationQueueIdentity } from './services';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -67,10 +66,6 @@ export interface ApplicationInput<
 	readonly metrics?: boolean | NonNullable<BootstrapOptions['runtimeMetrics']>;
 	readonly logging?: ApplicationLoggingOptions & { readonly authEvents?: AuthEventLogger };
 	readonly tenants?: ApplicationTenants;
-	readonly queue?: {
-		/** Signs user-authorized jobs; unsigned ones are admitted only by name. */
-		readonly identity?: ApplicationQueueIdentity;
-	};
 	readonly outbox?: {
 		readonly maxAttempts?: number;
 		/** The first delay; it doubles after each failure. */
@@ -209,7 +204,6 @@ function compose(app: ApplicationDefinition, root: string) {
 		environmentSchema: app.environmentSchema,
 		notifications: app.notifications,
 		tenantScopedCache: app.cache?.tenantScoped,
-		queueIdentity: app.queue?.identity,
 		outbox: app.outbox,
 		throttles: app.throttles,
 		automaticModelCacheInvalidation: app.cache?.invalidateOnModelWrite,

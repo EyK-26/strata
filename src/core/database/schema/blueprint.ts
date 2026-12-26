@@ -6,7 +6,7 @@ import {
 	ForeignIdColumnDefinition,
 } from './columnDefinition.ts';
 
-type IndexKind = 'index' | 'unique' | 'partial' | 'uniquePartial' | 'fullText' | 'gin';
+export type IndexKind = 'index' | 'unique' | 'partial' | 'uniquePartial' | 'fullText' | 'gin';
 
 interface IndexDefinition {
 	name?: string;
@@ -18,7 +18,7 @@ interface IndexDefinition {
 	config?: string;
 }
 
-interface TableForeignKeyDefinition {
+export interface TableForeignKeyDefinition {
 	columns: string[];
 	referencesTable: string;
 	referencesColumns: string[];
@@ -28,7 +28,7 @@ interface TableForeignKeyDefinition {
 	acrossTenants?: boolean;
 }
 
-interface TableCheckDefinition {
+export interface TableCheckDefinition {
 	expression: string;
 	name?: string;
 }
@@ -38,7 +38,7 @@ interface FullTextIndexOptions extends FullTextOptions {
 	readonly concurrently?: boolean;
 }
 
-type BlueprintAction = 'create' | 'alter' | 'drop';
+export type BlueprintAction = 'create' | 'alter' | 'drop';
 
 class Blueprint {
 	readonly table: string;
@@ -390,12 +390,5 @@ class Blueprint {
 	}
 }
 
-export type {
-	BlueprintAction,
-	FullTextIndexOptions,
-	IndexDefinition,
-	IndexKind,
-	TableCheckDefinition,
-	TableForeignKeyDefinition,
-};
+export type { FullTextIndexOptions, IndexDefinition };
 export { Blueprint };

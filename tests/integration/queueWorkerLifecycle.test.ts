@@ -10,7 +10,6 @@ import { RedisClient } from 'bun';
 import {
 	ensureStreamGroup,
 	RedisStreamsWorker,
-	reserveStreamJob,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
@@ -19,6 +18,7 @@ import {
 } from '#core/queue/redisQueue';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
+import { reserveStreamJob } from '../helpers/redisStreams';
 
 let persistence: Awaited<ReturnType<typeof createQueuePersistenceFixture>>;
 

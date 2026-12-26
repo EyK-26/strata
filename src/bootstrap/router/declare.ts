@@ -25,7 +25,7 @@ import type {
 	RouteOptions,
 } from './types';
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** Where a declaration was written, for `route:show`; absent when the stack does not say. */
 function callerOf(boundary: (...args: never[]) => unknown): string | undefined {
@@ -145,5 +145,4 @@ function asset<const Path extends string>(
 	});
 }
 
-export type { Method };
 export { asset, del, get, group, match, patch, post, put, resource };

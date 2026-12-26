@@ -3,6 +3,7 @@ import {
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
 } from '#core/auth/passwordConfirmCookie';
+import { sessionTtlSeconds } from '#core/auth/sessionCookie';
 import { resolveTokenPepper } from '#core/auth/tokenHash';
 import { isProductionEnv } from '#core/runtime/appEnv';
 import { requireConfiguredSecret } from '#core/runtime/appKeyPrefix';
@@ -11,7 +12,7 @@ import { resolveDefaultTokenExpiryDays } from '#core/security/tokenExpiry';
 
 import { createEnterpriseConfig } from './enterpriseConfig';
 
-export interface AuthRuntimeOptions {
+interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly production: boolean;
 	readonly sessionSecret?: string;
@@ -103,6 +104,7 @@ export function createAuthRuntimeConfig(
 	const sessionCookie = Object.freeze({
 		cookieName:
 			env.SESSION_COOKIE_NAME?.trim() || `${env.APP_KEY_PREFIX?.trim() || 'strata'}_session`,
+		maxAgeSeconds: sessionTtlSeconds(env),
 		production,
 	});
 

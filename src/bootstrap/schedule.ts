@@ -143,7 +143,7 @@ export function createAppSchedule(options: AppScheduleOptions): ApplicationSched
 	return schedule;
 }
 
-export type { AppScheduleOptions, ApplicationSchedule };
+export type { ApplicationSchedule };
 
 /**
  * The scheduler settings the environment names: coordination (SCHEDULER_COORDINATION, Redis in

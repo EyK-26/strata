@@ -1,13 +1,11 @@
 import { expect, test } from 'bun:test';
 
 import { SingleSignOnController } from '#bootstrap/auth/enterpriseHttp';
-import {
-	InMemorySamlAssertionReplayStore,
-	SamlServiceProvider,
-} from '#core/auth/saml/samlServiceProvider';
+import { SamlServiceProvider } from '#core/auth/saml/samlServiceProvider';
 import { AuthEvents } from '#core/security/securityEvents';
 
 import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
+import { InMemorySamlAssertionReplayStore } from '../../helpers/inMemorySamlReplayStore';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../../helpers/samlFixture.ts';
 
 test('package SAML ACS binds a fresh signed assertion to the initiating browser', async () => {

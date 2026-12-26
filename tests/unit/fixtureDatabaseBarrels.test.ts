@@ -8,9 +8,6 @@ import addSoftDeletes from '../../src/db/migrations/0005_add_soft_deletes';
 import createUsersAndApiTokens from '../../src/db/migrations/0006_create_users_and_api_tokens';
 import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
 import * as migrations from '../../src/db/migrations/index';
-import seedFixtureDefault from '../../src/db/seeders/0001_seed_fixture';
-import seedUsersDefault from '../../src/db/seeders/0002_seed_users';
-import * as seeders from '../../src/db/seeders/index';
 
 describe('fixture database barrels', () => {
 	test('migration barrel re-exports the default migration of each early fixture file', () => {
@@ -25,11 +22,5 @@ describe('fixture database barrels', () => {
 		});
 		expect(migrations.createOrganizationMigration).toBe(createOrganization);
 		expect(migrations.createFailedJobsMigration).toBe(createFailedJobs);
-	});
-
-	test('seeder barrel re-exports the fixture and user seeders', () => {
-		expect(seeders.seedFixture).toBe(seedFixtureDefault);
-		expect(seeders.seedUsers).toBe(seedUsersDefault);
-		expect(Object.keys(seeders).sort()).toEqual(['seedFixture', 'seedUsers']);
 	});
 });

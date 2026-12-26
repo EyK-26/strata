@@ -3,7 +3,7 @@ import { defineJob } from '#bootstrap/jobs';
 import { defineDurableListener, defineEventListener } from '#bootstrap/listeners';
 import type { UrlFor } from '#bootstrap/routes';
 /** Compiled by check; intentionally not executed. */
-import { type AppDependencies, resolveService } from '#core/contracts/di';
+import type { AppDependencies } from '#core/contracts/di';
 import { service, valueService } from '#core/contracts/services';
 import {
 	createServiceToken,
@@ -30,7 +30,7 @@ export function serviceTokenContracts(
 
 	valueService(count, 1);
 	service(count, { create: () => 2 });
-	const values: number[] = [services.resolve(count), resolveService(dependencies, count)];
+	const values: number[] = [services.resolve(count), dependencies.container.resolve(count)];
 
 	void values;
 	// @ts-expect-error A typed token cannot declare a different service.
@@ -50,7 +50,7 @@ export function serviceTokenContracts(
 	// @ts-expect-error Membership queries take a token.
 	services.has('app.role');
 	// @ts-expect-error Dependency helper requires a typed token.
-	resolveService(dependencies, 'app.role');
+	dependencies.container.resolve('app.role');
 }
 
 export function handlerServicesContracts(queue: QueueDispatcher) {

@@ -79,9 +79,3 @@ describe('audit JSON redaction', () => {
 		expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
 	});
 });
-
-test('audit migration names must be explicit', async () => {
-	const { createAuditLogMigration } = await import('../../src/core/audit/auditSchema');
-
-	expect(() => createAuditLogMigration(' ')).toThrow(TypeError);
-});

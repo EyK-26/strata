@@ -155,5 +155,5 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 	}
 }
 
-export type { InitialAdminInput, InitialAdminOptions };
+export type { InitialAdminInput };
 export { runInitialAdminCommand };

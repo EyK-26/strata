@@ -285,5 +285,4 @@ function isCronDue(matcher: CronMatcher, minuteStart: number): boolean {
 	return false;
 }
 
-export type { CronMatcher, WallClock };
 export { compileCronExpression, isCronDue, localWallClock, matchesWallClock };

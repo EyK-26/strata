@@ -10,7 +10,7 @@ function observationSql(database: ReadOnlyObservationExecutor) {
 	};
 }
 
-type OutboxMetricState =
+export type OutboxMetricState =
 	| 'pending_due'
 	| 'pending_waiting'
 	| 'processing_active'
@@ -251,11 +251,6 @@ function renderOutboxMetrics(snapshot: OutboxMetricsSnapshot): string {
 	return `${lines.join('\n')}\n`;
 }
 
-export type {
-	OutboxMetricState,
-	OutboxMetricsCollector,
-	OutboxMetricsOptions,
-	OutboxMetricsSnapshot,
-};
+export type { OutboxMetricsCollector, OutboxMetricsOptions, OutboxMetricsSnapshot };
 // Internal SQL plan fixture; not re-exported by the public outbox entrypoint.
 export { createOutboxMetricsCollector, renderOutboxMetrics, snapshotQuery };

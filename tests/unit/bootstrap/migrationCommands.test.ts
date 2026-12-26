@@ -1,7 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
+import { composeMigrationCommands } from '#bootstrap/migrationCommands';
+
 import * as migrationDatabase from '../../../src/bootstrap/databaseCommands.ts';
-import { createMigrationCommands } from '../../../src/bootstrap/migrationCommands.ts';
 import { testEnvironment } from '../../../src/bootstrap/testDatabase';
 import type { DatabaseConnectionOptions } from '../../../src/core/database/session.ts';
 
@@ -24,7 +25,7 @@ function commands(
 
 	const databases: Environment[] = [];
 
-	const migrations = createMigrationCommands({
+	const migrations = composeMigrationCommands({
 		directory: '/nonexistent/migrations',
 		tenancy: 'rls',
 		database: (environment): DatabaseConnectionOptions => {
@@ -39,7 +40,7 @@ function commands(
 			throw new Stopped('stopped before connecting');
 		},
 		...options,
-	});
+	}).commands;
 
 	return { calls, databases, migrations };
 }
@@ -158,13 +159,13 @@ describe('provisioning', () => {
 	test('without ensureDatabase the command connects to the resolved database', async () => {
 		const failure = new Error('connection options read');
 
-		const migrations = createMigrationCommands({
+		const migrations = composeMigrationCommands({
 			directory: '/nonexistent/migrations',
 			tenancy: 'none',
 			database: () => {
 				throw failure;
 			},
-		});
+		}).commands;
 
 		await expect(migrations.status({ APP_ENV: 'local' })).rejects.toBe(failure);
 	});
@@ -264,7 +265,7 @@ describe('public test migration safeguards', () => {
 						: {}),
 				};
 
-				const migrations = createMigrationCommands({
+				const migrations = composeMigrationCommands({
 					directory: '/nonexistent/migrations',
 					tenancy: failure === 'missing RLS operations' ? 'rls' : 'none',
 					database: () => {
@@ -283,7 +284,7 @@ describe('public test migration safeguards', () => {
 						provisions++;
 						throw new Stopped('validation did not precede provisioning');
 					},
-				});
+				}).commands;
 
 				const acquisition = spyOn(migrationDatabase, 'withMigrationDatabase').mockImplementation(
 					async () => {
@@ -320,14 +321,14 @@ describe('public test migration safeguards', () => {
 	test('custom migration callbacks reject an effective administrative mismatch before execution', async () => {
 		let callbacks = 0;
 
-		const migrations = createMigrationCommands({
+		const migrations = composeMigrationCommands({
 			directory: '/nonexistent/migrations',
 			tenancy: 'none',
 			database: () => ({ url: runtime }),
 			migrate: async () => {
 				callbacks++;
 			},
-		});
+		}).commands;
 
 		await expect(
 			migrations.migrate({
@@ -361,7 +362,7 @@ test('valid testEnvironment selections reach every public operation with one dat
 
 			let provisions = 0;
 
-			const migrations = createMigrationCommands({
+			const migrations = composeMigrationCommands({
 				directory: '/nonexistent/migrations',
 				tenancy,
 				database: (environment) => {
@@ -373,7 +374,7 @@ test('valid testEnvironment selections reach every public operation with one dat
 					provisions++;
 					throw new Stopped();
 				},
-			});
+			}).commands;
 
 			await expect(
 				operation === 'withDatabase'
@@ -396,7 +397,7 @@ test.each(['production', 'staging'])(
 
 			let resolutions = 0;
 
-			const migrations = createMigrationCommands({
+			const migrations = composeMigrationCommands({
 				directory: '/nonexistent/migrations',
 				tenancy: 'rls',
 				database: () => {
@@ -414,7 +415,7 @@ test.each(['production', 'staging'])(
 							},
 						}
 					: {}),
-			});
+			}).commands;
 
 			await expect(migrations.migrate(environment)).rejects.toThrow('NOBYPASSRLS');
 			await expect(migrations.status(environment)).rejects.toThrow('NOBYPASSRLS');

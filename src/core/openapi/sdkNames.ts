@@ -249,5 +249,5 @@ function assertDistinct(names: ReadonlyArray<SdkName & { operation: SdkOperation
 	}
 }
 
-export type { SdkName, SdkOperation };
+export type { SdkName };
 export { camelCase, pascalCase, sdkNames };

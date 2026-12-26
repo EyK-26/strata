@@ -10,7 +10,7 @@ interface DevDiscoveryWatcher {
 
 type ScanDirectory = (root: string) => AsyncIterable<string>;
 
-function scanDirectory(root: string): AsyncIterable<string> {
+export function scanDirectory(root: string): AsyncIterable<string> {
 	const glob = new Bun.Glob('**/*.{ts,tsx,js,jsx,mjs,cjs,json,css}');
 
 	return glob.scan({ cwd: root, onlyFiles: true, followSymlinks: false });
@@ -165,4 +165,4 @@ async function watchDevDiscovery(
 }
 
 export type { DevDiscoveryWatcher };
-export { scanDirectory, watchDevDiscovery };
+export { watchDevDiscovery };

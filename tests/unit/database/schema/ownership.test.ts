@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { freshDatabase, migrateDatabase } from '#core/database/migrations/runner';
 import type { MigrationDatabase } from '#core/database/migrations/types';
-import { createSchemaBuilder, Schema } from '#core/database/schema/index';
+import { Schema } from '#core/database/schema/index';
+
+import { createSchemaBuilder } from '../../../helpers/schemaBuilder';
 
 const build = () =>
 	Schema.builder().create('owned', (table) => {

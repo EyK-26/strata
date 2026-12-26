@@ -73,25 +73,3 @@ test('the retry budget of "outbox" is the one a published delivery records', asy
 		await rm(root, { recursive: true, force: true });
 	}
 });
-
-test('"queue.identity" without a signed handoff is refused', async () => {
-	const app = defineApplication({
-		name: 'settings',
-		// An untyped caller can pass anything; the boot checks what it will verify jobs with.
-		queue: { identity: { handoff: {} as never } },
-		register: {
-			models: [],
-			policies: [],
-			jobs: [],
-			providers: [],
-			modules: [],
-			listeners: [],
-			observers: [],
-			schedule() {},
-		},
-	});
-
-	await expect(buildApplication(app, { root: import.meta.dir })).rejects.toThrow(
-		'Queue identity requires a signed handoff.',
-	);
-});

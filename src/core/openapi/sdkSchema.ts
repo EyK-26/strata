@@ -192,7 +192,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function isScalar(value: unknown): value is string | number | boolean | null {
+function isScalar(value: unknown): value is string | number | boolean | null {
 	return (
 		value === null ||
 		typeof value === 'string' ||

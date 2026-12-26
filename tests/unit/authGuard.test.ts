@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { AuthUser } from '#core/auth/authContext';
 import { AuthenticationRequiredError } from '#core/auth/authOutcome';
 import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
-import { ApiTokenGuard, AuthManager, CompositeGuard, GuestGuard } from '#core/auth/guard';
+import { AuthManager, CompositeGuard, GuestGuard } from '#core/auth/guard';
 import { toHttpError, UnauthorizedError } from '#core/errors/http';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
@@ -16,42 +16,6 @@ describe('AuthManager', () => {
 
 		expect(await auth.check()).toBe(false);
 		expect(await auth.user()).toBeNull();
-	});
-
-	test('ApiTokenGuard authenticates matching bearer tokens', async () => {
-		const auth = new AuthManager(
-			new ApiTokenGuard({
-				token: 'secret-token',
-				user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
-			}),
-		);
-
-		const request = new Request('http://example.test', {
-			headers: { authorization: 'Bearer secret-token' },
-		});
-
-		expect(await auth.resolve(request)).toEqual({
-			isActive: true,
-			authVersion: 0,
-			id: 1,
-			role: 'admin',
-		});
-		expect(await auth.check(request)).toBe(true);
-	});
-
-	test('ApiTokenGuard rejects missing or invalid tokens', async () => {
-		const auth = new AuthManager(
-			new ApiTokenGuard({ token: 'secret-token', user: { isActive: true, authVersion: 0, id: 1 } }),
-		);
-
-		expect(await auth.check(new Request('http://example.test'))).toBe(false);
-		expect(
-			await auth.check(
-				new Request('http://example.test', {
-					headers: { authorization: 'Bearer wrong' },
-				}),
-			),
-		).toBe(false);
 	});
 
 	test('requireUser throws a transport-neutral failure that HTTP maps to 401', async () => {

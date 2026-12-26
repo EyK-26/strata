@@ -68,7 +68,6 @@ function currentTraceId(): string | null {
 	return traceContextStorage.getStore()?.traceId ?? null;
 }
 
-export type { TraceContext };
 export {
 	currentTraceId,
 	currentTraceparent,

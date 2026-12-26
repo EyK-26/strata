@@ -3,12 +3,6 @@ import { expect, test } from 'bun:test';
 import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authReader';
 import { absentAuth, authenticatedAuth } from '#core/auth/guard';
 
-import {
-	getActiveDatabaseConnection,
-	hasActiveDatabaseConnection,
-	runWithDatabaseConnection,
-} from '../../src/core/database/connectionContext';
-
 test('established authentication outcomes retain the installed request and never invent a principal', async () => {
 	const request = new Request('http://scope.test/');
 
@@ -31,45 +25,4 @@ test('established authentication outcomes retain the installed request and never
 		);
 	});
 	await expect(establishedAuthReader.authenticate()).rejects.toThrow('scope mismatch');
-});
-
-test('database context is nested, restores after rejection and isolates interleaved operations', async () => {
-	const fallback = { unsafe: async <T>() => [] as T[] };
-
-	const first = { unsafe: async <T>() => [] as T[] };
-
-	const second = { unsafe: async <T>() => [] as T[] };
-
-	const failure = new Error('owned operation failed');
-
-	let release!: () => void;
-
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-
-	expect(hasActiveDatabaseConnection()).toBe(false);
-	expect(getActiveDatabaseConnection(fallback)).toBe(fallback);
-	const waiting = runWithDatabaseConnection(first, async () => {
-		expect(hasActiveDatabaseConnection()).toBe(true);
-		await gate;
-		expect(getActiveDatabaseConnection(fallback)).toBe(first);
-		await expect(
-			runWithDatabaseConnection(second, async () => {
-				expect(getActiveDatabaseConnection(fallback)).toBe(second);
-				throw failure;
-			}),
-		).rejects.toBe(failure);
-		expect(getActiveDatabaseConnection(fallback)).toBe(first);
-	});
-
-	await runWithDatabaseConnection(second, async () => {
-		await Promise.resolve();
-		expect(hasActiveDatabaseConnection()).toBe(true);
-		expect(getActiveDatabaseConnection(fallback)).toBe(second);
-		release();
-	});
-	await waiting;
-	expect(hasActiveDatabaseConnection()).toBe(false);
-	expect(getActiveDatabaseConnection(fallback)).toBe(fallback);
 });

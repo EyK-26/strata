@@ -42,7 +42,7 @@ export type ExecutionResourceTemplate = {
 	readonly requires: readonly symbol[];
 };
 
-export type ExecutionResources = {
+type ExecutionResources = {
 	acquire<T>(
 		template: ExecutionResourceTemplate,
 		spec: ResourceSpec<T>,
@@ -54,7 +54,7 @@ export type ExecutionResources = {
 	finalize(context: CleanupContext): Promise<TaskResourceResult>;
 };
 
-export type TaskResourceResult = {
+type TaskResourceResult = {
 	readonly acquisitionFailures: readonly unknown[];
 	readonly cleanupFailures: readonly unknown[];
 	readonly retained: boolean;

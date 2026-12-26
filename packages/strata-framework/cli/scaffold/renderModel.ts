@@ -86,5 +86,4 @@ ${methods}}
 `;
 }
 
-export type { ModelSourceOptions };
 export { importPath, renderModel };

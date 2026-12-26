@@ -9,8 +9,6 @@ import { rule, validateObject } from '#core/validation/rules';
 
 import type { MetadataPorts } from './persistenceContracts';
 
-export { resolveMembershipService } from '#core/auth/membershipService';
-
 type ActiveMembership = { organization_id: number; role: OrganizationMemberRole };
 
 /** Read the account's live grants once, before business database access begins. */
@@ -751,96 +749,4 @@ export function createWorkspacePolicy(
 			];
 		},
 	});
-}
-
-type WorkspaceExecution = { readonly tenant?: { readonly id: number } } & Pick<
-	import('#core/queue/job').JobContext,
-	'actor' | 'database' | 'policy' | 'withTenantDatabase'
->;
-
-/** Call with the verified job context or trusted command envelope and its ports.
- * Only identity and the dispatch-time ceiling cross the execution boundary.
- * Hold the account, membership and optional token locks through the business write. */
-export async function runWorkspaceAction<T>(
-	context: WorkspaceExecution,
-	policy: ReturnType<typeof createWorkspacePolicy>,
-	required: { role: OrganizationMemberRole; ability: string },
-	work: (db: TransactionSession, user: AuthUser) => Promise<T>,
-): Promise<T> {
-	const { actor, tenant, database, policy: scope } = context;
-
-	if (!scope || !tenant || actor?.kind !== 'principal') {
-		throw new ForbiddenError('Workspace principal required.');
-	}
-
-	const { id, authVersion, abilities, tokenId } = actor.claims;
-
-	if (
-		typeof id !== 'number' ||
-		!Number.isSafeInteger(id) ||
-		id <= 0 ||
-		typeof authVersion !== 'number' ||
-		!Number.isSafeInteger(authVersion) ||
-		authVersion < 0 ||
-		(tokenId !== undefined &&
-			(typeof tokenId !== 'number' || !Number.isSafeInteger(tokenId) || tokenId <= 0)) ||
-		!Array.isArray(abilities) ||
-		!abilities.includes(required.ability)
-	) {
-		throw new ForbiddenError('Dispatch did not authorize this action.');
-	}
-
-	const authorize = async (tx: TransactionSession) => {
-		const user = await scope.run(tx, { kind: 'identifier', identifier: id }, async (account) => {
-			const [row] = await account.execute<{ verified: Date | null; enrolled: boolean }>({
-				text: `SELECT email_verified_at AS verified, (to_jsonb(u)->>'mfa_enabled')::boolean AS enrolled
-       FROM users u WHERE id=$1 AND is_active AND auth_version=$2 FOR SHARE`,
-				params: [id, authVersion],
-			});
-
-			if (!row) {
-				throw new ForbiddenError('Account no longer authorizes this action.');
-			}
-
-			if (tokenId !== undefined) {
-				const [token] = await account.execute({
-					text: `SELECT 1 FROM api_tokens WHERE id=$1 AND tenant_id=$2 AND user_id=$3
-        AND expires_at>clock_timestamp() AND abilities::jsonb ? $4 FOR SHARE`,
-					params: [tokenId, tenant.id, id, required.ability],
-				});
-
-				if (!token) {
-					throw new ForbiddenError('Token no longer authorizes this action.');
-				}
-			}
-
-			return {
-				id,
-				isActive: true,
-				authVersion,
-				mfaEnabled: row.enrolled === true,
-				emailVerifiedAt: row.verified,
-				...(typeof tokenId === 'number' ? { tokenId } : {}),
-				abilities: [required.ability],
-			};
-		});
-
-		const role = await requireWorkspaceRole(tx, user, required.role);
-
-		if (!policy.abilities(role).includes(required.ability)) {
-			throw new ForbiddenError('Workspace ability required.');
-		}
-
-		return work(tx, user);
-	};
-
-	if (context.withTenantDatabase) {
-		return context.withTenantDatabase(authorize);
-	}
-
-	if (!database) {
-		throw new ForbiddenError('Workspace principal required.');
-	}
-
-	return scope.run(database, { kind: 'tenant', tenantId: tenant.id }, authorize);
 }

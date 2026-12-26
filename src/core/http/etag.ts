@@ -22,10 +22,6 @@ function etagFromJsonText(text: string | undefined): string {
 	return `W/${entityTagDigest(text)}`;
 }
 
-function computeEtagFromJson(data: unknown): string {
-	return etagFromJsonText(JSON.stringify(data));
-}
-
 /** Sort object keys so database driver property order never changes a row tag. */
 function modelEtagValue(_key: string, value: unknown): unknown {
 	if (typeof value === 'bigint') {
@@ -46,10 +42,6 @@ function etagFromModel(model: unknown): string {
 	const row = model instanceof Model ? inspectModelState(model).attributes : model;
 
 	return entityTagDigest(JSON.stringify(row, modelEtagValue));
-}
-
-function etagFromResource<T extends EtagVersioned>(resource: T): string {
-	return etagFromModel(resource);
 }
 
 // RFC 9110 §§5.6.1 and 8.8.3. Commas and backslashes are legal opaque-tag bytes.
@@ -251,13 +243,10 @@ export type { EtagVersioned };
 export {
 	applyConditionalGet,
 	assertIfMatch,
-	computeEtagFromJson,
 	etagFromJsonText,
 	etagFromModel,
-	etagFromResource,
 	etagValuesMatch,
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
 	isEtagEnabled,
-	notModifiedResponse,
 };

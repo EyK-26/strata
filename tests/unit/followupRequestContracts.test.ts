@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { CacheRepository } from '#core/cache/repository';
 import { FormRequest } from '#core/http/formRequest';
-import { parseOptionalPositiveIntQueryParam } from '#core/http/validation';
 import { WebFormRequest } from '#core/http/webFormRequest';
 
 import type { CacheStore } from '../../src/core/cache/store';
@@ -61,15 +60,6 @@ for (const Base of [FormRequest, WebFormRequest] as (typeof FormRequest)[]) {
 	});
 }
 
-test('positive integer query parsing rejects partial and imprecise numbers', () => {
-	for (const raw of ['1x', '1.5', '1e2', '0x10', '9007199254740993', '-1', '0']) {
-		expect(() =>
-			parseOptionalPositiveIntQueryParam(new URLSearchParams({ page: raw }), 'page'),
-		).toThrow();
-	}
-
-	expect(parseOptionalPositiveIntQueryParam(new URLSearchParams('page=12'), 'page')).toBe(12);
-});
 test('a custom cache cannot advertise unsafe post-load tagging', () => {
 	let effects = 0;
 

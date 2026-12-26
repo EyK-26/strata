@@ -5,7 +5,6 @@ import { RedisClient } from 'bun';
 import { PersistenceError } from '#core/database/errors';
 import { DATABASE_SESSION_TOKEN } from '#core/database/tokens';
 import {
-	createIdentityQueue,
 	createProductionQueue,
 	createQueueHandoff,
 	createSystemQueueServices,
@@ -15,6 +14,7 @@ import { JobRegistry } from '#core/queue/jobRegistry';
 import { resolveQueueRuntimeConfig } from '#core/queue/queueConfig';
 import { streamQueueKey } from '#core/queue/redisQueue';
 
+import { createIdentityQueue } from '../helpers/identityQueue';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 for (const driver of ['sync', 'redis'] as const) {

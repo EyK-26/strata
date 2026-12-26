@@ -7,8 +7,6 @@ import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { readRequestCookie } from './cookies.ts';
 import { currentRequestMeta } from './requestMetaContext';
 
-const CSRF_COOKIE = 'strata_csrf';
-
 const CSRF_HEADER = 'x-csrf-token';
 
 /** The `code` of the JSON refusal for a missing or stale token. Clients fetch a new one. */
@@ -160,13 +158,11 @@ function resolveCsrfTokenForRequest(request: Request, options: CsrfTokenOptions)
 
 export type { CsrfTokenOptions };
 export {
-	CSRF_COOKIE,
 	CSRF_HEADER,
 	CSRF_MISMATCH_CODE,
 	createCsrfTokenCookie,
 	csrfCookieName,
 	csrfTokenOptionsFromEnvironment,
-	readSubmittedCsrfToken,
 	readSubmittedCsrfTokenFromBody,
 	resolveCsrfToken,
 	resolveCsrfTokenForRequest,

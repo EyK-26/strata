@@ -8,7 +8,6 @@ import {
 	freshDatabase,
 	getAppliedMigrations,
 	getMigrationStatus,
-	guardMigrationRollback,
 	loadMigrationsFromDirectory,
 	migrateDatabase,
 	rollbackDatabase,
@@ -361,10 +360,9 @@ describe('fresh migration safeguards', () => {
 			name: 'protected',
 			async up() {},
 			async down(_db, context) {
-				await guardMigrationRollback(context, {
-					hasHistory: async () => true,
-					message: 'Protected history',
-				});
+				if (context?.operation !== 'fresh') {
+					throw new Error('Protected history');
+				}
 			},
 		};
 
@@ -433,14 +431,9 @@ describe('fresh migration safeguards', () => {
 					async up() {},
 					async down(_db, context) {
 						expect(context).toBeUndefined();
-						await guardMigrationRollback(context, {
-							hasHistory() {
-								historyChecks += 1;
+						historyChecks += 1;
 
-								return true;
-							},
-							message: 'Retain history',
-						});
+						throw new Error('Retain history');
 					},
 				};
 

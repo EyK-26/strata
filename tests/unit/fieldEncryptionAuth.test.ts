@@ -4,13 +4,9 @@ import { resolve } from 'node:path';
 import { assertProductionSecrets } from '#bootstrap/secretsGuard';
 import {
 	createFieldEncryptionCodec,
-	emailLookupForQuery,
-	isFieldEncryptionEnabled,
-	protectEmail,
 	resolveFieldEncryptionKeyring,
-	revealEmail,
 } from '#core/crypto/fieldEncryption';
-import { createMfaSecretCodec, protectMfaSecret, revealMfaSecret } from '#core/crypto/mfaSecret';
+import { createMfaSecretCodec, revealMfaSecret } from '#core/crypto/mfaSecret';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -41,83 +37,79 @@ function configure(activeKeyId: string = 'next') {
 
 test('active encryption-key rotation preserves existing email lookups and MFA', () => {
 	configure('old');
-	const previousEmail = protectEmail(
-		' User@Example.test ',
-		createFieldEncryptionCodec(process.env),
-	);
+	const previousEmail = createFieldEncryptionCodec(process.env).protectEmail(' User@Example.test ');
 
-	const previousMfa = protectMfaSecret('JBSWY3DPEHPK3PXP', createMfaSecretCodec(process.env));
+	const previousMfa = createMfaSecretCodec(process.env).protectMfaSecret('JBSWY3DPEHPK3PXP');
 
 	configure('old');
 	expect(resolveFieldEncryptionKeyring(process.env)?.version).toBe(2);
-	expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBe(true);
-	expect(revealEmail(previousEmail.storedEmail, createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).isFieldEncryptionEnabled()).toBe(true);
+	expect(createFieldEncryptionCodec(process.env).revealEmail(previousEmail.storedEmail)).toBe(
 		'user@example.test',
 	);
 	expect(revealMfaSecret(previousMfa, createMfaSecretCodec(process.env))).toBe('JBSWY3DPEHPK3PXP');
 	expect(
-		protectEmail(
-			'USER@example.test',
-			createFieldEncryptionCodec(process.env),
-		).storedEmail.startsWith('enc:v2:old:'),
+		createFieldEncryptionCodec(process.env)
+			.protectEmail('USER@example.test')
+			.storedEmail.startsWith('enc:v2:old:'),
 	).toBe(true);
 	expect(
-		protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:old:'),
+		createMfaSecretCodec(process.env).protectMfaSecret('secret').startsWith('enc:v2:old:'),
 	).toBe(true);
-	expect(emailLookupForQuery(' user@example.test ', createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).emailLookupForQuery(' user@example.test ')).toBe(
 		previousEmail.emailLookup,
 	);
 	configure('next');
-	const current = protectEmail('User@example.test', createFieldEncryptionCodec(process.env));
+	const current = createFieldEncryptionCodec(process.env).protectEmail('User@example.test');
 
-	const mfa = protectMfaSecret('secret', createMfaSecretCodec(process.env));
+	const mfa = createMfaSecretCodec(process.env).protectMfaSecret('secret');
 
 	expect(current.storedEmail.startsWith('enc:v2:next:')).toBe(true);
 	expect(mfa.startsWith('enc:v2:next:')).toBe(true);
 	expect(current.emailLookup).toBe(previousEmail.emailLookup);
-	expect(emailLookupForQuery('USER@example.test', createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).emailLookupForQuery('USER@example.test')).toBe(
 		current.emailLookup,
 	);
-	expect(revealEmail(current.storedEmail, createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).revealEmail(current.storedEmail)).toBe(
 		'user@example.test',
 	);
 	expect(revealMfaSecret(mfa, createMfaSecretCodec(process.env))).toBe('secret');
 	expect(() => revealMfaSecret(current.storedEmail, createMfaSecretCodec(process.env))).toThrow(
 		'Unable to decrypt',
 	);
-	expect(() => revealEmail(mfa, createFieldEncryptionCodec(process.env))).toThrow(
+	expect(() => createFieldEncryptionCodec(process.env).revealEmail(mfa)).toThrow(
 		'Unable to decrypt',
 	);
 	configure('old');
-	expect(revealEmail(current.storedEmail, createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).revealEmail(current.storedEmail)).toBe(
 		'user@example.test',
 	);
 	expect(revealMfaSecret(mfa, createMfaSecretCodec(process.env))).toBe('secret');
 });
 test('keyring reads ignore write flag and MFA remains encrypted with email encryption disabled', () => {
 	configure();
-	const email = protectEmail('user@example.test', createFieldEncryptionCodec(process.env));
+	const email = createFieldEncryptionCodec(process.env).protectEmail('user@example.test');
 
-	const mfa = protectMfaSecret('secret', createMfaSecretCodec(process.env));
+	const mfa = createMfaSecretCodec(process.env).protectMfaSecret('secret');
 
 	process.env.FEATURE_FIELD_ENCRYPTION = 'false';
-	expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBe(false);
-	expect(protectEmail('User@example.test', createFieldEncryptionCodec(process.env))).toEqual({
+	expect(createFieldEncryptionCodec(process.env).isFieldEncryptionEnabled()).toBe(false);
+	expect(createFieldEncryptionCodec(process.env).protectEmail('User@example.test')).toEqual({
 		storedEmail: 'user@example.test',
 		emailLookup: 'user@example.test',
 	});
-	expect(emailLookupForQuery('User@example.test', createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).emailLookupForQuery('User@example.test')).toBe(
 		'user@example.test',
 	);
-	expect(revealEmail(email.storedEmail, createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).revealEmail(email.storedEmail)).toBe(
 		'user@example.test',
 	);
 	expect(revealMfaSecret(mfa, createMfaSecretCodec(process.env))).toBe('secret');
-	expect(protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:')).toBe(
+	expect(createMfaSecretCodec(process.env).protectMfaSecret('secret').startsWith('enc:v2:')).toBe(
 		true,
 	);
 	expect(revealMfaSecret(null, createMfaSecretCodec(process.env))).toBeNull();
-	expect(revealEmail('plain@example.test', createFieldEncryptionCodec(process.env))).toBe(
+	expect(createFieldEncryptionCodec(process.env).revealEmail('plain@example.test')).toBe(
 		'plain@example.test',
 	);
 	expect(() => revealMfaSecret('plaintext', createMfaSecretCodec(process.env))).toThrow(
@@ -125,23 +117,21 @@ test('keyring reads ignore write flag and MFA remains encrypted with email encry
 	);
 	process.env.FEATURE_FIELD_ENCRYPTION = 'true';
 	expect(
-		protectEmail(
-			'user@example.test',
-			createFieldEncryptionCodec(process.env),
-		).storedEmail.startsWith('enc:v2:'),
+		createFieldEncryptionCodec(process.env)
+			.protectEmail('user@example.test')
+			.storedEmail.startsWith('enc:v2:'),
 	).toBe(true);
 });
 test('missing or malformed configuration never treats identified ciphertext as plaintext', () => {
 	configure();
-	const email = protectEmail(
+	const email = createFieldEncryptionCodec(process.env).protectEmail(
 		'user@example.test',
-		createFieldEncryptionCodec(process.env),
 	).storedEmail;
 
-	const mfa = protectMfaSecret('secret', createMfaSecretCodec(process.env));
+	const mfa = createMfaSecretCodec(process.env).protectMfaSecret('secret');
 
 	delete process.env.KMS_ENCRYPTION_KEYRING;
-	expect(() => revealEmail(email, createFieldEncryptionCodec(process.env))).toThrow(
+	expect(() => createFieldEncryptionCodec(process.env).revealEmail(email)).toThrow(
 		'KMS_ENCRYPTION_KEYRING',
 	);
 	expect(() => revealMfaSecret(mfa, createMfaSecretCodec(process.env))).toThrow(
@@ -167,9 +157,9 @@ test('missing or malformed configuration never treats identified ciphertext as p
 	]) {
 		process.env.KMS_ENCRYPTION_KEYRING = config;
 		expect(() =>
-			protectEmail('private@example.test', createFieldEncryptionCodec(process.env)),
+			createFieldEncryptionCodec(process.env).protectEmail('private@example.test'),
 		).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
-		expect(() => protectMfaSecret('private', createMfaSecretCodec(process.env))).toThrow(
+		expect(() => createMfaSecretCodec(process.env).protectMfaSecret('private')).toThrow(
 			'Invalid KMS_ENCRYPTION_KEYRING configuration.',
 		);
 	}
@@ -179,7 +169,7 @@ test('missing or malformed configuration never treats identified ciphertext as p
 		...configuration(),
 		encryptionKeys: { next: Buffer.from(next, 'hex').toString('base64') },
 	});
-	expect(protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:')).toBe(
+	expect(createMfaSecretCodec(process.env).protectMfaSecret('secret').startsWith('enc:v2:')).toBe(
 		true,
 	);
 	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify(configuration());

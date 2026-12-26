@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { SQL } from 'bun';
 
-import { createTransactionAcquisitionMetrics } from '../../src/core/database/acquisitionMetrics';
 import type { RawPool, Terminal } from '../../src/core/database/driverPorts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createRawPostgresPoolFromNative } from '../../src/core/database/rawPostgres';
@@ -51,7 +50,7 @@ test('actual PostgreSQL pool binds parameters and supports a real raw pin lifecy
 		expect(plain(await pool.execute({ text: 'SELECT value FROM sample', params: [] }))).toEqual([
 			{ value: when },
 		]);
-		const metered = await pool.checkout({ metrics: createTransactionAcquisitionMetrics() });
+		const metered = await pool.checkout();
 
 		assert.equal(metered.ok, true);
 		expect(await metered.value.release()).toEqual({ ok: true });
@@ -176,7 +175,7 @@ for (const [code, schema] of [
 				text: schema,
 				params: [],
 			});
-			const pin = await pool.checkout({ metrics: createTransactionAcquisitionMetrics() });
+			const pin = await pool.checkout();
 
 			assert.equal(pin.ok, true);
 			try {
@@ -201,8 +200,17 @@ for (const [code, schema] of [
 		}));
 }
 
-for (const code of ['22003', '25001', '28000', '40001', 'P0001']) {
-	test(`deferred server error ${code} leaves the commit outcome unknown`, () =>
+// PostgreSQL answers a conflict or a deadlock at COMMIT only when it saved nothing.
+for (const [code, data, acknowledgement] of [
+	['40001', 'rolled-back', 'confirmed-reply'],
+	['40P01', 'rolled-back', 'confirmed-reply'],
+	['40003', 'unknown', 'unknown'],
+	['22003', 'unknown', 'unknown'],
+	['25001', 'unknown', 'unknown'],
+	['28000', 'unknown', 'unknown'],
+	['P0001', 'unknown', 'unknown'],
+] as const) {
+	test(`deferred server error ${code} at commit reports ${data}`, () =>
 		withRawPostgresPool(async (pool) => {
 			for (const text of [
 				'CREATE TABLE sample (id INTEGER)',
@@ -222,15 +230,16 @@ for (const code of ['22003', '25001', '28000', '40001', 'P0001']) {
 					return { finish: 'commit', result: 1 };
 				});
 
-				expect(terminal.data).toBe('unknown');
+				expect(terminal.data).toBe(data);
 				expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
-					acknowledgement: 'unknown',
+					acknowledgement,
 					failure: { error: expect.objectContaining({ errno: code }) },
 				});
 			} finally {
 				await pin.value.release();
 			}
 			expect(pool.metrics?.snapshot().inflight).toBe(0);
+			expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
 		}));
 }
 

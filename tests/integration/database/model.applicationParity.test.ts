@@ -4,7 +4,6 @@ import { type BoundModel, defineModel, type ModelDefinition } from '#core/databa
 import { defineFactory, Factory } from '#core/database/factory';
 import { Model, op } from '#core/database/model';
 import { defineTable } from '#core/database/table';
-import { JsonResource } from '#core/http/resources';
 
 import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -343,8 +342,6 @@ describe('Application-shaped Eloquent parity', () => {
 
 			expect(created.user_id).toBe(7);
 			expect(created.position_id).toBe(4);
-
-			expect(JsonResource.collection([{ a: 1 }]).toResponse()).toEqual({ data: [{ a: 1 }] });
 		});
 	});
 

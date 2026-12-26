@@ -8,7 +8,6 @@ import { asset, defineRoutes } from '#bootstrap/routes';
 import { createWebServer } from '#bootstrap/web/server';
 import { createDatabaseBindings } from '#core/database/bindings';
 import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
-import { applyMiddlewareToRoutes } from '#core/http/middleware';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import { LifecycleCoordinator } from '#core/lifecycle/gracefulShutdown';
 import { createApplication } from '#core/runtime/application';
@@ -116,7 +115,7 @@ describe('native route values at the framework server boundary', () => {
 		}
 	});
 
-	test('static and mixed method values cannot bypass module middleware', async () => {
+	test('static and mixed method values cannot bypass request admission', async () => {
 		const visits: string[] = [];
 
 		const dependencies = createMockDependencies(new ServiceContainer());
@@ -126,23 +125,18 @@ describe('native route values at the framework server boundary', () => {
 			'/mixed': { GET: new Response('protected method'), POST: () => new Response('write') },
 		}));
 
-		const routes = applyMiddlewareToRoutes(moduleRoutes, [
-			async (request, next) => {
+		const server = createWebServer({
+			port: 0,
+			native: { hostname: '127.0.0.1' },
+			routes: moduleRoutes,
+			onRequest(request) {
 				visits.push(`${request.method} ${currentRequestMeta().routeTemplate}`);
 
 				if (!request.headers.has('x-admitted')) {
 					return new Response('denied', { status: 403 });
 				}
-
-				const response = await next();
-
-				response.headers.set('x-module-middleware', 'applied');
-
-				return response;
 			},
-		]);
-
-		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
+		});
 
 		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
@@ -170,7 +164,6 @@ describe('native route values at the framework server boundary', () => {
 				});
 
 				expect(admitted.headers.getSetCookie()).toEqual([]);
-				expect(admitted.headers.get('x-module-middleware')).toBe('applied');
 				expect(await admitted.text()).toBe(text);
 			}
 
@@ -189,16 +182,13 @@ describe('native route values at the framework server boundary', () => {
 		}
 	});
 
-	test('module middleware preserves required native callback arguments', async () => {
-		const routes = applyMiddlewareToRoutes(
-			{
-				'/wrapped/:id': {
-					GET: (request: BunRequest<'/wrapped/:id'>, native?: Server<unknown>) =>
-						Response.json({ id: request.params.id, port: native?.port }),
-				},
+	test('a route keeps its native callback arguments', async () => {
+		const routes = {
+			'/wrapped/:id': {
+				GET: (request: BunRequest<'/wrapped/:id'>, native?: Server<unknown>) =>
+					Response.json({ id: request.params.id, port: native?.port }),
 			},
-			[async (_request, next) => await next()],
-		);
+		};
 
 		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
 

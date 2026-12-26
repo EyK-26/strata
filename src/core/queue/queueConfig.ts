@@ -177,7 +177,6 @@ export {
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	MAX_QUEUE_CONCURRENCY,
 	MAX_STREAM_RETRY_DELAY_MS,
-	QUEUE_DRIVERS,
 	queueEnvSchema,
 	readQueueCommandTimeoutMs,
 	readQueueConcurrency,

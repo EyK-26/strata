@@ -1,10 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { createInProcessCronResource } from '#bootstrap/inProcessCron';
-import { createApplication } from '#core/runtime/application';
 import {
 	runDueScheduledTasks,
 	Schedule,
+	schedulerFailures,
 	SchedulerLeaseLostError,
 	type SchedulerLeaseStore,
 	SchedulerRunError,
@@ -288,171 +287,27 @@ test('cancellation awaits cleanup and stops further admission', async () => {
 	}
 });
 
-test('in-process cron reports failures without rejecting after later work and drains on stop', async () => {
-	type CronHandler = () => void | Promise<void>;
-
-	const originalCron = Bun.cron;
-
-	const runtime = Bun as { cron: typeof Bun.cron };
-
-	let tick: CronHandler | undefined;
-
-	let stops = 0;
-
-	const register = (expression: string, handler: CronHandler) => {
-		tick = handler;
-		const job = {
-			cron: expression,
-			stop() {
-				stops++;
-
-				return job;
-			},
-			ref: () => job,
-			unref: () => job,
-		};
-
-		return job;
-	};
-
-	runtime.cron = Object.assign(register, {
-		parse: originalCron.parse,
-		remove: originalCron.remove,
-	}) as unknown as typeof Bun.cron;
-	const entered = deferred(),
-		release = deferred();
-
-	const failure = new Error('cron task failed');
-
-	const order: string[] = [];
-
-	let activeSignal: AbortSignal | undefined;
-
+test('diagnostics name each failed task without its error text', async () => {
 	const schedule = new Schedule()
-		.command('* * * * *', 'first', () => {
-			order.push('first');
-
-			throw failure;
+		.command('* * * * *', 'send-receipts', () => {
+			throw new Error('confidential first detail');
 		})
-		.command('* * * * *', 'later', async (context) => {
-			activeSignal = context.signal;
-			order.push('later');
-			entered.resolve();
-			await release.promise;
-			order.push('finished');
-		})
-		.command('* * * * *', 'not-admitted', () => {
-			order.push('not-admitted');
+		.command('* * * * *', 'health-probe', () => {})
+		.command('* * * * *', 'refresh-index', async () => {
+			throw new Error('confidential second detail');
 		});
 
-	const app = createApplication({
-		providers: [
-			{
-				name: 'cron',
-				async setup(scope) {
-					await scope.acquire(
-						createInProcessCronResource(schedule, {
-							coordination: 'single-runner',
-							redisUrl: '',
-							namespace: 'test:scheduler-failure-isolation',
-						}),
-					);
-				},
-			},
-		],
-	});
+	const failure = await runDueScheduledTasks(schedule, now, {
+		coordination: 'single-runner',
+		namespace: 'test:diagnostics',
+		leaseStore: new SingleRunnerLeaseStore(),
+	}).catch((error: unknown) => error);
 
-	let running: Promise<unknown> | undefined;
+	const diagnostics = schedulerFailures(failure);
 
-	try {
-		await app.start();
-
-		if (!tick) {
-			throw new Error('Native cron callback was not registered');
-		}
-
-		const callback = tick;
-
-		running = Promise.resolve(callback()).catch((error: unknown) => error);
-		await bounded(entered.promise, 'later cron task');
-		await pending(running);
-		const stopping = app.stop();
-
-		await pending(stopping);
-		expect(stops).toBe(1);
-		expect(activeSignal?.aborted).toBe(false);
-		expect(order).toEqual(['first', 'later']);
-		release.resolve();
-		const result = await bounded(running, 'cron tick');
-
-		expect(result).toBeUndefined();
-		expect((await bounded(stopping, 'cron drain')).successful).toBe(true);
-		await callback();
-		expect(order).toEqual(['first', 'later', 'finished']);
-	} finally {
-		release.resolve();
-		await running;
-		await app.stop();
-		runtime.cron = originalCron;
-	}
-});
-
-// Bun.cron only supports minute intervals. Drive the same fire-and-forget callback
-// from two native timer turns so an unhandled rejection kills the child immediately.
-test('a rejected in-process occurrence is reported and the Bun host survives the next tick', async () => {
-	const source = `
- import { registerInProcessScheduleRunner } from '${import.meta.dir}/../../src/core/scheduler/osCron';
- let runs=0;
- registerInProcessScheduleRunner(async () => {
- if (++runs===1) throw new Error('first occurrence failed');
- console.log('continued');
- }, undefined, (_, tick) => {
- setTimeout(() => { void tick(); setTimeout(() => void tick(), 0); }, 0);
- return {unref() { return this }};
- });
- `;
-
-	const child = Bun.spawn([process.execPath, '-e', source], { stdout: 'pipe', stderr: 'pipe' });
-
-	const [status, out, err] = await Promise.all([
-		child.exited,
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
+	expect(diagnostics).toMatchObject([
+		{ taskName: 'send-receipts', stage: 'handler', errorName: 'Error' },
+		{ taskName: 'refresh-index', stage: 'handler', errorName: 'Error' },
 	]);
-
-	expect(status).toBe(0);
-	expect(out.trim()).toBe('continued');
-	expect(err).toContain('In-process scheduler occurrence failed');
-});
-
-test('default in-process diagnostics name only failed tasks without disclosing error details', async () => {
-	const source = `
-import { registerInProcessScheduleRunner } from '${import.meta.dir}/../../src/core/scheduler/osCron';
-import { Schedule, runDueScheduledTasks } from '${import.meta.dir}/../../src/core/scheduler/schedule';
-const schedule = new Schedule()
-.command('* * * * *','send-receipts',()=>{throw new Error('confidential first detail')})
-.command('* * * * *','health-probe',()=>{})
-.command('* * * * *','refresh-index',async()=>{throw new Error('confidential second detail')});
-let fire;
-registerInProcessScheduleRunner(async()=>{ await runDueScheduledTasks(schedule,new Date(),{coordination:'single-runner',namespace:'test-diagnostics'}) },undefined,(_,tick)=>{
-fire=tick;
-return {unref(){return this}};
-});
-await fire();
-`;
-
-	const child = Bun.spawn([process.execPath, '-e', source], { stdout: 'pipe', stderr: 'pipe' });
-
-	const [status, err] = await Promise.all([child.exited, new Response(child.stderr).text()]);
-
-	expect(status).toBe(0);
-	expect(JSON.parse(err)).toMatchObject({
-		message: 'In-process scheduler occurrence failed',
-		failedTasks: ['send-receipts', 'refresh-index'],
-		diagnostics: [
-			{ taskName: 'send-receipts', stage: 'handler', errorName: 'Error' },
-			{ taskName: 'refresh-index', stage: 'handler', errorName: 'Error' },
-		],
-	});
-	expect(err).not.toContain('confidential');
+	expect(JSON.stringify(diagnostics)).not.toContain('confidential');
 });
