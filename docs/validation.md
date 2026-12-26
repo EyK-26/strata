@@ -154,13 +154,7 @@ import { validationEndpoint } from '@getstrata/framework/validation';
 import SaveProductRequest from '../http/requests/SaveProductRequest.ts';
 
 export default defineRoutes({
-	check: post(
-		'/products/validate',
-		({ request }) => validationEndpoint(SaveProductRequest)(request),
-		{
-			auth: 'required',
-		},
-	),
+	check: post('/products/validate', validationEndpoint(SaveProductRequest), { auth: 'required' }),
 });
 ```
 

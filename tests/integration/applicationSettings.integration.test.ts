@@ -86,6 +86,7 @@ test('"queue.identity" without a signed handoff is refused', async () => {
 			providers: [],
 			modules: [],
 			listeners: [],
+			observers: [],
 			schedule() {},
 		},
 	});

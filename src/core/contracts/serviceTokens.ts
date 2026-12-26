@@ -6,6 +6,7 @@ import type { ApplicationThrottles, ThrottleStore } from '../http/throttleMiddle
 import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
 import type { PrometheusRegistry } from '../metrics/prometheus';
+import type { Notifications } from '../notifications/types';
 import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
@@ -41,6 +42,8 @@ const CORE_HTTP_METRICS_TOKEN = createServiceToken<PrometheusRegistry>('core.htt
 const LOGGER_TOKEN = createServiceToken<LogWriter>('core.logger');
 
 const MAIL_TOKEN = createServiceToken<MailSender>('core.mail');
+
+const NOTIFICATIONS_TOKEN = createServiceToken<Notifications>('core.notifications');
 
 const STORAGE_TOKEN = createServiceToken<Storage>('core.storage');
 
@@ -125,6 +128,7 @@ export {
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	LOGGER_TOKEN,
 	MAIL_TOKEN,
+	NOTIFICATIONS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,

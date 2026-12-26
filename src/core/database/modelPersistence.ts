@@ -3,6 +3,7 @@ import type { Model } from './model.ts';
 import {
 	acceptModelRecord,
 	acceptRelationRecord,
+	followModel,
 	inspectModelState,
 	type ModelPort,
 } from './modelAccess.ts';
@@ -69,6 +70,7 @@ async function withLockedModel<R extends object, K extends keyof R & string, V>(
 	work: (model: Model<R, K>, database: ModelTransaction, latest?: R) => Promise<V>,
 	conflict: () => Error,
 ): Promise<V> {
+	followModel(entity);
 	const facade = modelFacade(entity);
 
 	const { session, table } = facade.binding;

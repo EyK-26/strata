@@ -1,6 +1,6 @@
 import { RecordNotFoundError } from '../errors';
 import type { Model } from '../model.ts';
-import { getModelBinding, inspectModelState } from '../modelAccess.ts';
+import { followModel, inspectModelState } from '../modelAccess.ts';
 import { getBindingPorts } from '../ormInternal';
 import { qualifyColumn } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
@@ -116,7 +116,7 @@ class BelongsToRelationQuery<
 	}
 
 	forOwner<R extends object, K extends keyof R & string>(owner: Model<R, K>): this {
-		if (!Object.is(getModelBinding(owner), this.related.binding) || !owner.$exists) {
+		if (!Object.is(followModel(owner), this.related.binding) || !owner.$exists) {
 			throw new TypeError('Expected a persisted owner bound to this relation and session.');
 		}
 

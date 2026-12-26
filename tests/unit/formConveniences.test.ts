@@ -163,7 +163,9 @@ test('validation-only routes run request hooks in order, never a controller', as
 		}
 	}
 
-	const endpoint = validationEndpoint(Example);
+	const handler = validationEndpoint(Example);
+
+	const endpoint = (request: Request) => handler({ request });
 
 	const request = (body: string) =>
 		new Request('https://example.test', {

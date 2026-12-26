@@ -549,6 +549,7 @@ test('every scaffold command reports its output relative to the application root
 			'make:module': ['Gadget', '--web'],
 			'make:model': ['Widget', '-mc'],
 			'make:factory': ['Widget'],
+			'make:observer': ['Widget'],
 			'make:migration': ['create_parts'],
 		};
 

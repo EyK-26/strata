@@ -43,7 +43,7 @@ boot refuses older servers.
 - src/http/requests/: input validation and request authorization when needed.
 - src/policies/: resource access rules when needed.
 - src/models/: model classes, registered at boot, as are src/policies, src/jobs, src/listeners,
-  src/commands and src/providers.
+  src/observers, src/commands and src/providers.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 - src/db/seed.ts: development data; accounts.create adds an account once per email.
 - src/app.ts: the application definition; src/config/auth.ts: accounts and sign-in.

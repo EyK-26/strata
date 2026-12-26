@@ -37,7 +37,7 @@ import {
 } from './accounts';
 import { type ClientHost, createClient, type TestCalls } from './client';
 import { prepareTestDatabase, type TestDatabase } from './database';
-import { eventFake, httpFake, mailFake, queueFake, storageFake } from './fakes';
+import { eventFake, httpFake, mailFake, notificationFake, queueFake, storageFake } from './fakes';
 import { runTestSchedule } from './schedule';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -223,6 +223,8 @@ export async function startTestApplication(options: UseApplicationOptions) {
 
 	const mail = mailFake();
 
+	const notifications = notificationFake();
+
 	const queue = queueFake();
 
 	const events = eventFake();
@@ -259,6 +261,7 @@ export async function startTestApplication(options: UseApplicationOptions) {
 			environment,
 			testing: {
 				mail: mail.driver,
+				notified: notifications.record,
 				log: { write: (line: string) => void lines.push(line) },
 				storage: storage.driver,
 				services: [...services, ...(options.services ?? [])],
@@ -323,6 +326,7 @@ export async function startTestApplication(options: UseApplicationOptions) {
 		host,
 		accounts,
 		mail,
+		notifications,
 		queue,
 		events,
 		storage,
@@ -340,6 +344,7 @@ export async function startTestApplication(options: UseApplicationOptions) {
 			await clearRedis();
 			lines.splice(0);
 			mail.clear();
+			notifications.clear();
 			queue.clear();
 			events.clear();
 			storage.clear();
@@ -519,6 +524,9 @@ export function useApplication(options: UseApplicationOptions = {}) {
 		},
 		get mail() {
 			return state().mail.api;
+		},
+		get notifications() {
+			return state().notifications.api;
 		},
 		get queue() {
 			return state().queue.api;

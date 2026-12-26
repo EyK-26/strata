@@ -96,6 +96,14 @@ const paths = (routes: ReturnType<typeof api>) =>
 		.filter((route) => route.method !== 'HEAD')
 		.map((route) => `${route.method} ${route.path}`);
 
+describe('dotted route keys', () => {
+	test('are accepted, as the types accept them', () => {
+		const routes = defineRoutes({ 'tickets.show': get('/tickets', () => null) });
+
+		expect(readDefinition(routes).map((entry) => entry.name)).toEqual(['tickets.show']);
+	});
+});
+
 describe('route definitions', () => {
 	test.each<[string, () => unknown, string]>([
 		[
@@ -122,7 +130,13 @@ describe('route definitions', () => {
 			() => unchecked({ a: get('/a', any<never>('x') as () => null) }),
 			'a handler is a function',
 		],
-		['bad key', () => unchecked({ 'a.b': get('/a', run) }), 'a route key is a word'],
+		['bad key', () => unchecked({ 'a b': get('/a', run) }), 'a route key is a word'],
+		['empty part', () => unchecked({ 'a..b': get('/a', run) }), 'a route key is a word'],
+		[
+			'dotted and grouped',
+			() => unchecked({ 'a.b': get('/a', run), a: group({}, { b: get('/b', run) }) }),
+			'Route "a.b": two declarations have this name.',
+		],
 		['not a declaration', () => unchecked({ a: {} }), 'Route "a": is not a route declaration.'],
 		[
 			'body on a read',

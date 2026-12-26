@@ -298,7 +298,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		['make:test', 'Pricing', '--unit'],
 		['make:rule', 'Reference'],
 		['make:exception', 'Unavailable'],
-		['make:observer', 'Stock'],
+		['make:observer', 'AuthoringProbe'],
 		['make:model', 'Shop/Order', '-mfsc', '--resource'],
 		['make:controller', 'Shop/OrderInventoryController', '--resource', '--model', 'Shop/Order'],
 		['make:controller', 'ProductsController', '--resource'],
@@ -644,8 +644,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const services = await import("@getstrata/framework/services");
       const publicModels = await import("@getstrata/framework/model");
       const composition = await import("#bootstrap/application");
-      const { StockObserver, StockObserverService } = await import("./src/observers/StockObserver.ts");
-      if (StockObserverService.token !== StockObserver || typeof StockObserverService.value.created !== "function") throw new Error("Broken observer registration");
+      const { default: observer } = await import("./src/observers/AuthoringProbeObserver.ts");
+      if (observer.services.length !== 1 || observer.modelEffects.length !== 1) throw new Error("Broken observer registration");
       const { defineAuth } = await import("#bootstrap/auth/accounts");
       const { testEnvironment } = await import("#bootstrap/testDatabase");
       if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
@@ -662,7 +662,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const received = [];
       const listenerRoot = await (await import("node:fs/promises")).mkdtemp((await import("node:os")).tmpdir() + "/strata-probe-");
       const listenerApp = composition.defineApplication({ name: "probe", register: {
-        models: [], policies: [], jobs: [], providers: [], modules: [], schedule: [],
+        models: [], policies: [], jobs: [], observers: [], providers: [], modules: [], schedule: [],
         listeners: [defineEventListener("packed.probe", payload => received.push(payload))],
       } });
       const booted = await composition.bootApplication(listenerApp, { root: listenerRoot, environment: {

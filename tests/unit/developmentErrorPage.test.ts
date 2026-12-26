@@ -530,6 +530,12 @@ describe('in local and development', () => {
 		const json = await fail(local, missing, { accept: 'application/json' });
 
 		expect(JSON.parse(json.text).debug.hint).toContain('bun strata migrate');
+		expect(json.logged[0]?.[1]).toMatchObject({
+			hint: expect.stringContaining('bun strata migrate'),
+		});
+		const production = await fail({ APP_ENV: 'production' }, missing);
+
+		expect(production.logged[0]?.[1]).not.toHaveProperty('hint');
 	});
 
 	const postgres = (errno: string, message = 'refused', code = 'ERR_POSTGRES_SERVER_ERROR') =>

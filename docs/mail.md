@@ -42,7 +42,7 @@ builder. Send slow or retryable mail from a [job](jobs.md). For several channels
 
 ## Drivers
 
-`MAIL_DRIVER` is `log` (default) or `smtp`. The log driver prints the message with links redacted.
+`MAIL_DRIVER` is `log` (default) or `smtp`. The log driver prints the message with links redacted. With `APP_ENV=local` or `development`, account mail (verification, password reset, invitation) is printed in full, so you can follow its link.
 
 | Setting                          | Meaning                                                              |
 | -------------------------------- | -------------------------------------------------------------------- |
@@ -121,9 +121,9 @@ message bodies or keys.
 
 ## When something fails
 
-| Message                                                   | What to do                                   |
-| --------------------------------------------------------- | -------------------------------------------- |
-| `MAIL_DRIVER="smtp" requires MAIL_HOST to be set.`        | Set `MAIL_HOST` (and `MAIL_FROM`).           |
-| STARTTLS or TLS errors                                    | Match the port to `MAIL_SECURE`.             |
-| `MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.` | Remove it and configure TLS.                 |
-| No mail arrives locally                                   | With `log`, links are redacted: use Mailpit. |
+| Message                                                   | What to do                                                                   |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `MAIL_DRIVER="smtp" requires MAIL_HOST to be set.`        | Set `MAIL_HOST` (and `MAIL_FROM`).                                           |
+| STARTTLS or TLS errors                                    | Match the port to `MAIL_SECURE`.                                             |
+| `MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.` | Remove it and configure TLS.                                                 |
+| No mail arrives locally                                   | With `log`, read the log. Only account mail shows its links, in development. |

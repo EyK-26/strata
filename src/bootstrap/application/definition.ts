@@ -207,6 +207,7 @@ function compose(app: ApplicationDefinition, root: string) {
 		health: app.health,
 		http: app.http,
 		environmentSchema: app.environmentSchema,
+		notifications: app.notifications,
 		tenantScopedCache: app.cache?.tenantScoped,
 		queueIdentity: app.queue?.identity,
 		outbox: app.outbox,
@@ -269,6 +270,11 @@ export interface ApplicationBootOptions<M extends BootMode = 'command'> {
 	/** Test tools, in a test database only. */
 	readonly testing?: {
 		readonly mail?: MailDriver;
+		/** Told each notification after it was delivered. */
+		readonly notified?: (
+			recipient: import('#core/notifications/types').Notifiable,
+			notification: import('#core/notifications/notification').Notification,
+		) => void;
 		/** Receives the log instead of the process streams. */
 		readonly log?: import('#core/logging/logger').LogSink;
 		readonly storage?: import('#core/storage/storage').StorageDriver;
@@ -301,6 +307,7 @@ const DISCOVERED_AT_BOOT = [
 	'policies',
 	'jobs',
 	'listeners',
+	'observers',
 	'providers',
 	'modules',
 	'schedule',

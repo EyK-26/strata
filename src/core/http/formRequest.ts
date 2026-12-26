@@ -189,9 +189,12 @@ class SchemaQueryRequest<TSchema extends ValidationSchema> extends QueryFormRequ
 export type { FormRequestClass, SchemaFormRequest, SchemaQueryRequest };
 export { FormRequest, QueryFormRequest };
 
-/** Register as a separate authenticated, throttled POST action. Never invokes a write handler. */
+/**
+ * The handler of a route that only validates, such as `post(path, validationEndpoint(StoreOrder))`:
+ * a separate authenticated, throttled POST that never invokes a write handler.
+ */
 export function validationEndpoint(form: FormRequestClass) {
-	return async (request: Request) => {
+	return async ({ request }: { readonly request: Request }) => {
 		await new form().validate(request);
 
 		return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });

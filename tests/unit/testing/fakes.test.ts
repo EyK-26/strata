@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
+import { Notification } from '#core/notifications/index';
+
 import {
 	eventFake,
 	httpFake,
 	mailFake,
+	notificationFake,
 	queueFake,
 	storageFake,
 } from '../../../src/bootstrap/testing/fakes';
@@ -40,6 +43,29 @@ describe('fakes', () => {
 		expect(() => mail.api.assertNothingSent()).toThrow('a@example.test');
 		mail.clear();
 		mail.api.assertNothingSent();
+	});
+
+	test('notifications are recorded and matched', () => {
+		const fake = notificationFake();
+
+		fake.api.assertNothingSent();
+		expect(() => fake.api.assertSent(() => true)).toThrow('none was sent');
+
+		class Ping extends Notification {
+			override via(): string[] {
+				return [];
+			}
+		}
+
+		fake.record({ id: 1, email: 'a@example.test' }, new Ping());
+		fake.api.assertSent((entry) => entry.notification instanceof Ping);
+		fake.api.assertNotSent(() => false);
+		fake.api.assertSentTimes(() => true, 1);
+		expect(fake.api.sent()).toHaveLength(1);
+		expect(() => fake.api.assertSent(() => false)).toThrow('A notification was sent');
+		expect(() => fake.api.assertNothingSent()).toThrow('some were sent');
+		fake.clear();
+		fake.api.assertNothingSent();
 	});
 
 	test('a queue records jobs, runs them unless faked, and matches payloads', async () => {

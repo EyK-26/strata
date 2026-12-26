@@ -5,7 +5,7 @@ import { transportErrorCodes } from '../logging/transportErrorCodes';
 import { htmlErrorResponse, type WebErrorView } from '../view/webErrorView';
 
 import { requestPrefersJson } from './contentNegotiation';
-import { developmentErrorPage } from './developmentError';
+import { developmentErrorHint, developmentErrorPage } from './developmentError';
 import { formFailureResponse } from './formState';
 import type { FormRequestOptions } from './formState';
 import {
@@ -70,7 +70,10 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 			? error.failedObservers
 			: undefined;
 
+	const hint = developmentErrorHint(error, mappedError);
+
 	appLogger.error('Unhandled request error', {
+		...(hint ? { hint } : {}),
 		...(failures
 			? {
 					failedCount: failures.length,

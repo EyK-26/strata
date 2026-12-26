@@ -850,6 +850,55 @@ GRANT SELECT ON archive_records TO ${app.roles.runtime}`,
 			});
 		}, 60_000);
 
+		test('--allow opens a resource and a module to users or to owners, tests included', async () => {
+			const web = profile.frontend === 'react' ? ['--web'] : ['--crud'];
+
+			await succeed('make:resource', 'Leaflet', ...web, '--fields=title:string', '--allow=users');
+			await succeed(
+				'make:resource',
+				'Diary',
+				...web,
+				'--fields=title:string,user:belongsTo',
+				'--allow=owner',
+			);
+			await succeed(
+				'make:module',
+				'Locker',
+				...(profile.frontend === 'react' ? ['--web'] : []),
+				'--fields=label:string,user:belongsTo',
+				'--allow=owner',
+			);
+			await typeCheck();
+			await succeed('migrate');
+			await succeed('migrate', '--test');
+			// The pages hydrate, and the bundler resolves the framework through the app's tsconfig alone.
+			const tsconfig = join(app.directory, 'tsconfig.json');
+
+			const original = await readFile(tsconfig, 'utf8');
+
+			const { compilerOptions } = JSON.parse(await readFile(app.tsconfig, 'utf8'));
+
+			const config = JSON.parse(original);
+
+			config.compilerOptions.paths = compilerOptions.paths;
+			await writeFile(tsconfig, JSON.stringify(config));
+
+			try {
+				await httpTests('tests/feature/LeafletResource.test.ts');
+				await httpTests('tests/feature/DiaryResource.test.ts');
+				await httpTests('tests/feature/LockerModule.test.ts');
+			} finally {
+				await writeFile(tsconfig, original);
+			}
+
+			const ownerless = await app.strata(['make:resource', 'Orphan', '--crud', '--allow=owner'], {
+				env: testEnvironment,
+			});
+
+			expect(ownerless.code).toBe(1);
+			expect(ownerless.stderr).toContain('add user:belongsTo:User to --fields');
+		}, 180_000);
+
 		test('--web writes forms for every field type, required, nullable and defaulted', async () => {
 			if (profile.frontend !== 'react') {
 				return;

@@ -25,7 +25,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	database: {
 		values: 'DB defineMigration defineTable',
-		types: 'TransactionSession',
+		types: 'Database TransactionSession',
 	},
 	errors: {
 		values:
@@ -38,7 +38,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: 'Middleware',
 	},
 	listeners: {
-		values: 'defineDurableListener defineEventListener defineModelListener',
+		values: 'defineDurableListener defineEventListener defineModelListener defineObserver',
 		types: '',
 	},
 	logging: {
@@ -46,7 +46,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 		types: '',
 	},
 	mail: {
-		values: 'buildMarkdownMailMessage createNotificationDispatcher Notification',
+		values: 'buildMarkdownMailMessage Notification',
 		types: 'MailDriver MailMessage NotificationChannel',
 	},
 	migrations: {
@@ -56,7 +56,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	model: {
 		values: 'createFactory defineAccountModel defineModel escapeLike field ModelQuery op',
-		types: 'ClassModelKey ModelAttributes ModelObserver',
+		types: 'ClassModelKey ModelAttributes',
 	},
 	queue: {
 		values: 'defineJob JobFlows rateLimited withoutOverlapping',

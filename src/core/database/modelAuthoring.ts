@@ -1,17 +1,15 @@
-import type { ServiceToken } from '../contracts/token';
-
 import { snapshotTable } from './definitionSnapshot';
 import type {
 	AnyModelDefinition,
 	ModelAttributeOptions,
 	ModelBinding,
 	ModelHooks,
-	ModelObserver,
 	ModelState,
 } from './definitions';
 import { defineModel as defineDefinition } from './definitions';
 import type { CastType } from './modelAttributes';
-import { Model } from './ormRuntime';
+import { currentModelSession, getBindingPorts } from './ormInternal';
+import { Model, modelStatics } from './ormRuntime';
 import type { TableDefinition } from './table';
 
 const fieldBrand: unique symbol = Symbol('database.model.field');
@@ -367,8 +365,6 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		dependencies: [],
 		attributes: attributes as ModelAttributeOptions<Record<string, unknown>>,
 		aliases: staticValue(model, '$aliases') as readonly string[] | undefined,
-		observers: staticValue(model, '$observers') as
-			readonly ServiceToken<ModelObserver<Model<Record<string, unknown>, string>>>[] | undefined,
 		construct: (state, binding) => new model(state, binding),
 	});
 }
@@ -434,10 +430,44 @@ const SECRET_COLUMNS = Object.freeze([
 
 type AccountRow<F extends ModelFields> = InferModelFields<typeof ACCOUNT_FIELDS & F>;
 
+type AccountModelClass<F extends ModelFields> = AuthoredModelClass<
+	AccountRow<F>,
+	'id',
+	Model<AccountRow<F>, 'id'>
+> & {
+	/**
+	 * The account with this address in what the current scope can see, or null. The address is
+	 * normalised as at sign-in, and found whether or not addresses are encrypted.
+	 */
+	findByEmail<C extends AnyModelClass>(
+		this: C,
+		email: string,
+	): Promise<ClassModelInstance<C> | null>;
+};
+
+async function findAccountByEmail(account: AnyModelClass, email: string) {
+	const facade = currentModelSession().model(account);
+
+	const emails = getBindingPorts(modelStatics(facade).binding).emails;
+
+	if (!emails) {
+		throw new TypeError(
+			'findByEmail needs the account model that defineAuth of the application names.',
+		);
+	}
+
+	// What a request did not send, or sent as something else, is nobody's address.
+	if (typeof email !== 'string') {
+		return null;
+	}
+
+	return facade.query().where(emails().where(email)).first();
+}
+
 /** `fields` are the columns the application added to `users`. */
 function defineAccountModel<F extends ModelFields = Record<never, never>>(options?: {
 	readonly fields?: F;
-}): AuthoredModelClass<AccountRow<F>, 'id', Model<AccountRow<F>, 'id'>>;
+}): AccountModelClass<F>;
 function defineAccountModel({ fields }: { readonly fields?: ModelFields } = {}): unknown {
 	const own = Object.keys(fields ?? {}).filter((name) => Object.hasOwn(ACCOUNT_FIELDS, name));
 
@@ -456,6 +486,11 @@ function defineAccountModel({ fields }: { readonly fields?: ModelFields } = {}):
 
 	// Defaults a subclass may replace; the database sets the timestamps.
 	Object.defineProperties(model, {
+		findByEmail: {
+			value: function findByEmail(this: AnyModelClass, email: string) {
+				return findAccountByEmail(this, email);
+			},
+		},
 		$fillable: { value: Object.freeze(['name']) },
 		$timestamps: { value: false },
 	});

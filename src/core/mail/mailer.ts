@@ -1,6 +1,6 @@
 import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { MAIL_TOKEN } from '../contracts/serviceTokens';
-import { isProductionEnv } from '../runtime/appEnv';
+import { isDevelopmentEnv, isProductionEnv } from '../runtime/appEnv';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
 
 import { type SmtpConfig, snapshotSmtpConfig } from './smtpConfig.ts';
@@ -81,7 +81,19 @@ function redactMailBody(body: string): string {
 		.replace(/[?&](token|signature|expires|code)=[^&\s]+/giu, '[redacted-query]');
 }
 
+/** The messages of the account flows, which carry the link or code that finishes one. */
+const ACCOUNT_MAIL = new WeakSet<MailMessage>();
+
+function markAccountMail(message: MailMessage): MailMessage {
+	ACCOUNT_MAIL.add(message);
+
+	return message;
+}
+
 class LogMailDriver implements MailDriver {
+	/** `showAccountMail` is for a developer's own machine: its links would grant access. */
+	constructor(private readonly options: Readonly<{ showAccountMail?: boolean }> = {}) {}
+
 	async send(message: MailMessage): Promise<void> {
 		console.log(
 			JSON.stringify({
@@ -89,7 +101,10 @@ class LogMailDriver implements MailDriver {
 				channel: 'mail',
 				to: message.to,
 				subject: message.subject,
-				body: redactMailBody(message.body),
+				body:
+					this.options.showAccountMail && ACCOUNT_MAIL.has(message)
+						? message.body
+						: redactMailBody(message.body),
 				...(message.html ? { htmlBytes: Buffer.byteLength(message.html, 'utf8') } : {}),
 			}),
 		);
@@ -128,7 +143,7 @@ function createMailDriver(env: Readonly<Record<string, string | undefined>>): Ma
 		return new SmtpMailDriver(resolveSmtpConfig(env));
 	}
 
-	return new LogMailDriver();
+	return new LogMailDriver({ showAccountMail: isDevelopmentEnv(env) });
 }
 
 export type { MailDriver, MailMessage, MailSender, SmtpConfig, SmtpTransport };
@@ -143,6 +158,7 @@ export {
 	defaultSmtpTransport,
 	LogMailDriver,
 	Mailer,
+	markAccountMail,
 	redactMailBody,
 	resolveSmtpConfig,
 	SmtpMailDriver,

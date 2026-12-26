@@ -158,6 +158,31 @@ test('timestamp ties and nonmonotonic IDs traverse without skipping or repeating
 	expect(empty.data).toEqual([]);
 });
 
+test('directions are those of orderBy, and ascending when omitted', async ({ pageQuery }) => {
+	const orderBy = [{ column: 'stamp', direction: 'DESC' }, { column: 'id' }] as const;
+
+	const first = await pageQuery.clone().keysetPaginate({ perPage: 2, orderBy });
+
+	const rest = await pageQuery.clone().keysetPaginate({
+		perPage: 10,
+		orderBy,
+		cursor: requireCursor(first.meta.next_cursor),
+	});
+
+	expect([...first.data, ...rest.data].map((r) => r.id)).toEqual([1, 2, 8, 10]);
+	expect(first.meta.next_cursor?.order).toEqual([
+		{ column: 'stamp', direction: 'desc' },
+		{ column: 'id', direction: 'asc' },
+	]);
+	await expect(
+		pageQuery.clone().keysetPaginate({
+			perPage: 2,
+			// Untyped input, such as a request parameter.
+			orderBy: JSON.parse('[{"column":"id","direction":"up"}]'),
+		}),
+	).rejects.toThrow('Invalid ordering direction');
+});
+
 test('mixed directions and DOUBLE PRECISION cursor precision preserve adjacent doubles', async ({
 	pageQuery,
 }) => {

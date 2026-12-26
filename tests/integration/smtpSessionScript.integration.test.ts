@@ -124,6 +124,7 @@ test('the mailer subpath keeps its public exports', () => {
 		'createMailDriver',
 		'defaultSmtpTransport',
 		'mailEnvSchema',
+		'markAccountMail',
 		'redactMailBody',
 		'resolveSmtpConfig',
 		'smtpEnvelopeAddress',

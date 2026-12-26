@@ -3,6 +3,7 @@ import {
 	EVENTS_TOKEN,
 	LOGGER_TOKEN,
 	MAIL_TOKEN,
+	NOTIFICATIONS_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
@@ -47,6 +48,9 @@ export function servicesOver(
 		},
 		get mail() {
 			return resolve(MAIL_TOKEN);
+		},
+		get notifications() {
+			return resolve(NOTIFICATIONS_TOKEN);
 		},
 		get storage() {
 			return local.storage();

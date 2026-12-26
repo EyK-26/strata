@@ -3,6 +3,7 @@ import { establishedAuthReader, runWithEstablishedAuth } from '#core/auth/authRe
 import { CredentialAdmissionError } from '#core/auth/basicAuthGuard';
 import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '#core/auth/guard';
 import { runWithMembershipSnapshot } from '#core/auth/membershipContext';
+import { withheldAbilities } from '#core/auth/tokenAbilityChecker';
 import type { PersistenceInvocation } from '#core/contracts/persistence';
 import { DB } from '#core/database/model';
 import {
@@ -122,13 +123,27 @@ function workspaceAccess(
 
 	const claims = user.abilities ?? [];
 
-	const abilities = isTokenCredential(user, auth.credentialSource)
-		? allowed.filter((ability) => claims.includes(ability))
-		: [...allowed];
+	const claimed = (granted: readonly string[]) =>
+		isTokenCredential(user, auth.credentialSource)
+			? granted.filter((ability) => claims.includes(ability))
+			: [...granted];
+
+	const abilities = claimed(allowed);
+
+	// What the member's role would grant them with a second factor and a verified address.
+	const withheld =
+		role === current.role
+			? []
+			: claimed(grants(current.role)).filter((ability) => !abilities.includes(ability));
 
 	// A platform role must never become an organization grant. Tenant policies
 	// use the selected membership snapshot, including for platform staff.
-	const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze(abilities) });
+	const principal = Object.freeze({
+		...user,
+		role: 'member',
+		abilities: Object.freeze(abilities),
+		...(withheld.length ? withheldAbilities(withheld, user) : {}),
+	});
 
 	return Object.freeze({
 		auth: Object.freeze({ ...auth, user: principal }),

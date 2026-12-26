@@ -1,6 +1,6 @@
 import { pluralize } from '#core/database/inflection';
 
-import { policyActions, policyImports } from './makePolicy';
+import { type Audience, policyActions, policyImports } from './makePolicy';
 
 type ModuleRenderOptions = {
 	moduleSlug: string;
@@ -9,6 +9,9 @@ type ModuleRenderOptions = {
 	withWeb: boolean;
 	/** What `store` sets beside the input: the owner of the record. */
 	owner?: string | undefined;
+	/** Whom the policy lets act, and for `owner` the column that names them. */
+	allow?: Audience;
+	ownerColumn?: string | undefined;
 };
 
 function moduleModelImport(name: string, reserved: readonly string[]) {
@@ -39,7 +42,11 @@ const moduleTable = (moduleSlug: string) => pluralize(moduleSlug).replaceAll('-'
 function renderModuleHttp(
 	moduleName: string,
 	collection: string,
-	{ rls, owner }: { rls: boolean; owner?: string | undefined },
+	{
+		rls,
+		owner,
+		ownerColumn,
+	}: { rls: boolean; owner?: string | undefined; ownerColumn?: string | undefined },
 ): [string, string][] {
 	const controllerModel = moduleModelImport(moduleName, ['Context']);
 
@@ -67,8 +74,8 @@ import type { Store${moduleName}Request } from "../requests/Store${moduleName}Re
 import type { Update${moduleName}Request } from "../requests/Update${moduleName}Request.ts";
 
 export class ${moduleName}Controller {
-  index({ page }: Context) {
-    return ${model}.query().paginate(page);
+  index({ page${ownerColumn ? ', user' : ''} }: Context) {
+    return ${model}.query()${ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : ''}.paginate(page);
   }
 
   store({ input${owner ? ', user' : ''} }: Context<{ input: typeof Store${moduleName}Request }>) {
@@ -156,6 +163,8 @@ function renderModuleScaffold(options: ModuleRenderOptions) {
 
 	const policyModel = moduleModelImport(moduleName, ['AuthUser', 'Policy', 'isGlobalAdmin']);
 
+	const shape = { allow: options.allow ?? 'admins', ownerColumn: options.ownerColumn };
+
 	const files = new Map<string, string>([
 		[
 			`models/${moduleName}.ts`,
@@ -173,14 +182,18 @@ export class ${moduleName} extends defineModel({
 		],
 		[
 			`policies/${moduleName}Policy.ts`,
-			`${policyImports(false)}
+			`${policyImports(false, shape)}
 import type { ${policyModel.imported} } from "../models/${moduleName}.ts";
 
 export default class ${moduleName}Policy extends Policy {
-${policyActions(false, pluralSlug, policyModel.local)}}
+${policyActions(false, pluralSlug, policyModel.local, shape)}}
 `,
 		],
-		...renderModuleHttp(moduleName, pluralSlug, { rls: false, owner: options.owner }),
+		...renderModuleHttp(moduleName, pluralSlug, {
+			rls: false,
+			owner: options.owner,
+			ownerColumn: shape.allow === 'owner' ? shape.ownerColumn : undefined,
+		}),
 		[
 			'index.ts',
 			renderModuleManifest(
@@ -197,6 +210,7 @@ ${policyActions(false, pluralSlug, policyModel.local)}}
 		options.moduleSlug,
 		pluralSlug,
 		withWeb,
+		shape.allow === 'owner' ? shape.ownerColumn : undefined,
 	);
 
 	return { files, webFiles, viewFiles, pluralSlug, tableName };
@@ -207,6 +221,7 @@ function renderModuleWebScaffold(
 	moduleSlug: string,
 	pluralSlug: string,
 	withWeb: boolean,
+	ownerColumn?: string,
 ) {
 	const webFiles = new Map<string, string>();
 
@@ -245,8 +260,8 @@ import { ${model.imported} } from "../../models/${moduleName}.ts";
 import { to${moduleName}Resource } from "../../resources.ts";
 
 export class ${moduleName}WebController {
-  async index({ page }: Context) {
-    const result = await ${model.local}.query().paginate(page);
+  async index({ page${ownerColumn ? ', user' : ''} }: Context) {
+    const result = await ${model.local}.query()${ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : ''}.paginate(page);
 
     return view(Index, { records: result.data.map(to${moduleName}Resource) }, { layout: { title: "${moduleName}s" } });
   }

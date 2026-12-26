@@ -1,4 +1,5 @@
 import type { FieldSpec } from './fields.ts';
+import type { Audience } from './makePolicy';
 import type { ParentFixture } from './relations.ts';
 import { isRequestField, testValue } from './renderFields.ts';
 
@@ -14,6 +15,8 @@ interface ResourceTestOptions {
 	/** The model and its quoted import specifier. */
 	readonly model: { readonly name: string; readonly from: string; readonly isDefault?: boolean };
 	readonly rls: boolean;
+	/** Whom the generated policy lets act. */
+	readonly allow?: Audience;
 	/** The resource is nested under one record of the parent the route names. */
 	readonly nested?: { readonly column: string; readonly param: string };
 	/** The pages `--web` adds. */
@@ -61,6 +64,8 @@ function renderWebTest(
 		readonly refused: string | undefined;
 		/** The statements that sign in the client. */
 		readonly writer: string;
+		/** The function that returns a client the policy allows. */
+		readonly actor: string;
 		/** The entries of a request that names another account, and of what it gets instead. */
 		readonly claim: string | undefined;
 		readonly owned: string | undefined;
@@ -72,7 +77,7 @@ function renderWebTest(
 	if (!form) {
 		return `
 test("the page lists the records", async () => {
-${options.setUp}  const client = await admin();
+${options.setUp}  const client = await ${options.actor}();
 
 ${shown}
   const created = (await client.post("${options.store}", values)).assertCreated();
@@ -223,12 +228,18 @@ function renderResourceTest(options: ResourceTestOptions): string {
 
 	const owned = owner && `${owner.name}: signedIn.id`;
 
-	/** An administrator's client, which with an owner knows both accounts. */
+	const allow = options.allow ?? 'admins';
+
+	const actor = allow === 'admins' ? 'admin' : 'member';
+
+	const role = allow === 'admins' ? '{ role: "admin" }' : '';
+
+	/** An allowed user's client, which with an owner knows both accounts. */
 	const writer = owner
-		? `  const signedIn = await app.user({ role: "admin" });
+		? `  const signedIn = await app.user(${role});
   const client = app.actingAs(signedIn);
   const stranger = (await app.user()).id;`
-		: '  const client = await admin();';
+		: `  const client = await ${actor}();`;
 
 	// An edit form sends nothing for `null`, so it types a value where an API update clears one.
 	const entries = (name: 'create' | 'update' | 'edit') =>
@@ -368,6 +379,7 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 				edits,
 				refused,
 				writer,
+				actor,
 				claim,
 				owned,
 			})
@@ -388,8 +400,8 @@ ${wrong.map((entry) => `    ${entry},\n`).join('')}  ] as const) {
 test("a signed-in account that is no member of the workspace is refused", async () => {
 ${setUp(['values', param])}  const elsewhere = await app.workspace();
 
-  // An administrator, but of another workspace.
-  const outsider = app.actingAs(await app.user({ role: "admin", workspace: elsewhere }));
+  // ${allow === 'admins' ? 'An administrator' : 'A user'}, but of another workspace.
+  const outsider = app.actingAs(await app.user({ ${allow === 'admins' ? 'role: "admin", ' : ''}workspace: elsewhere }));
 
   (await outsider.get(${route('index')})).assertForbidden();
   (await outsider.post(${route('store')}, values)).assertForbidden();
@@ -402,18 +414,15 @@ ${owner ? '  const author = (await app.user({ workspace: other })).id;\n' : ''} 
     workspace: other,
   });
 
-  (await (await admin()).get(${routeFor('show')})).assertNotFound();
+  (await (await ${actor}()).get(${routeFor('show')})).assertNotFound();
 });
 `
 		: '';
 
-	const tests = `test("a guest is refused", async () => {
-${setUp(['values', param])}
-  (await app.get(${route('index')})).assertUnauthorized();
-  (await app.post(${route('store')}, values)).assertUnauthorized();
-});
-
-test("a member is refused", async () => {
+	/** What the policy keeps from a signed-in user it does not allow. */
+	const refusal = {
+		users: '',
+		admins: `test("a member is refused", async () => {
 ${setUp(['values', 'changes', param])}  const member = app.actingAs(await app.user());
 
   (await member.get(${route('index')})).assertForbidden();
@@ -428,7 +437,29 @@ ${stored}
   (await member.delete(${routeFor('destroy')}, { match })).assertNotFound();
 });
 
-test("an administrator creates, reads, lists, updates and deletes", async () => {
+`,
+		owner: `test("another user neither lists nor reaches the record", async () => {
+${setUp(['values', 'changes', param])}${writer}
+
+${stored}
+  const other = await member();
+
+  (await other.get(${route('index')})).assertOk().assertJsonPath("data", []);
+  (await other.get(${routeFor('show')})).assertNotFound();
+  (await other.patch(${routeFor('update')}, changes, { match })).assertNotFound();
+  (await other.delete(${routeFor('destroy')}, { match })).assertNotFound();
+});
+
+`,
+	}[allow];
+
+	const tests = `test("a guest is refused", async () => {
+${setUp(['values', param])}
+  (await app.get(${route('index')})).assertUnauthorized();
+  (await app.post(${route('store')}, values)).assertUnauthorized();
+});
+
+${refusal}test("${allow === 'admins' ? 'an administrator' : 'a signed-in user'} creates, reads, lists, updates and deletes", async () => {
 ${setUp(['values', 'changes', param])}${writer}
 
   const created = (await client.post(${route('store')}, ${posted}))
@@ -458,14 +489,14 @@ ${setUp(['values', 'changes', param])}${writer}
 });
 ${invalid}${webTest}${otherWorkspace}`;
 
-	const admin = tests.includes('await admin()')
-		? '\nconst admin = async () => app.actingAs(await app.user({ role: "admin" }));\n'
+	const helper = tests.includes(`await ${actor}()`)
+		? `\nconst ${actor} = async () => app.actingAs(await app.user(${role}));\n`
 		: '';
 
 	return `${imports.join('\n')}
 
 const app = useApplication();
-${admin}
+${helper}
 ${values}
 ${web?.form ? `\n${FORM_DATA}` : ''}
 ${tests}`;

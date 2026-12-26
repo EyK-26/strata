@@ -33,6 +33,8 @@ and `bun strata route:show`. `bun strata route:list` lists every route.
 The verbs are `get`, `post`, `put`, `patch`, `del` and `match(['GET', 'POST'], ...)`. A path
 parameter is written `:id`. A path is exact, including a trailing slash.
 
+A route key may hold dots (`'tickets.show'`); two declarations with one name stop the boot.
+
 ## Controllers
 
 A handler is a function, or `[Controller, 'method']`. The controller is created once and gets the

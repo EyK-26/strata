@@ -17,7 +17,7 @@ import {
 	modelSeeder,
 	modelSegments,
 } from './makeModel';
-import { policyScaffold } from './makePolicy';
+import { audience, policyScaffold, policySummary } from './makePolicy';
 import { parentFixtures } from './relations.ts';
 import { ownerEntry, presenterFields, renderRequest } from './renderFields.ts';
 import { importPath as sourcePath } from './renderModel.ts';
@@ -125,7 +125,9 @@ async function planNesting(model: string, given: readonly FieldSpec[] | undefine
 async function makeResourceCommand(...input: string[]): Promise<void> {
 	const { value: fieldList, rest: withoutFields } = takeOption(input, '--fields');
 
-	const { value: parentName, rest: args } = takeOption(withoutFields, '--parent');
+	const { value: parentName, rest: withoutParent } = takeOption(withoutFields, '--parent');
+
+	const { value: allowed, rest: args } = takeOption(withoutParent, '--allow');
 
 	const parsed = scaffoldArguments(command, args, [crud, web]);
 
@@ -139,8 +141,11 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 	const withWeb = args.includes(web);
 
 	if (!withWeb && !args.includes(crud)) {
-		const option =
-			fieldList !== undefined ? '--fields' : parentName !== undefined ? '--parent' : undefined;
+		const option = [
+			['--fields', fieldList],
+			['--parent', parentName],
+			['--allow', allowed],
+		].find(([, value]) => value !== undefined)?.[0];
 
 		if (option) {
 			throw new Error(`${option} requires --crud.`);
@@ -200,6 +205,13 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 
 	assertRequestable(requested, `${command} ${crud}`);
 
+	const allow = audience(allowed, fields);
+
+	const ownerColumn = allow === 'owner' ? fields.find((spec) => spec.owner)?.name : undefined;
+
+	/** The records a collection lists: with an owner policy, the signed-in user's own. */
+	const owned = ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : '';
+
 	const inForm = withWeb ? formFields(requested) : [];
 
 	const leaf = classParts.at(-1);
@@ -245,6 +257,14 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 		policyName,
 		pluralize(toKebabCase(leaf ?? '')) === route ? undefined : route,
 		rls,
+		{
+			allow,
+			ownerColumn,
+			model: {
+				name: model.name,
+				from: importPath(['src', 'policies', ...groups, `${policyName}.ts`], model.segments),
+			},
+		},
 	);
 
 	const controller = ['src', 'http', 'controllers', ...groups, `${controllerName}.ts`];
@@ -314,6 +334,7 @@ async function makeResourceCommand(...input: string[]): Promise<void> {
 				table,
 				model: { name: model.name, from: importPath(test, model.segments) },
 				rls,
+				allow,
 				fields,
 				parents,
 				nested: nesting && { column: nesting.column, param: nesting.param },
@@ -347,9 +368,9 @@ import type ${updateName} from ${importPath(controller, update.segments)};
 export class ${controllerName} {
 ${
 	nesting
-		? `  index({ parent, page }: Context<{ parent: ${nesting.model} }>) {
+		? `  index({ parent, page${ownerColumn ? ', user' : ''} }: Context<{ parent: ${nesting.model} }>) {
     return ResourceModel.query()
-      .where({ ${nesting.column}: ${nesting.key} })
+      .where({ ${nesting.column}: ${nesting.key} })${owned}
       .orderBy({ id: "asc" })
       .paginate(page);
   }
@@ -358,8 +379,8 @@ ${
   store({ parent, input${user} }: Context<{ parent: ${nesting.model}; input: typeof ${requestName} }>) {
     return ResourceModel.create(${storeArguments});
   }`
-		: `  index({ page }: Context) {
-    return ResourceModel.query().orderBy({ id: "asc" }).paginate(page);
+		: `  index({ page${ownerColumn ? ', user' : ''} }: Context) {
+    return ResourceModel.query()${owned}.orderBy({ id: "asc" }).paginate(page);
   }
 
   store({ input${user} }: Context<{ input: typeof ${requestName} }>) {
@@ -444,6 +465,7 @@ ${
 						controller: controllerName,
 						store: requestName,
 						owner,
+						ownerColumn,
 						lines: [
 							`import { ${model.name} as ResourceModel } from ${importPath(controller, model.segments)};`,
 							`import type ${requestName} from ${importPath(controller, requestFile.segments)};`,
@@ -465,7 +487,7 @@ ${
 	}
 
 	console.log(
-		`${policyName} allows administrators and refuses everyone else: change it to decide who else may act. Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
+		`${policySummary(policyName, allow, rls)} Members may be issued API tokens for the abilities ${route}:list, :view, :create, :update and :delete.`,
 	);
 	printInverseRelations(model.name, model.segments, declared);
 

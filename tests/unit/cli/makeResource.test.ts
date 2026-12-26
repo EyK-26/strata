@@ -227,6 +227,45 @@ test('resource scaffold keeps trusted RLS fields out of requests, mass assignmen
 		expect(await readFile('src/routes/api.ts', 'utf8')).toContain('resource("/products"');
 	}));
 
+test('--allow=owner writes a policy of the owner and lists their records', () =>
+	workspace(async () => {
+		await expect(makeResourceCommand('Note', '--crud', '--allow=owner')).rejects.toThrow(
+			'add user:belongsTo:User to --fields',
+		);
+		await expect(makeResourceCommand('Note', '--crud', '--allow=all')).rejects.toThrow(
+			'--allow takes admins, users, owner.',
+		);
+		await writeSourceTsconfig('tsconfig.json');
+		await mkdir('src/models', { recursive: true });
+		await writeFile(
+			'src/models/User.ts',
+			'import { defineAccountModel } from "@getstrata/framework/model";\n\nexport class User extends defineAccountModel() {}\n',
+		);
+		await makeResourceCommand(
+			'Note',
+			'--crud',
+			'--fields=title:string,user:belongsTo',
+			'--allow=owner',
+		);
+		expect(await readFile('src/policies/NotePolicy.ts', 'utf8')).toContain(
+			'resource.get("user_id") === Number(user.id)',
+		);
+		expect(await readFile('src/http/controllers/NoteController.ts', 'utf8')).toContain(
+			'.where({ user_id: Number(user.id) })',
+		);
+	}));
+
+test('--allow=users writes a policy that lets every signed-in user act, and no guest', () =>
+	workspace(async () => {
+		await makeResourceCommand('Note', '--crud', '--allow=users');
+		const policy = await readFile('src/policies/NotePolicy.ts', 'utf8');
+
+		// Each of the five actions asks for a user, and none for an administrator.
+		expect(policy.match(/return user !== null;/g)).toHaveLength(5);
+		expect(policy.match(/return /g)).toHaveLength(5);
+		expect(policy).not.toContain('Admin');
+	}));
+
 test('generated policies and tests follow the tenancy of the application', () =>
 	workspace(async () => {
 		await makeResourceCommand('Shop/Product', '--crud');

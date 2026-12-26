@@ -5,6 +5,7 @@ import { generateTotp } from '#core/security/totp';
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
+import { fixtureUserObserver } from '../../helpers/fixtureObserver';
 import { seedGeneratedApp } from '../../helpers/seedGeneratedApp';
 
 function requiredServer<T>(server: T | undefined): T {
@@ -13,31 +14,6 @@ function requiredServer<T>(server: T | undefined): T {
 	}
 
 	return server;
-}
-
-async function prepareObserverFixture(app: string): Promise<void> {
-	const path = join(app, 'src/models/User.ts');
-
-	let source = await readFile(path, 'utf8');
-
-	source =
-		'import {createServiceToken} from "#core/contracts/token";\nimport {valueService} from "#core/contracts/services";\nimport type {ModelObserver} from "#core/database/definitions";\n' +
-		source;
-	source = source
-		.replace(
-			'class User extends defineAccountModel(',
-			'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends defineAccountModel(',
-		)
-		.replace('}) {}', '}) {\n  static $observers = [FixtureObserver];\n}');
-
-	if (
-		!source.includes('const FixtureObserver=') ||
-		!source.includes('static $observers = [FixtureObserver]')
-	) {
-		throw new Error('Generated observer fixture did not match the User model class.');
-	}
-
-	await writeFile(path, source);
 }
 
 import type { ExecutionPersistence, PersistenceInvocation } from '#core/contracts/persistence';
@@ -2304,10 +2280,11 @@ export default probeModule;
 					SCIM_TENANT_TOKENS: '1:fixture-scim-one,2:fixture-scim-two',
 					REDIS_URL: '',
 				});
-				await prepareObserverFixture(app);
+				const observer = await fixtureUserObserver(app);
+
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+				const { User } = await import(join(app, 'src/models/User.ts'));
 
 				const { hashPassword } = await import('#core/auth/password');
 
@@ -2315,30 +2292,29 @@ export default probeModule;
 
 				let observedTargetId: number | undefined;
 
+				Object.assign(observer, {
+					updated(model: { get(key: string): unknown }) {
+						if (failObserver === 'update' && model.get('id') === observedTargetId) {
+							throw new Error('injected SCIM update observer failure');
+						}
+					},
+					created(model: { get(key: string): unknown }) {
+						if (
+							failObserver === 'create' &&
+							model.get('email') === 'rollback-created@example.test'
+						) {
+							throw new Error('injected SCIM create observer failure');
+						}
+					},
+					deleted(model: { get(key: string): unknown }) {
+						if (failObserver === 'delete' && model.get('id') === observedTargetId) {
+							throw new Error('injected SCIM delete observer failure');
+						}
+					},
+				});
+
 				const boot = await bootstrapOnFreePort(bootGenerated, {
 					migrate: true,
-					services: [
-						fixtureObserverService({
-							updated(model: { get(key: string): unknown }) {
-								if (failObserver === 'update' && model.get('id') === observedTargetId) {
-									throw new Error('injected SCIM update observer failure');
-								}
-							},
-							created(model: { get(key: string): unknown }) {
-								if (
-									failObserver === 'create' &&
-									model.get('email') === 'rollback-created@example.test'
-								) {
-									throw new Error('injected SCIM create observer failure');
-								}
-							},
-							deleted(model: { get(key: string): unknown }) {
-								if (failObserver === 'delete' && model.get('id') === observedTargetId) {
-									throw new Error('injected SCIM delete observer failure');
-								}
-							},
-						}),
-					],
 					mode: 'http',
 					server: { native: { hostname: '127.0.0.1' } },
 				});
@@ -2357,7 +2333,6 @@ export default probeModule;
 						command = await bootGenerated({
 							mode: 'command',
 							migrate: false,
-							services: [fixtureObserverService({})],
 						});
 
 						if (!command.operations) {
@@ -2731,10 +2706,11 @@ export default probeModule;
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 			});
-			await prepareObserverFixture(app);
+			const observer = await fixtureUserObserver(app);
+
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { AuthOneTimeToken } = await import(
 				Bun.resolveSync('#bootstrap/auth/accountModels', app)
@@ -2751,6 +2727,14 @@ export default probeModule;
 
 			const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
 
+			Object.assign(observer, {
+				updated(model: { get(key: string): unknown }) {
+					if (Number(model.get('id')) === observerFailureId) {
+						throw new Error('injected verification observer failure');
+					}
+				},
+			});
+
 			const boot = await bootstrapOnFreePort(bootGenerated, {
 				authEventLogger: {
 					info: (_message: string, context?: Record<string, unknown>) => {
@@ -2759,15 +2743,6 @@ export default probeModule;
 					warn: () => {},
 				},
 				migrate: true,
-				services: [
-					fixtureObserverService({
-						updated(model: { get(key: string): unknown }) {
-							if (Number(model.get('id')) === observerFailureId) {
-								throw new Error('injected verification observer failure');
-							}
-						},
-					}),
-				],
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});

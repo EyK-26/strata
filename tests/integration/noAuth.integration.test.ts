@@ -43,6 +43,7 @@ test('an application without auth migrates and serves anonymous visitors', async
 			models: [],
 			policies: [NotePolicy],
 			listeners: [],
+			observers: [],
 			providers: [],
 			jobs: [],
 			modules: [],

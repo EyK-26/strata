@@ -106,6 +106,9 @@ test('occupied native listen preserves original rejection and discharges only th
 
 		expect(Object.getOwnPropertyDescriptor(error, 'code')?.value).toBe('EADDRINUSE');
 		expect(Object.getOwnPropertyDescriptor(error, 'syscall')?.value).toBe('listen');
+		expect(Reflect.get(Object(error), 'message')).toMatch(
+			/^Cannot listen on 127\.0\.0\.1:\d+: .*\. Stop what uses the port, or set PORT\.$/s,
+		);
 		const result = await app.stop();
 
 		expect(result.successful).toBe(true);

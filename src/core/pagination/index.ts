@@ -54,7 +54,11 @@ interface KeysetCursor {
 
 interface KeysetOptions<TEntity> {
 	perPage: number;
-	orderBy: readonly { column: KeysetColumn<TEntity>; direction: 'asc' | 'desc' }[];
+	/** Directions as `orderBy` takes them; ascending when omitted. */
+	orderBy: readonly {
+		column: KeysetColumn<TEntity>;
+		direction?: 'ASC' | 'DESC' | 'asc' | 'desc';
+	}[];
 	cursor?: KeysetCursor;
 }
 

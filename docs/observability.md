@@ -18,7 +18,7 @@ export default {
 } satisfies NamedCommand;
 ```
 
-Lines carry `requestId`, `traceId`, `spanId`, `tenantId` and `route` when known. Request lines hold method, status and duration, never headers, bodies or addresses. Fields that look like secrets, payloads or email addresses are redacted, but that works on key names only: do not put secrets in messages. Pass errors as `{ error }`. `services.logger` hides their messages and stacks in production. A request answering 500 logs the original error.
+Lines carry `requestId`, `traceId`, `spanId`, `tenantId` and `route` when known. Request lines hold method, status and duration, never headers, bodies or addresses. Fields that look like secrets, payloads or email addresses are redacted, but that works on key names only: do not put secrets in messages. Pass errors as `{ error }`. `services.logger` hides their messages and stacks in production. A request answering 500 logs the original error. In development that line carries the same hint as the error page, such as the `bun strata migrate` to run when the schema is behind.
 
 `logging` in `defineApplication` takes `maxEntries` (256), `maxBytes` (256 KiB), `flushTimeoutMs` (1000), and your own `sink` (`write(line, level)`, optional `flush` and `close`; add `closeSink: true` to have it closed). A full buffer drops new lines, errors too. Logs are not an [audit](audit.md) trail.
 

@@ -118,6 +118,7 @@ Each test starts with them empty.
 | What          | Use                                                                            |
 | ------------- | ------------------------------------------------------------------------------ |
 | Mail          | `app.mail.sent()`, `assertSent(predicate)`, `assertNothingSent()`              |
+| Notifications | `app.notifications.assertSent(predicate)`, `sent()`; channels still deliver    |
 | Jobs          | `app.queue.assertPushed(Job, payload)`; `app.queue.fake()` stops them running  |
 | Events        | `app.events.assertDispatched(name)`; `app.events.fake()` stops listeners       |
 | Files         | `app.storage.assertExists(path)`, `assertMissing`, `assertNothingStored()`     |

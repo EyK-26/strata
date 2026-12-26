@@ -878,6 +878,10 @@ function openWebServer<T>(
 			ownership?.bindRejected();
 		}
 
+		if (isNativeListenConflict(error)) {
+			explainListenConflict(error, Reflect.get(nativeOptions, 'hostname'), configuration.port);
+		}
+
 		throw error;
 	}
 	ownership?.acquired(server);
@@ -957,6 +961,20 @@ function isNativeListenConflict(error: unknown): boolean {
 		);
 	} catch {
 		return false;
+	}
+}
+
+/** The advice `strata dev` gives, on the error itself, which keeps its code for callers. */
+function explainListenConflict(error: unknown, hostname: unknown, port: unknown): void {
+	const host = typeof hostname === 'string' ? hostname : '0.0.0.0';
+
+	if (Error.isError(error)) {
+		// A frozen error keeps its own message.
+		Reflect.set(
+			error,
+			'message',
+			`Cannot listen on ${host}:${String(port)}: ${error.message}. Stop what uses the port, or set PORT.`,
+		);
 	}
 }
 

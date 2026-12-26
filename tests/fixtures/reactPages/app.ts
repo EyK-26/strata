@@ -191,6 +191,7 @@ async function startPagesApp(
 			providers: [],
 			modules: [],
 			listeners: [],
+			observers: [],
 			schedule() {},
 		},
 	});

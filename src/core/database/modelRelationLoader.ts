@@ -1,5 +1,5 @@
 import { Model } from './model';
-import { getModelBinding } from './modelAccess';
+import { getModelBinding, holdModel } from './modelAccess';
 import { BelongsToRelationQuery } from './relations/belongsTo';
 import { BelongsToManyRelationQuery } from './relations/belongsToMany';
 import { HasManyRelationQuery } from './relations/hasMany';
@@ -127,6 +127,13 @@ async function eagerLoadOnModels(
 		);
 
 		return;
+	}
+
+	// Relations already loaded are traversed too, so every owner on the way is held.
+	for (const model of models) {
+		if (model instanceof Model) {
+			holdModel(model);
+		}
 	}
 
 	const grouped = new Map<string, string[]>();

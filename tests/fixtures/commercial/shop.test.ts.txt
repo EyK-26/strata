@@ -385,7 +385,7 @@ test('workspace storefront and account recovery', async () => {
 		}
 
 		worker = await bootApplication(application, { mode: 'worker', environment });
-		registerReceipts(worker, environment);
+		registerReceipts(worker);
 		const categories = async (headers: HeadersInit) =>
 			(await request(categoriesPath, 200, { headers })).json();
 		assert.deepEqual(await categories(member), [{ id: 1, name: 'Apparel' }]);
@@ -396,7 +396,7 @@ test('workspace storefront and account recovery', async () => {
 		await request(rename, 403, json('PATCH', member, { name: 'Member edit' }));
 		await request(rename, 422, json('PATCH', admin, { name: '' }));
 		await request(rename, 200, json('PATCH', admin, { name: 'Seasonal apparel' }));
-		const enqueue = registerReceipts(app, environment);
+		const enqueue = registerReceipts(app);
 		const schedule = receiptSchedule(app, 1, enqueue);
 		const now = new Date();
 		const settings = {

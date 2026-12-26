@@ -5,7 +5,7 @@ import type { KeysetOptions } from '../pagination/index.ts';
 import type { BoundModel, ModelBinding, ModelDefinition, ModelState } from './definitions';
 import { isUniqueConstraintError, QueryInputError, RecordNotFoundError } from './errors';
 import { Model } from './model.ts';
-import { getModelBinding, inspectModelState } from './modelAccess.ts';
+import { followModel, getModelBinding, inspectModelState } from './modelAccess.ts';
 import {
 	applyCasts,
 	filterMassAssignable,
@@ -254,7 +254,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		return this.hydrate(attributes, false);
 	}
 	bind(source: NoInfer<M>): M {
-		const sourceBinding = getModelBinding(source);
+		const sourceBinding = followModel(source);
 
 		const from = getBindingPorts(sourceBinding);
 

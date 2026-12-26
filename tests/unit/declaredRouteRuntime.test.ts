@@ -22,9 +22,11 @@ import {
 	view,
 } from '#bootstrap/routes';
 import { createInProcessHandler } from '#bootstrap/web/server';
+import type { AbilityChecker } from '#core/auth/abilityChecker';
 import type { AuthUser } from '#core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '#core/auth/authOutcome';
 import { Policy, PolicyGate } from '#core/auth/policy';
+import { createTokenAbilityChecker } from '#core/auth/tokenAbilityChecker';
 import { CacheRepository } from '#core/cache/repository';
 import { SimpleCache } from '#core/cache/simpleCache';
 import { SimpleCacheStore } from '#core/cache/simpleCacheStore';
@@ -217,6 +219,7 @@ async function serve(
 		verification = false,
 		etags = true,
 		tenancy = 'rls' as 'none' | 'rls',
+		checker = { tokenCan: () => true, requireAbility: () => undefined } as AbilityChecker,
 	} = {},
 ): Promise<void> {
 	const container = new ServiceContainer();
@@ -234,10 +237,7 @@ async function serve(
 		container.set(CORE_POLICY_REGISTRY_TOKEN, gate);
 	}
 
-	container.set(CORE_ABILITY_CHECKER_TOKEN, {
-		tokenCan: () => true,
-		requireAbility: () => undefined,
-	});
+	container.set(CORE_ABILITY_CHECKER_TOKEN, checker);
 	container.set(LABEL, { label: 'from the application' });
 	container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, { etagEnabled: etags });
 
@@ -300,12 +300,16 @@ async function serve(
 					metadata: () => {
 						let claimed: readonly string[] = [];
 
+						/** What only a role above member holds. */
+						let elevated: readonly string[] = [];
+
 						let membership: 'member' | 'owner' = 'member';
 
 						return {
 							authenticate: async (request) => {
 								claimed = (request.headers.get('x-test-abilities') ?? '').split(',');
 								membership = request.headers.has('x-test-owner') ? 'owner' : 'member';
+								elevated = request.headers.get('x-test-elevated')?.split(',') ?? [];
 
 								const id = Number(request.headers.get('x-test-user'));
 
@@ -330,7 +334,8 @@ async function serve(
 									: absentAuth;
 							},
 							memberships: async () => [{ organization_id: 1, role: membership }],
-							workspaceAbilities: () => claimed,
+							workspaceAbilities: (role) =>
+								role === 'member' ? claimed : [...claimed, ...elevated],
 							tenant: async (id) => ({ id, slug: `workspace-${id}` }),
 						};
 					},
@@ -802,7 +807,12 @@ describe('declared routes at runtime', () => {
 		expect((await request('/done')).headers.get('location')).toBe('/');
 		expect((await request('/nothing')).status).toBe(500);
 		expect((await request('/broken')).status).toBe(500);
-		expect((await request('/data')).status).toBe(500);
+		const log = await loggedBy(async () => {
+			expect((await request('/data')).status).toBe(500);
+		});
+
+		expect(log).toContain('is a web route: return view(), redirect() or a Response.');
+		expect(log).toContain('TypeError: Route');
 	});
 
 	// The pattern the guide shows for an invalid post.
@@ -1572,6 +1582,51 @@ describe('declared routes at runtime', () => {
 			expect((await request('/notify/ok', 1, { method: 'POST' })).status).toBe(200);
 			expect(effects).toEqual(['rollback,commit']);
 		});
+	});
+
+	test('says what an owner still lacks to use what the role grants', async () => {
+		const routes = defineRoutes({
+			manage: get('/manage', () => ({ ok: true }), { ability: 'workspace:manage' }),
+		});
+
+		const work = async ({ request }: Harness) => {
+			const ask = async (headers: Record<string, string>) => {
+				const response = await request('/manage', 1, {
+					headers: {
+						'x-test-abilities': 'things',
+						'x-test-elevated': 'workspace:manage',
+						...headers,
+					},
+				});
+
+				return { status: response.status, body: await response.json() };
+			};
+
+			const owner = { 'x-test-owner': '1' };
+
+			expect(await ask({ ...owner, 'x-test-mfa': '1' })).toMatchObject({
+				status: 403,
+				body: {
+					code: 'ability_withheld',
+					error:
+						'Your role in this workspace has the ability workspace:manage, which needs a verified email address.',
+				},
+			});
+			expect((await ask({ ...owner, 'x-test-verified': '1' })).body).toMatchObject({
+				error: expect.stringContaining('which needs multi-factor authentication.'),
+			});
+			expect((await ask(owner)).body).toMatchObject({
+				error: expect.stringContaining('multi-factor authentication and a verified email address.'),
+			});
+			expect((await ask({ ...owner, 'x-test-mfa': '1', 'x-test-verified': '1' })).status).toBe(200);
+			// A member's role does not grant it, and neither does a token's scope.
+			expect((await ask({})).body).toMatchObject({ code: 'token_ability_missing' });
+			expect((await ask({ ...owner, 'x-test-token': '7' })).body).toMatchObject({
+				code: 'token_ability_missing',
+			});
+		};
+
+		await serve(routes, work, undefined, { checker: createTokenAbilityChecker() });
 	});
 
 	test('tells a model without a declared output to declare one', async () => {

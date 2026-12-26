@@ -1,4 +1,3 @@
-export type { ModelObserver } from '#core/database/definitions';
 export { createFactory } from '#core/database/factory';
 export {
 	defineAccountModel,

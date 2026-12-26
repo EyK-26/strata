@@ -55,7 +55,7 @@ Never pass `undefined`: build optional filters with `when` or `if`. A missing wo
 | `update(values)`, `delete()`                                  | One statement for all matches. Returns the count; no observers.                                                     |
 | `explain()`                                                   | The PostgreSQL plan. `explain({ analyze: true })` runs it in a rolled-back transaction. Do not show plans to users. |
 
-`keysetPaginate` orders by columns that end with the primary key, and its `direction` is lower case:
+`keysetPaginate` orders by columns that end with the primary key, and `direction` takes `'asc'` or `'desc'` in either case, ascending when left out:
 
 ```ts
 // src/commands/ProductFeed.ts
@@ -135,7 +135,9 @@ export default {
 } satisfies NamedCommand;
 ```
 
-- Read the record **inside** the transaction. A model loaded before it cannot be saved in it.
+- A record can be read before a transaction and saved inside it, or the other way round. It stays with the workspace it was loaded or first used in: load it again in another one.
+- Build a query where you run it. One built before a transaction and run inside it is refused.
+- A helper that takes the database types it as `Database` from `@getstrata/framework/database`, which accepts the database of a command or job and a transaction: `async function rename(database: Database, name: string)`.
 - A nested `DB.transaction` is a savepoint. A failed statement rolls back its transaction even if you catch the error; put it in a nested transaction to continue.
 - `afterCommit` runs after the commit. If it fails, the data is already saved: do not repeat the write.
 - `lockForUpdate({ wait: "skipLocked" })` and `sharedLock()` need a transaction.
@@ -170,10 +172,11 @@ In tests, `DB.expectsDatabaseQueryCount(2, work)`, `DB.detectNPlusOne(work)` and
 
 ## What goes wrong
 
-| Message                                                  | Fix                                               |
-| -------------------------------------------------------- | ------------------------------------------------- |
-| `WHERE value for category_id must not be undefined`      | Omit the filter or pass `null`.                   |
-| `Invalid or duplicate keyset ordering column/direction.` | Use `asc` or `desc` and end with the primary key. |
-| `Database transaction scope is not active.`              | Read the record inside the transaction.           |
-| `Database operation failed.`                             | The error's `cause` is PostgreSQL's.              |
-| A number above `Number.MAX_SAFE_INTEGER` is refused      | Pass a `bigint` or a decimal string.              |
+| Message                                             | Fix                                                                                                   |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `WHERE value for category_id must not be undefined` | Omit the filter or pass `null`.                                                                       |
+| `Invalid or duplicate keyset ordering column.`      | Use each column once and end with the primary key.                                                    |
+| `Invalid ordering direction: expected asc or desc.` | Pass `'asc'` or `'desc'`.                                                                             |
+| `Database transaction scope is not active.`         | A query built outside a transaction ran inside it, or after its own ended. Build it where you run it. |
+| `Database operation failed.`                        | The error's `cause` is PostgreSQL's.                                                                  |
+| A number above `Number.MAX_SAFE_INTEGER` is refused | Pass a `bigint` or a decimal string.                                                                  |

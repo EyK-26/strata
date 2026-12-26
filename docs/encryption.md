@@ -56,6 +56,11 @@ Pending workspace invitations stop working: invite again. Turning it off later i
 
 Registration, sign-in and the other account routes handle the encryption. In a command or seeder, create users with `accounts.create`. Your own writes to `users` must not put a plain address in `email`.
 
+Find an account with `User.findByEmail(email)`. With encryption on, a filter on `email` or
+`users.email` of the account model is refused, also through a relation, `whereHas`, or an `exists` or
+`unique` rule. A join from another model and your own SQL are not refused: they compare ciphertext
+and find nothing.
+
 ## Rotate keys
 
 1. Add the new key to `encryptionKeys`, keep the old ones, and deploy to every process. `activeKeyId` stays.

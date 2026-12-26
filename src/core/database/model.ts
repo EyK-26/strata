@@ -63,7 +63,9 @@ import { serializeModel } from './modelSerialization.ts';
 import {
 	currentModelSession,
 	getBindingPorts,
+	recordBinding,
 	runSelectedModelSession,
+	scopeWorkspace,
 	takeHydrationState,
 } from './ormInternal';
 import {
@@ -293,6 +295,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#revealed: Set<string>;
 	#appended: string[];
 	#binding: ModelBinding<TEntity, PrimaryKey>;
+	/** The workspace this record was loaded or made in. */
+	#workspace: number | undefined;
 
 	constructor(state: ModelState<TEntity>, binding: ModelBinding<TEntity, PrimaryKey>) {
 		if (
@@ -308,6 +312,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		}
 
 		this.#binding = binding;
+		this.#workspace = scopeWorkspace(binding);
 		const owned = takeHydrationState(state);
 
 		this.#attributes = (owned ? state.attributes : snapshotAttributes(state.attributes)) as TEntity;
@@ -323,9 +328,25 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return this.#attributes;
 	}
 
+	/** Before every operation on the record; see `recordBinding`. */
+	#follow(): ModelBinding<TEntity, PrimaryKey> {
+		this.#binding = recordBinding(this, this.#binding, this.#workspace);
+
+		return this.#binding;
+	}
+
+	/** Loaded relations hold rows of one workspace, so the record stays with it from then on. */
+	#hold(): void {
+		const binding = this.#follow();
+
+		this.#workspace ??= scopeWorkspace(binding);
+	}
+
 	static {
 		installModelAccess({
 			binding: (entity) => entity.#binding,
+			follow: (entity) => entity.#follow(),
+			hold: (entity) => entity.#hold(),
 			state: (entity) => ({
 				attributes: snapshotAttributes(entity.#attributes),
 				original: snapshotAttributes(entity.#originalAttributes),
@@ -488,7 +509,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	makeHidden(...keys: string[]): this {
-		getBindingPorts(this.#binding).assertEditable(this);
+		getBindingPorts(this.#follow()).assertEditable(this);
 		for (const key of keys) {
 			this.#revealed.delete(key);
 			this.#hiddenOverrides.add(key);
@@ -498,7 +519,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	makeVisible(...keys: string[]): this {
-		getBindingPorts(this.#binding).assertEditable(this);
+		getBindingPorts(this.#follow()).assertEditable(this);
 
 		for (const key of keys) {
 			this.#hiddenOverrides.delete(key);
@@ -509,7 +530,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	append(...keys: string[]): this {
-		getBindingPorts(this.#binding).assertEditable(this);
+		getBindingPorts(this.#follow()).assertEditable(this);
 		this.#appended.push(...keys);
 
 		return this;
@@ -523,6 +544,12 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		input: A,
 		work: (attributes: TEntity, id: TEntity[PrimaryKey], captured: A) => V | Promise<V>,
 	): Promise<V> {
+		try {
+			this.#follow();
+		} catch (error) {
+			return Promise.reject(error);
+		}
+
 		getBindingPorts(this.#binding).assertEditable(this);
 		let attributes: TEntity;
 
@@ -617,7 +644,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	/** Fetch a separate instance under the current binding and scopes. */
 	fresh(): Promise<this | null>;
 	async fresh(): Promise<Model<TEntity, PrimaryKey> | null> {
-		getBindingPorts(this.#binding).assertActive();
+		getBindingPorts(this.#follow()).assertActive();
 
 		return this.#exists ? modelFacade(this).find(persistedModelKey(this.#port())) : null;
 	}
@@ -625,6 +652,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	/** Copy assignable public columns into a new unsaved model in the same binding. */
 	replicate(...except: (keyof TEntity & string)[]): this;
 	replicate(...except: (keyof TEntity & string)[]): Model<TEntity, PrimaryKey> {
+		this.#follow();
+
 		return replicateModel(this, this.#attributes, this.#hiddenOverrides, except);
 	}
 
@@ -714,6 +743,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): Promise<this & Record<Alias, TChild[]>> {
+		this.#hold();
+
 		return loadHasManyInto(this, this.#port(), as, relation, childTable, options);
 	}
 
@@ -729,6 +760,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		childTable: TableQuery<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): Promise<this & Record<Alias, TChild | undefined>> {
+		this.#hold();
+
 		return loadHasOneInto(this, this.#port(), as, relation, childTable, options);
 	}
 
@@ -743,6 +776,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		parentTable: TableQuery<TParent, OwnerKey>,
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 	): Promise<this & Record<Alias, TParent | undefined>> {
+		this.#hold();
+
 		return loadBelongsToInto(this, this.#port(), as, relation, parentTable, options);
 	}
 
@@ -768,6 +803,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		relatedTable: TableQuery<TRelated, RelatedKey>,
 		options: Omit<QueryOptions<TRelated>, 'where'> = {},
 	): Promise<this & Record<Alias, TRelated[]>> {
+		this.#hold();
+
 		return loadBelongsToManyInto(this, this.#port(), as, relation, relatedTable, options);
 	}
 
@@ -799,7 +836,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| HasManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<HasManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildHasMany(this, this.#binding.table, related, foreignKey, localKey);
+		return buildHasMany(this, this.#follow().table, related, foreignKey, localKey);
 	}
 
 	hasOne<C extends AnyModelClass>(
@@ -830,7 +867,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| HasOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<HasOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildHasOne(this, this.#binding.table, related, foreignKey, localKey);
+		return buildHasOne(this, this.#follow().table, related, foreignKey, localKey);
 	}
 
 	belongsTo<C extends AnyModelClass>(
@@ -861,6 +898,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| BelongsToRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<BelongsToRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
+		this.#follow();
+
 		return buildBelongsTo(this, related, foreignKey, ownerKey);
 	}
 
@@ -914,7 +953,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		| ModelRelation<HasManyThroughRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
 		return buildHasManyThrough(
 			this,
-			this.#binding.table,
+			this.#follow().table,
 			related,
 			through,
 			firstKey,
@@ -962,7 +1001,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		  > {
 		return buildBelongsToMany(
 			this,
-			this.#binding.table,
+			this.#follow().table,
 			related,
 			pivotTable,
 			foreignPivotKey,
@@ -1004,7 +1043,15 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| MorphManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<MorphManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildMorphMany(this, this.#binding.table, related, morphName, typeKey, idKey, morphType);
+		return buildMorphMany(
+			this,
+			this.#follow().table,
+			related,
+			morphName,
+			typeKey,
+			idKey,
+			morphType,
+		);
 	}
 
 	morphOne<C extends AnyModelClass>(
@@ -1041,7 +1088,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	):
 		| MorphOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>
 		| ModelRelation<MorphOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey>, M> {
-		return buildMorphOne(this, this.#binding.table, related, morphName, typeKey, idKey, morphType);
+		return buildMorphOne(this, this.#follow().table, related, morphName, typeKey, idKey, morphType);
 	}
 
 	morphTo(
@@ -1053,14 +1100,20 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		typeKey?: keyof TEntity & string,
 		idKey?: keyof TEntity & string,
 	): MorphToRelationQuery<TEntity, PrimaryKey> {
+		this.#follow();
+
 		return buildMorphTo(this, relatedByType, morphName, typeKey, idKey);
 	}
 
 	load(...names: ModelRelationInput<this>[]): Promise<this> {
+		this.#hold();
+
 		return loadRelations(this, this.#port(), names);
 	}
 
 	loadMissing(...names: ModelRelationInput<this>[]): Promise<this> {
+		this.#hold();
+
 		return loadRelations(this, this.#port(), names, true);
 	}
 
@@ -1073,6 +1126,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	setLoaded(name: string, value: unknown): this {
+		this.#hold();
 		getBindingPorts(this.#binding).assertEditable(this);
 		this.#loadedRelations[name] = value;
 
@@ -1080,14 +1134,14 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	set<K extends keyof TEntity>(key: K, value: TEntity[K]): this {
-		getBindingPorts(this.#binding).assertEditable(this);
+		getBindingPorts(this.#follow()).assertEditable(this);
 		this.#attributes[key] = value;
 
 		return this;
 	}
 
 	fill(values: Partial<TEntity>): this {
-		getBindingPorts(this.#binding).assertEditable(this);
+		getBindingPorts(this.#follow()).assertEditable(this);
 		const facade = modelFacade(this);
 
 		Object.assign(
@@ -1099,7 +1153,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	mergeAttributes(patch: Partial<TEntity>): this {
-		getBindingPorts(this.#binding).assertEditable(this);
+		getBindingPorts(this.#follow()).assertEditable(this);
 		Object.assign(this.attributes, patch);
 
 		return this;

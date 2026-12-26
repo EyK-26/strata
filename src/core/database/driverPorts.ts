@@ -42,7 +42,20 @@ type DatabaseDefinition = Readonly<{
 	)[];
 	modelEffects?: readonly import('./definitions').ModelEffectsDeclaration[];
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];
+	/** How the account model stores and finds email addresses. */
+	accountEmails?: AccountEmails;
 }>;
+
+interface AccountEmails {
+	readonly model: import('./modelAuthoring').AnyModelClass;
+	/** Read when a query needs it: the keys may only be wanted then. */
+	readonly rule: () => Readonly<{
+		/** `email` holds ciphertext, so no query may filter on it. */
+		sealed: boolean;
+		/** The predicate that finds an account by this address. */
+		where: (email: string) => Readonly<{ email?: string; email_lookup?: string }>;
+	}>;
+}
 
 type TransactionCharacteristics = Readonly<{
 	isolation?: 'read uncommitted' | 'read committed' | 'repeatable read' | 'serializable';
@@ -144,6 +157,7 @@ interface RawPool {
 }
 
 export type {
+	AccountEmails,
 	DatabasePoolMetrics,
 	DatabasePoolSnapshot,
 	CheckoutOptions,

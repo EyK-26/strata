@@ -21,6 +21,7 @@ import {
 import { loadGeneratedApp } from '../../../scripts/generated-app';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
+import { fixtureUserObserver } from '../../helpers/fixtureObserver';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -37,29 +38,6 @@ type FixtureUserRow = Record<string, unknown> & {
 	email: string;
 	password: string;
 };
-
-async function installObserverFixture(app: string): Promise<void> {
-	const path = join(app, 'src/models/User.ts');
-
-	let source = await readFile(path, 'utf8');
-
-	source =
-		'import {createServiceToken} from "#core/contracts/token";\nimport {valueService} from "#core/contracts/services";\nimport type {ModelObserver} from "#core/database/definitions";\n' +
-		source;
-	source = source.replace(
-		/class User extends (defineAccountModel\(\{.*?\}\)) \{\}/s,
-		'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends $1 {\n  static $observers = [FixtureObserver];\n}',
-	);
-
-	if (
-		!source.includes('const FixtureObserver=') ||
-		!source.includes('static $observers = [FixtureObserver]')
-	) {
-		throw new Error('Generated observer fixture did not match the User model class.');
-	}
-
-	await writeFile(path, source);
-}
 
 const original = { ...process.env };
 
@@ -115,7 +93,6 @@ postgresAdminTest(
 				layers: fixtureLayers(flags),
 				templateRoot: resolveTemplateRoot(),
 			});
-			await installObserverFixture(app);
 			const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 			await useRepositoryPackages(pkg, app);
@@ -149,28 +126,27 @@ postgresAdminTest(
 				SCIM_BEARER_TOKEN: '',
 				SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
 			});
+			const hooks = await fixtureUserObserver(app);
+
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			let rejectUpdate = false;
 
 			let observedUserId: number | undefined;
 
-			const observer = fixtureObserverService({
-				updated(model: { get(key: string): unknown }) {
-					if (rejectUpdate && model.get('id') === observedUserId) {
-						throw new Error('injected SCIM observer failure');
-					}
-				},
-			});
+			hooks.updated = (model) => {
+				if (rejectUpdate && model.get('id') === observedUserId) {
+					throw new Error('injected SCIM observer failure');
+				}
+			};
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
 				bootGenerated({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
-					services: [observer],
 				}),
 			);
 
@@ -203,7 +179,7 @@ postgresAdminTest(
 
 			try {
 				expect(boot.operations).toBeUndefined();
-				command = await bootGenerated({ migrate: false, mode: 'command', services: [observer] });
+				command = await bootGenerated({ migrate: false, mode: 'command' });
 
 				if (!command?.operations) {
 					throw new Error('Missing fixture operations invocation.');

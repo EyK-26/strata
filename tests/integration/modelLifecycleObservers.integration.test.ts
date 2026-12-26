@@ -6,6 +6,7 @@ import {
 	type AfterCommitModelListener,
 	modelEffects,
 	type ModelObserver,
+	modelObserverEffects,
 	type TransactionalModelListener,
 } from '#core/database/definitions';
 import { RecordNotFoundError } from '#core/database/errors';
@@ -25,7 +26,6 @@ class Note extends defineModel({
 }) {
 	static $timestamps = false;
 	static $fillable = ['label'];
-	static $observers = [First, Second];
 }
 
 type Row = ModelAttributes<Note>;
@@ -148,22 +148,26 @@ async function usingModels(
 			definition: {
 				default: 'main',
 				models: [Note],
-				modelEffects: listeners
-					? [
-							modelEffects(Note, [
-								{
-									action: 'restored',
-									...(listeners === true ? { transactional: DuringRestore } : {}),
-									afterCommit: AfterRestore,
-								},
-								{
-									action: 'force-deleted',
-									...(listeners === true ? { transactional: DuringForce } : {}),
-									afterCommit: AfterForce,
-								},
-							]),
-						]
-					: [],
+				modelEffects: [
+					modelObserverEffects(Note, First),
+					modelObserverEffects(Note, Second),
+					...(listeners
+						? [
+								modelEffects(Note, [
+									{
+										action: 'restored',
+										...(listeners === true ? { transactional: DuringRestore } : {}),
+										afterCommit: AfterRestore,
+									},
+									{
+										action: 'force-deleted',
+										...(listeners === true ? { transactional: DuringForce } : {}),
+										afterCommit: AfterForce,
+									},
+								]),
+							]
+						: []),
+				],
 			},
 			services,
 			observe: ({ text }) => {

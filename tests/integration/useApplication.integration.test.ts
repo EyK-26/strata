@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 
 import { RedisClient, SQL } from 'bun';
 
-import { defineDurableListener } from '#bootstrap/listeners';
+import { defineDurableListener, defineObserver } from '#bootstrap/listeners';
 import {
 	CACHE_TOKEN,
 	EVENTS_TOKEN,
@@ -16,14 +16,17 @@ import {
 } from '#core/contracts/serviceTokens';
 import { resourceService, type ServiceDeclaration, valueService } from '#core/contracts/services';
 import { createServiceToken } from '#core/contracts/token';
-import { defineAccountModel, defineModel, field } from '#core/database/model';
+import { DB, defineAccountModel, field } from '#core/database/model';
+import { Notification } from '#core/notifications/index';
 import { Job } from '#core/queue/index';
 import { safeFetch } from '#core/security/safeFetch';
 
 import { buildApplication, defineApplication } from '../../src/bootstrap/application/definition';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { defineJob } from '../../src/bootstrap/jobs';
 import { defineEventListener } from '../../src/bootstrap/listeners';
 import * as moduleServices from '../../src/bootstrap/moduleServices';
+import { APPLICATION_INVOKE } from '../../src/bootstrap/moduleServices';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from '../../src/bootstrap/rateLimit';
 import { defineRoutes, get, post } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
@@ -31,12 +34,48 @@ import { prepareTestDatabase } from '../../src/bootstrap/testing/database';
 import { errorLine, startTestApplication } from '../../src/bootstrap/testing/harness';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { observed, Plan, Project } from '../helpers/harnessProject';
 
 const password = 'dev-harness-password';
 
 const handled: string[] = [];
 
 const ran: string[] = [];
+
+/** What the `database` channel and the application's own channel were asked to deliver. */
+const notified: string[] = [];
+
+class Welcome extends Notification {
+	override via() {
+		return ['mail', 'database', 'pager'];
+	}
+
+	override toMail() {
+		return { subject: 'Welcome', body: 'Hello' };
+	}
+
+	override toDatabase() {
+		return { type: 'welcome', title: 'Welcome', body: 'Hello' };
+	}
+}
+
+class Failing extends Notification {
+	override via() {
+		return ['pager', 'broken', 'mail'];
+	}
+
+	override toMail() {
+		return { subject: 'Never', body: 'Hello' };
+	}
+}
+
+/** As an author sends one: from a job, which is published after the commit. */
+const Notify = defineJob({
+	name: 'harness.notify',
+	async handle(payload: { userId: number }, _context, { notifications }) {
+		await notifications.send({ id: payload.userId, email: 'notified@example.test' }, new Welcome());
+	},
+});
 
 class Greet extends Job<{ name: string }> {
 	static override readonly jobName = 'harness.greet';
@@ -141,6 +180,11 @@ export default defineMigration({
 			table.text('note').nullable();
 		});
 		${rls ? "schema.enableTenantRls('projects');" : ''}
+		schema.create('plans', (table) => {
+			table.id();
+			table.string('name', 255);
+			table.string('label', 255).nullable();
+		});
 	},
 	down() {},
 });`,
@@ -183,13 +227,13 @@ class User extends defineAccountModel({ fields: { tenant_id: field.number() } })
 
 class Plain extends defineAccountModel({ fields: {} }) {}
 
-class Project extends defineModel({
-	table: 'projects',
-	fields: { id: field.number(), name: field.string(), note: field.nullable(field.string()) },
-}) {
-	static $fillable = ['name', 'note'] as const;
-	static $timestamps = false;
-}
+const refusing = defineObserver(Project, {
+	created(project) {
+		if (project.get('name') === 'Refused') {
+			throw new Error('not wanted');
+		}
+	},
+});
 
 function definition(rls: boolean) {
 	return defineApplication({
@@ -205,9 +249,38 @@ function definition(rls: boolean) {
 			// An application with workspace grants admits only members to a workspace.
 			...(rls ? { workspaceGrants: { owner: [], admin: [], member: ['greetings:read'] } } : {}),
 		}),
+		notifications: {
+			database: {
+				async create({ userId }) {
+					notified.push(`database ${userId}`);
+
+					return {};
+				},
+			},
+			channels: {
+				pager: { send: async () => void notified.push('pager') },
+				broken: {
+					send: async () => {
+						throw new Error('the pager service is down');
+					},
+				},
+			},
+		},
+		// A table every workspace shares.
+		runtimeGrants: {
+			plans: { privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], shared: true },
+		},
 		register: {
-			models: [Project],
+			models: [Project, Plan],
+			// The other applications leave src/observers to discovery.
+			...(rls ? { observers: [refusing] } : {}),
 			listeners: [
+				defineEventListener('harness.welcome', async (recipient, _context, services) => {
+					await services.notifications.send(
+						recipient as { id: number; email: string },
+						new Welcome(),
+					);
+				}),
 				defineEventListener('harness.said', (payload) => void handled.push(`event ${payload}`)),
 				defineDurableListener({
 					name: 'harness.stored',
@@ -219,7 +292,7 @@ function definition(rls: boolean) {
 				{
 					name: 'greetings',
 					...(rls ? {} : { abilities: { member: ['greetings:read'] } }),
-					jobs: [Greet, Idle],
+					jobs: [Greet, Idle, Notify],
 					schedule(schedule) {
 						schedule.task('17 * * * *', 'greetings.hourly', async () => {
 							ran.push('hourly');
@@ -254,8 +327,362 @@ function definition(rls: boolean) {
 				projects: get('/projects/:id', ({ params }) => Response.json({ id: params.id }), {
 					auth: 'required',
 				}),
+				rename: post(
+					'/projects/:id/rename',
+					async ({ params }) => {
+						const project = await Project.findOrFail(Number(params.id));
+
+						await DB.transaction(() => project.update({ name: 'Renamed' }));
+						// The same record, after the transaction that wrote it.
+						await project.update({ note: 'after' });
+
+						return Response.json({ name: project.get('name') });
+					},
+					{ auth: 'required' },
+				),
 			}),
 		},
+	});
+}
+
+/** A record follows the model scope it is used in, so it is not tied to the one that read it. */
+function recordsAcrossTransactions(app: ReturnType<typeof useApplication>): void {
+	const make = () => app.run(() => Project.create({ name: 'Roof', note: null }));
+
+	const stored = (id: number) => app.run(async () => (await Project.findOrFail(id)).data);
+
+	test('a record read before a transaction is written inside it, in a request', async () => {
+		const project = await make();
+
+		(await app.actingAs(await app.user()).post(`/api/v1/projects/${project.id}/rename`, {}))
+			.assertOk()
+			.assertJson({ name: 'Renamed' });
+		expect(await stored(project.id)).toMatchObject({ name: 'Renamed', note: 'after' });
+	});
+
+	test('a record is written in nested and parallel transactions and rolls back with them', async () => {
+		const { id } = await make();
+
+		await app.run(async () => {
+			const project = await Project.findOrFail(id);
+
+			await DB.transaction(() => DB.transaction(() => project.update({ name: 'Nested' })));
+			await expect(
+				DB.transaction(async () => {
+					await project.update({ note: 'undone' });
+					throw new Error('stop');
+				}),
+			).rejects.toThrow('stop');
+			// The record is as the database is: the write that rolled back is pending again.
+			expect(project.isDirty('note')).toBe(true);
+			await project.refresh();
+			await Promise.all([
+				DB.transaction(() => project.update({ note: 'one' })),
+				expect(DB.transaction(() => project.update({ note: 'two' }))).rejects.toThrow(),
+			]);
+			await DB.transaction(() => project.delete());
+		});
+		await app.assertDatabaseCount('projects', 0);
+	});
+
+	test('a record of a finished transaction or an earlier scope stays usable', async () => {
+		const { id } = await make();
+
+		const inside = await app.run(() => DB.transaction(() => Project.findOrFail(id)));
+
+		await app.run(async () => {
+			await inside.update({ name: 'Later' });
+			await DB.transaction(() => {
+				inside.set('note', 'set');
+
+				return inside.save();
+			});
+			expect((await DB.transaction(() => inside.fresh()))?.get('note')).toBe('set');
+		});
+		expect(await stored(id)).toMatchObject({ name: 'Later', note: 'set' });
+	});
+}
+
+/** `findByEmail` finds as sign-in does, whether or not addresses are encrypted. */
+function accountsByEmail(
+	app: ReturnType<typeof useApplication>,
+	Account: typeof User | typeof Plain,
+	sealed: boolean,
+): void {
+	test(`a notification reaches a user record, its address ${sealed ? 'encrypted' : 'in plain text'}`, async () => {
+		notified.length = 0;
+		const user = await app.user();
+
+		await app.run(async () => {
+			const record = await Account.findByEmail(user.email);
+
+			await app.app.context.container.resolve(EVENTS_TOKEN).dispatch('harness.welcome', record);
+		});
+
+		expect(notified).toEqual([`database ${user.id}`, 'pager']);
+		app.mail.assertSent((mail) => mail.to === user.email && mail.subject === 'Welcome');
+		app.notifications.assertSentTimes(({ notification }) => notification instanceof Welcome, 1);
+		app.notifications.assertNotSent(({ recipient }) => 'routeNotificationFor' in recipient);
+	});
+
+	test('a notification sent from a job waits for the commit, and is dropped with a rollback', async () => {
+		notified.length = 0;
+		await app.run(async () => {
+			const queue = app.app.context.container.resolve(QUEUE_TOKEN);
+
+			await expect(
+				DB.transaction(async () => {
+					await queue.dispatch(new Notify(), { userId: 7 });
+					throw new Error('stop');
+				}),
+			).rejects.toThrow('stop');
+			await DB.transaction(async () => {
+				await queue.dispatch(new Notify(), { userId: 8 });
+				expect(notified).toEqual([]);
+			});
+		});
+
+		expect(notified).toEqual(['database 8', 'pager']);
+		app.mail.assertSentTimes((mail) => mail.to === 'notified@example.test', 1);
+	});
+
+	test('a channel that fails keeps what was sent and skips the later channels', async () => {
+		notified.length = 0;
+		await app.run(async () => {
+			const { notifications } = moduleServices.servicesOver((token) =>
+				app.app.context.container.resolve(token),
+			);
+
+			await expect(
+				notifications.send({ id: 1, email: 'later@example.test' }, new Failing()),
+			).rejects.toThrow('the pager service is down');
+		});
+
+		expect(notified).toEqual(['pager']);
+		app.mail.assertNotSent((mail) => mail.to === 'later@example.test');
+	});
+
+	test(`addresses with spaces or other alphabets, ${sealed ? 'encrypted' : 'in plain text'}`, async () => {
+		const user = await app.user({ email: 'Ünï.Çode+tag@exämple.test' });
+
+		await app.run(async () => {
+			expect((await Account.findByEmail('  ÜNÏ.ÇODE+TAG@EXÄMPLE.TEST\n'))?.id).toBe(user.id);
+			expect(await Account.findByEmail('uni.code+tag@example.test')).toBeNull();
+			expect(await Account.findByEmail('ünï. çode+tag@exämple.test')).toBeNull();
+		});
+	});
+
+	test(`a deleted account is not found by its address, ${sealed ? 'encrypted' : 'in plain text'}`, async () => {
+		const user = await app.user();
+
+		await app.run(async () => {
+			const found = await Account.findByEmail(user.email);
+
+			await found?.delete();
+			expect(await Account.findByEmail(user.email)).toBeNull();
+		});
+	});
+
+	test(`an account is found by its address, ${sealed ? 'encrypted' : 'in plain text'}`, async () => {
+		const user = await app.user();
+
+		await app.run(async () => {
+			const found = await Account.findByEmail(`  ${user.email.toUpperCase()} `);
+
+			expect(found?.id).toBe(user.id);
+			expect(await Account.findByEmail('nobody@example.test')).toBeNull();
+			// What a request left out, or sent as something else.
+			for (const value of [undefined, null, 7, ['a@example.test'], '']) {
+				expect(await Account.findByEmail(value as never)).toBeNull();
+			}
+
+			const filtered = () => [
+				Account.where({ email: user.email }).first(),
+				Account.where({ 'users.email': user.email } as never).first(),
+				Account.query().where({ id: user.id }).orWhere({ email: user.email }).count(),
+				Account.query()
+					.where((query) => query.where({ email: user.email }))
+					.first(),
+				Account.query().whereIn('email', [user.email]).get(),
+				Account.where({ email: user.email }).update({ name: 'Moved' }),
+			];
+
+			if (sealed) {
+				for (const query of filtered()) {
+					await expect(query).rejects.toThrow('Use findByEmail(email) on the account model.');
+				}
+			} else {
+				expect((await Account.where({ email: user.email }).first())?.id).toBe(user.id);
+			}
+		});
+	});
+}
+
+/** A record read where no workspace is selected stays with the first one it loads rows of. */
+function sharedRecords(
+	app: ReturnType<typeof useApplication>,
+	database: ReturnType<typeof testDatabase>,
+): void {
+	/** As a command without a workspace reads it. */
+	const outside = <T>(work: () => Promise<T>) =>
+		app.app.context.container.resolve(APPLICATION_INVOKE)(
+			{ kind: 'command', actor: { kind: 'system', policy: 'test' } },
+			({ database }) => DB.run(database, work),
+		);
+
+	const shared = async () => {
+		await app.run(async () => {
+			await Plan.create({ name: 'Roof' });
+		});
+
+		return outside(() => Plan.query().first() as Promise<Plan>);
+	};
+
+	const projects = (workspace: number) =>
+		app.run(() => Project.create({ name: 'Roof', note: `of ${workspace}` }), { workspace });
+
+	const refused = (from: number, to: number) =>
+		`loaded or first used in workspace ${from} and cannot be used in workspace ${to}`;
+
+	const twoWorkspaces = async () => {
+		const { id: other } = await app.workspace('shared');
+
+		await projects(1);
+		await projects(other);
+
+		return other;
+	};
+
+	const notes = (rows: readonly Project[] | undefined) => rows?.map((row) => row.get('note'));
+
+	test('relations loaded in one workspace are not handed to another', async () => {
+		const other = await twoWorkspaces();
+
+		const plan = await shared();
+
+		await app.run(async () => {
+			await plan.loadMissing('projects');
+			expect(notes(plan.loaded('projects'))).toEqual(['of 1']);
+		});
+		await app.run(
+			async () => {
+				await expect((async () => plan.loadMissing('projects'))()).rejects.toThrow(
+					refused(1, other),
+				);
+				await expect((async () => plan.load('projects'))()).rejects.toThrow(refused(1, other));
+				expect(() => plan.setLoaded('projects', [])).toThrow(refused(1, other));
+			},
+			{ workspace: other },
+		);
+	});
+
+	test('of two requests sharing a record, the second workspace is refused', async () => {
+		const other = await twoWorkspaces();
+
+		const plan = await shared();
+
+		const load = (workspace: number) =>
+			app.run(
+				async () => {
+					await plan.load('projects');
+
+					return notes(plan.loaded('projects'));
+				},
+				{ workspace },
+			);
+
+		const outcomes = await Promise.allSettled([load(1), load(other)]);
+
+		// Whichever comes first holds the record; the other is refused, never handed its rows.
+		expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+		for (const [index, outcome] of outcomes.entries()) {
+			if (outcome.status === 'fulfilled') {
+				expect(outcome.value).toEqual([`of ${index === 0 ? 1 : other}`]);
+			}
+		}
+	});
+
+	test('a record reached through a relation loaded without a workspace is held as well', async () => {
+		const other = await twoWorkspaces();
+
+		await shared();
+		const plan = await outside(() => Plan.query().with('variants').first());
+
+		const [variant] = plan?.loaded('variants') ?? [];
+
+		await app.run(async () => {
+			await variant?.loadMissing('projects');
+		});
+		await app.run(
+			async () => {
+				await expect((async () => plan?.loadMissing('variants.projects'))()).rejects.toThrow(
+					refused(1, other),
+				);
+			},
+			{ workspace: other },
+		);
+	});
+
+	test('a shared record being written in one workspace is refused in another', async () => {
+		const other = await twoWorkspaces();
+
+		const plan = await shared();
+
+		const owner = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+		owner.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+		const admin = new SQL(postgresUrlOptions(owner.href));
+
+		const locked = Promise.withResolvers<void>();
+
+		const release = Promise.withResolvers<void>();
+
+		const holder = admin.begin(async (sql) => {
+			await sql.unsafe('SELECT 1 FROM plans FOR UPDATE');
+			locked.resolve();
+			await release.promise;
+		});
+
+		try {
+			await locked.promise;
+			const started = Promise.withResolvers<void>();
+
+			const writing = app.run(async () => {
+				const write = plan.update({ label: 'Slate' });
+
+				started.resolve();
+				await write;
+			});
+
+			await started.promise;
+			await app.run(
+				async () => {
+					await expect((async () => plan.load('projects'))()).rejects.toThrow(refused(1, other));
+				},
+				{ workspace: other },
+			);
+			release.resolve();
+			await writing;
+		} finally {
+			release.resolve();
+			await holder;
+			await admin.close();
+		}
+	});
+
+	test('a relation query kept from one workspace reads nothing in another', async () => {
+		const other = await twoWorkspaces();
+
+		const plan = await shared();
+
+		const kept = await app.run(async () => ({ query: plan.projects() }));
+
+		await app.run(
+			async () => {
+				await expect((async () => kept.query.get())()).rejects.toThrow();
+			},
+			{ workspace: other },
+		);
 	});
 }
 
@@ -271,6 +698,87 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 	});
 
 	afterAll(database.drop);
+
+	recordsAcrossTransactions(app);
+	accountsByEmail(app, User, true);
+
+	test('a server starting without any workspace says which command creates one', async () => {
+		const environment = { ...app.environment, PORT: '0' };
+
+		const started = async () => {
+			const lines: string[] = [];
+
+			const composed = await buildApplication(definition(true), {
+				root: database.root,
+				environment,
+			});
+
+			const booted = await composed.boot({
+				environment,
+				mode: 'http',
+				testing: { log: { write: (line: string) => void lines.push(line) } },
+			});
+
+			await booted.application.stop();
+
+			return lines.filter((line) => line.includes('bun strata workspace:create')).length;
+		};
+
+		expect(await started()).toBe(0);
+		const owner = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+		owner.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+		const admin = new SQL(postgresUrlOptions(owner.href));
+
+		try {
+			await admin.unsafe('TRUNCATE tenant CASCADE');
+		} finally {
+			await admin.close();
+		}
+
+		expect(await started()).toBe(1);
+	}, 60_000);
+
+	test('an account of another workspace is not found by its address', async () => {
+		const outsider = await app.user({ workspace: await app.workspace('hidden') });
+
+		await app.run(async () => {
+			expect(await User.findByEmail(outsider.email)).toBeNull();
+		});
+	});
+
+	sharedRecords(app, database);
+
+	test('a hook that throws undoes its write only inside a transaction', async () => {
+		await app.run(async () => {
+			await expect(Project.create({ name: 'Refused', note: null })).rejects.toThrow('not wanted');
+			await expect(
+				DB.transaction(() => Project.create({ name: 'Refused', note: 'undone' })),
+			).rejects.toThrow('not wanted');
+		});
+		await app.assertDatabaseHas('projects', { name: 'Refused', note: null });
+		await app.assertDatabaseMissing('projects', { note: 'undone' });
+	});
+
+	test('a record of one workspace is refused in another, and can still be serialised', async () => {
+		const project = await create(1);
+
+		const { id: other } = await app.workspace('other');
+
+		await app.run(
+			async () => {
+				const refused = `loaded or first used in workspace 1 and cannot be used in workspace ${other}`;
+
+				await expect(project.update({ name: 'Moved' })).rejects.toThrow(refused);
+				await expect(DB.transaction(() => project.delete())).rejects.toThrow(refused);
+				await expect(project.fresh()).rejects.toThrow(refused);
+				expect(() => project.set('name', 'Moved')).toThrow(refused);
+				expect(project.toJSON()).toMatchObject({ name: 'Roof' });
+			},
+			{ workspace: other },
+		);
+		await app.assertDatabaseHas('projects', { id: project.id, name: 'Roof' });
+	});
 
 	const create = (workspace = 1) =>
 		app.run(() => Project.create({ name: 'Roof', note: null }), { workspace });
@@ -534,13 +1042,17 @@ describe('an application without tenancy', () => {
 	const app = useApplication({
 		app: definition(false),
 		root: database.root,
-		environment: database.environment,
+		environment: { ...database.environment, FEATURE_FIELD_ENCRYPTION: 'false' },
 	});
 
 	afterAll(database.drop);
 
+	accountsByEmail(app, Plain, false);
+
 	// Read while the file is collected, before anything has booted.
 	expect(() => app.environment).toThrow('inside tests and their hooks');
+
+	recordsAcrossTransactions(app);
 
 	test('an administrator is the administrator of the application', async () => {
 		const admin = await app.user({ role: 'admin' });
@@ -1082,6 +1594,41 @@ describe('a wrong setup says what to fix, in one sentence', () => {
 			'export default Reflect.get(globalThis, "harnessDefinition");\n',
 		);
 		await (await startTestApplication(options)).stop();
+	}, 60_000);
+
+	test('a file in src/observers observes its model', async () => {
+		const directory = join(database.root, 'src/observers');
+
+		const framework = JSON.stringify(resolve(import.meta.dir, '../../src/bootstrap/listeners.ts'));
+
+		const project = JSON.stringify(resolve(import.meta.dir, '../helpers/harnessProject.ts'));
+
+		await mkdir(directory, { recursive: true });
+		await writeFile(
+			join(directory, 'ProjectObserver.ts'),
+			`import { defineObserver } from ${framework};
+import { observed, Project } from ${project};
+export default defineObserver(Project, {
+	created: (record) => void observed.push(record.get('name')),
+});`,
+		);
+
+		try {
+			const started = await startTestApplication({
+				app: definition(false),
+				root: database.root,
+				environment: database.environment,
+			});
+
+			try {
+				await started.accounts.run(() => Project.create({ name: 'Roof', note: null }));
+				expect(observed).toEqual(['Roof']);
+			} finally {
+				await started.stop();
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
 	}, 60_000);
 
 	test('an application without accounts has no users to create or sign in', async () => {

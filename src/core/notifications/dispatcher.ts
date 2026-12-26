@@ -1,14 +1,12 @@
 import type { MailSender } from '../mail/mailer.ts';
 import { buildMarkdownMailMessage } from '../mail/markdownMailable.ts';
-import type { QueueDispatcher } from '../queue';
 
-import type { NotificationDelivery } from './delivery';
 import type { Notification } from './notification.ts';
 import type {
 	DatabaseNotificationStore,
 	Notifiable,
-	NotificationChannelName,
 	NotificationChannels,
+	RoutedNotifiable,
 } from './types.ts';
 
 class NotificationDispatcher {
@@ -18,6 +16,8 @@ class NotificationDispatcher {
 		private readonly mailer: MailSender,
 		databaseStore: DatabaseNotificationStore | null = null,
 		channels: NotificationChannels = {},
+		/** The address behind the stored form of a user record's email. */
+		private readonly revealEmail: (stored: string) => string = (stored) => stored,
 	) {
 		if (!mailer || typeof mailer.send !== 'function') {
 			throw new TypeError('Notification channel "mail" requires a mail sender.');
@@ -60,38 +60,6 @@ class NotificationDispatcher {
 		}
 	}
 
-	async queue<TPayload extends object>(
-		notifiable: Notifiable,
-		notification: Notification,
-		options: {
-			readonly queue: QueueDispatcher;
-			readonly delivery: NotificationDelivery<TPayload>;
-			readonly payload: NoInfer<TPayload>;
-		},
-	): Promise<void> {
-		const channels = this.selectedChannels(notifiable, notification).map(({ name }) => name);
-
-		await options.delivery.enqueue(options.queue, channels, options.payload);
-	}
-
-	/** A queued attempt delivers its selected channel without recalculating via() fan-out. */
-	async sendChannel(
-		name: NotificationChannelName,
-		notifiable: Notifiable,
-		notification: Notification,
-	): Promise<void> {
-		const channel =
-			typeof name === 'string' && Object.hasOwn(this.channels, name)
-				? this.channels[name]
-				: undefined;
-
-		if (!channel) {
-			throw new Error('Queued notification channel is not configured.');
-		}
-
-		await channel.send(notifiable, notification);
-	}
-
 	private selectedChannels(notifiable: Notifiable, notification: Notification) {
 		// Validate all requested channels before any delivery or enqueue side effects.
 		return [...notification.via(notifiable)].map((name) => {
@@ -110,7 +78,10 @@ class NotificationDispatcher {
 	}
 
 	private async sendMail(notifiable: Notifiable, notification: Notification): Promise<void> {
-		const routed = notifiable.routeNotificationFor('mail');
+		const routed =
+			'routeNotificationFor' in notifiable
+				? notifiable.routeNotificationFor('mail')
+				: this.address(notifiable);
 
 		if (routed === null) {
 			return;
@@ -142,6 +113,23 @@ class NotificationDispatcher {
 		});
 	}
 
+	private address(recipient: Exclude<Notifiable, RoutedNotifiable>): string {
+		const email =
+			'email' in recipient
+				? recipient.email
+				: 'get' in recipient
+					? recipient.get('email')
+					: undefined;
+
+		if (typeof email !== 'string' || !email) {
+			throw new TypeError(
+				'A notification recipient has "id" and "email", or routes itself with getNotificationKey() and routeNotificationFor().',
+			);
+		}
+
+		return this.revealEmail(email);
+	}
+
 	private async sendDatabase(
 		store: DatabaseNotificationStore,
 		notifiable: Notifiable,
@@ -153,7 +141,8 @@ class NotificationDispatcher {
 			return;
 		}
 
-		const key = notifiable.getNotificationKey();
+		const key =
+			'getNotificationKey' in notifiable ? notifiable.getNotificationKey() : notifiable.id;
 
 		const userId = typeof key === 'string' && /^[0-9]+$/.test(key) ? Number(key) : key;
 
@@ -170,12 +159,4 @@ class NotificationDispatcher {
 	}
 }
 
-function createNotificationDispatcher(
-	mailer: MailSender,
-	databaseStore?: DatabaseNotificationStore,
-	channels: NotificationChannels = {},
-): NotificationDispatcher {
-	return new NotificationDispatcher(mailer, databaseStore ?? null, channels);
-}
-
-export { createNotificationDispatcher, NotificationDispatcher };
+export { NotificationDispatcher };

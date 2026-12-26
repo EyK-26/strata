@@ -110,23 +110,32 @@ After an event is pruned, the same event id can be published again. A script can
 
 ## Observers
 
-`bun strata make:observer Product` writes `src/observers/ProductObserver.ts`. Observers are not found by their folder. Add both:
+An observer watches the records of one model. `bun strata make:observer Product` writes `src/observers/ProductObserver.ts`, which the application discovers:
 
 ```ts fragment
-// src/providers/productObserver.ts
-export { ProductObserverService as default } from "../observers/ProductObserver.ts";
+// src/observers/ProductObserver.ts
+import { defineObserver } from '@getstrata/framework/listeners';
 
-// in the model
-static $observers = [ProductObserver];
+import { Product } from '../modules/product/models/Product.ts';
+
+export default defineObserver(Product, {
+	creating(product) {
+		return product.get('name') !== '';
+	},
+	created(product, { logger }) {
+		logger.info('product created', { id: product.get('id') });
+	},
+});
 ```
 
-Observers run during the save, before the commit. Use a listener or `tx.afterCommit` for effects that need committed data.
+The hooks are `retrieved`, `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `forceDeleting`, `forceDeleted`, `restoring` and `restored`. `false` from a `creating`, `updating`, `saving`, `deleting`, `forceDeleting` or `restoring` hook cancels the write; `create` then throws.
+
+Hooks run as part of the write, before any surrounding transaction commits. Inside `DB.transaction`, a hook that throws undoes the write. Without one, the write is already stored when `created`, `updated`, `saved` or `deleted` runs, and a throw there leaves the row. Use `tx.afterCommit` or a [job](jobs.md) for effects that need committed data.
 
 ## What goes wrong
 
-| Message                                              | Fix                                                                   |
-| ---------------------------------------------------- | --------------------------------------------------------------------- |
-| `No durable listeners registered for this event.`    | Add a `defineDurableListener` for the name, or use `events.dispatch`. |
-| `Event dispatch failed.`                             | A listener threw. The errors are in the `AggregateError`.             |
-| `SERVICE_GRAPH_MISSING_DEPENDENCY ... needs product` | Register the observer in `src/providers`.                             |
-| A durable listener never runs                        | Start `outbox:work`.                                                  |
+| Message                                           | Fix                                                                   |
+| ------------------------------------------------- | --------------------------------------------------------------------- |
+| `No durable listeners registered for this event.` | Add a `defineDurableListener` for the name, or use `events.dispatch`. |
+| `Event dispatch failed.`                          | A listener threw. The errors are in the `AggregateError`.             |
+| A durable listener never runs                     | Start `outbox:work`.                                                  |

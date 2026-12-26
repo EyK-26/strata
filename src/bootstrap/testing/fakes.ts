@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 
 import { EventBus } from '#core/events/index';
 import type { MailDriver, MailMessage } from '#core/mail/mailer';
+import type { Notification } from '#core/notifications/notification';
+import type { Notifiable } from '#core/notifications/types';
 import { type QueueDispatcher, snapshotQueuePayload } from '#core/queue/index';
 import type { StorageDriver } from '#core/storage/storage';
 
@@ -70,6 +72,44 @@ export function mailFake() {
 			},
 			assertNothingSent() {
 				assert.equal(messages.length, 0, recorded('Expected no mail; it was sent', messages));
+			},
+		}),
+	};
+}
+
+export type RecordedNotification = Readonly<{
+	recipient: Notifiable;
+	notification: Notification;
+}>;
+
+/** Records what was sent; its channels deliver as usual, mail into the mail fake. */
+export function notificationFake() {
+	const sent: RecordedNotification[] = [];
+
+	const count = (matcher: (entry: RecordedNotification) => boolean) => sent.filter(matcher).length;
+
+	return {
+		record: (recipient: Notifiable, notification: Notification) =>
+			void sent.push(Object.freeze({ recipient, notification })),
+		clear: () => void sent.splice(0),
+		api: Object.freeze({
+			sent: (): readonly RecordedNotification[] => Object.freeze([...sent]),
+			assertSent(matcher: (entry: RecordedNotification) => boolean) {
+				assert.ok(
+					count(matcher),
+					sent.length
+						? recorded('A notification was sent', sent)
+						: 'Expected a matching notification; none was sent.',
+				);
+			},
+			assertNotSent(matcher: (entry: RecordedNotification) => boolean) {
+				assert.equal(count(matcher), 0, 'Expected no matching notification.');
+			},
+			assertSentTimes(matcher: (entry: RecordedNotification) => boolean, times: number) {
+				assert.equal(count(matcher), times, 'Unexpected number of matching notifications.');
+			},
+			assertNothingSent() {
+				assert.equal(sent.length, 0, recorded('Expected no notification; some were sent', sent));
 			},
 		}),
 	};

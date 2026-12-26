@@ -46,7 +46,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-scim',
 		'--no-metrics',
 	],
-	{ sources: true, publicProfile: true, runtimeRole: 'dedicated' },
+	{ publicProfile: true, runtimeRole: 'dedicated' },
 );
 
 let origin = '';
@@ -279,17 +279,16 @@ const responseLog = (response: BrowserResponse): void => {
 };
 
 const accountProbe = `import assert from 'node:assert/strict';
-import type {Application} from '#core/contracts/application';
-import type {SelectedSession} from '#core/contracts/persistence';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import type {Database} from '@getstrata/framework/database';
+import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
-let owner:Application|undefined;const errors:unknown[]=[];
+let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  await app.invoke(envelope,async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
-  const mutate=async(selected:SelectedSession)=>{
+  const mutate=async(selected:Database)=>{
    const user=await selected.model(User).where({email:'demo@example.com'${tenancy !== 'none' ? ',tenant_id:1' : ''}}).first();assert.ok(user,'Missing fixture user');
    const active=process.argv.includes('--active');
    await user.set('is_active',active).save();
@@ -440,7 +439,7 @@ async function nonMemberJourney(browserPage: Page, owner?: Record<string, string
 		await browserPage.getByLabel('Current password', { exact: true }).fill(password);
 		assert.equal((await press('Confirm')).status(), 302);
 		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
-		const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
+		const { generateTotp } = await import('../src/core/security/totp');
 
 		const secret = (await browserPage.getByText('Setup key:').locator('code').textContent()) ?? '';
 
@@ -476,14 +475,13 @@ try {
 	await mkdir(join(fixture.app, 'src/modules/acceptance'), { recursive: true });
 	await writeFile(
 		join(fixture.app, 'src/modules/acceptance/index.ts'),
-		`import type {AppModule} from '#bootstrap/contracts';
-import {defineRoutes,get,post,type Context} from '#bootstrap/routes';
-import {jsonResponse} from '#core/http/response';
-import {parseJsonBody} from '#core/http/validation';
+		`import type {AppModule} from '@getstrata/framework/application';
+import {jsonResponse} from '@getstrata/framework/http';
+import {defineRoutes,get,post,type Context} from '@getstrata/framework/routes';
 import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes:defineRoutes({
 identity:get('/acceptance-identity',({user}:Context)=>jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}}),{auth:'required'}),
-notes:post('/acceptance-notes',async({request,database,tenant}:Context)=>{const input=await parseJsonBody(request,value=>value as {body:string});const note=await database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});},{auth:'required'})
+notes:post('/acceptance-notes',async({request,database,tenant}:Context)=>{const input=(await request.json()) as {body:string};const note=await database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});},{auth:'required'})
 }),webRoutes:defineRoutes({
 cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><title>Cache policy</title>',{
   headers:{'Content-Type':'text/html','Cache-Control':'private, max-age=60','Vary':'Accept-Language'},
@@ -527,21 +525,19 @@ cachePolicy:get('/acceptance-cache-policy',()=>new Response('<!DOCTYPE html><tit
 		await writeFile(
 			join(fixture.app, 'other-tenant.ts'),
 			`import assert from 'node:assert/strict';
-import type {Application} from '#core/contracts/application';
-import type {SelectedSession} from '#core/contracts/persistence';
-import {defineTable} from '#core/database/table';
-import {bootApplication} from '#bootstrap/application';import definition from '${applicationSpecifier()}';
+import {defineTable,type Database} from '@getstrata/framework/database';
+import {bootApplication,type BootstrappedApp} from '@getstrata/framework/application';import definition from '${applicationSpecifier()}';
 import {Note} from './src/models/Note.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-other-tenant'}};
-let owner:Application|undefined;const errors:unknown[]=[];
+let owner:BootstrappedApp['application']|undefined;const errors:unknown[]=[];
 try{
  const app=await bootApplication(definition, {migrate:false,mode:'command'});owner=app.application;
  const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
  const other=await operations(envelope,async({database})=>{const tenant=await database.table(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
  await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
-  const create=async(selected:SelectedSession)=>{
+  const create=async(selected:Database)=>{
    const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});assert.equal(note.get('tenant_id'),2);
    const notes=await selected.model(Note).where({tenant_id:other.id}).get();assert.deepEqual(notes.map(note=>note.get('body')),['other-tenant-note']);
   };
@@ -744,7 +740,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			(await browserPage.getByText('Setup key:').locator('code').textContent()) === secret,
 			'The setup key must also be available for manual entry',
 		);
-		const { generateTotp } = await import(fixture.resolve('#core/security/totp'));
+		const { generateTotp } = await import('../src/core/security/totp');
 
 		const enroll = browserPage.getByRole('button', { name: 'Enable MFA', exact: true });
 

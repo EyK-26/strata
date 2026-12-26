@@ -4,6 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { assertRequestable, declaredFields, takeOption } from './declaredFields.ts';
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
 import { printInverseRelations } from './inverseRelations.ts';
+import { type Audience, audience, policySummary } from './makePolicy';
 import { applyModuleFields } from './moduleFields.ts';
 import { parentFixtures } from './relations.ts';
 import { ownerEntry } from './renderFields.ts';
@@ -43,6 +44,7 @@ async function featureTest(options: {
 	readonly table: string;
 	readonly fields: readonly FieldSpec[];
 	readonly rls: boolean;
+	readonly allow: Audience;
 	/** The collection path of the page `--web` adds. */
 	readonly page?: string;
 }) {
@@ -62,6 +64,7 @@ async function featureTest(options: {
 			table: options.table,
 			model: { name: moduleName, from: specifier(model) },
 			rls: options.rls,
+			allow: options.allow,
 			fields,
 			parents: await parentFixtures(fields),
 			web: page
@@ -82,7 +85,9 @@ async function featureTest(options: {
 }
 
 async function makeModuleCommand(...input: string[]): Promise<void> {
-	const { value: fieldList, rest: args } = takeOption(input, '--fields');
+	const { value: fieldList, rest: withoutFields } = takeOption(input, '--fields');
+
+	const { value: allowed, rest: args } = takeOption(withoutFields, '--allow');
 
 	const parsed = scaffoldArguments('make:module', args, ['--web', '--rls']);
 
@@ -145,6 +150,8 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	assertRequestable(fields, 'make:module');
 
+	const allow = audience(allowed, fields);
+
 	const directorySegments = relative(process.cwd(), directory).split(sep);
 
 	const options = {
@@ -153,6 +160,8 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 		moduleIdentifier,
 		withWeb,
 		owner: ownerEntry(fields),
+		allow,
+		ownerColumn: fields.find((spec) => spec.owner)?.name,
 	};
 
 	if (withRls) {
@@ -193,6 +202,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 					table,
 					fields,
 					rls: true,
+					allow,
 					page: withWeb ? collection : undefined,
 				}),
 			],
@@ -208,9 +218,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 		console.log(
 			'The module registers its model and grants members its API token abilities in index.ts.',
 		);
-		console.log(
-			`Review the migration. ${moduleName}Policy allows the administrators of the workspace and refuses everyone else: change it to decide who else may act.`,
-		);
+		console.log(`Review the migration. ${policySummary(`${moduleName}Policy`, allow, true)}`);
 
 		return;
 	}
@@ -260,6 +268,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 				table: tableName,
 				fields,
 				rls: false,
+				allow,
 				page: withWeb ? pluralSlug : undefined,
 			}),
 		],
@@ -274,7 +283,7 @@ async function makeModuleCommand(...input: string[]): Promise<void> {
 
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);
 	console.log(
-		`The module registers ${moduleName} and grants members the API token abilities ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. ${moduleName}Policy allows administrators and refuses everyone else: change it to decide who else may act.`,
+		`The module registers ${moduleName} and grants members the API token abilities ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. ${policySummary(`${moduleName}Policy`, allow, false)}`,
 	);
 	console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 	printInverseRelations(moduleName, [...directorySegments, 'models', `${moduleName}.ts`], declared);

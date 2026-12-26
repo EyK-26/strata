@@ -2,20 +2,24 @@ import { describe, expect, test } from 'bun:test';
 
 import { LogMailDriver, Mailer } from '#core/mail/mailer';
 import {
-	createNotificationDelivery,
-	createNotificationDispatcher,
 	type DatabaseNotificationStore,
 	type Notifiable,
 	Notification,
 	type NotificationChannel,
-	NotificationEnqueueError,
+	NotificationDispatcher,
+	type RoutedNotifiable,
 } from '#core/notifications/index';
-import type { QueueDispatcher } from '#core/queue/index';
-import { JobRegistry } from '#core/queue/jobRegistry';
 
-const services = new JobRegistry().services;
+/** The recipients of these tests route themselves. */
+function routed(recipient: Notifiable): RoutedNotifiable {
+	if (!('getNotificationKey' in recipient)) {
+		throw new Error('Expected a recipient that routes itself');
+	}
 
-class TestUser implements Notifiable {
+	return recipient;
+}
+
+class TestUser implements RoutedNotifiable {
 	constructor(
 		readonly id: number,
 		readonly email: string,
@@ -117,7 +121,7 @@ describe('NotificationDispatcher', () => {
 			},
 		};
 
-		const dispatcher = createNotificationDispatcher(new Mailer(new LogMailDriver()), store);
+		const dispatcher = new NotificationDispatcher(new Mailer(new LogMailDriver()), store);
 
 		try {
 			await dispatcher.send(new TestUser(1, 'user@example.test'), new WelcomeNotification());
@@ -139,7 +143,7 @@ describe('NotificationDispatcher', () => {
 	});
 
 	test('rejects database channel when store is not configured', async () => {
-		const dispatcher = createNotificationDispatcher(new Mailer(new LogMailDriver()));
+		const dispatcher = new NotificationDispatcher(new Mailer(new LogMailDriver()));
 
 		await expect(
 			dispatcher.send(new TestUser(1, 'user@example.test'), new WelcomeNotification()),
@@ -149,7 +153,7 @@ describe('NotificationDispatcher', () => {
 	test('sends plain text mail when markdown is omitted', async () => {
 		const sent: Array<{ to: string; subject: string; body: string }> = [];
 
-		const dispatcher = createNotificationDispatcher(
+		const dispatcher = new NotificationDispatcher(
 			new Mailer(
 				new (class {
 					send(message: { to: string; subject: string; body: string }) {
@@ -169,12 +173,12 @@ describe('NotificationDispatcher', () => {
 	test('skips mail when route is null', async () => {
 		const sent: string[] = [];
 
-		const user: Notifiable = {
+		const user: RoutedNotifiable = {
 			getNotificationKey: () => 1,
 			routeNotificationFor: () => null,
 		};
 
-		const dispatcher = createNotificationDispatcher(
+		const dispatcher = new NotificationDispatcher(
 			new Mailer(
 				new (class {
 					send(message: { body: string }) {
@@ -200,7 +204,7 @@ test('channels with no message or payload have no delivery side effects', async 
 
 	const calls: string[] = [];
 
-	const dispatcher = createNotificationDispatcher(
+	const dispatcher = new NotificationDispatcher(
 		new Mailer({
 			async send() {
 				calls.push('mail');
@@ -228,7 +232,7 @@ test('preserves explicit HTML in mail notifications with a minimal sender', asyn
 		}
 	}
 
-	const dispatcher = createNotificationDispatcher({
+	const dispatcher = new NotificationDispatcher({
 		async send(message) {
 			messages.push(message);
 		},
@@ -256,15 +260,15 @@ test('delivers custom channels in order with typed handler context', async () =>
 				throw new TypeError('Expected SMS notification');
 			}
 
-			calls.push(`sms:${recipient.routeNotificationFor('sms')}:${notification.text}`);
+			calls.push(`sms:${routed(recipient).routeNotificationFor('sms')}:${notification.text}`);
 		},
 	};
 
-	const dispatcher = createNotificationDispatcher({ async send() {} }, undefined, {
+	const dispatcher = new NotificationDispatcher({ async send() {} }, undefined, {
 		sms,
 		webhook: {
 			async send(recipient) {
-				calls.push(`webhook:${recipient.getNotificationKey()}`);
+				calls.push(`webhook:${routed(recipient).getNotificationKey()}`);
 			},
 		},
 	});
@@ -285,17 +289,17 @@ test('channel maps and method registrations are snapshotted per application', as
 		webhook: { async send() {} },
 	};
 
-	const first = createNotificationDispatcher({ async send() {} }, undefined, channels);
+	const first = new NotificationDispatcher({ async send() {} }, undefined, channels);
 
 	channels.sms.send = async () => {
 		calls.push('second');
 	};
-	const second = createNotificationDispatcher({ async send() {} }, undefined, channels);
+	const second = new NotificationDispatcher({ async send() {} }, undefined, channels);
 
 	await first.send(new TestUser(1, 'one@example.test'), new SmsNotification());
 	await second.send(new TestUser(1, 'one@example.test'), new SmsNotification());
 	expect(calls).toEqual(['first', 'second']);
-	const unconfigured = createNotificationDispatcher({ async send() {} });
+	const unconfigured = new NotificationDispatcher({ async send() {} });
 
 	await expect(
 		unconfigured.send(new TestUser(1, 'one@example.test'), new SmsNotification()),
@@ -316,7 +320,7 @@ test('unsupported and misconfigured channels fail before any delivery', async ()
 		const notification = new UnknownNotification();
 
 		notification.via = () => ['mail', name] as unknown as ['mail'];
-		const dispatcher = createNotificationDispatcher({
+		const dispatcher = new NotificationDispatcher({
 			async send() {
 				sends++;
 			},
@@ -328,10 +332,11 @@ test('unsupported and misconfigured channels fail before any delivery', async ()
 	}
 
 	expect(sends).toBe(0);
-	expect(() =>
-		createNotificationDispatcher({ async send() {} }, undefined, {
-			sms: {} as NotificationChannel,
-		}),
+	expect(
+		() =>
+			new NotificationDispatcher({ async send() {} }, undefined, {
+				sms: {} as NotificationChannel,
+			}),
 	).toThrow('Invalid notification channel registration: "sms".');
 });
 
@@ -340,7 +345,7 @@ test('channel delivery failures propagate and stop later channels', async () => 
 
 	let laterCalls = 0;
 
-	const dispatcher = createNotificationDispatcher({ async send() {} }, undefined, {
+	const dispatcher = new NotificationDispatcher({ async send() {} }, undefined, {
 		sms: {
 			async send() {
 				throw failure;
@@ -360,10 +365,10 @@ test('channel delivery failures propagate and stop later channels', async () => 
 });
 
 test('validates built-in capabilities during construction', () => {
-	expect(() => createNotificationDispatcher({} as never)).toThrow(
+	expect(() => new NotificationDispatcher({} as never)).toThrow(
 		'Notification channel "mail" requires a mail sender.',
 	);
-	expect(() => createNotificationDispatcher({ async send() {} }, {} as never)).toThrow(
+	expect(() => new NotificationDispatcher({ async send() {} }, {} as never)).toThrow(
 		'Notification channel "database" requires a database store.',
 	);
 });
@@ -371,7 +376,7 @@ test('validates built-in capabilities during construction', () => {
 test('allows explicit replacement of built-in channels', async () => {
 	const calls: string[] = [];
 
-	const dispatcher = createNotificationDispatcher(
+	const dispatcher = new NotificationDispatcher(
 		{
 			async send() {
 				throw new Error('unexpected default mail');
@@ -399,7 +404,7 @@ test('allows explicit replacement of built-in channels', async () => {
 test('built-in database delivery rejects malformed and unsafe user IDs before calling the store', async () => {
 	const stored: number[] = [];
 
-	const dispatcher = createNotificationDispatcher(
+	const dispatcher = new NotificationDispatcher(
 		{ async send() {} },
 		{
 			async create(input) {
@@ -437,7 +442,7 @@ test('built-in database delivery rejects malformed and unsafe user IDs before ca
 		Infinity,
 		Number.MAX_SAFE_INTEGER + 1,
 	]) {
-		const recipient: Notifiable = {
+		const recipient: RoutedNotifiable = {
 			getNotificationKey: () => key,
 			routeNotificationFor: () => null,
 		};
@@ -461,10 +466,10 @@ test('built-in database delivery rejects malformed and unsafe user IDs before ca
 test('custom database handlers support application-specific identifiers', async () => {
 	const keys: Array<string | number> = [];
 
-	const dispatcher = createNotificationDispatcher({ async send() {} }, undefined, {
+	const dispatcher = new NotificationDispatcher({ async send() {} }, undefined, {
 		database: {
 			async send(recipient) {
-				keys.push(recipient.getNotificationKey());
+				keys.push(routed(recipient).getNotificationKey());
 			},
 		},
 	});
@@ -482,296 +487,49 @@ test('custom database handlers support application-specific identifiers', async 
 	expect(keys).toEqual(['uuid-account']);
 });
 
-test('queued fan-out snapshots payload and reports partial acceptance safely', async () => {
-	const registry = new JobRegistry();
+test('a recipient with an id and an address needs no routing, and its record may hold it', async () => {
+	const sent: string[] = [];
 
-	const payload = { userId: 7, message: 'private-notification-payload' };
+	const stored: number[] = [];
 
-	const calls: object[] = [];
-
-	const failure = new Error('private-notification-payload');
-
-	const queue: QueueDispatcher = {
-		async dispatch(_job, captured) {
-			calls.push(captured);
-			payload.message = 'changed-after-first-enqueue';
-
-			if (calls.length === 2) {
-				throw failure;
-			}
-		},
-	};
-
-	const dispatcher = createNotificationDispatcher({ async send() {} }, undefined, {
-		database: { async send() {} },
-		webhook: { async send() {} },
-	});
-
-	class ThreeChannels extends Notification {
-		override via() {
-			return ['mail', 'database', 'webhook'];
-		}
-	}
-
-	const delivery = createNotificationDelivery<typeof payload>({
-		name: 'notifications.partial',
-		registry,
-		resolve() {
-			throw new Error('Enqueue must not resolve delivery services');
-		},
-	});
-
-	const error: unknown = await dispatcher
-		.queue(new TestUser(7, 'seven@example.test'), new ThreeChannels(), { queue, delivery, payload })
-		.catch((caught: unknown) => caught);
-
-	expect(error).toBeInstanceOf(NotificationEnqueueError);
-
-	if (!(error instanceof NotificationEnqueueError)) {
-		throw new Error('Missing partial enqueue result');
-	}
-
-	expect(error.acceptedChannels).toEqual(['mail']);
-	expect(error.failedChannel).toBe('database');
-	expect(error.cause).toBe(failure);
-	expect(Object.isFrozen(error.acceptedChannels)).toBe(true);
-	expect(Object.prototype.propertyIsEnumerable.call(error, 'cause')).toBe(false);
-	expect(String(error)).not.toContain('private-notification-payload');
-	expect(JSON.stringify(error)).not.toContain('private-notification-payload');
-	expect(calls).toEqual([
-		{ channel: 'mail', data: { userId: 7, message: 'private-notification-payload' } },
-		{ channel: 'database', data: { userId: 7, message: 'private-notification-payload' } },
-	]);
-});
-
-test('queued selection preflights every channel and plain payload before any enqueue', async () => {
-	const registry = new JobRegistry();
-
-	let calls = 0;
-
-	const queue: QueueDispatcher = {
-		async dispatch() {
-			calls++;
-		},
-	};
-
-	const delivery = createNotificationDelivery<{ userId: number }>({
-		name: 'notifications.preflight',
-		registry,
-		resolve() {
-			throw new Error('Producer must not resolve a delivery');
-		},
-	});
-
-	const dispatcher = createNotificationDispatcher({ async send() {} });
-
-	const user = new TestUser(1, 'one@example.test');
-
-	await expect(
-		dispatcher.queue(user, new WelcomeNotification(), {
-			queue,
-			delivery,
-			payload: { userId: 1 },
-		}),
-	).rejects.toThrow('requires a database store');
-	for (const payload of [new Date(), { userId: () => 1 }, null, 1]) {
-		await expect(
-			dispatcher.queue(user, new MailOnlyNotification(), {
-				queue,
-				delivery,
-				payload: payload as never,
-			}),
-		).rejects.toThrow(TypeError);
-	}
-
-	expect(calls).toBe(0);
-	const duplicate = new MailOnlyNotification();
-
-	duplicate.via = () => ['mail', 'mail'];
-	await dispatcher.queue(user, duplicate, { queue, delivery, payload: { userId: 1 } });
-	expect(calls).toBe(1);
-	duplicate.via = () => [];
-	await dispatcher.queue(user, duplicate, { queue, delivery, payload: { userId: 1 } });
-	expect(calls).toBe(1);
-	for (const channels of [null, 'mail', [undefined]]) {
-		await expect(delivery.enqueue(queue, channels as never, { userId: 1 })).rejects.toThrow(
-			'Invalid notification channel selection',
-		);
-	}
-
-	expect(calls).toBe(1);
-});
-
-test('notification factories snapshot retry settings and preflight registration', async () => {
-	const registry = new JobRegistry();
-
-	for (const options of [
+	const dispatcher = new NotificationDispatcher(
 		{
-			name: 'x'.repeat(257),
-			registry,
-			resolve: () => {
-				throw new Error('unused');
+			async send(message) {
+				sent.push(message.to);
 			},
 		},
 		{
-			name: '',
-			registry,
-			resolve: () => {
-				throw new Error('unused');
+			async create(input) {
+				stored.push(input.userId);
+
+				return input as unknown as Record<string, unknown>;
 			},
 		},
-		{
-			name: 'invalid',
-			registry: {} as JobRegistry,
-			resolve: () => {
-				throw new Error('unused');
-			},
-		},
-		{ name: 'invalid', registry, resolve: null as never },
-		{
-			name: 'invalid',
-			registry,
-			resolve: () => {
-				throw new Error('unused');
-			},
-			retryPolicy: { maxAttempts: 0, backoffMs: 0 },
-		},
-	]) {
-		expect(() => createNotificationDelivery(options)).toThrow(TypeError);
-	}
-
-	expect(registry.names()).toEqual([]);
-	const retryPolicy = { maxAttempts: 2, backoffMs: 0 };
-
-	const delivery = createNotificationDelivery<{ id: number }>({
-		name: 'notifications.configuration',
-		registry,
-		retryPolicy,
-		resolve() {
-			throw new Error('unused');
-		},
-	});
-
-	retryPolicy.maxAttempts = 9;
-	expect(delivery.job.create().maxAttempts).toBe(2);
-	expect(delivery.job.create().backoffMs).toBe(0);
-	expect(Object.isFrozen(delivery)).toBe(true);
-	expect(Object.isFrozen(delivery.job)).toBe(true);
-	expect(() =>
-		createNotificationDelivery({
-			name: delivery.job.name,
-			registry,
-			resolve() {
-				throw new Error('unused');
-			},
-		}),
-	).toThrow('already registered');
-	await expect(delivery.job.create().handle({})).rejects.toThrow('application job context');
-});
-
-test('queued jobs validate payloads and keep their selected channel', async () => {
-	const dispatcher = createNotificationDispatcher({ async send() {} });
-
-	const context = { jobId: 'notification-test', signal: new AbortController().signal, services };
-
-	let resolves = 0;
-
-	const notice = new MailOnlyNotification();
-
-	notice.via = () => {
-		throw new Error('Queued delivery must not recalculate via');
-	};
-	const delivery = createNotificationDelivery<{ id: number }>({
-		name: 'notifications.validate',
-		registry: new JobRegistry(),
-		resolve() {
-			resolves++;
-
-			return { dispatcher, notifiable: new TestUser(1, 'one@example.test'), notification: notice };
-		},
-	});
-
-	const job = delivery.job.create();
-
-	for (const payload of [
-		null,
-		1,
-		[],
 		{},
-		{ channel: '', data: {} },
-		{ channel: 1, data: {} },
-		{ channel: 'mail', data: 1 },
-		{ channel: 'mail', data: null },
-		{ channel: 'mail', data: {}, extra: true },
-	]) {
-		await expect(job.handle(payload as never, context)).rejects.toThrow(
-			'Invalid notification channel job payload',
-		);
-	}
-
-	expect(resolves).toBe(0);
-	await expect(job.handle({ channel: 'mail', data: { id: 1 } }, context)).resolves.toBeUndefined();
-	expect(resolves).toBe(1);
-	await expect(job.handle({ channel: 'private-channel-value', data: {} }, context)).rejects.toThrow(
-		'Queued notification channel is not configured.',
+		(email) => email.replace('sealed:', ''),
 	);
-	const controller = new AbortController();
 
-	controller.abort(new Error('Delivery stopped'));
+	await dispatcher.send({ id: 3, email: 'plain@example.test' }, new WelcomeNotification());
+	await dispatcher.send(
+		{ id: '4', get: (_key: 'email') => 'sealed:record@example.test' },
+		new WelcomeNotification(),
+	);
+
+	expect(sent).toEqual(['plain@example.test', 'record@example.test']);
+	expect(stored).toEqual([3, 4]);
 	await expect(
-		job.handle(
-			{ channel: 'mail', data: {} },
-			{
-				jobId: 'cancelled',
-				signal: controller.signal,
-				services,
-			},
-		),
-	).rejects.toThrow('Delivery stopped');
-	expect(resolves).toBe(2);
+		dispatcher.send({ id: 5 } as unknown as Notifiable, new WelcomeNotification()),
+	).rejects.toThrow('A notification recipient has "id" and "email"');
 });
 
-test('notification cancellation during resolution prevents channel effects', async () => {
-	const controller = new AbortController();
+test('a record with an id and an email is mailed at that address', async () => {
+	const sent: string[] = [];
 
-	let sends = 0;
-
-	const dispatcher = createNotificationDispatcher({
-		async send() {
-			sends++;
-		},
+	const dispatcher = new NotificationDispatcher({
+		send: async (message) => void sent.push(message.to),
 	});
 
-	const delivery = createNotificationDelivery<{ id: number }>({
-		name: 'notification.cancelled',
-		registry: new JobRegistry(),
-		resolve() {
-			controller.abort(new Error('Stopped during recipient lookup'));
+	await dispatcher.send({ id: 1, email: 'record@example.test' }, new MailOnlyNotification());
 
-			return {
-				dispatcher,
-				notifiable: new TestUser(1, 'one@example.test'),
-				notification: new MailOnlyNotification(),
-			};
-		},
-	});
-
-	await expect(
-		delivery.job.create().handle(
-			{ channel: 'mail', data: { id: 1 } },
-			{
-				jobId: 'stopped',
-				signal: controller.signal,
-				services,
-			},
-		),
-	).rejects.toThrow('Stopped during recipient lookup');
-	await expect(
-		dispatcher.sendChannel(
-			1 as never,
-			new TestUser(1, 'one@example.test'),
-			new MailOnlyNotification(),
-		),
-	).rejects.toThrow('Queued notification channel is not configured');
-	expect(sends).toBe(0);
+	expect(sent).toEqual(['record@example.test']);
 });

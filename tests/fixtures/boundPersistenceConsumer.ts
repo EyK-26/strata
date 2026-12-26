@@ -140,6 +140,7 @@ try {
 				policies: [],
 				jobs: [],
 				listeners: [],
+				observers: [],
 				providers: [],
 				modules: [],
 				schedule: () => {},

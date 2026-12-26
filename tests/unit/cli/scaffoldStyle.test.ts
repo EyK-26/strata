@@ -32,7 +32,7 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		['make:test', 'Pricing', '--unit'],
 		['make:rule', 'Reference'],
 		['make:exception', 'Unavailable'],
-		['make:observer', 'Stock'],
+		['make:observer', 'Product'],
 		['make:model', 'Inventory/Stock', '--primary-key=uuid', '--key-type=string'],
 		['make:controller', 'Product'],
 		['make:request', 'StoreProduct'],

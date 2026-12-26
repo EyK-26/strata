@@ -27,6 +27,7 @@ import { generateProject, resolveTemplateRoot } from '../../packages/create-stra
 import { loadGeneratedApp } from '../../scripts/generated-app';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { fixtureUserObserver } from '../helpers/fixtureObserver';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -48,29 +49,6 @@ type FixtureUserRow = Record<string, unknown> & {
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
 };
-
-async function installObserverFixture(app: string): Promise<void> {
-	const path = join(app, 'src/models/User.ts');
-
-	let source = await readFile(path, 'utf8');
-
-	source =
-		'import {createServiceToken} from "#core/contracts/token";\nimport {valueService} from "#core/contracts/services";\nimport type {ModelObserver} from "#core/database/definitions";\n' +
-		source;
-	source = source.replace(
-		/class User extends (defineAccountModel\(\{.*?\}\)) \{\}/s,
-		'const FixtureObserver=createServiceToken<ModelObserver<User>>("fixture.user.observer");\nexport function fixtureObserverService(observer:ModelObserver<User>){return valueService(FixtureObserver,observer); }\nclass User extends $1 {\n  static $observers = [FixtureObserver];\n}',
-	);
-
-	if (
-		!source.includes('const FixtureObserver=') ||
-		!source.includes('static $observers = [FixtureObserver]')
-	) {
-		throw new Error('Generated observer fixture did not match the User model class.');
-	}
-
-	await writeFile(path, source);
-}
 
 const original = { ...process.env };
 
@@ -119,7 +97,6 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
-		await installObserverFixture(app);
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		await useRepositoryPackages(pkg, app);
@@ -236,9 +213,11 @@ for (const tenancy of ['rls'] as const) {
 				process.env.TENANT_DEV_HEADERS = 'true';
 				const workspace = { 'x-tenant-id': '2' };
 
+				const hooks = await fixtureUserObserver(app);
+
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+				const { User } = await import(join(app, 'src/models/User.ts'));
 
 				const emails = await accountEmails(app);
 
@@ -334,13 +313,11 @@ for (const tenancy of ['rls'] as const) {
 				process.env.OIDC_ISSUER = '';
 				process.env.OIDC_CLIENT_ID = '';
 				process.env.OIDC_CLIENT_SECRET = '';
-				const observer = fixtureObserverService({
-					updated(model: { get(key: string): unknown }) {
-						if (reject && model.get('id') === observedUserId) {
-							throw new Error('injected account-state observer failure');
-						}
-					},
-				});
+				hooks.updated = (model) => {
+					if (reject && model.get('id') === observedUserId) {
+						throw new Error('injected account-state observer failure');
+					}
+				};
 
 				const { value: boot, origin } = await bootOnFreePort(async (port, origin) => {
 					process.env.ENTERPRISE_SSO_WORKSPACES = JSON.stringify({
@@ -359,7 +336,6 @@ for (const tenancy of ['rls'] as const) {
 						migrate: false,
 						mode: 'http',
 						server: { port, native: { hostname: '127.0.0.1' } },
-						services: [observer],
 					});
 				});
 
@@ -415,7 +391,6 @@ for (const tenancy of ['rls'] as const) {
 						command = await bootGenerated({
 							migrate: false,
 							mode: 'command',
-							services: [observer],
 						});
 
 						if (!command?.operations) {
@@ -977,7 +952,7 @@ for (const tenancy of ['rls'] as const) {
 			withApp(tenancy, async (app, admin) => {
 				const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+				const { User } = await import(join(app, 'src/models/User.ts'));
 
 				const { accounts } = await loadGeneratedApp(app);
 
@@ -994,7 +969,6 @@ for (const tenancy of ['rls'] as const) {
 
 				const boot = await bootGenerated({
 					mode: 'command',
-					services: [fixtureObserverService({})],
 				});
 
 				const invoke = <T>(work: (ports: ExecutionPersistence) => T | Promise<T>): Promise<T> =>
@@ -1449,8 +1423,6 @@ test(
 			});
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
-
 			const logs: string[] = [];
 
 			const delivered = Promise.withResolvers<void>();
@@ -1462,7 +1434,6 @@ test(
 					migrate: false,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
-					services: [fixtureObserverService({})],
 					logging: {
 						sink: {
 							write(line: string) {
@@ -1555,14 +1526,11 @@ test(
 			Object.assign(process.env, { LOGIN_RATE_LIMIT_PER_WINDOW: '1000' });
 			const { boot: bootGenerated } = await loadGeneratedApp(app);
 
-			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
-
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
 				bootGenerated({
 					migrate: false,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
-					services: [fixtureObserverService({})],
 				}),
 			);
 

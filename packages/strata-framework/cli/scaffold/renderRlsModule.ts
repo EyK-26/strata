@@ -1,7 +1,7 @@
 import { pluralize } from '#core/database/inflection';
 
 import { type FieldSpec, NAME_FIELD } from './fields.ts';
-import { policyActions, policyImports } from './makePolicy';
+import { type Audience, policyActions, policyImports } from './makePolicy';
 import { ownerEntry } from './renderFields.ts';
 import { renderModuleHttp, renderModuleManifest, renderModuleWebScaffold } from './renderModule';
 import { renderTableMigration } from './renderTableMigration';
@@ -12,17 +12,29 @@ interface RlsModuleNames {
 	moduleName: string;
 	moduleIdentifier: string;
 	withWeb?: boolean;
+	/** Whom the policy lets act, and for `owner` the column that names them. */
+	allow?: Audience;
+	ownerColumn?: string | undefined;
 }
 
 const rlsModuleTable = (moduleSlug: string) =>
 	`${RLS_MODULE_TABLE_PREFIX}${moduleSlug.replaceAll('-', '_')}`;
 
 function renderRlsModuleScaffold(
-	{ moduleSlug, moduleName, moduleIdentifier, withWeb = false }: RlsModuleNames,
+	{
+		moduleSlug,
+		moduleName,
+		moduleIdentifier,
+		withWeb = false,
+		allow = 'admins',
+		ownerColumn: column,
+	}: RlsModuleNames,
 	migrationName: string,
 	fields: readonly FieldSpec[] = [NAME_FIELD],
 ) {
 	const table = rlsModuleTable(moduleSlug);
+
+	const ownerColumn = allow === 'owner' ? column : undefined;
 
 	const index = `${table}_tenant_id_id_idx`;
 
@@ -49,13 +61,17 @@ export class ${moduleName} extends defineModel({
 		],
 		[
 			`policies/${moduleName}Policy.ts`,
-			`${policyImports(true)}
+			`${policyImports(true, { allow })}${ownerColumn ? `\nimport type { ${moduleName} } from "../models/${moduleName}.ts";` : ''}
 
 export default class ${moduleName}Policy extends Policy {
-${policyActions(true, collection)}}
+${policyActions(true, collection, ownerColumn ? moduleName : undefined, { allow, ownerColumn })}}
 `,
 		],
-		...renderModuleHttp(moduleName, collection, { rls: true, owner: ownerEntry(fields) }),
+		...renderModuleHttp(moduleName, collection, {
+			rls: true,
+			owner: ownerEntry(fields),
+			ownerColumn,
+		}),
 		['index.ts', renderModuleManifest({ moduleSlug, moduleName, moduleIdentifier, withWeb })],
 	]);
 
@@ -72,7 +88,7 @@ ${policyActions(true, collection)}}
 		files,
 		table,
 		migration,
-		...renderModuleWebScaffold(moduleName, moduleSlug, collection, withWeb),
+		...renderModuleWebScaffold(moduleName, moduleSlug, collection, withWeb, ownerColumn),
 		collection,
 	};
 }

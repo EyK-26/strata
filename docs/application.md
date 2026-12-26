@@ -28,25 +28,26 @@ declare module '@getstrata/framework/routes' {
 
 The `declare module` block lets `url()`, `route()` and `useForm` check route names.
 
-| Option              | What it does                                                                    |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `name`              | Required. Lower-case letters, digits and hyphens.                               |
-| `frontend`          | `'react'` serves pages. Leave it out for a JSON API.                            |
-| `auth`              | Accounts and [sign-in](auth.md). Without it, every visitor is anonymous.        |
-| `tenancy`           | `'rls'` separates [workspaces](workspaces.md). Needs `auth`.                    |
-| `routes`            | `{ api, web }`, see [routing](routing.md).                                      |
-| `environmentSchema` | Your own settings, checked at start.                                            |
-| `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                       |
-| `billing`           | Stripe subscriptions, see [billing](billing.md).                                |
-| `webhooks`          | `true` serves outgoing [webhooks](webhooks.md).                                 |
-| `health`            | A function that receives the database and returns `false` when not ready.       |
-| `http`              | `beforeAuthentication` and `renderError` hooks.                                 |
-| `throttles`         | Your own rate limits, see [routing](routing.md#limits).                         |
-| `metrics`           | Serve metrics, see [observability](observability.md).                           |
-| `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                        |
-| `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).             |
-| `queue`, `tenants`  | Signed [jobs](jobs.md) and [workspace](workspaces.md) lookup.                   |
-| `register`          | List declarations instead of reading the folders, for bundled builds and tests. |
+| Option              | What it does                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `name`              | Required. Lower-case letters, digits and hyphens.                                                          |
+| `frontend`          | `'react'` serves pages. Leave it out for a JSON API.                                                       |
+| `auth`              | Accounts and [sign-in](auth.md). Without it, every visitor is anonymous.                                   |
+| `tenancy`           | `'rls'` separates [workspaces](workspaces.md). Needs `auth`.                                               |
+| `routes`            | `{ api, web }`, see [routing](routing.md).                                                                 |
+| `environmentSchema` | Your own settings, checked at start.                                                                       |
+| `mail`, `storage`   | Replace the [mail](mail.md) or [file](storage.md) driver.                                                  |
+| `billing`           | Stripe subscriptions, see [billing](billing.md).                                                           |
+| `webhooks`          | `true` serves outgoing [webhooks](webhooks.md).                                                            |
+| `health`            | A function that receives the database and returns `false` when not ready.                                  |
+| `http`              | `beforeAuthentication` and `renderError` hooks.                                                            |
+| `throttles`         | Your own rate limits, see [routing](routing.md#limits).                                                    |
+| `metrics`           | Serve metrics, see [observability](observability.md).                                                      |
+| `outbox`            | `maxAttempts` and `retryDelayMs` of [events](events.md).                                                   |
+| `cache`             | `tenantScoped` and `invalidateOnModelWrite`, see [cache](cache.md).                                        |
+| `notifications`     | The `database` store and `channels` of [notifications](notifications.md).                                  |
+| `queue`, `tenants`  | Signed [jobs](jobs.md) and [workspace](workspaces.md) lookup.                                              |
+| `register`          | List declarations (`models`, `observers` and so on) instead of reading the folders, for bundles and tests. |
 
 ## Folders
 

@@ -1,17 +1,11 @@
-import type { JobManifestEntry } from '#bootstrap/discovery';
 import { MAIL_TOKEN } from '#core/contracts/serviceTokens';
 import type { MailSender } from '#core/mail/mailer';
 import { sendMarkdownMail } from '#core/mail/markdownMailable';
 import {
-	createNotificationDelivery,
-	createNotificationDispatcher,
-	type Notifiable,
-	type Notification,
 	type NotificationChannel,
 	type NotificationChannels,
+	NotificationDispatcher,
 } from '#core/notifications/index';
-import type { QueueDispatcher } from '#core/queue/index';
-import { JobRegistry } from '#core/queue/jobRegistry';
 
 /** Compiled by check; intentionally not executed. */
 import { ServiceContainer } from '../../src/core/contracts/container';
@@ -30,14 +24,17 @@ export function notificationChannelContracts(): void {
 
 	const sms: NotificationChannel = {
 		async send(recipient, notification) {
-			recipient.routeNotificationFor('sms');
+			if ('routeNotificationFor' in recipient) {
+				recipient.routeNotificationFor('sms');
+			}
+
 			notification.via(recipient);
 		},
 	};
 
 	const channels: NotificationChannels = { sms };
 
-	createNotificationDispatcher(resolved, undefined, channels);
+	new NotificationDispatcher(resolved, null, channels);
 	void sendMarkdownMail(sender, { to: 'user@example.test', subject: 'Hello', markdown: 'Hi' });
 	// @ts-expect-error A channel must expose the asynchronous delivery capability.
 	const invalid: NotificationChannel = { send: () => 'delivered' };
@@ -45,37 +42,4 @@ export function notificationChannelContracts(): void {
 	void invalid;
 	// @ts-expect-error A mail service must implement the mail sending capability.
 	container.set(MAIL_TOKEN, {});
-}
-
-export async function notificationDeliveryContracts(
-	queue: QueueDispatcher,
-	recipient: Notifiable,
-	notification: Notification,
-): Promise<void> {
-	const dispatcher = createNotificationDispatcher({ async send() {} });
-
-	const delivery = createNotificationDelivery<{ userId: number }>({
-		name: 'notification.contract',
-		registry: new JobRegistry(),
-		resolve(payload, context) {
-			const userId: number = payload.userId;
-
-			const signal: AbortSignal = context.signal;
-
-			void [userId, signal];
-
-			return { dispatcher, notifiable: recipient, notification };
-		},
-	});
-
-	const manifest: JobManifestEntry = delivery.job;
-
-	await dispatcher.queue(recipient, notification, { queue, delivery, payload: { userId: 7 } });
-	// @ts-expect-error The registered delivery payload requires its numeric identifier.
-	await dispatcher.queue(recipient, notification, { queue, delivery, payload: { userId: '7' } });
-	// @ts-expect-error Missing delivery payload fields cannot be inferred away.
-	await dispatcher.queue(recipient, notification, { queue, delivery, payload: {} });
-	// @ts-expect-error A resolver must return all live delivery capabilities.
-	createNotificationDelivery({ name: 'invalid', registry: new JobRegistry(), resolve: () => ({}) });
-	void manifest;
 }

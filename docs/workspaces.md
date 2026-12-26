@@ -87,12 +87,14 @@ A signed-in request needs an active membership of the workspace, whatever it sig
 
 ## Create workspaces and members
 
+A server that starts with no workspace logs a warning naming `bun strata workspace:create <slug>`; requests that need a workspace answer 403 until one exists.
+
 ```sh
 bun strata workspace:create acme
 bun strata auth:provision-admin --email you@acme.test --name "You" --tenant 2 --password-stdin < ./admin-password.txt
 ```
 
-Pass to `--tenant` the id that `workspace:create` printed. The provisioned account is the owner. Only the first administrator of the application can be created this way, see [deployment](deployment.md#first-administrator). Members have the role `member`, `admin` or `owner`. Owners and administrators need a verified email and MFA to use their rights.
+Pass to `--tenant` the id that `workspace:create` printed. The provisioned account is the owner. Only the first administrator of the application can be created this way, see [deployment](deployment.md#first-administrator). Members have the role `member`, `admin` or `owner`. Owners and administrators need a verified email and MFA to use their rights. Until then a route that needs an ability of the role answers 403 with code `ability_withheld` and says which of the two is missing.
 
 | Request (signed in)                                                                     | Effect                                             |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -146,10 +148,10 @@ export const runtimeGrants: PostgresRuntimeGrants = {
 
 ## What goes wrong
 
-| Message                                                                                  | Fix                                                                                                 |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `new row violates row-level security policy`                                             | You wrote another workspace's id. Leave `tenant_id` to its default. The transaction is rolled back. |
-| `Tenant host not found.` (403)                                                           | Add the host to `publicHost`, or create workspace 1 with `workspace:create`.                        |
-| `Active workspace role required.`, or `Missing ability: workspace:manage` in the browser | The user needs that role, a verified email and MFA.                                                 |
-| `migrate` rejects a table or view                                                        | The application could read it without a policy. Enable row-level security, or declare it `shared`.  |
-| A new table gives `permission denied`                                                    | Enable row-level security or declare a grant, then run `migrate`.                                   |
+| Message                                                                                                               | Fix                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `new row violates row-level security policy`                                                                          | You wrote another workspace's id. Leave `tenant_id` to its default. The transaction is rolled back. |
+| `Tenant host not found.` (403)                                                                                        | Add the host to `publicHost`, or create workspace 1 with `workspace:create`.                        |
+| `Active workspace role required.`, or `Your role in this workspace has the ability workspace:manage, which needs ...` | The user needs that role, a verified email and MFA.                                                 |
+| `migrate` rejects a table or view                                                                                     | The application could read it without a policy. Enable row-level security, or declare it `shared`.  |
+| A new table gives `permission denied`                                                                                 | Enable row-level security or declare a grant, then run `migrate`.                                   |

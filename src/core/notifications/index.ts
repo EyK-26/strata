@@ -1,4 +1,4 @@
-export { createNotificationDispatcher, NotificationDispatcher } from './dispatcher.ts';
+export { NotificationDispatcher } from './dispatcher.ts';
 export { Notification } from './notification.ts';
 export type {
 	DatabaseNotificationPayload,
@@ -8,6 +8,6 @@ export type {
 	NotificationChannel,
 	NotificationChannelName,
 	NotificationChannels,
+	Notifications,
+	RoutedNotifiable,
 } from './types.ts';
-export { createNotificationDelivery, NotificationEnqueueError } from './delivery';
-export type { NotificationDelivery, NotificationDeliveryTarget } from './delivery';

@@ -81,7 +81,7 @@ import type {
 	ScalarAggregateValue,
 	UpdateValues,
 } from './types.ts';
-import { WhereBuilder, type WhereNode } from './whereBuilder.ts';
+import { filtersColumn, WhereBuilder, type WhereNode } from './whereBuilder.ts';
 
 // A runtime array or a tuple slot containing a union does not guarantee every possible key.
 type IncludesColumn<C, K> = [C] extends [readonly [infer First, ...infer Rest]]
@@ -1564,6 +1564,8 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	private buildOptions(): QueryOptions<TEntity> & {
 		whereNodes?: WhereNode<TEntity>[];
 	} {
+		this.assertSearchable();
+
 		if (this.protectedWhere.length === 0) {
 			return {
 				...this.queryOptions,
@@ -1577,6 +1579,29 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			where: {},
 			whereNodes: [...this.protectedWhere, { kind: 'and', group: [...this.whereNodes] }],
 		};
+	}
+
+	/** An encrypted address matches no predicate: say so instead of finding nothing. */
+	private assertSearchable(): void {
+		const emails = getBindingPorts(this.#binding).emails;
+
+		if (!emails) {
+			return;
+		}
+
+		const { name } = this.#binding.table;
+
+		if (
+			filtersColumn(
+				[{ kind: 'and', where: this.whereClause ?? {} }, ...this.whereNodes],
+				['email', `${name}.email`],
+			) &&
+			emails().sealed
+		) {
+			throw new TypeError(
+				'Account emails are encrypted, so no query can filter on "email". Use findByEmail(email) on the account model.',
+			);
+		}
 	}
 
 	private addJoin(

@@ -24,6 +24,8 @@ interface ModuleServices {
 	readonly events: import('#core/events/index').EventDispatcher;
 	readonly logger: import('#core/logging/logger').LogWriter;
 	readonly mail: import('#core/mail/mailer').MailSender;
+	/** Sends a notification to a user record, or to a recipient that routes itself. */
+	readonly notifications: import('#core/notifications/types').Notifications;
 	readonly storage: import('#core/storage/storage').Storage;
 	readonly queue: QueueDispatcher;
 	readonly outbox: Readonly<Pick<import('#core/events/outbox/index').SqlOutbox, 'publish'>>;

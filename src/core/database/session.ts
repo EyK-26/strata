@@ -14,6 +14,13 @@ interface DatabaseSession extends BoundRegistry {
 	connection(name: string): DatabaseSession;
 }
 
+/**
+ * What a helper function takes to run queries: the session of a request, command or job, or a
+ * transaction of one.
+ */
+type Database = BoundRegistry &
+	Pick<TransactionSession, 'dialect' | 'capabilities' | 'execute' | 'transaction'>;
+
 export type {
 	DatabaseCapabilities,
 	DatabasePoolMetrics,
@@ -23,4 +30,4 @@ export type {
 	SqlStatement,
 	TransactionOptions,
 } from './driverPorts';
-export type { AfterCommitBatch, DatabaseSession, TransactionSession };
+export type { AfterCommitBatch, Database, DatabaseSession, TransactionSession };

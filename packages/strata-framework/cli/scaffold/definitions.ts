@@ -8,6 +8,7 @@ import { makeListenerCommand } from './makeListener.ts';
 import { makeMigrationCommand } from './makeMigration.ts';
 import { makeModelCommand } from './makeModel.ts';
 import { makeModuleCommand } from './makeModule.ts';
+import { makeObserverCommand } from './makeObserver.ts';
 import { makePolicyCommand } from './makePolicy.ts';
 import { makeRequestCommand } from './makeRequest.ts';
 import { makeResourceCommand } from './makeResource.ts';
@@ -26,6 +27,12 @@ const FIELDS = {
 	type: 'string',
 	value: '<name:type,...>',
 	description: 'Columns, such as name:string,price:decimal,author:belongsTo:User.',
+} as const;
+
+const ALLOW = {
+	type: 'string',
+	value: '<admins|users|owner>',
+	description: 'Who the policy lets act: admins (default), every signed-in user, or the owner.',
 } as const;
 
 type TemplateDetails = Partial<Pick<ScaffoldDefinition, 'options' | 'examples'>>;
@@ -73,6 +80,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 				description: 'Create the model, migration, controller, policy, routes and tests too.',
 			},
 			fields: FIELDS,
+			allow: ALLOW,
 			web: { type: 'boolean', description: 'Write web routes and pages too; implies --crud.' },
 			parent: {
 				type: 'string',
@@ -91,7 +99,6 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	}),
 	fromTemplate('make:rule', 'Create a validation rule', 'PostalCode'),
 	fromTemplate('make:exception', 'Create an HTTP exception', 'OutOfStock'),
-	fromTemplate('make:observer', 'Create a model lifecycle observer', 'Product'),
 	generator({
 		name: 'make:controller',
 		description: 'Create a controller class, optionally with resource actions',
@@ -188,9 +195,17 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 			web: { type: 'boolean', description: 'Also create web routes and pages.' },
 			rls: { type: 'boolean', description: 'Scope the table by workspace.' },
 			fields: FIELDS,
+			allow: ALLOW,
 		},
 		examples: ['bun strata make:module Invoice --web'],
 		handler: async () => makeModuleCommand,
+	}),
+	generator({
+		name: 'make:observer',
+		description: 'Create a lifecycle observer of an existing model',
+		arguments: [named('Model name; Group/Name for a nested model')],
+		examples: ['bun strata make:observer Product'],
+		handler: async () => makeObserverCommand,
 	}),
 	generator({
 		name: 'make:policy',

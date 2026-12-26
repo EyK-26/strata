@@ -1,44 +1,31 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { enableTenantRlsSql } from '../../src/core/tenant/enableTenantRls.ts';
-
 /** Business data belongs to qualification fixtures, never the generated starter. */
 export async function installQualificationNotes(
 	app: string,
 	tenancy: 'none' | 'rls',
-	options: { seed?: boolean; webhook?: boolean } = {},
+	options: { webhook?: boolean } = {},
 ): Promise<string> {
 	const tenant = tenancy !== 'none';
 
 	await mkdir(join(app, 'src/models'), { recursive: true });
 	await writeFile(
 		join(app, 'src/models/Note.ts'),
-		`import {defineModel,field,type ModelAttributes} from '#core/database/model';
+		`import {defineModel,field,type ModelAttributes} from '@getstrata/framework/model';
 export class Note extends defineModel({table:'notes',fields:{id:field.number(),body:field.string(),${tenant ? 'tenant_id:field.number(),' : ''}created_at:field.timestamp()},defaultOrderBy:{column:'id',direction:'ASC'}}){static $fillable=['body'${tenant ? ",'tenant_id'" : ''}] as const;static $timestamps=false;}
 export type NoteRecord=ModelAttributes<Note>;
 `,
 	);
-	const statements = [
-		`CREATE TABLE notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL, ${tenant ? 'tenant_id INTEGER NOT NULL DEFAULT 1,' : ''} created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
-	];
-
-	if (options.seed) {
-		statements.push(
-			`INSERT INTO notes(body${tenant ? ',tenant_id' : ''}) VALUES ('Welcome to Strata!'${tenant ? ',1' : ''})`,
-		);
-	}
-
-	if (tenancy === 'rls') {
-		statements.push(enableTenantRlsSql('notes'));
-	}
-
 	const migration = join(app, 'src/db/migrations/0002_qualification_notes.ts');
 
 	await writeFile(
 		migration,
-		`import type {Migration} from '#core/database/migrations/types';
-export default {name:'0002_qualification_notes',async up(db){${statements.map((sql) => `await db.unsafe(${JSON.stringify(sql)});`).join('\n')}},async down(db){await db.unsafe('DROP TABLE IF EXISTS notes');}} satisfies Migration;\n`,
+		`import {defineMigration} from '@getstrata/framework/database';
+export default defineMigration({name:'0002_qualification_notes',up(schema){
+ schema.create('notes',table=>{table.id();table.text('body');${tenant ? "table.integer('tenant_id').default(1);" : ''}table.timestamp('created_at').defaultRaw('NOW()');});
+ ${tenancy === 'rls' ? "schema.enableTenantRls('notes');" : ''}
+},down(schema){schema.drop('notes');}});\n`,
 	);
 
 	if (options.webhook) {
@@ -98,8 +85,8 @@ export default {
 }
 
 export function qualificationNotesModule(tenant: boolean): string {
-	return `import type {AppModule} from '#bootstrap/contracts';
-import {defineRoutes,get,type Context} from '#bootstrap/routes';
+	return `import type {AppModule} from '@getstrata/framework/application';
+import {defineRoutes,get,type Context} from '@getstrata/framework/routes';
 import {Note} from '../../models/Note.ts';
 export default {name:'notes',routes:defineRoutes({list:get('/notes',async({database${tenant ? ',tenant' : ''}}:Context)=>{const rows=await database.model(Note).query()${tenant ? '.where({tenant_id:tenant.id})' : ''}.orderBy({column:'id',direction:'DESC'}).limit(100).get();return {data:rows.map(row=>row.toObject())};},{auth:'required'})})} satisfies AppModule;`;
 }

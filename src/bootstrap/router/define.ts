@@ -336,9 +336,10 @@ function assertMethods(name: string, methods: readonly string[]): void {
 	}
 }
 
+/** A dot writes the name of a nested group out, as in `tickets.show`. */
 function assertKey(name: string, key: string): void {
-	if (!/^[A-Za-z_][\w-]*$/.test(key)) {
-		refuse(name, 'a route key is a word; group routes to nest names.');
+	if (!/^[A-Za-z_][\w-]*(\.[\w-]+)*$/.test(key)) {
+		refuse(name, 'a route key is a word, or words joined by dots.');
 	}
 }
 
@@ -815,7 +816,16 @@ function defineRoutes<const Tree extends RouteTree>(tree: Tree): Routes<Tree> {
 
 	const shapes = new Set<string>();
 
+	const names = new Set<string>();
+
 	for (const entry of entries) {
+		// A dotted key can spell the name a group or a resource makes.
+		if (names.has(entry.name)) {
+			refuse(entry.name, 'two declarations have this name.');
+		}
+
+		names.add(entry.name);
+
 		template(
 			entry.name,
 			entry.kind === 'asset' ? entry.path.replace(/\/\*$/, '') || '/' : entry.path,

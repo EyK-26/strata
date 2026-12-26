@@ -321,6 +321,15 @@ function publicFrame({ function: name, file, line, column }: LocatedFrame): Erro
 	return { function: name, file, line, column };
 }
 
+/** What to do about the failure, for the log of a development application. */
+function developmentErrorHint(error: unknown, mapped: HttpError): string | undefined {
+	try {
+		return developmentRoot(error, mapped) === undefined ? undefined : errorHint(error);
+	} catch {
+		return undefined;
+	}
+}
+
 /** The `debug` member of a JSON error body; undefined when the failure may not be described. */
 function developmentErrorDebug(
 	error: unknown,
@@ -551,4 +560,4 @@ function developmentErrorPage(
 	}
 }
 
-export { developmentErrorDebug, developmentErrorPage };
+export { developmentErrorDebug, developmentErrorHint, developmentErrorPage };

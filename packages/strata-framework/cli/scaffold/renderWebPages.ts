@@ -236,18 +236,20 @@ interface ControllerImports {
 	readonly store: string;
 	/** What `store` sets beside the input. */
 	readonly owner?: string;
+	/** With an owner policy, the column by which the list holds the user's own records. */
+	readonly ownerColumn?: string | undefined;
 }
 
 function renderWebController(
 	{ leaf, path, route, record, presenter }: WebNames,
-	{ lines, controller, store, owner }: ControllerImports,
+	{ lines, controller, store, owner, ownerColumn }: ControllerImports,
 ): string {
 	return `import { type Context, redirect, view } from "@getstrata/framework/routes";
 ${lines.join('\n')}
 
 export class ${controller} {
-  async index({ request, page }: Context) {
-    const { data, meta } = await ResourceModel.query().orderBy({ id: "asc" }).paginate(page);
+  async index({ request, page${ownerColumn ? ', user' : ''} }: Context) {
+    const { data, meta } = await ResourceModel.query()${ownerColumn ? `.where({ ${ownerColumn}: Number(user.id) })` : ''}.orderBy({ id: "asc" }).paginate(page);
 
     // The links keep the rest of the query.
     const link = (number: number) => {

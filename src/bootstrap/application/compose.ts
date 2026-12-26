@@ -21,6 +21,7 @@ import {
 	EVENTS_TOKEN,
 	LOGGER_TOKEN,
 	MAIL_TOKEN,
+	NOTIFICATIONS_TOKEN,
 	QUEUE_TOKEN,
 	STORAGE_TOKEN,
 } from '#core/contracts/serviceTokens';
@@ -32,6 +33,7 @@ import {
 	type ServiceToken,
 	serviceTokenName,
 } from '#core/contracts/token';
+import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { createDatabaseBindings } from '#core/database/bindings';
 import type { DatabaseDefinition } from '#core/database/bindings';
 import { isModelClass, modelTable } from '#core/database/model';
@@ -48,7 +50,16 @@ import { csrfTokenOptionsFromEnvironment } from '#core/http/csrfToken';
 import { currentRequestMeta } from '#core/http/requestMetaContext';
 import type { ApplicationThrottles, ThrottleStore } from '#core/http/throttleMiddleware';
 import { runWithLogger } from '#core/logging/logger';
+import type { LogWriter } from '#core/logging/logger';
 import type { MailDriver, MailSender } from '#core/mail/mailer';
+import { NotificationDispatcher } from '#core/notifications/dispatcher';
+import type { Notification } from '#core/notifications/notification';
+import type {
+	DatabaseNotificationStore,
+	Notifiable,
+	NotificationChannels,
+	Notifications,
+} from '#core/notifications/types';
 import type { QueueServices } from '#core/queue/createAppQueue';
 import type {
 	ApplicationQueue,
@@ -194,6 +205,8 @@ export interface BootstrapOptions {
 	/** Enable test tools, and replace drivers, in an explicitly selected test database. */
 	testing?: {
 		readonly mail?: MailDriver;
+		/** Told each notification after it was delivered. */
+		readonly notified?: (recipient: Notifiable, notification: Notification) => void;
 		/** Receives the log instead of the process streams. */
 		readonly log?: import('#core/logging/logger').LogSink;
 		readonly storage?: StorageDriver;
@@ -448,6 +461,14 @@ export interface ApplicationSettings extends ApplicationDriverFactories, Integra
 	/** Additional application settings validated by preflight and by boot. */
 	readonly environmentSchema?: EnvSchema;
 	/**
+	 * What `services.notifications` delivers with besides mail: the store of the `database`
+	 * channel and the application's own channels by name.
+	 */
+	readonly notifications?: Readonly<{
+		database?: DatabaseNotificationStore;
+		channels?: NotificationChannels;
+	}>;
+	/**
 	 * Declarations listed here instead of discovered under the application root, for bundled
 	 * applications and tests. A listed kind is not discovered, even when the list is empty.
 	 */
@@ -634,6 +655,84 @@ function values<T>(found: readonly Found<T>[]): T[] {
 	return found.map(({ value }) => value);
 }
 
+/** What `findByEmail` and the refusal of `where({ email })` know about this application. */
+function accountEmails(
+	accounts: AccountDirectoryDefinition | undefined,
+	environment: Readonly<Record<string, string | undefined>>,
+): DatabaseDefinition['accountEmails'] {
+	if (!accounts) {
+		return undefined;
+	}
+
+	const read = () => {
+		const codec = createFieldEncryptionCodec(environment);
+
+		return Object.freeze({
+			sealed: codec.isFieldEncryptionEnabled(),
+			where: accounts.bindEmails(codec).emailWhere,
+		});
+	};
+
+	let rule: ReturnType<typeof read> | undefined;
+
+	return {
+		model: accounts.models.user,
+		rule: () => {
+			rule ??= read();
+
+			return rule;
+		},
+	};
+}
+
+/**
+ * Every request of an application with tenancy needs a workspace, and production starts without
+ * one. The check only informs, so a database it cannot read is left to the readiness checks.
+ */
+async function warnWithoutWorkspace(operations: PersistenceInvocation, logger: LogWriter) {
+	try {
+		const workspaces = await operations(
+			{ kind: 'command', actor: { kind: 'system', policy: 'http.workspaces' } },
+			({ database }) => database.execute({ text: 'SELECT id FROM tenant LIMIT 1', params: [] }),
+		);
+
+		if (!workspaces.length) {
+			logger.warn(
+				'This application has no workspace, so every request that needs one is refused. Create one with `bun strata workspace:create <slug>`.',
+			);
+		}
+	} catch (error) {
+		logger.debug('Could not look for a workspace at start.', { error });
+	}
+}
+
+function notifications(
+	mail: MailSender,
+	settings: ApplicationSettings['notifications'],
+	environment: Readonly<Record<string, string | undefined>>,
+	sent: ((recipient: Notifiable, notification: Notification) => void) | undefined,
+): Notifications {
+	let codec: ReturnType<typeof createFieldEncryptionCodec> | undefined;
+
+	const dispatcher = new NotificationDispatcher(
+		mail,
+		settings?.database ?? null,
+		settings?.channels,
+		(stored) => {
+			codec ??= createFieldEncryptionCodec(environment);
+
+			return codec.revealEmail(stored);
+		},
+	);
+
+	return Object.freeze({
+		async send(recipient: Notifiable, notification: Notification) {
+			await dispatcher.send(recipient, notification);
+			sent?.(recipient, notification);
+		},
+	});
+}
+
 function composeApplication<A extends ApplicationAuthServices>(input: ComposedDefinition<A>) {
 	if (!['none', 'rls'].includes(input.tenancy)) {
 		throw new TypeError('Application tenancy must be none or rls.');
@@ -757,12 +856,15 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				(list(module) ?? []).map((value) => ({ value, location: `module "${module.name}"` })),
 			);
 
-		const listeners = values(
-			await discover('listeners', root, {
-				...options,
-				more: declaredBy((module) => module.listeners),
-			}),
-		);
+		const listeners = [
+			...values(
+				await discover('listeners', root, {
+					...options,
+					more: declaredBy((module) => module.listeners),
+				}),
+			),
+			...values(await discover('observers', root, options)),
+		];
 
 		const jobs = values(
 			await discover('jobs', root, {
@@ -1352,6 +1454,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							for (const token of [
 								ENVIRONMENT_TOKEN,
 								APPLICATION_INVOKE,
+								NOTIFICATIONS_TOKEN,
 								...serviceDeclarations.map((declaration) => declaration.token),
 							]) {
 								const selected = eraseServiceToken(token);
@@ -1403,6 +1506,11 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								create: (outbox) => outbox.asPublisher(),
 							}),
 							service(MAIL_TOKEN, { create: () => drivers.mail }),
+							service(NOTIFICATIONS_TOKEN, {
+								dependencies: [MAIL_TOKEN],
+								create: (mail) =>
+									notifications(mail, definition.notifications, env, options.testing?.notified),
+							}),
 							...createApplicationServices(env, run, definition.root, {
 								queueIdentity: definition.queueIdentity,
 								operations: isolated && operations,
@@ -1477,6 +1585,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 								isolated,
 								preparation: [outbox.token],
 								models: registeredModels,
+								accountEmails: accountEmails(definition.auth.accounts, env),
 								modelEffects: [
 									...catalog.flatMap((declaration) => declaration.modelEffects),
 									...(options.persistence?.modelEffects ?? []),
@@ -1490,6 +1599,11 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		});
 
 		const context = await handle.start();
+
+		// Only the operations role reads the workspaces; a server without it says nothing.
+		if (options.mode === 'http' && definition.tenancy === 'rls' && isolated) {
+			await warnWithoutWorkspace(operations, logger);
+		}
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {

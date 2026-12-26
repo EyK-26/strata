@@ -63,7 +63,7 @@ const app=defineApplication({
    schedule(schedule){schedule.task('* * * * *','bundle.task',()=>{});},
    providers:[resourceService(createServiceToken('bundled.probe'),{create:()=>({name:'bundled.probe',open(){booted++;return {ok:true,value:true};},close(){}})})]
   }],
-  jobs:[],listeners:[],models:[User],policies:[],providers:[],schedule(){}
+  jobs:[],listeners:[],observers:[],models:[User],policies:[],providers:[],schedule(){}
  },
 });
 const root=process.env.DISCOVERY_ROOT;

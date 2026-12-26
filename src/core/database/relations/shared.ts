@@ -1,7 +1,7 @@
 import type { TableBinding } from '../definitions';
 /** Helpers and types shared by every relation query. */
 import { Model } from '../model.ts';
-import { acceptRelationRecord, getModelBinding } from '../modelAccess.ts';
+import { acceptRelationRecord, followModel } from '../modelAccess.ts';
 import { getBindingPorts, type Session } from '../ormInternal';
 import { buildJoinClause, buildQueryWhereClause, quoteIdentifier } from '../query.ts';
 import { buildReturningColumns } from '../queryClauses';
@@ -98,7 +98,7 @@ type RelationHost<R extends object, K extends keyof R & string> =
 function relationBinding<R extends object, K extends keyof R & string>(
 	host: RelationHost<R, K>,
 ): TableBinding<R, K> {
-	return host instanceof Model ? getModelBinding<R, K>(host) : host.binding;
+	return host instanceof Model ? followModel<R, K>(host) : host.binding;
 }
 
 type RelationKind =

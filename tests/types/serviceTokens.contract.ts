@@ -11,7 +11,7 @@ import {
 	type ServiceResolver,
 	type ServiceToken,
 } from '#core/contracts/token';
-import { createNotificationDispatcher } from '#core/notifications/index';
+import { Notification } from '#core/notifications/index';
 import type { QueueDispatcher } from '#core/queue/index';
 
 export function serviceTokenContracts(
@@ -68,7 +68,11 @@ export function handlerServicesContracts(queue: QueueDispatcher) {
 
 			context.signal.throwIfAborted();
 			// The queued form of a notification: a job that sends it through the services.
-			void createNotificationDispatcher(services.mail);
+			class Notice extends Notification {}
+
+			void services.notifications.send({ id: 1, email: payload.address }, new Notice());
+			// @ts-expect-error A recipient has an address, or routes itself.
+			void services.notifications.send({ id: 1 }, new Notice());
 			void [label, url, address];
 			// @ts-expect-error `services` has the members of a controller's, and no others.
 			void services.other;

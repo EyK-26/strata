@@ -100,7 +100,7 @@ test('a root without src/app.ts is refused unless everything is registered', asy
 	const partly = defineApplication({ name: 'loading', register: { jobs: [], models: [] } });
 
 	await expect(bootApplication(partly, { root: empty, environment })).rejects.toThrow(
-		'or list policies, listeners, providers, modules, schedule under "register"',
+		'or list policies, listeners, observers, providers, modules, schedule under "register"',
 	);
 });
 

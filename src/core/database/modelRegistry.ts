@@ -20,7 +20,7 @@ import type {
 	TableBinding,
 } from './definitions';
 import { assertDefinition, assertModelEffectsDeclaration } from './definitions';
-import type { RawPool } from './driverPorts';
+import type { AccountEmails, RawPool } from './driverPorts';
 import type {
 	AnyModelClass,
 	AuthoredModelClass,
@@ -110,6 +110,8 @@ interface PreparedModel {
 	readonly definition: AnyModelDefinition;
 	readonly dependencies: readonly unknown[];
 	readonly observers: readonly ModelObserver<unknown>[];
+	/** Set on the account model. */
+	readonly emails: AccountEmails['rule'] | undefined;
 }
 
 interface PreparedRegistry {
@@ -267,6 +269,7 @@ function snapshotRegistry(
 		}
 
 		collectEffects(declaration.effects);
+		declaration.observers?.forEach(add);
 	}
 
 	return Object.freeze({
@@ -281,7 +284,10 @@ function prepareRegistry(
 	snapshot: RegistrySnapshot,
 	values: readonly unknown[],
 	app: object,
+	accountEmails?: AccountEmails,
 ): PreparedRegistry {
+	const account = accountEmails && snapshot.classes.get(accountEmails.model);
+
 	const supplied = new Map(
 		snapshot.dependencies.map((token, index) => [serviceTokenKey(token), values[index]]),
 	);
@@ -299,17 +305,14 @@ function prepareRegistry(
 
 		const bulk = new ActionListeners<BulkPublication>();
 
-		for (const effect of [
-			...definition.effects,
-			...snapshot.modelEffects
-				.filter(
-					(item) =>
-						(isModelClass(item.definition)
-							? snapshot.classes.get(item.definition)
-							: item.definition) === definition,
-				)
-				.flatMap((item) => item.effects),
-		]) {
+		const declared = snapshot.modelEffects.filter(
+			(item) =>
+				(isModelClass(item.definition)
+					? snapshot.classes.get(item.definition)
+					: item.definition) === definition,
+		);
+
+		for (const effect of [...definition.effects, ...declared.flatMap((item) => item.effects)]) {
 			if (effect.transactional) {
 				const listener = resolve(effect.transactional);
 
@@ -362,8 +365,11 @@ function prepareRegistry(
 				transactional,
 				afterCommit,
 				bulk,
+				emails: definition === account ? accountEmails?.rule : undefined,
 				observers: Object.freeze(
-					definition.observers.map(resolve),
+					[...definition.observers, ...declared.flatMap((item) => item.observers ?? [])].map(
+						resolve,
+					),
 				) as readonly ModelObserver<unknown>[],
 			}),
 		);
@@ -696,6 +702,7 @@ function createBoundRegistryFactory(
 									)
 							: undefined,
 					observers: model?.observers ?? [],
+					emails: model?.emails,
 					scopes: model
 						? model.definition.scopes.map(
 								(scope) =>

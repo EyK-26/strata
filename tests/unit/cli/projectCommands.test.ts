@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,7 +16,6 @@ async function withinApp(run: (root: string) => Promise<void>): Promise<void> {
 
 	try {
 		await mkdir(join(root, 'src/commands'), { recursive: true });
-		await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
 		await writeFile(join(root, 'app.ts'), 'export {};');
 		await writeFakeApplication(root, 'app.ts');
 		await run(root);

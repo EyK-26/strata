@@ -1,3 +1,5 @@
+import type { AuthUser } from '../auth/authContext';
+
 import type { Notification } from './notification.ts';
 
 /** Channel names belong to the application; built-ins retain editor completion. */
@@ -30,9 +32,23 @@ interface DatabaseNotificationStore {
 	create(input: DatabaseNotificationPayload & { userId: number }): Promise<Record<string, unknown>>;
 }
 
-interface Notifiable {
+/** A recipient that says itself where each channel reaches it. */
+interface RoutedNotifiable {
 	getNotificationKey(): string | number;
 	routeNotificationFor(channel: NotificationChannelName): string | number | null;
+}
+
+/** Whoever has an id and an address, such as the signed-in user or a user record. */
+type Notifiable =
+	| RoutedNotifiable
+	// An account without an address is refused when mail is sent to it.
+	| AuthUser
+	| Readonly<{ id: number | string; email: string }>
+	| Readonly<{ id: number | string; get(key: 'email'): string }>;
+
+/** Sends one notification over each channel its `via()` names. */
+interface Notifications {
+	send(recipient: Notifiable, notification: Notification): Promise<void>;
 }
 
 export type {
@@ -43,4 +59,6 @@ export type {
 	NotificationChannel,
 	NotificationChannelName,
 	NotificationChannels,
+	Notifications,
+	RoutedNotifiable,
 };

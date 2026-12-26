@@ -8,12 +8,13 @@ import type {
 	ForceDeletedRow,
 	ModelDefinition,
 	ModelEffectsDeclaration,
+	ModelObserver,
 	MutationAction,
 	MutationRow,
 	RowMutationAction,
 	TypedModelEffect,
 } from '#core/database/definitions';
-import { modelEffects } from '#core/database/definitions';
+import { MODEL_EVENTS, modelEffects, modelObserverEffects } from '#core/database/definitions';
 import type {
 	AnyModelClass,
 	ClassModelKey,
@@ -21,6 +22,7 @@ import type {
 	Model,
 	ModelAttributes,
 } from '#core/database/model';
+import { modelTable } from '#core/database/model';
 import type { EventListener } from '#core/events/index';
 import type {
 	DurableEvent,
@@ -151,6 +153,50 @@ export function defineModelListener<
 				: modelEffects(model, [effect]),
 		]),
 	});
+}
+
+/** The lifecycle hooks of one model, each given the record and the application's services. */
+type Observer<M> = {
+	[Event in keyof ModelObserver<M>]: (model: M, services: ModuleServices) => unknown;
+};
+
+/**
+ * Watch the records of a model. The hooks run during the write, before it commits: `false`
+ * from one whose name ends in `-ing` cancels it. Use a listener for work that needs the
+ * committed row.
+ */
+export function defineObserver<C extends AnyModelClass>(
+	model: C,
+	observer: Observer<C['prototype']>,
+): ListenerDeclarations {
+	const token = createServiceToken<ModelObserver<C['prototype']>>(
+		`${modelTable(model).name}.observer`,
+	);
+
+	return Object.freeze({
+		modelEffects: Object.freeze([modelObserverEffects(model, token)]),
+		services: Object.freeze([
+			service(token, {
+				lifetime: 'application',
+				dependencies: [LISTENER_SERVICES_TOKEN] as const,
+				create: (services) => observing(observer, services),
+			}),
+		]),
+	});
+}
+
+function observing<M>(observer: Observer<M>, services: ModuleServices): ModelObserver<M> {
+	const bound: ModelObserver<M> = {};
+
+	for (const event of MODEL_EVENTS) {
+		const hook = observer[event];
+
+		if (hook) {
+			bound[event] = (model: M) => hook.call(observer, model, services);
+		}
+	}
+
+	return Object.freeze(bound);
 }
 
 type ApplicationEventListener = (

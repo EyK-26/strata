@@ -1,5 +1,6 @@
 import { pluralize } from '#core/database/inflection';
 
+import type { FieldSpec } from './fields.ts';
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
@@ -8,39 +9,89 @@ function administrator(rls: boolean): string {
 	return rls ? 'isWorkspaceAdmin' : 'isGlobalAdmin';
 }
 
-/** The five actions, each allowed to administrators: one line per action to change. */
-function policyActions(rls: boolean, collection = 'the resource', record = 'unknown'): string {
-	const name = administrator(rls);
+const AUDIENCES = ['admins', 'users', 'owner'] as const;
+
+/** Whom a generated policy lets act: administrators, every signed-in user, or a record's owner. */
+type Audience = (typeof AUDIENCES)[number];
+
+/** `--allow`, where `owner` needs the field that names one. */
+function audience(value: string | undefined, fields: readonly FieldSpec[] = []): Audience {
+	const allow = AUDIENCES.find((name) => name === (value ?? 'admins'));
+
+	if (!allow) {
+		throw new Error(`--allow takes ${AUDIENCES.join(', ')}.`);
+	}
+
+	if (allow === 'owner' && !fields.some((spec) => spec.owner)) {
+		throw new Error(
+			'--allow=owner needs the field that names the owner: add user:belongsTo:User to --fields.',
+		);
+	}
+
+	return allow;
+}
+
+interface PolicyShape {
+	readonly allow?: Audience;
+	/** The column that holds the owner's id, for `allow: 'owner'`. */
+	readonly ownerColumn?: string | undefined;
+}
+
+/** What a command that wrote a policy says about it. */
+function policySummary(policy: string, allow: Audience, rls: boolean): string {
+	const allowed = {
+		admins: 'administrators',
+		users: rls ? 'every member of the workspace' : 'every signed-in user',
+		owner: 'each signed-in user their own records',
+	}[allow];
+
+	return `${policy} allows ${allowed} and refuses everyone else: change it to decide who else may act.`;
+}
+
+/** The five actions: one line per action to change. */
+function policyActions(
+	rls: boolean,
+	collection = 'the resource',
+	record = 'unknown',
+	{ allow = 'admins', ownerColumn }: PolicyShape = {},
+): string {
+	const anyone = allow === 'admins' ? `${administrator(rls)}(user)` : 'user !== null';
+
+	const owns = allow === 'owner';
+
+	const one = owns ? `user !== null && resource.get("${ownerColumn}") === Number(user.id)` : anyone;
+
+	const resource = owns ? 'resource' : '_resource';
 
 	return `  /** Collection routes: may this user list ${collection} at all? */
   override viewAny(user: AuthUser | null): boolean {
-    return ${name}(user);
+    return ${anyone};
   }
 
   /** One loaded record. */
-  override view(user: AuthUser | null, _resource: ${record}): boolean {
-    return ${name}(user);
+  override view(user: AuthUser | null, ${resource}: ${record}): boolean {
+    return ${one};
   }
 
   override create(user: AuthUser | null): boolean {
-    return ${name}(user);
+    return ${anyone};
   }
 
-  override update(user: AuthUser | null, _resource: ${record}): boolean {
-    return ${name}(user);
+  override update(user: AuthUser | null, ${resource}: ${record}): boolean {
+    return ${one};
   }
 
-  override delete(user: AuthUser | null, _resource: ${record}): boolean {
-    return ${name}(user);
+  override delete(user: AuthUser | null, ${resource}: ${record}): boolean {
+    return ${one};
   }
 `;
 }
 
 /** The imports a policy with `policyActions` needs. */
-function policyImports(rls: boolean): string {
-	const name = administrator(rls);
+function policyImports(rls: boolean, { allow = 'admins' }: PolicyShape = {}): string {
+	const name = allow === 'admins' ? `${administrator(rls)}, ` : '';
 
-	return `import { type AuthUser, ${name}, Policy } from "@getstrata/framework/auth";`;
+	return `import { type AuthUser, ${name}Policy } from "@getstrata/framework/auth";`;
 }
 
 /** `resource` names one the class name does not give. */
@@ -49,13 +100,19 @@ function policyScaffold(
 	className: string,
 	resource: string | undefined,
 	rls: boolean,
+	shape: PolicyShape & { readonly model?: Readonly<{ name: string; from: string }> } = {},
 ) {
-	const content = `${policyImports(rls)}
+	// An owner policy reads the record, so it names its model.
+	const model = shape.allow === 'owner' ? shape.model : undefined;
+
+	const imports = model ? `\nimport type { ${model.name} } from ${model.from};` : '';
+
+	const content = `${policyImports(rls, shape)}${imports}
 
 class ${className} extends Policy {${
 		resource === undefined ? '' : `\n  static resource = ${JSON.stringify(resource)};\n`
 	}
-${policyActions(rls)}}
+${policyActions(rls, undefined, model?.name, shape)}}
 
 export default ${className};
 `;
@@ -97,4 +154,5 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 	);
 }
 
-export { makePolicyCommand, policyActions, policyImports, policyScaffold };
+export type { Audience };
+export { audience, makePolicyCommand, policyActions, policyImports, policyScaffold, policySummary };

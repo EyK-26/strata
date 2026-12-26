@@ -228,24 +228,6 @@ export class ${name} extends HttpError {
 }
 `,
 	),
-	'make:observer': template(
-		'Observer',
-		'src/observers',
-		(name, key) =>
-			`import { createServiceToken, valueService } from "@getstrata/framework/services";
-import type {
-  ModelObserver as LifecycleHooks,
-} from "@getstrata/framework/model";
-
-export const ${name} = createServiceToken<LifecycleHooks<unknown>>("${key}");
-
-export const ${name}Service = valueService(${name}, {
-  created(_model) {
-    // Handle a newly created record.
-  },
-});
-`,
-	),
 };
 
 function loader(

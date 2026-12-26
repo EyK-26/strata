@@ -32,6 +32,10 @@ Files are never overwritten, and migrations are never applied for you.
 
 A name such as `Shop/Product` groups the files. `--parent=Product` nests a resource.
 
+`--allow` on `make:resource` and `make:module` chooses who the policy lets act: `admins` (the
+default), `users` (every signed-in user; with workspaces every member) or `owner` (each user their
+own records; needs `user:belongsTo:User` in `--fields`).
+
 ## Declare the fields
 
 `--fields` on `make:model`, `make:resource --crud`, `make:module` and `make:migration` writes the

@@ -74,7 +74,6 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | `$timestamps`             | `true` by default.                                                                                           |
 | `$hidden`, `$visible`     | Which columns JSON output leaves out or keeps.                                                               |
 | `$appends`                | Accessors to add to JSON: `heading` calls `getHeadingAttribute()`.                                           |
-| `$observers`              | Lifecycle hooks, see [events](events.md#observers).                                                          |
 
 ## Reads and writes
 
@@ -93,6 +92,10 @@ Generate a model with `bun strata make:model Article -m --fields="title:string,b
 | `article.makeHidden("body")`, `makeVisible("deleted_at")`       | Change JSON output for one instance.                                         |
 
 `JSON.stringify(article)` includes appended and loaded relation values and leaves out hidden columns. For a stable public response, return a [resource](routing.md) with explicit fields. Decimal and bigint columns are read as strings: declare them `field.string()`.
+
+Find an account by its address with `User.findByEmail(email)`. It works whether or not addresses
+are [encrypted](encryption.md#encrypt-email-addresses), and returns `null` when no account has the
+address, for an account outside the current workspace, and for a value that is not a string.
 
 ## Factories and seeders
 

@@ -5,6 +5,8 @@ import type { LoadedAttributes } from './modelAttributes.ts';
 /** Private-field accessors that Model's static initializer installs exactly once. */
 interface ModelAccess {
 	binding<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelBinding<R, K>;
+	follow<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelBinding<R, K>;
+	hold<R extends object, K extends keyof R & string>(entity: Model<R, K>): void;
 	state<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelState<R>;
 	accept<R extends object, K extends keyof R & string>(entity: Model<R, K>, record: R): void;
 	acceptRelation<R extends object, K extends keyof R & string>(
@@ -48,6 +50,18 @@ function getModelBinding<R extends object, K extends keyof R & string>(
 	return access.binding(entity);
 }
 
+/** The binding an operation on this record uses; see `recordBinding`. */
+function followModel<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+): ModelBinding<R, K> {
+	return access.follow(entity);
+}
+
+/** Before rows are loaded through a record: it stays with their workspace. */
+function holdModel<R extends object, K extends keyof R & string>(entity: Model<R, K>): void {
+	access.hold(entity);
+}
+
 function inspectModelState<R extends object, K extends keyof R & string>(
 	entity: Model<R, K>,
 ): ModelState<R> {
@@ -80,7 +94,9 @@ export type { ModelPort };
 export {
 	acceptModelRecord,
 	acceptRelationRecord,
+	followModel,
 	getModelBinding,
+	holdModel,
 	inspectModelState,
 	installModelAccess,
 	saveRelatedModel,

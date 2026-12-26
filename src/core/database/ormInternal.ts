@@ -10,6 +10,7 @@ import {
 	withModelScope,
 	withoutModelScope,
 } from '../runtime/modelScope';
+import { currentTenant } from '../tenant/tenantContext';
 
 import type {
 	AnyModelDefinition,
@@ -23,7 +24,7 @@ import type {
 	MutationAction,
 	TableBinding,
 } from './definitions';
-import type { DatabaseConnectionOptions } from './driverPorts';
+import type { AccountEmails, DatabaseConnectionOptions } from './driverPorts';
 import { PersistenceError } from './errors';
 import type { Model } from './model';
 import type { AnyModelClass, AuthoredModelClass } from './modelAuthoring';
@@ -71,6 +72,7 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly dehydrate:
 		((values: Readonly<Partial<R>>) => Partial<R> | Promise<Partial<R>>) | undefined;
 	readonly observers: readonly ModelObserver<unknown>[];
+	readonly emails: AccountEmails['rule'] | undefined;
 	/** The model's registered query scopes, each returning the query it was given, refined. */
 	readonly scopes: readonly (<Query extends object>(query: Query) => Query)[];
 	readonly construct:
@@ -103,21 +105,21 @@ function getBindingPorts<R extends object, K extends keyof R & string>(
 	return ports;
 }
 
-/** Per-attached-binding state, not a mutable per-class or app-global association. */
-function createMutationPorts(ownership: OwnedExecution, assertActive: () => void) {
-	const active = new WeakMap<object, OwnedBoundary | undefined>();
+/** A record has one mutation at a time, whichever sessions ask for it. */
+const mutations = new WeakMap<object, OwnedBoundary | undefined>();
 
+function createMutationPorts(ownership: OwnedExecution, assertActive: () => void) {
 	return {
 		assertBindable(entity: object): void {
-			if (active.has(entity)) {
+			if (mutations.has(entity)) {
 				throw new TypeError('Cannot bind a mutating model.');
 			}
 		},
 		assertEditable(entity: object): void {
 			assertActive();
 
-			if (active.has(entity)) {
-				const boundary = active.get(entity);
+			if (mutations.has(entity)) {
+				const boundary = mutations.get(entity);
 
 				if (!boundary) {
 					throw new TypeError('Model mutation is pending.');
@@ -133,14 +135,14 @@ function createMutationPorts(ownership: OwnedExecution, assertActive: () => void
 		): Promise<V> {
 			assertActive();
 
-			if (active.has(entity)) {
+			if (mutations.has(entity)) {
 				throw new TypeError('Concurrent model mutation.');
 			}
 
-			active.set(entity, undefined);
+			mutations.set(entity, undefined);
 			const promise = run(async () => {
 				const joined = await ownership.joined((boundary) => {
-					active.set(entity, boundary);
+					mutations.set(entity, boundary);
 
 					return work();
 				});
@@ -154,10 +156,10 @@ function createMutationPorts(ownership: OwnedExecution, assertActive: () => void
 
 			void promise.then(
 				() => {
-					active.delete(entity);
+					mutations.delete(entity);
 				},
 				() => {
-					active.delete(entity);
+					mutations.delete(entity);
 				},
 			);
 
@@ -218,6 +220,71 @@ function matchingSession(expected: Session, selected: Session): SessionIdentity 
 	}
 
 	return candidate;
+}
+
+/** The workspace a scope on `binding` acts in. */
+export function scopeWorkspace<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+): number | undefined {
+	return currentTenant()?.id ?? getBindingPorts(binding).tenant?.id;
+}
+
+/**
+ * Where an operation on a loaded record runs. A record is not tied to the session that
+ * loaded it: inside a model scope on the same database it uses that scope's session, so a
+ * record read before a transaction is written inside it, and one read inside a transaction
+ * stays usable after it. A record of another database keeps its own session. One loaded, or
+ * first used to load relations, in another workspace is refused. A record being written stays
+ * where it is, and another workspace cannot reach that session through it.
+ */
+export function recordBinding<R extends object, K extends keyof R & string>(
+	entity: object,
+	own: ModelBinding<R, K>,
+	workspace: number | undefined,
+): ModelBinding<R, K> {
+	if (mutations.has(entity)) {
+		refuseOtherWorkspace(workspace ?? getBindingPorts(own).tenant?.id, currentTenant()?.id);
+
+		return own;
+	}
+
+	const selected = selectedModelSession();
+
+	let next = own;
+
+	if (selected && selected !== own.session && matchingDatabase(own.session, selected)) {
+		const moved = getBindingPorts(own).onSession(selected);
+
+		if (isModelBinding(moved)) {
+			next = moved;
+		}
+	}
+
+	refuseOtherWorkspace(workspace, scopeWorkspace(next));
+
+	return next;
+}
+
+function refuseOtherWorkspace(held: number | undefined, current: number | undefined): void {
+	if (held !== undefined && current !== undefined && held !== current) {
+		throw new Error(
+			`This record was loaded or first used in workspace ${held} and cannot be used in workspace ${current}. Load it again in this workspace.`,
+		);
+	}
+}
+
+function isModelBinding<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+): binding is ModelBinding<R, K> {
+	return 'definition' in binding;
+}
+
+function matchingDatabase(expected: Session, selected: Session): boolean {
+	const own = sessionIdentities.get(expected);
+
+	const candidate = sessionIdentities.get(selected);
+
+	return !!own && !!candidate && own.app === candidate.app && own.pool === candidate.pool;
 }
 
 /** Validate the selected facade and return whether it owns transaction authority. */

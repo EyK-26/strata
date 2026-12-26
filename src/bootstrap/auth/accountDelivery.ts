@@ -3,6 +3,7 @@ import {
 	MailDeliveryUnavailableError,
 	type MailMessage,
 	type MailSender,
+	markAccountMail,
 	transportErrorCodes,
 } from '#core/mail/mailer';
 
@@ -30,7 +31,7 @@ export async function deliverAccountMail(
 		| 'Workspace invitation',
 ): Promise<boolean> {
 	try {
-		await sender.send(message);
+		await sender.send(markAccountMail(message));
 
 		return true;
 	} catch (error) {

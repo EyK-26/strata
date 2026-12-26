@@ -45,6 +45,7 @@ interface RegisteredDeclarations {
 	readonly policies?: readonly PolicyClass[];
 	readonly jobs?: readonly JobManifestEntry[];
 	readonly listeners?: readonly Listener[];
+	readonly observers?: readonly ListenerDeclarations[];
 	readonly commands?: readonly NamedCommand[];
 	readonly modules?: readonly AppModule[];
 	readonly providers?: readonly ServiceDeclaration[];
@@ -68,6 +69,7 @@ interface Declared {
 	readonly policies: PolicyClass;
 	readonly jobs: JobManifestEntry;
 	readonly listeners: Listener;
+	readonly observers: ListenerDeclarations;
 	readonly commands: unknown;
 	readonly modules: AppModule;
 	readonly providers: ServiceDeclaration;
@@ -315,6 +317,18 @@ const KINDS: { readonly [K in Kind]: Source<Declared[K]> } = {
 					});
 		},
 		name: (listener) => (isDurableListener(listener) ? listener.name : undefined),
+	},
+	observers: {
+		at: 'src/observers',
+		read: (exports) =>
+			defaultExport(
+				exports,
+				isListenerDeclarations,
+				'export default defineObserver(Model, { ... })',
+				'src/observers',
+			),
+		entry: (value) =>
+			accepted(value, isListenerDeclarations, 'use defineObserver(Model, { ... }).'),
 	},
 	commands: {
 		at: 'src/commands',

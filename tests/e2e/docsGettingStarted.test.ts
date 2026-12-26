@@ -170,10 +170,21 @@ test('the getting-started guide works as written', async () => {
 			}
 
 			await run([process.execPath, ...words.slice(1)]);
+
+			// The second migration adds the resource, with the server still running.
+			if (line === 'bun run db:migrate' && server) {
+				// The development server restarts with the new files, as the guide says.
+				await Bun.sleep(1_000);
+				await ready();
+				await useProducts();
+				used = true;
+			}
 		}
 	};
 
 	const cookies = new Map<string, string>();
+
+	let used = false;
 
 	const request = async (path: string, form?: Record<string, string>) => {
 		const response = await fetch(origin + path, {
@@ -241,16 +252,9 @@ test('the getting-started guide works as written', async () => {
 
 			await mkdir(dirname(path), { recursive: true });
 			await writeFile(path, source);
-
-			if (path.endsWith('Policy.ts')) {
-				// The development server restarts with the saved policy, as the guide says.
-				await Bun.sleep(1_000);
-				await ready();
-				await useProducts();
-			}
 		}
 
-		expect(cookies.size).toBeGreaterThan(0);
+		expect(used).toBe(true);
 	} finally {
 		server?.kill('SIGTERM');
 		await server?.exited;

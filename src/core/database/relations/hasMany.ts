@@ -1,4 +1,5 @@
-import { getModelBinding, Model, saveRelatedModel } from '../model.ts';
+import { Model, saveRelatedModel } from '../model.ts';
+import { followModel } from '../modelAccess.ts';
 import { getBindingPorts } from '../ormInternal';
 import { qualifyColumn } from '../query.ts';
 import { capQueryLimit } from '../queryClauses.ts';
@@ -229,7 +230,7 @@ class HasManyRelationQuery<
 			plan = this.snapshot();
 
 			if (related instanceof Model) {
-				const source = getModelBinding(related);
+				const source = followModel(related);
 
 				if (source.session !== binding.session) {
 					throw new TypeError('Related model requires the exact active session.');

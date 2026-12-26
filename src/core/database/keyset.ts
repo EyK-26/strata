@@ -1,6 +1,7 @@
 import type { KeysetColumn, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
 import { op } from './queryExpression.ts';
+import { normalizeDirection } from './querySql.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryFilterValue } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
@@ -25,16 +26,15 @@ function validateKeyset<TEntity extends object, PK extends keyof TEntity & strin
 
 	const seen = new Set<string>();
 
-	const order = Array.from(options.orderBy).map(({ column, direction }) => {
-		if (
-			!table.columns.includes(column) ||
-			seen.has(column) ||
-			!['asc', 'desc'].includes(direction)
-		) {
-			throw new TypeError('Invalid or duplicate keyset ordering column/direction.');
+	const order = Array.from(options.orderBy).map((item) => {
+		const { column } = item;
+
+		if (!table.columns.includes(column) || seen.has(column)) {
+			throw new TypeError('Invalid or duplicate keyset ordering column.');
 		}
 
 		seen.add(column);
+		const direction: 'asc' | 'desc' = normalizeDirection(item.direction) === 'ASC' ? 'asc' : 'desc';
 
 		return { column, direction };
 	});

@@ -25,73 +25,20 @@ Open <http://localhost:3000>. `db:seed` created a member you can sign in with:
 Leave `bun run dev` running. In a second terminal, in `my-app`:
 
 ```sh
-bun strata make:resource Product --crud --web --fields="name:string,price:decimal"
+bun strata make:resource Product --crud --web --fields="name:string,price:decimal" --allow=users
 bun run db:migrate
 ```
 
 This writes a model, a migration, validation classes, a policy, controllers, pages, a test and the
 routes: pages under `/products` and a JSON API under `/api/v1/products`.
 
-## Allow your users
-
-The new policy allows administrators only. Replace `src/policies/ProductPolicy.ts` to allow every
-signed-in user:
-
-```ts
-// src/policies/ProductPolicy.ts
-import { type AuthUser, Policy } from '@getstrata/framework/auth';
-
-/** Every signed-in user may work with products. */
-export default class ProductPolicy extends Policy {
-	override viewAny(user: AuthUser | null) {
-		return user !== null;
-	}
-
-	override view(user: AuthUser | null, _product: unknown) {
-		return user !== null;
-	}
-
-	override create(user: AuthUser | null) {
-		return user !== null;
-	}
-
-	override update(user: AuthUser | null, _product: unknown) {
-		return user !== null;
-	}
-
-	override delete(user: AuthUser | null, _product: unknown) {
-		return user !== null;
-	}
-}
-```
-
-Open <http://localhost:3000/products> and sign in. Create a product, edit it and delete it. The
+`--allow=users` lets every signed-in user work with products (with workspaces: every member).
+Then open <http://localhost:3000/products> and sign in. Create a product, edit it and delete it. The
 server restarts when you save a file.
 
 ## Test it
 
-The generated test expects a member to be refused. Replace it:
-
-```ts
-// tests/feature/ProductResource.test.ts
-import { test } from 'bun:test';
-
-import { useApplication } from '@getstrata/framework/testing';
-
-const app = useApplication();
-
-test('a signed-in user creates a product', async () => {
-	const product = { name: 'Lamp', price: '19.90' };
-
-	(await app.post('api.products.store', product)).assertUnauthorized();
-
-	const client = app.actingAs(await app.user());
-
-	(await client.post('api.products.store', {})).assertInvalid('name', 'price');
-	(await client.post('api.products.store', product)).assertCreated();
-	await app.assertDatabaseHas('products', { name: 'Lamp' });
-});
-```
+The generated test already covers your policy:
 
 ```sh
 bun run db:migrate:test

@@ -142,14 +142,16 @@ test('generated HTTP components preserve the response and expose only selected f
 	});
 });
 
-test('generated observer has one explicit token and provider and command exports are usable', async () => {
+test('generated observer, provider and command exports are usable', async () => {
 	await inApp(async (root) => {
-		await make('observer', 'Stock');
+		await expect(make('observer', 'Stock')).rejects.toThrow(
+			'Model Stock was not found. Create it with make:model or make:module before make:observer.',
+		);
+		await make('model', 'Stock');
+		await make('observer', 'StockObserver');
 		await make('provider', 'Catalog');
 		await make('command', 'RefreshCatalog');
-		const { StockObserver, StockObserverService } = await import(
-			join(root, 'src/observers/StockObserver.ts')
-		);
+		const { default: StockObserver } = await import(join(root, 'src/observers/StockObserver.ts'));
 
 		const { default: CatalogProvider, CatalogProviderToken } = await import(
 			join(root, 'src/providers/CatalogProvider.ts')
@@ -159,8 +161,8 @@ test('generated observer has one explicit token and provider and command exports
 			join(root, 'src/commands/RefreshCatalogCommand.ts')
 		);
 
-		expect(StockObserverService.token).toBe(StockObserver);
-		expect(StockObserverService.value.created).toBeFunction();
+		expect(StockObserver.services).toHaveLength(1);
+		expect(StockObserver.modelEffects).toHaveLength(1);
 		expect(isServiceDeclaration(CatalogProvider)).toBe(true);
 		expect(CatalogProvider.token).toBe(CatalogProviderToken);
 		expect(CatalogProvider.create()).toEqual({ name: 'catalog' });

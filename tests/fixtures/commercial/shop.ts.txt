@@ -1,5 +1,6 @@
 import type { BootstrappedApp } from '#bootstrap/application';
 import type { AppModule } from '#bootstrap/contracts';
+import { defineJob } from '#bootstrap/jobs';
 import {
 	type Context,
 	defineRoutes,
@@ -9,8 +10,6 @@ import {
 	post,
 	view,
 } from '#bootstrap/routes';
-import { MAIL_TOKEN } from '#core/contracts/serviceTokens';
-import { createFieldEncryptionCodec } from '#core/crypto/fieldEncryption';
 import { defineModel, field } from '#core/database/model';
 import { ConflictError, NotFoundError, ValidationError } from '#core/errors/http';
 import { FormRequest } from '#core/http/formRequest';
@@ -18,11 +17,7 @@ import { paginatedResponse, parsePaginationQuery } from '#core/http/pagination';
 import { defineJsonResource } from '#core/http/resources';
 import { parsePositiveIntParam } from '#core/http/validation';
 import { transformImageContents } from '#core/media/imageTransform';
-import {
-	createNotificationDelivery,
-	Notification,
-	NotificationDispatcher,
-} from '#core/notifications/index';
+import { Notification } from '#core/notifications/index';
 import { Schedule } from '#core/scheduler/schedule';
 import { rule } from '#core/validation/rules';
 
@@ -221,23 +216,16 @@ class OrderReceipt extends Notification {
 	}
 }
 
-export function registerReceipts(app: BootstrappedApp, environment: NodeJS.ProcessEnv) {
-	const { revealEmail } = createFieldEncryptionCodec(environment);
-	const delivery = createNotificationDelivery<Receipt>({
-		name: 'shop.receipt',
-		registry: app.registry,
-		resolve: ({ email, id, reference }, { services }) => ({
-			dispatcher: new NotificationDispatcher(services.resolve(MAIL_TOKEN)),
-			notifiable: { getNotificationKey: () => id, routeNotificationFor: () => revealEmail(email) },
-			notification: new OrderReceipt(reference),
-		}),
-	});
+const SendReceipt = defineJob({
+	name: 'shop.receipt',
+	handle: (receipt: Receipt, _context, services) =>
+		services.notifications.send(receipt, new OrderReceipt(receipt.reference)),
+});
+
+export function registerReceipts(app: BootstrappedApp) {
+	app.registry.register(SendReceipt.jobName, () => new SendReceipt());
 	return (payload: Receipt) =>
-		delivery.enqueue(
-			{ dispatch: (job, data) => app.queue.dispatch(job, data, { immediate: true }) },
-			['mail'],
-			payload,
-		);
+		app.queue.dispatch(new SendReceipt(), payload, { immediate: true });
 }
 
 // Mark only accepted deliveries. A crash between enqueue and commit can

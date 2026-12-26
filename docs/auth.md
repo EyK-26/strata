@@ -78,8 +78,8 @@ such as `/api/v1/auth/me`. Ask for abilities when you issue it, such as
 
 ## Email, reset and verification
 
-`MAIL_DRIVER=log` hides the signed links. To try reset and verification locally, run Mailpit and
-set `MAIL_DRIVER=smtp`, see [mail](mail.md#local-mail). Only the newest link works.
+With `MAIL_DRIVER=log` and `APP_ENV=local` or `development`, account mail is printed with its link:
+open the link from the `channel: "mail"` log line. Only the newest link works.
 
 A registration and a password-reset request answer the same whether the account exists. A failed
 send is logged. Send a new verification link with `POST /api/v1/auth/verification-notification`.

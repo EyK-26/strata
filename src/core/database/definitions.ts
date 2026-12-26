@@ -71,24 +71,24 @@ interface ModelAttributeOptions<R extends object> {
 	) => Partial<R> | Promise<Partial<R>>;
 }
 
-type ModelObserver<M> = Partial<
-	Record<
-		| 'retrieved'
-		| 'creating'
-		| 'created'
-		| 'updating'
-		| 'updated'
-		| 'saving'
-		| 'saved'
-		| 'deleting'
-		| 'deleted'
-		| 'forceDeleting'
-		| 'forceDeleted'
-		| 'restoring'
-		| 'restored',
-		(model: M) => unknown
-	>
->;
+/** The moments of a record's life an observer can watch. */
+export const MODEL_EVENTS = [
+	'retrieved',
+	'creating',
+	'created',
+	'updating',
+	'updated',
+	'saving',
+	'saved',
+	'deleting',
+	'deleted',
+	'forceDeleting',
+	'forceDeleted',
+	'restoring',
+	'restored',
+] as const;
+
+type ModelObserver<M> = Partial<Record<(typeof MODEL_EVENTS)[number], (model: M) => unknown>>;
 
 type MutationAction = 'created' | 'updated' | 'deleted' | 'restored' | 'force-deleted';
 
@@ -177,6 +177,8 @@ const effectsBrand: unique symbol = Symbol('database.model.effects');
 interface ModelEffectsDeclaration {
 	readonly definition: AnyModelDefinition | AnyModelClass;
 	readonly effects: readonly ModelEffect[];
+	/** Services holding a `ModelObserver` of this model. */
+	readonly observers?: readonly AnyServiceToken[];
 	readonly [effectsBrand]: object;
 }
 
@@ -564,8 +566,20 @@ function assertModelEffectsDeclaration(value: unknown): asserts value is ModelEf
 	}
 }
 
+/** The declaration that attaches an observer service to a model. */
+function modelObserverEffects(
+	model: AnyModelClass,
+	observer: AnyServiceToken,
+): ModelEffectsDeclaration {
+	return brandEffects({
+		definition: model,
+		effects: Object.freeze([]),
+		observers: Object.freeze([observer]),
+	});
+}
+
 export type { ModelEffectsDeclaration, TypedModelEffect };
-export { assertModelEffectsDeclaration, modelEffects };
+export { assertModelEffectsDeclaration, modelEffects, modelObserverEffects };
 
 function modelEffects<C extends AnyModelClass>(
 	model: C,
