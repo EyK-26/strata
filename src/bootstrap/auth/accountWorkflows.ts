@@ -443,7 +443,12 @@ const DROP_WARNING_INTERVAL_MS = 30_000;
 export function createPasswordResetDispatcher(
 	invoke: PersistenceInvocation,
 	logger: Pick<Logger, 'error' | 'warn'>,
-	options: { readonly maxPending?: number; readonly now?: () => number } = {},
+	options: {
+		readonly maxPending?: number;
+		readonly now?: () => number;
+		/** `false` logs a failure's message as well as its name. */
+		readonly production?: boolean;
+	} = {},
 ): ObservedPasswordResetDispatcher {
 	const maxPending = options.maxPending ?? 32;
 
@@ -461,7 +466,13 @@ export function createPasswordResetDispatcher(
 
 	const report = (error: unknown) => {
 		try {
-			logger.error('Password reset work unavailable', { codes: transportErrorCodes(error) });
+			const failure = error instanceof Error ? error : undefined;
+
+			logger.error('Password reset work unavailable', {
+				codes: transportErrorCodes(error),
+				error: failure?.name ?? typeof error,
+				...(options.production === false ? { message: failure?.message } : {}),
+			});
 		} catch {
 			// A logging failure cannot alter the accepted response.
 		}

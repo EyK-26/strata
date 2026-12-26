@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -26,9 +27,9 @@ import { defineAuth } from '../../src/bootstrap/auth/accounts';
 import { defineJob } from '../../src/bootstrap/jobs';
 import { defineEventListener } from '../../src/bootstrap/listeners';
 import * as moduleServices from '../../src/bootstrap/moduleServices';
-import { APPLICATION_INVOKE } from '../../src/bootstrap/moduleServices';
+import { APPLICATION_INVOKE, createModuleServices } from '../../src/bootstrap/moduleServices';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from '../../src/bootstrap/rateLimit';
-import { defineRoutes, get, post } from '../../src/bootstrap/routes';
+import { defineRoutes, del, get, type ModuleServices, post } from '../../src/bootstrap/routes';
 import { useApplication } from '../../src/bootstrap/testing';
 import { prepareTestDatabase } from '../../src/bootstrap/testing/database';
 import { errorLine, startTestApplication } from '../../src/bootstrap/testing/harness';
@@ -74,6 +75,24 @@ const Notify = defineJob({
 	name: 'harness.notify',
 	async handle(payload: { userId: number }, _context, { notifications }) {
 		await notifications.send({ id: payload.userId, email: 'notified@example.test' }, new Welcome());
+	},
+});
+
+const links: string[] = [];
+
+/** The services of the application under test, for a handler that makes a link. */
+let signing: ModuleServices;
+
+const Invite = defineJob({
+	name: 'harness.invite',
+	async handle(payload: { id: number }, _context, { signedUrl }) {
+		links.push(
+			await signedUrl('api.download', {
+				params: { id: payload.id },
+				query: { as: 'pdf' },
+				expiresIn: 60,
+			}),
+		);
 	},
 });
 
@@ -125,6 +144,7 @@ function testDatabase(rls: boolean) {
 		APP_KEY_PREFIX: '',
 		SESSION_SECRET: 'harness-session-secret-of-sufficient-length',
 		SIGNED_URL_SECRET: 'harness-signing-secret-of-sufficient-length',
+		TENANT_DEV_HEADERS: rls ? 'true' : '',
 		TOKEN_HASH_PEPPER: 'harness-token-pepper-of-sufficient-length',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		TEST_DATABASE_URL: url(runtime),
@@ -239,10 +259,8 @@ function definition(rls: boolean) {
 	return defineApplication({
 		name: 'harness',
 		tenancy: rls ? 'rls' : undefined,
-		// The second workspace of a test is served on its own host, every other host by the first.
-		...(rls
-			? { tenants: { publicHost: async (host: string) => (host === 'elsewhere.test' ? 2 : 1) } }
-			: {}),
+		// Each workspace of a test is served on the subdomain its slug names.
+		...(rls ? { tenants: { subdomains: true } } : {}),
 		auth: defineAuth({
 			model: rls ? User : Plain,
 			guards: ['session', 'api'],
@@ -292,7 +310,7 @@ function definition(rls: boolean) {
 				{
 					name: 'greetings',
 					...(rls ? {} : { abilities: { member: ['greetings:read'] } }),
-					jobs: [Greet, Idle, Notify],
+					jobs: [Greet, Idle, Notify, Invite],
 					schedule(schedule) {
 						schedule.task('17 * * * *', 'greetings.hourly', async () => {
 							ran.push('hourly');
@@ -324,6 +342,32 @@ function definition(rls: boolean) {
 					auth: 'required',
 					ability: 'greetings:read',
 				}),
+				download: get('/download/:id', ({ params }) => Response.json({ id: params.id }), {
+					signed: true,
+				}),
+				remove: del('/download/:id', () => Response.json({ removed: true }), { signed: true }),
+				invite: get(
+					'/invite/:id',
+					async ({ params }) => {
+						const id = Number(params.id);
+
+						await signing.queue.dispatch(new Invite(), { id });
+
+						return Response.json({
+							inRequest: await signing.signedUrl('api.download', {
+								params: { id },
+								expiresIn: 60,
+							}),
+						});
+					},
+					{},
+				),
+				record: get(
+					'/records/:id',
+					async ({ params }) =>
+						Response.json({ name: (await Project.find(Number(params.id)))?.get('name') ?? null }),
+					{ signed: true },
+				),
 				projects: get('/projects/:id', ({ params }) => Response.json({ id: params.id }), {
 					auth: 'required',
 				}),
@@ -844,15 +888,16 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		);
 		const outsider = await app.user({ workspace: await app.workspace('elsewhere') });
 
+		// A member's client is on the workspace's subdomain.
+		(await app.actingAs(outsider).get('/api/v1/greetings')).assertOk();
 		// The APP_URL host serves workspace 1, where the outsider holds no role.
-		(await app.actingAs(outsider).get('/api/v1/auth/me'))
+		(await app.actingAs(outsider).get('/api/v1/auth/me', { headers: { host: 'test.local' } }))
 			.assertOk()
 			.assertJsonPath('workspace.id', 1)
 			.assertJsonPath('workspace.role', null);
-		(await app.actingAs(outsider).get('/api/v1/greetings')).assertForbidden();
 		(
-			await app.actingAs(outsider).get('/api/v1/greetings', { headers: { host: 'elsewhere.test' } })
-		).assertOk();
+			await app.actingAs(outsider).get('/api/v1/greetings', { headers: { host: 'test.local' } })
+		).assertForbidden();
 
 		const member = await app.user();
 
@@ -926,6 +971,263 @@ describe('an application with tenancy, migrated by a role that is no superuser',
 		);
 		await expect(app.user({ attributes: { is_admin: true } })).rejects.toThrow('not is_admin');
 	});
+
+	test('a link signed in a job is accepted by the signed route, and only as signed', async () => {
+		await app.run(() =>
+			app.app.context.container.resolve(QUEUE_TOKEN).dispatch(new Invite(), { id: 7 }),
+		);
+
+		const link = links.pop() ?? '';
+
+		expect(link).toStartWith('http://test.local/api/v1/download/7?as=pdf&expires=');
+		expect((await app.get(link)).assertOk().json).toEqual({ id: '7' });
+		(await app.get(link.replace('/download/7', '/download/8'))).assertForbidden();
+		(await app.get(link.replace('as=pdf', 'as=csv'))).assertForbidden();
+		(await app.get('/api/v1/download/7')).assertForbidden();
+	});
+
+	test('a link is bound to the workspace it was made in', async () => {
+		const other = await app.workspace('acme');
+
+		const theirs = await app.run(() => Project.create({ name: 'Theirs', note: null }), {
+			workspace: other,
+		});
+
+		const { signedUrl } = createModuleServices(app.app.context.dependencies);
+
+		const record = () =>
+			signedUrl('api.record', { params: { id: theirs.get('id') }, expiresIn: 60 });
+
+		const here = await app.run(record);
+
+		expect((await app.get(here)).assertOk().json).toEqual({ name: null });
+		// Its subdomain is workspace 1 as well.
+		(await app.get(here.replace('//test.local/', '//default.test.local/'))).assertOk();
+		(await app.get(here.replace('//test.local/', '//acme.test.local/'))).assertForbidden();
+
+		// Made in the other workspace, so on its subdomain.
+		const there = await app.run(record, { workspace: other });
+
+		expect(there).toStartWith(`http://acme.test.local/api/v1/records/${theirs.get('id')}?`);
+		expect((await app.get(there)).assertOk().json).toEqual({ name: 'Theirs' });
+		(await app.get(there.replace('//acme.', '//default.'))).assertForbidden();
+
+		await expect(app.run(() => signedUrl('api.ping', { expiresIn: 60 }))).rejects.toThrow(
+			'Route "api.ping" is not declared signed: true.',
+		);
+		await expect(record()).rejects.toThrow('inside a workspace');
+		await expect(app.run(() => signedUrl('api.nothing', { expiresIn: 60 }))).rejects.toThrow(
+			'Unknown route "api.nothing".',
+		);
+	});
+
+	test('a link made for a GET route opens no other method of its path', async () => {
+		const { signedUrl } = createModuleServices(app.app.context.dependencies);
+
+		const read = await app.run(() =>
+			signedUrl('api.download', { params: { id: 7 }, expiresIn: 60 }),
+		);
+
+		const remove = await app.run(() =>
+			signedUrl('api.remove', { params: { id: 7 }, expiresIn: 60 }),
+		);
+
+		(await app.get(read)).assertOk();
+		// The client sends each write as a browser would, so only the signature can refuse it.
+		(await app.delete(read)).assertForbidden();
+		expect((await app.delete(read)).json).toMatchObject({
+			error: 'Invalid or expired signed URL.',
+		});
+		(await app.delete(remove)).assertOk();
+		(await app.get(remove)).assertForbidden();
+
+		// On another workspace's host, the origin is that of the link.
+		const theirs = await app.run(
+			() => signedUrl('api.remove', { params: { id: 7 }, expiresIn: 60 }),
+			{ workspace: await app.workspace('acme') },
+		);
+
+		(await app.delete(theirs)).assertOk();
+	});
+
+	test('a subdomain serves the workspace its slug names, to visitors and members', async () => {
+		const acme = await app.workspace('acme');
+
+		const member = await app.user({ workspace: acme });
+
+		(await app.actingAs(member).get('/api/v1/auth/me'))
+			.assertOk()
+			.assertJsonPath('workspace.id', acme.id);
+
+		signing = createModuleServices(app.app.context.dependencies);
+
+		for (const workspace of ['acme', acme.id, acme]) {
+			const guest = app.visiting(workspace);
+
+			const { inRequest } = (await guest.get(['api.invite', { id: 3 }])).assertOk().json as {
+				inRequest: string;
+			};
+
+			// The request's host for its own link, the same subdomain for a job's.
+			expect(inRequest).toStartWith('http://acme.test.local/api/v1/download/3?');
+			expect(links.pop()).toStartWith('http://acme.test.local/api/v1/download/3?');
+		}
+
+		// The development header picks the workspace whatever the host, which then serves no link.
+		const named = await app.get('/api/v1/invite/3', { headers: { 'x-tenant-id': `${acme.id}` } });
+
+		expect((named.assertOk().json as { inRequest: string }).inRequest).toStartWith(
+			'http://acme.test.local/',
+		);
+		links.pop();
+
+		// A job is no request: workspace 1's link leads to the APP_URL host, whatever the request's.
+		const first = await app.visiting('default').get('/api/v1/invite/3');
+
+		expect((first.assertOk().json as { inRequest: string }).inRequest).toStartWith(
+			'http://default.test.local/',
+		);
+		expect(links.pop()).toStartWith('http://test.local/');
+		(await app.get('/api/v1/invite/3', { headers: { host: 'ACME.test.local' } })).assertOk();
+
+		for (const host of [
+			'missing.test.local',
+			'a.acme.test.local',
+			'ac_me.test.local',
+			'acme.test',
+		]) {
+			(await app.get('/api/v1/ping', { headers: { host } })).assertForbidden();
+		}
+
+		await expect(app.visiting(404).get('/api/v1/ping')).rejects.toThrow(
+			'Workspace 404 does not exist',
+		);
+		const owner = new URL(database.environment.TEST_MIGRATION_DATABASE_URL);
+
+		owner.pathname = new URL(app.environment.TEST_DATABASE_URL ?? '').pathname;
+		const admin = new SQL(postgresUrlOptions(owner.href));
+
+		try {
+			await admin.unsafe(`UPDATE tenant SET status = 'suspended' WHERE id = ${acme.id}`);
+		} finally {
+			await admin.close();
+		}
+
+		(await app.visiting('acme').get('/api/v1/ping')).assertForbidden();
+	});
+
+	test('a cookie form behind TLS offload is accepted from its own host alone', async () => {
+		const member = await app.user({ workspace: await app.workspace('acme') });
+
+		// The suite's runner sets credentials of its own services, which no production boot takes.
+		const own = Object.entries(app.environment).filter(
+			([name, value]) => process.env[name] !== value,
+		);
+
+		const environment = {
+			...Object.fromEntries(own),
+			APP_ENV: 'production',
+			APP_URL: 'https://test.local',
+			APP_DATABASE_URL: '',
+			DATABASE_URL: app.environment.TEST_DATABASE_URL,
+			OPERATIONS_DATABASE_URL: app.environment.TEST_OPERATIONS_DATABASE_URL,
+			PORT: '0',
+			HOST: '127.0.0.1',
+			MAIL_DRIVER: 'smtp',
+			MAIL_HOST: 'smtp.example.test',
+			MAIL_FROM: 'noreply@example.test',
+			REDIS_URL: '',
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+			STORAGE_DRIVER: 'local',
+			API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
+			// The proxy of the second half of this test is this machine.
+			TRUSTED_PROXIES: '127.0.0.1',
+			TRUST_FORWARDED_HOST: 'true',
+			TENANT_DEV_HEADERS: '',
+		};
+
+		const composed = await buildApplication(definition(true), {
+			root: database.root,
+			environment,
+		});
+
+		const booted = await composed.boot({
+			environment,
+			mode: 'http',
+		});
+
+		try {
+			assert(booted.mode === 'http');
+
+			// TLS ends at the proxy, so the application is asked over http.
+			const send = (path: string, headers: Record<string, string>, body?: unknown) =>
+				fetch(`http://127.0.0.1:${booted.server.port}${path}`, {
+					method: body === undefined ? 'GET' : 'POST',
+					headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
+					body: body === undefined ? undefined : JSON.stringify(body),
+				});
+
+			const cookies = (response: Response) =>
+				response.headers.getSetCookie().map((value) => value.split(';')[0] ?? '');
+
+			const token = (jar: readonly string[]) =>
+				decodeURIComponent(/csrf=([^;]+)/.exec(jar.join('; '))?.[1] ?? '');
+
+			const host = 'acme.test.local';
+
+			const origin = 'https://acme.test.local';
+
+			const first = cookies(await send('/api/v1/auth/csrf', { host }));
+
+			const signedIn = await send(
+				'/api/v1/auth/login',
+				{ host, origin, cookie: first.join('; '), 'x-csrf-token': token(first) },
+				{ email: member.email, password: member.password },
+			);
+
+			expect(signedIn.status).toBe(200);
+
+			const jar = cookies(signedIn);
+
+			const post = async (headers: Record<string, string>) =>
+				(
+					await send(
+						'/api/v1/notes',
+						{ host, cookie: jar.join('; '), 'x-csrf-token': token(jar), ...headers },
+						{},
+					)
+				).status;
+
+			expect(await post({ origin })).toBe(201);
+			expect(await post({ origin: 'https://acme.test.local:443' })).toBe(201);
+
+			const refused: Record<string, string>[] = [
+				{ origin: 'https://other.test.local' },
+				{ origin: 'https://test.local' },
+				{ origin: 'http://acme.test.local' },
+				{ origin: 'https://acme.test.local:8443' },
+				{ origin: 'null' },
+				{},
+			];
+
+			for (const headers of refused) {
+				expect(await post(headers), JSON.stringify(headers)).toBe(403);
+			}
+
+			// A trusted proxy names the host, as it does for the workspace.
+			const forwarded = { host: 'internal:3000', 'x-forwarded-host': host };
+
+			expect(await post({ ...forwarded, origin })).toBe(201);
+			expect(await post({ ...forwarded, origin: 'https://internal:3000' })).toBe(403);
+			// The APP_URL host posts to no workspace, whatever it claims to have forwarded.
+			expect(await post({ 'x-forwarded-host': 'test.local', origin: 'https://test.local' })).toBe(
+				403,
+			);
+		} finally {
+			await booted.application.stop();
+		}
+	}, 60_000);
 
 	test('every test starts from the migrated database', async () => {
 		await app.assertDatabaseCount('projects', 0);
@@ -1105,6 +1407,17 @@ describe('an application without tenancy', () => {
 		await expect(app.workspace()).rejects.toThrow('no tenancy');
 		await expect(app.run(() => 1, { workspace: 1 })).rejects.toThrow('no tenancy');
 		await expect(app.user({ role: 'owner' })).rejects.toThrow('workspace owners');
+		await expect(app.visiting('acme').get('/api/v1/ping')).rejects.toThrow(
+			'app.visiting() needs tenants.subdomains.',
+		);
+	});
+
+	test('account mail links to the APP_URL host', async () => {
+		const user = await app.user();
+
+		(await app.post('/api/v1/auth/forgot-password', { email: user.email })).assertOk();
+		await Bun.sleep(200);
+		app.mail.assertSent((message) => message.body.includes('http://test.local/'));
 	});
 });
 

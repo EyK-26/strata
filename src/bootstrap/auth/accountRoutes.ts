@@ -95,7 +95,10 @@ export function buildAccountRoutes(
 		});
 
 		if (features.passkeys) {
-			maps.push({ name: 'passkey script', routes: passkeyScriptRoutes(kernel) });
+			maps.push({
+				name: 'passkey script',
+				routes: passkeyScriptRoutes(kernel, services.config.appUrl, features.rls),
+			});
 		}
 	}
 

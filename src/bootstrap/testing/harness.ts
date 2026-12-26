@@ -324,6 +324,7 @@ export async function startTestApplication(options: UseApplicationOptions) {
 		booted,
 		environment: resolved,
 		host,
+		subdomains: app.tenants?.subdomains === true,
 		accounts,
 		mail,
 		notifications,
@@ -472,6 +473,18 @@ export function useApplication(options: UseApplicationOptions = {}) {
 
 	const calls: TestCalls = guest.calls;
 
+	/** A workspace's subdomain; workspace 1 is on the APP_URL host. */
+	const workspaceHost = async (workspace: number | string | TenantContext) => {
+		const { accounts, host } = state();
+
+		const tenant =
+			typeof workspace === 'number' ? await accounts.findWorkspace(workspace) : workspace;
+
+		const slug = typeof tenant === 'string' ? tenant : tenant.id === 1 ? undefined : tenant.slug;
+
+		return slug === undefined ? undefined : `${slug}.${new URL(host.origin).host}`;
+	};
+
 	return Object.freeze({
 		...calls,
 		/** The settings the application booted with, for a second boot such as a worker. */
@@ -489,6 +502,28 @@ export function useApplication(options: UseApplicationOptions = {}) {
 				() => state().host,
 				`user ${user.id}`,
 				() => state().accounts.credential(user, acting, state().host.origin),
+				async () =>
+					state().subdomains && user.workspaceId !== undefined
+						? workspaceHost(user.workspaceId)
+						: undefined,
+			).calls;
+		},
+		/**
+		 * A visitor who is not signed in, on the host of a workspace named by its slug or id.
+		 * Needs `tenants.subdomains`.
+		 */
+		visiting(workspace: number | string | TenantContext): TestCalls {
+			return createClient(
+				() => state().host,
+				'guest',
+				async () => undefined,
+				async () => {
+					if (!state().subdomains) {
+						throw new TypeError('app.visiting() needs tenants.subdomains.');
+					}
+
+					return workspaceHost(workspace);
+				},
 			).calls;
 		},
 		workspace: async (slug?: string) => inTest().accounts.workspace(slug),

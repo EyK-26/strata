@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import { ForbiddenError } from '#core/errors/http';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	absoluteTemporarySignedUrl,
 	assertValidSignature,
@@ -221,4 +222,100 @@ describe('signed URLs', () => {
 			);
 		}
 	});
+});
+
+test('a link is bound to the method of its route, and HEAD counts as GET', async () => {
+	const secret = 'method-bound-signing-secret';
+
+	const middleware = createValidateSignatureMiddleware({
+		secret,
+		alternatePaths: ['/reset-password'],
+	});
+
+	const send = async (method: string, path: string, signedFor?: string, link = path) => {
+		const signed = temporarySignedUrl(link, 60, {}, secret, { method: signedFor });
+
+		const request = new Request(`https://app.test${path}${signed.slice(link.length)}`, { method });
+
+		return middleware(request, async () => new Response('ok')).then(
+			(response) => (response as Response).status,
+			() => 403,
+		);
+	};
+
+	expect(await send('GET', '/files/1')).toBe(200);
+	expect(await send('HEAD', '/files/1')).toBe(200);
+	expect(await send('GET', '/files/1', 'HEAD')).toBe(200);
+	expect(await send('DELETE', '/files/1')).toBe(403);
+	expect(await send('POST', '/files/1')).toBe(403);
+	expect(await send('DELETE', '/files/1', 'DELETE')).toBe(200);
+	expect(await send('GET', '/files/1', 'DELETE')).toBe(403);
+	// A form posts to the GET link of a page the route names.
+	expect(await send('POST', '/reset-password')).toBe(200);
+	expect(await send('POST', '/api/reset', undefined, '/reset-password')).toBe(200);
+	expect(await send('POST', '/api/reset')).toBe(403);
+});
+
+test('a form post runs a signed link as the method it names', async () => {
+	const secret = 'method-bound-signing-secret';
+
+	const middleware = createValidateSignatureMiddleware({ secret });
+
+	const link = temporarySignedUrl('/files/1', 60, {}, secret, { method: 'DELETE' });
+
+	const response = await runWithRequestMeta(
+		{ requestId: 'form', formMethod: 'DELETE', ipAddress: null, userAgent: null },
+		() =>
+			middleware(
+				new Request(`https://app.test${link}&_method=DELETE`, { method: 'POST' }),
+				async () => new Response('ok'),
+			),
+	);
+
+	expect((response as Response).status).toBe(200);
+});
+
+test('a signed query sets no reserved key and no missing value', () => {
+	const sign = (query: Record<string, unknown>) => () =>
+		temporarySignedUrl('/files/1', 60, query as Record<string, string>, 'query-signing-secret');
+
+	for (const key of ['expires', 'signature', '_method']) {
+		expect(sign({ [key]: 'x' })).toThrow(`A signed URL sets "${key}" itself`);
+	}
+
+	for (const value of [undefined, null, Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+		expect(sign({ page: value })).toThrow('Signed URL query "page" needs');
+	}
+
+	expect(sign({ page: 2, q: '' })).not.toThrow();
+});
+
+test('a listed page takes its parameters from the request, so it opens no other record', async () => {
+	const secret = 'listed-path-signing-secret';
+
+	const middleware = createValidateSignatureMiddleware({
+		secret,
+		alternatePaths: ['/accept/:id'],
+	});
+
+	const link = temporarySignedUrl('/accept/7', 60, {}, secret);
+
+	const post = (id: string | undefined) => {
+		const request = new Request(`https://app.test/accept/${id}${link.slice('/accept/7'.length)}`, {
+			method: 'POST',
+		});
+
+		return middleware(
+			Object.assign(request, { params: id === undefined ? {} : { id } }),
+			async () => new Response('ok'),
+		).then(
+			(response) => (response as Response).status,
+			() => 403,
+		);
+	};
+
+	expect(await post('7')).toBe(200);
+	expect(await post('8')).toBe(403);
+	// A route without the parameter the listed page names accepts no link of it.
+	expect(await post(undefined)).toBe(403);
 });

@@ -2,7 +2,11 @@ import { currentAuthUser, currentCredentialSource } from '../auth/authContext';
 import { ForbiddenError } from '../errors/http';
 import { envFlagEnabled } from '../runtime/appEnv';
 
-import { createCsrfOriginPolicy } from './csrfOriginPolicy';
+import {
+	createCsrfOriginPolicy,
+	createCsrfSourceCheck,
+	type CsrfSourceOrigins,
+} from './csrfOriginPolicy';
 import {
 	CSRF_MISMATCH_CODE,
 	csrfCookieName,
@@ -20,11 +24,10 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 interface CsrfOptions {
 	/** Explicit public origin for TLS offload; requires matching URL authority and Host. */
 	targetOrigin?: string;
-	/**
-	 * Without `targetOrigin`: the application's public origin, accepted as a source as well as
-	 * the request's own origin, so forms work behind TLS offload. It adds no host admission.
-	 */
+	/** Without `targetOrigin`: see {@link CsrfSourceOrigins.appOrigin}. */
 	readonly appOrigin?: string;
+	/** Without `targetOrigin`: see {@link CsrfSourceOrigins.ownHostOnly}. */
+	readonly ownHostOnly?: boolean;
 	readonly token?: CsrfTokenOptions;
 	readonly allowDevelopmentHeaders?: boolean;
 	/** Supplied only by an explicit route policy, never inferred from its URL. */
@@ -186,10 +189,7 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 
 	const policy = targetOrigin === undefined ? undefined : createCsrfOriginPolicy(targetOrigin);
 
-	const appPolicy =
-		policy || options.appOrigin === undefined
-			? undefined
-			: createCsrfOriginPolicy(options.appOrigin);
+	const acceptsSource = createCsrfSourceCheck(options);
 
 	const protect: Middleware = async (request, next) => {
 		const submitted = await readSubmittedCsrfTokenFromBody(request);
@@ -198,24 +198,7 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 			throw new ForbiddenError('Invalid or missing CSRF token.', undefined, CSRF_MISMATCH_CODE);
 		}
 
-		const originHeader = request.headers.get('origin');
-
-		let headerOrigin: string | null = null;
-
-		if (!policy && originHeader) {
-			try {
-				headerOrigin = new URL(originHeader).origin;
-			} catch {
-				headerOrigin = null;
-			}
-		}
-
-		if (
-			policy
-				? !policy.acceptsSourceOrigin(originHeader)
-				: (!headerOrigin || headerOrigin !== new URL(request.url).origin) &&
-					!appPolicy?.acceptsSourceOrigin(originHeader)
-		) {
+		if (!acceptsSource(request, request.headers.get('origin'))) {
 			throw new ForbiddenError('Cross-site cookie requests are not allowed.');
 		}
 

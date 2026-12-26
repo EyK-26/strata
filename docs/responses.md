@@ -102,28 +102,7 @@ Add it to a route or a `group` with `middleware: [requireVersion]`. It runs afte
 
 ## Signed links
 
-A `signed: true` route answers only a link that your app signed and that has not expired. Set `SIGNED_URL_SECRET` to a long random value.
-
-```ts
-// src/http/controllers/InvoiceController.ts
-import type { ModuleServices } from '@getstrata/framework/application';
-import { temporarySignedUrl } from '@getstrata/framework/http';
-import { ENVIRONMENT_TOKEN } from '@getstrata/framework/services';
-
-export class InvoiceController {
-	constructor(private readonly services: ModuleServices) {}
-
-	link() {
-		// Load the invoice and check that this user may see it.
-		const secret = this.services.resolve(ENVIRONMENT_TOKEN).SIGNED_URL_SECRET ?? '';
-		return { url: temporarySignedUrl('/api/v1/invoices/download', 900, { id: 7 }, secret) };
-	}
-
-	download({ request }: { request: Request }) {
-		return new Response(`Invoice ${new URL(request.url).searchParams.get('id')}`);
-	}
-}
-```
+A `signed: true` route answers only a link that your app signed and that has not expired. `services.signedUrl()` makes one from the route's name and a lifetime in seconds. Name the route, then ask for its link:
 
 ```ts
 // src/routes/api.ts
@@ -133,11 +112,40 @@ import { InvoiceController } from '../http/controllers/InvoiceController.ts';
 
 export default defineRoutes({
 	link: get('/invoices/link', [InvoiceController, 'link'], { auth: 'required' }),
-	download: get('/invoices/download', [InvoiceController, 'download'], { signed: true }),
+	download: get('/invoices/:id/download', [InvoiceController, 'download'], { signed: true }),
 });
 ```
 
-The path is signed with its query, so a changed `id` is refused. Check the user's rights before you hand out a link: whoever has it can use it. The result is a path; put `APP_URL` before it in an email.
+```ts
+// src/http/controllers/InvoiceController.ts
+import type { ModuleServices } from '@getstrata/framework/application';
+
+export class InvoiceController {
+	constructor(private readonly services: ModuleServices) {}
+
+	async link() {
+		// Load the invoice and check that this user may see it.
+		const url = await this.services.signedUrl('api.download', {
+			params: { id: 7 },
+			expiresIn: 900,
+		});
+
+		return { url };
+	}
+
+	download({ params }: { params: Readonly<Record<string, string>> }) {
+		return new Response(`Invoice ${params.id}`);
+	}
+}
+```
+
+The name and `params` are those of [`url()`](routing.md). Add `query: { format: 'pdf' }` for a query string; its values are strings or finite numbers, and it cannot set `expires`, `signature` or `_method`. The link starts with `APP_URL`, so it goes into a mail as it is, and jobs, listeners and commands make it the same way from their `services`.
+
+The method and the path are signed with the query, so a changed `id` is refused, and so is a `DELETE` to the path of a `GET` link. A `HEAD` request counts as `GET`, and a route of several methods takes `GET` if it has it, else the first. To let a form post back to the page its link opened, name that page on the posting route: `signed: ['/invoices/:id']` also takes a `GET` link to that path, where `:id` is the posting route's own. Check the user's rights before you hand out a link: whoever has it can use it. Only a route that declares `signed` gets a link.
+
+In a [workspace application](workspaces.md#work-outside-a-request), a link is bound to the workspace it was made in and leads to a host that serves it. Make it in a request, in `withWorkspace` or in a job with `tenantScope: "database"`.
+
+The key is `SIGNED_URL_SECRET`, a long random value. An app with `auth` uses `SESSION_SECRET`, then `OAUTH_STATE_SECRET`, when it is not set.
 
 ## When something fails
 
@@ -145,7 +153,9 @@ The path is signed with its query, so a changed `id` is refused. Check the user'
 | ----------------------------------------------- | ----------------------------------------------------------------- |
 | `returned a Product instance. Declare "output"` | Add `output` to the route.                                        |
 | `returned a page: declare pagination: true.`    | Add `pagination: true`.                                           |
-| `403` `Invalid or expired signed URL.`          | Make a new link. Sign the exact path of the route.                |
+| `403` `Invalid or expired signed URL.`          | Make a new link.                                                  |
 | `a bound model needs a policy`                  | Add `policy` to the route, see [authorization](authorization.md). |
-| `Explicit signed URL secret is required.`       | Set `SIGNED_URL_SECRET`. The app can start without it.            |
+| `is not declared signed: true.`                 | Add `signed: true` to the route.                                  |
+| `A signed link is made inside a workspace`      | Use `withWorkspace` or `tenantScope: "database"`.                 |
+| `No host is known to serve workspace`           | Set `tenants.subdomains`.                                         |
 | `Signed routes need a signed URL key`           | Set `SIGNED_URL_SECRET`.                                          |

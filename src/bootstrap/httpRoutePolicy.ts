@@ -281,6 +281,7 @@ function compileHttpRoute<T extends Request>(
 			createValidateSignatureMiddleware({
 				secret: signatureSecret,
 				alternatePaths: Array.isArray(options.signed) ? options.signed : undefined,
+				workspaceBound: http?.tenancy === 'rls',
 			}),
 		);
 	}

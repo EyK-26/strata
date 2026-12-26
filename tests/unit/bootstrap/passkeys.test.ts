@@ -36,9 +36,16 @@ test('passkeys bind UV challenges to account, workspace, purpose and credential 
 	const database = fixtureDatabase();
 
 	expect(() =>
-		passkeyAccount(protocol, { ...config, appUrl: 'http://example.test' }, database, user, '5'),
+		passkeyAccount(
+			protocol,
+			{ ...config, appUrl: 'http://example.test' },
+			database,
+			user,
+			'5',
+			'http://example.test',
+		),
 	).toThrow('HTTPS');
-	const keys = passkeyAccount(protocol, config, database, user, '5');
+	const keys = passkeyAccount(protocol, config, database, user, '5', new URL(config.appUrl).origin);
 
 	database.results.push([{ id: 'aWQ', name: 'Laptop' }]);
 	const options = await keys.begin('register');
@@ -140,6 +147,7 @@ test('verified devices persist key material and advance a locked counter, then r
 		database,
 		user,
 		'5',
+		new URL(config.appUrl).origin,
 	);
 
 	const options = await keys.begin('register');

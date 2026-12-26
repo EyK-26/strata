@@ -9,10 +9,11 @@ import {
 } from '#core/contracts/serviceTokens';
 import { createServiceToken, type ServiceToken } from '#core/contracts/token';
 
-import { BILLING_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from './applicationTokens';
+import { BILLING_TOKEN, OUTBOX_TOKEN, SIGNED_LINKS_TOKEN, URL_TOKEN } from './applicationTokens';
 import type { AppDependencies, ModuleServices } from './contracts';
 import { routeUrls } from './router/registry';
 import type { UrlFor } from './router/types';
+import { signedUrls } from './signedLinks';
 
 /** One unit of database work under the application's access rules. */
 export const APPLICATION_INVOKE =
@@ -64,6 +65,9 @@ export function servicesOver(
 		},
 		get url() {
 			return local.url();
+		},
+		get signedUrl() {
+			return signedUrls({ url: local.url() }, resolve(SIGNED_LINKS_TOKEN));
 		},
 		get billing() {
 			return resolve(BILLING_TOKEN);

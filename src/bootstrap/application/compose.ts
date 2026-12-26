@@ -86,7 +86,13 @@ import {
 	rotateAccountEncryption,
 } from '../accountCommands';
 import type { InitialAdminInput } from '../accountCommands';
-import { BILLING_TOKEN, ENVIRONMENT_TOKEN, OUTBOX_TOKEN, URL_TOKEN } from '../applicationTokens';
+import {
+	BILLING_TOKEN,
+	ENVIRONMENT_TOKEN,
+	OUTBOX_TOKEN,
+	SIGNED_LINKS_TOKEN,
+	URL_TOKEN,
+} from '../applicationTokens';
 import type { AccountDirectoryDefinition } from '../auth/accountDirectory';
 import {
 	createPasswordResetDispatcher,
@@ -160,14 +166,16 @@ import { SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { assertRedisServerVersion } from '../redisServerVersion';
 import { getRouteInventory } from '../routePlan';
 import { resourceTokenAbilities } from '../router/define';
-import { routeUrls } from '../router/registry';
+import { linkMethod, routeUrls } from '../router/registry';
 import type { UrlFor } from '../router/types';
 import { type ApplicationSchedule, createAppSchedule } from '../schedule';
 import { createSeedRunner } from '../seeding';
+import type { SignedLinks } from '../signedLinks';
 import { createPrivilegedTenantResolver } from '../tenantResolution';
 import { selectedTestDatabase } from '../testDatabase';
 import type { TestTools } from '../testing/tools';
 import type { NativeServerOptions } from '../web/server';
+import { createWorkspaceOrigin, type WorkspaceOrigin } from '../workspaceOrigin';
 
 import type { AssemblyStep } from './assembly';
 import { createBootAuth } from './authentication';
@@ -421,6 +429,8 @@ export type ApplicationAuthOptions = Omit<
 	readonly runInTenant: TenantRunner;
 	/** The application's mail sender, also bound to `MAIL_TOKEN`. */
 	readonly mail: MailSender;
+	/** Where the account mails of a workspace lead. */
+	readonly workspaceOrigin?: WorkspaceOrigin;
 	/**
 	 * The workspace grants the application's modules declare. `createAccountServices` adds them
 	 * to the configuration's workspace grants; a custom factory must do the same or refuse them.
@@ -554,6 +564,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> extends Applic
 	};
 	readonly tenancy: 'none' | 'rls';
 	readonly publicTenancy?: PublicTenancyOptions;
+	/** Serve each workspace on the subdomain of APP_URL that its slug names. */
+	readonly tenantSubdomains?: boolean;
 	/** Supply per-boot public tenancy, falling back to the static options when omitted. */
 	readonly createPublicTenancy?: PublicTenancyFactory;
 	/** Resolve application tenant metadata for SCIM and durable delivery. */
@@ -1016,11 +1028,28 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 				),
 			) ?? definition.publicTenancy;
 
+		// The runtime login cannot read `tenant`, so a slug is looked up as an id is.
+		const workspaceBySlug = async (slug: string) => {
+			const [workspace] = await invokeRequestTenancy(
+				{ kind: 'command', actor: { kind: 'system', policy: 'tenant.resolve' } },
+				({ database }) =>
+					database.execute<{ id: number }>({
+						text: 'SELECT id FROM tenant WHERE slug = $1',
+						params: [slug],
+					}),
+			);
+
+			return workspace?.id ?? null;
+		};
+
 		const tenantHosts = resolveApplicationPublicTenancy(
 			config.appUrl,
 			production,
 			configuredTenancy,
+			definition.tenantSubdomains ? workspaceBySlug : undefined,
 		);
+
+		const workspaceOrigin = createWorkspaceOrigin(config.appUrl, tenantHosts);
 
 		const isolated = privileged
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
@@ -1036,6 +1065,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 
 		const passwordResets = createPasswordResetDispatcher(run, logger, {
 			maxPending: passwordResetMaxPending(env),
+			production,
 		});
 
 		const http = createHttpAssembly({
@@ -1121,6 +1151,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 			dispatchPasswordReset: passwordResets,
 			runInTenant: createTenantRunner(run),
 			mail: { send: (message) => mail.send(message) },
+			workspaceOrigin,
 		});
 
 		const redisUrl = env.REDIS_URL?.trim();
@@ -1221,6 +1252,13 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 		let routeOwner!: object;
 
 		const url = routeUrls(() => routeOwner);
+
+		const signedLinks: SignedLinks = Object.freeze({
+			secret: auth.config.signatureSecret,
+			appUrl: config.appUrl,
+			linkMethod: (name: string) => linkMethod(routeOwner, name),
+			...(definition.tenancy === 'rls' ? { workspaceOrigin } : {}),
+		});
 
 		// What URL_TOKEN holds once services exist: `url`, unless a test replaces it.
 		let resolvedUrl = url;
@@ -1369,6 +1407,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 						register({ container }) {
 							routeOwner = container;
 							container.set(URL_TOKEN, resolvedUrl);
+							container.set(SIGNED_LINKS_TOKEN, signedLinks);
 							container.set(OUTBOX_TOKEN, publisher);
 						},
 					},
@@ -1468,6 +1507,7 @@ function composeApplication<A extends ApplicationAuthServices>(input: ComposedDe
 							// on them. The queue, event bus and logger declare theirs below.
 							service(ENVIRONMENT_TOKEN, { create: () => env }),
 							service(URL_TOKEN, { create: () => url }),
+							service(SIGNED_LINKS_TOKEN, { create: () => signedLinks }),
 							service(LISTENER_SERVICES_TOKEN, {
 								create: () => servicesOver(listenerServices.services.resolve),
 							}),

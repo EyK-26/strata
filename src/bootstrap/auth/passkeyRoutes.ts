@@ -17,6 +17,7 @@ import type { AccountRecord } from './accountDirectory';
 import type { AccountRouteFeatures } from './accountRoutes';
 import type { AccountConfig, AccountServices } from './accounts';
 import { passkeyBrowserScript } from './passkeyBrowserScript';
+import { passkeyOrigin } from './passkeyOrigin';
 import { passkeyAccount } from './passkeys';
 
 type Kernel = ReturnType<typeof createHttpKernel>;
@@ -52,7 +53,7 @@ export function passkeyRoutes(
 	services: AccountServices<AccountConfig>,
 	{ cookie, token, rls }: AccountRouteFeatures,
 ): AppRouteDeclarations {
-	const origin = new URL(services.config.appUrl).origin;
+	const { appUrl } = services.config;
 
 	const tokenIdentity = cookie ? {} : { token: 'identity' as const };
 
@@ -96,7 +97,10 @@ export function passkeyRoutes(
 	}
 
 	async function input(request: Request): Promise<Input | null> {
+		const origin = passkeyOrigin(appUrl, request, rls);
+
 		if (
+			origin === null ||
 			request.headers.get('origin') !== origin ||
 			request.headers.get('content-type')?.split(';')[0] !== 'application/json'
 		) {
@@ -108,7 +112,7 @@ export function passkeyRoutes(
 		return isInput(body) ? body : null;
 	}
 
-	async function account(ports: BusinessRequestPorts, record: AccountRecord) {
+	async function account(request: Request, ports: BusinessRequestPorts, record: AccountRecord) {
 		if (!record.email || !record.is_active || !record.email_verified_at) {
 			return null;
 		}
@@ -119,6 +123,8 @@ export function passkeyRoutes(
 			ports.database,
 			{ ...record, email: record.email },
 			rls ? String(ports.established.tenant.id) : 'default',
+			// Every caller has read its body through `input`, or asks for no ceremony.
+			passkeyOrigin(appUrl, request, rls) ?? '',
 		);
 	}
 
@@ -153,7 +159,7 @@ export function passkeyRoutes(
 
 			return services.workflows.withAccount(ports, Number(id), async (record, child) => {
 				const keys =
-					record && record.auth_version === authVersion && (await account(child, record));
+					record && record.auth_version === authVersion && (await account(request, child, record));
 
 				if (!keys) {
 					return deny();
@@ -184,8 +190,13 @@ export function passkeyRoutes(
 		},
 	);
 
-	async function applyMutation(child: BusinessRequestPorts, record: AccountRecord, body: Input) {
-		const keys = await account(child, record);
+	async function applyMutation(
+		request: Request,
+		child: BusinessRequestPorts,
+		record: AccountRecord,
+		body: Input,
+	) {
+		const keys = await account(request, child, record);
 
 		if (!keys) {
 			return deny();
@@ -235,7 +246,9 @@ export function passkeyRoutes(
 			if (body.action === 'options') {
 				return services.workflows.withAccount(ports, Number(id), async (record, child) => {
 					const keys =
-						record && record.auth_version === authVersion && (await account(child, record));
+						record &&
+						record.auth_version === authVersion &&
+						(await account(request, child, record));
 
 					return keys ? privateJsonResponse(await keys.begin('register')) : deny();
 				});
@@ -259,7 +272,7 @@ export function passkeyRoutes(
 			if (cookie && !candidate.password && services.workflows.hasFreshConfirmation(request, user)) {
 				return services.workflows.withAccount(ports, Number(id), async (record, child) =>
 					record && !record.password && record.auth_version === authVersion
-						? applyMutation(child, record, body)
+						? applyMutation(request, child, record, body)
 						: deny(),
 				);
 			}
@@ -285,7 +298,7 @@ export function passkeyRoutes(
 						verification,
 					);
 
-					return result.ok ? applyMutation(child, record, body) : deny();
+					return result.ok ? applyMutation(request, child, record, body) : deny();
 				},
 			);
 		},
@@ -398,7 +411,7 @@ export function passkeyRoutes(
 							await (
 								await protocol()
 							).generateAuthenticationOptions({
-								rpID: new URL(origin).hostname,
+								rpID: new URL(appUrl).hostname,
 								userVerification: 'required',
 							}),
 						);
@@ -412,7 +425,7 @@ export function passkeyRoutes(
 					return unknownAccount();
 				}
 
-				const keys = await account(child, record);
+				const keys = await account(request, child, record);
 
 				if (!keys) {
 					return unknownAccount();
@@ -495,11 +508,16 @@ export function passkeyRoutes(
 	};
 }
 
-export function passkeyScriptRoutes(kernel: Kernel): AppRouteDeclarations {
+export function passkeyScriptRoutes(
+	kernel: Kernel,
+	appUrl: string,
+	rls: boolean,
+): AppRouteDeclarations {
 	return {
 		[PASSKEY_SCRIPT_PATH]: kernel.document(
-			() =>
-				new Response(passkeyBrowserScript, {
+			(request: Request) =>
+				// Empty where passkeys do not work, so the page's panel stays bare.
+				new Response(passkeyOrigin(appUrl, request, rls) ? passkeyBrowserScript : '', {
 					headers: {
 						'content-type': 'text/javascript; charset=utf-8',
 						'cache-control': 'no-cache',

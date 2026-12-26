@@ -947,7 +947,10 @@ test('password reset work is bounded and application shutdown drains accepted ta
 		expect(entered).toBe(32);
 		expect(finished).toBe(32);
 		expect(dispatch.snapshot()).toEqual({ pending: 0, maxPending: 32, dropped: 1 });
-		expect(logs.slice(1)).toEqual([['Password reset work unavailable', { codes: [] }]]);
+		// No production flag was given, so the message stays out of the log.
+		expect(logs.slice(1)).toEqual([
+			['Password reset work unavailable', { codes: [], error: 'Error' }],
+		]);
 
 		const refused = Promise.withResolvers<void>();
 
@@ -960,6 +963,26 @@ test('password reset work is bounded and application shutdown drains accepted ta
 	} finally {
 		release.resolve();
 		await application.stop();
+	}
+});
+
+test('a failed reset logs why outside production, and only its kind in production', async () => {
+	for (const [production, logged] of [
+		[false, { codes: [], error: 'TypeError', message: 'No host serves the workspace.' }],
+		[true, { codes: [], error: 'TypeError' }],
+	] as const) {
+		const report = Promise.withResolvers<unknown>();
+
+		const dispatch = createPasswordResetDispatcher(
+			async () => {
+				throw new TypeError('No host serves the workspace.');
+			},
+			{ error: (_message, context) => report.resolve(context), warn() {} },
+			{ production },
+		);
+
+		dispatch(1, async () => {});
+		expect(await report.promise).toEqual(logged);
 	}
 });
 

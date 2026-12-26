@@ -7,6 +7,7 @@ import {
 	UnauthorizedError,
 	ValidationError,
 } from '#core/errors/http';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 import {
 	normalizeFieldErrors,
 	webErrorResponse as renderWebErrorResponse,
@@ -360,4 +361,31 @@ test('captured error policies isolate production redaction and ignore later ambi
 	} finally {
 		log.mockRestore();
 	}
+});
+
+test('the error page returns to a page the forms of this application accept', async () => {
+	const { renderKernelErrorChrome } = await import('#core/view/webErrorView');
+
+	const html = runWithRequestMeta(
+		{
+			ipAddress: null,
+			userAgent: null,
+			forms: {
+				flash: { secret: 'a-secret-of-sufficient-length', cookieName: 'flash', production: true },
+				acceptsOrigin: (_request, origin) => origin === 'https://example.test',
+			},
+		},
+		() =>
+			renderKernelErrorChrome({
+				status: 422,
+				title: 'Invalid operation',
+				message: 'Cannot delete',
+				// Behind TLS offload the page is https and the request is not.
+				request: new Request('http://example.test/widgets/1', {
+					headers: { referer: 'https://example.test/widgets' },
+				}),
+			}),
+	);
+
+	expect(html).toContain('href="/widgets">Go back');
 });

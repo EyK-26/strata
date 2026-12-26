@@ -9,6 +9,7 @@ import type { AuthEvents } from '#core/security/securityEvents';
 import type { PasswordResetDispatcher, TenantRunner } from '../auth/accountWorkflows';
 import type { AppModule } from '../contracts';
 import { composeModuleAbilities, withModuleAbilities } from '../moduleComposition';
+import type { WorkspaceOrigin } from '../workspaceOrigin';
 
 import type {
 	AppDefinition,
@@ -32,6 +33,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		dispatchPasswordReset,
 		runInTenant,
 		mail,
+		workspaceOrigin,
 	}: {
 		deferProviderSettings?: boolean;
 		modules: readonly AppModule[];
@@ -43,6 +45,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		resolveTenant: ApplicationAuthOptions['resolveTenant'];
 		dispatchPasswordReset: PasswordResetDispatcher;
 		runInTenant: TenantRunner;
+		workspaceOrigin: WorkspaceOrigin;
 	},
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
@@ -73,6 +76,7 @@ export function createBootAuth<A extends ApplicationAuthServices>(
 		dispatchPasswordReset,
 		runInTenant,
 		mail,
+		workspaceOrigin,
 		production,
 		deferProviderSettings,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',

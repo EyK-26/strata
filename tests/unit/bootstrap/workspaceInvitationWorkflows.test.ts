@@ -12,6 +12,7 @@ import type { MailMessage } from '#core/mail/mailer';
 
 import type { AccountRequestPorts } from '../../../src/bootstrap/auth/accountFlows';
 import { createAccountProfile } from '../../../src/bootstrap/auth/accountProfile';
+import { createWorkspaceOrigin } from '../../../src/bootstrap/workspaceOrigin';
 
 const actor = {
 	id: 1,
@@ -102,6 +103,10 @@ function workflows(
 				}
 			: {}),
 		config: { appUrl: 'https://app.example.test' },
+		workspaceOrigin: createWorkspaceOrigin('https://app.example.test', {
+			subdomains: true,
+			resolveTenantId: async (host) => (host.startsWith('acme.') ? 3 : null),
+		}),
 	} as unknown as Profile[0];
 
 	const unused = {} as unknown;

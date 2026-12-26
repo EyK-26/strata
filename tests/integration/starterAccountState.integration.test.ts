@@ -1203,7 +1203,13 @@ for (const tenancy of ['rls'] as const) {
 
 						await invoke((ports) =>
 							workflows.requestPasswordReset(
-								{ ...ports, established: { tenant: { id: userId === id ? 1 : 2 } } },
+								{
+									...ports,
+									established: {
+										tenant: { id: userId === id ? 1 : 2 },
+										workspaceHostname: 'app.test',
+									},
+								},
 								new Request('http://app.test/forgot-password'),
 								userId === id ? email : emails.revealEmail(String(neighbor.get('email'))),
 								{ link: '/reset-password' },

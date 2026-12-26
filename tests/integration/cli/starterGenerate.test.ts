@@ -1160,7 +1160,7 @@ describe('create-strata generate', () => {
 			options: { surface: 'web', signed: true, identity: true },
 		});
 		expect(routes['/reset-password POST']).toMatchObject({
-			options: { surface: 'web', signed: true, identity: true },
+			options: { surface: 'web', signed: ['/reset-password'], identity: true },
 		});
 
 		for (const path of ['/register', '/forgot-password', '/email/verify', '/login/mfa']) {
@@ -2838,6 +2838,8 @@ export default probeModule;
 								'signed-url-secret',
 								process.env,
 							),
+							// The page's link is opened; the API takes one of its own by POST.
+							{ method: html ? 'GET' : 'POST' },
 						);
 
 						return { row, link };
@@ -2996,6 +2998,7 @@ export default probeModule;
 							'signed-url-secret',
 							process.env,
 						),
+						{ method: html ? 'GET' : 'POST' },
 					);
 
 					const attempts = await Promise.all([submit(link), submit(link)]);
@@ -3377,6 +3380,7 @@ export default probeModule;
 							'signed-url-secret',
 							process.env,
 						),
+						{ method: html ? 'GET' : 'POST' },
 					);
 
 					const consumed = async () =>

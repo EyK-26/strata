@@ -7,6 +7,8 @@ import { buildRouteUrl, parsePathTemplate, type PathTemplate, type RouteValue } 
 interface NamedRoute {
 	readonly path: string;
 	readonly methods: readonly string[];
+	/** Declared `signed: true`. */
+	readonly signed: boolean;
 	/** The route set and module that declared the name. */
 	readonly routes: object;
 	readonly source: string;
@@ -62,4 +64,20 @@ function namedRoute(application: object, name: string): [method: string, path: s
 	return route && method ? [method, route.path] : undefined;
 }
 
-export { namedRoute, registerRoute, routeUrls };
+/**
+ * The method a signed link of this route is made for, or null when the route is not signed, and
+ * undefined for a name that is not registered.
+ */
+function linkMethod(application: object, name: string): string | null | undefined {
+	const route = registries.get(application)?.get(name);
+
+	if (!route) {
+		return undefined;
+	}
+
+	const { signed, methods } = route;
+
+	return signed ? (methods.includes('GET') ? 'GET' : (methods[0] ?? null)) : null;
+}
+
+export { linkMethod, namedRoute, registerRoute, routeUrls };

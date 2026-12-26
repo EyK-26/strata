@@ -6,6 +6,8 @@ import { currentRequestMeta } from '../http/requestMetaContext';
 interface PublicTenancyOptions {
 	/** Application-owned lookup of approved normalized hostnames; unknown hosts return null. */
 	resolveTenantId(hostname: string): Promise<number | null>;
+	/** Each workspace is served on the subdomain of the APP_URL host that its slug names. */
+	readonly subdomains?: boolean;
 }
 
 /** Normalize an HTTP authority for approved-domain storage and lookup, without its port. */
@@ -44,18 +46,21 @@ function normalizeTenantHostname(authority: string): string {
 }
 
 /**
- * X-Forwarded-Host is believed only from a socket peer listed in `TRUSTED_PROXIES`, which
- * must overwrite the header; otherwise the Host header names the tenant.
+ * The host and port the request was sent to. X-Forwarded-Host is believed only from a socket
+ * peer listed in `TRUSTED_PROXIES`, which must overwrite the header.
  */
-function publicTenantHostname(request: Request): string {
+function publicTenantAuthority(request: Request): string {
 	const forwarded =
 		currentRequestMeta().forwardedHostTrusted === true
 			? request.headers.get('x-forwarded-host')
 			: null;
 
-	return normalizeTenantHostname(
-		forwarded ?? request.headers.get('host') ?? new URL(request.url).host,
-	);
+	return forwarded ?? request.headers.get('host') ?? new URL(request.url).host;
+}
+
+/** The hostname that names the request's tenant. */
+function publicTenantHostname(request: Request): string {
+	return normalizeTenantHostname(publicTenantAuthority(request));
 }
 
 function createPublicTenantSelector(options: PublicTenancyOptions) {
@@ -75,4 +80,9 @@ function createPublicTenantSelector(options: PublicTenancyOptions) {
 }
 
 export type { PublicTenancyOptions };
-export { createPublicTenantSelector, normalizeTenantHostname, publicTenantHostname };
+export {
+	createPublicTenantSelector,
+	normalizeTenantHostname,
+	publicTenantAuthority,
+	publicTenantHostname,
+};

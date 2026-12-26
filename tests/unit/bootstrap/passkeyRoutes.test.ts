@@ -307,10 +307,59 @@ test('under RLS passkeys are scoped to the established workspace', async () => {
 });
 
 test('the browser script is served as uncached JavaScript', () => {
-	const script = passkeyScriptRoutes(kernel) as never as Record<string, () => Response>;
+	const script = passkeyScriptRoutes(kernel, ORIGIN, false) as never as Record<
+		string,
+		(request: Request) => Response
+	>;
 
-	const response = script[PASSKEY_SCRIPT_PATH]?.();
+	const response = script[PASSKEY_SCRIPT_PATH]?.(new Request(ORIGIN));
 
 	expect(response?.headers.get('content-type')).toContain('text/javascript');
 	expect(response?.headers.get('cache-control')).toBe('no-cache');
+});
+
+test('where hosts name workspaces, a ceremony runs on the origin of its own host', async () => {
+	const signIn = async (host: string, origin: string, rls = true) =>
+		(
+			await routes(true, rls).signIn(
+				new Request(`http://${host}/passkeys`, {
+					method: 'POST',
+					headers: { host, origin, 'content-type': 'application/json' },
+					body: JSON.stringify({ email: 'user@example.test', mode: 'session' }),
+				}),
+				ports,
+			)
+		).status;
+
+	// The request arrives over http, behind TLS offload.
+	expect(await signIn('acme.app.example.test', 'https://acme.app.example.test')).toBe(200);
+	expect(await signIn('app.example.test', ORIGIN)).toBe(200);
+
+	for (const [host, origin] of [
+		['acme.app.example.test', 'https://other.app.example.test'],
+		['acme.app.example.test', ORIGIN],
+		['acme.app.example.test', 'http://acme.app.example.test'],
+		['custom.test', 'https://custom.test'],
+		['custom.test', ORIGIN],
+		['evilapp.example.test', 'https://evilapp.example.test'],
+	] as const) {
+		expect(await signIn(host, origin), `${origin} on ${host}`).toBe(422);
+	}
+
+	// One host: APP_URL's origin alone.
+	expect(await signIn('internal:3000', ORIGIN, false)).toBe(200);
+	expect(await signIn('acme.app.example.test', 'https://acme.app.example.test', false)).toBe(422);
+});
+
+test('the script is empty on a host outside the APP_URL domain', async () => {
+	const script = passkeyScriptRoutes(kernel, ORIGIN, true) as never as Record<
+		string,
+		(request: Request) => Response
+	>;
+
+	const served = (host: string) =>
+		script[PASSKEY_SCRIPT_PATH]?.(new Request(`http://${host}/`))?.text();
+
+	expect(await served('custom.test')).toBe('');
+	expect(await served('acme.app.example.test')).toContain('data-passkeys');
 });

@@ -1,7 +1,11 @@
+import { isIP } from 'node:net';
+
 import { defineEnvSchema, resolveEnv } from '#core/config/envSchema';
 import { lifecycleEnvSchema } from '#core/lifecycle/gracefulShutdown';
 import { effectiveAppEnv, isProductionEnv } from '#core/runtime/appEnv';
 import { normalizeTenantHostname, type PublicTenancyOptions } from '#core/tenant/publicTenantHost';
+
+import { isWorkspaceSlug } from '../workspaceCommands';
 
 import { loggingEnvSchema } from './logging';
 
@@ -33,17 +37,54 @@ export function snapshotPublicTenancy(
 	options?: PublicTenancyOptions,
 ): PublicTenancyOptions | undefined {
 	return options
-		? Object.freeze({
-				resolveTenantId: options.resolveTenantId.bind(options),
-			})
+		? Object.freeze({ resolveTenantId: options.resolveTenantId.bind(options) })
 		: undefined;
+}
+
+/** The workspaces served on subdomains, over the hosts the application maps itself. */
+function subdomainTenancy(
+	appUrl: string,
+	workspaceBySlug: (slug: string) => Promise<number | null>,
+	configured: PublicTenancyOptions | undefined,
+): PublicTenancyOptions {
+	const domain = normalizeTenantHostname(new URL(appUrl).host);
+
+	if (isIP(domain.replace(/^\[|\]$/g, ''))) {
+		throw new TypeError(
+			'tenants.subdomains needs a domain name in APP_URL, such as http://localhost:3000.',
+		);
+	}
+
+	return Object.freeze({
+		subdomains: true,
+		async resolveTenantId(host: string) {
+			const mapped = configured ? await configured.resolveTenantId(host) : null;
+
+			if (mapped !== null) {
+				return mapped;
+			}
+
+			if (host === domain) {
+				return 1;
+			}
+
+			const label = host.endsWith(`.${domain}`) ? host.slice(0, -domain.length - 1) : '';
+
+			return isWorkspaceSlug(label) ? workspaceBySlug(label) : null;
+		},
+	});
 }
 
 export function resolveApplicationPublicTenancy(
 	appUrl: string,
 	production: boolean,
 	configured?: PublicTenancyOptions,
+	workspaceBySlug?: (slug: string) => Promise<number | null>,
 ): PublicTenancyOptions | undefined {
+	if (workspaceBySlug) {
+		return subdomainTenancy(appUrl, workspaceBySlug, configured);
+	}
+
 	if (!production) {
 		return configured;
 	}

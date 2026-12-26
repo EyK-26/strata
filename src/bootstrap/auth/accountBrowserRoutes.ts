@@ -43,9 +43,10 @@ export function accountBrowserRoutes(
 		throw new TypeError('Browser account routes need flash messages.');
 	}
 
-	const { mfa, emailVerification, passkeys, github, oidc, saml } = features;
+	const { rls, mfa, emailVerification, passkeys, github, oidc, saml } = features;
 
 	const controller = new AccountWebController({ ...services, flash }, views, {
+		rls,
 		emailVerification,
 		passkeys,
 		github,
@@ -75,7 +76,8 @@ export function accountBrowserRoutes(
 		},
 		'/reset-password': {
 			GET: web(controller.showResetPassword, { signed: true, identity: true }),
-			POST: web(controller.resetPassword, { signed: true, identity: true }),
+			// The form posts to the page's own link.
+			POST: web(controller.resetPassword, { signed: ['/reset-password'], identity: true }),
 		},
 		'/logout': { POST: web(controller.logout, { auth: 'required', identity: true }) },
 	};

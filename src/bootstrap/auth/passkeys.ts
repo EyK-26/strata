@@ -49,8 +49,10 @@ export function passkeyAccount(
 	database: Pick<SelectedSession, 'execute'>,
 	account: { id: number; email: string; name?: string | null; auth_version: number },
 	workspace: string,
+	/** The origin of the request's host, from `passkeyOrigin`. */
+	expectedOrigin: string,
 ) {
-	const { hostname: rpID, origin, protocol: scheme } = new URL(config.appUrl);
+	const { hostname: rpID, protocol: scheme } = new URL(config.appUrl);
 
 	if (scheme !== 'https:' && !(scheme === 'http:' && rpID === 'localhost')) {
 		throw new Error('Passkeys require an HTTPS APP_URL or http://localhost.');
@@ -137,7 +139,7 @@ export function passkeyAccount(
 			.verifyRegistrationResponse({
 				response,
 				expectedChallenge,
-				expectedOrigin: origin,
+				expectedOrigin,
 				expectedRPID: rpID,
 				requireUserVerification: true,
 			})
@@ -196,7 +198,7 @@ export function passkeyAccount(
 			.verifyAuthenticationResponse({
 				response,
 				expectedChallenge,
-				expectedOrigin: origin,
+				expectedOrigin,
 				expectedRPID: rpID,
 				requireUserVerification: true,
 				credential: {

@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test';
 
+import { passkeyOrigin } from '#bootstrap/auth/passkeyOrigin';
 import { HTTP_PERSISTENCE_OPTIONS } from '#bootstrap/httpPersistence';
 import { resolveHttpResponseSettings } from '#bootstrap/httpResponseComposition';
 import { createCsrfMiddleware } from '#core/http/csrfMiddleware';
+import { createCsrfSourceCheck } from '#core/http/csrfOriginPolicy';
 import { csrfTokenOptionsFromEnvironment, resolveCsrfToken } from '#core/http/csrfToken';
+import { runWithRequestMeta } from '#core/http/requestMetaContext';
 
 import type { RuntimeSettings } from '../../src/bootstrap/config';
 import { APPLICATION_SETTINGS } from '../../src/bootstrap/config';
@@ -92,4 +95,77 @@ test('production derives the CSRF source origin from APP_URL only without an exp
 			'Production CSRF needs CSRF_TARGET_ORIGIN or an HTTP(S) APP_URL to know the public origin.',
 		);
 	}
+});
+
+test('hosts that hold workspaces accept their own origin alone, under the public scheme', async () => {
+	const sources = { appOrigin: 'https://example.test', ownHostOnly: true };
+
+	expect(((await submit(sources, 'https://app.example.test')) as Response).status).toBe(200);
+
+	for (const origin of [
+		'https://acme.app.example.test',
+		'https://example.test',
+		'http://app.example.test',
+		'https://app.example.test:8443',
+		'https://app.example.test/',
+		'null',
+		undefined,
+	]) {
+		expect(await submit(sources, origin), String(origin)).toBe(
+			'Cross-site cookie requests are not allowed.',
+		);
+	}
+});
+
+test.each([
+	['a proxy that drops the public port', 'https://app.test:8443', 'acme.app.test'],
+	['a proxy that names its own port', 'https://app.test', 'acme.app.test:8080'],
+	['a port published under another number', 'http://app.test:3000', 'acme.app.test:8080'],
+])('%s keeps the forms of a workspace working', (_, appOrigin, host) => {
+	const accepts = createCsrfSourceCheck({ appOrigin, ownHostOnly: true });
+
+	const request = new Request('http://127.0.0.1/form', { headers: { host } });
+
+	const { protocol, port } = new URL(appOrigin);
+
+	const linked = `${protocol}//acme.app.test${port && `:${port}`}`;
+
+	expect(accepts(request, linked)).toBe(true);
+	expect(accepts(request, `${protocol}//${host}`)).toBe(true);
+	expect(accepts(request, linked.replace('acme.', ''))).toBe(false);
+	expect(accepts(request, linked.replace('acme.', 'other.'))).toBe(false);
+	expect(passkeyOrigin(appOrigin, request, true)).toBe(linked);
+});
+
+test('a request whose host cannot be read accepts no source and no passkey', () => {
+	const appOrigin = 'https://app.test';
+
+	const request = new Request('http://127.0.0.1/form', {
+		headers: { host: 'acme.app.test, app.test' },
+	});
+
+	for (const source of [appOrigin, 'https://acme.app.test', null]) {
+		expect(createCsrfSourceCheck({ appOrigin, ownHostOnly: true })(request, source)).toBe(false);
+	}
+
+	expect(passkeyOrigin(appOrigin, request, true)).toBeNull();
+});
+
+test('the forwarded host is the source only when the proxy that sends it is trusted', () => {
+	const accepts = createCsrfSourceCheck({ appOrigin: 'https://example.test', ownHostOnly: true });
+
+	const request = new Request('http://internal:3000/form', {
+		headers: { host: 'internal:3000', 'x-forwarded-host': 'acme.example.test:443' },
+	});
+
+	const sent = (trusted: boolean, origin: string) =>
+		runWithRequestMeta({ ipAddress: null, userAgent: null, forwardedHostTrusted: trusted }, () =>
+			accepts(request, origin),
+		);
+
+	expect(sent(true, 'https://acme.example.test')).toBe(true);
+	expect(sent(true, 'https://internal:3000')).toBe(false);
+	// Spoofed by a peer that is not a trusted proxy.
+	expect(sent(false, 'https://acme.example.test')).toBe(false);
+	expect(sent(false, 'https://internal:3000')).toBe(true);
 });

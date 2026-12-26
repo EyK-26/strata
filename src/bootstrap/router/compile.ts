@@ -692,9 +692,25 @@ function registerRouteSet(routes: RouteSet, compile: RouteSetOptions): void {
 		registerRoute(dependencies.container, routeName(compile, entry.name), {
 			path: joinRoutePath(mount, entry.path),
 			methods: entry.kind === 'route' ? entry.methods : [],
+			signed: entry.kind === 'route' && Boolean(entry.options.signed),
 			routes,
 			source: `${surface === 'api' ? 'API' : 'web'} routes of ${describeSource(module)}`,
 		});
+	}
+}
+
+/** A listed page is filled from the route's own parameters, so it names no other. */
+function assertSignedPaths(signed: boolean | readonly string[] | undefined, route: string): void {
+	const own = new Set(route.split('/'));
+
+	for (const path of Array.isArray(signed) ? signed : []) {
+		const unknown = path.split('/').find((part: string) => part.startsWith(':') && !own.has(part));
+
+		if (unknown) {
+			throw new TypeError(
+				`the signed path "${path}" names ${unknown}, which ${route} does not have.`,
+			);
+		}
 	}
 }
 
@@ -717,6 +733,7 @@ function compileRouteSet(routes: RouteSet, compile: CompileOptions): RouteSource
 			}
 
 			assertPolicies(compile.dependencies, entry);
+			assertSignedPaths(entry.options.signed, joinRoutePath(compile.mount, entry.path));
 
 			return compileRoute(compile, entry, name);
 		} catch (error) {

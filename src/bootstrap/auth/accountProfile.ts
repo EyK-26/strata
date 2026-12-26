@@ -58,7 +58,7 @@ const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 ]);
 
 export function createAccountProfile(
-	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace'> &
+	context: Pick<AccountFlowContext, 'mail' | 'runInTenant' | 'workspace' | 'workspaceOrigin'> &
 		AccountQueries<'directory' | 'emailColumns' | 'emailIdentifier' | 'revealEmail'> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'registrationEnabled'>,
 	{
@@ -405,11 +405,10 @@ export function createAccountProfile(
 			});
 
 			if (mailDue) {
-				const origin = new URL(config.appUrl);
-
-				if (ports.established.workspaceHostname) {
-					origin.hostname = ports.established.workspaceHostname;
-				}
+				const origin = await context.workspaceOrigin(
+					ports.established.tenant,
+					ports.established.workspaceHostname,
+				);
 
 				const subject = 'You have been invited to a workspace';
 

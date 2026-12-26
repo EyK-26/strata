@@ -12,7 +12,6 @@ import {
 	authTimestamp,
 	type createAccountAccess,
 	deferAuthEffect,
-	establishedTenantId,
 	runAuthTransaction,
 } from './accountAccess';
 import { deliverAccountMail } from './accountDelivery';
@@ -37,7 +36,12 @@ import { forgetPasskeys } from './passkeys';
 export function createAccountMail(
 	context: Pick<
 		AccountFlowContext,
-		'credentialAdmission' | 'dispatchPasswordReset' | 'events' | 'mail' | 'workspace'
+		| 'credentialAdmission'
+		| 'dispatchPasswordReset'
+		| 'events'
+		| 'mail'
+		| 'workspace'
+		| 'workspaceOrigin'
 	> &
 		AccountQueries<'directory' | 'runWithLockedAuthUser'> &
 		AccountSettings<'appUrl' | 'enterpriseSsoRequired' | 'signatureSecret' | 'tokenPepper'>,
@@ -64,15 +68,11 @@ export function createAccountMail(
 		userId: number,
 		extra: Record<string, string> = {},
 	) {
-		const origin = new URL(config.appUrl);
+		const tenant = context.workspace ? ports.established.tenant : undefined;
 
-		if (ports.established.workspaceHostname) {
-			origin.hostname = ports.established.workspaceHostname;
-		}
-
-		if (context.workspace) {
-			extra = { ...extra, workspace: String(establishedTenantId(ports)) };
-		}
+		const origin = tenant
+			? await context.workspaceOrigin(tenant, ports.established.workspaceHostname)
+			: new URL(config.appUrl);
 
 		return prepareAccountMail(
 			ports,
@@ -103,7 +103,9 @@ export function createAccountMail(
 						});
 					}),
 				sign: (link, ttl, parameters) =>
-					absoluteTemporarySignedUrl(link, ttl, parameters, origin.href, config.signatureSecret),
+					absoluteTemporarySignedUrl(link, ttl, parameters, origin.href, config.signatureSecret, {
+						workspace: tenant?.id,
+					}),
 			},
 		);
 	}
@@ -117,10 +119,7 @@ export function createAccountMail(
 
 		const token = parameters.get('token');
 
-		if (
-			!token ||
-			(context.workspace && parameters.get('workspace') !== String(establishedTenantId(ports)))
-		) {
+		if (!token) {
 			return null;
 		}
 

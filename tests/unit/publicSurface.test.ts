@@ -34,7 +34,7 @@ const SURFACE: Record<string, { values: string; types: string }> = {
 	},
 	http: {
 		values:
-			'currentRequestMeta defineJsonResource hasValidSignature httpClient jsonResponse privateJsonResponse safeFetch serializeDate temporarySignedUrl verifyWebhookSignature',
+			'currentRequestMeta defineJsonResource httpClient jsonResponse privateJsonResponse safeFetch serializeDate verifyWebhookSignature',
 		types: 'Middleware',
 	},
 	listeners: {

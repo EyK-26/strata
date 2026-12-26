@@ -10,6 +10,7 @@ import type { AuthEvents } from '#core/security/securityEvents';
 import type { createWorkspacePolicy } from '../membershipService';
 import type { BusinessRequestPorts } from '../persistenceContracts';
 import type { CookieSessionAuthManager } from '../web/session';
+import type { WorkspaceOrigin } from '../workspaceOrigin';
 
 import { createAccountAccess } from './accountAccess';
 import { createAccountCredentials } from './accountCredentials';
@@ -35,6 +36,7 @@ export interface PendingMfaProof {
 
 /** What the workflows are built from; `createAccountServices` assembles it. */
 export interface AccountFlowContext {
+	readonly workspaceOrigin: WorkspaceOrigin;
 	readonly config: ReturnType<typeof createAuthRuntimeConfig>;
 	readonly events: AuthEvents;
 	readonly mail: MailSender;
@@ -132,6 +134,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 			events,
 			mail: context.mail,
 			workspace: context.workspace,
+			workspaceOrigin: context.workspaceOrigin,
 			accounts,
 			config,
 		},
@@ -168,6 +171,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 			mail: context.mail,
 			runInTenant: context.runInTenant,
 			workspace: context.workspace,
+			workspaceOrigin: context.workspaceOrigin,
 			accounts,
 			config,
 		},

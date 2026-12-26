@@ -440,3 +440,12 @@ test('inspection describes a value service without replacing it', async () => {
 
 	expect(inventory.length).toBeGreaterThan(0);
 });
+
+test('subdomains serve workspaces, so they need tenancy', () => {
+	const tenants = { subdomains: true };
+
+	expect(() => defineApplication({ name: 'shop', tenancy: 'rls', auth, tenants })).not.toThrow();
+	expect(() => defineApplication({ name: 'shop', auth, tenants })).toThrow(
+		'"tenants.subdomains" needs "tenancy: \'rls\'"',
+	);
+});

@@ -64,6 +64,26 @@ function currentTenant(): TenantContext | null {
 	return tenantContext.getStore() ?? null;
 }
 
+const workspaceHostContext = createAsyncContextStore<Readonly<{ id: number; host: string }>>(
+	'@getstrata/workspaceHost',
+);
+
+/** Keep the host a request's workspace was resolved from, for the links made while it runs. */
+function runWithWorkspaceHost<T>(
+	id: number,
+	host: string,
+	callback: () => T | Promise<T>,
+): T | Promise<T> {
+	return workspaceHostContext.run({ id, host }, callback);
+}
+
+/** The request's host, unless the work has moved to another workspace. */
+function currentWorkspaceHost(id: number): string | undefined {
+	const resolved = workspaceHostContext.getStore();
+
+	return resolved?.id === id ? resolved.host : undefined;
+}
+
 function currentTenantId(): number {
 	const tenant = currentTenant();
 
@@ -75,4 +95,12 @@ function currentTenantId(): number {
 }
 
 export type { TenantContext };
-export { currentTenant, currentTenantId, runWithTenant, snapshotTenantContext, tenantContext };
+export {
+	currentTenant,
+	currentTenantId,
+	currentWorkspaceHost,
+	runWithTenant,
+	runWithWorkspaceHost,
+	snapshotTenantContext,
+	tenantContext,
+};

@@ -1749,16 +1749,6 @@
           },
           {
             "in": "query",
-            "name": "workspace",
-            "required": true,
-            "description": "Workspace from the issued link.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "in": "query",
             "name": "email",
             "required": true,
             "description": "Email from the issued link.",
@@ -2177,16 +2167,6 @@
             "description": "Token from the issued link.",
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "workspace",
-            "required": true,
-            "description": "Workspace from the issued link.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
             }
           },
           {

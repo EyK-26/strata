@@ -9,7 +9,8 @@ bun strata install passkeys
 That adds `@simplewebauthn/server` and sets `passkeys: true` in `src/config/auth.ts`. A new app
 takes `bunx create-strata shop --passkeys`.
 
-Set `APP_URL` to the exact origin people type, with the port. Use HTTPS in production;
+Set `APP_URL` to the exact origin people type, with the port; [workspace](workspaces.md) subdomains of
+it work too. Use HTTPS in production;
 `http://localhost:3000` works locally. The host name binds every passkey to your site, so
 changing it makes existing passkeys useless.
 
@@ -58,6 +59,6 @@ and `assertion`.
 
 | Symptom                          | What to do                                                              |
 | -------------------------------- | ----------------------------------------------------------------------- |
-| Every passkey request is refused | `APP_URL` must be exactly the origin in the address bar.                |
+| Every passkey request is refused | The address bar must show `APP_URL`, or a workspace subdomain of it.    |
 | No passkey button                | The browser needs WebAuthn and a secure context (HTTPS or `localhost`). |
 | Old passkeys stopped working     | `TOKEN_HASH_PEPPER` or the host name changed. Register them again.      |

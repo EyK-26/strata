@@ -6,6 +6,7 @@ import {
 import { createBodySizeLimitMiddleware } from '#core/http/bodySizeLimitMiddleware';
 import { createCorsResponseHeaders, resolveCorsConfig } from '#core/http/corsMiddleware';
 import { createCsrfMiddleware, createCsrfResponsePolicy } from '#core/http/csrfMiddleware';
+import { createCsrfSourceCheck, type CsrfSourceOrigins } from '#core/http/csrfOriginPolicy';
 import type { FormRequestOptions } from '#core/http/formState';
 import { createMetricsMiddleware } from '#core/http/metricsMiddleware';
 import type { Middleware } from '#core/http/middleware';
@@ -53,16 +54,13 @@ function productionAppOrigin(appUrl: string | undefined): string | undefined {
 /** A page of this application, as the CSRF origin check reads one. */
 function formOptions(
 	flash: HttpPersistenceOptions['flash'],
-	{ targetOrigin, appOrigin }: { targetOrigin?: string; appOrigin?: string },
+	sources: CsrfSourceOrigins,
 ): FormRequestOptions | undefined {
 	return (
 		flash &&
 		Object.freeze({
 			flash,
-			acceptsOrigin: (request: Request, origin: string) =>
-				targetOrigin === undefined
-					? origin === new URL(request.url).origin || origin === appOrigin
-					: origin === new URL(targetOrigin).origin,
+			acceptsOrigin: createCsrfSourceCheck(sources),
 		})
 	);
 }
@@ -121,7 +119,7 @@ function resolveHttpResponseSettings(
 	const csrf = {
 		targetOrigin,
 		...(production && targetOrigin === undefined
-			? { appOrigin: productionAppOrigin(config?.appUrl) }
+			? { appOrigin: productionAppOrigin(config?.appUrl), ownHostOnly: http?.tenancy === 'rls' }
 			: {}),
 		...http?.csrf,
 		exempt: false,

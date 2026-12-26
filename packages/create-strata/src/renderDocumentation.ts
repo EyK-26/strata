@@ -340,7 +340,7 @@ function renderProductionReadme(projectName: string, plan: StarterFeaturePlan): 
 	const tenancy = decisions.rls
 		? `
 - \`DATABASE_URL\` is a \`NOBYPASSRLS\` role (\`${GENERATED_POSTGRES_APP_ROLE}\`, from \`db/ensure-postgres-app-role.sql\`), and \`OPERATIONS_DATABASE_URL\` a separate non-superuser \`BYPASSRLS\` login to the same database.
-- Guest pages run in workspace 1 on the \`APP_URL\` host; a guest request for any other hostname answers 403. Map more hostnames with \`tenants.publicHost\` in \`src/app.ts\`.
+- Guest pages run in workspace 1 on the \`APP_URL\` host; a guest request for any other hostname answers 403. Set \`tenants.subdomains\` in \`src/app.ts\` to serve each workspace at \`<slug>.\` in front of that host, or \`tenants.publicHost\` for custom domains.
 - Reference tenant-owned tables with tenant-scoped keys, and declare shared tables in \`src/db/runtimeGrants.ts\`. See [workspaces](${GUIDES}/workspaces.md).`
 		: '';
 

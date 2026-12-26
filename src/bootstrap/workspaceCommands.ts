@@ -1,12 +1,19 @@
 import type { TransactionSession } from '#core/database/session';
 import type { TenantContext } from '#core/tenant/tenantContext';
 
+/** One DNS label, so that a slug can name a subdomain. */
+function isWorkspaceSlug(slug: unknown): slug is string {
+	return typeof slug === 'string' && slug.length <= 63 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
+}
+
 /** Workspaces use explicit stable slugs for storage and administration. */
+export { isWorkspaceSlug };
+
 export async function insertWorkspace(
 	db: TransactionSession,
 	slug: string,
 ): Promise<TenantContext> {
-	if (typeof slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 63) {
+	if (!isWorkspaceSlug(slug)) {
 		throw new TypeError(
 			'Workspace slug must contain 1–63 lowercase letters, digits and internal hyphens.',
 		);

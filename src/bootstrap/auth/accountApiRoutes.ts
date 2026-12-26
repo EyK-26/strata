@@ -65,17 +65,6 @@ export function accountApiRoutes(
 			description: 'Token from the issued link.',
 			schema: { type: 'string' },
 		},
-		...(rls
-			? [
-					{
-						in: 'query' as const,
-						name: 'workspace',
-						required: true,
-						description: 'Workspace from the issued link.',
-						schema: { type: 'integer', minimum: 1 },
-					},
-				]
-			: []),
 	];
 
 	// A cookie app with bearer authentication can also admit HTTP Basic on its account routes,
@@ -208,7 +197,7 @@ export function accountApiRoutes(
 		},
 		'/api/v1/auth/reset-password': {
 			POST: kernel.route(controller.resetPassword, {
-				signed: htmlAuth ? ['/reset-password'] : true,
+				signed: [htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'],
 				identity: true,
 				openApi: {
 					summary: 'Complete a password reset',
@@ -310,7 +299,7 @@ export function accountApiRoutes(
 	if (emailVerification) {
 		routes['/api/v1/auth/verify-email'] = {
 			POST: kernel.route(controller.verifyEmail, {
-				signed: htmlAuth ? ['/email/verify'] : true,
+				signed: [htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'],
 				identity: true,
 				openApi: {
 					summary: 'Verify the account email',

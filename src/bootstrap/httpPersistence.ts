@@ -20,10 +20,15 @@ import { type ApplicationConfig, prepareExecutionMetadata } from '#core/runtime/
 import { createPublicTenantSelector, publicTenantHostname } from '#core/tenant/publicTenantHost';
 import {
 	runWithTenant,
+	runWithWorkspaceHost,
 	snapshotTenantContext,
 	type TenantContext,
 } from '#core/tenant/tenantContext';
-import { DEFAULT_TENANT, resolveHostTenant } from '#core/tenant/tenantMiddleware';
+import {
+	DEFAULT_TENANT,
+	namesDevelopmentTenant,
+	resolveHostTenant,
+} from '#core/tenant/tenantMiddleware';
 
 import { bindScimCredentialRevocation } from './auth/scimLifecycle';
 import type { GuestRedirect } from './httpRoutePolicy';
@@ -259,6 +264,11 @@ export function createHttpPersistence(
 		return prepared;
 	};
 
+	const developmentHeaders = Object.freeze({
+		production: options.production,
+		allowDevHeaders: options.allowTenantDevHeaders,
+	});
+
 	const selectPublic = options.publicTenancy
 		? createPublicTenantSelector(options.publicTenancy)
 		: undefined;
@@ -417,15 +427,7 @@ export function createHttpPersistence(
 					const tenant =
 						options.tenancy === 'none'
 							? snapshotTenant(DEFAULT_TENANT)
-							: await resolveHostTenant(
-									request,
-									{
-										production: options.production,
-										allowDevHeaders: options.allowTenantDevHeaders,
-									},
-									resolveTenant,
-									selectPublic,
-								);
+							: await resolveHostTenant(request, developmentHeaders, resolveTenant, selectPublic);
 
 					if (
 						auth.user &&
@@ -450,7 +452,9 @@ export function createHttpPersistence(
 						: [];
 
 					const workspaceHostname =
-						workspace && selectPublic ? publicTenantHostname(request) : undefined;
+						workspace && selectPublic && !namesDevelopmentTenant(request, developmentHeaders)
+							? publicTenantHostname(request)
+							: undefined;
 
 					if (workspace && auth.user) {
 						const header = request.headers.get('x-tenant-id')?.trim();
@@ -651,8 +655,14 @@ export function createHttpPersistence(
 								);
 
 							// RLS selection belongs to the policy callback after SET LOCAL.
-							return runWithTenant(established.tenant, () =>
-								!identity && options.tenancy !== 'rls' ? DB.run(database, execute) : execute(),
+							const scoped = () =>
+								!identity && options.tenancy !== 'rls' ? DB.run(database, execute) : execute();
+
+							const { tenant, workspaceHostname: host } = established;
+
+							return runWithTenant(
+								tenant,
+								host === undefined ? scoped : () => runWithWorkspaceHost(tenant.id, host, scoped),
 							);
 						}),
 					);

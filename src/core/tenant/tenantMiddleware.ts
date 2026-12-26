@@ -29,9 +29,16 @@ function tenantHeader(request: Request) {
 	return { present, id, assertCanonical };
 }
 
+type DevelopmentHeaders = Readonly<{ production: boolean; allowDevHeaders: boolean }>;
+
+/** Whether the request names its tenant with the development header, ahead of its host. */
+function namesDevelopmentTenant(request: Request, config: DevelopmentHeaders): boolean {
+	return !config.production && config.allowDevHeaders && tenantHeader(request).present;
+}
+
 /**
- * The tenant of a request, whoever sends it: the approved host's, or outside production the
- * development header's, or the default one.
+ * The tenant of a request, whoever sends it: outside production the development header's, or
+ * the approved host's, or the default one.
  */
 async function resolveHostTenant(
 	request: Request,
@@ -39,21 +46,19 @@ async function resolveHostTenant(
 	resolver: TenantResolver,
 	selectPublicTenant?: (request: Request) => Promise<number>,
 ): Promise<TenantContext> {
-	const hostTenantId = selectPublicTenant ? await selectPublicTenant(request) : null;
-
 	const header = tenantHeader(request);
 
-	const devHeaders = hostTenantId === null && !config.production && config.allowDevHeaders;
+	const devHeaders = !config.production && config.allowDevHeaders;
 
 	if (devHeaders) {
 		header.assertCanonical();
 	}
 
 	const tenantId =
-		hostTenantId !== null
-			? hostTenantId
-			: devHeaders && header.present
-				? header.id
+		devHeaders && header.present
+			? header.id
+			: selectPublicTenant
+				? await selectPublicTenant(request)
 				: DEFAULT_TENANT.id;
 
 	if (config.production && !selectPublicTenant) {
@@ -82,4 +87,4 @@ async function resolveHostTenant(
 export type { PublicTenancyOptions } from './publicTenantHost';
 export { normalizeTenantHostname } from './publicTenantHost';
 export type { TenantResolver };
-export { DEFAULT_TENANT, resolveHostTenant };
+export { DEFAULT_TENANT, namesDevelopmentTenant, resolveHostTenant };

@@ -269,6 +269,7 @@ try {
 					{},
 					'https://installed.test',
 					signingSecret(label),
+					{ workspace: index + 1 },
 				);
 				return kernel.route(
 					async (_request, ports) => {
@@ -305,6 +306,7 @@ try {
 				{},
 				'https://installed.test',
 				signingSecret(index === 0 ? 'two' : 'one'),
+				{ workspace: index + 1 },
 			);
 			const denied = await kernel.route(
 				async () => {

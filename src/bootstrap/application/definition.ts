@@ -33,8 +33,13 @@ type Environment = Readonly<Record<string, string | undefined>>;
 /** How the application finds a request's workspace, which signed-in accounts must be members of. */
 export interface ApplicationTenants {
 	/**
-	 * The workspace a hostname serves; null answers 403. Omitted, production serves
-	 * workspace 1 on the APP_URL host only.
+	 * Serve each workspace at `<slug>.<APP_URL host>`; the APP_URL host itself is workspace 1.
+	 * Needs `tenancy: 'rls'`.
+	 */
+	readonly subdomains?: boolean;
+	/**
+	 * Custom domains: the workspace a hostname serves. Null falls through to `subdomains`, and
+	 * without it answers 403. With neither, production serves workspace 1 on the APP_URL host.
 	 */
 	readonly publicHost?: (
 		host: string,
@@ -126,6 +131,10 @@ function defineApplication<const A extends AuthDefinition | undefined = undefine
 		);
 	}
 
+	if (input.tenants?.subdomains && input.tenancy !== 'rls') {
+		throw new TypeError('defineApplication: "tenants.subdomains" needs "tenancy: \'rls\'".');
+	}
+
 	const definition = Object.freeze({
 		...input,
 		throttles: input.throttles === undefined ? undefined : validateThrottles(input.throttles),
@@ -185,7 +194,7 @@ function bootOf(start: (options: BootstrapOptions) => Promise<BootstrappedApp>):
 
 /** The internal composition of one definition at one root. */
 function compose(app: ApplicationDefinition, root: string) {
-	const { publicHost, resolve: resolveTenant } = app.tenants ?? {};
+	const { publicHost, subdomains, resolve: resolveTenant } = app.tenants ?? {};
 
 	const { authEvents, ...logging } = app.logging ?? {};
 
@@ -209,6 +218,7 @@ function compose(app: ApplicationDefinition, root: string) {
 		automaticModelCacheInvalidation: app.cache?.invalidateOnModelWrite,
 		register: app.register,
 		resolveTenant,
+		tenantSubdomains: subdomains === true,
 		createPublicTenancy:
 			publicHost &&
 			(({ environment, invoke }: Parameters<PublicTenancyFactory>[0]) => ({

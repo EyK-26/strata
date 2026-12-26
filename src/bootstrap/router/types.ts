@@ -230,16 +230,46 @@ type UrlOf<Registry> = [keyof Registry] extends [never]
 
 type UrlFor = UrlOf<RouteRegistry>;
 
+interface SignedUrlOptions {
+	/** How long the link works, in seconds. */
+	readonly expiresIn: number;
+	/** Signed with the path: a changed value is refused. */
+	readonly query?: Readonly<Record<string, RouteValue>>;
+}
+
+type SignedParams<Path extends string> = [ParamNames<Path>] extends [never]
+	? { readonly params?: never }
+	: { readonly params: Readonly<Record<ParamNames<Path>, RouteValue>> };
+
+/** A signed link to a named route, named as for `url()`. */
+type SignedUrlOf<Registry> = [keyof Registry] extends [never]
+	? (
+			name: string,
+			options: SignedUrlOptions & { readonly params?: Readonly<Record<string, RouteValue>> },
+		) => Promise<string>
+	: <Name extends keyof RegisteredPaths<Registry> & string>(
+			name: Name,
+			options: SignedUrlOptions &
+				(Name extends keyof RegisteredPaths<Registry>
+					? SignedParams<RegisteredPaths<Registry>[Name] & string>
+					: unknown),
+		) => Promise<string>;
+
+type SignedUrlFor = SignedUrlOf<RouteRegistry>;
+
 type TargetOf<Paths> = {
 	[Name in keyof Paths & string]: [ParamNames<Paths[Name] & string>] extends [never]
 		? Name | readonly [name: Name]
 		: readonly [name: Name, params: Readonly<Record<ParamNames<Paths[Name] & string>, RouteValue>>];
 }[keyof Paths & string];
 
-/** A path, a route name, or a name with its parameters; names are checked once registered. */
+/**
+ * A path, an absolute URL such as `signedUrl()` returns, a route name, or a name with its
+ * parameters; names are checked once registered.
+ */
 type RouteTarget = [keyof RouteRegistry] extends [never]
 	? string | readonly [name: string, params?: Readonly<Record<string, RouteValue>>]
-	: `/${string}` | TargetOf<RegisteredPaths<RouteRegistry>>;
+	: `/${string}` | `http${'' | 's'}://${string}` | TargetOf<RegisteredPaths<RouteRegistry>>;
 
 /** The members of a context that are the same on every route. */
 interface RequestContext {
@@ -528,6 +558,8 @@ export type {
 	ParentOption,
 	RouteRegistry,
 	RouteTarget,
+	SignedUrlFor,
+	SignedUrlOf,
 	UrlFor,
 	UrlOf,
 	Context,

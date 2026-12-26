@@ -41,6 +41,7 @@ import {
 } from '../membershipService';
 import type { MetadataFactory, MetadataPorts } from '../persistenceContracts';
 import { type CookieSessionAuthManager, createCookieSessionAuthManager } from '../web/session';
+import { createWorkspaceOrigin, type WorkspaceOrigin } from '../workspaceOrigin';
 
 import {
 	type AccountDirectoryDefinition,
@@ -83,6 +84,8 @@ export type AccountServicesOptions = Omit<
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
 	/** Runs account work in a workspace once the request's transaction has ended. */
 	readonly runInTenant: TenantRunner;
+	/** Where the account mails of a workspace lead; without it APP_URL serves workspace 1. */
+	readonly workspaceOrigin?: WorkspaceOrigin;
 	/** The modules' workspace grants, added to the configuration's `workspaceGrants`. */
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
 	/** The abilities of the framework's features that are on, for workspace managers. */
@@ -561,6 +564,7 @@ export function createAccountServices(
 		mail,
 		dispatchPasswordReset,
 		runInTenant,
+		workspaceOrigin: options.workspaceOrigin ?? createWorkspaceOrigin(config.appUrl),
 		credentialAdmission,
 		mfaSecrets,
 		accounts: store,

@@ -3,6 +3,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { defineModel, field } from '#core/database/model';
+import { hasValidSignature } from '#core/http/signedUrl';
 
 import { composeDefinition } from '../../src/bootstrap/application/compose';
 import { defineAuth } from '../../src/bootstrap/auth/accounts';
@@ -93,12 +94,15 @@ test(
 				SCIM_TENANT_TOKENS: `2:${SCIM_TOKEN}`,
 			};
 
+			const sent: string[] = [];
+
 			const define = (selection: Record<string, unknown>) =>
 				composeDefinition({
 					root,
 					frontend: 'react',
 					tenancy: 'rls',
 					database: () => ({ url: environment.APP_DATABASE_URL }),
+					mail: () => ({ send: async (message: { body: string }) => void sent.push(message.body) }),
 					migrations: { directory: '.' },
 					// SCIM provisions into the second workspace, so its account signs in there.
 					publicTenancy: { resolveTenantId: async () => (selection.registration ? 1 : 2) },
@@ -149,7 +153,8 @@ test(
 							);
 						}
 
-						const login = await fetch(url('/login'));
+						// A passkey is offered on APP_URL's host alone.
+						const login = await fetch(url('/login'), { headers: { host: 'localhost' } });
 
 						expect(login.status).toBe(200);
 						const html = await login.text();
@@ -270,6 +275,39 @@ test(
 						expect(guarded.status).toBe(verified ? 403 : 200);
 
 						if (verified) {
+							const token = /csrf[^=;]*=([^;]+)/.exec(session)?.[1] ?? '';
+
+							const requested = await fetch(url('/api/v1/auth/verification-notification'), {
+								method: 'POST',
+								headers: {
+									...browser,
+									cookie: session,
+									'x-csrf-token': decodeURIComponent(token),
+									accept: 'application/json',
+								},
+							});
+
+							expect(requested.status).toBe(200);
+							// The browser page takes the link the mail holds, signed for the workspace.
+							const link = new URL(/https?:\/\/\S+/.exec(sent.at(-1) ?? '')?.[0] ?? '');
+
+							// The signature alone holds the link to the workspace the mail was sent in.
+							for (const [workspace, holds] of [
+								[2, true],
+								[1, false],
+							] as const) {
+								expect(hasValidSignature(link, environment.SIGNED_URL_SECRET, { workspace })).toBe(
+									holds,
+								);
+							}
+
+							expect(link.searchParams.has('workspace')).toBeFalse();
+							const followed = await fetch(url(`${link.pathname}${link.search}`), {
+								headers: { host: 'localhost' },
+								redirect: 'manual',
+							});
+
+							expect([followed.status, followed.headers.get('location')]).toEqual([302, '/login']);
 							await fixture.admin.unsafe('UPDATE users SET email_verified_at = NOW()');
 
 							const admitted = await fetch(url('/verified-only'), {

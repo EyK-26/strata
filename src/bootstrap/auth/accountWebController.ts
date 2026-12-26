@@ -16,6 +16,7 @@ import {
 	parseRegisterCredentials,
 } from './accountWorkflows';
 import type { AccountConfig, AccountServices } from './accounts';
+import { passkeyOrigin } from './passkeyOrigin';
 
 function redirectTo(path: string, status = 302): Response {
 	return new Response(null, { status, headers: { location: path } });
@@ -37,6 +38,8 @@ function validateFields<T>(
 }
 
 interface AccountWebControllerOptions {
+	/** With workspaces, a link is signed for the one it was made in. */
+	readonly rls?: boolean;
 	/** Send verification links when registering an account. */
 	readonly emailVerification?: boolean;
 	/** Offer passkeys on the sign-in page. */
@@ -147,7 +150,9 @@ export class AccountWebController {
 		const url = new URL(request.url);
 
 		if (url.searchParams.get('signature')) {
-			assertValidSignature(request, authServices.config.signatureSecret);
+			assertValidSignature(request, authServices.config.signatureSecret, {
+				workspace: this.options.rls ? ports.established.tenant.id : undefined,
+			});
 
 			const outcome = await authServices.workflows.verifyEmail(ports, request);
 
@@ -206,7 +211,10 @@ export class AccountWebController {
 			{
 				...providers,
 				registrationEnabled: this.authServices.config.registrationEnabled,
-				passkeys: this.options.passkeys === true,
+				passkeys:
+					this.options.passkeys === true &&
+					passkeyOrigin(this.authServices.config.appUrl, request, this.options.rls === true) !==
+						null,
 			},
 			{
 				request,

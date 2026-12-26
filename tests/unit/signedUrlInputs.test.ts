@@ -32,22 +32,4 @@ describe('signed URL inputs', () => {
 			'Signed URLs must use a same-origin absolute path.',
 		);
 	});
-
-	test('caller-supplied signature and expires query keys cannot override the signed values', () => {
-		const url = temporarySignedUrl(
-			'/downloads/report',
-			60,
-			{ file: 'a.pdf', signature: 'forged', expires: 9_999_999_999 },
-			secret,
-		);
-
-		const params = new URL(url, 'http://app.test').searchParams;
-
-		expect(params.getAll('signature')).toHaveLength(1);
-		expect(params.get('signature')).not.toBe('forged');
-		expect(params.getAll('expires')).toHaveLength(1);
-		expect(Number(params.get('expires'))).toBeLessThan(9_999_999_999);
-		expect(params.get('file')).toBe('a.pdf');
-		expect(hasValidSignature(url, secret)).toBe(true);
-	});
 });

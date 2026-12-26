@@ -53,7 +53,10 @@ function errorReturnPath(request: Request | undefined): string {
 		const previous = new URL(request.headers.get('referer') ?? '');
 
 		if (
-			previous.origin !== current.origin ||
+			!(
+				currentRequestMeta().forms?.acceptsOrigin(request, previous.origin) ??
+				previous.origin === current.origin
+			) ||
 			((request.method === 'GET' || request.method === 'HEAD') &&
 				previous.pathname === current.pathname)
 		) {

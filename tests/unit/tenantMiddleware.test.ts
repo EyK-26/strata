@@ -160,6 +160,8 @@ describe('tenant selection by host and development header', () => {
 		['development without headers', false, false, undefined, 200, 1],
 		['development with headers', false, true, undefined, 200, 999],
 		['production without a host policy', true, true, undefined, 403, null],
+		['development with headers and a host policy', false, true, 'other.example.test', 200, 999],
+		['development with a host policy', false, false, 'approved.example.test', 200, 7],
 		['production with an approved host', true, true, 'approved.example.test', 200, 7],
 		['production with an unknown host', true, true, 'other.example.test', 403, null],
 	] as const) {

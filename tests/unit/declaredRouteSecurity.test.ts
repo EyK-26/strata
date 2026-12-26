@@ -591,3 +591,19 @@ test('an extra route keeps its derived token ability, and an ability is added to
 	expect(own).toContain('token-ability:mine');
 	expect(own).not.toContain('token-ability:tasks:extra');
 });
+
+test('a signed list naming a parameter its route does not have is refused at boot', () => {
+	const built = (signed: string[]) => () =>
+		buildModuleRoutes(dependencies(), {
+			modules: [
+				{
+					name: 'application',
+					routes: defineRoutes({ accept: post('/accept/:id', reply, { signed }) }),
+				},
+			],
+		});
+
+	expect(built(['/invoices/:invoice/accept'])).toThrow(
+		'the signed path "/invoices/:invoice/accept" names :invoice, which /api/v1/accept/:id does not have.',
+	);
+});

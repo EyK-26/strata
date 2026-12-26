@@ -3,11 +3,15 @@ import { createServiceToken } from '#core/contracts/token';
 import type { ModuleServices } from './contracts';
 import type { BillingService } from './integrations/billingService';
 import type { UrlFor } from './router/types';
+import type { SignedLinks } from './signedLinks';
 
 export const OUTBOX_TOKEN = createServiceToken<ModuleServices['outbox']>('application.outbox');
 
 /** `url()` outside a request: resolve it in a job, a listener or a mailer. */
 export const URL_TOKEN = createServiceToken<UrlFor>('application.url');
+
+/** What `signedUrl()` signs with and where its links lead. */
+export const SIGNED_LINKS_TOKEN = createServiceToken<SignedLinks>('application.signed-links');
 
 /** The frozen environment this boot was built from. */
 export const ENVIRONMENT_TOKEN =

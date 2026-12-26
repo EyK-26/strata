@@ -20,6 +20,7 @@ export type {
 	Routes,
 	RouteSet,
 	RouteTree,
+	SignedUrlFor,
 	UrlFor,
 	ViewOptions,
 } from './router/types';

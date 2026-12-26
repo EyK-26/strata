@@ -21,6 +21,7 @@ import {
 	UnprocessableEntityError,
 	ValidationError,
 } from '#core/errors/http';
+import { hasValidSignature } from '#core/http/signedUrl';
 import type { LogContext } from '#core/logging/logger';
 import type { MailMessage } from '#core/mail/mailer';
 import { hashRecoveryCode } from '#core/security/recoveryCodes';
@@ -449,10 +450,9 @@ test('detailed registration atomically issues an identity credential and a verif
 
 		expect(link.origin).toBe('https://community.example.test:8443');
 		expect(link.pathname).toBe('/verify-email');
-		expect(link.searchParams.get('workspace')).toBe('1');
-		expect(await run((ports) => flows.verifyEmail(ports, new Request(link.href)), 2)).toEqual({
-			status: 'invalid',
-		});
+		// The signature is what the route checks: it holds in the mail's workspace alone.
+		expect(hasValidSignature(link, secret, { workspace: 1 })).toBe(true);
+		expect(hasValidSignature(link, secret, { workspace: 2 })).toBe(false);
 		expect(await run((ports) => flows.verifyEmail(ports, new Request(link.href)))).toEqual({
 			status: 'verified',
 			matchesBrowserSession: false,

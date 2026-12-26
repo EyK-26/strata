@@ -317,6 +317,7 @@ export function createTestAccounts(tools: TestTools) {
 		user,
 		run,
 		credential,
+		findWorkspace,
 		async workspace(slug = `test-${crypto.randomUUID()}`): Promise<TenantContext> {
 			return operating()(execution, ({ database }) =>
 				database.transaction((db) => insertWorkspace(db, slug)),

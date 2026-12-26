@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 
 import { ForbiddenError } from '../errors/http';
+import { publicTenantAuthority } from '../tenant/publicTenantHost';
 
 function parseAuthority(authority: string | null, protocol: string): string | null {
 	if (!authority || authority.endsWith(':') || /[\s\\/@?#%,*]/.test(authority)) {
@@ -91,4 +92,67 @@ function createCsrfOriginPolicy(value: unknown) {
 	};
 }
 
-export { createCsrfOriginPolicy };
+/** The public origin of the host the request was sent to, as tenancy reads the host. */
+interface RequestOrigins {
+	/** With APP_URL's port, as the links of a workspace are built: a proxy may pass on another. */
+	readonly linked: string;
+	/** With the port the request names. */
+	readonly sent: string;
+}
+
+/** Both under APP_URL's scheme, which TLS offload hides from the request; null for no host. */
+function requestOrigins(appOrigin: string, request: Request): RequestOrigins | null {
+	const linked = new URL(appOrigin);
+
+	const sent = parseOrigin(`${linked.protocol}//${publicTenantAuthority(request)}`, false);
+
+	if (sent === null) {
+		return null;
+	}
+
+	linked.hostname = new URL(sent).hostname;
+
+	return { linked: linked.origin, sent };
+}
+
+/** Which origins a cookie request may come from. */
+interface CsrfSourceOrigins {
+	/** The one public origin; nothing else is accepted. */
+	readonly targetOrigin?: string | undefined;
+	/** Accepted besides the request's own origin, so forms work behind TLS offload. */
+	readonly appOrigin?: string | undefined;
+	/**
+	 * The hosts each serve a workspace of their own: `appOrigin` gives the scheme and port, and
+	 * only the hostname of the request is accepted, so no host posts to another.
+	 */
+	readonly ownHostOnly?: boolean | undefined;
+}
+
+function createCsrfSourceCheck({ targetOrigin, appOrigin, ownHostOnly }: CsrfSourceOrigins) {
+	if (targetOrigin !== undefined) {
+		const target = createCsrfOriginPolicy(targetOrigin);
+
+		return (_request: Request, source: string | null) => target.acceptsSourceOrigin(source);
+	}
+
+	const app = appOrigin === undefined ? undefined : createCsrfOriginPolicy(appOrigin);
+
+	if (ownHostOnly && appOrigin !== undefined) {
+		return (request: Request, source: string | null) => {
+			const own = requestOrigins(appOrigin, request);
+
+			const origin = parseOrigin(source, false);
+
+			return own !== null && (origin === own.linked || origin === own.sent);
+		};
+	}
+
+	return (request: Request, source: string | null) =>
+		(source !== null &&
+			URL.canParse(source) &&
+			new URL(source).origin === new URL(request.url).origin) ||
+		app?.acceptsSourceOrigin(source) === true;
+}
+
+export type { CsrfSourceOrigins };
+export { createCsrfOriginPolicy, createCsrfSourceCheck, requestOrigins };

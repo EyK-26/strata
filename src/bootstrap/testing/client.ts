@@ -131,6 +131,8 @@ export function createClient(
 	host: () => ClientHost,
 	actor: string,
 	credential: () => Promise<Credential>,
+	/** The host of the visitor's workspace, when it is not the APP_URL host. */
+	workspaceHost?: () => Promise<string | undefined>,
 ) {
 	const jar = cookieJar();
 
@@ -166,12 +168,14 @@ export function createClient(
 
 		const headers = new Headers(options.headers);
 
-		// A host of the test's own, such as a workspace's subdomain.
-		const requested = headers.get('host');
+		// A host of the test's own, or the subdomain of the visitor's workspace.
+		const requested = headers.get('host') ?? (await workspaceHost?.());
 
-		const origin = requested ? `${new URL(app.origin).protocol}//${requested}` : app.origin;
+		const base = requested ? `${new URL(app.origin).protocol}//${requested}` : app.origin;
 
-		const url = new URL(name.startsWith('/') ? name : app.url(name, params), origin);
+		const address = /^(\/|https?:)/.test(name) ? name : app.url(name, params);
+
+		const url = new URL(address, base);
 
 		for (const [key, value] of Object.entries(options.query ?? {})) {
 			url.searchParams.set(key, String(value));
@@ -208,7 +212,7 @@ export function createClient(
 			}
 
 			if (!headers.has('origin')) {
-				headers.set('origin', origin);
+				headers.set('origin', url.origin);
 			}
 		}
 

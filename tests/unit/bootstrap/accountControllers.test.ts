@@ -100,6 +100,7 @@ function fixture(
 		required?: boolean;
 		providerAvailable?: boolean;
 		passwordless?: boolean;
+		passkeys?: boolean;
 	} = {},
 ) {
 	const config = {
@@ -184,7 +185,11 @@ function fixture(
 		web: new AccountWebController(
 			accountServices,
 			view,
-			features.cookie ? { emailVerification: true, github: true, oidc: true, saml: true } : {},
+			features.passkeys
+				? { passkeys: true, rls: true }
+				: features.cookie
+					? { emailVerification: true, github: true, oidc: true, saml: true }
+					: {},
 		),
 		csrfRotations,
 	};
@@ -744,6 +749,27 @@ test('the pending invitations are answered privately', async () => {
 
 	expect(response.headers.get('cache-control')).toContain('no-store');
 	expect(await response.json()).toEqual({ invitations });
+});
+
+test('the sign-in page offers passkeys only on the APP_URL domain', async () => {
+	const { web } = fixture({}, { passkeys: true });
+
+	const domain = 'localhost:3000';
+
+	for (const [host, passkeys] of [
+		[domain, true],
+		[`acme.${domain}`, true],
+		['custom.test', false],
+	] as const) {
+		const shown = await invoke(
+			web.showLogin,
+			new Request(`http://${host}/login`, { headers: { host } }),
+			'guest',
+			null,
+		);
+
+		expect(await shown.json(), host).toMatchObject({ data: { passkeys } });
+	}
 });
 
 test('required SSO on a host without a matching provider gives guidance and no local fallback', async () => {

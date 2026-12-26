@@ -8,8 +8,12 @@ test('is the first declared verb and the path of the route', () => {
 
 	const route = { path: '/notes/:id', routes: {}, source: 'web routes' };
 
-	registerRoute(application, 'notes.update', { ...route, methods: ['PUT', 'PATCH'] });
-	registerRoute(application, 'assets', { ...route, methods: [] });
+	registerRoute(application, 'notes.update', {
+		...route,
+		signed: false,
+		methods: ['PUT', 'PATCH'],
+	});
+	registerRoute(application, 'assets', { ...route, signed: false, methods: [] });
 
 	expect(namedRoute(application, 'notes.update')).toEqual(['PUT', '/notes/:id']);
 	expect(namedRoute(application, 'assets')).toBeUndefined();

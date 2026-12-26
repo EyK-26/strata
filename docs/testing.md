@@ -70,6 +70,10 @@ service of Compose.
 `app.actingAs(user)` is a signed-in client. `actingAs(user, { abilities: ['products:list'] })`
 sends an API token with those abilities.
 
+With [`tenants.subdomains`](workspaces.md), the client of a user of another workspace sends to that
+workspace's subdomain, and `app.visiting('acme')` is a guest there; it takes a slug, an id or what
+`app.workspace()` returns.
+
 `app.get/post/put/patch/delete` send requests as a guest; a client has the same methods. CSRF is
 handled. A target is a path, a route name, or `['api.products.show', { id }]`. A plain object is
 sent as JSON, `FormData` and `URLSearchParams` as they are. `{ match: response }` sends `If-Match`

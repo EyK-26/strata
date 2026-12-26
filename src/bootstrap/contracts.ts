@@ -27,6 +27,11 @@ interface ModuleServices {
 	readonly outbox: Readonly<Pick<import('#core/events/outbox/index').SqlOutbox, 'publish'>>;
 	/** The URL of a named route of this application. */
 	readonly url: import('./router/types').UrlFor;
+	/**
+	 * A link to a named `signed: true` route, accepted for `expiresIn` seconds. It starts with
+	 * `APP_URL`; with workspaces it is bound to the current one and leads to its host.
+	 */
+	readonly signedUrl: import('./router/types').SignedUrlFor;
 	/** Stripe customers and subscriptions, with `billing` in `defineApplication`. */
 	readonly billing: import('./integrations/billingService').BillingService;
 	/** A framework service, or one the application declares in `providers`. */

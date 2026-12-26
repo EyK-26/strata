@@ -4,8 +4,10 @@ import { ForbiddenError } from '../errors/http';
 import { requireSigningKey } from '../runtime/appKeyPrefix';
 import { purposeKey } from '../security/purposeKey';
 import { timingSafeCompareString } from '../security/timingSafeCompare';
+import { currentTenantId } from '../tenant/tenantContext';
 
 import type { Middleware } from './middleware';
+import { currentRequestMeta, requestMethod } from './requestMetaContext';
 
 function normalizeSignedPath(path: string): string {
 	const trimmed = path.trim();
@@ -21,6 +23,23 @@ function normalizeSignedPath(path: string): string {
 	return trimmed;
 }
 
+/** A listed page with the request's own route parameters; null when the route lacks one. */
+function pageOfRequest(path: string, request: Request): string | null {
+	const params = Object(Reflect.get(request, 'params'));
+
+	let complete = true;
+
+	const filled = path.replace(/(?<=\/):([a-zA-Z_]\w*)/g, (_, name: string) => {
+		const value: unknown = Reflect.get(params, name);
+
+		complete &&= typeof value === 'string' && value !== '';
+
+		return encodeURIComponent(String(value));
+	});
+
+	return complete ? filled : null;
+}
+
 function sortedQueryString(params: URLSearchParams): string {
 	const entries = [...params.entries()]
 		.filter(([key]) => key !== 'signature')
@@ -29,23 +48,48 @@ function sortedQueryString(params: URLSearchParams): string {
 	return new URLSearchParams(entries).toString();
 }
 
-function signCanonicalPayload(path: string, query: string, secret?: string): string {
+/** What a link is bound to besides its path and query. */
+interface SignedUrlBinding {
+	/** The workspace it was made in, in an application with workspaces. */
+	readonly workspace?: number | undefined;
+	/** The method of the route it was made for, `GET` by default; `HEAD` counts as `GET`. */
+	readonly method?: string | undefined;
+}
+
+/** Query keys a link's own parts, and form posts, use. */
+const RESERVED_QUERY_KEYS = new Set(['signature', 'expires', '_method']);
+
+function signCanonicalPayload(
+	path: string,
+	query: string,
+	secret: string,
+	{ workspace, method = 'GET' }: SignedUrlBinding,
+): string {
+	const verb = method === 'HEAD' ? 'GET' : method;
+
+	const scope = workspace === undefined ? '' : `\n${workspace}`;
+
 	return createHmac('sha256', purposeKey(requireSigningKey(secret, 'signed URL'), 'signed-url'))
-		.update(`${path}\n${query}`)
+		.update(`${verb}\n${path}\n${query}${scope}`)
 		.digest('hex');
 }
 
 function buildSignedSearchParams(
 	path: string,
-	query: Record<string, string | number> = {},
+	query: Readonly<Record<string, string | number>> = {},
 	expiresAt: number,
 	secret: string,
+	binding: SignedUrlBinding,
 ): URLSearchParams {
 	const params = new URLSearchParams();
 
 	for (const [key, value] of Object.entries(query)) {
-		if (key === 'signature' || key === 'expires') {
-			continue;
+		if (RESERVED_QUERY_KEYS.has(key)) {
+			throw new Error(`A signed URL sets "${key}" itself; leave it out of the query.`);
+		}
+
+		if (typeof value === 'number' ? !Number.isFinite(value) : typeof value !== 'string') {
+			throw new Error(`Signed URL query "${key}" needs a string or a finite number.`);
 		}
 
 		params.set(key, String(value));
@@ -53,7 +97,7 @@ function buildSignedSearchParams(
 
 	params.set('expires', String(expiresAt));
 
-	params.set('signature', signCanonicalPayload(path, sortedQueryString(params), secret));
+	params.set('signature', signCanonicalPayload(path, sortedQueryString(params), secret, binding));
 
 	return params;
 }
@@ -61,8 +105,9 @@ function buildSignedSearchParams(
 function temporarySignedUrl(
 	path: string,
 	expiresInSeconds: number,
-	query: Record<string, string | number> = {},
+	query: Readonly<Record<string, string | number>> = {},
 	secret: string,
+	binding: SignedUrlBinding = {},
 ): string {
 	if (!Number.isSafeInteger(expiresInSeconds) || expiresInSeconds <= 0) {
 		throw new Error('Signed URL expiry must be a positive integer number of seconds.');
@@ -76,7 +121,7 @@ function temporarySignedUrl(
 		throw new Error('Signed URL expiry is outside the supported range.');
 	}
 
-	const params = buildSignedSearchParams(normalizedPath, query, expiresAt, secret);
+	const params = buildSignedSearchParams(normalizedPath, query, expiresAt, secret, binding);
 
 	return `${normalizedPath}?${params.toString()}`;
 }
@@ -84,11 +129,14 @@ function temporarySignedUrl(
 function absoluteTemporarySignedUrl(
 	path: string,
 	expiresInSeconds: number,
-	query: Record<string, string | number> = {},
+	query: Readonly<Record<string, string | number>> = {},
 	origin: string,
 	secret: string,
+	binding: SignedUrlBinding = {},
 ): string {
-	return `${origin.replace(/\/$/, '')}${temporarySignedUrl(path, expiresInSeconds, query, secret)}`;
+	const signed = temporarySignedUrl(path, expiresInSeconds, query, secret, binding);
+
+	return `${origin.replace(/\/$/, '')}${signed}`;
 }
 
 function readSignedRequestUrl(input: Request | URL | string): URL {
@@ -103,7 +151,11 @@ function readSignedRequestUrl(input: Request | URL | string): URL {
 	return new URL(input.url);
 }
 
-function hasValidSignature(input: Request | URL | string, secret: string): boolean {
+function hasValidSignature(
+	input: Request | URL | string,
+	secret: string,
+	{ workspace, method }: SignedUrlBinding = {},
+): boolean {
 	const url = readSignedRequestUrl(input);
 
 	const signature = url.searchParams.get('signature');
@@ -124,20 +176,35 @@ function hasValidSignature(input: Request | URL | string, secret: string): boole
 		return false;
 	}
 
-	const expected = signCanonicalPayload(url.pathname, sortedQueryString(url.searchParams), secret);
+	const query = sortedQueryString(url.searchParams);
+
+	const expected = signCanonicalPayload(url.pathname, query, secret, {
+		workspace,
+		method: method ?? (input instanceof Request ? requestMethod(input) : 'GET'),
+	});
 
 	return timingSafeCompareString(signature, expected);
 }
 
-function assertValidSignature(input: Request | URL | string, secret: string): void {
-	if (!hasValidSignature(input, secret)) {
+function assertValidSignature(
+	input: Request | URL | string,
+	secret: string,
+	binding: SignedUrlBinding = {},
+): void {
+	if (!hasValidSignature(input, secret, binding)) {
 		throw new ForbiddenError('Invalid or expired signed URL.');
 	}
 }
 
 function createValidateSignatureMiddleware(options: {
 	readonly secret: string;
+	/**
+	 * Pages whose `GET` links the route accepts besides a link of its own. A `:name` in one is
+	 * the request's route parameter of that name.
+	 */
 	readonly alternatePaths?: readonly string[];
+	/** Check the signature against the workspace the request was resolved to. */
+	readonly workspaceBound?: boolean;
 }): Middleware {
 	const secret = requireSigningKey(options?.secret, 'signed URL');
 
@@ -146,12 +213,25 @@ function createValidateSignatureMiddleware(options: {
 	return async (request, next) => {
 		const url = new URL(request.url);
 
-		if (
-			!hasValidSignature(url, secret) &&
-			!paths.some((path) => {
-				url.pathname = path;
+		// A form posts to the link with `?_method=` naming the route; the link was made without it.
+		if (currentRequestMeta().formMethod) {
+			url.searchParams.delete('_method');
+		}
 
-				return hasValidSignature(url, secret);
+		const workspace = options.workspaceBound ? currentTenantId() : undefined;
+
+		if (
+			!hasValidSignature(url, secret, { workspace, method: requestMethod(request) }) &&
+			!paths.some((path) => {
+				const page = pageOfRequest(path, request);
+
+				if (page === null) {
+					return false;
+				}
+
+				url.pathname = page;
+
+				return hasValidSignature(url, secret, { workspace, method: 'GET' });
 			})
 		) {
 			throw new ForbiddenError('Invalid or expired signed URL.');
@@ -161,6 +241,7 @@ function createValidateSignatureMiddleware(options: {
 	};
 }
 
+export type { SignedUrlBinding };
 export {
 	absoluteTemporarySignedUrl,
 	assertValidSignature,
